@@ -49,6 +49,7 @@ func TestSentinelsAreInvalidReferences(t *testing.T) {
 		referents.ErrBackupClassIncompatible,
 		referents.ErrBackupStorageIncompatible,
 		referents.ErrBackupTargetUnsupported,
+		referents.ErrInstanceSuspended,
 	} {
 		t.Run(sentinel.Error(), func(t *testing.T) {
 			t.Parallel()
@@ -58,6 +59,19 @@ func TestSentinelsAreInvalidReferences(t *testing.T) {
 			require.ErrorIs(t, err, sentinel)
 		})
 	}
+}
+
+func TestValidateInstanceNotSuspended(t *testing.T) {
+	t.Parallel()
+
+	in := &corev1alpha1.Instance{}
+	in.Name = "db"
+	require.NoError(t, referents.ValidateInstanceNotSuspended(in))
+
+	in.Spec.Suspend = &corev1alpha1.SuspendSpec{Suspended: true}
+	err := referents.ValidateInstanceNotSuspended(in)
+	require.ErrorIs(t, err, referents.ErrInstanceSuspended)
+	assert.Contains(t, err.Error(), "db")
 }
 
 func TestRestoreStreamInstanceName(t *testing.T) {

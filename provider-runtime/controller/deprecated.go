@@ -116,6 +116,11 @@ const (
 	// Deprecated: use contract/referents.ErrBackupStorageIncompatible; removed
 	// in the next release.
 	ErrBackupStorageIncompatible = referents.ErrBackupStorageIncompatible
+	// ErrInstanceSuspended is referents.ErrInstanceSuspended.
+	//
+	// Deprecated: use contract/referents.ErrInstanceSuspended; removed in the
+	// next release.
+	ErrInstanceSuspended = referents.ErrInstanceSuspended
 )
 
 // RestoreStreamInstanceName returns the name of the Instance that owns the

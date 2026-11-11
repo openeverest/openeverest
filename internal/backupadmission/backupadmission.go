@@ -90,6 +90,9 @@ func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, 
 		}
 		if in != nil {
 			provider = in.Spec.ProviderRef.Name
+			if err := referents.ValidateInstanceNotSuspended(in); err != nil {
+				j.deny(err)
+			}
 		}
 	}
 	var storage *backupv1alpha1.BackupStorage
@@ -163,6 +166,9 @@ func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decisio
 	}
 	if target != nil {
 		j.classFor(class, target.Spec.ProviderRef.Name)
+		if err := referents.ValidateInstanceNotSuspended(target); err != nil {
+			j.deny(err)
+		}
 	}
 	if storage != nil {
 		if err := j.storageFor(ctx, storage, class); err != nil {

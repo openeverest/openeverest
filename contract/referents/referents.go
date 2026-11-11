@@ -115,7 +115,20 @@ const (
 	// ValidateBackupTarget when a Backup asks for a BackupStorage or a volume
 	// snapshot and its class supports no such backup.
 	ErrBackupTargetUnsupported referenceError = "backup target not supported by the backup class"
+
+	// ErrInstanceSuspended is returned when a Backup or Restore targets an
+	// Instance that has requested suspension.
+	ErrInstanceSuspended referenceError = "instance is suspended"
 )
+
+// ValidateInstanceNotSuspended rejects an operation against an Instance whose
+// spec asks for its engine to be suspended.
+func ValidateInstanceNotSuspended(in *corev1alpha1.Instance) error {
+	if in.SuspendRequested() {
+		return fmt.Errorf("%w: '%s'", ErrInstanceSuspended, in.GetName())
+	}
+	return nil
+}
 
 // ValidateBackupTarget checks that the BackupClass bc supports where b is
 // kept: a BackupStorage when b names one in spec.storageRef, volume snapshots
