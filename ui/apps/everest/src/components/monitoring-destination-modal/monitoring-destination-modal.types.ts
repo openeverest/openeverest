@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import { AuthenticationFormValues } from 'components/class-authentication';
-import { OpenApiParameterFields } from 'components/openapi-parameters-fields';
 import { TlsConfigFormValues } from 'components/tls-config-fields';
 import { SectionForm } from 'components/ui-generator/utils/section-form';
 import {
@@ -28,14 +27,13 @@ export interface MonitoringDestinationFormValues
   namespace: string;
   className: string;
   spec: Record<string, unknown>;
-  fallbackParameters: Record<string, unknown>;
 }
 
 // The forms a class renders for a destination, for the chosen auth mode.
 export interface DestinationClassForms {
   destination?: SectionForm;
-  // Used when the class ships no destination form.
-  parameterFields: OpenApiParameterFields;
+  // Parameters the generated destination form can't edit, kept on save.
+  skippedParameters: string[];
   credentials?: SectionForm;
 }
 
