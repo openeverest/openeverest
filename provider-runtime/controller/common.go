@@ -1079,6 +1079,11 @@ const (
 	ComponentLabel = "core.openeverest.io/component"
 )
 
+// InstanceUIDLabel records the UID of the Instance a Backup or Restore was
+// claimed for. They reference their Instance by name only, and a later
+// Instance can reuse that name.
+const InstanceUIDLabel = "core.openeverest.io/instance-uid"
+
 // ShouldRetainBackupData returns true when the underlying backup data in the
 // configured BackupStorage (e.g., the S3 object) must be preserved on
 // deletion of the supplied Backup CR.
