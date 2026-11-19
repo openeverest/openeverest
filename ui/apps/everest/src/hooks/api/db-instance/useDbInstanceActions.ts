@@ -22,6 +22,7 @@ import {
   useDeleteDbInstance,
 } from '../db-instances';
 import { GetDbInstancesPayload, Instance } from 'shared-types/api.types';
+import { useClusterName } from 'hooks/api/useClusterName';
 
 // Until the next fetch says so, show the Instance as being deleted. The UI
 // tells that from the deletion timestamp, as it does once the API reports it.
@@ -35,7 +36,7 @@ const markInstanceDeleting = (instance: Instance): Instance => ({
 });
 
 export const useDbInstanceActions = (dbInstance: Instance) => {
-  const clusterName = 'main';
+  const clusterName = useClusterName();
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
   const [openDetailsDialog, setOpenDetailsDialog] = useState(false);
   const [openRestoreDialog, setOpenRestoreDialog] = useState(false);

@@ -25,6 +25,7 @@ import { useRBACAction } from 'hooks/rbac';
 import { DbInstanceContextProps } from './dbCluster.context.types';
 import { Instance } from 'shared-types/api.types';
 import { isInstanceDeleting } from 'utils/instance-status';
+import { useClusterName } from 'hooks/api/useClusterName';
 
 export const DbInstanceContext = createContext<DbInstanceContextProps>({
   instance: {} as Instance,
@@ -44,7 +45,7 @@ export const DbInstanceContextProvider = ({
   children: React.ReactNode;
 }) => {
   const { instanceName = '', namespace = '' } = useParams();
-  const clusterName = 'main';
+  const clusterName = useClusterName();
   const defaultInterval = 5 * 1000;
   const [refetchInterval] = useState(defaultInterval);
   const [instanceDeleted, setInstanceDeleted] = useState(false);
@@ -106,7 +107,7 @@ export const DbInstanceContextProvider = ({
         queryKey: getDbInstanceQueryKey(namespace, instanceName, clusterName),
       });
     }
-  }, [deleting, error, namespace, instanceName, queryClient]);
+  }, [deleting, error, namespace, instanceName, clusterName, queryClient]);
 
   return (
     <DbInstanceContext.Provider
