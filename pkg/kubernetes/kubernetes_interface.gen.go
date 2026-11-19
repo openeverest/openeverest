@@ -88,6 +88,14 @@ type KubernetesConnector interface {
 	CreateBackupImport(ctx context.Context, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error)
 	// DeleteBackupImport deletes backup import that matches the criteria.
 	DeleteBackupImport(ctx context.Context, obj *backupv1alpha1.BackupImport) error
+	// ListClusterConnections returns all registered remote clusters.
+	ListClusterConnections(ctx context.Context, opts ...ctrlclient.ListOption) (*extensionsv1alpha1.ClusterConnectionList, error)
+	// GetClusterConnection returns a registered remote cluster.
+	GetClusterConnection(ctx context.Context, key ctrlclient.ObjectKey) (*extensionsv1alpha1.ClusterConnection, error)
+	// CreateClusterConnection registers a remote cluster.
+	CreateClusterConnection(ctx context.Context, connection *extensionsv1alpha1.ClusterConnection) (*extensionsv1alpha1.ClusterConnection, error)
+	// DeleteClusterConnection unregisters a remote cluster.
+	DeleteClusterConnection(ctx context.Context, connection *extensionsv1alpha1.ClusterConnection) error
 	// GetCatalogSource returns catalog source that matches the criteria.
 	GetCatalogSource(ctx context.Context, key ctrlclient.ObjectKey) (*olmv1alpha1.CatalogSource, error)
 	// DeleteCatalogSource deletes catalog source that matches the criteria.
