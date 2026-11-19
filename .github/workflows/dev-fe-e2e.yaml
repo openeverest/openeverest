@@ -90,6 +90,12 @@ jobs:
           --helm.set server.apiRequestsRateLimit=200 \
           --helm.set versionMetadataURL=https://check-dev.percona.com
 
+      - name: Install multi-cluster connection CRD
+        run: |
+          # The CLI's embedded chart predates this branch's new CRD.
+          kubectl apply --server-side -f config/crd/bases/extensions.openeverest.io_clusterconnections.yaml
+          kubectl wait --for=condition=Established --timeout=60s crd/clusterconnections.extensions.openeverest.io
+
       - name: Add everest namespace
         shell: bash
         run: |

@@ -20,7 +20,15 @@ import (
 	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
+
+func (h *rbacHandler) ClusterConnector(
+	ctx context.Context,
+	cluster string,
+) (kubernetes.KubernetesConnector, error) {
+	return h.next.ClusterConnector(ctx, cluster)
+}
 
 func (h *rbacHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
 	return h.next.GetSettings(ctx)

@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -31,4 +32,15 @@ func (h *validateHandler) ListClusters(ctx context.Context) (*api.ClusterList, e
 func (h *validateHandler) GetCluster(ctx context.Context, name string) (*api.Cluster, error) {
 	// TODO: Add validation logic, then call next handler
 	return h.next.GetCluster(ctx, name)
+}
+
+func (h *validateHandler) RegisterCluster(
+	ctx context.Context,
+	registration *api.ClusterRegistration,
+) (*api.Cluster, error) {
+	return h.next.RegisterCluster(ctx, registration)
+}
+
+func (h *validateHandler) DeleteCluster(ctx context.Context, name string) error {
+	return h.next.DeleteCluster(ctx, name)
 }

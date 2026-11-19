@@ -27,6 +27,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
@@ -51,6 +53,65 @@ func TestK8s_StorageClasses(t *testing.T) {
 		AllowVolumeExpansion: new(true),
 		VolumeBindingMode:    &bindingMode,
 	}
+
+	t.Run("uses selected cluster and rejects unregistered clusters", func(t *testing.T) {
+		t.Parallel()
+
+		remoteClass := &storagev1.StorageClass{
+			ObjectMeta: metav1.ObjectMeta{Name: "spoke-storage"},
+		}
+		connection := &extensionsv1alpha1.ClusterConnection{
+			ObjectMeta: metav1.ObjectMeta{Name: "spoke", ResourceVersion: "10"},
+			Spec: extensionsv1alpha1.ClusterConnectionSpec{
+				Endpoint: "https://agent.example.test",
+				CredentialsSecretRef: common.NamespacedObjectRef{
+					Namespace: "everest-system",
+					Name:      "spoke-credentials",
+				},
+			},
+		}
+		credentials := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace:       "everest-system",
+				Name:            "spoke-credentials",
+				ResourceVersion: "11",
+			},
+			Data: map[string][]byte{"token": []byte("test-token")},
+		}
+		localClient := fake.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).
+			WithObjects(connection, credentials).Build()
+		remoteClient := fake.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).
+			WithObjects(remoteClass).Build()
+		h := &k8sHandler{
+			clusterName:   "local",
+			kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").WithKubernetesClient(localClient),
+			remoteConnectors: map[string]cachedConnector{
+				"spoke": {
+					resourceVersion: "10:11",
+					connector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").
+						WithKubernetesClient(remoteClient),
+				},
+			},
+		}
+
+		list, err := h.ListStorageClasses(t.Context(), "spoke")
+		require.NoError(t, err)
+		require.Len(t, list.Items, 1)
+		require.Equal(t, "spoke-storage", list.Items[0].Name)
+
+		got, err := h.GetStorageClass(t.Context(), "spoke", "spoke-storage")
+		require.NoError(t, err)
+		require.Equal(t, "spoke-storage", got.Name)
+
+		localList, err := h.ListStorageClasses(t.Context(), "local")
+		require.NoError(t, err)
+		require.Empty(t, localList.Items)
+
+		_, err = h.ListStorageClasses(t.Context(), "unregistered")
+		require.ErrorContains(t, err, `cluster "unregistered" is not registered`)
+		_, err = h.GetStorageClass(t.Context(), "unregistered", "spoke-storage")
+		require.ErrorContains(t, err, `cluster "unregistered" is not registered`)
+	})
 	local := &storagev1.StorageClass{
 		ObjectMeta:  metav1.ObjectMeta{Name: "local-path"},
 		Provisioner: "rancher.io/local-path",
