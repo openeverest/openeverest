@@ -84,8 +84,15 @@ func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instan
 	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, instance.GetNamespace(), instance.GetName(), nil, instance.Spec, true)); err != nil {
 		return nil, err
 	}
-	if err := denied.err(); err != nil {
-		return nil, err
+	if refsDenied := denied.err(); refsDenied != nil {
+		// A reference is denied, but create also opens the preset path: an exact
+		// copy of a preset the user can read needs no read on what the preset pins.
+		if err := h.authorizeFromPreset(ctx, cluster, instance); err != nil {
+			if errors.Is(err, ErrInsufficientPermissions) {
+				return nil, refsDenied
+			}
+			return nil, err
+		}
 	}
 	return h.next.CreateInstance(ctx, cluster, instance)
 }
@@ -103,36 +110,47 @@ func (h *rbacHandler) createInstanceFromPreset(
 	object string,
 	createDenied error,
 ) (*corev1alpha1.Instance, error) {
-	var instancePreset, clusterInstancePreset string
-	if annotations := instance.GetAnnotations(); annotations != nil {
-		instancePreset = annotations[common.InstancePresetAnnotation]
-		clusterInstancePreset = annotations[common.ClusterInstancePresetAnnotation]
-	}
 	// Without a preset, create-from-preset allows nothing.
-	if instancePreset == "" && clusterInstancePreset == "" {
+	annotations := instance.GetAnnotations()
+	if annotations[common.InstancePresetAnnotation] == "" && annotations[common.ClusterInstancePresetAnnotation] == "" {
 		return nil, createDenied
 	}
 	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionCreateFromPreset, object); err != nil {
 		return nil, err
 	}
 
+	if err := h.authorizeFromPreset(ctx, cluster, instance); err != nil {
+		return nil, err
+	}
+	return h.next.CreateInstance(ctx, cluster, instance)
+}
+
+// authorizeFromPreset checks that the instance is an exact copy of a preset the
+// user can read. The caller has already checked create or create-from-preset.
+// An instance that names no preset is denied.
+func (h *rbacHandler) authorizeFromPreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance) error {
+	var instancePreset, clusterInstancePreset string
+	if annotations := instance.GetAnnotations(); annotations != nil {
+		instancePreset = annotations[common.InstancePresetAnnotation]
+		clusterInstancePreset = annotations[common.ClusterInstancePresetAnnotation]
+	}
+	if instancePreset == "" && clusterInstancePreset == "" {
+		return ErrInsufficientPermissions
+	}
+
 	var denied denials
 	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
-		return nil, err
+		return err
 	}
 	// The preset vouches for the references it pins, but not for the user
 	// secret: whose credentials to seed is the requester's own choice.
 	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, instance.GetNamespace(), nil, instance.Spec)); err != nil {
-		return nil, err
+		return err
 	}
-
 	if err := denied.add(h.ensureCopiesPreset(ctx, cluster, instance, instancePreset, clusterInstancePreset)); err != nil {
-		return nil, err
+		return err
 	}
-	if err := denied.err(); err != nil {
-		return nil, err
-	}
-	return h.next.CreateInstance(ctx, cluster, instance)
+	return denied.err()
 }
 
 // ensureCopiesPreset checks the instance is an exact copy of the preset it
