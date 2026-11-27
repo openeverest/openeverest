@@ -29,10 +29,14 @@ const toQuoted = (text: string): string =>
 const toYamlKey = (key: string): string =>
   PLAIN_KEY.test(key) && !NOT_PLAIN_TEXT.test(key) ? key : toQuoted(key);
 
-// The entries as the lines of a YAML map, ready for a manifest. Values are
-// always quoted: the dialog shows text, and `"true"` or `"8080"` must stay
-// text when pasted.
+// The entries as the lines of a YAML map, or of a YAML list when they have no
+// key, ready for a manifest. Values are always quoted: the dialog shows text,
+// and `"true"` or `"8080"` must stay text when pasted.
 export const toYamlLines = (entries: KeyValueEntry[]): string =>
   entries
-    .map(({ key, value }) => `${toYamlKey(key)}: ${toQuoted(value)}`)
+    .map(({ key, value }) =>
+      key === undefined
+        ? `- ${toQuoted(value)}`
+        : `${toYamlKey(key)}: ${toQuoted(value)}`
+    )
     .join('\n');
