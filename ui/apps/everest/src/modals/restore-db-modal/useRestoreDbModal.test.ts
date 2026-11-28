@@ -115,7 +115,7 @@ describe('useRestoreDbModal', () => {
 
     mockUseClusterName.mockReturnValue('main-cluster');
     mockUseBackupsList.mockReturnValue({ data: [], isLoading: false });
-    mockUseDbInstance.mockReturnValue({ data: undefined });
+    mockUseDbInstance.mockReturnValue({ data: undefined, isLoading: false });
     mockUseCreateInstanceRestore.mockReturnValue({
       mutate: mockMutate,
       isPending: false,
@@ -250,7 +250,7 @@ describe('useRestoreDbModal RBAC filtering', () => {
 
     mockUseClusterName.mockReturnValue('main');
     mockUseBackupsList.mockReturnValue({ data: [], isLoading: false });
-    mockUseDbInstance.mockReturnValue({ data: undefined });
+    mockUseDbInstance.mockReturnValue({ data: undefined, isLoading: false });
     mockUseCreateInstanceRestore.mockReturnValue({
       mutate: mockMutate,
       isPending: false,
@@ -265,6 +265,7 @@ describe('useRestoreDbModal RBAC filtering', () => {
   it('offers every PITR storage when RBAC is disabled', async () => {
     await resetRBAC();
     mockUseDbInstance.mockReturnValue({
+      isLoading: false,
       data: {
         status: {
           backup: {
@@ -288,6 +289,7 @@ describe('useRestoreDbModal RBAC filtering', () => {
 
   it('only offers PITR storages the user can read', async () => {
     mockUseDbInstance.mockReturnValue({
+      isLoading: false,
       data: {
         status: {
           backup: {
@@ -317,6 +319,7 @@ describe('useRestoreDbModal RBAC filtering', () => {
 
   it('hides PITR when the instance has storages but none are readable', async () => {
     mockUseDbInstance.mockReturnValue({
+      isLoading: false,
       data: {
         status: {
           backup: {
@@ -340,6 +343,7 @@ describe('useRestoreDbModal RBAC filtering', () => {
 
   it('does not hide PITR when the instance has no PITR storages', async () => {
     mockUseDbInstance.mockReturnValue({
+      isLoading: false,
       data: {
         status: {
           backup: {
@@ -353,6 +357,55 @@ describe('useRestoreDbModal RBAC filtering', () => {
 
     expect(result.current.pitrStorages).toEqual([]);
     // No candidates → show the option (disabled), same as before this PR.
+    expect(result.current.isPitrHiddenByPermissions).toBe(false);
+  });
+
+  it('does not hide PITR while instance or permissions are still loading', async () => {
+    mockUseDbInstance.mockReturnValue({
+      isLoading: true,
+      data: {
+        status: {
+          backup: {
+            storages: [{ name: 'readable-storage', pitr: availablePitr }],
+          },
+        },
+      },
+    });
+    await grantRBAC(['backup-storages', 'read', 'main/ns-a/readable-storage']);
+
+    const { result, rerender } = renderHook(() =>
+      useRestoreDbModal({
+        instanceName: 'source-db',
+        namespace: 'ns-a',
+        isNewClusterMode: false,
+        closeModal: mockCloseModal,
+      })
+    );
+
+    // Instance still loading: keep the option (spinner covers the gap).
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isPitrHiddenByPermissions).toBe(false);
+
+    mockUseDbInstance.mockReturnValue({
+      isLoading: false,
+      data: {
+        status: {
+          backup: {
+            storages: [{ name: 'readable-storage', pitr: availablePitr }],
+          },
+        },
+      },
+    });
+    rerender();
+
+    // Permissions may still be catching up to the new candidates — never hide yet.
+    expect(result.current.isPitrHiddenByPermissions).toBe(false);
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.pitrStorages).toEqual([
+      { name: 'readable-storage', window: availablePitrWindow },
+    ]);
     expect(result.current.isPitrHiddenByPermissions).toBe(false);
   });
 });

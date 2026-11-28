@@ -71,9 +71,13 @@ export const useRestoreDbModal = ({
     { enabled: !!instanceName }
   );
 
-  const { data: instance } = useDbInstance(namespace, instanceName, {
-    enabled: !!instanceName,
-  });
+  const { data: instance, isLoading: isInstanceLoading } = useDbInstance(
+    namespace,
+    instanceName,
+    {
+      enabled: !!instanceName,
+    }
+  );
 
   // PITR candidates come from instance status. The backend still authorizes
   // backup-storages:read at restore time (#3310), so the UI must hide storages
@@ -101,9 +105,12 @@ export const useRestoreDbModal = ({
       }));
   }, [allowedObjects, namespace, pitrCandidateStorages]);
 
-  // The instance has PITR, but every storage holding it is unreadable.
+  // Hide only after permissions settle: while the check catches up to new
+  // candidates, pitrStorages is briefly empty and would flash the option away.
   const isPitrHiddenByPermissions =
-    pitrCandidateStorages.length > 0 && pitrStorages.length === 0;
+    !isPermissionsLoading &&
+    pitrCandidateStorages.length > 0 &&
+    pitrStorages.length === 0;
 
   const succeededBackups = useMemo<RestorableBackupOption[]>(
     () =>
@@ -175,7 +182,9 @@ export const useRestoreDbModal = ({
   };
 
   return {
-    isLoading: isBackupsLoading || isPermissionsLoading,
+    // Wait for the instance too: from the list view it is often uncached, and
+    // painting before it arrives makes hide/show flicker once candidates land.
+    isLoading: isBackupsLoading || isInstanceLoading || isPermissionsLoading,
     isPitrHiddenByPermissions,
     succeededBackups,
     pitrStorages,
