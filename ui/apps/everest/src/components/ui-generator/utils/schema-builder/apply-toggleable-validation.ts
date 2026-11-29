@@ -13,10 +13,7 @@
 // limitations under the License.
 
 import { z } from 'zod';
-import {
-  getByPath,
-  parsePath,
-} from 'components/ui-generator/utils/object-path';
+import { getByPath } from 'components/ui-generator/utils/object-path';
 import { isToggleableOn } from '../toggleable/toggleable';
 import type { ToggleableFieldRule } from './schema-builder.types';
 
@@ -41,8 +38,7 @@ export const applyToggleableValidation = (
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: issue.message,
-          // fieldId is a form id (dot-only); parsePath equals split('.').
-          path: [...parsePath(fieldId), ...issue.path],
+          path: [...fieldId.split('.'), ...issue.path],
         });
       });
     });
