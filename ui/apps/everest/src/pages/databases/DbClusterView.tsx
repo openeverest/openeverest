@@ -40,6 +40,7 @@ import { usePlugins } from 'contexts/plugins';
 import type { GlobalDashboardWidgetExtension } from '@openeverest/plugin-sdk';
 import PluginErrorBoundary from 'components/plugin-host/PluginErrorBoundary';
 import LoadingPageSkeleton from 'components/loading-page-skeleton/LoadingPageSkeleton';
+import ActionableAlert from 'components/actionable-alert';
 import { useDatabasesView } from './hooks/useDatabasesView';
 import { INSTANCE_TONES } from './DbClusterView.constants';
 import { Messages } from './dbClusterView.messages';
@@ -156,9 +157,33 @@ export const DbClusterView = () => {
     return <LoadingPageSkeleton />;
   }
 
-  if (state.status === 'error') {
-    return <Alert severity="error">{Messages.authorizationUnavailable}</Alert>;
-  }
+  const errorState =
+    state.status === 'error'
+      ? {
+          message: Messages.loadError,
+          isRetrying: state.isRetrying,
+          retry: state.retry,
+        }
+      : state.status === 'table' && state.error
+        ? {
+            message:
+              state.error.kind === 'partial'
+                ? Messages.partialLoadError
+                : Messages.refreshError,
+            isRetrying: state.error.isRetrying,
+            retry: state.error.retry,
+          }
+        : null;
+
+  const errorAlert = errorState && (
+    <ActionableAlert
+      severity="error"
+      message={errorState.message}
+      buttonMessage={Messages.retry}
+      buttonProps={{ loading: errorState.isRetrying }}
+      onClick={errorState.retry}
+    />
+  );
 
   return (
     <Stack
@@ -210,7 +235,9 @@ export const DbClusterView = () => {
         </Box>
       )}
       <Box sx={{ width: '100%' }}>
-        {state.status === 'no-access' ? (
+        {state.status === 'error' ? (
+          errorAlert
+        ) : state.status === 'no-access' ? (
           <EmptyState
             showCreationButton={false}
             contentSlot={<Typography>{Messages.noAccess}</Typography>}
@@ -220,51 +247,54 @@ export const DbClusterView = () => {
         ) : state.status === 'empty' ? (
           <EmptyStateDatabases hasCreatePermission={hasCreatePermission} />
         ) : (
-          <Table
-            getRowId={(row) => row.instanceName}
-            tableName="dbClusterView"
-            state={{ isLoading: false }}
-            columns={columns}
-            data={state.rows}
-            enableRowActions
-            renderRowActions={({ row }) => {
-              return (
-                <DbActions dbInstance={row.original.raw} showDetailsAction />
-              );
-            }}
-            muiTableBodyRowProps={({ row, isDetailPanel }) => ({
-              onClick: (e) => {
-                if (
-                  !isDetailPanel &&
-                  e.currentTarget.contains(e.target as Node)
-                ) {
-                  navigate(
-                    `/databases/${row.original.namespace}/${row.original.instanceName}/overview`
-                  );
-                }
-              },
-              sx: {
-                ...(!isDetailPanel && {
-                  cursor: 'pointer', // you might want to change the cursor too when adding an onClick
-                }),
-              },
-            })}
-            enableRowHoverAction
-            rowHoverAction={(row) =>
-              navigate(
-                `/databases/${row.original.namespace}/${row.original.instanceName}/overview`
-              )
-            }
-            renderTopToolbarCustomActions={() =>
-              canAddCluster && (
-                <Box display="flex" gap={1} mb={1}>
-                  <ImportDbButton />
-                  <CreateDbButton />
-                </Box>
-              )
-            }
-            hideExpandAllIcon
-          />
+          <>
+            {errorAlert && <Box sx={{ mb: 2 }}>{errorAlert}</Box>}
+            <Table
+              getRowId={(row) => row.instanceName}
+              tableName="dbClusterView"
+              state={{ isLoading: false }}
+              columns={columns}
+              data={state.rows}
+              enableRowActions
+              renderRowActions={({ row }) => {
+                return (
+                  <DbActions dbInstance={row.original.raw} showDetailsAction />
+                );
+              }}
+              muiTableBodyRowProps={({ row, isDetailPanel }) => ({
+                onClick: (e) => {
+                  if (
+                    !isDetailPanel &&
+                    e.currentTarget.contains(e.target as Node)
+                  ) {
+                    navigate(
+                      `/databases/${row.original.namespace}/${row.original.instanceName}/overview`
+                    );
+                  }
+                },
+                sx: {
+                  ...(!isDetailPanel && {
+                    cursor: 'pointer', // you might want to change the cursor too when adding an onClick
+                  }),
+                },
+              })}
+              enableRowHoverAction
+              rowHoverAction={(row) =>
+                navigate(
+                  `/databases/${row.original.namespace}/${row.original.instanceName}/overview`
+                )
+              }
+              renderTopToolbarCustomActions={() =>
+                canAddCluster && (
+                  <Box display="flex" gap={1} mb={1}>
+                    <ImportDbButton />
+                    <CreateDbButton />
+                  </Box>
+                )
+              }
+              hideExpandAllIcon
+            />
+          </>
         )}
       </Box>
     </Stack>
