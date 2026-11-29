@@ -176,6 +176,37 @@ describe('section form contract', () => {
       { path: 'parameters.timeout', message: Messages.pattern },
     ]);
   });
+
+  it('applies OpenAPI map-entry constraints to a qualified-name field', () => {
+    const gpuPath = "spec.resources.limits['nvidia.com/gpu']";
+    const gpuFormId = 'spec.resources.limits.nvidia%2Ecom%2Fgpu';
+    const form = toSectionForm(
+      'resources',
+      {
+        components: {
+          gpu: {
+            uiType: FieldType.Number,
+            path: gpuPath,
+            fieldParams: { label: 'GPU limit' },
+          },
+        },
+      },
+      {
+        contract: {
+          path: 'spec.resources.limits',
+          schema: {
+            type: 'object',
+            additionalProperties: { type: 'number', enum: [2] },
+          },
+        },
+      }
+    );
+
+    expect(issuesOf(form, withValues(form, { [gpuFormId]: 2 }))).toEqual([]);
+    expect(issuesOf(form, withValues(form, { [gpuFormId]: 4 }))).toEqual([
+      { path: gpuFormId, message: Messages.oneOf([2]) },
+    ]);
+  });
 });
 
 describe('section form edit', () => {
