@@ -18,6 +18,10 @@ import { InstanceTone } from 'shared-types/instance.types';
 
 export const Messages = {
   createDatabase: 'Create',
+  loadError: "Couldn't load instances.",
+  partialLoadError: "Some instances couldn't be loaded.",
+  refreshError: "Couldn't refresh instances.",
+  retry: 'Retry',
   statusFilter: {
     error: 'Error',
     attention: 'Warning',
