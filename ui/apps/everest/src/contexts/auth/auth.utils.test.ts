@@ -104,8 +104,8 @@ describe('isReusableToken', () => {
 describe('getSafeRedirectPath', () => {
   it('accepts same-app relative paths including search', () => {
     expect(getSafeRedirectPath('/databases')).toBe('/databases');
-    expect(getSafeRedirectPath('/databases?ns=default')).toBe(
-      '/databases?ns=default'
+    expect(getSafeRedirectPath('/databases?ns=default#users')).toBe(
+      '/databases?ns=default#users'
     );
   });
 
@@ -116,5 +116,6 @@ describe('getSafeRedirectPath', () => {
     expect(getSafeRedirectPath('https://evil.example/phish')).toBeNull();
     expect(getSafeRedirectPath('//evil.example/phish')).toBeNull();
     expect(getSafeRedirectPath('databases')).toBeNull();
+    expect(getSafeRedirectPath('/\\evil.example')).toBeNull();
   });
 });

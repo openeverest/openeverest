@@ -48,7 +48,17 @@ export const getSafeRedirectPath = (
   if (!value || !value.startsWith('/') || value.startsWith('//')) {
     return null;
   }
-  return value;
+
+  try {
+    const appOrigin = window.location.origin;
+    const redirectUrl = new URL(value, appOrigin);
+    if (redirectUrl.origin !== appOrigin) {
+      return null;
+    }
+    return redirectUrl.pathname + redirectUrl.search + redirectUrl.hash;
+  } catch {
+    return null;
+  }
 };
 
 const SSO_EXCHANGE_MAX_RETRIES = 3;
