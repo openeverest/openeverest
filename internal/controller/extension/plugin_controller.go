@@ -24,19 +24,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 )
 
 const (
-	// legacyPluginFinalizer was added to every Plugin by earlier releases. It
-	// did no cleanup, but blocked deleting Plugins that share a Helm release
-	// with the controller (plugin-hub): the controller is gone before it can
-	// remove the finalizer. It is now only removed, never added.
-	legacyPluginFinalizer = "plugin.core.openeverest.io/finalizer"
-
 	// ConditionTypeAvailable is True when the Plugin CR is valid and the
 	// backend (if declared) was reachable at last check.
 	ConditionTypeAvailable = "Available"
@@ -54,7 +47,6 @@ const (
 // PluginReconciler reconciles a Plugin object
 //
 // Phase 1 responsibilities:
-//   - Remove the legacy finalizer that earlier releases added.
 //   - Validate required fields (displayName) and surface errors as status conditions.
 //   - Set Available/Ready status conditions based on spec.enabled and spec.backend.
 //
@@ -69,7 +61,6 @@ type PluginReconciler struct {
 
 // +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins/finalizers,verbs=update
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -82,14 +73,6 @@ func (r *PluginReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	plugin := &pluginv1alpha1.Plugin{}
 	if err := r.Client.Get(ctx, req.NamespacedName, plugin); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
-	}
-
-	if controllerutil.ContainsFinalizer(plugin, legacyPluginFinalizer) {
-		patch := client.MergeFromWithOptions(plugin.DeepCopy(), client.MergeFromWithOptimisticLock{})
-		controllerutil.RemoveFinalizer(plugin, legacyPluginFinalizer)
-		if err := r.Patch(ctx, plugin, patch); client.IgnoreNotFound(err) != nil {
-			return ctrl.Result{}, fmt.Errorf("failed to remove legacy finalizer: %w", err)
-		}
 	}
 
 	if !plugin.GetDeletionTimestamp().IsZero() {
