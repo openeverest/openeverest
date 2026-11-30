@@ -225,7 +225,9 @@ describe('renderComponent - map field', () => {
     }),
   };
 
-  it('sums the rows up in a chip; the dialog masks values like their inputs', () => {
+  it('sums the rows up in a count; the dialog masks values like their inputs', () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+
     render(
       <TestWrapper>
         <>
@@ -251,7 +253,7 @@ describe('renderComponent - map field', () => {
     expect(screen.getAllByText('***************')).toHaveLength(2);
     expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
     // A copy would hand over the mask, not the entry.
-    expect(screen.queryByLabelText('Copy API_KEY')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy all' })).toBeNull();
   });
 
   it('shows a dash for a map with no entries', () => {

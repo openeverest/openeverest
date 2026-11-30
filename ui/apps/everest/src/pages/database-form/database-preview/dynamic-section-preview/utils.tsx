@@ -132,11 +132,13 @@ export const renderComponent = (
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {label}:
         </Typography>
-        <KeyValueSummary
-          entries={mapEntries}
-          label={label}
-          dataTestId="preview-map-field"
-        />
+        <Typography variant="caption" component="div">
+          <KeyValueSummary
+            entries={mapEntries}
+            label={label}
+            dataTestId="preview-map-field"
+          />
+        </Typography>
       </Stack>
     );
   }

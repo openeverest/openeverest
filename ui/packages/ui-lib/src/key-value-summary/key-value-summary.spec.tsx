@@ -20,7 +20,7 @@ const entries = [
   { key: 'team', value: 'db' },
 ];
 
-it('keeps the entries behind a count chip until it opens the dialog', () => {
+it('keeps the entries behind a count until it opens the dialog', () => {
   render(
     <KeyValueSummary entries={entries} label="Annotations" dataTestId="anno" />
   );
@@ -38,7 +38,7 @@ it('keeps the entries behind a count chip until it opens the dialog', () => {
   expect(screen.getByText('nlb')).toBeInTheDocument();
   expect(screen.getByText('db')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByTestId('anno-dialog-close'));
+  fireEvent.click(screen.getByTestId('close-dialog-icon'));
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
@@ -50,18 +50,22 @@ it('counts a single entry in the singular', () => {
   );
 });
 
-it('copies a row as key=value', () => {
+it('copies every entry as the lines of a YAML map', () => {
   const writeText = vi.fn();
   Object.assign(navigator, { clipboard: { writeText } });
 
   render(<KeyValueSummary entries={entries} label="Annotations" />);
   fireEvent.click(screen.getByTestId('key-value-summary-toggle'));
-  fireEvent.click(screen.getByLabelText('Copy team'));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy all' }));
 
-  expect(writeText).toHaveBeenCalledWith('team=db');
+  expect(writeText).toHaveBeenCalledWith(
+    'service.beta.kubernetes.io/aws-load-balancer-type: "nlb"\nteam: "db"'
+  );
 });
 
-it('offers no copy for a row that shows a mask', () => {
+it('offers no copy when a row shows a mask', () => {
+  Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+
   render(
     <KeyValueSummary
       entries={[
@@ -73,6 +77,6 @@ it('offers no copy for a row that shows a mask', () => {
   );
   fireEvent.click(screen.getByTestId('key-value-summary-toggle'));
 
-  expect(screen.queryByLabelText('Copy TOKEN')).toBeNull();
-  expect(screen.getByLabelText('Copy REGION')).toBeInTheDocument();
+  expect(screen.getByText('eu-west-1')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copy all' })).toBeNull();
 });

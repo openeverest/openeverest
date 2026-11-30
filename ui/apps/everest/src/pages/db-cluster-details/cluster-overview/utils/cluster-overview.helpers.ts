@@ -56,7 +56,7 @@ export type SectionField = {
   label: string;
   path: string;
   value: string;
-  // A map's entries; the card shows them as a count chip opening a table.
+  // A map's entries; the card shows them as a count opening a table.
   mapEntries?: MapDisplayRow[];
   // When set, the field renders its own read-only widget summary full-width
   // instead of the scalar `value` row.

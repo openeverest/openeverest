@@ -15,13 +15,13 @@
 export interface KeyValueEntry {
   key: string;
   value: string;
-  /** The row shows a mask in place of the entry, so it offers no copy. */
+  /** The row shows a mask in place of the entry, so the summary offers no copy. */
   masked?: boolean;
 }
 
 export interface KeyValueSummaryProps {
   entries: KeyValueEntry[];
-  /** Names the dialog for assistive tech; it renders no visible title. */
+  /** The dialog's title: the name of the field the entries belong to. */
   label: string;
   dataTestId?: string;
 }

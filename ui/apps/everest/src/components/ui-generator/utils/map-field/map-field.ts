@@ -74,7 +74,7 @@ const toDisplayText = (value: unknown): string =>
   typeof value === 'string' ? value : JSON.stringify(value);
 
 // Read-only views (preview, overview) show a map's entries in a key/value
-// table behind an entry-count chip. A row field typed as a password is
+// table behind an entry count. A row field typed as a password is
 // masked, as in its input, and the row says so: what it shows is no longer the
 // entry. Reads both the form's rows and the saved map; empty when there is no
 // entry.

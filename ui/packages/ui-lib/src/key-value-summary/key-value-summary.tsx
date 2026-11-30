@@ -14,125 +14,122 @@
 
 import { useState } from 'react';
 import {
-  Chip,
-  IconButton,
+  DialogActions,
+  DialogContent,
+  Link,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableRow,
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CopyToClipboardButton from '../buttons/copy-to-clipboard-button';
 import Dialog from '../dialog';
+import DialogTitle from '../dialog-title';
+import { TOGGLE_LINK_SX } from './key-value-summary.constants';
 import { Messages } from './key-value-summary.messages';
 import type { KeyValueSummaryProps } from './key-value-summary.types';
+import { toYamlLines } from './key-value-summary.utils';
 
-// A count chip that opens the full key/value list in a dialog: read-only
+// An entry count that opens the full key/value list in a dialog: read-only
 // views stay compact however many entries a map holds or however long its
-// keys are. The dialog is all table — the chip's row already names the field.
+// keys are.
 export const KeyValueSummary = ({
   entries,
   label,
   dataTestId = 'key-value-summary',
 }: KeyValueSummaryProps) => {
   const [open, setOpen] = useState(false);
+  // A copy of a masked row would hand over the mask, not the entry. Without
+  // clipboard access (plain HTTP) the button would be dead, so there is none.
+  const canCopy =
+    Boolean(navigator.clipboard) && entries.every(({ masked }) => !masked);
 
   return (
     <>
-      <Chip
-        size="small"
-        variant="outlined"
-        label={Messages.entryCount(entries.length)}
+      <Link
+        component="button"
+        type="button"
+        underline="hover"
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
         aria-expanded={open}
         data-testid={`${dataTestId}-toggle`}
-      />
+        sx={TOGGLE_LINK_SX}
+      >
+        {Messages.entryCount(entries.length)}
+        <ChevronRightIcon sx={{ fontSize: '1.25em' }} />
+      </Link>
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
         fullWidth
         maxWidth="sm"
         scroll="paper"
-        slotProps={{ paper: { 'aria-label': label } }}
-        data-testid={`${dataTestId}-dialog`}
       >
-        <Table
-          size="small"
-          stickyHeader
-          sx={(theme) => ({
-            my: 1,
-            // Sticky header cells scroll over the rows; paint them like the paper.
-            '& th': {
-              fontWeight: 600,
-              backgroundColor: theme.palette.background.paper,
-            },
-            // A long key or value wraps at its separators first, and inside a
-            // word only when it has to.
-            '& td, & th': {
-              borderBottom: `1px solid ${theme.palette.divider}`,
-              overflowWrap: 'anywhere',
-            },
-            // The floors keep one very long key or value from squeezing the
-            // other column down to a letter or two per line. On a narrow
-            // screen each takes at most half of what the dialog's margins and
-            // the button column leave.
-            '& td:first-of-type, & th:first-of-type': {
-              minWidth: 'min(160px, calc(50vw - 67px))',
-              pl: 3,
-            },
-            '& td:nth-of-type(2), & th:nth-of-type(2)': {
-              minWidth: 'min(120px, calc(50vw - 67px))',
-            },
-            '& td:last-of-type, & th:last-of-type': {
-              width: 40,
-              py: 0,
-              pr: 3,
-            },
-            '& tr:last-of-type td': { borderBottom: 0 },
-          })}
-        >
-          <TableHead>
-            <TableRow>
-              <TableCell>{Messages.key}</TableCell>
-              <TableCell>{Messages.value}</TableCell>
-              <TableCell align="right">
-                <IconButton
-                  size="small"
-                  aria-label={Messages.close}
-                  data-testid={`${dataTestId}-dialog-close`}
-                  onClick={() => setOpen(false)}
-                >
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {entries.map(({ key, value, masked }, index) => (
-              // Masking can collapse keys into one string; the index keeps
-              // the row key unique. The list is static, so it is safe.
-              <TableRow key={`${index}:${key}`}>
-                <TableCell>{key}</TableCell>
-                <TableCell>{value}</TableCell>
-                <TableCell align="right">
-                  {!masked && (
-                    <CopyToClipboardButton
-                      textToCopy={`${key}=${value}`}
-                      buttonProps={{
-                        size: 'small',
-                        'aria-label': Messages.copyEntry(key),
-                        sx: { p: 0.5 },
-                      }}
-                      iconSx={{ fontSize: 16 }}
-                    />
-                  )}
-                </TableCell>
+        <DialogTitle onClose={() => setOpen(false)}>{label}</DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          <Table
+            size="small"
+            sx={(theme) => ({
+              '& th': { fontWeight: 600 },
+              // A long key or value wraps at its separators first, and inside
+              // a word only when it has to.
+              '& td, & th': {
+                borderBottom: `1px solid ${theme.palette.divider}`,
+                overflowWrap: 'anywhere',
+              },
+              // The floors keep one very long key or value from squeezing the
+              // other column down to a letter or two per line. On a narrow
+              // screen each takes at most half of what the dialog's margins
+              // and padding leave.
+              '& td:first-of-type, & th:first-of-type': {
+                minWidth: 'min(160px, calc(50vw - 64px))',
+                pl: 0,
+              },
+              '& td:last-of-type, & th:last-of-type': {
+                minWidth: 'min(120px, calc(50vw - 64px))',
+                pr: 0,
+              },
+              '& tr:last-of-type td': { borderBottom: 0 },
+            })}
+          >
+            <TableHead>
+              <TableRow>
+                <TableCell>{Messages.key}</TableCell>
+                <TableCell>{Messages.value}</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {entries.map(({ key, value }, index) => (
+                // Masking can collapse keys into one string; the index keeps
+                // the row key unique. The list is static, so it is safe.
+                <TableRow key={`${index}:${key}`}>
+                  <TableCell>{key}</TableCell>
+                  <TableCell>{value}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </DialogContent>
+        {/* At the bottom, away from the close icon, so one isn't hit for the other. */}
+        {canCopy && (
+          <DialogActions>
+            <CopyToClipboardButton
+              textToCopy={toYamlLines(entries)}
+              showCopyButtonText
+              copyCommand={Messages.copyAll}
+              // The tooltip would name the button "Copied" otherwise.
+              buttonProps={{
+                size: 'small',
+                variant: 'outlined',
+                'aria-label': Messages.copyAll,
+              }}
+              iconSx={{ fontSize: 16 }}
+            />
+          </DialogActions>
+        )}
       </Dialog>
     </>
   );

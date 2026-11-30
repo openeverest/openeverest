@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Stack } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import {
   DatabaseIcon,
   EditIconButton,
@@ -84,11 +84,14 @@ const SchemaDrivenCard = ({
                     key={`${card.key}:${field.path}`}
                     label={field.label}
                     content={
-                      <KeyValueSummary
-                        entries={field.mapEntries}
-                        label={field.label}
-                        dataTestId={`${card.key}-${field.path}`}
-                      />
+                      // The count takes the text style of its row.
+                      <Typography variant="body2" component="div">
+                        <KeyValueSummary
+                          entries={field.mapEntries}
+                          label={field.label}
+                          dataTestId={`${card.key}-${field.path}`}
+                        />
+                      </Typography>
                     }
                   />
                 ) : (

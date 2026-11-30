@@ -191,9 +191,11 @@ podMonitorLabels:
 - **Edit**: the saved map is replaced as a whole, so a removed entry is removed from the instance.
 - **Order**: entries keep the order of the rows. The API doesn't keep a map's order, so on edit
   they come back in the order the API returns.
-- **Preview and overview**: an entry-count chip, e.g. *3 entries*. It opens a key/value table in a
-  dialog, where each row can be copied as `key=value`. A row field with `type: password` is shown
-  masked, in the table too, and such a row can't be copied.
+- **Preview and overview**: an entry count, e.g. *3 entries ›*. It opens a dialog titled with the
+  field's `label` (the component's name when it has none), with the entries in a key/value table.
+  **Copy all** there copies them as the lines of a YAML map, e.g. `team: "db"`. A row field with
+  `type: password` is shown masked, in the table too, and then there is no copy. Nor is there one
+  where the browser gives no clipboard access, e.g. over plain HTTP.
 - **New row**: starts empty, and its first input gets the focus.
 - **Long keys and values**: one too long for its input ends in an ellipsis, and hovering the input
   shows it in full. Not for a field with `type: password`, and not for a field with its own

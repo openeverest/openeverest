@@ -39,7 +39,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// The chip sits where a scalar value would; the table is one click away.
+// The count sits where a scalar value would; the table is one click away.
 export const InAFieldRow: Story = {
   render: (args) => (
     <Grid container alignItems="center" sx={{ maxWidth: 620 }}>
@@ -61,7 +61,7 @@ export const SingleEntry: Story = {
   },
 };
 
-// A masked row has nothing worth copying, so it shows no copy button.
+// A copy would hand over the mask, so a summary with a masked row offers none.
 export const WithMaskedValue: Story = {
   args: {
     label: 'Environment',
