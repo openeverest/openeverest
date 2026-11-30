@@ -323,7 +323,7 @@ func TestRun_Wait_TimesOut(t *testing.T) {
 	assert.Contains(t, err.Error(), "timed out")
 }
 
-func TestRun_WithoutStorage(t *testing.T) {
+func TestRun_VolumeSnapshot(t *testing.T) {
 	t.Parallel()
 
 	var raw map[string]map[string]any
@@ -339,13 +339,15 @@ func TestRun_WithoutStorage(t *testing.T) {
 
 	cr := NewCreateRunner(Config{Pretty: true}, zap.NewNop().Sugar())
 	opts := CreateOptions{
-		Instance:  "my-docdb",
-		Namespace: "everest",
-		Class:     "docdb-snapshot",
-		Cluster:   "main",
+		Instance:       "my-docdb",
+		Namespace:      "everest",
+		Class:          "docdb-snapshot",
+		VolumeSnapshot: true,
+		Cluster:        "main",
 	}
 	err := cr.Run(context.Background(), opts, newConfigPath(t, srv.URL))
 
 	require.NoError(t, err)
-	assert.NotContains(t, raw["spec"], "storageRef", "a class with storageMode None takes no storage")
+	assert.NotContains(t, raw["spec"], "storageRef", "a volume snapshot backup names no storage")
+	assert.Equal(t, map[string]any{}, raw["spec"]["volumeSnapshot"])
 }

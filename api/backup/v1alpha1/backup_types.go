@@ -24,6 +24,7 @@ import (
 // BackupSpec defines the desired state of Backup.
 //
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || self.deletionPolicy != 'Delete'",message="deletionPolicy Delete is not allowed when origin.type is External; use Retain"
+// +kubebuilder:validation:XValidation:rule="has(self.storageRef) != has(self.volumeSnapshot)",message="exactly one of storageRef or volumeSnapshot is required"
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || has(self.storageRef)",message="storageRef is required when origin.type is External"
 type BackupSpec struct {
 	// Origin identifies where this Backup's data comes from: produced by a
@@ -38,11 +39,18 @@ type BackupSpec struct {
 	// StorageRef references a BackupStorage in the same namespace that
 	// defines where the backup data is written. For ProviderManaged classes
 	// the referenced storage must already be registered on the Instance via
-	// .spec.backup.storages so the engine can write to it. Required when the
-	// class's storageMode is Required, the default, and forbidden when it is
-	// None; admission enforces both. Always required for External backups.
+	// .spec.backup.storages so the engine can write to it. Exactly one of
+	// storageRef and volumeSnapshot is set; External backups always set
+	// storageRef.
 	// +optional
 	StorageRef common.ObjectRef `json:"storageRef,omitzero"`
+	// VolumeSnapshot, when set, asks for the backup to be taken as CSI
+	// VolumeSnapshots of the Instance's volumes rather than written to a
+	// BackupStorage. The BackupClass must support volume snapshots
+	// (spec.volumeSnapshot), and the snapshots are taken as configured in
+	// the Instance's spec.backup.volumeSnapshot.
+	// +optional
+	VolumeSnapshot *BackupVolumeSnapshot `json:"volumeSnapshot,omitempty"`
 	// ScheduleName, when set, identifies the InstanceBackupSchedule that
 	// produced this Backup. Backups created via the API or `kubectl apply`
 	// leave this field empty (on-demand). The provider's mirroring loop
@@ -107,6 +115,11 @@ const (
 	// present in a BackupStorage, identified by origin.external.
 	BackupOriginTypeExternal BackupOriginType = "External"
 )
+
+// BackupVolumeSnapshot selects a volume snapshot backup. It carries no
+// settings yet: the snapshots follow the Instance's
+// spec.backup.volumeSnapshot.
+type BackupVolumeSnapshot struct{}
 
 // BackupOrigin describes where a Backup's data comes from. Type selects which
 // variant-specific field is populated.

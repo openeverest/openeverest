@@ -242,47 +242,46 @@ func TestBackupsForReferents(t *testing.T) {
 	)
 }
 
-func TestBackupReconcile_StorageMode(t *testing.T) {
+func TestBackupReconcile_Target(t *testing.T) {
 	t.Parallel()
 
-	class := func(mode backupv1alpha1.BackupStorageMode) *backupv1alpha1.BackupClass {
-		bc := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
-		bc.Spec.StorageMode = mode
+	storageClass := func() *backupv1alpha1.BackupClass {
+		return testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+	}
+	snapshotClass := func() *backupv1alpha1.BackupClass {
+		bc := storageClass()
+		bc.Spec.BackupStorageClasses = nil
+		bc.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
 		return bc
+	}
+	snapshot := func(b *backupv1alpha1.Backup) {
+		b.Spec.StorageRef.Name = ""
+		b.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
 	}
 	tests := []struct {
 		name        string
-		mode        backupv1alpha1.BackupStorageMode
-		storage     string
-		wantState   backupv1alpha1.BackupState
+		class       *backupv1alpha1.BackupClass
+		mutate      func(*backupv1alpha1.Backup)
 		wantMessage string
-		wantSynced  bool
 	}{
+		{name: "class with volume snapshots syncs a volume snapshot backup", class: snapshotClass(), mutate: snapshot},
 		{
-			name:       "class without storage syncs a backup that names none",
-			mode:       backupv1alpha1.BackupStorageModeNone,
-			wantSynced: true,
+			name: "class without storage fails a backup that names one", class: snapshotClass(),
+			wantMessage: `BackupClass "pbm" writes to no BackupStorage`,
 		},
 		{
-			name:        "class without storage fails a backup that names one",
-			mode:        backupv1alpha1.BackupStorageModeNone,
-			storage:     "s3-prod",
-			wantState:   backupv1alpha1.BackupStateFailed,
-			wantMessage: `BackupClass "pbm" has storageMode None`,
-		},
-		{
-			name:        "class with storage fails a backup that names none",
-			mode:        backupv1alpha1.BackupStorageModeRequired,
-			wantState:   backupv1alpha1.BackupStateFailed,
-			wantMessage: `BackupClass "pbm" writes to a BackupStorage`,
+			name: "class without volume snapshots fails a volume snapshot backup", class: storageClass(), mutate: snapshot,
+			wantMessage: `BackupClass "pbm" does not take volume snapshots`,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			b := testBackup("")
-			b.Spec.StorageRef.Name = tc.storage
-			c := newOperationTestClient(class(tc.mode), testOperationInstance(), b)
+			if tc.mutate != nil {
+				tc.mutate(b)
+			}
+			c := newOperationTestClient(tc.class, testOperationInstance(), b)
 			p := &countingBackupProvider{}
 			r := &backupRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
 
@@ -292,13 +291,13 @@ func TestBackupReconcile_StorageMode(t *testing.T) {
 
 			got := &backupv1alpha1.Backup{}
 			require.NoError(t, c.Get(t.Context(), key, got))
-			if tc.wantSynced {
+			if tc.wantMessage == "" {
 				assert.Equal(t, 1, p.backups)
-				assert.Empty(t, got.Status.Path, "a backup without storage has no path in one")
+				assert.Empty(t, got.Status.Path, "a volume snapshot backup has no path in a storage")
 				return
 			}
 			assert.Zero(t, p.backups, "the provider must not be called")
-			assert.Equal(t, tc.wantState, got.Status.State)
+			assert.Equal(t, backupv1alpha1.BackupStateFailed, got.Status.State)
 			assert.Contains(t, got.Status.Message, tc.wantMessage)
 		})
 	}

@@ -199,9 +199,9 @@ spec:
                   StorageRef references a BackupStorage in the same namespace that
                   defines where the backup data is written. For ProviderManaged classes
                   the referenced storage must already be registered on the Instance via
-                  .spec.backup.storages so the engine can write to it. Required when the
-                  class's storageMode is Required, the default, and forbidden when it is
-                  None; admission enforces both. Always required for External backups.
+                  .spec.backup.storages so the engine can write to it. Exactly one of
+                  storageRef and volumeSnapshot is set; External backups always set
+                  storageRef.
                 properties:
                   name:
                     description: Name of the referenced object.
@@ -213,6 +213,14 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+              volumeSnapshot:
+                description: |-
+                  VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                  VolumeSnapshots of the Instance's volumes rather than written to a
+                  BackupStorage. The BackupClass must support volume snapshots
+                  (spec.volumeSnapshot), and the snapshots are taken as configured in
+                  the Instance's spec.backup.volumeSnapshot.
+                type: object
             required:
             - classRef
             - origin
@@ -221,6 +229,8 @@ spec:
             - message: deletionPolicy Delete is not allowed when origin.type is External;
                 use Retain
               rule: self.origin.type != 'External' || self.deletionPolicy != 'Delete'
+            - message: exactly one of storageRef or volumeSnapshot is required
+              rule: has(self.storageRef) != has(self.volumeSnapshot)
             - message: storageRef is required when origin.type is External
               rule: self.origin.type != 'External' || has(self.storageRef)
           status:

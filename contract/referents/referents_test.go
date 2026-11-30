@@ -48,7 +48,7 @@ func TestSentinelsAreInvalidReferences(t *testing.T) {
 		referents.ErrBackupImportUnsupported,
 		referents.ErrBackupClassIncompatible,
 		referents.ErrBackupStorageIncompatible,
-		referents.ErrBackupStorageModeMismatch,
+		referents.ErrBackupTargetUnsupported,
 	} {
 		t.Run(sentinel.Error(), func(t *testing.T) {
 			t.Parallel()

@@ -102,8 +102,7 @@ type InstanceSpec struct {
 	// must be executed by the Instance's provider. Instance must
 	// also have backup enabled and include a storage entry that matches the
 	// storage used by the source Backup so the provider can access the data,
-	// unless the source Backup names no storage, as with a BackupClass whose
-	// storageMode is None.
+	// unless the source Backup is a volume snapshot.
 	// +optional
 	DataSource *backupv1alpha1.DataSource `json:"dataSource,omitempty"`
 
@@ -229,16 +228,16 @@ type PendingMaintenanceAction struct {
 //
 // Schedules and PITR are configured per storage (under
 // .spec.backup.storages[].schedules and .spec.backup.storages[].pitr) so
-// that each storage carries its own backup policy. A BackupClass whose
-// storageMode is None writes to no storage: its schedules go under
-// .spec.backup.schedules instead, and it has no PITR. Schedule names must be
-// unique across all storages on the Instance because engines use them as
-// global identifiers and they appear on mirrored Backup CRs as
+// that each storage carries its own backup policy. Volume snapshot backups
+// write to no storage: they are configured under .spec.backup.volumeSnapshot
+// with their own schedules. Schedule names must be unique across all
+// storages and the volume snapshot schedules on the Instance because engines
+// use them as global identifiers and they appear on mirrored Backup CRs as
 // .spec.scheduleName.
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.storages) || self.storages.all(s1, self.storages.filter(s2, s2.storageRef.name == s1.storageRef.name).size() == 1)",message="storageRef names must be unique across all storages"
 // +kubebuilder:validation:XValidation:rule="!has(self.storages) || self.storages.all(s1, !has(s1.schedules) || s1.schedules.all(sch1, self.storages.filter(s2, has(s2.schedules) && s2.schedules.exists(sch2, sch2.name == sch1.name)).size() <= 1 && s1.schedules.filter(sch2, sch2.name == sch1.name).size() == 1))",message="schedule names must be unique across all storages"
-// +kubebuilder:validation:XValidation:rule="!has(self.schedules) || self.schedules.all(sch1, self.schedules.filter(sch2, sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s, has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))",message="schedule names must be unique across spec.backup.schedules and all storages"
+// +kubebuilder:validation:XValidation:rule="!has(self.volumeSnapshot) || !has(self.volumeSnapshot.schedules) || self.volumeSnapshot.schedules.all(sch1, self.volumeSnapshot.schedules.filter(sch2, sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s, has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))",message="schedule names must be unique across volumeSnapshot.schedules and all storages"
 type InstanceBackupSpec struct {
 	// Enabled toggles the backup feature for this Instance. When false the
 	// runtime skips ConfigureBackup() and the rest of this struct is ignored.
@@ -257,11 +256,28 @@ type InstanceBackupSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=10
 	Storages []InstanceBackupStorage `json:"storages,omitempty"`
-	// Schedules registers recurring backup tasks for a BackupClass whose
-	// storageMode is None, which writes to no BackupStorage and so has no
-	// storage entry to carry them. A class whose storageMode is Required
-	// takes its schedules under .storages[].schedules and rejects these.
-	// Schedule names must be unique across these and all storages.
+	// VolumeSnapshot enables volume snapshot backups, which keep the backup
+	// as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+	// to a BackupStorage. The BackupClass must support them
+	// (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+	// snapshot configuration as it was and reports why on BackupConfigured
+	// and status.backup.volumeSnapshot.
+	// +optional
+	VolumeSnapshot *InstanceBackupVolumeSnapshot `json:"volumeSnapshot,omitempty"`
+}
+
+// InstanceBackupVolumeSnapshot configures volume snapshot backups on an
+// Instance.
+type InstanceBackupVolumeSnapshot struct {
+	// ClassName is the VolumeSnapshotClass the snapshots are taken with.
+	// Empty means the default VolumeSnapshotClass of each volume's CSI
+	// driver. Setting it requires a BackupClass whose
+	// spec.volumeSnapshot.className is Supported.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	ClassName string `json:"className,omitempty"`
+	// Schedules registers recurring volume snapshot backups. Schedule names
+	// must be unique across these and the schedules of all storages.
 	// +optional
 	// +kubebuilder:validation:MaxItems=10
 	Schedules []InstanceBackupSchedule `json:"schedules,omitempty"`
@@ -345,8 +361,8 @@ type BackupScheduleRetention struct {
 type InstanceBackupSchedule struct {
 	// Name uniquely identifies the schedule. The provider uses it as the
 	// schedule key on the engine and as the value of Backup.spec.scheduleName
-	// on mirrored Backup CRs. Names must be unique across all storages on
-	// the Instance.
+	// on mirrored Backup CRs. Names must be unique across all storages and
+	// the volume snapshot schedules of the Instance.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
@@ -612,6 +628,23 @@ type InstanceBackupStatus struct {
 	// +listMapKey=name
 	// +optional
 	Storages []InstanceBackupStorageStatus `json:"storages,omitempty"`
+	// VolumeSnapshot reports the volume snapshot configuration of
+	// spec.backup.volumeSnapshot.
+	// +optional
+	VolumeSnapshot *InstanceBackupVolumeSnapshotStatus `json:"volumeSnapshot,omitempty"`
+}
+
+// InstanceBackupVolumeSnapshotStatus reports whether
+// spec.backup.volumeSnapshot is configured on the engine.
+type InstanceBackupVolumeSnapshotStatus struct {
+	// Reason is why the volume snapshot configuration is not applied to the
+	// engine as specified, empty when it is. The engine keeps its last
+	// configuration meanwhile.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// Message explains Reason.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // InstanceBackupStorageStatus reports the observed backup state of a single
@@ -1085,9 +1118,23 @@ const (
 	// settings of a BackupStorage.
 	ReasonTLSOptionUnsupported = "TLSOptionUnsupported"
 
-	// ReasonBackupStoragesUnusable indicates more than one entry of
-	// spec.backup.storages is not configured; status.backup.storages names
-	// each entry's reason.
+	// ReasonVolumeSnapshotUnsupported indicates the Instance sets
+	// spec.backup.volumeSnapshot and its BackupClass does not support volume
+	// snapshots.
+	ReasonVolumeSnapshotUnsupported = "VolumeSnapshotUnsupported"
+
+	// ReasonVolumeSnapshotOptionUnsupported indicates
+	// spec.backup.volumeSnapshot sets an option its BackupClass does not
+	// support, such as className.
+	ReasonVolumeSnapshotOptionUnsupported = "VolumeSnapshotOptionUnsupported"
+
+	// ReasonVolumeSnapshotRejected indicates the provider cannot configure
+	// spec.backup.volumeSnapshot on the engine.
+	ReasonVolumeSnapshotRejected = "VolumeSnapshotRejected"
+
+	// ReasonBackupStoragesUnusable indicates more than one backup target,
+	// entries of spec.backup.storages or spec.backup.volumeSnapshot, is not
+	// configured; status.backup names each one's reason.
 	ReasonBackupStoragesUnusable = "BackupStoragesUnusable"
 )
 

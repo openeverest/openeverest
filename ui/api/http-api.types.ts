@@ -1945,65 +1945,6 @@ export interface components {
                      */
                     enabled: boolean;
                     /**
-                     * @description Schedules registers recurring backup tasks for a BackupClass whose
-                     *     storageMode is None, which writes to no BackupStorage and so has no
-                     *     storage entry to carry them. A class whose storageMode is Required
-                     *     takes its schedules under .storages[].schedules and rejects these.
-                     *     Schedule names must be unique across these and all storages.
-                     */
-                    schedules?: {
-                        /**
-                         * @description Cron is a standard 5-field cron expression. The provider may reject
-                         *     expressions the engine does not support.
-                         */
-                        cron: string;
-                        /**
-                         * @description Enabled toggles the schedule. A disabled schedule is removed from
-                         *     the engine without losing its definition on the Instance.
-                         */
-                        enabled: boolean;
-                        /**
-                         * @description Name uniquely identifies the schedule. The provider uses it as the
-                         *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                         *     on mirrored Backup CRs. Names must be unique across all storages on
-                         *     the Instance.
-                         */
-                        name: string;
-                        /**
-                         * @description Parameters is schedule-specific structured configuration validated
-                         *     against the BackupClass's .spec.parametersSchema. When unset the
-                         *     provider falls back to engine defaults. The schema is the same as for
-                         *     Backup.spec.parameters but applied per-schedule rather than
-                         *     per-backup-run.
-                         */
-                        parameters?: Record<string, never>;
-                        /**
-                         * @description Retention configures count-based or time-based backup retention for
-                         *     this schedule. Unset keeps all backups.
-                         */
-                        retention?: {
-                            /**
-                             * Format: int32
-                             * @description Count is the number of recent backups to keep when Type is count.
-                             *     Required when Type is count (minimum 1). Forbidden when Type is time.
-                             *     Omit Retention on the schedule to keep all backups.
-                             */
-                            count?: number;
-                            /**
-                             * @description Duration is the recovery window when Type is time, in the form
-                             *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                             *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
-                             */
-                            duration?: string;
-                            /**
-                             * @description Type selects count-based or time-based retention.
-                             * @default count
-                             * @enum {string}
-                             */
-                            type: "count" | "time";
-                        };
-                    }[];
-                    /**
                      * @description Storages registers BackupStorages on the engine. Each entry references
                      *     a BackupStorage resource in the same namespace; the BackupStorage name
                      *     is also the storage key the engine uses and the value that Backup CRs
@@ -2049,8 +1990,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -2097,6 +2038,79 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. The provider uses it as the
+                             *     schedule key on the engine and as the value of Backup.spec.scheduleName
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Parameters is schedule-specific structured configuration validated
+                             *     against the BackupClass's .spec.parametersSchema. When unset the
+                             *     provider falls back to engine defaults. The schema is the same as for
+                             *     Backup.spec.parameters but applied per-schedule rather than
+                             *     per-backup-run.
+                             */
+                            parameters?: Record<string, never>;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -3020,8 +3034,7 @@ export interface components {
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
                  *     storage used by the source Backup so the provider can access the data,
-                 *     unless the source Backup names no storage, as with a BackupClass whose
-                 *     storageMode is None.
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -3352,65 +3365,6 @@ export interface components {
                      */
                     enabled: boolean;
                     /**
-                     * @description Schedules registers recurring backup tasks for a BackupClass whose
-                     *     storageMode is None, which writes to no BackupStorage and so has no
-                     *     storage entry to carry them. A class whose storageMode is Required
-                     *     takes its schedules under .storages[].schedules and rejects these.
-                     *     Schedule names must be unique across these and all storages.
-                     */
-                    schedules?: {
-                        /**
-                         * @description Cron is a standard 5-field cron expression. The provider may reject
-                         *     expressions the engine does not support.
-                         */
-                        cron: string;
-                        /**
-                         * @description Enabled toggles the schedule. A disabled schedule is removed from
-                         *     the engine without losing its definition on the Instance.
-                         */
-                        enabled: boolean;
-                        /**
-                         * @description Name uniquely identifies the schedule. The provider uses it as the
-                         *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                         *     on mirrored Backup CRs. Names must be unique across all storages on
-                         *     the Instance.
-                         */
-                        name: string;
-                        /**
-                         * @description Parameters is schedule-specific structured configuration validated
-                         *     against the BackupClass's .spec.parametersSchema. When unset the
-                         *     provider falls back to engine defaults. The schema is the same as for
-                         *     Backup.spec.parameters but applied per-schedule rather than
-                         *     per-backup-run.
-                         */
-                        parameters?: Record<string, never>;
-                        /**
-                         * @description Retention configures count-based or time-based backup retention for
-                         *     this schedule. Unset keeps all backups.
-                         */
-                        retention?: {
-                            /**
-                             * Format: int32
-                             * @description Count is the number of recent backups to keep when Type is count.
-                             *     Required when Type is count (minimum 1). Forbidden when Type is time.
-                             *     Omit Retention on the schedule to keep all backups.
-                             */
-                            count?: number;
-                            /**
-                             * @description Duration is the recovery window when Type is time, in the form
-                             *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                             *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
-                             */
-                            duration?: string;
-                            /**
-                             * @description Type selects count-based or time-based retention.
-                             * @default count
-                             * @enum {string}
-                             */
-                            type: "count" | "time";
-                        };
-                    }[];
-                    /**
                      * @description Storages registers BackupStorages on the engine. Each entry references
                      *     a BackupStorage resource in the same namespace; the BackupStorage name
                      *     is also the storage key the engine uses and the value that Backup CRs
@@ -3456,8 +3410,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -3504,6 +3458,79 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. The provider uses it as the
+                             *     schedule key on the engine and as the value of Backup.spec.scheduleName
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Parameters is schedule-specific structured configuration validated
+                             *     against the BackupClass's .spec.parametersSchema. When unset the
+                             *     provider falls back to engine defaults. The schema is the same as for
+                             *     Backup.spec.parameters but applied per-schedule rather than
+                             *     per-backup-run.
+                             */
+                            parameters?: Record<string, never>;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -4427,8 +4454,7 @@ export interface components {
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
                  *     storage used by the source Backup so the provider can access the data,
-                 *     unless the source Backup names no storage, as with a BackupClass whose
-                 *     storageMode is None.
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -5100,65 +5126,6 @@ export interface components {
                      */
                     enabled: boolean;
                     /**
-                     * @description Schedules registers recurring backup tasks for a BackupClass whose
-                     *     storageMode is None, which writes to no BackupStorage and so has no
-                     *     storage entry to carry them. A class whose storageMode is Required
-                     *     takes its schedules under .storages[].schedules and rejects these.
-                     *     Schedule names must be unique across these and all storages.
-                     */
-                    schedules?: {
-                        /**
-                         * @description Cron is a standard 5-field cron expression. The provider may reject
-                         *     expressions the engine does not support.
-                         */
-                        cron: string;
-                        /**
-                         * @description Enabled toggles the schedule. A disabled schedule is removed from
-                         *     the engine without losing its definition on the Instance.
-                         */
-                        enabled: boolean;
-                        /**
-                         * @description Name uniquely identifies the schedule. The provider uses it as the
-                         *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                         *     on mirrored Backup CRs. Names must be unique across all storages on
-                         *     the Instance.
-                         */
-                        name: string;
-                        /**
-                         * @description Parameters is schedule-specific structured configuration validated
-                         *     against the BackupClass's .spec.parametersSchema. When unset the
-                         *     provider falls back to engine defaults. The schema is the same as for
-                         *     Backup.spec.parameters but applied per-schedule rather than
-                         *     per-backup-run.
-                         */
-                        parameters?: Record<string, never>;
-                        /**
-                         * @description Retention configures count-based or time-based backup retention for
-                         *     this schedule. Unset keeps all backups.
-                         */
-                        retention?: {
-                            /**
-                             * Format: int32
-                             * @description Count is the number of recent backups to keep when Type is count.
-                             *     Required when Type is count (minimum 1). Forbidden when Type is time.
-                             *     Omit Retention on the schedule to keep all backups.
-                             */
-                            count?: number;
-                            /**
-                             * @description Duration is the recovery window when Type is time, in the form
-                             *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                             *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
-                             */
-                            duration?: string;
-                            /**
-                             * @description Type selects count-based or time-based retention.
-                             * @default count
-                             * @enum {string}
-                             */
-                            type: "count" | "time";
-                        };
-                    }[];
-                    /**
                      * @description Storages registers BackupStorages on the engine. Each entry references
                      *     a BackupStorage resource in the same namespace; the BackupStorage name
                      *     is also the storage key the engine uses and the value that Backup CRs
@@ -5204,8 +5171,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -5252,6 +5219,79 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. The provider uses it as the
+                             *     schedule key on the engine and as the value of Backup.spec.scheduleName
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Parameters is schedule-specific structured configuration validated
+                             *     against the BackupClass's .spec.parametersSchema. When unset the
+                             *     provider falls back to engine defaults. The schema is the same as for
+                             *     Backup.spec.parameters but applied per-schedule rather than
+                             *     per-backup-run.
+                             */
+                            parameters?: Record<string, never>;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -6175,8 +6215,7 @@ export interface components {
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
                  *     storage used by the source Backup so the provider can access the data,
-                 *     unless the source Backup names no storage, as with a BackupClass whose
-                 *     storageMode is None.
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -6461,6 +6500,20 @@ export interface components {
                          */
                         reason?: string;
                     }[];
+                    /**
+                     * @description VolumeSnapshot reports the volume snapshot configuration of
+                     *     spec.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /** @description Message explains Reason. */
+                        message?: string;
+                        /**
+                         * @description Reason is why the volume snapshot configuration is not applied to the
+                         *     engine as specified, empty when it is. The engine keeps its last
+                         *     configuration meanwhile.
+                         */
+                        reason?: string;
+                    };
                 };
                 /** @description Components reports how many pods each component has and how many are Ready. */
                 components?: {
@@ -6995,14 +7048,22 @@ export interface components {
                  * @description StorageRef references a BackupStorage in the same namespace that
                  *     defines where the backup data is written. For ProviderManaged classes
                  *     the referenced storage must already be registered on the Instance via
-                 *     .spec.backup.storages so the engine can write to it. Required when the
-                 *     class's storageMode is Required, the default, and forbidden when it is
-                 *     None; admission enforces both. Always required for External backups.
+                 *     .spec.backup.storages so the engine can write to it. Exactly one of
+                 *     storageRef and volumeSnapshot is set; External backups always set
+                 *     storageRef.
                  */
                 storageRef?: {
                     /** @description Name of the referenced object. */
                     name: string;
                 };
+                /**
+                 * @description VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                 *     VolumeSnapshots of the Instance's volumes rather than written to a
+                 *     BackupStorage. The BackupClass must support volume snapshots
+                 *     (spec.volumeSnapshot), and the snapshots are taken as configured in
+                 *     the Instance's spec.backup.volumeSnapshot.
+                 */
+                volumeSnapshot?: Record<string, never>;
             };
             /** @description BackupStatus defines the observed state of Backup. */
             status?: {
@@ -7366,8 +7427,8 @@ export interface components {
                  * @description BackupStorageClasses lists the BackupStorageClasses the class's executor
                  *     can write to, each with the authentication modes it supports. A
                  *     BackupStorage is usable with the class only when both its class and
-                 *     its authentication mode are listed. Required, with at least one entry,
-                 *     unless storageMode is None, which forbids it.
+                 *     its authentication mode are listed. Optional for a class that takes
+                 *     only volume snapshots; a class needs this, volumeSnapshot, or both.
                  */
                 backupStorageClasses?: {
                     /**
@@ -7528,16 +7589,6 @@ export interface components {
                     openAPIV3Schema?: unknown;
                 };
                 /**
-                 * @description StorageMode says whether the class's backups are written to a
-                 *     BackupStorage. Required, the default, means they are. None means the
-                 *     executor keeps them without one, for example as CSI VolumeSnapshots:
-                 *     backupStorageClasses must then be empty, and supportsImport and
-                 *     providerManaged.supportsPITR false.
-                 * @default Required
-                 * @enum {string}
-                 */
-                storageMode?: "Required" | "None";
-                /**
                  * @description SupportsImport indicates whether the owner of this class can discover and
                  *     import restorable backups already sitting in a BackupStorage.
                  */
@@ -7550,6 +7601,24 @@ export interface components {
                  *     (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
                  */
                 uiSchema?: Record<string, never>;
+                /**
+                 * @description VolumeSnapshot, when set, means the class's executor can back up an
+                 *     Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+                 *     copied anywhere: the storage system keeps them next to the volumes. An
+                 *     Instance enables them under spec.backup.volumeSnapshot, and a Backup
+                 *     asks for one with spec.volumeSnapshot instead of spec.storageRef.
+                 */
+                volumeSnapshot?: {
+                    /**
+                     * @description ClassName is whether an Instance can choose the VolumeSnapshotClass
+                     *     with spec.backup.volumeSnapshot.className. None means the executor
+                     *     always uses the default VolumeSnapshotClass of each volume's CSI
+                     *     driver.
+                     * @default None
+                     * @enum {string}
+                     */
+                    className?: "Supported" | "None";
+                };
             };
             /**
              * @description BackupClassStatus defines the observed state of BackupClass. It has two

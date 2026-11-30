@@ -203,6 +203,9 @@ type pass struct {
 	// backupStorages are the Instance's backup storage entries with the
 	// verdicts that decide whether each can be configured.
 	backupStorages []controller.ResolvedBackupStorage
+	// volumeSnapshot is the Instance's volume snapshot configuration with
+	// its verdict, nil when it sets none.
+	volumeSnapshot *controller.ResolvedVolumeSnapshot
 	podsObserved   bool
 	// version is the version bundle the provider was handed.
 	version string
@@ -496,7 +499,6 @@ func (p *pass) withdrawBackupVerdict() {
 		v1alpha1.ReasonBackupClassPending,
 		controller.LimitsExceededReason,
 		controller.PITRConfigInvalidReason,
-		controller.StorageModeMismatchReason,
 	}
 	if slices.Contains(issued, c.Reason) {
 		meta.RemoveStatusCondition(&p.in.Status.Conditions, v1alpha1.ConditionBackupConfigured)

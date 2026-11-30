@@ -89,7 +89,7 @@ func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *
 	if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionCreate, object); err != nil {
 		return nil, err
 	}
-	// A Backup of a class without storage names none to authorize.
+	// A volume snapshot Backup names no storage to authorize.
 	if name := backup.Spec.StorageRef.Name; name != "" {
 		storageObject := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 		if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, storageObject); err != nil {

@@ -178,12 +178,12 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 	}
 
 	// A Backup that has not started waits for its storage; the watches
-	// enqueue it once the storage and its credentials exist.
-	// A Backup of a class without storage has none to wait for. Admission
-	// rejects one whose storageRef does not fit its class, but a Backup
-	// created while its class was missing was not checked.
+	// enqueue it once the storage and its credentials exist. A volume
+	// snapshot Backup has none to wait for. Admission rejects a Backup whose
+	// class does not support its target, but one created while its class
+	// was missing was not checked.
 	if backup.Status.State == "" || backup.Status.State == backupv1alpha1.BackupStatePending {
-		if err := referents.ValidateBackupStorageMode(backup, bc); err != nil {
+		if err := referents.ValidateBackupTarget(backup, bc); err != nil {
 			backup.Status.State = backupv1alpha1.BackupStateFailed
 			backup.Status.Message = err.Error()
 			return reconcile.Result{}, r.updateStatus(ctx, backup, bc)

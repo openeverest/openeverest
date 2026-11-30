@@ -109,6 +109,16 @@ type Context struct {
 	// RejectBackupStorage, keyed by BackupStorage name.
 	backupStorageRejections map[string]backupStorageRejection
 
+	// volumeSnapshot caches BackupVolumeSnapshot for the pass, and
+	// volumeSnapshotResolved says it was resolved; the reconciler reads the
+	// verdict back after Sync.
+	volumeSnapshot         *ResolvedVolumeSnapshot
+	volumeSnapshotResolved bool
+
+	// volumeSnapshotRejection holds the verdict staged with
+	// RejectVolumeSnapshot.
+	volumeSnapshotRejection *backupStorageRejection
+
 	// backupPathStyle is how the provider lays out backup paths, set by
 	// the runtime from BackupPathStyleProvider.
 	backupPathStyle backupv1alpha1.BackupPathStyle
@@ -1336,7 +1346,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 	// 3. Target Instance must register the same BackupStorage as the source so
 	// the provider can read the data. Only enforceable when the source pins a
 	// single storage; a point-in-time source named by Instance alone does not,
-	// and a Backup of a class whose storageMode is None names none.
+	// and a volume snapshot Backup names none.
 	if origin.storageName != "" &&
 		(c.in.Spec.Backup == nil || !hasInstanceStorage(c.in.Spec.Backup, origin.storageName)) {
 		s := DataSourceStatus{

@@ -55,7 +55,8 @@ func class(name string, compatibility backupv1alpha1.Compatibility, reason strin
 				ProviderRef:  common.ObjectRef{Name: provider},
 				SupportsPITR: true,
 			},
-			SupportsImport: true,
+			SupportsImport:       true,
+			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: s3.Name}},
 		},
 		Status: backupv1alpha1.BackupClassStatus{
 			Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
@@ -65,14 +66,23 @@ func class(name string, compatibility backupv1alpha1.Compatibility, reason strin
 	}
 }
 
-// snapshotClass returns a Compatible class executed by provider that writes
-// to no BackupStorage.
+// snapshotClass returns a Compatible class executed by provider that takes
+// only volume snapshots.
 func snapshotClass() *backupv1alpha1.BackupClass {
 	c := class("snapshots", backupv1alpha1.CompatibilityCompatible, "")
-	c.Spec.StorageMode = backupv1alpha1.BackupStorageModeNone
+	c.Spec.BackupStorageClasses = nil
+	c.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
 	c.Spec.SupportsImport = false
 	c.Spec.ProviderManaged.SupportsPITR = false
 	return c
+}
+
+// snapshotBackup returns a volume snapshot Backup of origin with the class
+// className.
+func snapshotBackup(className string, origin *common.ObjectRef) *backupv1alpha1.Backup {
+	b := backup("b", className, "", origin)
+	b.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
+	return b
 }
 
 // storage returns an s3 storage whose verdict for c, computed from the
@@ -261,27 +271,27 @@ func TestBackup(t *testing.T) {
 			},
 		},
 		{
-			name:    "class without storage and a backup that names none",
-			backup:  backup("b", "snapshots", "", onDB),
+			name:    "volume snapshot backup of a class that takes them",
+			backup:  snapshotBackup("snapshots", onDB),
 			objects: []client.Object{db, snapshotClass()},
 		},
 		{
-			name:    "class without storage and a backup that names one",
+			name:    "storage backup of a class that takes only volume snapshots",
 			backup:  backup("b", "snapshots", "aws", onDB),
 			objects: []client.Object{db, snapshotClass(), aws},
 			want: outcome{
-				denied:   referents.ErrBackupStorageModeMismatch,
-				reason:   `BackupClass "snapshots" has storageMode None`,
+				denied:   referents.ErrBackupTargetUnsupported,
+				reason:   `BackupClass "snapshots" writes to no BackupStorage`,
 				warnings: []string{`BackupStorage "aws" is Pending for BackupClass "snapshots"`},
 			},
 		},
 		{
-			name:    "class with storage and a backup that names none",
-			backup:  backup("b", "pbm", "", onDB),
+			name:    "volume snapshot backup of a class that takes none",
+			backup:  snapshotBackup("pbm", onDB),
 			objects: []client.Object{db, pbm},
 			want: outcome{
-				denied: referents.ErrBackupStorageModeMismatch,
-				reason: `BackupClass "pbm" writes to a BackupStorage, so spec.storageRef is required`,
+				denied: referents.ErrBackupTargetUnsupported,
+				reason: `BackupClass "pbm" does not take volume snapshots`,
 			},
 		},
 		{

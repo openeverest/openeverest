@@ -40,6 +40,7 @@ type CreateOptions struct {
 	Namespace      string
 	Class          string
 	Storage        string
+	VolumeSnapshot bool
 	Name           string
 	DeletionPolicy string
 	Cluster        string
@@ -88,6 +89,9 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 		backup.Spec.StorageRef = &struct {
 			Name string `json:"name"`
 		}{Name: opts.Storage}
+	}
+	if opts.VolumeSnapshot {
+		backup.Spec.VolumeSnapshot = &map[string]any{}
 	}
 	if opts.DeletionPolicy != "" {
 		policy := client.BackupSpecDeletionPolicy(opts.DeletionPolicy)

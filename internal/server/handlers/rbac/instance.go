@@ -373,9 +373,9 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 			schedulesChanged = true
 		}
 	}
-	// Schedules of a class without storage sit outside any storage entry.
-	if len(backup.Schedules) > 0 &&
-		((backup.Enabled && !current.Enabled) || !reflect.DeepEqual(backup.Schedules, current.Schedules)) {
+	// Volume snapshot schedules sit outside any storage entry.
+	if schedules := volumeSnapshotSchedules(backup); len(schedules) > 0 &&
+		((backup.Enabled && !current.Enabled) || !reflect.DeepEqual(schedules, volumeSnapshotSchedules(current))) {
 		schedulesChanged = true
 	}
 	if !requireBackupCreate || !schedulesChanged {
@@ -383,6 +383,13 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 	}
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 	return h.enforce(ctx, rbac.ResourceBackups, rbac.ActionCreate, object)
+}
+
+func volumeSnapshotSchedules(backup *corev1alpha1.InstanceBackupSpec) []corev1alpha1.InstanceBackupSchedule {
+	if backup.VolumeSnapshot == nil {
+		return nil
+	}
+	return backup.VolumeSnapshot.Schedules
 }
 
 // startsBackups reports whether storage adds, changes or switches on a

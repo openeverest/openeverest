@@ -84,39 +84,35 @@ func LimitErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) fiel
 				))
 			}
 		}
-		// A class without storage has a single, implicit location, so its
-		// schedules count as those of one storage.
-		if schedules := in.Spec.Backup.Schedules; len(schedules) > int(*limits.MaxSchedulesPerStorage) {
+		// Volume snapshots are one more backup target, so their schedules
+		// count as those of one storage.
+		if vs := in.Spec.Backup.VolumeSnapshot; vs != nil && len(vs.Schedules) > int(*limits.MaxSchedulesPerStorage) {
 			errs = append(errs, field.TooMany(
-				field.NewPath("spec", "backup", "schedules"), len(schedules), int(*limits.MaxSchedulesPerStorage),
+				field.NewPath("spec", "backup", "volumeSnapshot", "schedules"), len(vs.Schedules), int(*limits.MaxSchedulesPerStorage),
 			))
 		}
 	}
 	return errs
 }
 
-// StorageModeErrors returns where the backup configuration of in does not fit
-// the storageMode of bc: storages for a class whose storageMode is None, or
-// storage-less schedules for one whose storageMode is Required. It returns
-// nothing when in has backups off or bc is not ProviderManaged.
-func StorageModeErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) field.ErrorList {
-	if !applies(in, bc) {
-		return nil
+// VolumeSnapshotIssue returns why the spec.backup.volumeSnapshot of in must
+// not be configured with bc: the class takes no volume snapshots, or in sets
+// an option the class does not support. It returns nothing when in has
+// backups off or no volumeSnapshot, or bc is nil or not ProviderManaged.
+func VolumeSnapshotIssue(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) (string, string) {
+	if !applies(in, bc) || in.Spec.Backup.VolumeSnapshot == nil {
+		return "", ""
 	}
-	if bc.Spec.RequiresStorage() {
-		if len(in.Spec.Backup.Schedules) > 0 {
-			return field.ErrorList{field.Forbidden(field.NewPath("spec", "backup", "schedules"), fmt.Sprintf(
-				"backup class %s writes to a BackupStorage: configure schedules under spec.backup.storages[].schedules", bc.Name,
-			))}
-		}
-		return nil
+	support := bc.Spec.VolumeSnapshot
+	if support == nil {
+		return corev1alpha1.ReasonVolumeSnapshotUnsupported,
+			fmt.Sprintf("backup class %s does not take volume snapshots", bc.Name)
 	}
-	if len(in.Spec.Backup.Storages) > 0 {
-		return field.ErrorList{field.Forbidden(field.NewPath("spec", "backup", "storages"), fmt.Sprintf(
-			"backup class %s has storageMode None and writes to no BackupStorage: configure schedules under spec.backup.schedules", bc.Name,
-		))}
+	if in.Spec.Backup.VolumeSnapshot.ClassName != "" && support.ClassName != backupv1alpha1.VolumeSnapshotOptionSupported {
+		return corev1alpha1.ReasonVolumeSnapshotOptionUnsupported,
+			fmt.Sprintf("backup class %s does not support choosing the VolumeSnapshotClass: unset className", bc.Name)
 	}
-	return nil
+	return "", ""
 }
 
 // PITRErrors returns the per-storage PITR parameters that the

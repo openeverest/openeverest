@@ -77,8 +77,8 @@ func (d Decision) Warnings() []string {
 // Backup decides whether b may be created. Its class's verdict for the
 // Provider of its Instance, or for an External backup the Provider that
 // executes the class, and its storage's verdict for the class must not be
-// Incompatible, and it must name a storage if and only if its class writes to
-// one.
+// Incompatible, and its class must support where it is kept: a BackupStorage
+// or volume snapshots.
 func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, error) {
 	j := newJudge(r, "Backup", b.GetNamespace())
 
@@ -106,7 +106,7 @@ func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, 
 	if class == nil {
 		return j.d, nil
 	}
-	if err := referents.ValidateBackupStorageMode(b, class); err != nil {
+	if err := referents.ValidateBackupTarget(b, class); err != nil {
 		j.deny(err)
 	}
 

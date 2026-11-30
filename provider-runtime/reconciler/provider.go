@@ -640,8 +640,6 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 			reason = controller.PITRConfigInvalidReason
 		case errors.Is(err, controller.ErrBackupClassLimitsExceeded):
 			reason = controller.LimitsExceededReason
-		case errors.Is(err, controller.ErrBackupStorageModeMismatch):
-			reason = controller.StorageModeMismatchReason
 		default:
 			return false, err
 		}
@@ -741,8 +739,15 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 		return false, err
 	}
 	p.backupStorages = backupStorages
+	volumeSnapshot, err := r.judgedVolumeSnapshot(syncCtx, in)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "Judging the volume snapshot configuration failed")
+
+		return false, err
+	}
+	p.volumeSnapshot = volumeSnapshot
 	if r.isBackupProvider() {
-		setBackupConfigured(p, backupStorages)
+		setBackupConfigured(p, backupStorages, volumeSnapshot)
 	}
 
 	// Flush the actions Context.RequestMaintenance held during Sync. The
@@ -826,7 +831,7 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 		}
 	}
 	if reports || r.isBackupProvider() {
-		setBackupStatus(in, p.backupStorages, reported)
+		setBackupStatus(in, p.backupStorages, p.volumeSnapshot, reported)
 	}
 
 	// Freeze the effective bundle name in status so it remains stable across
@@ -1304,18 +1309,14 @@ func fetchBackupClassForInstance(ctx context.Context, c client.Client, in *v1alp
 
 // validateInstanceBackupConfig enforces the generic backup configuration
 // rules declared on a ProviderManaged BackupClass against an Instance's
-// .spec.backup: the storage mode, the numeric limits (maxStorages, maxPITREnabledStorages,
+// .spec.backup: the numeric limits (maxStorages, maxPITREnabledStorages,
 // maxSchedulesPerStorage) and the per-storage PITR config schema. It is a
 // no-op when no class is referenced or when the class is Job-mode. Returns
-// the sentinels controller.ErrBackupStorageModeMismatch,
-// controller.ErrBackupClassLimitsExceeded and controller.ErrPITRConfigInvalid
-// that providers see via the helpers.
+// the sentinels controller.ErrBackupClassLimitsExceeded and
+// controller.ErrPITRConfigInvalid that providers see via the helpers.
 func validateInstanceBackupConfig(ctx context.Context, c client.Client, in *v1alpha1.Instance) error {
 	bc, err := fetchBackupClassForInstance(ctx, c, in)
 	if err != nil {
-		return err
-	}
-	if err := controller.ValidateInstanceBackupStorageMode(in, bc); err != nil {
 		return err
 	}
 	if err := controller.ValidateInstanceBackupAgainstClass(in, bc); err != nil {
