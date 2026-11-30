@@ -181,7 +181,11 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
       setAuthStatus('loggedOut');
       clearAccessToken();
       localStorage.removeItem('everestToken');
+      const pendingRedirect = sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY);
       sessionStorage.clear();
+      if (!clearRedirect && pendingRedirect !== null) {
+        sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
+      }
       if (clearRedirect) {
         setRedirect(null);
       }

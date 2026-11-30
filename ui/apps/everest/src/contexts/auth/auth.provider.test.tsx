@@ -13,8 +13,16 @@
 // limitations under the License.
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, act } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  act,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import React from 'react';
+import { AuthContext } from 'contexts/auth';
+import { POST_LOGIN_REDIRECT_KEY } from './auth.utils';
 
 // Mock oidc-react
 const mockUserManager = {
@@ -235,6 +243,59 @@ describe('AuthProvider — SSO renewal', () => {
         subject_token: 'idp-id-token',
         subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
       })
+    );
+  });
+});
+
+describe('AuthProvider — post-login redirect cleanup', () => {
+  const pendingRedirect = '/settings/namespaces?probe=sso';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    mockGetAccessToken.mockReturnValue(null);
+    mockRefreshSession.mockResolvedValue(null);
+  });
+
+  it('preserves the pending redirect when bootstrap finds no session', async () => {
+    sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
+
+    render(
+      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+        <div />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(mockUserManager.removeUser).toHaveBeenCalledOnce()
+    );
+
+    expect(sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)).toBe(
+      pendingRedirect
+    );
+  });
+
+  it('clears the pending redirect on explicit logout', async () => {
+    render(
+      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+        <AuthContext.Consumer>
+          {({ logout }) => (
+            <button onClick={() => void logout()}>Log out</button>
+          )}
+        </AuthContext.Consumer>
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(mockUserManager.removeUser).toHaveBeenCalledOnce()
+    );
+    sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+
+    await waitFor(() =>
+      expect(sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)).toBeNull()
     );
   });
 });
