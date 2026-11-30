@@ -369,7 +369,7 @@ such as a list of objects, adds its `RowsFieldKind` and its row template there, 
 the codec registry.
 
 A read-only view (wizard preview, instance overview) shows either as ui-lib's `KeyValueSummary`:
-an entry-count chip that opens a table, with a key column only when the entries have keys.
+an entry count that opens a table in a dialog, with a key column only when the entries have keys.
 
 ## Section edit modal flow
 
