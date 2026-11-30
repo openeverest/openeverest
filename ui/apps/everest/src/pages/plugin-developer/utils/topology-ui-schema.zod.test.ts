@@ -139,24 +139,29 @@ describe('topologyUISchemasSchema', () => {
     expect(topologyUISchemasSchema.safeParse(ordered).success).toBe(true);
   });
 
-  it('accepts groupParams.direction row or column', () => {
-    const withDirection = {
-      t: {
-        sections: {
-          s: {
-            components: {
-              g: {
-                uiType: 'group',
-                groupParams: { direction: 'row' },
-                components: { cpu: { uiType: 'number' } },
+  it.each(['row', 'column'])(
+    'accepts groupParams.direction %s',
+    (direction) => {
+      const withDirection = {
+        t: {
+          sections: {
+            s: {
+              components: {
+                g: {
+                  uiType: 'group',
+                  groupParams: { direction },
+                  components: { cpu: { uiType: 'number' } },
+                },
               },
             },
           },
         },
-      },
-    };
-    expect(topologyUISchemasSchema.safeParse(withDirection).success).toBe(true);
-  });
+      };
+      expect(topologyUISchemasSchema.safeParse(withDirection).success).toBe(
+        true
+      );
+    }
+  );
 
   it('accepts bordered with groupParams.direction', () => {
     const borderedRow = {

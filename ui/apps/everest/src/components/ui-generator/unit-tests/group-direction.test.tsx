@@ -82,49 +82,62 @@ describe('UIGenerator - groupParams.direction', () => {
         .getByTestId('text-input-spec.cpu')
         .closest('[data-group-direction]')
     ).toHaveAttribute('data-group-direction', GroupDirection.Column);
-  });
-
-  it('lays out direct children in a row when direction is row', () => {
-    const schema = preprocessSchema({
-      [TOPOLOGY]: {
-        sections: {
-          resources: {
-            components: {
-              resources: {
-                uiType: 'group',
-                groupParams: { direction: GroupDirection.Row },
-                components: {
-                  cpu: {
-                    uiType: FieldType.Text,
-                    path: 'spec.cpu',
-                    fieldParams: { label: 'CPU' },
-                  },
-                  memory: {
-                    uiType: FieldType.Text,
-                    path: 'spec.memory',
-                    fieldParams: { label: 'Memory' },
-                  },
-                },
-                componentsOrder: ['cpu', 'memory'],
-              },
-            },
-          },
-        },
-      },
-    });
-
-    render(
-      <TestWrapper>
-        <FormWrapper schema={schema} />
-      </TestWrapper>
-    );
-
     expect(
       screen
         .getByTestId('text-input-spec.cpu')
         .closest('[data-group-direction]')
-    ).toHaveAttribute('data-group-direction', GroupDirection.Row);
+    ).toHaveStyle({ display: 'flex', flexDirection: 'column' });
   });
+
+  it.each([GroupDirection.Row, GroupDirection.Column])(
+    'lays out direct children in the %s direction',
+    (direction) => {
+      const schema = preprocessSchema({
+        [TOPOLOGY]: {
+          sections: {
+            resources: {
+              components: {
+                resources: {
+                  uiType: 'group',
+                  groupParams: { direction },
+                  components: {
+                    cpu: {
+                      uiType: FieldType.Text,
+                      path: 'spec.cpu',
+                      fieldParams: { label: 'CPU' },
+                    },
+                    memory: {
+                      uiType: FieldType.Text,
+                      path: 'spec.memory',
+                      fieldParams: { label: 'Memory' },
+                    },
+                  },
+                  componentsOrder: ['cpu', 'memory'],
+                },
+              },
+            },
+          },
+        },
+      });
+
+      render(
+        <TestWrapper>
+          <FormWrapper schema={schema} />
+        </TestWrapper>
+      );
+
+      expect(
+        screen
+          .getByTestId('text-input-spec.cpu')
+          .closest('[data-group-direction]')
+      ).toHaveAttribute('data-group-direction', direction);
+      expect(
+        screen
+          .getByTestId('text-input-spec.cpu')
+          .closest('[data-group-direction]')
+      ).toHaveStyle({ display: 'flex', flexDirection: direction });
+    }
+  );
 
   it('composes bordered chrome with a row body', () => {
     const schema = preprocessSchema({
@@ -169,9 +182,14 @@ describe('UIGenerator - groupParams.direction', () => {
         .getByTestId('text-input-spec.cpu')
         .closest('[data-group-direction]')
     ).toHaveAttribute('data-group-direction', GroupDirection.Row);
+    expect(
+      screen
+        .getByTestId('text-input-spec.cpu')
+        .closest('[data-group-direction]')
+    ).toHaveStyle({ display: 'flex', flexDirection: 'row' });
   });
 
-  it('nests a row group inside a column group', () => {
+  it('keeps nested groups in their own directions', () => {
     const schema = preprocessSchema({
       [TOPOLOGY]: {
         sections: {
@@ -179,6 +197,7 @@ describe('UIGenerator - groupParams.direction', () => {
             components: {
               resources: {
                 uiType: 'group',
+                groupParams: { direction: GroupDirection.Row },
                 components: {
                   outerField: {
                     uiType: FieldType.Text,
@@ -187,7 +206,7 @@ describe('UIGenerator - groupParams.direction', () => {
                   },
                   cpuMem: {
                     uiType: 'group',
-                    groupParams: { direction: GroupDirection.Row },
+                    groupParams: { direction: GroupDirection.Column },
                     components: {
                       cpu: {
                         uiType: FieldType.Text,
@@ -221,11 +240,21 @@ describe('UIGenerator - groupParams.direction', () => {
       screen
         .getByTestId('text-input-spec.name')
         .closest('[data-group-direction]')
+    ).toHaveAttribute('data-group-direction', GroupDirection.Row);
+    expect(
+      screen
+        .getByTestId('text-input-spec.name')
+        .closest('[data-group-direction]')
+    ).toHaveStyle({ display: 'flex', flexDirection: 'row' });
+    expect(
+      screen
+        .getByTestId('text-input-spec.cpu')
+        .closest('[data-group-direction]')
     ).toHaveAttribute('data-group-direction', GroupDirection.Column);
     expect(
       screen
         .getByTestId('text-input-spec.cpu')
         .closest('[data-group-direction]')
-    ).toHaveAttribute('data-group-direction', GroupDirection.Row);
+    ).toHaveStyle({ display: 'flex', flexDirection: 'column' });
   });
 });
