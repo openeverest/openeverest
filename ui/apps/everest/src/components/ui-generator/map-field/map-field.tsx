@@ -79,7 +79,15 @@ export const MapField = ({
         divider={stacked ? <Divider flexItem /> : undefined}
       >
         {fields.map((field, index) => (
-          <Stack key={field.id} direction="row" alignItems="center" gap={1}>
+          <Stack
+            key={field.id}
+            direction="row"
+            // In a line the button stays level with the inputs, whatever shows
+            // under them (an error, a helper text). Stacked inputs have no one
+            // input to sit beside, so it takes the middle of the row.
+            alignItems={stacked ? 'center' : 'flex-start'}
+            gap={1}
+          >
             <Box sx={{ flex: 1, minWidth: 0 }}>
               {renderRow(
                 toRowAtIndex(row, index, {
