@@ -188,6 +188,8 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
       }
       if (clearRedirect) {
         setRedirect(null);
+      } else if (!window.location.pathname.startsWith('/login')) {
+        setRedirect(window.location.pathname + window.location.search);
       }
       removeApiErrorInterceptor();
       removeApiAuthInterceptor();
