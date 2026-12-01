@@ -70,15 +70,13 @@ itemTemplate:
 
 ### Not Supported Yet
 
-A row is checked when a provider is built: `provider-sdk generate` rejects everything below. All
-of it is planned, none is ruled out.
+A row is checked when a provider is built: `provider-sdk generate` rejects everything below. None
+of it is ruled out.
 
 **The map isn't rendered** (rule `map-unsupported`). It is treated like an unknown `uiType`: not
 shown, not sent, and an edit keeps its saved value.
 
-- A key or a value that isn't `uiType: text`. Both inputs are text, so the map writes strings. A
-  typed value is being considered: a number, a quantity, a toggle, or a select, with its options
-  from a `dataSource` too.
+- A key or a value that isn't `uiType: text`. Both inputs are text, so the map writes strings.
 - A third field, e.g. a note beside the value: an entry holds one value.
 - A group inside the row.
 - A `groupType` other than `line`.

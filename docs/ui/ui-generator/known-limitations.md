@@ -10,8 +10,7 @@ documented in the main [Readme](./Readme.md).
 
 - **Other rows:** an `itemTemplate` other than a group of a text key and a text value, e.g. a
   typed value, a third field or a map of objects. Both inputs are text, so the map writes
-  strings; a number, quantity, toggle or select value (with a `dataSource` too) is being
-  considered. Such a map isn't rendered or sent, and an edit keeps its saved value. See
+  strings. Such a map isn't rendered or sent, and an edit keeps its saved value. See
   [Not Supported Yet](components/map-field.md#not-supported-yet) for the whole list.
 - **On a row's field:** `defaultValue`, `celExpressions`, `dataSource` and component-level `modes`.
   The UI ignores them.
