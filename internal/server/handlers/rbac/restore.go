@@ -107,10 +107,10 @@ func (h *rbacHandler) ensureDataSourceReadable(ctx context.Context, cluster, nam
 			sourceInstance = pitr.Source.InstanceRef.Name
 		}
 		backupsObject := rbac.ClusterNamespacedObjectName(cluster, namespace, sourceInstance)
-		if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionRead, backupsObject); err != nil {
+		if err := h.ensureSourceConnectionReadable(ctx, cluster, namespace, target, sourceInstance); err != nil {
 			return err
 		}
-		if err := h.ensureSourceConnectionReadable(ctx, cluster, namespace, target, sourceInstance); err != nil {
+		if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionRead, backupsObject); err != nil {
 			return err
 		}
 	}
