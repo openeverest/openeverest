@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/contract"
@@ -278,4 +279,75 @@ func TestAPIServer_UnattendedKeepsDefaults(t *testing.T) {
 	assert.Contains(t, cond.Message, `Provider "envtest-not-installed" is not installed.`)
 	assert.Equal(t, int64(-1), got.Status.ObservedGeneration)
 	assert.Equal(t, corev1alpha1.InstancePhasePending, got.Status.Phase)
+}
+
+func TestAPIServer_ClusterInstancePresetReferences(t *testing.T) {
+	t.Parallel()
+	c, _ := apiServerClient(t)
+
+	backup := &corev1alpha1.InstanceBackupSpec{Enabled: true, ClassRef: common.ObjectRef{Name: "class"}}
+	tests := []struct {
+		name    string
+		mutate  func(*corev1alpha1.InstanceSpec)
+		wantErr string
+	}{
+		{name: "no references", mutate: func(*corev1alpha1.InstanceSpec) {}},
+		{name: "backup without storages", mutate: func(s *corev1alpha1.InstanceSpec) { s.Backup = backup }},
+		{
+			name: "dataSource",
+			mutate: func(s *corev1alpha1.InstanceSpec) {
+				s.Backup = backup
+				s.DataSource = &backupv1alpha1.DataSource{
+					Type:   backupv1alpha1.DataSourceTypeBackup,
+					Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly"}},
+				}
+			},
+			wantErr: "a ClusterInstancePreset cannot set dataSource",
+		},
+		{
+			name:    "userSecretRef",
+			mutate:  func(s *corev1alpha1.InstanceSpec) { s.UserSecretRef = &common.SecretRef{Name: "users"} },
+			wantErr: "a ClusterInstancePreset cannot set userSecretRef",
+		},
+		{
+			name: "backup storages",
+			mutate: func(s *corev1alpha1.InstanceSpec) {
+				s.Backup = &corev1alpha1.InstanceBackupSpec{
+					Enabled:  true,
+					ClassRef: common.ObjectRef{Name: "class"},
+					Storages: []corev1alpha1.InstanceBackupStorage{{StorageRef: common.ObjectRef{Name: "s3"}}},
+				}
+			},
+			wantErr: "a ClusterInstancePreset cannot set backup.storages",
+		},
+		{
+			name: "monitoring destinations",
+			mutate: func(s *corev1alpha1.InstanceSpec) {
+				s.Monitoring = &corev1alpha1.InstanceMonitoringSpec{
+					Destinations: []corev1alpha1.InstanceMonitoringDestination{
+						{Name: "prom", DestinationRef: common.MonitoringDestinationRef{Name: "prom"}},
+					},
+				}
+			},
+			wantErr: "a ClusterInstancePreset cannot set monitoring.destinations",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			spec := apiServerInstance("", "envtest-preset").Spec
+			tt.mutate(&spec)
+			preset := &corev1alpha1.ClusterInstancePreset{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "preset-"},
+				Spec:       corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: spec},
+			}
+			err := c.Create(t.Context(), preset)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = c.Delete(context.Background(), preset) })
+				return
+			}
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
 }
