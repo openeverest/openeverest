@@ -1836,13 +1836,16 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 				next := &handlers.MockHandler{}
 				next.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(preset, nil)
 				next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
-				next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(&backupv1alpha1.Backup{
-					ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
-					Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
-						Type:        backupv1alpha1.BackupOriginTypeInstance,
-						InstanceRef: &apicommon.ObjectRef{Name: "source-db"},
-					}},
-				}, nil)
+				next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(
+					&backupv1alpha1.Backup{
+						ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
+						Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
+							Type:        backupv1alpha1.BackupOriginTypeInstance,
+							InstanceRef: &apicommon.ObjectRef{Name: "source-db"},
+						}},
+					},
+					nil,
+				)
 				h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
 
 				instance := &corev1alpha1.Instance{
