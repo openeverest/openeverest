@@ -4,6 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
+    openeverest.io/contract-version: 2.0.0-alpha.1.next
+    openeverest.io/min-contract-version: 2.0.0-alpha.1
+    openeverest.io/upgradable-from: ""
   name: backups.backup.openeverest.io
 spec:
   group: backup.openeverest.io
@@ -329,6 +332,13 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+              path:
+                description: |-
+                  Path is the directory in the BackupStorage's bucket the source
+                  Instance writes its backups to, recorded when the backup starts so
+                  restores resolve after the Instance is gone. Empty for external
+                  backups, whose path is spec.origin.external.path.
+                type: string
               size:
                 description: |-
                   Size is the size of the backup data as reported by the engine.

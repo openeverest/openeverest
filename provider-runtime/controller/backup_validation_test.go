@@ -27,6 +27,7 @@ import (
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/contract/referents"
 )
 
 func ptrInt32(v int32) *int32 { return &v }
@@ -284,176 +285,82 @@ func TestValidateInstanceBackupPITRParameters(t *testing.T) {
 	}
 }
 
-func TestValidateBackupSucceeded(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		backup   *backupv1alpha1.Backup
-		wantErr  bool
-		wantText string
-	}{
-		{
-			name:   "succeeded passes",
-			backup: &backupv1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: "b"}, Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded}},
-		},
-		{
-			name:    "running is rejected",
-			backup:  &backupv1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: "b"}, Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateRunning}},
-			wantErr: true,
-		},
-		{
-			name:     "empty state is reported as pending",
-			backup:   &backupv1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: "b"}, Status: backupv1alpha1.BackupStatus{State: ""}},
-			wantErr:  true,
-			wantText: "'b' is in state 'Pending'",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := ValidateBackupSucceeded(tc.backup)
-			if tc.wantErr {
-				require.ErrorIs(t, err, ErrBackupNotSucceeded)
-				if tc.wantText != "" {
-					require.ErrorContains(t, err, tc.wantText)
-				}
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
-}
-
 func TestValidateClassSupportsProvider(t *testing.T) {
 	t.Parallel()
 
-	bc := &backupv1alpha1.BackupClass{
-		ObjectMeta: metav1.ObjectMeta{Name: "bc"},
-		Spec:       backupv1alpha1.BackupClassSpec{SupportedProviders: backupv1alpha1.ProviderNameList{"postgresql"}},
+	// The verdict is what core publishes; the class's spec is not consulted.
+	class := func(mode backupv1alpha1.BackupExecutionMode, verdicts ...backupv1alpha1.BackupClassProviderCompatibility) *backupv1alpha1.BackupClass {
+		bc := &backupv1alpha1.BackupClass{
+			ObjectMeta: metav1.ObjectMeta{Name: "bc", Generation: 2},
+			Spec:       backupv1alpha1.BackupClassSpec{ExecutionMode: mode},
+			Status:     backupv1alpha1.BackupClassStatus{Providers: verdicts},
+		}
+		if mode == backupv1alpha1.BackupExecutionModeProviderManaged {
+			bc.Spec.ProviderManaged = &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "postgresql"}}
+		}
+		return bc
 	}
-
-	require.NoError(t, ValidateClassSupportsProvider(bc, "postgresql"))
-
-	err := ValidateClassSupportsProvider(bc, "mongodb")
-	require.ErrorIs(t, err, ErrProviderUnsupported)
-}
-
-func mkPITRRestore(pitr *backupv1alpha1.DataSourcePointInTime) *backupv1alpha1.Restore {
-	ds := backupv1alpha1.DataSource{
-		Type: backupv1alpha1.DataSourceTypeBackup,
-		Backup: &backupv1alpha1.DataSourceBackup{
-			BackupRef: common.ObjectRef{Name: "bkp"},
-		},
-	}
-	if pitr != nil {
-		ds = backupv1alpha1.DataSource{
-			Type:        backupv1alpha1.DataSourceTypePointInTime,
-			PointInTime: pitr,
+	verdict := func(provider string, c backupv1alpha1.Compatibility, reason string) backupv1alpha1.BackupClassProviderCompatibility {
+		return backupv1alpha1.BackupClassProviderCompatibility{
+			Name: provider, Compatibility: c, Reason: reason, ClassGeneration: 2,
 		}
 	}
-	return &backupv1alpha1.Restore{
-		Spec: backupv1alpha1.RestoreSpec{
-			InstanceRef: common.ObjectRef{Name: "db"},
-			DataSource:  ds,
-		},
-	}
-}
-
-func TestValidateRestorePITR(t *testing.T) {
-	t.Parallel()
-
-	now := metav1.Now()
-	supported := mkPITRClass(nil)
-	unsupported := &backupv1alpha1.BackupClass{
-		ObjectMeta: metav1.ObjectMeta{Name: "bc"},
-		Spec: backupv1alpha1.BackupClassSpec{
-			ExecutionMode:   backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{SupportsPITR: false},
-		},
-	}
-	otherModeClass := &backupv1alpha1.BackupClass{
-		Spec: backupv1alpha1.BackupClassSpec{ExecutionMode: otherMode},
-	}
+	managed := backupv1alpha1.BackupExecutionModeProviderManaged
 
 	tests := []struct {
-		name         string
-		restore      *backupv1alpha1.Restore
-		bc           *backupv1alpha1.BackupClass
-		wantErr      bool
-		wantUnsupErr bool
+		name     string
+		bc       *backupv1alpha1.BackupClass
+		provider string
+		wantText string
 	}{
 		{
-			name:    "no pitr passes",
-			restore: mkPITRRestore(nil),
-			bc:      unsupported,
-			wantErr: false,
+			name:     "compatible passes",
+			bc:       class(managed, verdict("postgresql", backupv1alpha1.CompatibilityCompatible, "")),
+			provider: "postgresql",
 		},
 		{
-			name:    "pitr latest with supporting class passes",
-			restore: mkPITRRestore(&backupv1alpha1.DataSourcePointInTime{RecoveryTarget: backupv1alpha1.RecoveryTargetLatest}),
-			bc:      supported,
-			wantErr: false,
+			name:     "not judged yet is pending and passes",
+			bc:       class(managed),
+			provider: "mongodb",
 		},
 		{
-			name:    "pitr date with date and supporting class passes",
-			restore: mkPITRRestore(&backupv1alpha1.DataSourcePointInTime{RecoveryTarget: backupv1alpha1.RecoveryTargetDate, Date: &now}),
-			bc:      supported,
-			wantErr: false,
+			name: "a verdict for another generation is pending and passes",
+			bc: func() *backupv1alpha1.BackupClass {
+				bc := class(managed, verdict("postgresql", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift))
+				bc.Status.Providers[0].ClassGeneration = 1
+				return bc
+			}(),
+			provider: "postgresql",
 		},
 		{
-			name:    "pitr date without date is rejected",
-			restore: mkPITRRestore(&backupv1alpha1.DataSourcePointInTime{RecoveryTarget: backupv1alpha1.RecoveryTargetDate}),
-			bc:      supported,
-			wantErr: true,
+			name:     "a provider absent from a current list fails",
+			bc:       class(managed, verdict("postgresql", backupv1alpha1.CompatibilityCompatible, "")),
+			provider: "mongodb",
+			wantText: backupv1alpha1.ReasonProviderUnsupported,
 		},
 		{
-			name:         "unsupporting class is rejected",
-			restore:      mkPITRRestore(&backupv1alpha1.DataSourcePointInTime{RecoveryTarget: backupv1alpha1.RecoveryTargetLatest}),
-			bc:           unsupported,
-			wantErr:      true,
-			wantUnsupErr: true,
+			name:     "the executor's own incompatible verdict fails",
+			bc:       class(managed, verdict("postgresql", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)),
+			provider: "postgresql",
+			wantText: backupv1alpha1.ReasonSpecDrift,
 		},
 		{
-			name: "class without providerManaged is rejected",
-			restore: mkPITRRestore(&backupv1alpha1.DataSourcePointInTime{
-				RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
-			}),
-			bc: &backupv1alpha1.BackupClass{
-				Spec: backupv1alpha1.BackupClassSpec{ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged},
-			},
-			wantErr:      true,
-			wantUnsupErr: true,
-		},
-		{
-			name:    "class of another execution mode is not gated",
-			restore: mkPITRRestore(&backupv1alpha1.DataSourcePointInTime{RecoveryTarget: backupv1alpha1.RecoveryTargetLatest}),
-			bc:      otherModeClass,
-			wantErr: false,
-		},
-		{
-			name:    "nil class passes",
-			restore: mkPITRRestore(&backupv1alpha1.DataSourcePointInTime{RecoveryTarget: backupv1alpha1.RecoveryTargetLatest}),
-			bc:      nil,
-			wantErr: false,
+			// Only the verdict decides, so a later execution mode is additive.
+			name:     "an execution mode this build does not know passes on a compatible verdict",
+			bc:       class("Job", verdict("postgresql", backupv1alpha1.CompatibilityCompatible, "")),
+			provider: "postgresql",
 		},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-
-			err := ValidateRestorePITR(tc.restore, tc.bc)
-			if tc.wantErr {
-				require.Error(t, err)
-				if tc.wantUnsupErr {
-					require.ErrorIs(t, err, ErrRestorePITRUnsupported)
-				}
-			} else {
+			err := ValidateClassSupportsProvider(tc.bc, tc.provider)
+			if tc.wantText == "" {
 				require.NoError(t, err)
+				return
 			}
+			require.ErrorIs(t, err, referents.ErrProviderUnsupported)
+			require.ErrorContains(t, err, tc.wantText)
 		})
 	}
 }
