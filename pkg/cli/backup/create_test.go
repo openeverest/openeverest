@@ -349,5 +349,5 @@ func TestRun_VolumeSnapshot(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.NotContains(t, raw["spec"], "storageRef", "a volume snapshot backup names no storage")
-	assert.Equal(t, map[string]any{}, raw["spec"]["volumeSnapshot"])
+	assert.Equal(t, make(map[string]any), raw["spec"]["volumeSnapshot"])
 }

@@ -178,7 +178,7 @@ func Capabilities(spec *backupv1alpha1.BackupClassSpec) (map[string]any, error) 
 	// snapshots and absent does not, so it survives normalize even empty.
 	if spec.VolumeSnapshot != nil {
 		if _, ok := v["volumeSnapshot"]; !ok {
-			v["volumeSnapshot"] = map[string]any{}
+			v["volumeSnapshot"] = make(map[string]any)
 		}
 	}
 	return v, nil

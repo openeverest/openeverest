@@ -91,7 +91,8 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 		}{Name: opts.Storage}
 	}
 	if opts.VolumeSnapshot {
-		backup.Spec.VolumeSnapshot = &map[string]any{}
+		volumeSnapshot := make(map[string]any)
+		backup.Spec.VolumeSnapshot = &volumeSnapshot
 	}
 	if opts.DeletionPolicy != "" {
 		policy := client.BackupSpecDeletionPolicy(opts.DeletionPolicy)
