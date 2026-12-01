@@ -75,14 +75,13 @@ itemTemplate:
 
 ### Not Supported Yet
 
-An item is checked when a provider is built: `provider-sdk generate` rejects everything below. All
-of it is planned, none is ruled out.
+An item is checked when a provider is built: `provider-sdk generate` rejects everything below.
+None of it is ruled out.
 
 **The list isn't rendered** (rule `list-unsupported`). It is treated like an unknown `uiType`: not
 shown, not sent, and an edit keeps its saved value.
 
-- An item that isn't `uiType: text`. The input is text, so the list writes strings. A typed
-  item is being considered: a number, a quantity, a toggle, or a select.
+- An item that isn't `uiType: text`. The input is text, so the list writes strings.
 - A group as the item, e.g. a name and a role: a list of objects.
 - An item with a `path` or an `id`.
 - A widget, or no `itemTemplate` at all.
