@@ -26,9 +26,11 @@ import (
 	"github.com/casbin/casbin/v2"
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
+	"k8s.io/client-go/rest"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/agent"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
@@ -145,10 +147,12 @@ func (pp *pluginProxy) doProxy(c echo.Context) error {
 		})
 	}
 
-	targetURL, err := pp.resolveBackendURL(
-		c.Param("cluster"),
-		plugin.Spec.Backend,
-	)
+	remote := c.Param("cluster") != pp.localCluster
+	if remote && plugin.Spec.Backend.ServiceRef != nil {
+		return pp.proxyThroughAgent(c, kubeConnector, plugin.Spec.Backend.ServiceRef)
+	}
+
+	targetURL, err := pp.resolveBackendURL(plugin.Spec.Backend)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			pluginErrorKey: "cannot resolve plugin backend: " + err.Error(),
@@ -182,16 +186,61 @@ func (pp *pluginProxy) doProxy(c echo.Context) error {
 	return nil
 }
 
+// proxyThroughAgent reaches a plugin Service in a spoke cluster via the
+// spoke's agent, which is the only address of that cluster the hub can reach.
+func (pp *pluginProxy) proxyThroughAgent(
+	c echo.Context,
+	kubeConnector kubernetes.KubernetesConnector,
+	ref *pluginv1alpha1.PluginBackendServiceRef,
+) error {
+	if ref.Namespace == "" || ref.Name == "" || ref.Port == 0 {
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			pluginErrorKey: "cannot resolve plugin backend: serviceRef is missing namespace, name, or port",
+		})
+	}
+	restConfig := kubeConnector.Config()
+	agentURL, err := url.Parse(restConfig.Host)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			pluginErrorKey: "invalid agent URL",
+		})
+	}
+	transport, err := rest.TransportFor(restConfig)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{
+			pluginErrorKey: "cannot connect to agent: " + err.Error(),
+		})
+	}
+
+	prefix := path.Join("/v1/clusters", c.Param("cluster"), "plugins", c.Param("name"))
+	servicePath := agent.ServicePath(ref.Namespace, ref.Name, ref.Port)
+	proxy := &httputil.ReverseProxy{
+		Transport: transport,
+		Rewrite: func(proxyReq *httputil.ProxyRequest) {
+			req := proxyReq.Out
+			req.URL.Scheme = agentURL.Scheme
+			req.URL.Host = agentURL.Host
+			req.URL.Path = servicePath + strings.TrimPrefix(req.URL.Path, prefix)
+			req.URL.RawPath = ""
+			req.Host = agentURL.Host
+			// The transport authenticates to the agent with its own token only when
+			// Authorization is empty, so the user's token travels in a separate header.
+			if userAuth := proxyReq.In.Header.Get("Authorization"); userAuth != "" {
+				req.Header.Set(agent.UserAuthorizationHeader, userAuth)
+			}
+			req.Header.Del("Authorization")
+		},
+	}
+	proxy.ServeHTTP(c.Response(), c.Request())
+	return nil
+}
+
 // resolveBackendURL returns the base URL for the plugin backend.
 // Priority: ServiceRef > ExternalURL.
 func (pp *pluginProxy) resolveBackendURL(
-	cluster string,
 	backend *pluginv1alpha1.PluginBackend,
 ) (string, error) {
 	if backend.ServiceRef != nil {
-		if cluster != pp.localCluster {
-			return "", fmt.Errorf("remote plugins must use externalUrl until agent service proxying is available")
-		}
 		ref := backend.ServiceRef
 		if ref.Namespace == "" || ref.Name == "" || ref.Port == 0 {
 			return "", fmt.Errorf("serviceRef is missing namespace, name, or port")
