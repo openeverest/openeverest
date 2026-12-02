@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/rest"
 )
@@ -27,13 +28,13 @@ func TestProxy(t *testing.T) {
 	t.Parallel()
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/apis/core.openeverest.io/v1alpha1/instances", r.URL.Path)
-		require.Equal(t, "Bearer spoke-service-account", r.Header.Get("Authorization"))
-		require.Empty(t, r.Header.Get("Impersonate-User"))
-		require.Empty(t, r.Header.Get("X-Forwarded-Authorization"))
+		assert.Equal(t, "/apis/core.openeverest.io/v1alpha1/instances", r.URL.Path)
+		assert.Equal(t, "Bearer spoke-service-account", r.Header.Get("Authorization"))
+		assert.Empty(t, r.Header.Get("Impersonate-User"))
+		assert.Empty(t, r.Header.Get("X-Forwarded-Authorization"))
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	defer upstream.Close()
+	t.Cleanup(upstream.Close)
 
 	proxy, err := NewProxy(
 		&rest.Config{Host: upstream.URL, BearerToken: "spoke-service-account"},
@@ -42,8 +43,11 @@ func TestProxy(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("rejects unauthenticated requests", func(t *testing.T) {
+		t.Parallel()
+
 		rec := httptest.NewRecorder()
-		proxy.ServeHTTP(rec, httptest.NewRequest(
+		proxy.ServeHTTP(rec, httptest.NewRequestWithContext(
+			t.Context(),
 			http.MethodGet,
 			"/apis/core.openeverest.io/v1alpha1/instances",
 			nil,
@@ -52,7 +56,9 @@ func TestProxy(t *testing.T) {
 	})
 
 	t.Run("rejects non Kubernetes paths", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/execute", nil)
+		t.Parallel()
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/execute", nil)
 		req.Header.Set("Authorization", "Bearer hub-agent-token")
 		rec := httptest.NewRecorder()
 		proxy.ServeHTTP(rec, req)
@@ -60,7 +66,10 @@ func TestProxy(t *testing.T) {
 	})
 
 	t.Run("rejects interactive Kubernetes subresources", func(t *testing.T) {
-		req := httptest.NewRequest(
+		t.Parallel()
+
+		req := httptest.NewRequestWithContext(
+			t.Context(),
 			http.MethodPost,
 			"/api/v1/namespaces/default/pods/example/exec",
 			nil,
@@ -72,7 +81,10 @@ func TestProxy(t *testing.T) {
 	})
 
 	t.Run("replaces hub identity with spoke credentials", func(t *testing.T) {
-		req := httptest.NewRequest(
+		t.Parallel()
+
+		req := httptest.NewRequestWithContext(
+			t.Context(),
 			http.MethodGet,
 			"/apis/core.openeverest.io/v1alpha1/instances",
 			nil,

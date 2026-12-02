@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package main runs the OpenEverest spoke agent.
 package main
 
 import (
@@ -44,21 +45,27 @@ type agentConfig struct {
 }
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	var config agentConfig
 	if err := envconfig.Process("", &config); err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	kubeConfig, err := rest.InClusterConfig()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	proxy, err := agent.NewProxy(kubeConfig, config.BearerToken)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	mux := http.NewServeMux()
@@ -76,7 +83,7 @@ func main() {
 
 	go func() {
 		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			log.Printf("agent shutdown failed: %v", err)
@@ -86,6 +93,7 @@ func main() {
 	log.Printf("OpenEverest agent listening on %s", config.ListenAddress)
 	err = server.ListenAndServeTLS(config.TLSCertPath, config.TLSKeyPath)
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+		return err
 	}
+	return nil
 }
