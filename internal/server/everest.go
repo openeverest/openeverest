@@ -333,27 +333,19 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 		return err
 	}
 
-	// Plugin bundle serving — no JWT required.
-	// Bundles are static JS assets, same as the main app's JS files.
-	// Only GET requests on the wildcard path are served without auth.
-	e.echo.GET("/v1/clusters/:cluster/plugins/:name/*", pp.proxyHandler)
+	registerPluginRoutes(e.echo, jwtMW, blocklistMW, pp)
 
-	// Plugin backend proxy — JWT protected, hand-registered because the
-	// wildcard sub-path spans multiple segments (the generators would collapse
-	// {path} into echo's single-segment :path). Discovery endpoints
-	// (list + context) go through the generated OpenAPI + RBAC chain instead.
-	pluginGroup := e.echo.Group("/v1/clusters/:cluster/plugins")
+	return nil
+}
+
+func registerPluginRoutes(e *echo.Echo, jwtMW, blocklistMW echo.MiddlewareFunc, pp *pluginProxy) {
+	pluginGroup := e.Group("/v1/clusters/:cluster/plugins")
 	pluginGroup.Use(jwtMW)
 	pluginGroup.Use(blocklistMW)
 	pluginGroup.Any("/:name", pp.authedProxyHandler)
-	// Register non-GET methods on the wildcard subpath. GET is handled by
-	// the unauthenticated route above (for bundle serving via dynamic import).
-	pluginGroup.POST("/:name/*", pp.authedProxyHandler)
-	pluginGroup.PUT("/:name/*", pp.authedProxyHandler)
-	pluginGroup.DELETE("/:name/*", pp.authedProxyHandler)
-	pluginGroup.PATCH("/:name/*", pp.authedProxyHandler)
-
-	return nil
+	pluginGroup.Any("/:name/*", pp.authedProxyHandler)
+	pluginGroup.Any("/:name/assets/bundle.js", pp.authedProxyHandler)
+	e.GET("/v1/clusters/:cluster/plugins/:name/assets/bundle.js", pp.bundleHandler)
 }
 
 // requestLoggerMiddleware returns a middleware that logs each request,

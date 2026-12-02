@@ -37,12 +37,8 @@ func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.Plugi
 		if !p.Spec.Enabled {
 			continue
 		}
-		bundlePath := "/main.js"
 		var extPoints []api.PluginExtensionPoint
 		if p.Spec.Frontend != nil {
-			if p.Spec.Frontend.BundlePath != "" {
-				bundlePath = p.Spec.Frontend.BundlePath
-			}
 			for _, ep := range p.Spec.Frontend.ExtensionPoints {
 				extPoints = append(extPoints, api.PluginExtensionPoint{
 					Type:      ep.Type,
@@ -62,7 +58,7 @@ func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.Plugi
 			Icon:                         resolvePluginAssetPath(cluster, p.Name, p.Spec.Icon),
 			CompatibleHostVersions:       p.Spec.CompatibleHostVersions,
 			CompatibleUiContractVersions: p.Spec.CompatibleUIContractVersions,
-			BundleUrl:                    path.Join(pluginBasePath(cluster, p.Name), bundlePath),
+			BundleUrl:                    path.Join(pluginBasePath(cluster, p.Name), "assets/bundle.js"),
 			ExtensionPoints:              extPoints,
 		})
 	}

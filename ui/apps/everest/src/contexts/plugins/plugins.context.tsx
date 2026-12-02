@@ -27,6 +27,7 @@ import type {
 import AuthContext from 'contexts/auth/auth.context';
 import { getAuthToken } from 'api/session-token';
 import { satisfiesHostVersion, satisfiesUiContract } from './plugin-version';
+import { resolvePluginIcon } from './plugin-icon';
 import { useClusterName } from 'hooks/api/useClusterName';
 
 export interface PluginRegistration {
@@ -212,14 +213,31 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
             // The plugin bundle may not include the icon, so we fill it in from the descriptor.
             // The backend already resolves relative paths to full proxy URLs.
             const registration = registrations[registrations.length - 1];
-            if (registration && descriptor.extensionPoints?.length) {
+            if (registration) {
               for (const ext of registration.extensions) {
                 if (ext.type === 'sidebarItem' && !ext.icon) {
-                  const match = descriptor.extensionPoints.find(
+                  const match = descriptor.extensionPoints?.find(
                     (ep) => ep.type === 'sidebarItem' && ep.label === ext.label
                   );
                   if (match?.icon) {
                     ext.icon = match.icon;
+                  }
+                }
+                if (ext.type === 'sidebarItem' && ext.icon) {
+                  try {
+                    ext.icon = await resolvePluginIcon(
+                      ext.icon,
+                      clusterName,
+                      descriptor.name,
+                      getAuthHeaders()
+                    );
+                  } catch (error) {
+                    // eslint-disable-next-line no-console
+                    console.error(
+                      `[plugins] Failed to load icon for "${descriptor.name}":`,
+                      error
+                    );
+                    ext.icon = undefined;
                   }
                 }
               }
