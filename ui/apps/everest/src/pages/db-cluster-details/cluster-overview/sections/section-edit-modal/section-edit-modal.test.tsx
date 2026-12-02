@@ -23,19 +23,22 @@ import {
   FormMode,
   GroupType,
 } from 'components/ui-generator/ui-generator.types';
+import { keyValueRow } from 'components/ui-generator/test-fixtures/key-value-row.fixture';
 import type { Instance, Provider } from 'shared-types/api.types';
 import { preprocessSchema } from 'components/ui-generator/utils/preprocess/preprocess-schema';
 import { Messages } from 'components/ui-generator/api-providers/data-source-field/data-source-field.messages';
 import { Messages as ProvidersMessages } from 'components/ui-generator/api-providers/providers.messages';
 import SectionEditModal from './section-edit-modal';
 
-const { mutate, clusterInfo } = vi.hoisted(() => {
-  const clusterInfoResult: { data?: { storageClassNames: string[] } } = {};
-  return { mutate: vi.fn(), clusterInfo: clusterInfoResult };
+const { mutate, storageClasses } = vi.hoisted(() => {
+  const storageClassesResult: {
+    data?: { metadata: { name: string }; provisioner: string }[];
+  } = {};
+  return { mutate: vi.fn(), storageClasses: storageClassesResult };
 });
 
-vi.mock('hooks/api/kubernetesClusters/useKubernetesClusterInfo', () => ({
-  useKubernetesClusterInfo: () => clusterInfo,
+vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
+  useStorageClassesList: () => storageClasses,
 }));
 
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
@@ -311,6 +314,64 @@ describe('SectionEditModal toggleable group', () => {
   });
 });
 
+describe('SectionEditModal map field', () => {
+  it('keeps the saved map of a map field the edit mode hides', async () => {
+    mutate.mockClear();
+    const { sections } = preprocessSchema({
+      replicaSet: {
+        sections: {
+          advanced: {
+            label: 'Advanced',
+            components: {
+              labels: {
+                uiType: FieldType.Map,
+                path: 'spec.labels',
+                fieldParams: { label: 'Labels' },
+                itemTemplate: keyValueRow(),
+                // Set on create only.
+                modes: { [FormMode.Edit]: { uiType: FieldType.Hidden } },
+              },
+              replicas: makeNumber('spec.replicas', 'Replicas'),
+            },
+          },
+        },
+      },
+    }).replicaSet;
+
+    const instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: { labels: { team: 'db' }, replicas: 3 },
+    } as unknown as Instance;
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="advanced"
+          sections={sections}
+          instance={instance}
+          provider={{ spec: {} } as Provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    fireEvent.change(screen.getByLabelText('Replicas'), {
+      target: { value: '5' },
+    });
+    const saveButton = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].spec).toEqual({
+      labels: { team: 'db' },
+      replicas: 5,
+    });
+  });
+});
+
 describe('SectionEditModal dataSource field disabled on edit', () => {
   const { sections } = preprocessSchema({
     replicaSet: {
@@ -357,11 +418,13 @@ describe('SectionEditModal dataSource field disabled on edit', () => {
 
   beforeEach(() => {
     mutate.mockClear();
-    clusterInfo.data = { storageClassNames: ['standard'] };
+    storageClasses.data = [
+      { metadata: { name: 'standard' }, provisioner: 'rancher.io/local-path' },
+    ];
   });
 
   afterEach(() => {
-    clusterInfo.data = undefined;
+    storageClasses.data = undefined;
     vi.restoreAllMocks();
   });
 

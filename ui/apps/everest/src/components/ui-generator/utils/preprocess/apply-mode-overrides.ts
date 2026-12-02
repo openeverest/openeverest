@@ -12,15 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type {
-  Component,
-  ComponentGroup,
-  CommonValidation,
-  FormMode,
-  ModeAwareValidation,
-  Section,
+import {
+  type Component,
+  type ComponentGroup,
+  type CommonValidation,
+  type FormMode,
+  type ModeAwareValidation,
+  type Section,
+  isMapComponent,
+  isWidgetComponent,
 } from '../../ui-generator.types';
-import { isWidgetComponent } from '../../ui-generator.types';
 
 const stripCelFromValidation = (
   validation: ModeAwareValidation<CommonValidation>
@@ -68,33 +69,11 @@ const forceFieldDisabled = (component: Component): Component => {
   } as Component;
 };
 
-const applyModeToComponent = (
-  item: Component | ComponentGroup,
+const applyModeToField = (
+  component: Component,
   mode: FormMode,
-  forceDisabled = false
-): Component | ComponentGroup => {
-  if (isComponentGroup(item)) {
-    const groupOverrides = item.modes?.[mode];
-
-    // `hidden` wins over `disabled` when both are set for the same mode.
-    if (groupOverrides?.hidden) {
-      return {
-        ...item,
-        uiType: 'hidden',
-        components: applyModeToComponents(item.components, mode, false),
-      };
-    }
-
-    const disabled = !!groupOverrides?.disabled || forceDisabled;
-    return {
-      ...item,
-      ...(disabled ? { disabled: true } : {}),
-      components: applyModeToComponents(item.components, mode, disabled),
-    };
-  }
-
-  const component = item as Component;
-
+  forceDisabled: boolean
+): Component => {
   // 1. Apply component-level mode overrides (uiType)
   const componentOverrides = component.modes?.[mode];
   if (componentOverrides?.uiType === 'hidden') {
@@ -124,11 +103,48 @@ const applyModeToComponent = (
   }
 
   // 3. Parent (or own) group `disabled` wins — children cannot re-enable.
-  if (forceDisabled) {
-    next = forceFieldDisabled(next);
+  return forceDisabled ? forceFieldDisabled(next) : next;
+};
+
+const applyModeToGroup = (
+  group: ComponentGroup,
+  mode: FormMode,
+  forceDisabled = false
+): ComponentGroup => {
+  const groupOverrides = group.modes?.[mode];
+
+  // `hidden` wins over `disabled` when both are set for the same mode.
+  if (groupOverrides?.hidden) {
+    return {
+      ...group,
+      uiType: 'hidden',
+      components: applyModeToComponents(group.components, mode),
+    };
   }
 
-  return next;
+  const disabled = !!groupOverrides?.disabled || forceDisabled;
+  return {
+    ...group,
+    ...(disabled ? { disabled: true } : {}),
+    components: applyModeToComponents(group.components, mode, disabled),
+  };
+};
+
+const applyModeToComponent = (
+  item: Component | ComponentGroup,
+  mode: FormMode,
+  forceDisabled = false
+): Component | ComponentGroup => {
+  if (isComponentGroup(item)) {
+    return applyModeToGroup(item, mode, forceDisabled);
+  }
+
+  const component = applyModeToField(item, mode, forceDisabled);
+  // A map's row fields take their own fieldParams modes; a disabled map
+  // already disables every row.
+  return isMapComponent(component) && component._row
+    ? { ...component, _row: applyModeToGroup(component._row, mode) }
+    : component;
 };
 
 const applyModeToComponents = (

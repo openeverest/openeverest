@@ -264,12 +264,20 @@ func (h *rbacHandler) ensureMatchesInstancePreset(ctx context.Context, cluster s
 }
 
 // ensureMatchesClusterInstancePreset checks the instance is an exact copy of the cluster instance preset it names.
+// Cluster presets aren't written through the API, so nothing has checked their
+// data source; the caller must be able to read it.
 func (h *rbacHandler) ensureMatchesClusterInstancePreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance, presetName string) error {
 	preset, err := h.next.GetClusterInstancePreset(ctx, cluster, presetName)
 	if err != nil {
 		return fmt.Errorf("failed to get cluster preset %s: %w", presetName, err)
 	}
-	return h.logMismatch(presetMismatch(instance, preset.Spec.InstanceSpec, "ClusterInstancePreset", presetName, common.ClusterInstancePresetAnnotation))
+	if err := h.logMismatch(presetMismatch(instance, preset.Spec.InstanceSpec, "ClusterInstancePreset", presetName, common.ClusterInstancePresetAnnotation)); err != nil {
+		return err
+	}
+	if dataSource := instance.Spec.DataSource; dataSource != nil {
+		return h.ensureDataSourceReadable(ctx, cluster, instance.GetNamespace(), instance.GetName(), *dataSource)
+	}
+	return nil
 }
 
 func (h *rbacHandler) logMismatch(err error) error {
@@ -283,7 +291,7 @@ func (h *rbacHandler) logMismatch(err error) error {
 // On update, current is the stored instance spec and only references the request adds or changes are checked,
 // so losing a grant on an untouched reference doesn't lock the caller out of editing unrelated fields.
 // requireBackupAndRestoreCreate also checks backups:create and restores:create on the instance.
-// Presets pass false: there is no instance yet, and instances:create-from-preset implies both.
+// Presets pass an empty name and false: there is no instance yet, and instances:create-from-preset implies both.
 func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 	ctx context.Context,
 	cluster, namespace, name string,

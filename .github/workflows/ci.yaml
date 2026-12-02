@@ -117,7 +117,7 @@ jobs:
 
       - name: Upload images artifact
         if: steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontend == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: everest-dev-images
           path: /tmp/everest-dev-images.tar
@@ -293,6 +293,20 @@ jobs:
           git status
           git diff --exit-code
 
+      # A patch release must not change what core and its extensions share,
+      # so once release-X.Y has a final release, a pull request into it keeps
+      # the contract that release was cut with; before, after a pre-release,
+      # the check passes with a notice. It prints the diff when the tag of the
+      # latest release is here. See contract/MAINTAINING.md.
+      - name: Check that a patch release would keep the contract
+        if: ${{ (github.event_name == 'pull_request' && startsWith(github.base_ref, 'release-')) || (github.event_name == 'merge_group' && startsWith(github.event.merge_group.base_ref, 'refs/heads/release-')) }}
+        env:
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
+        run: |
+          tag="v$(go run ./hack/gen-contract latest)"
+          git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag" || true
+          make check-contract-release CONTRACT_BRANCH="${BASE_REF#refs/heads/}"
+
       # Intentional on push/nightly: merging a chart/pending-labelled PR turns
       # main red until the go.mod pin bump lands, which must follow immediately
       # after any helm-charts merge - the postsubmit is the reminder. Merge
@@ -442,7 +456,7 @@ jobs:
 
       - name: Attach the report
         if: ${{ always() && steps.cli-tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-tests-report
           path: cli-tests/test-report
@@ -618,7 +632,7 @@ jobs:
 
       - name: Set up Python
         if: steps.changed.outputs.any == 'true'
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
