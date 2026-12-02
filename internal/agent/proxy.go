@@ -48,18 +48,18 @@ func NewProxy(kubeConfig *rest.Config, bearerToken string) (http.Handler, error)
 	}
 
 	expectedToken := sha256.Sum256([]byte(bearerToken))
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = transport
-	director := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		director(req)
-		req.Header.Del("Authorization")
-		for header := range req.Header {
-			if strings.HasPrefix(http.CanonicalHeaderKey(header), "Impersonate-") {
-				req.Header.Del(header)
+	proxy := &httputil.ReverseProxy{
+		Transport: transport,
+		Rewrite: func(req *httputil.ProxyRequest) {
+			req.SetURL(target)
+			req.Out.Header.Del("Authorization")
+			for header := range req.Out.Header {
+				if strings.HasPrefix(http.CanonicalHeaderKey(header), "Impersonate-") {
+					req.Out.Header.Del(header)
+				}
 			}
-		}
-		req.Host = target.Host
+			req.Out.Host = target.Host
+		},
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +83,7 @@ func isKubernetesAPIPath(requestPath string) bool {
 	if path.Clean(requestPath) != requestPath {
 		return false
 	}
-	for _, segment := range strings.Split(requestPath, "/") {
+	for segment := range strings.SplitSeq(requestPath, "/") {
 		switch segment {
 		case "exec", "attach", "portforward", "proxy":
 			return false
