@@ -40,7 +40,7 @@ export const ClusterSwitcher = () => {
       onChange={(event) => handleChange(event.target.value)}
       inputProps={{ 'aria-label': Messages.label }}
       data-testid="cluster-switcher"
-      sx={{ mr: 2, color: 'inherit', minWidth: 140 }}
+      sx={{ mr: 2, color: 'text.primary', minWidth: 140 }}
     >
       {clusters.map((name) => (
         <MenuItem key={name} value={name}>
