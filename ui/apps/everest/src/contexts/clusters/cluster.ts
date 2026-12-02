@@ -14,4 +14,13 @@
 
 import { createContext } from 'react';
 
+export interface ClusterSelection {
+  clusters: string[];
+  selectCluster: (name: string) => void;
+}
+
 export const ClusterContext = createContext<string | undefined>(undefined);
+
+export const ClusterSelectionContext = createContext<
+  ClusterSelection | undefined
+>(undefined);

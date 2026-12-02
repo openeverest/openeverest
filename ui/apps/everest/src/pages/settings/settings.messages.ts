@@ -20,6 +20,7 @@ const tabLabels: Record<keyof typeof SettingsTabs, string> = {
   storageLocations: 'Backups storages',
   monitoringDestinations: 'Monitoring destinations',
   namespaces: 'Namespaces',
+  clusters: 'Clusters',
   // policies: 'Policies & Configurations',
 };
 export const Messages = {

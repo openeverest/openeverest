@@ -4,6 +4,7 @@ import KeyboardDoubleArrowRightIcon from '@mui/icons-material/KeyboardDoubleArro
 import { EverestHorizontalIcon } from '@percona/ui-lib';
 import { Link } from 'react-router-dom';
 import { DrawerContext } from 'contexts/drawer/drawer.context';
+import { ClusterSwitcher } from './cluster-switcher/cluster-switcher';
 import AppBarHelpIcon from './help-icon/HelpIcon';
 import AppBarUserIcon from './user-icon/UserIcon';
 
@@ -35,7 +36,8 @@ export const AppBar = () => {
           <Link to="/">
             <EverestHorizontalIcon sx={{ height: '32px', width: 'auto' }} />
           </Link>
-          <Box sx={{ ml: 'auto' }}>
+          <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center' }}>
+            <ClusterSwitcher />
             <AppBarHelpIcon />
             <AppBarUserIcon />
           </Box>
