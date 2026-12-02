@@ -17,6 +17,10 @@ package v1alpha1
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // ClusterInstancePresetSpec defines the desired state of ClusterInstancePreset.
+// +kubebuilder:validation:XValidation:rule="!has(self.dataSource)",message="a ClusterInstancePreset cannot set dataSource"
+// +kubebuilder:validation:XValidation:rule="!has(self.userSecretRef)",message="a ClusterInstancePreset cannot set userSecretRef"
+// +kubebuilder:validation:XValidation:rule="!has(self.backup) || !has(self.backup.storages) || size(self.backup.storages) == 0",message="a ClusterInstancePreset cannot set backup.storages"
+// +kubebuilder:validation:XValidation:rule="!has(self.monitoring) || !has(self.monitoring.destinations) || size(self.monitoring.destinations) == 0",message="a ClusterInstancePreset cannot set monitoring.destinations"
 type ClusterInstancePresetSpec struct {
 	InstanceSpec `json:",inline"`
 }

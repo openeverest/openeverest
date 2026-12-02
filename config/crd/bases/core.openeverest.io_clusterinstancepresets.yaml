@@ -1900,6 +1900,16 @@ spec:
             - providerRef
             type: object
             x-kubernetes-validations:
+            - message: a ClusterInstancePreset cannot set dataSource
+              rule: '!has(self.dataSource)'
+            - message: a ClusterInstancePreset cannot set userSecretRef
+              rule: '!has(self.userSecretRef)'
+            - message: a ClusterInstancePreset cannot set backup.storages
+              rule: '!has(self.backup) || !has(self.backup.storages) || size(self.backup.storages)
+                == 0'
+            - message: a ClusterInstancePreset cannot set monitoring.destinations
+              rule: '!has(self.monitoring) || !has(self.monitoring.destinations) ||
+                size(self.monitoring.destinations) == 0'
             - message: spec.dataSource requires spec.backup.enabled=true with at least
                 one storage so the provider can read the source backup
               rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
