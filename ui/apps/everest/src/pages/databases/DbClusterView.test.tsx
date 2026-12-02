@@ -16,6 +16,10 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DbClusterView } from './DbClusterView';
+vi.mock('hooks/api/useClusterName', () => ({
+  useClusterName: () => 'main',
+}));
+
 vi.mock('hooks/api/db-instances/useDbInstanceList');
 
 // NOTE: the mocked hook must return a STABLE reference across renders, like

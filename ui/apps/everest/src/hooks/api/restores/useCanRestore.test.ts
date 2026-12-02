@@ -18,6 +18,10 @@ import { useRBACPermissions } from 'hooks/rbac';
 import { stopAuthorizerFetchLoop } from 'utils/rbac';
 import { useCanRestore } from './useCanRestore';
 
+vi.mock('hooks/api/useClusterName', () => ({
+  useClusterName: () => 'main',
+}));
+
 vi.mock('api/policies');
 
 // Mirrors the server's CreateRestore rule (#3310), keyed by the target instance.

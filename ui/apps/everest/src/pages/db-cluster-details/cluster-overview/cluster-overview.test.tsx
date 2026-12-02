@@ -25,6 +25,10 @@ const { useDbInstanceCredentials } = vi.hoisted(() => ({
   useDbInstanceCredentials: vi.fn(() => ({ data: undefined })),
 }));
 
+vi.mock('hooks/api/useClusterName', () => ({
+  useClusterName: () => 'main',
+}));
+
 vi.mock('hooks/api/db-instances/useCreateDbInstance', () => ({
   useDbInstanceCredentials,
 }));
