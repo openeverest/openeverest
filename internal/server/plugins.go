@@ -33,6 +33,8 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
+const pluginErrorKey = "error"
+
 // pluginProxy handles plugin discovery and reverse-proxying.
 // It reads Plugin CRs from the Kubernetes API on every request
 // so newly created/deleted CRs take effect immediately.
@@ -122,41 +124,41 @@ func (pp *pluginProxy) doProxy(c echo.Context) error {
 
 	kubeConnector, err := pp.cluster(c.Request().Context(), c.Param("cluster"))
 	if err != nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+		return c.JSON(http.StatusNotFound, map[string]string{pluginErrorKey: err.Error()})
 	}
 	plugin, err := kubeConnector.GetPlugin(c.Request().Context(), pluginKey(name))
 	if err != nil {
 		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "plugin not found: " + name,
+			pluginErrorKey: "plugin not found: " + name,
 		})
 	}
 
 	if !plugin.Spec.Enabled {
 		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "plugin is disabled: " + name,
+			pluginErrorKey: "plugin is disabled: " + name,
 		})
 	}
 
 	if plugin.Spec.Backend == nil {
 		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "plugin has no backend configured: " + name,
+			pluginErrorKey: "plugin has no backend configured: " + name,
 		})
 	}
 
-	targetURL, credToken, err := pp.resolveBackendURL(
+	targetURL, err := pp.resolveBackendURL(
 		c.Param("cluster"),
 		plugin.Spec.Backend,
 	)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
-			"error": "cannot resolve plugin backend: " + err.Error(),
+			pluginErrorKey: "cannot resolve plugin backend: " + err.Error(),
 		})
 	}
 
 	target, err := url.Parse(targetURL)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
-			"error": "invalid plugin backend URL",
+			pluginErrorKey: "invalid plugin backend URL",
 		})
 	}
 
@@ -164,7 +166,8 @@ func (pp *pluginProxy) doProxy(c echo.Context) error {
 	// path before proxying.
 	prefix := path.Join("/v1/clusters", c.Param("cluster"), "plugins", name)
 	proxy := &httputil.ReverseProxy{
-		Director: func(req *http.Request) {
+		Rewrite: func(proxyReq *httputil.ProxyRequest) {
+			req := proxyReq.Out
 			req.URL.Scheme = target.Scheme
 			req.URL.Host = target.Host
 			req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
@@ -172,10 +175,6 @@ func (pp *pluginProxy) doProxy(c echo.Context) error {
 				req.URL.Path = "/"
 			}
 			req.Host = target.Host
-			// Forward external-backend credentials if present.
-			if credToken != "" {
-				req.Header.Set("Authorization", "Bearer "+credToken)
-			}
 		},
 	}
 
@@ -183,28 +182,28 @@ func (pp *pluginProxy) doProxy(c echo.Context) error {
 	return nil
 }
 
-// resolveBackendURL returns the base URL and optional bearer token for the plugin backend.
+// resolveBackendURL returns the base URL for the plugin backend.
 // Priority: ServiceRef > ExternalURL.
 func (pp *pluginProxy) resolveBackendURL(
 	cluster string,
 	backend *pluginv1alpha1.PluginBackend,
-) (string, string, error) {
+) (string, error) {
 	if backend.ServiceRef != nil {
 		if cluster != pp.localCluster {
-			return "", "", fmt.Errorf("remote plugins must use externalUrl until agent service proxying is available")
+			return "", fmt.Errorf("remote plugins must use externalUrl until agent service proxying is available")
 		}
 		ref := backend.ServiceRef
 		if ref.Namespace == "" || ref.Name == "" || ref.Port == 0 {
-			return "", "", fmt.Errorf("serviceRef is missing namespace, name, or port")
+			return "", fmt.Errorf("serviceRef is missing namespace, name, or port")
 		}
 		// Standard in-cluster DNS: <name>.<namespace>.svc.cluster.local
 		u := fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", ref.Name, ref.Namespace, ref.Port)
-		return u, "", nil
+		return u, nil
 	}
 	if backend.ExternalURL != "" {
-		return backend.ExternalURL, "", nil
+		return backend.ExternalURL, nil
 	}
-	return "", "", fmt.Errorf("backend has neither serviceRef nor externalUrl")
+	return "", fmt.Errorf("backend has neither serviceRef nor externalUrl")
 }
 
 func pluginKey(name string) ctrlclient.ObjectKey {
