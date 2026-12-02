@@ -62,9 +62,11 @@ type ClusterConnection struct {
 type ClusterConnectionList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitzero"`
-	Items           []ClusterConnection `json:"items"`
+
+	Items []ClusterConnection `json:"items"`
 }
 
+//nolint:gochecknoinits // Kubernetes API types register with their group scheme at initialization.
 func init() {
 	SchemeBuilder.Register(&ClusterConnection{}, &ClusterConnectionList{})
 }
