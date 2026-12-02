@@ -353,6 +353,9 @@ func TestRestore(t *testing.T) {
 	// The provider runtime makes the Instance it seeds control the Restore.
 	seeded := target.DeepCopy()
 	seeded.UID = "seeded-uid"
+	seeded.Spec.DataSource = &toDate("source", latest).Spec.DataSource
+	notSeeded := target.DeepCopy()
+	notSeeded.UID = "not-seeded-uid"
 	other := instance("other", provider, nil)
 	other.UID = "other-uid"
 	controlledBy := func(r *backupv1alpha1.Restore, in *corev1alpha1.Instance) *backupv1alpha1.Restore {
@@ -493,6 +496,15 @@ func TestRestore(t *testing.T) {
 				seeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
 				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
 			},
+		},
+		{
+			name:    "point in time after the window, controlled by a target without a dataSource",
+			restore: controlledBy(toDate("source", latest.Add(time.Second)), notSeeded),
+			objects: []client.Object{
+				notSeeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
+				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+			},
+			want: outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2026-01-01T11:00:00Z"},
 		},
 		{
 			name:    "point in time after the window, controlled by another instance",

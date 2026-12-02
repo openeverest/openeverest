@@ -156,8 +156,9 @@ func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decisio
 	// The provider runtime creates the Restore that seeds a new Instance, and
 	// that Instance controls it. Denying it would only make the runtime retry
 	// the create, and the Instance would show a failed sync instead of the
-	// state of its seeding.
-	seeding := target != nil && metav1.IsControlledBy(rs, target)
+	// state of its seeding. A client can set the controller reference itself,
+	// so the target must also have a dataSource.
+	seeding := target != nil && target.Spec.DataSource != nil && metav1.IsControlledBy(rs, target)
 	if rs.Spec.DataSource.PointInTime != nil && !seeding {
 		stream, err := j.instance(ctx, referents.RestoreStreamInstanceName(rs))
 		if err != nil {

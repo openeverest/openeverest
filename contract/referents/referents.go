@@ -274,7 +274,15 @@ func checkPITRWindow(
 	window *corev1alpha1.InstanceBackupStoragePITRStatus,
 ) error {
 	if window.State == corev1alpha1.PITRStateUnavailable {
-		return fmt.Errorf("%w: the window is %s (%s): %s", ErrRestorePITROutsideWindow, window.State, window.Reason, window.Message)
+		// Reason and Message are optional.
+		detail := string(window.State)
+		if window.Reason != "" {
+			detail += " (" + window.Reason + ")"
+		}
+		if window.Message != "" {
+			detail += ": " + window.Message
+		}
+		return fmt.Errorf("%w: the window is %s", ErrRestorePITROutsideWindow, detail)
 	}
 	if pitr.RecoveryTarget != backupv1alpha1.RecoveryTargetDate || pitr.Date == nil {
 		return nil
@@ -285,7 +293,8 @@ func checkPITRWindow(
 		)
 	}
 	if latest := window.LatestRestorableTime; latest != nil && pitr.Date.After(latest.Time) {
-		return fmt.Errorf("%w: date %s is after the latest restorable time %s",
+		return fmt.Errorf("%w: date %s is after the latest restorable time %s; "+
+			"the window moves forward each time the transaction logs are uploaded, so a recent time may be accepted later",
 			ErrRestorePITROutsideWindow, pitr.Date.UTC().Format(time.RFC3339Nano), latest.UTC().Format(time.RFC3339Nano),
 		)
 	}

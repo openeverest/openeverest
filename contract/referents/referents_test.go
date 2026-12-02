@@ -195,7 +195,11 @@ func TestValidatePITRWindow(t *testing.T) {
 		{name: "a refusal names the instance and storage", pitr: toDate(at(latest.Add(time.Second))), instance: full, wantText: `(instance "db", storage "s3")`},
 		{name: "unavailable without a message", pitr: toLatest, instance: instance(corev1alpha1.InstanceBackupStorageStatus{
 			Name: "s3", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{State: corev1alpha1.PITRStateUnavailable},
-		}), wantText: "the window is Unavailable"},
+		}), wantText: `the window is Unavailable (instance "db", storage "s3")`},
+		{name: "unavailable with only a reason", pitr: toLatest, instance: instance(corev1alpha1.InstanceBackupStorageStatus{
+			Name: "s3", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{State: corev1alpha1.PITRStateUnavailable, Reason: "NoBackups"},
+		}), wantText: `the window is Unavailable (NoBackups) (instance "db", storage "s3")`},
+		{name: "a refusal after latest says a recent time may be accepted later", pitr: toDate(at(latest.Add(time.Second))), instance: full, wantText: "a recent time may be accepted later"},
 
 		{name: "only latest published, before it", pitr: toDate(at(earliest)), instance: instance(window("s3", nil, at(latest)))},
 		{name: "only latest published, after it", pitr: toDate(at(latest.Add(time.Second))), instance: instance(window("s3", nil, at(latest))), wantText: "2026-01-01T11:00:00Z"},
