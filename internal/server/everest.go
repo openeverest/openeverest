@@ -62,6 +62,7 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/oidc"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	"github.com/openeverest/openeverest/v2/pkg/session"
 	"github.com/openeverest/openeverest/v2/pkg/version"
 	"github.com/openeverest/openeverest/v2/public"
@@ -327,6 +328,13 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	}
 	apiGroup.Use(blocklistMW)
 
+	delegatedTokens, err := plugintoken.NewService()
+	if err != nil {
+		return err
+	}
+	// After authentication and the blocklist, so the token is already verified.
+	apiGroup.Use(delegatedTokenMiddleware(delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
+
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
 
@@ -335,7 +343,7 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	api.RegisterHandlers(apiGroup, e)
 
 	// Setup plugin proxy routes (outside OpenAPI validation).
-	pp, err := newPluginProxy(ctx, e.l, e.kubeConnector)
+	pp, err := newPluginProxy(ctx, e.l, e.kubeConnector, delegatedTokens)
 	if err != nil {
 		return err
 	}

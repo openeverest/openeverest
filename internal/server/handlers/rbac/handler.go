@@ -81,6 +81,13 @@ func (h *rbacHandler) enforce(
 		return ErrInsufficientPermissions
 	}
 
+	// A plugin acting for the user with a delegated token may do only what
+	// it declared, on top of what the user's own policy allows.
+	if user.Actor != "" && !rbac.ActorAllows(user.ActorPermissions, resource, action) {
+		h.log.Warnf("Delegated token outside the plugin's declared permissions: [%s via %s %s %s %s]", user.Subject, user.Actor, resource, action, object)
+		return ErrInsufficientPermissions
+	}
+
 	// User is allowed to perform the operation if the user's subject or any
 	// of its groups have the required permission.
 	for _, sub := range append([]string{user.Subject}, user.Groups...) {

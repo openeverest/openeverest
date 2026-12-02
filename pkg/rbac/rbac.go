@@ -39,6 +39,7 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes/informer"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	configmapadapter "github.com/openeverest/openeverest/v2/pkg/rbac/configmap-adapter"
 	readeradapter "github.com/openeverest/openeverest/v2/pkg/rbac/io-reader-adapter"
 	"github.com/openeverest/openeverest/v2/pkg/session"
@@ -216,6 +217,12 @@ var SupportedActions = []string{
 type User struct {
 	Subject string
 	Groups  []string
+	// Actor is set when the request carries a delegated user token: the
+	// plugin acting for Subject (spec 003 §10.2). Such a request is allowed
+	// only what Subject's policy and ActorPermissions both allow.
+	Actor string
+	// ActorPermissions are the permissions the acting plugin declared.
+	ActorPermissions []plugintoken.Permission
 }
 
 // Setup a new informer that watches our RBAC ConfigMap.
@@ -433,8 +440,16 @@ func GetUser(ctx context.Context) (User, error) {
 		}
 	}
 
-	groups := getScopeValues(claims, []string{"groups"})
-	return User{Subject: subject, Groups: groups}, nil
+	user := User{Subject: subject, Groups: getScopeValues(claims, []string{"groups"})}
+	if actor, ok := plugintoken.DelegatedActor(claims); ok {
+		user.Actor = plugintoken.SubjectPrefix + actor
+		perms, err := delegatedPermissions(claims)
+		if err != nil {
+			return User{}, err
+		}
+		user.ActorPermissions = perms
+	}
+	return user, nil
 }
 
 func getScopeValues(claims jwt.MapClaims, scopes []string) []string {

@@ -1,0 +1,205 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package plugintoken
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+
+	"github.com/openeverest/openeverest/v2/pkg/session"
+)
+
+// A delegated user token lets a plugin backend call the OpenEverest API on
+// behalf of the user whose request the plugin proxy forwarded (spec 003
+// §10.2). It follows the delegation semantics of RFC 8693: the plugin keeps
+// its own identity in the "act" claim and acts for the user named in "sub",
+// and the API allows only what both the user's policy and the plugin's
+// declared permissions allow.
+const (
+	// DelegatedAudience is the "aud" of a delegated user token: it is issued
+	// for the OpenEverest API, not for the plugin that carries it.
+	DelegatedAudience = "openeverest-api"
+
+	// DelegatedTTL bounds a delegated user token's lifetime. It is never
+	// refreshed, so it also bounds how long a token outlives a logout.
+	DelegatedTTL = 5 * time.Minute
+
+	// ActClaim names the actor (RFC 8693 §4.1): {"sub": "plugin:<name>"}.
+	ActClaim = "act"
+
+	// SealedGroupsClaim carries the user's groups encrypted, so that the
+	// plugin holding the token cannot read them (spec 013 §4.8).
+	SealedGroupsClaim = "sealed_groups"
+
+	// GroupsClaim is the plain groups claim of a session token.
+	GroupsClaim = "groups"
+)
+
+// userClaimsCopied are the session-token claims a delegated token keeps, so
+// that the API identifies the user exactly as it would from their session:
+// the subject, and the claims that mark an SSO session and name the user.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var userClaimsCopied = []string{"sub", "oidc_issuer", "email", "name", "preferred_username"}
+
+var errNoSubject = errors.New("user token has no subject")
+
+// NewServiceWithKey creates a token service that signs with the given key.
+func NewServiceWithKey(key *rsa.PrivateKey) *Service {
+	return &Service{signingKey: key}
+}
+
+// MintDelegated mints a delegated user token for the user identified by
+// userClaims (the claims of their verified session token), for the named
+// plugin, bounded by the plugin's declared permissions.
+func (s *Service) MintDelegated(userClaims jwt.MapClaims, pluginName string, permissions []Permission) (string, error) {
+	if sub, _ := userClaims.GetSubject(); sub == "" {
+		return "", errNoSubject
+	}
+
+	now := time.Now().UTC()
+	expires := now.Add(DelegatedTTL)
+	if userExp, err := userClaims.GetExpirationTime(); err == nil && userExp != nil && userExp.Before(expires) {
+		expires = userExp.Time
+	}
+
+	claims := jwt.MapClaims{
+		"iss":            session.SessionManagerClaimsIssuer,
+		"aud":            []string{DelegatedAudience},
+		"jti":            uuid.NewString(),
+		"iat":            jwt.NewNumericDate(now),
+		"nbf":            jwt.NewNumericDate(now),
+		"exp":            jwt.NewNumericDate(expires),
+		ActClaim:         map[string]any{"sub": SubjectPrefix + pluginName},
+		PermissionsClaim: permissions,
+	}
+	for _, name := range userClaimsCopied {
+		if v, ok := userClaims[name]; ok {
+			claims[name] = v
+		}
+	}
+	if groups := stringSlice(userClaims[GroupsClaim]); len(groups) > 0 {
+		sealed, err := s.seal(groups)
+		if err != nil {
+			return "", fmt.Errorf("seal groups: %w", err)
+		}
+		claims[SealedGroupsClaim] = sealed
+	}
+
+	return jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(s.signingKey)
+}
+
+// UnsealGroups returns the groups a delegated token carries sealed, or nil
+// when it carries none.
+func (s *Service) UnsealGroups(claims jwt.MapClaims) ([]string, error) {
+	sealed, ok := claims[SealedGroupsClaim].(string)
+	if !ok || sealed == "" {
+		return nil, nil
+	}
+	aead, err := s.groupsAEAD()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(sealed)
+	if err != nil || len(raw) < aead.NonceSize() {
+		return nil, errors.New("malformed sealed groups")
+	}
+	plain, err := aead.Open(nil, raw[:aead.NonceSize()], raw[aead.NonceSize():], nil)
+	if err != nil {
+		return nil, fmt.Errorf("open sealed groups: %w", err)
+	}
+	var groups []string
+	if err := json.Unmarshal(plain, &groups); err != nil {
+		return nil, fmt.Errorf("decode sealed groups: %w", err)
+	}
+	return groups, nil
+}
+
+// DelegatedActor returns the name of the plugin a delegated user token was
+// issued to, and whether the claims are those of a delegated token at all.
+func DelegatedActor(claims jwt.MapClaims) (string, bool) {
+	act, ok := claims[ActClaim].(map[string]any)
+	if !ok {
+		return "", false
+	}
+	sub, _ := act["sub"].(string)
+	name, isPlugin := strings.CutPrefix(sub, SubjectPrefix)
+	if !isPlugin || name == "" {
+		return "", false
+	}
+	return name, true
+}
+
+func (s *Service) seal(groups []string) (string, error) {
+	aead, err := s.groupsAEAD()
+	if err != nil {
+		return "", err
+	}
+	plain, err := json.Marshal(groups)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(aead.Seal(nonce, nonce, plain, nil)), nil
+}
+
+// groupsAEAD derives the groups-sealing key from the signing key, so every
+// API server replica that can verify a token can also unseal it, and no
+// extra secret has to be distributed.
+func (s *Service) groupsAEAD() (cipher.AEAD, error) {
+	key, err := hkdf.Key(sha256.New, x509.MarshalPKCS1PrivateKey(s.signingKey), nil, "openeverest delegated-token groups", 32)
+	if err != nil {
+		return nil, fmt.Errorf("derive groups key: %w", err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+func stringSlice(v any) []string {
+	switch val := v.(type) {
+	case []string:
+		return val
+	case []any:
+		out := make([]string, 0, len(val))
+		for _, item := range val {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}

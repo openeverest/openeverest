@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func (h *rbacHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
@@ -49,6 +50,11 @@ func (h *rbacHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissi
 			if len(perm) != 4 {
 				// This should never happen, but let's be safe
 				return nil, fmt.Errorf("invalid permission")
+			}
+			// A delegated token is refused anything its plugin did not
+			// declare, so don't report it as allowed.
+			if user.Actor != "" && !rbac.ActorAllows(user.ActorPermissions, perm[1], perm[2]) {
+				continue
 			}
 
 			// We don't want to expose the groups or roles in the permissions
