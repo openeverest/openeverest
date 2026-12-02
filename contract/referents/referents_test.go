@@ -17,6 +17,7 @@ package referents_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,6 +46,7 @@ func TestSentinelsAreInvalidReferences(t *testing.T) {
 		referents.ErrProviderUnsupported,
 		referents.ErrRestorePITRUnsupported,
 		referents.ErrRestorePITRDateRequired,
+		referents.ErrRestorePITROutsideWindow,
 		referents.ErrBackupImportUnsupported,
 		referents.ErrBackupClassIncompatible,
 		referents.ErrBackupStorageIncompatible,
@@ -122,6 +124,99 @@ func TestValidatePITRStorage(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, referents.ErrRestorePITRUnsupported)
+			require.ErrorContains(t, err, tc.wantText)
+		})
+	}
+}
+
+func TestValidatePITRWindow(t *testing.T) {
+	t.Parallel()
+
+	earliest := time.Date(2026, time.January, 1, 10, 0, 0, 0, time.UTC)
+	latest := earliest.Add(time.Hour)
+	at := func(t time.Time) *metav1.Time { return &metav1.Time{Time: t} }
+
+	toDate := func(d *metav1.Time) *backupv1alpha1.DataSourcePointInTime {
+		return &backupv1alpha1.DataSourcePointInTime{
+			Source:         backupv1alpha1.StreamSource{StorageRef: common.ObjectRef{Name: "s3"}},
+			RecoveryTarget: backupv1alpha1.RecoveryTargetDate,
+			Date:           d,
+		}
+	}
+	toLatest := &backupv1alpha1.DataSourcePointInTime{
+		Source:         backupv1alpha1.StreamSource{StorageRef: common.ObjectRef{Name: "s3"}},
+		RecoveryTarget: backupv1alpha1.RecoveryTargetLatest,
+	}
+	instance := func(storages ...corev1alpha1.InstanceBackupStorageStatus) *corev1alpha1.Instance {
+		return &corev1alpha1.Instance{
+			ObjectMeta: metav1.ObjectMeta{Name: "db"},
+			Status:     corev1alpha1.InstanceStatus{Backup: &corev1alpha1.InstanceBackupStatus{Storages: storages}},
+		}
+	}
+	window := func(name string, from, to *metav1.Time) corev1alpha1.InstanceBackupStorageStatus {
+		return corev1alpha1.InstanceBackupStorageStatus{
+			Name: name,
+			PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+				State:                  corev1alpha1.PITRStateAvailable,
+				EarliestRestorableTime: from,
+				LatestRestorableTime:   to,
+			},
+		}
+	}
+	full := instance(window("s3", at(earliest), at(latest)))
+	unavailable := instance(corev1alpha1.InstanceBackupStorageStatus{
+		Name: "s3",
+		PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+			State:   corev1alpha1.PITRStateUnavailable,
+			Message: "No Succeeded backup on this storage yet",
+		},
+	})
+
+	tests := []struct {
+		name     string
+		pitr     *backupv1alpha1.DataSourcePointInTime
+		instance *corev1alpha1.Instance
+		wantText string // empty when the target is accepted
+	}{
+		{name: "no point-in-time recovery passes", instance: full},
+		{name: "no instance passes", pitr: toDate(at(latest))},
+		{name: "no backup status passes", pitr: toDate(at(latest)), instance: &corev1alpha1.Instance{}},
+		{name: "no window for the storage passes", pitr: toDate(at(latest)), instance: instance(corev1alpha1.InstanceBackupStorageStatus{Name: "s3"})},
+		{name: "another storage's window is ignored", pitr: toDate(at(latest.Add(time.Second))), instance: instance(window("gcs", at(earliest), at(latest)))},
+
+		{name: "inside the window", pitr: toDate(at(earliest.Add(time.Minute))), instance: full},
+		{name: "equal to earliest", pitr: toDate(at(earliest)), instance: full},
+		{name: "equal to latest", pitr: toDate(at(latest)), instance: full},
+		{name: "equal to latest in another time zone", pitr: toDate(at(latest.In(time.FixedZone("IST", 19800)))), instance: full},
+		{name: "before earliest", pitr: toDate(at(earliest.Add(-time.Second))), instance: full, wantText: "2026-01-01T10:00:00Z"},
+		{name: "after latest", pitr: toDate(at(latest.Add(time.Second))), instance: full, wantText: "2026-01-01T11:00:00Z"},
+
+		{name: "a fraction of a second after latest", pitr: toDate(at(latest.Add(time.Millisecond))), instance: full, wantText: "2026-01-01T11:00:00.001Z"},
+		{name: "a refusal names the instance and storage", pitr: toDate(at(latest.Add(time.Second))), instance: full, wantText: `(instance "db", storage "s3")`},
+		{name: "unavailable without a message", pitr: toLatest, instance: instance(corev1alpha1.InstanceBackupStorageStatus{
+			Name: "s3", PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{State: corev1alpha1.PITRStateUnavailable},
+		}), wantText: "the window is Unavailable"},
+
+		{name: "only latest published, before it", pitr: toDate(at(earliest)), instance: instance(window("s3", nil, at(latest)))},
+		{name: "only latest published, after it", pitr: toDate(at(latest.Add(time.Second))), instance: instance(window("s3", nil, at(latest))), wantText: "2026-01-01T11:00:00Z"},
+		{name: "only earliest published, after it", pitr: toDate(at(latest)), instance: instance(window("s3", at(earliest), nil))},
+		{name: "only earliest published, before it", pitr: toDate(at(earliest.Add(-time.Second))), instance: instance(window("s3", at(earliest), nil)), wantText: "2026-01-01T10:00:00Z"},
+
+		{name: "target latest with a window", pitr: toLatest, instance: full},
+		{name: "target latest, unavailable", pitr: toLatest, instance: unavailable, wantText: "No Succeeded backup on this storage yet"},
+		{name: "target date, unavailable", pitr: toDate(at(latest)), instance: unavailable, wantText: "No Succeeded backup on this storage yet"},
+		{name: "a missing date is left to ValidateRestorePITR", pitr: toDate(nil), instance: full},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := referents.ValidatePITRWindow(tc.pitr, tc.instance)
+			if tc.wantText == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, referents.ErrRestorePITROutsideWindow)
 			require.ErrorContains(t, err, tc.wantText)
 		})
 	}
