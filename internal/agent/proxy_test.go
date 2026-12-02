@@ -17,6 +17,7 @@ package agent
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -102,4 +103,56 @@ func TestProxyRequiresBearerToken(t *testing.T) {
 
 	_, err := NewProxy(&rest.Config{Host: "https://example.test"}, "")
 	require.ErrorIs(t, err, errMissingBearerToken)
+}
+
+func TestServiceTarget(t *testing.T) {
+	t.Parallel()
+
+	target, upstreamPath, ok := serviceTarget(ServicePath("everest-system", "plugin-hub", 8080) + "/api/summary")
+	require.True(t, ok)
+	require.Equal(t, "plugin-hub.everest-system.svc.cluster.local:8080", target.Host)
+	require.Equal(t, "/api/summary", upstreamPath)
+
+	_, upstreamPath, ok = serviceTarget(ServicePath("everest-system", "plugin-hub", 8080))
+	require.True(t, ok)
+	require.Equal(t, "/", upstreamPath)
+
+	for _, invalid := range []string{
+		"/everest/services/ns/name",
+		"/everest/services/ns/name/notaport/x",
+		"/everest/services//name/80/x",
+		"/everest/other/ns/name/80",
+	} {
+		_, _, ok := serviceTarget(invalid)
+		require.False(t, ok, invalid)
+	}
+	require.False(t, isServicePath("/everest/services/ns/name/80/../../x"))
+}
+
+func TestServiceProxyAuthentication(t *testing.T) {
+	t.Parallel()
+
+	proxy, err := NewProxy(&rest.Config{Host: "http://127.0.0.1:1"}, "hub-agent-token")
+	require.NoError(t, err)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, ServicePath("ns", "svc", 80)+"/x", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestServiceProxyRewrite(t *testing.T) {
+	t.Parallel()
+
+	in := httptest.NewRequestWithContext(t.Context(), http.MethodGet, ServicePath("ns", "svc", 80)+"/api/summary", nil)
+	in.Header.Set("Authorization", "Bearer hub-agent-token")
+	in.Header.Set(UserAuthorizationHeader, "Bearer user-jwt")
+	out := in.Clone(in.Context())
+
+	newServiceProxy().Rewrite(&httputil.ProxyRequest{In: in, Out: out})
+
+	require.Equal(t, "svc.ns.svc.cluster.local:80", out.URL.Host)
+	require.Equal(t, "/api/summary", out.URL.Path)
+	require.Equal(t, "Bearer user-jwt", out.Header.Get("Authorization"))
+	require.Empty(t, out.Header.Get(UserAuthorizationHeader))
 }

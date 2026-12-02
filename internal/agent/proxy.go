@@ -62,8 +62,11 @@ func NewProxy(kubeConfig *rest.Config, bearerToken string) (http.Handler, error)
 		},
 	}
 
+	serviceProxy := newServiceProxy()
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isKubernetesAPIPath(r.URL.Path) {
+		isService := isServicePath(r.URL.Path)
+		if !isService && !isKubernetesAPIPath(r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}
@@ -75,6 +78,10 @@ func NewProxy(kubeConfig *rest.Config, bearerToken string) (http.Handler, error)
 			return
 		}
 
+		if isService {
+			serviceProxy.ServeHTTP(w, r)
+			return
+		}
 		proxy.ServeHTTP(w, r)
 	}), nil
 }
