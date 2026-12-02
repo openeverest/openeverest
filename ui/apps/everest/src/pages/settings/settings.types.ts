@@ -17,6 +17,7 @@ export enum SettingsTabs {
   storageLocations = 'storage-locations',
   monitoringDestinations = 'monitoring-destinations',
   namespaces = 'namespaces',
+  clusters = 'clusters',
   // policies = 'policies',
 }
 
@@ -24,5 +25,6 @@ export const settingsTabsMui: Record<SettingsTabs, number> = {
   [SettingsTabs.storageLocations]: 1,
   [SettingsTabs.monitoringDestinations]: 2,
   [SettingsTabs.namespaces]: 3,
+  [SettingsTabs.clusters]: 4,
   // [SettingsTabs.policies]: 4,
 };

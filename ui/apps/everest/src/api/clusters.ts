@@ -18,7 +18,19 @@ import { api } from './api';
 type ClusterList =
   HttpApi.paths['/clusters']['get']['responses']['200']['content']['application/json'];
 
+export type ClusterRegistration =
+  HttpApi.components['schemas']['ClusterRegistration'];
+
 export const getClustersFn = async (): Promise<ClusterList> => {
   const response = await api.get<ClusterList>('clusters');
   return response.data;
+};
+
+export const registerClusterFn = async (registration: ClusterRegistration) => {
+  const response = await api.post('clusters', registration);
+  return response.data;
+};
+
+export const deleteClusterFn = async (name: string) => {
+  await api.delete(`clusters/${name}`);
 };
