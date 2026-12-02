@@ -89,12 +89,13 @@ func (s *Service) MintDelegated(userClaims jwt.MapClaims, pluginName string, per
 		expires = userExp.Time
 	}
 
+	// No "nbf": the token is used within milliseconds, possibly on another
+	// replica, and the API verifies it with no clock-skew leeway.
 	claims := jwt.MapClaims{
 		"iss":            session.SessionManagerClaimsIssuer,
 		"aud":            []string{DelegatedAudience},
 		"jti":            uuid.NewString(),
 		"iat":            jwt.NewNumericDate(now),
-		"nbf":            jwt.NewNumericDate(now),
 		"exp":            jwt.NewNumericDate(expires),
 		ActClaim:         map[string]any{"sub": SubjectPrefix + pluginName},
 		PermissionsClaim: permissions,
@@ -172,11 +173,17 @@ func (s *Service) seal(groups []string) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(aead.Seal(nonce, nonce, plain, nil)), nil
 }
 
-// groupsAEAD derives the groups-sealing key from the signing key, so every
-// API server replica that can verify a token can also unseal it, and no
-// extra secret has to be distributed.
+// groupsAEAD returns the cipher that seals groups, derived once per Service.
 func (s *Service) groupsAEAD() (cipher.AEAD, error) {
-	key, err := hkdf.Key(sha256.New, x509.MarshalPKCS1PrivateKey(s.signingKey), nil, "openeverest delegated-token groups", 32)
+	s.aeadOnce.Do(func() { s.aead, s.aeadErr = deriveGroupsAEAD(s.signingKey) })
+	return s.aead, s.aeadErr
+}
+
+// deriveGroupsAEAD derives the groups-sealing key from the signing key, so
+// every API server replica that can verify a token can also unseal it, and
+// no extra secret has to be distributed.
+func deriveGroupsAEAD(signingKey *rsa.PrivateKey) (cipher.AEAD, error) {
+	key, err := hkdf.Key(sha256.New, x509.MarshalPKCS1PrivateKey(signingKey), nil, "openeverest delegated-token groups", 32)
 	if err != nil {
 		return nil, fmt.Errorf("derive groups key: %w", err)
 	}

@@ -73,6 +73,7 @@ func TestMintDelegated_Claims(t *testing.T) {
 	assert.Equal(t, "alice@example.com", claims["email"])
 	assert.NotEqual(t, "session-jti", claims["jti"], "a delegated token gets its own ID")
 	assert.NotContains(t, claims, "refresh_token_hash")
+	assert.NotContains(t, claims, "nbf", "another replica's clock may run behind")
 
 	actor, ok := DelegatedActor(claims)
 	assert.True(t, ok)

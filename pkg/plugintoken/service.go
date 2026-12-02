@@ -18,6 +18,7 @@
 package plugintoken
 
 import (
+	"crypto/cipher"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
@@ -25,6 +26,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -53,6 +55,11 @@ type Permission struct {
 // Service mints and inspects plugin service tokens.
 type Service struct {
 	signingKey *rsa.PrivateKey
+
+	// The groups-sealing cipher of delegated user tokens, derived lazily.
+	aeadOnce sync.Once
+	aead     cipher.AEAD
+	aeadErr  error
 }
 
 // NewService creates a token service using the Everest JWT private key.

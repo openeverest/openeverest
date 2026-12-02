@@ -91,3 +91,30 @@ func TestGetUser_SessionTokenHasNoActor(t *testing.T) {
 	assert.Empty(t, user.Actor)
 	assert.Empty(t, user.ActorPermissions)
 }
+
+func TestActorNarrow(t *testing.T) {
+	t.Parallel()
+
+	declared := []plugintoken.Permission{
+		{Verb: ActionRead, Resource: ResourceInstances},
+		{Verb: ActionAll, Resource: ResourceBackups},
+	}
+	testCases := []struct {
+		desc             string
+		resource, action string
+		want             [][2]string
+	}{
+		{desc: "exact row", resource: ResourceInstances, action: ActionRead, want: [][2]string{{ResourceInstances, ActionRead}}},
+		{desc: "undeclared verb", resource: ResourceInstances, action: ActionDelete},
+		{desc: "wildcard action narrowed", resource: ResourceInstances, action: ActionAll, want: [][2]string{{ResourceInstances, ActionRead}}},
+		{desc: "wildcard resource narrowed", resource: ActionAll, action: ActionRead, want: [][2]string{{ResourceInstances, ActionRead}, {ResourceBackups, ActionRead}}},
+		{desc: "declared wildcard verb keeps the row's", resource: ResourceBackups, action: ActionDelete, want: [][2]string{{ResourceBackups, ActionDelete}}},
+		{desc: "undeclared resource", resource: ResourceSecrets, action: ActionAll},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, ActorNarrow(declared, tc.resource, tc.action))
+		})
+	}
+}

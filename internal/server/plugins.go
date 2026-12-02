@@ -61,8 +61,12 @@ func (pp *pluginProxy) canUsePlugin(c echo.Context, name string) (bool, error) {
 		return false, err
 	}
 	// A delegated user token was issued for one plugin's calls to the API;
-	// it must not reach another plugin through the proxy.
+	// it must not reach another plugin through the proxy. Nor may a plugin
+	// daemon's own token: delegation is for a human user (spec 003 §10.2).
 	if user.Actor != "" {
+		return false, nil
+	}
+	if token, err := common.ExtractToken(c.Request().Context()); err == nil && plugintoken.IsPluginToken(token) {
 		return false, nil
 	}
 	// The RBAC resource for a plugin is "plugin/<name>".
@@ -201,11 +205,7 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 	if !ok {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
 	}
-	permissions := make([]plugintoken.Permission, 0, len(plugin.Spec.Permissions))
-	for _, p := range plugin.Spec.Permissions {
-		permissions = append(permissions, plugintoken.Permission{Verb: p.Verb, Resource: p.Resource})
-	}
-	delegated, err := pp.tokens.MintDelegated(claims, plugin.Name, permissions)
+	delegated, err := pp.tokens.MintDelegated(claims, plugin.Name, declaredPermissions(plugin))
 	if err != nil {
 		return "", fmt.Errorf("mint delegated user token: %w", err)
 	}

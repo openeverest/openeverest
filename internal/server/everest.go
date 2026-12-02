@@ -333,7 +333,7 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 		return err
 	}
 	// After authentication and the blocklist, so the token is already verified.
-	apiGroup.Use(delegatedTokenMiddleware(delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
+	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
 
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design

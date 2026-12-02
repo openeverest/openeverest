@@ -86,11 +86,17 @@ func (h *k8sHandler) GetPluginContext(ctx context.Context, _ string) (*api.Plugi
 		namespaces = append(namespaces, ns.Name)
 	}
 
-	return &api.PluginContext{
+	pc := &api.PluginContext{
 		User:       user.Subject,
-		Groups:     user.Groups,
 		Namespaces: namespaces,
-	}, nil
+	}
+	// A plugin backend calling with a delegated user token must not learn
+	// the user's groups: the token carries them sealed for that reason
+	// (spec 013 §4.8).
+	if user.Actor == "" {
+		pc.Groups = user.Groups
+	}
+	return pc, nil
 }
 
 // pluginBasePath returns the proxy base a plugin's assets are served under.

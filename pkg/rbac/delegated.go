@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/casbin/casbin/v2/util"
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
@@ -50,4 +51,37 @@ func delegatedPermissions(claims jwt.MapClaims) ([]plugintoken.Permission, error
 		return nil, fmt.Errorf("decode delegated permissions: %w", err)
 	}
 	return perms, nil
+}
+
+// ActorNarrow intersects a policy row's resource and action, which may be
+// globs, with what a delegated token's acting plugin declared. It returns
+// the resource/action pairs both allow, so a user's "*" on instances is
+// reported as just the verbs the plugin declared on instances.
+func ActorNarrow(declared []plugintoken.Permission, resource, action string) [][2]string {
+	var out [][2]string
+	for _, p := range declared {
+		res, ok := narrowGlob(p.Resource, resource)
+		if !ok {
+			continue
+		}
+		act, ok := narrowGlob(p.Verb, action)
+		if !ok {
+			continue
+		}
+		out = append(out, [2]string{res, act})
+	}
+	return out
+}
+
+// narrowGlob intersects a declared value ("*" or exact) with a policy value
+// (a glob, as the Casbin model matches it).
+func narrowGlob(declared, policy string) (string, bool) {
+	if declared == ActionAll {
+		return policy, true
+	}
+	ok, err := util.GlobMatch(declared, policy)
+	if err != nil || !ok {
+		return "", false
+	}
+	return declared, true
 }

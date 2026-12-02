@@ -214,7 +214,7 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 				require.NoError(t, err)
 				got = user
 				return c.NoContent(http.StatusOK)
-			}, f.withVerifiedToken, delegatedTokenMiddleware(f.tokens, f.kc))
+			}, f.withVerifiedToken, delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc))
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/instances", nil)
 			req.Header.Set("Authorization", "Bearer "+tc.token(t))
@@ -236,7 +236,7 @@ func TestDelegatedTokenMiddleware_NoTokenPassesThrough(t *testing.T) {
 	t.Parallel()
 	f := newDelegationFixture(t, "")
 	e := echo.New()
-	e.GET("/v1/version", func(c echo.Context) error { return c.NoContent(http.StatusOK) }, delegatedTokenMiddleware(f.tokens, f.kc))
+	e.GET("/v1/version", func(c echo.Context) error { return c.NoContent(http.StatusOK) }, delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc))
 
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/version", nil))
@@ -274,8 +274,11 @@ func (b *headerBackend) received() []string {
 func TestPluginProxy_MintsDelegatedToken(t *testing.T) {
 	t.Parallel()
 
+	// "plugin" is the subject a daemon token resolves to; granting it use
+	// shows that only the daemon check keeps such a token out.
 	const policy = `p, role:user, plugins, *, prod/sql-explorer
-g, alice, role:user`
+g, alice, role:user
+g, plugin, role:user`
 
 	setup := func(t *testing.T) (*delegationFixture, *headerBackend, *echo.Echo) {
 		t.Helper()
@@ -346,4 +349,46 @@ g, alice, role:user`
 		assert.Equal(t, http.StatusForbidden, rec.Code)
 		assert.Empty(t, backend.received())
 	})
+
+	t.Run("plugin daemon token cannot use the proxy", func(t *testing.T) {
+		t.Parallel()
+		f, backend, e := setup(t)
+		daemon, err := f.tokens.Mint("audit", []plugintoken.Permission{{Verb: "use", Resource: "plugins"}}, 0)
+		require.NoError(t, err)
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPluginPath+"/api/query", nil)
+		req.Header.Set("Authorization", "Bearer "+daemon)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Empty(t, backend.received())
+	})
+}
+
+// The API enforces what the plugin declares now, not what it declared when
+// the token was minted, so narrowing a plugin applies to issued tokens.
+func TestDelegatedTokenMiddleware_UsesCurrentDeclaration(t *testing.T) {
+	t.Parallel()
+	f := newDelegationFixture(t, "", testPlugin("sql-explorer", true, "http://backend.invalid"))
+	stale := f.delegated(t, "sql-explorer", func(c jwt.MapClaims) {
+		c[plugintoken.PermissionsClaim] = []any{map[string]any{"verb": "*", "resource": "*"}}
+	})
+
+	var got rbac.User
+	e := echo.New()
+	e.GET("/v1/instances", func(c echo.Context) error {
+		user, err := rbac.GetUser(c.Request().Context())
+		require.NoError(t, err)
+		got = user
+		return c.NoContent(http.StatusOK)
+	}, f.withVerifiedToken, delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc))
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/instances", nil)
+	req.Header.Set("Authorization", "Bearer "+stale)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, []plugintoken.Permission{{Verb: "read", Resource: "instances"}}, got.ActorPermissions)
 }

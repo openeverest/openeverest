@@ -51,15 +51,17 @@ func (h *rbacHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissi
 				// This should never happen, but let's be safe
 				return nil, fmt.Errorf("invalid permission")
 			}
-			// A delegated token is refused anything its plugin did not
-			// declare, so don't report it as allowed.
-			if user.Actor != "" && !rbac.ActorAllows(user.ActorPermissions, perm[1], perm[2]) {
-				continue
-			}
-
 			// We don't want to expose the groups or roles in the permissions
 			// so we replace them with the user
-			permsMap[[4]string{user.Subject, perm[1], perm[2], perm[3]}] = struct{}{}
+			if user.Actor == "" {
+				permsMap[[4]string{user.Subject, perm[1], perm[2], perm[3]}] = struct{}{}
+				continue
+			}
+			// A delegated token is refused anything its plugin did not
+			// declare, so report only what both allow.
+			for _, ra := range rbac.ActorNarrow(user.ActorPermissions, perm[1], perm[2]) {
+				permsMap[[4]string{user.Subject, ra[0], ra[1], perm[3]}] = struct{}{}
+			}
 		}
 	}
 
