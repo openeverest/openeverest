@@ -265,6 +265,8 @@ func TestDryRun(t *testing.T) {
 		target     string
 		wantCode   int
 		wantDryRun bool
+		// wantError is part of the message of a rejection.
+		wantError string
 	}{
 		{
 			name:       "operation declaring dryRun",
@@ -284,6 +286,27 @@ func TestDryRun(t *testing.T) {
 			method:   http.MethodDelete,
 			target:   "/v1/clusters/main/namespaces/ns/instances/db?dryRun=All",
 			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:      "dryRun=Authorization, not implemented yet",
+			method:    http.MethodPost,
+			target:    "/v1/clusters/main/namespaces/ns/instances?dryRun=Authorization",
+			wantCode:  http.StatusBadRequest,
+			wantError: "The dryRun value Authorization is not implemented yet",
+		},
+		{
+			name:      "dryRun=Authorization with dryRun=All",
+			method:    http.MethodPost,
+			target:    "/v1/clusters/main/namespaces/ns/instances?dryRun=All&dryRun=Authorization",
+			wantCode:  http.StatusBadRequest,
+			wantError: "The dryRun value Authorization is not implemented yet",
+		},
+		{
+			name:      "unknown dryRun value",
+			method:    http.MethodPost,
+			target:    "/v1/clusters/main/namespaces/ns/instances?dryRun=Everything",
+			wantCode:  http.StatusBadRequest,
+			wantError: `Unsupported dryRun value \"Everything\"`,
 		},
 	}
 
@@ -306,6 +329,7 @@ func TestDryRun(t *testing.T) {
 			e.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), tt.method, tt.target, nil))
 
 			assert.Equal(t, tt.wantCode, rec.Code)
+			assert.Contains(t, rec.Body.String(), tt.wantError)
 			if tt.wantCode != http.StatusOK {
 				assert.Nil(t, gotDryRun, "the handler must not run")
 				return
@@ -326,6 +350,8 @@ func TestDryRunDecidedForEveryWrite(t *testing.T) {
 		// Session tokens, not stored resources.
 		"CreateAuthToken": true,
 		"RevokeAuthToken": true,
+		// A question about the caller's access, which stores nothing.
+		"CreateSelfAccessReview": true,
 
 		"CreateBackup":         true,
 		"CreateBackupImport":   true,

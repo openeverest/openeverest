@@ -69,14 +69,17 @@ func TestGetUserSubject(t *testing.T) {
 	t.Parallel()
 
 	testcases := []struct {
-		name     string
-		claims   jwt.MapClaims
-		expected string
+		name       string
+		claims     jwt.MapClaims
+		expected   string
+		wantIssuer string
+		wantSSO    bool
 	}{
 		{
-			name:     "built-in user",
-			claims:   jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "admin:login"},
-			expected: "admin",
+			name:       "built-in user",
+			claims:     jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "admin:login"},
+			expected:   "admin",
+			wantIssuer: session.SessionManagerClaimsIssuer,
 		},
 		{
 			name: "SSO user with colons in subject",
@@ -85,12 +88,16 @@ func TestGetUserSubject(t *testing.T) {
 				"sub":                   "admin:x",
 				session.OIDCIssuerClaim: "https://idp.example.com",
 			},
-			expected: "admin:x",
+			expected:   "admin:x",
+			wantIssuer: "https://idp.example.com",
+			wantSSO:    true,
 		},
 		{
-			name:     "IdP-issued token",
-			claims:   jwt.MapClaims{"iss": "https://idp.example.com", "sub": "f:1:alice"},
-			expected: "f:1:alice",
+			name:       "IdP-issued token",
+			claims:     jwt.MapClaims{"iss": "https://idp.example.com", "sub": "f:1:alice"},
+			expected:   "f:1:alice",
+			wantIssuer: "https://idp.example.com",
+			wantSSO:    true,
 		},
 	}
 	for _, tc := range testcases {
@@ -100,6 +107,8 @@ func TestGetUserSubject(t *testing.T) {
 			user, err := GetUser(ctx)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, user.Subject)
+			assert.Equal(t, tc.wantIssuer, user.Issuer)
+			assert.Equal(t, tc.wantSSO, user.IsSSO())
 		})
 	}
 }
