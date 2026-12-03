@@ -54,10 +54,11 @@ const READ_CLASSES: Permission = [
   'read',
   `${EVEREST_CI_CLUSTER}/*`,
 ];
+const READ_CLUSTER: Permission = ['clusters', 'read', EVEREST_CI_CLUSTER];
 
 // The page reads the user's permissions when it loads.
 const openStoragesAs = async (page: Page, permissions: Permission[]) => {
-  await setRBACUserPermissions(permissions);
+  await setRBACUserPermissions([READ_CLUSTER, ...permissions]);
   await goToUrl(page, STORAGES_PAGE);
   await expect(page.getByRole('table')).toBeVisible();
 };
