@@ -38,14 +38,9 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/events"
 )
 
-const (
-	// eventStreamKeepAlive is how often an idle event stream sends a comment, so
-	// proxies don't close it, and checks that its access token was not revoked.
-	eventStreamKeepAlive = 30 * time.Second
-	// eventStreamMaxLifetime ends a stream opened with an access token that never
-	// expires, so the token is checked again when the client reconnects.
-	eventStreamMaxLifetime = 15 * time.Minute
-)
+// eventStreamKeepAlive is how often an idle event stream sends a comment, so
+// proxies don't close it, and checks that its access token was not revoked.
+const eventStreamKeepAlive = 30 * time.Second
 
 // tokenBlocklist reports whether an access token was revoked: the user logged out,
 // or the built-in account was deleted or its password changed.
@@ -105,7 +100,11 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 	if err != nil {
 		return c.JSON(http.StatusUnauthorized, api.Error{Message: new("Invalid token")})
 	}
-	deadline, expiredErr := e.eventStreamDeadline(token)
+	// Access tokens always expire; a token without an expiry can't bound the stream.
+	exp, err := token.Claims.GetExpirationTime()
+	if err != nil || exp == nil {
+		return c.JSON(http.StatusUnauthorized, api.Error{Message: new("Invalid token")})
+	}
 
 	w, err := e.handler.WatchEvents(ctx, cluster, namespaces, since)
 	if err != nil {
@@ -127,7 +126,7 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 	// The JWT middleware checks the token only when the stream opens: end the
 	// stream when the token expires, so the client reconnects with a fresh one,
 	// and check on every keepalive that it was not revoked.
-	expiry := e.clock.NewTimer(deadline.Sub(e.clock.Now()))
+	expiry := e.clock.NewTimer(exp.Sub(e.clock.Now()))
 	defer expiry.Stop()
 	keepAlive := e.clock.NewTicker(eventStreamKeepAlive)
 	defer keepAlive.Stop()
@@ -136,7 +135,10 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 		case <-ctx.Done():
 			return nil
 		case <-expiry.C():
-			_ = writeSSE(res, "", "error", expiredErr)
+			_ = writeSSE(res, "", "error", eventStreamError{
+				Code:    http.StatusUnauthorized,
+				Message: "the access token expired: stream again with a new token and since set to the last cursor received",
+			})
 			res.Flush()
 			return nil
 		case <-keepAlive.C():
@@ -158,22 +160,6 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 			}
 		}
 		res.Flush()
-	}
-}
-
-// eventStreamDeadline returns when a stream opened with token must end, and the
-// error event that ends it: at the token's expiry, or after eventStreamMaxLifetime
-// for a token that never expires.
-func (e *EverestServer) eventStreamDeadline(token *jwt.Token) (time.Time, eventStreamError) {
-	if exp, err := token.Claims.GetExpirationTime(); err == nil && exp != nil {
-		return exp.Time, eventStreamError{
-			Code:    http.StatusUnauthorized,
-			Message: "the access token expired: stream again with a new token and since set to the last cursor received",
-		}
-	}
-	return e.clock.Now().Add(eventStreamMaxLifetime), eventStreamError{
-		Code:    http.StatusUnauthorized,
-		Message: "the stream reached its maximum lifetime: stream again with since set to the last cursor received",
 	}
 }
 

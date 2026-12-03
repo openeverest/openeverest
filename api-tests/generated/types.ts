@@ -497,8 +497,7 @@ export interface paths {
          *     A stream lasts no longer than the access token that opened it. When the token
          *     expires or is revoked, the stream sends an `error` event with code 401 and
          *     ends: stream again with a valid token and `since` set to the last cursor
-         *     received. A stream opened with a token that never expires ends the same way
-         *     after 15 minutes.
+         *     received.
          *
          *     **Access.** The events about an object require `read-events` on the object's own
          *     resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or

@@ -248,10 +248,6 @@ func TestStreamEventsEnd(t *testing.T) {
 			claims: expiresAt(start.Add(5 * time.Minute)), endsAfter: 5 * time.Minute,
 			code: http.StatusUnauthorized, message: "the access token expired",
 		},
-		"after the maximum lifetime when the token never expires": {
-			claims: jwt.MapClaims{"sub": "alice"}, endsAfter: eventStreamMaxLifetime,
-			code: http.StatusUnauthorized, message: "maximum lifetime",
-		},
 		"when the token is revoked": {
 			claims: expiresAt(start.Add(time.Hour)), blocklist: fakeTokenBlocklist{blocked: true},
 			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "the access token was revoked",
@@ -287,15 +283,24 @@ func TestStreamEventsEnd(t *testing.T) {
 		})
 	}
 
-	t.Run("needs a token", func(t *testing.T) {
-		t.Parallel()
-		next := &handlers.MockHandler{}
-		srv := &EverestServer{handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{}}
-		c, rec := newEventsRequest(t.Context(), t)
-		require.NoError(t, srv.ListEvents(c, "main", api.ListEventsParams{Watch: new(true)}))
-		assert.Equal(t, http.StatusUnauthorized, rec.Code)
-		next.AssertNotCalled(t, "WatchEvents", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	})
+	for name, claims := range map[string]jwt.MapClaims{
+		"needs a token":              nil,
+		"needs a token that expires": {"sub": "alice"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			if claims != nil {
+				ctx = withToken(ctx, claims)
+			}
+			next := &handlers.MockHandler{}
+			srv := &EverestServer{handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{}}
+			c, rec := newEventsRequest(ctx, t)
+			require.NoError(t, srv.ListEvents(c, "main", api.ListEventsParams{Watch: new(true)}))
+			assert.Equal(t, http.StatusUnauthorized, rec.Code)
+			next.AssertNotCalled(t, "WatchEvents", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // A client whose stream ended at the token expiry reconnects with a new token and
