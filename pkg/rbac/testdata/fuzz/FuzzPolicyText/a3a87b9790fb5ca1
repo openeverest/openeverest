@@ -1,0 +1,6 @@
+go test fuzz v1
+string("p, role:admin, namespaces, read, */*\np, role:admin, clusters, *, *\np, role:admin, providers, *, */*\np, role:admin, instances, *, */*/*\np, role:admin, backups, *, */*/*\np, role:admin, restores, *, */*/*\np, role:admin, backup-storages, *, */*/*\np, role:admin, backup-classes, *, */*\np, role:admin, monitoring-destinations, *, */*/*\n\np, role:readonly, namespaces, read, */*\np, role:readonly, clusters, read, *\np, role:readonly, providers, read, */*\np, role:readonly, instances, read, */*/*\np, role:readonly, backups, read, */*/*\np, role:readonly, restores, read, */*/*\np, role:readonly, backup-storages, read, */*/*\np, role:readonly, backup-classes, read, */*\np, role:readonly, monitoring-destinations, read, */*/*\n\np, role:devteam, namespaces, *, */*\np, role:devteam, providers, *, dev/*\np, role:devteam, instances, *, dev/*/*\np, role:devteam, backups, *, dev/*/*\np, role:devteam, restores, *, dev/*/*\np, role:devteam, backup-storages, *, dev/*/*\np, role:devteam, backup-classes, *, dev/*\np, role:devteam, monitoring-destinations, *, dev/*/*\np, role:devteam, secrets, read, dev/*/*\np, role:devteam, secrets, use, dev/*/*\n\np, alice, instances, create, prod/ns1/*\n\ng, admin, role:admin\ng, alice, role:readonly\ng, bob, role:devteam\n")
+string("alice")
+string("instances")
+string("read")
+string("d/ns/ns1/d\xcb>b")

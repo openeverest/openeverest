@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("c71809007X(1\"!7Z1#1")
