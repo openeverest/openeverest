@@ -207,7 +207,7 @@ func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 // backupEvent returns an event about the Backup or Restore name in team-a, with the
 // instance and storage annotations the recorder writes when they are not empty.
 func backupEvent(kind, name, instance, storage string) eventsv1.Event {
-	annotations := map[string]string{}
+	annotations := make(map[string]string)
 	if instance != "" {
 		annotations[events.AnnotationInstance] = instance
 	}
