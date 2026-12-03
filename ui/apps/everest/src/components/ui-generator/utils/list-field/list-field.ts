@@ -17,6 +17,8 @@
 // into the other lives here.
 
 import type { RowRole } from '../../ui-generator.types';
+import { isPlainObject } from '../object-path';
+import { coerceNumberInputValue } from '../coerce-number-input-value';
 import { isRow } from '../rows-field/rows';
 import type { Row } from '../rows-field/rows-field.types';
 
@@ -30,13 +32,25 @@ const isListRow = (value: unknown): value is Row =>
 export const isStringList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 
+export const isNumberList = (value: unknown): value is number[] =>
+  Array.isArray(value) &&
+  value.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
+
+// Keep incompatible API data apart from form rows, even an API object shaped like {value: ...}.
+export const isUneditableList = (
+  value: unknown
+): value is { _uneditableList: unknown } =>
+  isPlainObject(value) && '_uneditableList' in value;
+
 export const listToRows = (value: unknown): Row[] =>
-  Array.isArray(value) ? value.map((entry) => ({ value: String(entry) })) : [];
+  isStringList(value) || isNumberList(value)
+    ? value.map((entry) => ({ value: entry }))
+    : [];
 
 // A row left empty is not an entry, and no entry leaves no list to write.
-const rowsToList = (rows: Row[]): string[] | undefined => {
+const rowsToList = (rows: Row[], numeric: boolean): unknown[] | undefined => {
   const entries = rows
-    .map(({ value }) => value)
+    .map(({ value }) => (numeric ? coerceNumberInputValue(value) : value))
     .filter((value) => value !== '');
   return entries.length > 0 ? entries : undefined;
 };
@@ -44,7 +58,9 @@ const rowsToList = (rows: Row[]): string[] | undefined => {
 // The list the form's rows hold. A value that isn't rows, like a saved list a
 // form loaded unconverted, is in the API shape already. An empty array is no
 // rows, so a saved `[]` is no list either.
-export const toList = (formValue: unknown): unknown =>
-  Array.isArray(formValue) && formValue.every(isListRow)
-    ? rowsToList(formValue)
-    : formValue;
+export const toList = (formValue: unknown, numeric = false): unknown =>
+  isUneditableList(formValue)
+    ? formValue._uneditableList
+    : Array.isArray(formValue) && formValue.every(isListRow)
+      ? rowsToList(formValue, numeric)
+      : formValue;

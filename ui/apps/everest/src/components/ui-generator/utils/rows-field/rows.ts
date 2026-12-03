@@ -24,7 +24,14 @@ type RowRoles = Pick<RowsFieldKind, 'roles'>;
 
 export const isRow = (value: unknown, { roles }: RowRoles): value is Row =>
   isPlainObject(value) &&
-  roles.every((role) => typeof value[role] === 'string');
+  roles.every(
+    (role) =>
+      typeof value[role] === 'string' ||
+      (roles.length === 1 &&
+        role === 'value' &&
+        typeof value.value === 'number' &&
+        Number.isFinite(value.value))
+  );
 
 // A row added but never filled is dropped, not reported.
 export const isEmptyRow = (row: Row, { roles }: RowRoles): boolean =>

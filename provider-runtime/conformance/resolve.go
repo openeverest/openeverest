@@ -41,8 +41,10 @@ const (
 	// leafStringMap is a map of strings, which a `map` UI field writes whole.
 	leafStringMap leafKind = "stringMap"
 	// leafStringList is a list of strings, which a `list` UI field writes whole.
-	leafStringList leafKind = "stringList"
-	leafUnknown    leafKind = ""
+	leafStringList  leafKind = "stringList"
+	leafIntegerList leafKind = "integerList"
+	leafNumberList  leafKind = "numberList"
+	leafUnknown     leafKind = ""
 )
 
 // quantityTypeName is a struct in Go but a string on the wire.
@@ -100,8 +102,12 @@ func resolveLeaf(spec *corev1alpha1.ProviderSpec, topology, path string) (leafKi
 	if isStringMap(leaf) {
 		return leafStringMap, nil
 	}
-	if isStringList(leaf) {
-		return leafStringList, nil
+	if leaf.Kind() == reflect.Slice {
+		if scalar, err := goLeaf(leaf.Elem()); err == nil {
+			if list := listLeaf(scalar); list != leafUnknown {
+				return list, nil
+			}
+		}
 	}
 	return goLeaf(leaf)
 }
@@ -110,8 +116,17 @@ func isStringMap(t reflect.Type) bool {
 	return t.Kind() == reflect.Map && t.Key().Kind() == reflect.String && t.Elem().Kind() == reflect.String
 }
 
-func isStringList(t reflect.Type) bool {
-	return t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.String
+func listLeaf(item leafKind) leafKind {
+	switch item {
+	case leafString:
+		return leafStringList
+	case leafInteger:
+		return leafIntegerList
+	case leafNumber:
+		return leafNumberList
+	case leafUnknown, leafBool, leafQuantity, leafStringMap, leafStringList, leafIntegerList, leafNumberList:
+	}
+	return leafUnknown
 }
 
 func goLeaf(t reflect.Type) (leafKind, error) {
@@ -150,8 +165,10 @@ func schemaLeaf(schema *apiextensionsv1.JSONSchemaProps, segments []string) (lea
 			return leafStringMap, nil
 		}
 	case "array":
-		if isStringListSchema(current) {
-			return leafStringList, nil
+		if items := current.Items; items != nil && items.Schema != nil {
+			if list := listLeaf(leafKind(items.Schema.Type)); list != leafUnknown {
+				return list, nil
+			}
 		}
 	}
 	return leafUnknown, fmt.Errorf("cannot generate a value for schema type %q", current.Type)
@@ -162,12 +179,6 @@ func schemaLeaf(schema *apiextensionsv1.JSONSchemaProps, segments []string) (lea
 func isStringMapSchema(schema *apiextensionsv1.JSONSchemaProps) bool {
 	entries := schema.AdditionalProperties
 	return len(schema.Properties) == 0 && entries != nil && entries.Schema != nil && entries.Schema.Type == "string"
-}
-
-// isStringListSchema reports an array whose every item is a string.
-func isStringListSchema(schema *apiextensionsv1.JSONSchemaProps) bool {
-	items := schema.Items
-	return items != nil && items.Schema != nil && leafKind(items.Schema.Type) == leafString
 }
 
 // parametersSchema returns the schema governing the payload at this position.
@@ -226,6 +237,10 @@ func sentinel(spec *corev1alpha1.ProviderSpec, path string, kind leafKind) (any,
 		return map[string]any{stringToken: stringToken}, stringToken, nil
 	case leafStringList:
 		return []any{stringToken}, stringToken, nil
+	case leafIntegerList:
+		return []any{int64(7919)}, "7919", nil
+	case leafNumberList:
+		return []any{79.19}, "79.19", nil
 	case leafQuantity:
 		// Must parse as a quantity, so the magnitude carries the signal.
 		return "7919", "7919", nil

@@ -78,7 +78,7 @@ type finding struct {
 
 // lintField returns a field's findings in the order the UI reports them.
 func lintField(f field, dropped map[string]bool) []finding {
-	kind, ok := rowsKindOf(f.item["uiType"])
+	kind, ok := rowsKindOf(f.item)
 	if !ok || dropped[f.key] {
 		return nil
 	}

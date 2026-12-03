@@ -141,7 +141,8 @@ func TestResolveLeaf(t *testing.T) {
 		"string list on the instance": {
 			"spec.components.engine.service.loadBalancerService.sourceRanges", leafStringList,
 		},
-		"string list in a declared schema": {"spec.components.engine.parameters.args", leafStringList},
+		"string list in a declared schema":  {"spec.components.engine.parameters.args", leafStringList},
+		"integer list in a declared schema": {"spec.components.engine.parameters.ports", leafIntegerList},
 	}
 
 	for name, tt := range tests {
@@ -177,10 +178,6 @@ func TestResolveLeafErrors(t *testing.T) {
 		"map of something other than strings": {
 			"spec.components",
 			"cannot generate a value for map",
-		},
-		"list of something other than strings in the declared schema": {
-			"spec.components.engine.parameters.ports",
-			`cannot generate a value for schema type "array"`,
 		},
 		"object with fixed properties in the declared schema": {
 			"spec.components.engine.parameters.tuning",

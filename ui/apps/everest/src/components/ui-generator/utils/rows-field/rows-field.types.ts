@@ -23,7 +23,7 @@ import type { ADDED_ROW_FLAG } from './rows-field.constants';
 // An entry of a rows field: a map's has a key, a list's is the value alone.
 export interface RowsEntry {
   key?: string;
-  value: string;
+  value: string | number;
 }
 
 // One row of a rows field in the form, holding what its fields write.

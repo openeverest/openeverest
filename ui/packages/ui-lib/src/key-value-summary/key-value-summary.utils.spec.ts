@@ -48,7 +48,12 @@ it('escapes characters a YAML parser rejects or reads as a line break', () => {
 });
 
 it('writes entries without a key as the items of a list', () => {
-  expect(toYamlLines([{ value: '10.0.0.0/8' }, { value: 'true' }])).toBe(
-    '- "10.0.0.0/8"\n- "true"'
-  );
+  expect(
+    toYamlLines([
+      { value: '10.0.0.0/8' },
+      { value: 'true' },
+      { value: 0 },
+      { value: '0' },
+    ])
+  ).toBe('- "10.0.0.0/8"\n- "true"\n- 0\n- "0"');
 });

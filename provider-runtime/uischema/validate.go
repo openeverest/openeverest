@@ -194,7 +194,7 @@ func validateRowsFields(topology string, sections map[string]any) ([]Issue, map[
 	}
 
 	for _, rows := range writers {
-		kind, ok := rowsKindOf(rows.item["uiType"])
+		kind, ok := rowsKindOf(rows.item)
 		if !ok {
 			continue
 		}
@@ -217,7 +217,7 @@ func validateRowsFields(topology string, sections map[string]any) ([]Issue, map[
 // message, or "" when it has none (or is neither). The order matches
 // resolveRowsFields in the UI.
 func rowsDropRule(f field) (Rule, string) {
-	kind, ok := rowsKindOf(f.item["uiType"])
+	kind, ok := rowsKindOf(f.item)
 	if !ok {
 		return "", ""
 	}

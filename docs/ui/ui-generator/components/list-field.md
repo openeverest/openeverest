@@ -17,8 +17,7 @@
   - [TLS Additional Names](#tls-additional-names)
 - [Behavior](#behavior)
 
-A list of strings, such as allowed source ranges, extra host names or command-line arguments,
-edited as rows the user adds and removes. Each row is one entry; the field writes
+A list of scalar values edited as rows the user adds and removes. Each row is one entry; the field writes
 `[entry, …]` to its `path`, in the order of the rows.
 
 A list is the sibling of the [map field](map-field.md): the same rows, with one input in a row
@@ -29,12 +28,12 @@ instead of a key and a value.
 - `uiType`: `"list"` (**Required**)
 - `path`: Where the list is written, e.g.
   `spec.components.proxy.service.loadBalancerService.sourceRanges`. One path only (**Required**)
-- `itemTemplate`: One entry (**Required**): a text field, see [The Item](#the-item)
+- `itemTemplate`: One entry (**Required**): `text`, `number`, or a static single `select`. See [The Item](#the-item).
 - `fieldParams`: Configuration object with the following properties:
   - `label`: Display label, shown above the rows
   - `addButtonLabel`: Text of the button that adds a row (default: `Add`)
-  - `defaultValue`: Initial entries, written in the API shape, e.g. `[10.0.0.0/8]`. Only a list of
-    strings: the UI ignores anything else and `provider-sdk generate` rejects it (rule
+  - `defaultValue`: Initial entries in the API shape: numbers for `number`, strings for `text` or `select`.
+    Quoted numbers are strings. The UI ignores a default with the wrong type and the Go validator rejects it (rule
     `list-invalid-default`)
   - `helperText`: Help text displayed below the list label, before the first row
   - `disabled`: Whether the field is disabled: every input, the Add button and every Remove
@@ -49,8 +48,21 @@ instead of a key and a value.
 
 ## The Item
 
-`itemTemplate` describes one entry, and the field repeats it for every row. An entry is a
-[text field](text-field.md), written directly:
+`itemTemplate` describes one entry, and the field repeats it for every row. Choose the editor
+to match what the API stores, not what the value looks like on screen:
+
+| Item editor | Example template | Example API value |
+| --- | --- | --- |
+| [Text](text-field.md): addresses, DNS names, arguments | `{ uiType: text }` | `["8080", "--verbose"]` |
+| [Number](number-field.md): supplemental groups | `{ uiType: number, validation: { int: true, safe: true } }` | `[0, 1001]` |
+| [Select](select-field.md): a string enum | `{ uiType: select, fieldParams: { options: [{ label: Graph Data Science, value: gds }] } }` | `["gds"]` |
+
+A select offers one choice per row, from a non-empty static `options` array shared across modes.
+Labels are for display; defaults and stored selections use the non-empty string `value`s.
+A number supports the same numeric constraints
+as a standalone number field. Use `int: true, safe: true` for integer IDs in JavaScript's safe
+integer range; this is not a lossless editor for the full `int64` range. Zero is a value,
+not an empty row. A text item can have additional presentation and validation settings:
 
 ```yaml
 itemTemplate:
@@ -61,7 +73,7 @@ itemTemplate:
 
 - **No `path` and no `id`.** The field is the entry: what the user types in a row is what the
   list holds at that place.
-- **Params and rules are a text field's.** `label`, `placeholder`, `helperText`, `type: password`,
+- **For text items:** `label`, `placeholder`, `helperText`, `type: password`,
   `disabled` and `modes` under `fieldParams`; `min`, `max`, `regex` and the transforms under
   `validation`, with `modes` too. Transforms such as `trim` or `toLowerCase` change what is
   written. They run after the other rules, as on any text field: a `regex` checks the entry as
@@ -70,8 +82,8 @@ itemTemplate:
   has a value. To ask for entries, set `required` or `min` on the list.
 - **`disabled` applies to the rows the form opened with.** A row the user adds is editable, see
   [Locking Rows](#locking-rows).
-- **The list decides what is written.** `uiType: list` writes the rows as one array of their
-  texts. The item only describes the input.
+- **The list writes one array**, with the API type of its items. A numeric-looking select
+  value such as `"42"` stays a string, unlike `42` in a numeric list.
 
 ### Not Supported Yet
 
@@ -81,7 +93,8 @@ None of it is ruled out.
 **The list isn't rendered** (rule `list-unsupported`). It is treated like an unknown `uiType`: not
 shown, not sent, and an edit keeps its saved value.
 
-- An item that isn't `uiType: text`. The input is text, so the list writes strings.
+- An editor other than `text`, `number` or a static single `select`. Multi-selects and
+  dynamic `optionsPath` / `optionsPathConfig` are not item templates.
 - A group as the item, e.g. a name and a role: a list of objects.
 - An item with a `path` or an `id`.
 - A widget, or no `itemTemplate` at all.
@@ -91,7 +104,7 @@ shown, not sent, and an edit keeps its saved value.
 - `defaultValue` on the item, in `fieldParams` or in a mode: a new row starts empty. The list's
   own `defaultValue` sets the initial entries.
 - `celExpressions` on the item: a row can't evaluate CEL.
-- `dataSource` on the item: the input stays a plain text input.
+- `dataSource` on the item: rows do not load options from a source.
 - `modes` on the item, e.g. `modes: { edit: { uiType: hidden } }`: a row has the same input in
   every form mode. `fieldParams.modes` and `validation.modes` do work.
 - `badge` / `badgeToApi` on the item.
@@ -115,8 +128,7 @@ can't be above `max` in any form mode, or no list would pass: `provider-sdk gene
 ignores it and `provider-sdk generate` rejects it (rule `list-ignored-option`). Put the pattern on
 the item, where it checks every entry.
 
-On the item, `min` and `max` are still a text field's: `max: 43` there limits the length of an
-entry, not the number of entries.
+On the item, `min` and `max` restrict text length or numeric value, not the number of entries.
 
 A list may hold a value twice, as a list of arguments does. With `unique: true` a repeated value
 is reported on the later row, e.g. `10.0.0.0/8 is added more than once`. Values are compared as
@@ -129,7 +141,8 @@ their inputs. The list is checked again as the user types, whenever a row change
 
 ### A CEL Rule on the List
 
-A rule reads the list at its `path` as the list it writes, an array of strings:
+A rule reads the list at its `path` as the array it writes. Numbers remain numbers, e.g.
+`!has(spec.groups) || spec.groups.all(v, v >= 0)`. For a text list:
 
 ```yaml
 sourceRanges:

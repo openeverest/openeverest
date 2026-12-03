@@ -205,6 +205,50 @@ describe('list field rows validation', () => {
 });
 
 describe('list field through the pipeline', () => {
+  it('edits numeric entries without converting them to strings; clearing a row never writes zero', () => {
+    const component = sourceRanges({
+      itemTemplate: { uiType: FieldType.Number },
+    });
+    const sections = sectionsWith(component);
+    const spec = { proxy: { sourceRanges: [0, 1.5, 42] } };
+    const formData = extractInstanceValues(sections, { spec }, FormMode.Edit);
+    expect(getByPath(formData, PATH)).toEqual([
+      { value: 0 },
+      { value: 1.5 },
+      { value: 42 },
+    ]);
+    expect(
+      mergeSectionEdit({
+        spec,
+        sections,
+        sectionKey: 'advanced',
+        topology: 'replicaSet',
+        formData: {
+          spec: {
+            proxy: {
+              sourceRanges: [{ value: 0 }, { value: 2.5 }, { value: '' }],
+            },
+          },
+        },
+      })
+    ).toEqual({ proxy: { sourceRanges: [0, 2.5] } });
+  });
+
+  it('rejects a value not offered by a static select even without an explicit validation block', () => {
+    const component = sourceRanges({
+      itemTemplate: {
+        uiType: FieldType.Select,
+        fieldParams: {
+          options: [{ label: 'Graph Data Science', value: 'gds' }],
+        },
+      },
+    });
+    expect(issuesOf(component, rowsOf('Graph Data Science'))[0]?.path).toEqual([
+      0,
+      'value',
+    ]);
+    expect(issuesOf(component, rowsOf('gds'))).toEqual([]);
+  });
   it('starts the form from the default list as rows, in its order', () => {
     const component = sourceRanges({
       fieldParams: { defaultValue: ['10.0.0.0/8', '192.168.0.0/16'] },
@@ -309,13 +353,13 @@ describe('list field through the pipeline', () => {
   // write. Only free-form \`parameters\` can hold one, e.g. set with kubectl.
   it.each<[string, unknown, unknown]>([
     [
-      'reads every entry that is not a string as text',
+      'preserves incompatible stored entries without coercion',
       [3, true, null, { a: 1 }, 'x'],
-      ['3', 'true', 'null', '[object Object]', 'x'],
+      [3, true, null, { a: 1 }, 'x'],
     ],
     ['drops an entry that is an empty string', ['a', '', 'b'], ['a', 'b']],
-    ['removes a string', '10.0.0.0/8', undefined],
-    ['removes a map', { office: '10.0.0.0/8' }, undefined],
+    ['preserves a string', '10.0.0.0/8', '10.0.0.0/8'],
+    ['preserves a map', { office: '10.0.0.0/8' }, { office: '10.0.0.0/8' }],
   ])('%s when the saved value is not a list of strings', (_, saved, sent) => {
     const sections = sectionsWith(sourceRanges());
     const spec = { proxy: { sourceRanges: saved, replicas: 2 } };
@@ -383,7 +427,7 @@ describe('list field in a read-only view', () => {
 
   it('shows a saved entry that is not a string as stored', () => {
     expect(getRowsFieldDisplayEntries([8080, 'http'], sourceRanges())).toEqual([
-      { value: '8080' },
+      { value: 8080 },
       { value: 'http' },
     ]);
   });
@@ -478,7 +522,7 @@ describe('list field in a shape this version does not support', () => {
       'a list of objects',
       'itemTemplate: { uiType: group, components: { name: { uiType: text, path: name } } }',
     ],
-    ['an item that is not text', 'itemTemplate: { uiType: number }'],
+    ['a quantity item', 'itemTemplate: { uiType: quantity }'],
     ['an item with a path', 'itemTemplate: { uiType: text, path: value }'],
     ['an item with an id', 'itemTemplate: { uiType: text, id: entry }'],
     [

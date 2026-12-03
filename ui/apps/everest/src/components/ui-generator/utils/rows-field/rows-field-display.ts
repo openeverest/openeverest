@@ -42,8 +42,11 @@ export const getRowsFieldDisplayEntries = (
     .toEntries(value)
     .map(({ key, value: text }) => ({
       ...(key !== undefined && { key: show(keyField, key) }),
-      value: show(valueField, text),
+      value:
+        typeof text === 'number' && !masks(valueField, String(text))
+          ? text
+          : show(valueField, String(text)),
       ...(((key !== undefined && masks(keyField, key)) ||
-        masks(valueField, text)) && { masked: true }),
+        masks(valueField, String(text))) && { masked: true }),
     }));
 };
