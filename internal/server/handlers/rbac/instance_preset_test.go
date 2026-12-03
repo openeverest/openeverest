@@ -57,16 +57,16 @@ func TestRBAC_InstancePreset(t *testing.T) {
 		return h
 	}
 
-	newHandler := func(t *testing.T, ctx context.Context, policy string) *rbacHandler {
+	newHandler := func(t *testing.T, ctx context.Context, policy string) *replayHandler {
 		t.Helper()
 		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		return &rbacHandler{
+		return replay(t, &rbacHandler{
 			next:       mockInstancePresets(),
 			log:        zap.NewNop().Sugar(),
 			authorizer: enf,
 			userGetter: testUserGetter,
-		}
+		})
 	}
 
 	//nolint:staticcheck // test usage only
@@ -620,7 +620,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		})
 	}
 
-	newHandler := func(t *testing.T, extraPolicy ...string) *rbacHandler {
+	newHandler := func(t *testing.T, extraPolicy ...string) *replayHandler {
 		t.Helper()
 		ctx := testUserContext(rbac.User{Subject: "bob"})
 		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
@@ -646,12 +646,12 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			},
 			nil,
 		)
-		return &rbacHandler{
+		return replay(t, &rbacHandler{
 			next:       next,
 			log:        zap.NewNop().Sugar(),
 			authorizer: enf,
 			userGetter: testUserGetter,
-		}
+		})
 	}
 
 	fromBackup := &backupv1alpha1.DataSource{
