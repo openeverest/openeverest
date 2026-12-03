@@ -169,5 +169,7 @@ func TestGetUserPermissions_DelegatedTokenNarrowsWildcards(t *testing.T) {
 		{"bob", "instances", "read", "prod/*/*"},
 		{"bob", "instances", "read-connection", "prod/*/*"},
 		{"bob", "instances", "read", "staging/*/*"},
-	}, *perms.Permissions)
+	},
+		*perms.Permissions,
+	)
 }

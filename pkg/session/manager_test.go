@@ -393,7 +393,7 @@ func TestIsBlocked_DelegatedParent(t *testing.T) {
 			ctx := context.Background()
 			manager, err := mockManager(ctx, users, "")
 			require.NoError(t, err)
-			revoked := map[string]bool{}
+			revoked := make(map[string]bool)
 			if tc.revokeParent {
 				revoked["session-jti"] = true
 			}

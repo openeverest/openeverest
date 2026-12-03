@@ -56,7 +56,9 @@ func parse(t *testing.T, s *Service, raw string) jwt.MapClaims {
 	claims := jwt.MapClaims{}
 	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) {
 		return s.signingKey.Public(), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}))
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
+	)
 	require.NoError(t, err)
 	return claims
 }

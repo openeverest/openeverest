@@ -270,7 +270,10 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 				require.NoError(t, err)
 				got = user
 				return c.NoContent(http.StatusOK)
-			}, f.withVerifiedToken, delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc))
+			},
+				f.withVerifiedToken,
+				delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc),
+			)
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/instances", nil)
 			req.Header.Set("Authorization", "Bearer "+tc.token(t))
@@ -438,7 +441,10 @@ func TestDelegatedTokenMiddleware_UsesCurrentDeclaration(t *testing.T) {
 		require.NoError(t, err)
 		got = user
 		return c.NoContent(http.StatusOK)
-	}, f.withVerifiedToken, delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc))
+	},
+		f.withVerifiedToken,
+		delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc),
+	)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/instances", nil)
 	req.Header.Set("Authorization", "Bearer "+stale)
