@@ -13,6 +13,8 @@ client/everest-client.gen.go
 internal/server/api/crds.gen.go
 internal/server/handlers/mock_handler.go
 pkg/rbac/mocks/i_enforcer.go
+pkg/rbac/requirements.gen.go
 pkg/rbac/resources.gen.go
+ui/api/authz.gen.ts
 ui/api/crds.gen.types.ts
 ui/api/http-api.types.ts
