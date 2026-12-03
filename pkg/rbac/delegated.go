@@ -19,8 +19,6 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/casbin/casbin/v2/util"
-
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 )
 
@@ -85,8 +83,7 @@ func matchesPolicy(declared, policy string) bool {
 	if declared == "" || declared == ActionAll {
 		return false
 	}
-	ok, err := util.GlobMatch(declared, policy)
-	return err == nil && ok
+	return globMatch(declared, policy)
 }
 
 func isReservedSubject(subject string) bool {

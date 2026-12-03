@@ -17,23 +17,15 @@ package rbac
 import (
 	"context"
 	"strings"
-	"sync/atomic"
 	"testing"
 
-	"github.com/casbin/casbin/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	configmapadapter "github.com/openeverest/openeverest/v2/pkg/rbac/configmap-adapter"
 	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
@@ -42,7 +34,7 @@ import (
 func TestSSOGroupPolicy(t *testing.T) {
 	t.Parallel()
 
-	enf, err := NewIOReaderEnforcer(strings.NewReader(
+	enf, _, err := newIOReaderEnforcer(strings.NewReader(
 		"p, role:dev, instances, read, */*/*\n" +
 			"g, everest-devs, role:dev\n",
 	))
@@ -175,44 +167,26 @@ func TestGetScopeValues(t *testing.T) {
 
 func newTestEnforcer(t *testing.T, policy string) *rbacTestEnforcer {
 	t.Helper()
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: "test-ns",
-			Name:      common.EverestRBACConfigMapName,
-		},
-		Data: map[string]string{
-			"enabled":    "true",
-			"policy.csv": policy,
-		},
-	}
-	mockClient := fakeclient.NewClientBuilder().
-		WithScheme(kubernetes.CreateScheme()).
-		WithObjects(cm)
-	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(mockClient.Build())
-	enf, err := NewEnforcer(context.Background(), k, zap.NewNop().Sugar())
-	require.NoError(t, err)
-	return &rbacTestEnforcer{enf: enf, t: t}
+	return &rbacTestEnforcer{authorizer: newTestAuthorizer(t, policy), t: t}
 }
 
 type rbacTestEnforcer struct {
-	enf interface {
-		Enforce(rvals ...interface{}) (bool, error)
-	}
-	t *testing.T
+	authorizer *PolicyAuthorizer
+	t          *testing.T
 }
 
 func (e *rbacTestEnforcer) assertAllowed(sub, resource, action, object string) {
 	e.t.Helper()
-	ok, err := e.enf.Enforce(sub, resource, action, object)
+	d, err := e.authorizer.Decide(context.Background(), User{Subject: sub}, Request{Resource: resource, Action: action, Object: object})
 	require.NoError(e.t, err)
-	assert.True(e.t, ok, "expected ALLOWED: sub=%s res=%s act=%s obj=%s", sub, resource, action, object)
+	assert.True(e.t, d.Allowed, "expected ALLOWED: sub=%s res=%s act=%s obj=%s", sub, resource, action, object)
 }
 
 func (e *rbacTestEnforcer) assertDenied(sub, resource, action, object string) {
 	e.t.Helper()
-	ok, err := e.enf.Enforce(sub, resource, action, object)
+	d, err := e.authorizer.Decide(context.Background(), User{Subject: sub}, Request{Resource: resource, Action: action, Object: object})
 	require.NoError(e.t, err)
-	assert.False(e.t, ok, "expected DENIED: sub=%s res=%s act=%s obj=%s", sub, resource, action, object)
+	assert.False(e.t, d.Allowed, "expected DENIED: sub=%s res=%s act=%s obj=%s", sub, resource, action, object)
 }
 
 func TestLoadAdminPolicy(t *testing.T) {
@@ -354,55 +328,8 @@ func TestEnforceWithSpecificPolicies(t *testing.T) {
 	})
 }
 
-// fakeConfigMapGetter is a fake whose GetConfigMap returns a configurable
-// policy and counts how many times it is called.
-type fakeConfigMapGetter struct {
-	policy atomic.Pointer[string]
-	calls  atomic.Int64
-}
-
-func newFakeConfigMapGetter(policy string) *fakeConfigMapGetter {
-	f := &fakeConfigMapGetter{}
-	f.policy.Store(&policy)
-	return f
-}
-
-func (f *fakeConfigMapGetter) GetConfigMap(_ context.Context, _ ctrlclient.ObjectKey) (*corev1.ConfigMap, error) {
-	f.calls.Add(1)
-	return &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      common.EverestRBACConfigMapName,
-			Namespace: "everest-system",
-		},
-		Data: map[string]string{
-			"enabled":    "true",
-			"policy.csv": *f.policy.Load(),
-		},
-	}, nil
-}
-
-func (f *fakeConfigMapGetter) setPolicy(policy string) {
-	f.policy.Store(&policy)
-}
-
-// newFakeEnforcer builds a enforcer backed by the fake fakeConfigMapGetter.
-func newFakeEnforcer(t *testing.T, getter *fakeConfigMapGetter) *casbin.Enforcer {
-	t.Helper()
-	adapter := configmapadapter.New(
-		zap.NewNop().Sugar(),
-		getter,
-		types.NamespacedName{
-			Namespace: "everest-system",
-			Name:      common.EverestRBACConfigMapName,
-		},
-	)
-	enf, _, err := newEnforcer(adapter)
-	require.NoError(t, err)
-	return enf
-}
-
 // cmWithPolicy returns the RBAC ConfigMap object handed to the informer's
-// OnUpdate callback for the given policy.
+// callbacks for the given policy.
 func cmWithPolicy(policy string) *corev1.ConfigMap {
 	return &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
@@ -415,55 +342,39 @@ func cmWithPolicy(policy string) *corev1.ConfigMap {
 	}
 }
 
-// TestReloadEnforcerFromConfigMap exercises the real reloadEnforcerFromConfigMap
-// function (the body of refreshEnforcerInBackground's OnUpdate callback) using a
-// fake, latency-injecting ConfigMap adapter.
-func TestReloadEnforcerFromConfigMap(t *testing.T) {
+// TestPolicyAuthorizerReload exercises reload, the body of the RBAC
+// ConfigMap informer's callbacks.
+func TestPolicyAuthorizerReload(t *testing.T) {
 	t.Parallel()
+
+	alice := User{Subject: "alice"}
+	bob := User{Subject: "bob"}
+	readInst := Request{Resource: ResourceInstances, Action: ActionRead, Object: "prod/ns/my-inst"}
+	allowed := func(t *testing.T, a *PolicyAuthorizer, user User) bool {
+		t.Helper()
+		d, err := a.Decide(t.Context(), user, readInst)
+		require.NoError(t, err)
+		return d.Allowed
+	}
 
 	t.Run("reloads the policy on update", func(t *testing.T) {
 		t.Parallel()
-		getter := newFakeConfigMapGetter("")
-		enf := newFakeEnforcer(t, getter)
-		getter.calls.Store(0) // ignore the initial construction load.
+		a := newTestAuthorizer(t, "")
+		require.False(t, allowed(t, a, alice))
 
-		// Initially alice has no permissions.
-		ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
-		require.NoError(t, err)
-		require.False(t, ok)
+		a.reload(cmWithPolicy("p, alice, instances, read, prod/ns/my-inst"))
 
-		// Update the backing policy and fire the real reload.
-		policy := "p, alice, instances, read, prod/ns/my-inst"
-		getter.setPolicy(policy)
-		reloadEnforcerFromConfigMap(enf, cmWithPolicy(policy), zap.NewNop().Sugar())
-
-		ok, err = enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
-		require.NoError(t, err)
-		assert.True(t, ok)
-		assert.LessOrEqual(t, getter.calls.Load(), int64(1))
+		assert.True(t, allowed(t, a, alice))
 	})
 
 	t.Run("invalid policy is rejected", func(t *testing.T) {
 		t.Parallel()
+		a := newTestAuthorizer(t, "p, alice, instances, read, prod/ns/my-inst")
+		require.True(t, allowed(t, a, alice))
 
-		initialPolicy := "p, alice, instances, read, prod/ns/my-inst"
-		getter := newFakeConfigMapGetter(initialPolicy)
-		enf := newFakeEnforcer(t, getter)
-		getter.calls.Store(0) // ignore the initial construction load.
+		a.reload(cmWithPolicy("p, alice, not-a-real-resource, read, prod/ns/my-inst"))
 
-		ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
-		require.NoError(t, err)
-		assert.True(t, ok)
-
-		// Invalid policy keeps the previous valid policy.
-		newInvalidPolicy := "p, alice, not-a-real-resource, read, prod/ns/my-inst"
-		getter.setPolicy(newInvalidPolicy)
-		reloadEnforcerFromConfigMap(enf, cmWithPolicy(newInvalidPolicy), zap.NewNop().Sugar())
-
-		ok, err = enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
-		require.NoError(t, err)
-		assert.True(t, ok)
-		assert.LessOrEqual(t, getter.calls.Load(), int64(1))
+		assert.True(t, allowed(t, a, alice), "the previous policy must be kept")
 	})
 
 	// Each invalid form of spec 013 §4.6 is rejected, keeping the previous
@@ -482,70 +393,73 @@ func TestReloadEnforcerFromConfigMap(t *testing.T) {
 	} {
 		t.Run("rejects "+invalid, func(t *testing.T) {
 			t.Parallel()
-			initialPolicy := "p, alice, instances, read, prod/ns/my-inst"
-			getter := newFakeConfigMapGetter(initialPolicy)
-			enf := newFakeEnforcer(t, getter)
+			a := newTestAuthorizer(t, "p, alice, instances, read, prod/ns/my-inst")
 
 			// The new policy keeps alice's grant and adds the invalid line.
-			newPolicy := "p, bob, instances, read, prod/ns/my-inst\n" + invalid
-			getter.setPolicy(newPolicy)
-			reloadEnforcerFromConfigMap(enf, cmWithPolicy(newPolicy), zap.NewNop().Sugar())
+			a.reload(cmWithPolicy("p, bob, instances, read, prod/ns/my-inst\n" + invalid))
 
-			ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
-			require.NoError(t, err)
-			assert.True(t, ok, "the previous policy must be kept")
-			ok, err = enf.Enforce("bob", "instances", "read", "prod/ns/my-inst")
-			require.NoError(t, err)
-			assert.False(t, ok, "no line of the invalid policy may load")
+			assert.True(t, allowed(t, a, alice), "the previous policy must be kept")
+			assert.False(t, allowed(t, a, bob), "no line of the invalid policy may load")
 		})
 	}
 
 	t.Run("drops lines that never match", func(t *testing.T) {
 		t.Parallel()
-		getter := newFakeConfigMapGetter("")
-		enf := newFakeEnforcer(t, getter)
+		a := newTestAuthorizer(t, "")
 
-		policy := "p, alice, instances, read, prod/ns/my-inst\np, alice, instances, read, prod/-*/*"
-		getter.setPolicy(policy)
-		reloadEnforcerFromConfigMap(enf, cmWithPolicy(policy), zap.NewNop().Sugar())
+		a.reload(cmWithPolicy("p, alice, instances, read, prod/ns/my-inst\np, alice, instances, read, prod/-*/*"))
 
-		rules, err := enf.GetFilteredPolicy(0, "alice")
+		grants, err := a.Grants(t.Context(), alice)
 		require.NoError(t, err)
-		assert.Equal(t, [][]string{{"alice", "instances", "read", "prod/ns/my-inst"}}, rules)
-		ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
-		require.NoError(t, err)
-		assert.True(t, ok)
+		assert.Equal(t, []Grant{{Holder: "alice", Resource: "instances", Action: "read", Object: "prod/ns/my-inst"}}, grants)
+		assert.True(t, allowed(t, a, alice))
 	})
 
-	t.Run("loads the policy it validated", func(t *testing.T) {
+	t.Run("loads the policy it is given", func(t *testing.T) {
 		t.Parallel()
-		getter := newFakeConfigMapGetter("")
-		enf := newFakeEnforcer(t, getter)
-		getter.calls.Store(0) // ignore the initial construction load.
+		// The ConfigMap the cluster holds grants bob. The reload must load
+		// the ConfigMap the informer delivered, never fetch it again.
+		a := newTestAuthorizer(t, "p, bob, instances, read, prod/ns/my-inst")
 
-		// The ConfigMap changes to an invalid policy after the informer
-		// delivered a valid one: the reload must not pick the invalid one up.
-		policy := "p, alice, instances, read, prod/ns/my-inst"
-		getter.setPolicy("p, alice, instances, read, **")
-		reloadEnforcerFromConfigMap(enf, cmWithPolicy(policy), zap.NewNop().Sugar())
+		a.reload(cmWithPolicy("p, alice, instances, read, prod/ns/my-inst"))
 
-		rules, err := enf.GetFilteredPolicy(0, "alice")
-		require.NoError(t, err)
-		assert.Equal(t, [][]string{{"alice", "instances", "read", "prod/ns/my-inst"}}, rules)
-		assert.Zero(t, getter.calls.Load())
+		assert.True(t, allowed(t, a, alice))
+		assert.False(t, allowed(t, a, bob))
 	})
 
 	t.Run("keeps the policy when policy.csv is missing", func(t *testing.T) {
 		t.Parallel()
-		getter := newFakeConfigMapGetter("p, alice, instances, read, prod/ns/my-inst")
-		enf := newFakeEnforcer(t, getter)
+		a := newTestAuthorizer(t, "p, alice, instances, read, prod/ns/my-inst")
 
 		cm := cmWithPolicy("")
 		delete(cm.Data, "policy.csv")
-		reloadEnforcerFromConfigMap(enf, cm, zap.NewNop().Sugar())
+		a.reload(cm)
 
-		ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
-		require.NoError(t, err)
-		assert.True(t, ok)
+		assert.True(t, allowed(t, a, alice))
+	})
+
+	t.Run("follows the enabled flag", func(t *testing.T) {
+		t.Parallel()
+		a := newTestAuthorizer(t, "")
+		require.False(t, allowed(t, a, alice))
+
+		cm := cmWithPolicy("")
+		cm.Data["enabled"] = "false"
+		a.reload(cm)
+		assert.True(t, allowed(t, a, alice))
+
+		a.reload(cmWithPolicy(""))
+		assert.False(t, allowed(t, a, alice))
+	})
+
+	t.Run("keeps the admin rules", func(t *testing.T) {
+		t.Parallel()
+		a := newTestAuthorizer(t, "g, alice, role:admin")
+		require.True(t, allowed(t, a, alice))
+
+		a.reload(cmWithPolicy("g, alice, role:admin\np, bob, instances, read, prod/ns/my-inst"))
+
+		assert.True(t, allowed(t, a, alice))
+		assert.True(t, allowed(t, a, bob))
 	})
 }
