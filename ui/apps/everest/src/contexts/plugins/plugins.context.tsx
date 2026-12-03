@@ -27,6 +27,7 @@ import type {
 import AuthContext from 'contexts/auth/auth.context';
 import { getAuthToken } from 'api/session-token';
 import { satisfiesHostVersion, satisfiesUiContract } from './plugin-version';
+import { withClusterQuery } from './plugins-context.utils';
 import { useClusterName } from 'hooks/api/useClusterName';
 
 export interface PluginRegistration {
@@ -112,7 +113,10 @@ function createPluginApi(
         ...getAuthHeaders(),
         ...(init?.headers as Record<string, string>),
       };
-      const url = `/v1/clusters/${clusterName}/plugins/${pluginName}${path}`;
+      const url = `/v1/clusters/${clusterName}/plugins/${pluginName}${withClusterQuery(
+        path,
+        clusterName
+      )}`;
       return window.fetch(url, { ...init, headers });
     },
 

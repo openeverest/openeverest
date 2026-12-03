@@ -114,6 +114,8 @@ export { default as ShowMoreDialog } from './show-more-dialog';
 
 export * from './overflow-tooltip';
 
+export * from './searchable-select';
+
 export * from './form/inputs/file';
 export { default as FileInput } from './form/inputs/file';
 

@@ -12,41 +12,82 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { MenuItem, Select } from '@mui/material';
+import { Add } from '@mui/icons-material';
+import { Box, Typography } from '@mui/material';
+import { SearchableSelect } from '@percona/ui-lib';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { useClusterSelection } from 'hooks/api/useClusterSelection';
+import { useRBACPermissions } from 'hooks/rbac';
+import { RegisterClusterDialog } from 'pages/settings/clusters/register-cluster-dialog/register-cluster-dialog';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Messages } from './cluster-switcher.messages';
 
 export const ClusterSwitcher = () => {
   const cluster = useClusterName();
   const { clusters, selectCluster } = useClusterSelection();
+  const { canCreate: canRegisterCluster } = useRBACPermissions('clusters');
+  const [isRegistering, setIsRegistering] = useState(false);
   const navigate = useNavigate();
+  const localCluster = clusters[0];
+  const orderedClusters = useMemo(
+    () =>
+      [...clusters].sort((left, right) => {
+        if (left === localCluster) {
+          return -1;
+        }
+        if (right === localCluster) {
+          return 1;
+        }
+        return left.localeCompare(right);
+      }),
+    [clusters, localCluster]
+  );
 
-  if (clusters.length < 2) {
+  if (!clusters.length) {
     return null;
   }
 
-  // Pages of the previous cluster don't exist in the next one, so start from the top.
   const handleChange = (name: string) => {
     selectCluster(name);
     navigate('/');
   };
 
   return (
-    <Select
-      size="small"
-      value={cluster}
-      onChange={(event) => handleChange(event.target.value)}
-      inputProps={{ 'aria-label': Messages.label }}
-      data-testid="cluster-switcher"
-      sx={{ mr: 2, color: 'text.primary', minWidth: 140 }}
-    >
-      {clusters.map((name) => (
-        <MenuItem key={name} value={name}>
-          {name}
-        </MenuItem>
-      ))}
-    </Select>
+    <>
+      <SearchableSelect
+        value={cluster}
+        options={orderedClusters}
+        getOptionLabel={(name) => name}
+        isOptionEqualToValue={(option, selected) => option === selected}
+        onChange={handleChange}
+        label={Messages.label}
+        noOptionsText={Messages.noOptions}
+        renderOptionContent={(name) => (
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+            <Box component="span">{name}</Box>
+            {name === localCluster && (
+              <Typography variant="caption" color="text.secondary">
+                {Messages.local}
+              </Typography>
+            )}
+          </Box>
+        )}
+        action={
+          canRegisterCluster
+            ? {
+                label: Messages.registerCluster,
+                icon: <Add fontSize="small" />,
+                onSelect: () => setIsRegistering(true),
+              }
+            : undefined
+        }
+        dataTestId="cluster-switcher"
+        sx={{ mr: 2, minWidth: 180 }}
+      />
+      {isRegistering && (
+        <RegisterClusterDialog onClose={() => setIsRegistering(false)} />
+      )}
+    </>
   );
 };
