@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -19,6 +20,14 @@ func (h *rbacHandler) GetBackupClass(ctx context.Context, cluster string, name s
 	return h.next.GetBackupClass(ctx, cluster, name)
 }
 
+// GetCluster is the generated gate of getCluster: clusters:read on {name}.
+func (h *rbacHandler) GetCluster(ctx context.Context, name string) (*api.Cluster, error) {
+	if err := h.require(ctx, rbac.ResourceClusters, rbac.ActionRead, name); err != nil {
+		return nil, err
+	}
+	return h.next.GetCluster(ctx, name)
+}
+
 // ListBackupClasses is the generated gate of listBackupClasses: backup-classes:read on {cluster}/{name}, item by item.
 func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster string, provider string) (*backupv1alpha1.BackupClassList, error) {
 	list, err := h.next.ListBackupClasses(ctx, cluster, provider)
@@ -28,6 +37,25 @@ func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster string, pro
 	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListClusters is the generated gate of listClusters: clusters:read on {name}, item by item.
+func (h *rbacHandler) ListClusters(ctx context.Context) (*api.ClusterList, error) {
+	list, err := h.next.ListClusters(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ListClusters failed: %w", err)
+	}
+	filtered := make([]api.Cluster, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceClusters, rbac.ActionRead, item.Name); errors.Is(err, ErrInsufficientPermissions) {
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
