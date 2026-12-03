@@ -131,23 +131,24 @@ func WithAccountManager(i accounts.Interface) Option {
 	}
 }
 
+// errNoExpiry is returned when a token would be minted without an expiry.
+var errNoExpiry = errors.New("access tokens must expire: secondsBeforeExpiry must be positive")
+
 // Create creates a new token for a given subject (user) and returns it as a string.
-// Passing a value of `0` for secondsBeforeExpiry creates a token that never expires.
+// The token expires after secondsBeforeExpiry, which must be positive.
 // The id parameter holds an optional unique JWT token identifier and stored as a standard claim "jti" in the JWT token.
 func (mgr *Manager) Create(subject string, secondsBeforeExpiry int64, id string) (string, error) {
-	// Create a new token object, specifying signing method and the claims
-	// you would like it to contain.
+	if secondsBeforeExpiry <= 0 {
+		return "", errNoExpiry
+	}
 	now := time.Now().UTC()
 	claims := jwt.RegisteredClaims{
+		ExpiresAt: jwt.NewNumericDate(now.Add(time.Duration(secondsBeforeExpiry) * time.Second)),
 		IssuedAt:  jwt.NewNumericDate(now),
 		Issuer:    SessionManagerClaimsIssuer,
 		NotBefore: jwt.NewNumericDate(now),
 		Subject:   subject,
 		ID:        id,
-	}
-	if secondsBeforeExpiry > 0 {
-		expires := now.Add(time.Duration(secondsBeforeExpiry) * time.Second)
-		claims.ExpiresAt = jwt.NewNumericDate(expires)
 	}
 
 	return mgr.signClaims(claims)
@@ -180,10 +181,15 @@ type SSOClaims struct {
 // CreateSSO creates a new Everest-signed token for an SSO user whose identity was
 // validated against the OIDC provider. The oidcIssuer is stored as a custom claim so that
 // extractUsername() treats the resulting session as an external (non-built-in) user.
+// The token expires after secondsBeforeExpiry, which must be positive.
 func (mgr *Manager) CreateSSO(subject string, secondsBeforeExpiry int64, id, oidcIssuer string, identity SSOIdentity) (string, error) {
+	if secondsBeforeExpiry <= 0 {
+		return "", errNoExpiry
+	}
 	now := time.Now().UTC()
 	claims := SSOClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Duration(secondsBeforeExpiry) * time.Second)),
 			IssuedAt:  jwt.NewNumericDate(now),
 			Issuer:    SessionManagerClaimsIssuer,
 			NotBefore: jwt.NewNumericDate(now),
@@ -195,10 +201,6 @@ func (mgr *Manager) CreateSSO(subject string, secondsBeforeExpiry int64, id, oid
 		Name:              identity.Name,
 		PreferredUsername: identity.PreferredUsername,
 		Groups:            identity.Groups,
-	}
-	if secondsBeforeExpiry > 0 {
-		expires := now.Add(time.Duration(secondsBeforeExpiry) * time.Second)
-		claims.ExpiresAt = jwt.NewNumericDate(expires)
 	}
 
 	return mgr.signClaims(claims)
@@ -273,18 +275,27 @@ func (mgr *Manager) KeyFunc() jwt.Keyfunc {
 	}
 }
 
+// ParseAccessToken parses rawToken and checks its signature with the key keyFunc
+// returns. The token must be signed with RS256, the only method Everest signs
+// with, and must carry an expiry (RFC 9068 §2.2): a token that never expires
+// could only be revoked by keeping it on the blocklist forever.
+func ParseAccessToken(rawToken string, keyFunc jwt.Keyfunc) (*jwt.Token, error) {
+	return jwt.ParseWithClaims(
+		rawToken,
+		jwt.MapClaims{},
+		keyFunc,
+		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
+		jwt.WithExpirationRequired(),
+	)
+}
+
 // BlockRaw parses rawToken and adds it to the blocklist.
 // It is equivalent to calling Block with the already-parsed token returned by
 // the JWT middleware, but can be used when the middleware has not run (e.g. on
 // unauthenticated endpoints that still want to opportunistically blocklist a
 // presented access JWT).
 func (mgr *Manager) BlockRaw(ctx context.Context, rawToken string) error {
-	token, err := jwt.ParseWithClaims(
-		rawToken,
-		jwt.MapClaims{},
-		mgr.KeyFunc(),
-		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
-	)
+	token, err := ParseAccessToken(rawToken, mgr.KeyFunc())
 	if err != nil {
 		return fmt.Errorf("parse token: %w", err)
 	}

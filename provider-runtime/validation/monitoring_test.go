@@ -136,7 +136,7 @@ func TestRun_LogsSourcePolicy(t *testing.T) {
 			name:     "Always on a component with a log tailer",
 			instance: withPolicy(replicaSet(nil), v1alpha1.MonitoringSourcePolicyAlways),
 			monitoring: &v1alpha1.ProviderMonitoring{ComponentTypes: map[string]v1alpha1.MonitoringComponentType{
-				"mongod": {Logs: v1alpha1.LogsSourceSidecar},
+				"mongod": {Logs: &v1alpha1.MonitoringComponentLogs{Source: v1alpha1.LogsSourceSidecar}},
 			}},
 		},
 	}

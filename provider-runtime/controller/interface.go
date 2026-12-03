@@ -473,12 +473,13 @@ type UpgradeProvider interface {
 // template on every Sync, for classes whose agents discover databases
 // through pod annotations.
 //
-// A provider whose component types declare logs: Native or Sidecar
+// A provider whose component types declare logs.source: Native or Sidecar
 // publishes, while RequiredSources().Logs asks for it, one log stream per
-// container stream being written (error log, slow log, ...). For logs:
-// Sidecar it runs a tailer container that streams the file-based logs to
-// its stdout and publishes that container. Whether the engine writes a log
-// at all (e.g. the slow log) stays with the engine configuration.
+// container stream being written. The stream's types must be a subset of the
+// types declared on that component. For logs.source: Sidecar the provider runs
+// a tailer container that streams the file-based logs to its stdout and
+// publishes that container. Whether the engine writes a log at all (e.g. the
+// slow log) stays with the engine configuration.
 //
 // When a provider implements MonitoringSourcesProvider or
 // MonitoringIntegrationsProvider the runtime:

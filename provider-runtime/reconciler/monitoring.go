@@ -683,6 +683,7 @@ func validLogs(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, streams []v1a
 	}
 
 	var out []v1alpha1.LogStream
+	seen := make(map[[2]string]struct{})
 	for _, ls := range streams {
 		componentType, kind, kindValid := endpointType(in, spec, ls.Component, ls.Kind)
 		decl, isDeclared := declared[componentType]
@@ -693,17 +694,24 @@ func validLogs(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, streams []v1a
 			logger.Info("Dropping log stream whose kind is not the declared kind of its component type",
 				"component", ls.Component, "type", componentType, "kind", ls.Kind, "declaredKind", kind,
 			)
-		case decl.Logs == "" || decl.Logs == v1alpha1.LogsSourceNone:
+		case decl.Logs == nil || decl.Logs.Source == "" || decl.Logs.Source == v1alpha1.LogsSourceNone:
 			logger.Info("Dropping log stream of a component type declared without logs", "component", ls.Component, "type", componentType)
 		case ls.PodSelector[controller.InstanceLabel] != in.Name:
 			logger.Info("Dropping log stream whose pod selector lacks the Instance label", "component", ls.Component)
 		case ls.Container == "":
 			logger.Info("Dropping log stream without a container", "component", ls.Component)
+		case len(ls.Types) == 0:
+			logger.Info("Dropping log stream without types", "component", ls.Component)
+		case !declaresAllLogTypes(decl.Logs.Types, ls.Types):
+			logger.Info("Dropping log stream with an undeclared type", "component", ls.Component, "types", ls.Types)
 		case ls.Format != v1alpha1.LogFormatJSON && ls.Format != v1alpha1.LogFormatText:
 			logger.Info("Dropping log stream with an unsupported format", "component", ls.Component, "format", ls.Format)
 		case !validMultilineStart(ls.MultilineStart):
 			logger.Info("Dropping log stream whose multilineStart is not a regular expression", "component", ls.Component)
+		case hasLogStream(seen, ls):
+			logger.Info("Dropping duplicate log stream", "component", ls.Component, "container", ls.Container)
 		default:
+			seen[[2]string{ls.Component, ls.Container}] = struct{}{}
 			ls.Kind = kind
 			out = append(out, ls)
 		}
@@ -713,6 +721,22 @@ func validLogs(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, streams []v1a
 		out = out[:maxMetricsEndpoints]
 	}
 	return out
+}
+
+func declaresAllLogTypes(declared []v1alpha1.MonitoringLogType, types []string) bool {
+	for _, typ := range types {
+		if !slices.ContainsFunc(declared, func(candidate v1alpha1.MonitoringLogType) bool {
+			return candidate.Type == typ
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasLogStream(seen map[[2]string]struct{}, stream v1alpha1.LogStream) bool {
+	_, ok := seen[[2]string{stream.Component, stream.Container}]
+	return ok
 }
 
 // validMultilineStart: collectors compile the expression, so a stream with

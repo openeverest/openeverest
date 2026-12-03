@@ -43,7 +43,7 @@ func TestSSOGroupPolicy(t *testing.T) {
 	t.Parallel()
 
 	enf, err := NewIOReaderEnforcer(strings.NewReader(
-		"p, role:dev, instances, read, */*\n" +
+		"p, role:dev, instances, read, */*/*\n" +
 			"g, everest-devs, role:dev\n",
 	))
 	require.NoError(t, err)
@@ -62,11 +62,11 @@ func TestSSOGroupPolicy(t *testing.T) {
 	assert.Equal(t, "oidc-subject", user.Subject)
 	assert.Equal(t, []string{"everest-devs"}, user.Groups)
 
-	ok, err := enf.Enforce(user.Subject, "instances", "read", "ns/db")
+	ok, err := enf.Enforce(user.Subject, "instances", "read", "prod/ns/db")
 	require.NoError(t, err)
 	assert.False(t, ok, "the subject itself has no policy")
 
-	ok, err = enf.Enforce(user.Groups[0], "instances", "read", "ns/db")
+	ok, err = enf.Enforce(user.Groups[0], "instances", "read", "prod/ns/db")
 	require.NoError(t, err)
 	assert.True(t, ok, "the group policy must apply")
 }
@@ -396,7 +396,7 @@ func newFakeEnforcer(t *testing.T, getter *fakeConfigMapGetter) *casbin.Enforcer
 			Name:      common.EverestRBACConfigMapName,
 		},
 	)
-	enf, err := newEnforcer(adapter, false)
+	enf, _, err := newEnforcer(adapter)
 	require.NoError(t, err)
 	return enf
 }
@@ -464,5 +464,88 @@ func TestReloadEnforcerFromConfigMap(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, ok)
 		assert.LessOrEqual(t, getter.calls.Load(), int64(1))
+	})
+
+	// Each invalid form of spec 013 §4.6 is rejected, keeping the previous
+	// policy.
+	for _, invalid := range []string{
+		"p, alice, instances, read, **",
+		"p, alice, instances, read, prod/ns/**",
+		"p, alice, instances, read, prod/ns/a*b*",
+		"p, alice, instances, read, prod/ns/my-?",
+		"p, alice, instances, read, prod/ns/[ab]",
+		"p, alice, instances, read, prod/ns/{a-b}",
+		"p, alice, instances, read, prod//my-inst",
+		"p, alice, instances, read, prod/my-inst",
+		"p, alice, instances, read, prod/ns/my-inst/x",
+		"p, alice, clusters, read, prod/ns",
+	} {
+		t.Run("rejects "+invalid, func(t *testing.T) {
+			t.Parallel()
+			initialPolicy := "p, alice, instances, read, prod/ns/my-inst"
+			getter := newFakeConfigMapGetter(initialPolicy)
+			enf := newFakeEnforcer(t, getter)
+
+			// The new policy keeps alice's grant and adds the invalid line.
+			newPolicy := "p, bob, instances, read, prod/ns/my-inst\n" + invalid
+			getter.setPolicy(newPolicy)
+			reloadEnforcerFromConfigMap(enf, cmWithPolicy(newPolicy), zap.NewNop().Sugar())
+
+			ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
+			require.NoError(t, err)
+			assert.True(t, ok, "the previous policy must be kept")
+			ok, err = enf.Enforce("bob", "instances", "read", "prod/ns/my-inst")
+			require.NoError(t, err)
+			assert.False(t, ok, "no line of the invalid policy may load")
+		})
+	}
+
+	t.Run("drops lines that never match", func(t *testing.T) {
+		t.Parallel()
+		getter := newFakeConfigMapGetter("")
+		enf := newFakeEnforcer(t, getter)
+
+		policy := "p, alice, instances, read, prod/ns/my-inst\np, alice, instances, read, prod/-*/*"
+		getter.setPolicy(policy)
+		reloadEnforcerFromConfigMap(enf, cmWithPolicy(policy), zap.NewNop().Sugar())
+
+		rules, err := enf.GetFilteredPolicy(0, "alice")
+		require.NoError(t, err)
+		assert.Equal(t, [][]string{{"alice", "instances", "read", "prod/ns/my-inst"}}, rules)
+		ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
+		require.NoError(t, err)
+		assert.True(t, ok)
+	})
+
+	t.Run("loads the policy it validated", func(t *testing.T) {
+		t.Parallel()
+		getter := newFakeConfigMapGetter("")
+		enf := newFakeEnforcer(t, getter)
+		getter.calls.Store(0) // ignore the initial construction load.
+
+		// The ConfigMap changes to an invalid policy after the informer
+		// delivered a valid one: the reload must not pick the invalid one up.
+		policy := "p, alice, instances, read, prod/ns/my-inst"
+		getter.setPolicy("p, alice, instances, read, **")
+		reloadEnforcerFromConfigMap(enf, cmWithPolicy(policy), zap.NewNop().Sugar())
+
+		rules, err := enf.GetFilteredPolicy(0, "alice")
+		require.NoError(t, err)
+		assert.Equal(t, [][]string{{"alice", "instances", "read", "prod/ns/my-inst"}}, rules)
+		assert.Zero(t, getter.calls.Load())
+	})
+
+	t.Run("keeps the policy when policy.csv is missing", func(t *testing.T) {
+		t.Parallel()
+		getter := newFakeConfigMapGetter("p, alice, instances, read, prod/ns/my-inst")
+		enf := newFakeEnforcer(t, getter)
+
+		cm := cmWithPolicy("")
+		delete(cm.Data, "policy.csv")
+		reloadEnforcerFromConfigMap(enf, cm, zap.NewNop().Sugar())
+
+		ok, err := enf.Enforce("alice", "instances", "read", "prod/ns/my-inst")
+		require.NoError(t, err)
+		assert.True(t, ok)
 	})
 }

@@ -46,6 +46,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clientgo "k8s.io/client-go/kubernetes"
+	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -92,6 +93,10 @@ type EverestServer struct {
 	oidcProvider     *oidc.ProviderConfig
 	// ssoTokenVerifier validates the ID tokens exchanged for Everest JWTs; nil when OIDC is not configured.
 	ssoTokenVerifier *oidc.IDTokenVerifier
+	// tokenBlocklist ends event streams whose access token was revoked; it is sessionMgr outside tests.
+	tokenBlocklist tokenBlocklist
+	// clock times the event streams, so tests can step it.
+	clock clock.WithTicker
 }
 
 var errFailedToReadRequestBody = errors.New("failed to read request body")
@@ -199,6 +204,8 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		kubeConnector:    kubeConnector,
 		kubeStreamer:     kubeStreamer,
 		sessionMgr:       sessMgr,
+		tokenBlocklist:   sessMgr,
+		clock:            clock.RealClock{},
 		tokenRegistry:    tokenRegistry,
 		attemptsStore:    store,
 		authEventSlots:   make(chan struct{}, maxConcurrentAuthEventWrites),
@@ -456,10 +463,10 @@ func (e *EverestServer) jwtMiddleWare() (echo.MiddlewareFunc, error) {
 
 	tokenLookup := "header:Authorization:Bearer "
 	return echojwt.WithConfig(echojwt.Config{
-		Skipper:     skipper,
-		TokenLookup: tokenLookup,
-		KeyFunc:     e.everestJWTKeyFunc,
-		ContextKey:  common.UserCtxKey,
+		Skipper:        skipper,
+		TokenLookup:    tokenLookup,
+		ParseTokenFunc: parseAccessToken(e.everestJWTKeyFunc),
+		ContextKey:     common.UserCtxKey,
 		SuccessHandler: func(c echo.Context) {
 			// The user key exists only in the echo.Context object.
 			// We will copy it to the context.Context as well.
@@ -469,6 +476,22 @@ func (e *EverestServer) jwtMiddleWare() (echo.MiddlewareFunc, error) {
 			c.SetRequest(newReq)
 		},
 	}), nil
+}
+
+// parseAccessToken returns the JWT middleware's token parser. It replaces
+// echojwt's default parser, which accepts tokens without an expiry and, with a
+// custom KeyFunc, any signing method.
+func parseAccessToken(keyFunc jwt.Keyfunc) func(echo.Context, string) (any, error) {
+	return func(_ echo.Context, auth string) (any, error) {
+		token, err := session.ParseAccessToken(auth, keyFunc)
+		if err != nil {
+			return nil, &echojwt.TokenError{Token: token, Err: err}
+		}
+		if !token.Valid {
+			return nil, &echojwt.TokenError{Token: token, Err: errors.New("invalid token")}
+		}
+		return token, nil
+	}
 }
 
 func newSkipperFunc() (echomiddleware.Skipper, error) {

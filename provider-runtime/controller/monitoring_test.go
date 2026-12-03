@@ -341,6 +341,11 @@ func TestRequiredSources_Logs(t *testing.T) {
 
 	logsClass := extensionManagedClass("loki", false)
 	logsClass.Spec.ExtensionManaged.Requires.Logs = true
+	metricsAndOptionalLogsClass := extensionManagedClass("grafana", true)
+	metricsAndOptionalLogsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+		Metrics: &monitoringv1alpha1.SourceSignal{},
+		Logs:    &monitoringv1alpha1.SourceSignal{},
+	}
 	tests := []struct {
 		name        string
 		entries     []string
@@ -380,6 +385,16 @@ func TestRequiredSources_Logs(t *testing.T) {
 				extensionManagedClass("prometheus", true),
 			},
 			wantLogs:    NotRequired,
+			wantMetrics: Required,
+		},
+		{
+			name:    "an ExtensionManaged class that uses optional logs",
+			entries: []string{"grafana"},
+			objs: []client.Object{
+				monitoringBinding("grafana", v1alpha1.MonitoringExecutionModeExtensionManaged, "grafana", metav1.ConditionTrue),
+				metricsAndOptionalLogsClass,
+			},
+			wantLogs:    Required,
 			wantMetrics: Required,
 		},
 		{

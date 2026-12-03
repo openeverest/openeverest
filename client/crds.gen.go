@@ -1161,21 +1161,21 @@ func (e ProviderSpecMonitoringComponentTypesConnection) Valid() bool {
 	}
 }
 
-// Defines values for ProviderSpecMonitoringComponentTypesLogs.
+// Defines values for ProviderSpecMonitoringComponentTypesLogsSource.
 const (
-	ProviderSpecMonitoringComponentTypesLogsNative  ProviderSpecMonitoringComponentTypesLogs = "Native"
-	ProviderSpecMonitoringComponentTypesLogsNone    ProviderSpecMonitoringComponentTypesLogs = "None"
-	ProviderSpecMonitoringComponentTypesLogsSidecar ProviderSpecMonitoringComponentTypesLogs = "Sidecar"
+	ProviderSpecMonitoringComponentTypesLogsSourceNative  ProviderSpecMonitoringComponentTypesLogsSource = "Native"
+	ProviderSpecMonitoringComponentTypesLogsSourceNone    ProviderSpecMonitoringComponentTypesLogsSource = "None"
+	ProviderSpecMonitoringComponentTypesLogsSourceSidecar ProviderSpecMonitoringComponentTypesLogsSource = "Sidecar"
 )
 
-// Valid indicates whether the value is a known member of the ProviderSpecMonitoringComponentTypesLogs enum.
-func (e ProviderSpecMonitoringComponentTypesLogs) Valid() bool {
+// Valid indicates whether the value is a known member of the ProviderSpecMonitoringComponentTypesLogsSource enum.
+func (e ProviderSpecMonitoringComponentTypesLogsSource) Valid() bool {
 	switch e {
-	case ProviderSpecMonitoringComponentTypesLogsNative:
+	case ProviderSpecMonitoringComponentTypesLogsSourceNative:
 		return true
-	case ProviderSpecMonitoringComponentTypesLogsNone:
+	case ProviderSpecMonitoringComponentTypesLogsSourceNone:
 		return true
-	case ProviderSpecMonitoringComponentTypesLogsSidecar:
+	case ProviderSpecMonitoringComponentTypesLogsSourceSidecar:
 		return true
 	default:
 		return false
@@ -4985,9 +4985,10 @@ type Instance struct {
 					// PodSelector PodSelector selects the pods writing the stream.
 					PodSelector map[string]string `json:"podSelector"`
 
-					// Type Type is what the stream carries, free-form (e.g. "error", "slow",
-					// "audit", "general", or "<kind>/<type>" for an engine-specific one).
-					Type string `json:"type"`
+					// Types Types lists what the stream carries. Until records can split a
+					// container, destinations receive the entire stream and therefore need to
+					// accept every sensitive type it lists.
+					Types []string `json:"types"`
 				} `json:"logs,omitempty"`
 
 				// Metrics Metrics lists the OpenMetrics endpoints that are currently serving.
@@ -6739,13 +6740,25 @@ type MonitoringClass struct {
 				Kinds *[]string `json:"kinds,omitempty"`
 
 				// Logs Logs requires the component to publish log streams
-				// (logs: Native or Sidecar).
+				// (logs.source: Native or Sidecar).
 				Logs *bool `json:"logs,omitempty"`
 
 				// Metrics Metrics requires the component to expose OpenMetrics
 				// (metrics: Native or Exporter).
 				Metrics *bool `json:"metrics,omitempty"`
 			} `json:"requires,omitempty"`
+
+			// Signals Signals lists the source signals this class consumes when a provider
+			// publishes them. When omitted, the signals are derived from Requires.
+			// Put a signal in Requires instead only when the class cannot work
+			// without every eligible provider publishing it.
+			Signals *struct {
+				// Logs Logs consumes container log streams.
+				Logs *map[string]interface{} `json:"logs,omitempty"`
+
+				// Metrics Metrics consumes OpenMetrics endpoints.
+				Metrics *map[string]interface{} `json:"metrics,omitempty"`
+			} `json:"signals,omitempty"`
 		} `json:"extensionManaged,omitempty"`
 
 		// InstanceParametersSchema InstanceParametersSchema validates
@@ -7281,8 +7294,22 @@ type Provider struct {
 				// component over its native protocol, with the monitor credential.
 				Connection *ProviderSpecMonitoringComponentTypesConnection `json:"connection,omitempty"`
 
-				// Logs Logs states how the component's logs reach a container stream.
-				Logs *ProviderSpecMonitoringComponentTypesLogs `json:"logs,omitempty"`
+				// Logs Logs describes the container log streams the component provides.
+				Logs *struct {
+					// Source Source states how the component's logs reach a container stream.
+					Source *ProviderSpecMonitoringComponentTypesLogsSource `json:"source,omitempty"`
+
+					// Types Types lists every kind of log that can appear in the component's
+					// streams. Consumers must explicitly select sensitive types.
+					Types *[]struct {
+						// Sensitive Sensitive excludes this type from an unfiltered destination.
+						Sensitive *bool `json:"sensitive,omitempty"`
+
+						// Type Type identifies the log using a shared name such as "audit", or an
+						// engine-specific name such as "postgresql/pgbackrest".
+						Type string `json:"type"`
+					} `json:"types,omitempty"`
+				} `json:"logs,omitempty"`
 
 				// Metrics Metrics states how the component exposes OpenMetrics.
 				Metrics *ProviderSpecMonitoringComponentTypesMetrics `json:"metrics,omitempty"`
@@ -7468,8 +7495,8 @@ type Provider struct {
 // component over its native protocol, with the monitor credential.
 type ProviderSpecMonitoringComponentTypesConnection string
 
-// ProviderSpecMonitoringComponentTypesLogs Logs states how the component's logs reach a container stream.
-type ProviderSpecMonitoringComponentTypesLogs string
+// ProviderSpecMonitoringComponentTypesLogsSource Source states how the component's logs reach a container stream.
+type ProviderSpecMonitoringComponentTypesLogsSource string
 
 // ProviderSpecMonitoringComponentTypesMetrics Metrics states how the component exposes OpenMetrics.
 type ProviderSpecMonitoringComponentTypesMetrics string

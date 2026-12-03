@@ -6210,20 +6210,26 @@ components:
                               stream.
                             minProperties: 1
                             type: object
-                          type:
+                          types:
                             description: |-
-                              Type is what the stream carries, free-form (e.g. "error", "slow",
-                              "audit", "general", or "<kind>/<type>" for an engine-specific one).
-                            maxLength: 63
-                            pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
-                            type: string
+                              Types lists what the stream carries. Until records can split a
+                              container, destinations receive the entire stream and therefore need to
+                              accept every sensitive type it lists.
+                            items:
+                              maxLength: 63
+                              pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                              type: string
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-type: set
                         required:
                         - component
                         - container
                         - format
                         - kind
                         - podSelector
-                        - type
+                        - types
                         type: object
                       maxItems: 32
                       type: array
@@ -8933,13 +8939,27 @@ components:
                     logs:
                       description: |-
                         Logs requires the component to publish log streams
-                        (logs: Native or Sidecar).
+                        (logs.source: Native or Sidecar).
                       type: boolean
                     metrics:
                       description: |-
                         Metrics requires the component to expose OpenMetrics
                         (metrics: Native or Exporter).
                       type: boolean
+                  type: object
+                signals:
+                  description: |-
+                    Signals lists the source signals this class consumes when a provider
+                    publishes them. When omitted, the signals are derived from Requires.
+                    Put a signal in Requires instead only when the class cannot work
+                    without every eligible provider publishing it.
+                  properties:
+                    logs:
+                      description: Logs consumes container log streams.
+                      type: object
+                    metrics:
+                      description: Metrics consumes OpenMetrics endpoints.
+                      type: object
                   type: object
               type: object
             instanceParametersSchema:
@@ -9920,14 +9940,46 @@ components:
                         - None
                         type: string
                       logs:
-                        default: None
-                        description: Logs states how the component's logs reach a
-                          container stream.
-                        enum:
-                        - Native
-                        - Sidecar
-                        - None
-                        type: string
+                        description: Logs describes the container log streams the
+                          component provides.
+                        properties:
+                          source:
+                            default: None
+                            description: Source states how the component's logs reach
+                              a container stream.
+                            enum:
+                            - Native
+                            - Sidecar
+                            - None
+                            type: string
+                          types:
+                            description: |-
+                              Types lists every kind of log that can appear in the component's
+                              streams. Consumers must explicitly select sensitive types.
+                            items:
+                              description: MonitoringLogType describes one type of
+                                log a component can publish.
+                              properties:
+                                sensitive:
+                                  description: Sensitive excludes this type from an
+                                    unfiltered destination.
+                                  type: boolean
+                                type:
+                                  description: |-
+                                    Type identifies the log using a shared name such as "audit", or an
+                                    engine-specific name such as "postgresql/pgbackrest".
+                                  maxLength: 63
+                                  pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                  type: string
+                              required:
+                              - type
+                              type: object
+                            maxItems: 32
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - type
+                            x-kubernetes-list-type: map
+                        type: object
                       metrics:
                         default: None
                         description: Metrics states how the component exposes OpenMetrics.

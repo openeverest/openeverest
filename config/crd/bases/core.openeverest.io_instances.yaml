@@ -2490,20 +2490,26 @@ spec:
                                 stream.
                               minProperties: 1
                               type: object
-                            type:
+                            types:
                               description: |-
-                                Type is what the stream carries, free-form (e.g. "error", "slow",
-                                "audit", "general", or "<kind>/<type>" for an engine-specific one).
-                              maxLength: 63
-                              pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
-                              type: string
+                                Types lists what the stream carries. Until records can split a
+                                container, destinations receive the entire stream and therefore need to
+                                accept every sensitive type it lists.
+                              items:
+                                maxLength: 63
+                                pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                type: string
+                              maxItems: 32
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: set
                           required:
                           - component
                           - container
                           - format
                           - kind
                           - podSelector
-                          - type
+                          - types
                           type: object
                         maxItems: 32
                         type: array

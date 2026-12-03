@@ -494,6 +494,11 @@ export interface paths {
          *     too old for the cluster to resume from, the stream sends an `error` event with
          *     code 410: relist all pages and stream from the new `resourceVersion`.
          *
+         *     A stream lasts no longer than the access token that opened it. When the token
+         *     expires or is revoked, the stream sends an `error` event with code 401 and
+         *     ends: stream again with a valid token and `since` set to the last cursor
+         *     received.
+         *
          *     **Access.** The events about an object require `read-events` on the object's own
          *     resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
          *     `plugins` for `{cluster}/{name}`; InstalledExtensions use `installed-extensions`.
@@ -4719,12 +4724,28 @@ export interface components {
                              * @enum {string}
                              */
                             connection?: "Supported" | "None";
-                            /**
-                             * @description Logs states how the component's logs reach a container stream.
-                             * @default None
-                             * @enum {string}
-                             */
-                            logs?: "Native" | "Sidecar" | "None";
+                            /** @description Logs describes the container log streams the component provides. */
+                            logs?: {
+                                /**
+                                 * @description Source states how the component's logs reach a container stream.
+                                 * @default None
+                                 * @enum {string}
+                                 */
+                                source?: "Native" | "Sidecar" | "None";
+                                /**
+                                 * @description Types lists every kind of log that can appear in the component's
+                                 *     streams. Consumers must explicitly select sensitive types.
+                                 */
+                                types?: {
+                                    /** @description Sensitive excludes this type from an unfiltered destination. */
+                                    sensitive?: boolean;
+                                    /**
+                                     * @description Type identifies the log using a shared name such as "audit", or an
+                                     *     engine-specific name such as "postgresql/pgbackrest".
+                                     */
+                                    type: string;
+                                }[];
+                            };
                             /**
                              * @description Metrics states how the component exposes OpenMetrics.
                              * @default None
@@ -6605,10 +6626,11 @@ export interface components {
                                 [key: string]: string;
                             };
                             /**
-                             * @description Type is what the stream carries, free-form (e.g. "error", "slow",
-                             *     "audit", "general", or "<kind>/<type>" for an engine-specific one).
+                             * @description Types lists what the stream carries. Until records can split a
+                             *     container, destinations receive the entire stream and therefore need to
+                             *     accept every sensitive type it lists.
                              */
-                            type: string;
+                            types: string[];
                         }[];
                         /** @description Metrics lists the OpenMetrics endpoints that are currently serving. */
                         metrics?: {
@@ -8058,7 +8080,7 @@ export interface components {
                         kinds?: string[];
                         /**
                          * @description Logs requires the component to publish log streams
-                         *     (logs: Native or Sidecar).
+                         *     (logs.source: Native or Sidecar).
                          */
                         logs?: boolean;
                         /**
@@ -8066,6 +8088,18 @@ export interface components {
                          *     (metrics: Native or Exporter).
                          */
                         metrics?: boolean;
+                    };
+                    /**
+                     * @description Signals lists the source signals this class consumes when a provider
+                     *     publishes them. When omitted, the signals are derived from Requires.
+                     *     Put a signal in Requires instead only when the class cannot work
+                     *     without every eligible provider publishing it.
+                     */
+                    signals?: {
+                        /** @description Logs consumes container log streams. */
+                        logs?: Record<string, never>;
+                        /** @description Metrics consumes OpenMetrics endpoints. */
+                        metrics?: Record<string, never>;
                     };
                 };
                 /**
