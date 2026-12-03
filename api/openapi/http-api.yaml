@@ -349,6 +349,8 @@ paths:
 
         **Not implemented yet:** this version validates the request and answers 501.
       operationId: createSelfAccessReview
+      x-everest-authz:
+        authenticated: true
       requestBody:
         description: The items to review
         required: true
@@ -408,6 +410,8 @@ paths:
         `effectiveRules` counts the rules that apply to the caller, its own and those of its groups and roles, so zero means the caller holds nothing.
         It is `null` when the server can't count them, such as when RBAC is disabled and every request is allowed; a client then tells what the caller may do from `POST /self-access-reviews`.
       operationId: getWhoAmI
+      x-everest-authz:
+        authenticated: true
       responses:
         '200':
           description: Successful operation
