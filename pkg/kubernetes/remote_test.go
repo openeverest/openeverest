@@ -32,7 +32,7 @@ func TestNewRemote(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://agent.example.test", connector.Config().Host)
 	require.Equal(t, "token", connector.Config().BearerToken)
-	require.Equal(t, "agent.example.test", connector.Config().TLSClientConfig.ServerName)
+	require.Equal(t, "agent.example.test", connector.Config().ServerName)
 	require.Equal(t, "everest-system", connector.Namespace())
 }
 
