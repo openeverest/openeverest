@@ -51,17 +51,22 @@ export const getRowField = (
 
 // A row field as the form draws it: named `Key` or `Value` until the schema
 // says otherwise, and without what a row can't act on yet.
-const toRowField = (
-  field: Component | ComponentGroup
-): Component | ComponentGroup => {
+type RowInput = Extract<
+  Component,
+  { uiType: FieldType.Text | FieldType.Select | FieldType.Number }
+>;
+const isRowInput = (field: Component | ComponentGroup): field is RowInput =>
+  field.uiType === FieldType.Text ||
+  field.uiType === FieldType.Number ||
+  field.uiType === FieldType.Select;
+
+const toRowField = <T extends RowInput>(field: T): T => {
   const role = getRowFieldRole(field);
-  if (!role || 'components' in field || field.uiType !== FieldType.Text) {
-    return field;
-  }
+  if (!role) return field;
   return {
     ...without(field, IGNORED_ROW_FIELD_OPTIONS),
     fieldParams: {
-      placeholder: Messages[role],
+      ...(field.uiType !== FieldType.Select && { placeholder: Messages[role] }),
       ...without(field.fieldParams, IGNORED_ROW_FIELD_PARAMS),
     },
     ...(field.validation && {
@@ -72,13 +77,13 @@ const toRowField = (
 
 const withRowFields = (
   row: ComponentGroup,
-  toField: (field: Component | ComponentGroup) => Component | ComponentGroup
+  toField: (field: RowInput) => RowInput
 ): ComponentGroup => ({
   ...row,
   components: Object.fromEntries(
     Object.entries(row.components).map(([name, field]) => [
       name,
-      toField(field),
+      isRowInput(field) ? toField(field) : field,
     ])
   ),
 });
@@ -90,12 +95,12 @@ export const prepareRow = (declaredRow: ComponentGroup): ComponentGroup =>
 // A row field's `disabled` or `readOnly` fixes what the form opened with, e.g.
 // a saved key. A row the user adds has nothing to fix yet: what it holds is
 // theirs to type, so its fields are editable and their rules apply.
-const toAddedRowField = (
-  field: Component | ComponentGroup
-): Component | ComponentGroup => {
-  if ('components' in field || field.uiType !== FieldType.Text) return field;
-  const { disabled, readOnly } = field.fieldParams;
-  if (!disabled && !readOnly) return field;
+const toAddedRowField = <T extends RowInput>(field: T): T => {
+  if (
+    !field.fieldParams.disabled &&
+    !('readOnly' in field.fieldParams && field.fieldParams.readOnly)
+  )
+    return field;
   return {
     ...field,
     fieldParams: { ...field.fieldParams, disabled: false, readOnly: false },

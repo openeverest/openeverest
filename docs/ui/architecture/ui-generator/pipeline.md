@@ -122,7 +122,7 @@ flowchart TD
     A rule evaluates the form's values, except at the paths of fields whose codec has `toCel`
     (`getCelValueReaders`, `readValuesForCel` in `utils/field-codecs/`): a `map` or a `list` is
     read as what it writes, so a provider writes the rule against the API. That is the map or the
-    array of strings, and nothing while it has no entries: the path is removed along with the
+    array of scalar values, and nothing while it has no entries: the path is removed along with the
     objects that leaves empty, as
     postprocess does for the payload, and a rule asks for it with `has()`. Reading never adds a
     value where the form holds none. `original` is read the same way. A path with no parent
@@ -161,8 +161,10 @@ flowchart TD
     and `value` only, so the mark of an added row (`ADDED_ROW_FLAG`) stays in the form: it reaches
     neither the API, nor CEL, nor a read-only view.
   - **list** (`utils/list-field/list-field-codec.ts`) — rows (`[{ value }]`) in the form, since a
-    form array holds objects, an array of strings in the API and in the schema's `defaultValue`;
+    form array holds objects, an array of numbers or strings in the API and in `defaultValue`;
     owns its whole value. Rows are written in their order, and a row with no value is left out.
+    An incompatible saved shape is wrapped instead of interpreted as form rows. The renderer
+    shows an explanation; the codec unwraps the original value for CEL and submission.
   - **quantity** (`utils/quantity/quantity-codec.ts`) — a number in `unit` in the form and in
     the schema's `defaultValue`, a Kubernetes quantity string in the API.
 

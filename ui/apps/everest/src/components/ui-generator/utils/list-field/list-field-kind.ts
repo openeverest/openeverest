@@ -20,10 +20,25 @@ import {
 } from '../../ui-generator.types';
 import { toDisplayText } from '../rows-field/rows';
 import type { RowsFieldKind } from '../rows-field/rows-field.types';
-import { LIST_ROW_ROLES, isStringList, listToRows, toList } from './list-field';
+import {
+  LIST_ROW_ROLES,
+  isStringList,
+  isNumberList,
+  listToRows,
+  toList,
+} from './list-field';
 import { Messages } from './list-field.messages';
 
 const [ENTRY] = LIST_ROW_ROLES;
+
+const listEntries = (value: unknown, numeric = false) => {
+  const list = toList(value, numeric);
+  return Array.isArray(list)
+    ? list.map((entry) => ({
+        value: typeof entry === 'number' ? entry : toDisplayText(entry),
+      }))
+    : [];
+};
 
 // A list declares one field, the entry itself. As a row it is that field
 // alone, writing the entry in the row.
@@ -35,6 +50,10 @@ export const toListRow = (itemTemplate: ListItemTemplate): ComponentGroup => ({
       ...itemTemplate,
       fieldParams: itemTemplate.fieldParams ?? {},
       path: ENTRY,
+      // Static select membership is also a rule when the author supplied no validation.
+      ...(itemTemplate.uiType === FieldType.Select && {
+        validation: { required: false, ...itemTemplate.validation },
+      }),
     },
   },
 });
@@ -52,16 +71,33 @@ export const LIST_FIELD_KIND: RowsFieldKind = {
     duplicate: Messages.duplicateValue,
   },
   toRows: listToRows,
-  toEntries: (value) => {
-    const list = toList(value);
-    return Array.isArray(list)
-      ? list.map((entry) => ({ value: toDisplayText(entry) }))
-      : [];
-  },
+  toEntries: listEntries,
   ignoredRules: [],
   // A row is an entry only once it holds a value, so none is ever missing.
   ignoredRowFieldRules: ['required'],
   isValidDefault: isStringList,
   valueShape: 'list of strings',
-  supportedItemTemplate: 'a text field with no path or id',
+  supportedItemTemplate:
+    'a text, number or static single-select field with no path or id',
+};
+
+const NUMBER_LIST_FIELD_KIND: RowsFieldKind = {
+  ...LIST_FIELD_KIND,
+  toEntries: (value) => listEntries(value, true),
+  isValidDefault: isNumberList,
+  valueShape: 'list of numbers',
+};
+
+export const getListFieldKind = (item?: ListItemTemplate): RowsFieldKind => {
+  if (item?.uiType === FieldType.Number) return NUMBER_LIST_FIELD_KIND;
+  if (item?.uiType !== FieldType.Select) return LIST_FIELD_KIND;
+  return {
+    ...LIST_FIELD_KIND,
+    isValidDefault: (value) =>
+      isStringList(value) &&
+      value.every((entry) =>
+        item.fieldParams.options.some((option) => option.value === entry)
+      ),
+    valueShape: 'list of declared option values',
+  };
 };

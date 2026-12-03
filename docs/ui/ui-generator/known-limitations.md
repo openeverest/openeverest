@@ -6,16 +6,15 @@ documented in the main [Readme](./Readme.md).
 ## Maps and lists
 
 `uiType: map` (**Tech Preview**) edits a string map as key/value rows, see
-[Map Field](components/map-field.md). `uiType: list` (**Tech Preview**) edits a list of strings as
+[Map Field](components/map-field.md). `uiType: list` (**Tech Preview**) edits a list of strings or numbers as
 rows of one input, see [List Field](components/list-field.md). Not supported yet:
 
 - **Other map rows:** an `itemTemplate` other than a group of a text key and a text value, e.g. a
   typed value, a third field or a map of objects. Both inputs are text, so the map writes
   strings. Such a map isn't rendered or sent, and an edit keeps its saved value. See
   [Not Supported Yet](components/map-field.md#not-supported-yet) for the whole list.
-- **Lists of objects and typed items:** an `itemTemplate` of a list other than one text field
-  with no `path` or `id`, e.g. a group of fields (a list of objects) or a number, quantity, toggle
-  or select item. The input is text, so the list writes strings. Such a list isn't rendered or
+- **Other list items:** templates other than one text, number or static single-select field
+  without a `path` or `id`, e.g. an object, quantity, toggle or multi-select. Such a list isn't rendered or
   sent, and an edit keeps its saved value. See
   [Not Supported Yet](components/list-field.md#not-supported-yet) for the whole list.
 - **On a row's field** (a map's key or value, a list's item): `defaultValue` (a new row starts
@@ -35,10 +34,9 @@ rows of one input, see [List Field](components/list-field.md). Not supported yet
   a number or boolean back as a string (`3` → `"3"`), an object as `"[object Object]"`, and
   removes a value that isn't an object at all. Bind a map field only to a path whose API schema is
   a map of strings.
-- **A saved value that isn't a list of strings**, in the same way: an edit reads every entry as
-  text, so saving the section writes a number or boolean back as a string (`3` → `"3"`), `null`
-  as `"null"`, an object as `"[object Object]"`, drops an entry that is an empty string, and
-  removes a value that isn't a list at all. Bind a list field only to a path whose API schema is an array of strings.
+- **The saved list does not match the declared item type:** in a form using the list codec,
+  the field explains why it cannot edit the value and preserves it when another field changes.
+  Bind a list only to an array of the matching scalar type; this is not a data migration.
 - **Backup class parameter forms** (backup schedules, on-demand backups, PITR): they don't write
   rows in the API shape, and a field with no `defaultValue` shows no row there. Use map and list
   fields in Instance schemas and monitoring class destination forms.

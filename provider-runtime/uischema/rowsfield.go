@@ -14,10 +14,14 @@
 
 package uischema
 
+import "math"
+
 const (
 	uiTypeMap     = "map"
 	uiTypeList    = "list"
 	uiTypeText    = "text"
+	uiTypeNumber  = "number"
+	uiTypeSelect  = "select"
 	groupTypeLine = "line"
 )
 
@@ -68,8 +72,8 @@ type rowField struct {
 
 // rowsKindOf returns the kind of field a uiType names, and false for a field
 // the UI doesn't edit as rows.
-func rowsKindOf(uiType any) (rowsKind, bool) {
-	switch uiType {
+func rowsKindOf(field map[string]any) (rowsKind, bool) {
+	switch field["uiType"] {
 	case uiTypeMap:
 		return rowsKind{
 			uiType: uiTypeMap,
@@ -92,6 +96,14 @@ func rowsKindOf(uiType any) (rowsKind, bool) {
 			countEntries:   countMapEntries,
 		}, true
 	case uiTypeList:
+		template, _ := field["itemTemplate"].(map[string]any)
+		numeric := template["uiType"] == uiTypeNumber
+		shape := "list of strings"
+		if numeric {
+			shape = "list of numbers"
+		} else if template["uiType"] == uiTypeSelect {
+			shape = "list of declared option values"
+		}
 		return rowsKind{
 			uiType: uiTypeList,
 			rules: rowsRules{
@@ -103,14 +115,14 @@ func rowsKindOf(uiType any) (rowsKind, bool) {
 				invalidLimits:       RuleListInvalidLimits,
 				unsatisfiableLimits: RuleListUnsatisfiableLimits,
 			},
-			isSupported:           isTextItem,
-			supportedItemTemplate: "a text field with no path or id, which is the only item supported yet",
+			isSupported:           isListItem,
+			supportedItemTemplate: "a text, number or static single-select field with no path or id",
 			rowFields:             listRowFields,
 			// A row is an entry only once it holds a value, so none is ever
 			// missing.
 			ignoredRowFieldRules: []string{"required"},
-			isValidDefault:       isStringList,
-			valueShape:           "list of strings",
+			isValidDefault:       func(value any) bool { return isScalarList(value, template) },
+			valueShape:           shape,
 			countEntries:         countListEntries,
 		}, true
 	}
@@ -179,24 +191,51 @@ func mapRowFields(itemTemplate any) []rowField {
 	return fields
 }
 
-// isTextItem reports whether an item template is the one entry of a list the
-// UI implements: a text field written directly, with no `path` or `id`, since
-// the field is the entry:
-//
-//	itemTemplate:
-//	  uiType: text
-//	  fieldParams: {placeholder: 10.0.0.0/8}
-func isTextItem(itemTemplate any) bool {
+func isListItem(itemTemplate any) bool {
 	item, _ := itemTemplate.(map[string]any)
-	if item["uiType"] != uiTypeText {
-		return false
-	}
 	for _, key := range []string{"components", "path", "id"} {
 		if _, ok := item[key]; ok {
 			return false
 		}
 	}
-	return true
+	switch item["uiType"] {
+	case uiTypeText, uiTypeNumber:
+		return true
+	case uiTypeSelect:
+		params, _ := item["fieldParams"].(map[string]any)
+		return isStaticSelectParams(params)
+	}
+	return false
+}
+
+func isStaticSelectParams(params map[string]any) bool {
+	if multiple, ok := params["multiple"]; ok && multiple != false {
+		return false
+	}
+	for _, key := range []string{"optionsPath", "optionsPathConfig"} {
+		if _, ok := params[key]; ok {
+			return false
+		}
+	}
+	modes, _ := params["modes"].(map[string]any)
+	for _, mode := range modes {
+		overrides, _ := mode.(map[string]any)
+		for _, key := range []string{"options", "multiple", "optionsPath", "optionsPathConfig"} {
+			if _, ok := overrides[key]; ok {
+				return false
+			}
+		}
+	}
+	options, _ := params["options"].([]any)
+	for _, option := range options {
+		o, _ := option.(map[string]any)
+		_, labelOK := o["label"].(string)
+		value, valueOK := o["value"].(string)
+		if !labelOK || !valueOK || value == "" {
+			return false
+		}
+	}
+	return len(options) > 0
 }
 
 // listRowFields returns the one field a list declares, which is its row.
@@ -218,13 +257,34 @@ func isStringMap(value any) bool {
 	return true
 }
 
-func isStringList(value any) bool {
+func isScalarList(value any, template map[string]any) bool {
 	list, ok := value.([]any)
 	if !ok {
 		return false
 	}
+	var allowed map[string]bool
+	if template["uiType"] == uiTypeSelect {
+		params, _ := template["fieldParams"].(map[string]any)
+		options, _ := params["options"].([]any)
+		allowed = make(map[string]bool, len(options))
+		for _, option := range options {
+			o, _ := option.(map[string]any)
+			key, _ := o["value"].(string)
+			allowed[key] = true
+		}
+	}
 	for _, entry := range list {
-		if _, ok := entry.(string); !ok {
+		if template["uiType"] == uiTypeNumber {
+			switch n := entry.(type) {
+			case int, int64:
+			case float64:
+				if math.IsNaN(n) || math.IsInf(n, 0) {
+					return false
+				}
+			default:
+				return false
+			}
+		} else if s, ok := entry.(string); !ok || (allowed != nil && !allowed[s]) {
 			return false
 		}
 	}

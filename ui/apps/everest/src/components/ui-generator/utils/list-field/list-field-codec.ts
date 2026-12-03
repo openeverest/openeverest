@@ -12,18 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { isListComponent } from '../../ui-generator.types';
+import { FieldType, isListComponent } from '../../ui-generator.types';
 import type { FieldCodecResolver } from '../field-codecs/field-codecs.types';
 import { createRowsFieldCodec } from '../rows-field/rows-field-codec';
-import { toList } from './list-field';
-import { LIST_FIELD_KIND } from './list-field-kind';
+import { isNumberList, isStringList, toList } from './list-field';
+import { getListFieldKind } from './list-field-kind';
 
 // The form keeps a list as rows ({ value }); the API takes the list. No entry
 // leaves no list, so a rule reads what is written.
-const LIST_FIELD_CODEC = createRowsFieldCodec(LIST_FIELD_KIND, {
-  toApi: toList,
-  toCel: toList,
-});
-
-export const getListFieldCodec: FieldCodecResolver = (component) =>
-  isListComponent(component) ? LIST_FIELD_CODEC : undefined;
+export const getListFieldCodec: FieldCodecResolver = (component) => {
+  if (!isListComponent(component)) return undefined;
+  const kind = getListFieldKind(component.itemTemplate);
+  const numeric = component.itemTemplate.uiType === FieldType.Number;
+  const read = (rows: unknown) => toList(rows, numeric);
+  const codec = createRowsFieldCodec(kind, { toApi: read, toCel: read });
+  return {
+    ...codec,
+    toForm: (saved) =>
+      saved === undefined ||
+      (numeric ? isNumberList(saved) : isStringList(saved))
+        ? codec.toForm(saved)
+        : { _uneditableList: saved },
+  };
+};

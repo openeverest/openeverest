@@ -1,5 +1,7 @@
 # UI Generator
 
+Last updated: 2026-12-03
+
 ## Table of Contents
 
 - [What is UI Generator?](#what-is-ui-generator)
@@ -312,7 +314,7 @@ Settings shows a destination's address only when the `destination` form writes `
 
 No absolute paths and no array segments (`[]`): an empty `[]` has no index to bind to, and
 an absolute path hard-codes the resource shape so the section can't be reused elsewhere.
-To edit a map, use a [map field](components/map-field.md); to edit a list of strings, a
+To edit a map, use a [map field](components/map-field.md); to edit a list of strings or numbers, a
 [list field](components/list-field.md). Binding into an array, e.g. to one field of a list of
 objects, is not supported yet — see [Known Limitations](known-limitations.md#maps-and-lists).
 

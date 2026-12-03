@@ -197,8 +197,7 @@ export interface MapFieldParams extends RowsFieldParams {
 }
 
 export interface ListFieldParams extends RowsFieldParams {
-  // In the API shape: a list of strings.
-  defaultValue?: string[];
+  defaultValue?: string[] | number[];
 }
 
 // Toggles are always optional booleans, so `required` is unsupported. Typing it
@@ -345,15 +344,22 @@ export type MapComponent = FieldComponentOf<FieldType.Map> & {
   _row?: ComponentGroup;
 };
 
-// One entry of a list: a text field written directly. It has no `path` or
-// `id`, since the field is the entry.
-export type ListItemTemplate = ComponentCommonFields & {
-  uiType: FieldType.Text;
-  fieldParams?: TextFieldParams;
-  validation?: ModeAwareValidation<TextValidation>;
+type ScalarItem<
+  K extends FieldType.Text | FieldType.Number | FieldType.Select,
+> = ComponentCommonFields & {
+  uiType: K;
+  fieldParams?: FieldParamsMap[K];
+  validation?: ModeAwareValidation<ValidationMap[K]>;
   path?: never;
   id?: never;
 };
+
+export type ListItemTemplate =
+  | ScalarItem<FieldType.Text>
+  | ScalarItem<FieldType.Number>
+  | (ScalarItem<FieldType.Select> & {
+      fieldParams: { options: SelectOptionsItem[]; multiple?: false };
+    });
 
 export type ListComponent = FieldComponentOf<FieldType.List> & {
   itemTemplate: ListItemTemplate;
@@ -428,21 +434,70 @@ const isKeyValueRow = (template: ComponentGroup | undefined): boolean => {
 export const isMapComponent = (item: Component): item is MapComponent =>
   item.uiType === FieldType.Map && isKeyValueRow(item.itemTemplate);
 
-// An item this version implements: one text field, written directly, with no
-// `path` or `id`. A schema comes from YAML, so the template may be anything.
-const isTextItem = (template: unknown): boolean =>
-  typeof template === 'object' &&
-  template !== null &&
-  'uiType' in template &&
-  template.uiType === FieldType.Text &&
-  !('components' in template) &&
-  !('path' in template) &&
-  !('id' in template);
+const isStaticSelectParams = (params: unknown): boolean => {
+  if (
+    !params ||
+    typeof params !== 'object' ||
+    'optionsPath' in params ||
+    'optionsPathConfig' in params ||
+    ('multiple' in params && params.multiple !== false) ||
+    !('options' in params) ||
+    !Array.isArray(params.options) ||
+    !params.options.length
+  ) {
+    return false;
+  }
+  if (
+    'modes' in params &&
+    params.modes &&
+    typeof params.modes === 'object' &&
+    Object.values(params.modes).some(
+      (mode: unknown) =>
+        mode &&
+        typeof mode === 'object' &&
+        ('options' in mode ||
+          'optionsPath' in mode ||
+          'optionsPathConfig' in mode ||
+          'multiple' in mode)
+    )
+  ) {
+    return false;
+  }
+  return params.options.every(
+    (option: unknown) =>
+      !!option &&
+      typeof option === 'object' &&
+      'label' in option &&
+      typeof option.label === 'string' &&
+      'value' in option &&
+      typeof option.value === 'string' &&
+      option.value !== ''
+  );
+};
 
-// Only the list shape this version implements: a list of strings. Preprocess
-// drops any other `uiType: list`, as it does a map.
+const isListItem = (template: unknown): boolean => {
+  if (
+    !template ||
+    typeof template !== 'object' ||
+    !('uiType' in template) ||
+    'components' in template ||
+    'path' in template ||
+    'id' in template
+  ) {
+    return false;
+  }
+  if (template.uiType !== FieldType.Select) {
+    return (
+      template.uiType === FieldType.Text || template.uiType === FieldType.Number
+    );
+  }
+  return (
+    'fieldParams' in template && isStaticSelectParams(template.fieldParams)
+  );
+};
+
 export const isListComponent = (item: Component): item is ListComponent =>
-  item.uiType === FieldType.List && isTextItem(item.itemTemplate);
+  item.uiType === FieldType.List && isListItem(item.itemTemplate);
 
 // A field edited as rows, in a shape this version implements.
 export const isRowsComponent = (item: Component): item is RowsComponent =>

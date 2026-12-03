@@ -22,7 +22,8 @@ import {
 } from 'react-hook-form';
 import { Box, Divider, FormHelperText, IconButton, Stack } from '@mui/material';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import { ActionableLabeledContent } from '@percona/ui-lib';
+import { ActionableLabeledContent, LabeledContent } from '@percona/ui-lib';
+import { isUneditableList } from '../utils/list-field/list-field';
 import {
   createAddedRow,
   getRow,
@@ -32,7 +33,7 @@ import {
 } from 'components/ui-generator/utils/rows-field';
 import { useUiGeneratorContext } from '../ui-generator-context';
 import { Messages } from './rows-field.messages';
-import { GroupType, RowsFieldParams } from '../ui-generator.types';
+import { FieldType, GroupType, RowsFieldParams } from '../ui-generator.types';
 import { RowLocks, RowsFieldProps } from './rows-field.types';
 import { getRowAccess, hasOwnCelRule, toRowAtIndex } from './rows-field.utils';
 import { useRevalidateRows } from './use-revalidate-rows';
@@ -81,6 +82,18 @@ export const RowsField = ({
   const fieldError = get(errors, name);
   const errorMessage: string | undefined =
     fieldError?.root?.message ?? fieldError?.message;
+
+  if (item.uiType === FieldType.List && isUneditableList(rows)) {
+    return (
+      <LabeledContent
+        label={fieldParams.label}
+        caption={Messages.incompatibleList}
+        verticalStackChildrenSlot={
+          errorMessage && <FormHelperText error>{errorMessage}</FormHelperText>
+        }
+      />
+    );
+  }
 
   return (
     <ActionableLabeledContent

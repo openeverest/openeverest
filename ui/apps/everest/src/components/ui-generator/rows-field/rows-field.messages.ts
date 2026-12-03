@@ -19,6 +19,8 @@ const FIELD_NAMES: Partial<Record<string, string>> = {
 
 export const Messages = {
   add: 'Add',
+  incompatibleList:
+    "The saved value doesn't match this list's item type. It is kept unchanged.",
   remove: (row: number) => `Remove ${row}`,
   // A row field without a label is named after what it holds in the row.
   fieldName: (key: string) => FIELD_NAMES[key] ?? key,

@@ -16,6 +16,7 @@ import { z } from 'zod';
 import {
   Component,
   ComponentGroup,
+  FieldType,
   FormMode,
   RowsValidation,
   isRowsComponent,
@@ -24,6 +25,7 @@ import {
 import { ZOD_SCHEMA_MAP } from 'components/ui-generator/constants';
 import { generateFieldId } from '../component-renderer/generate-field-id';
 import { getComponentSourcePath } from '../preprocess/normalized-component';
+import { isUneditableList } from '../list-field/list-field';
 import {
   ROWS_ROOT_ERROR_PATH,
   buildRowsFieldSchema,
@@ -138,6 +140,9 @@ export const buildShapeFromComponents = (
         // A form that skips preprocess may get a field with no `fieldParams`.
         !!component.fieldParams?.disableRemove
       );
+      if (component.uiType === FieldType.List) {
+        fieldSchema = fieldSchema.or(z.custom(isUneditableList));
+      }
 
       // A rule on the field reads it by its path, like a rule on any field.
       // Its error goes where the count errors go, beside the rows' own.
