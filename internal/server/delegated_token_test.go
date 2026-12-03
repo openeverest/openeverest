@@ -18,11 +18,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
@@ -31,6 +33,7 @@ import (
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
@@ -41,7 +44,7 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
-const testPluginPath = "/v1/clusters/prod/plugins/sql-explorer"
+const testPluginPath = "/v1/clusters/main/plugins/sql-explorer"
 
 type delegationFixture struct {
 	key    *rsa.PrivateKey
@@ -67,12 +70,14 @@ func newDelegationFixture(t *testing.T, policy string, plugins ...*pluginv1alpha
 
 func testPlugin(name string, enabled bool, backendURL string) *pluginv1alpha1.Plugin {
 	return &pluginv1alpha1.Plugin{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
+		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name + "-uid")},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: name,
 			Enabled:     enabled,
 			Backend:     &pluginv1alpha1.PluginBackend{ExternalURL: backendURL},
-			Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "instances"}},
+			Access: &pluginv1alpha1.PluginAccess{Delegated: &pluginv1alpha1.PluginDelegatedAccess{
+				Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "instances"}},
+			}},
 		},
 	}
 }
@@ -108,9 +113,23 @@ func (f *delegationFixture) sign(t *testing.T, claims jwt.MapClaims) string {
 	return raw
 }
 
+func sessionClaims(extra jwt.MapClaims) jwt.MapClaims {
+	claims := jwt.MapClaims{
+		"sub": "alice:login",
+		"jti": "session-jti",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+	maps.Copy(claims, extra)
+	return claims
+}
+
 func (f *delegationFixture) delegated(t *testing.T, plugin string, mutate ...func(jwt.MapClaims)) string {
 	t.Helper()
-	raw, err := f.tokens.MintDelegated(jwt.MapClaims{"sub": "alice:login", "groups": []any{"dba"}}, plugin, nil)
+	raw, err := f.tokens.MintDelegated(sessionClaims(jwt.MapClaims{"groups": []any{"dba"}}), plugintoken.PluginRef{
+		Cluster: common.LocalClusterName,
+		Name:    plugin,
+		UID:     plugin + "-uid",
+	})
 	require.NoError(t, err)
 	if len(mutate) == 0 {
 		return raw
@@ -143,7 +162,7 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 			desc: "session token passes untouched",
 			token: func(t *testing.T) string {
 				t.Helper()
-				return f.sign(t, jwt.MapClaims{"sub": "alice:login", "groups": []any{"dba"}})
+				return f.sign(t, sessionClaims(jwt.MapClaims{"groups": []any{"dba"}}))
 			},
 			want:       http.StatusOK,
 			wantGroups: []string{"dba"},
@@ -153,7 +172,7 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 			token:      func(t *testing.T) string { t.Helper(); return f.delegated(t, "sql-explorer") },
 			want:       http.StatusOK,
 			wantGroups: []string{"dba"},
-			wantActor:  "plugin:sql-explorer",
+			wantActor:  "plugin:main/sql-explorer",
 		},
 		{
 			desc: "delegated token: plain groups claim is not trusted",
@@ -164,9 +183,8 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 					c["groups"] = []any{"role:admin"}
 				})
 			},
-			want:       http.StatusOK,
-			wantGroups: []string{},
-			wantActor:  "plugin:sql-explorer",
+			want:      http.StatusOK,
+			wantActor: "plugin:main/sql-explorer",
 		},
 		{
 			desc: "wrong audience",
@@ -187,10 +205,48 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 			want:  http.StatusUnauthorized,
 		},
 		{
+			desc: "replaced plugin",
+			token: func(t *testing.T) string {
+				t.Helper()
+				return f.delegated(t, "sql-explorer", func(c jwt.MapClaims) {
+					c[plugintoken.ActClaim] = map[string]any{"sub": "plugin:main/sql-explorer", plugintoken.PluginUIDClaim: "old-uid"}
+				})
+			},
+			want: http.StatusUnauthorized,
+		},
+		{
+			desc: "plugin in another cluster",
+			token: func(t *testing.T) string {
+				t.Helper()
+				return f.delegated(t, "sql-explorer", func(c jwt.MapClaims) {
+					c[plugintoken.ActClaim] = map[string]any{"sub": "plugin:prod/sql-explorer", plugintoken.PluginUIDClaim: "sql-explorer-uid"}
+				})
+			},
+			want: http.StatusUnauthorized,
+		},
+		{
+			desc: "untyped actor",
+			token: func(t *testing.T) string {
+				t.Helper()
+				return f.delegated(t, "sql-explorer", func(c jwt.MapClaims) { delete(c, plugintoken.PrincipalTypeClaim) })
+			},
+			want: http.StatusUnauthorized,
+		},
+		{
+			desc: "reserved user subject",
+			token: func(t *testing.T) string {
+				t.Helper()
+				return f.sign(t, sessionClaims(jwt.MapClaims{"sub": "plugin:main/audit", "oidc_issuer": "https://idp.example.com"}))
+			},
+			want: http.StatusUnauthorized,
+		},
+		{
 			desc: "actor that is not a plugin",
 			token: func(t *testing.T) string {
 				t.Helper()
-				return f.delegated(t, "sql-explorer", func(c jwt.MapClaims) { c["act"] = map[string]any{"sub": "bob"} })
+				return f.delegated(t, "sql-explorer", func(c jwt.MapClaims) {
+					c[plugintoken.ActClaim] = map[string]any{"sub": "bob", plugintoken.PluginUIDClaim: "sql-explorer-uid"}
+				})
 			},
 			want: http.StatusUnauthorized,
 		},
@@ -274,11 +330,8 @@ func (b *headerBackend) received() []string {
 func TestPluginProxy_MintsDelegatedToken(t *testing.T) {
 	t.Parallel()
 
-	// "plugin" is the subject a daemon token resolves to; granting it use
-	// shows that only the daemon check keeps such a token out.
-	const policy = `p, role:user, plugins, *, prod/sql-explorer
-g, alice, role:user
-g, plugin, role:user`
+	const policy = `p, role:user, plugins, *, main/sql-explorer
+g, alice, role:user`
 
 	setup := func(t *testing.T) (*delegationFixture, *headerBackend, *echo.Echo) {
 		t.Helper()
@@ -297,7 +350,7 @@ g, plugin, role:user`
 	t.Run("authenticated request carries a delegated token", func(t *testing.T) {
 		t.Parallel()
 		f, backend, e := setup(t)
-		session := f.sign(t, jwt.MapClaims{"sub": "alice:login", "groups": []any{"dba"}})
+		session := f.sign(t, sessionClaims(jwt.MapClaims{"groups": []any{"dba"}}))
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPluginPath+"/api/query", nil)
 		req.Header.Set("Authorization", "Bearer "+session)
@@ -317,8 +370,9 @@ g, plugin, role:user`
 		assert.Equal(t, "alice:login", claims["sub"])
 		actor, ok := plugintoken.DelegatedActor(claims)
 		assert.True(t, ok)
-		assert.Equal(t, "sql-explorer", actor)
-		assert.Equal(t, []any{map[string]any{"verb": "read", "resource": "instances"}}, claims[plugintoken.PermissionsClaim])
+		assert.Equal(t, plugintoken.PluginRef{Cluster: "main", Name: "sql-explorer", UID: "sql-explorer-uid"}, actor)
+		assert.Equal(t, "session-jti", claims[plugintoken.ParentJTIClaim])
+		assert.NotContains(t, claims, "permissions")
 		aud, err := claims.GetAudience()
 		require.NoError(t, err)
 		assert.Equal(t, jwt.ClaimStrings{plugintoken.DelegatedAudience}, aud)
@@ -350,14 +404,16 @@ g, plugin, role:user`
 		assert.Empty(t, backend.received())
 	})
 
-	t.Run("plugin daemon token cannot use the proxy", func(t *testing.T) {
+	t.Run("workload token cannot use the proxy", func(t *testing.T) {
 		t.Parallel()
 		f, backend, e := setup(t)
-		daemon, err := f.tokens.Mint("audit", []plugintoken.Permission{{Verb: "use", Resource: "plugins"}}, 0)
-		require.NoError(t, err)
+		workload := f.sign(t, jwt.MapClaims{
+			"sub":                          "plugin:main/audit",
+			plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypePlugin,
+		})
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPluginPath+"/api/query", nil)
-		req.Header.Set("Authorization", "Bearer "+daemon)
+		req.Header.Set("Authorization", "Bearer "+workload)
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)
 
@@ -372,7 +428,7 @@ func TestDelegatedTokenMiddleware_UsesCurrentDeclaration(t *testing.T) {
 	t.Parallel()
 	f := newDelegationFixture(t, "", testPlugin("sql-explorer", true, "http://backend.invalid"))
 	stale := f.delegated(t, "sql-explorer", func(c jwt.MapClaims) {
-		c[plugintoken.PermissionsClaim] = []any{map[string]any{"verb": "*", "resource": "*"}}
+		c["permissions"] = []any{map[string]any{"verb": "*", "resource": "*"}}
 	})
 
 	var got rbac.User

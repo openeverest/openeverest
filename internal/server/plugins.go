@@ -16,6 +16,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -56,18 +57,26 @@ func newPluginProxy(ctx context.Context, log *zap.SugaredLogger, kc kubernetes.K
 // canUsePlugin returns true when the caller has the "use" verb on
 // "plugin/<name>". Admins that have "*" on "plugins" are also permitted.
 func (pp *pluginProxy) canUsePlugin(c echo.Context, name string) (bool, error) {
-	user, err := rbac.GetUser(c.Request().Context())
+	token, err := common.ExtractToken(c.Request().Context())
 	if err != nil {
 		return false, err
 	}
-	// A delegated user token was issued for one plugin's calls to the API;
-	// it must not reach another plugin through the proxy. Nor may a plugin
-	// daemon's own token: delegation is for a human user (spec 003 §10.2).
-	if user.Actor != "" {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return false, errors.New("invalid token claims")
+	}
+	// Plugin credentials are for API calls, never for reaching another
+	// plugin through the proxy (spec 005 §4.12).
+	kind, err := plugintoken.PrincipalType(claims)
+	if err != nil {
+		return false, err
+	}
+	if kind != "" {
 		return false, nil
 	}
-	if token, err := common.ExtractToken(c.Request().Context()); err == nil && plugintoken.IsPluginToken(token) {
-		return false, nil
+	user, err := rbac.GetUser(c.Request().Context())
+	if err != nil {
+		return false, err
 	}
 	// The RBAC resource for a plugin is "plugin/<name>".
 	resource := "plugin/" + name
@@ -195,8 +204,11 @@ func backendDirector(target *url.URL, prefix, credToken, delegatedToken string) 
 }
 
 // mintDelegatedToken mints the delegated user token for the authenticated
-// caller of c, bounded by the permissions the plugin declares.
+// caller of c and the Plugin named by the route.
 func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1.Plugin) (string, error) {
+	if c.Param("cluster") != common.LocalClusterName {
+		return "", echo.NewHTTPError(http.StatusNotFound, "cluster not found")
+	}
 	token, err := common.ExtractToken(c.Request().Context())
 	if err != nil {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
@@ -205,7 +217,11 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 	if !ok {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
 	}
-	delegated, err := pp.tokens.MintDelegated(claims, plugin.Name, declaredPermissions(plugin))
+	delegated, err := pp.tokens.MintDelegated(claims, plugintoken.PluginRef{
+		Cluster: common.LocalClusterName,
+		Name:    plugin.Name,
+		UID:     string(plugin.UID),
+	})
 	if err != nil {
 		return "", fmt.Errorf("mint delegated user token: %w", err)
 	}

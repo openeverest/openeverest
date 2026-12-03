@@ -26,6 +26,8 @@ import (
 
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
@@ -37,6 +39,7 @@ func TestGetPluginContext_Groups(t *testing.T) {
 	testCases := []struct {
 		desc       string
 		claims     jwt.MapClaims
+		delegation *rbac.Delegation
 		wantGroups []string
 	}{
 		{
@@ -47,10 +50,11 @@ func TestGetPluginContext_Groups(t *testing.T) {
 		{
 			desc: "delegated user token",
 			claims: jwt.MapClaims{
-				"sub":    "alice:login",
-				"groups": []any{"dba"}, // unsealed by the delegated-token middleware
-				"act":    map[string]any{"sub": "plugin:sql-explorer"},
+				"sub":                          "alice:login",
+				plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypeDelegated,
+				plugintoken.ActClaim:           map[string]any{"sub": "plugin:main/sql-explorer", plugintoken.PluginUIDClaim: "uid"},
 			},
+			delegation: &rbac.Delegation{Groups: []string{"dba"}},
 		},
 	}
 	for _, tc := range testCases {
@@ -58,6 +62,9 @@ func TestGetPluginContext_Groups(t *testing.T) {
 			t.Parallel()
 			tc.claims["iss"] = session.SessionManagerClaimsIssuer
 			ctx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: tc.claims}) //nolint:staticcheck // the JWT middleware stores the token under this key
+			if tc.delegation != nil {
+				ctx = rbac.WithDelegation(ctx, *tc.delegation)
+			}
 			h := &k8sHandler{
 				kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").WithKubernetesClient(
 					fake.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).Build(),

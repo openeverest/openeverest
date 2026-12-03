@@ -93,7 +93,7 @@ func (h *k8sHandler) GetPluginContext(ctx context.Context, _ string) (*api.Plugi
 	// A plugin backend calling with a delegated user token must not learn
 	// the user's groups: the token carries them sealed for that reason
 	// (spec 013 §4.8).
-	if user.Actor == "" {
+	if user.Kind != rbac.PrincipalDelegated {
 		pc.Groups = user.Groups
 	}
 	return pc, nil

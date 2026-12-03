@@ -30,24 +30,24 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // delegatedUserHeader carries the delegated user token the plugin proxy mints
 // for each request it forwards to a plugin backend (spec 003 §10.2).
 const delegatedUserHeader = "X-Everest-User"
 
-// delegatedTokenMiddleware admits a delegated user token on the API. It runs
-// after the JWT and blocklist middleware, so the token is already verified;
-// what it adds is what makes the token a delegation rather than the user's
-// own: it must be issued for the API, the plugin acting for the user must
-// still exist and be enabled, and the user's groups are unsealed for the
-// policy check. The RBAC handler then allows only what both the user's
-// policy and the plugin's declared permissions allow. A request without a
-// token, or with an ordinary session token, passes through untouched.
+// delegatedTokenMiddleware resolves the authenticated principal. It runs
+// after the JWT and blocklist middleware, so the token is already verified.
+// A delegated token must be issued for the API and name an existing, enabled
+// Plugin with the same UID; its groups are unsealed and the Plugin's current
+// delegated permissions are stored in the request context. User tokens may
+// not use reserved non-human subjects or groups.
 func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service, kc kubernetes.KubernetesConnector) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			token, err := common.ExtractToken(c.Request().Context())
+			ctx := c.Request().Context()
+			token, err := common.ExtractToken(ctx)
 			if err != nil {
 				return next(c)
 			}
@@ -55,14 +55,30 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 			if !ok {
 				return next(c)
 			}
-			err = admitDelegatedToken(c.Request().Context(), tokens, kc, claims)
-			switch {
-			case errors.Is(err, errDelegatedTokenRejected):
-				l.Infow("delegated user token rejected", "reason", err, "path", c.Request().URL.Path)
+			kind, err := plugintoken.PrincipalType(claims)
+			if err != nil {
+				l.Infow("token principal rejected", "reason", err, "path", c.Request().URL.Path)
 				return errInvalidDelegatedToken
-			case err != nil:
-				l.Errorw("cannot admit delegated user token", "error", err)
-				return err
+			}
+			if kind == plugintoken.PrincipalTypeDelegated {
+				delegation, err := admitDelegatedToken(ctx, tokens, kc, claims)
+				switch {
+				case errors.Is(err, errDelegatedTokenRejected):
+					l.Infow("delegated user token rejected", "reason", err, "path", c.Request().URL.Path)
+					return errInvalidDelegatedToken
+				case err != nil:
+					l.Errorw("cannot admit delegated user token", "error", err)
+					return err
+				}
+				ctx = rbac.WithDelegation(ctx, delegation)
+				c.SetRequest(c.Request().WithContext(ctx))
+			} else if kind != "" {
+				l.Infow("unsupported token principal", "type", kind, "path", c.Request().URL.Path)
+				return errInvalidDelegatedToken
+			}
+			if _, err := rbac.GetUser(ctx); err != nil {
+				l.Infow("token principal rejected", "reason", err, "path", c.Request().URL.Path)
+				return errInvalidDelegatedToken
 			}
 			return next(c)
 		}
@@ -74,51 +90,47 @@ var (
 	errDelegatedTokenRejected = errors.New("delegated user token rejected")
 )
 
-// admitDelegatedToken checks the claims of a delegated user token, unseals
-// its groups into the plain claim the RBAC handler reads, and replaces its
-// permissions with what the plugin declares now, so narrowing a plugin's
-// permissions takes effect on tokens already issued. Claims of an ordinary
-// session token are left untouched. A rejection wraps
-// errDelegatedTokenRejected.
-func admitDelegatedToken(ctx context.Context, tokens *plugintoken.Service, kc kubernetes.KubernetesConnector, claims jwt.MapClaims) error {
-	if _, hasAct := claims[plugintoken.ActClaim]; !hasAct {
-		return nil
-	}
-	pluginName, isDelegated := plugintoken.DelegatedActor(claims)
+// admitDelegatedToken verifies a delegated user token's live Plugin binding
+// and returns the groups and permissions the RBAC handler uses. A rejection
+// wraps errDelegatedTokenRejected.
+func admitDelegatedToken(ctx context.Context, tokens *plugintoken.Service, kc kubernetes.KubernetesConnector, claims jwt.MapClaims) (rbac.Delegation, error) {
+	actor, isDelegated := plugintoken.DelegatedActor(claims)
 	if !isDelegated {
-		return fmt.Errorf("%w: actor is not a plugin", errDelegatedTokenRejected)
+		return rbac.Delegation{}, fmt.Errorf("%w: invalid actor", errDelegatedTokenRejected)
 	}
 	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, plugintoken.DelegatedAudience) {
-		return fmt.Errorf("%w: not issued for the API", errDelegatedTokenRejected)
+		return rbac.Delegation{}, fmt.Errorf("%w: not issued for the API", errDelegatedTokenRejected)
 	}
-	plugin, err := kc.GetPlugin(ctx, pluginKey(pluginName))
+	if actor.Cluster != common.LocalClusterName {
+		return rbac.Delegation{}, fmt.Errorf("%w: plugin cluster %q is not served", errDelegatedTokenRejected, actor.Cluster)
+	}
+	plugin, err := kc.GetPlugin(ctx, pluginKey(actor.Name))
 	switch {
 	case k8serrors.IsNotFound(err):
-		return fmt.Errorf("%w: plugin %q not found", errDelegatedTokenRejected, pluginName)
+		return rbac.Delegation{}, fmt.Errorf("%w: plugin %q not found", errDelegatedTokenRejected, actor.Name)
 	case err != nil:
-		return fmt.Errorf("get plugin %q: %w", pluginName, err)
+		return rbac.Delegation{}, fmt.Errorf("get plugin %q: %w", actor.Name, err)
+	case string(plugin.UID) != actor.UID:
+		return rbac.Delegation{}, fmt.Errorf("%w: plugin %q was replaced", errDelegatedTokenRejected, actor.Name)
 	case !plugin.Spec.Enabled:
-		return fmt.Errorf("%w: plugin %q is disabled", errDelegatedTokenRejected, pluginName)
+		return rbac.Delegation{}, fmt.Errorf("%w: plugin %q is disabled", errDelegatedTokenRejected, actor.Name)
 	}
 	groups, err := tokens.UnsealGroups(claims)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errDelegatedTokenRejected, err)
+		return rbac.Delegation{}, fmt.Errorf("%w: %w", errDelegatedTokenRejected, err)
 	}
-	// The token is held in memory for this request only; the RBAC handler
-	// reads the groups from the plain claim, which the minter never sets.
-	if len(groups) > 0 {
-		claims[plugintoken.GroupsClaim] = groups
-	} else {
-		delete(claims, plugintoken.GroupsClaim)
-	}
-	claims[plugintoken.PermissionsClaim] = declaredPermissions(plugin)
-	return nil
+	return rbac.Delegation{Groups: groups, Permissions: delegatedPermissions(plugin)}, nil
 }
 
-// declaredPermissions returns the API permissions a plugin declares.
-func declaredPermissions(plugin *pluginv1alpha1.Plugin) []plugintoken.Permission {
-	permissions := make([]plugintoken.Permission, 0, len(plugin.Spec.Permissions))
-	for _, p := range plugin.Spec.Permissions {
+// delegatedPermissions returns the API permissions a plugin declares for
+// delegated user tokens.
+func delegatedPermissions(plugin *pluginv1alpha1.Plugin) []plugintoken.Permission {
+	if plugin.Spec.Access == nil || plugin.Spec.Access.Delegated == nil {
+		return nil
+	}
+	declared := plugin.Spec.Access.Delegated.Permissions
+	permissions := make([]plugintoken.Permission, 0, len(declared))
+	for _, p := range declared {
 		permissions = append(permissions, plugintoken.Permission{Verb: p.Verb, Resource: p.Resource})
 	}
 	return permissions

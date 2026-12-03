@@ -29,7 +29,7 @@ import (
 )
 
 // A plugin acting for a user with a delegated token gets only what both the
-// user's policy and the plugin's declaration allow (spec 003 §10.2).
+// user's policy and the plugin's declaration allow (spec 005 §4.12).
 func TestEnforce_DelegatedToken(t *testing.T) {
 	t.Parallel()
 
@@ -47,14 +47,14 @@ func TestEnforce_DelegatedToken(t *testing.T) {
 		{
 			desc:     "user allowed, plugin declared it",
 			policy:   newPolicy("g, bob, role:admin"),
-			user:     rbac.User{Subject: "bob", Actor: "plugin:sql-explorer", ActorPermissions: readInstances},
+			user:     rbac.User{Subject: "bob", Kind: rbac.PrincipalDelegated, Actor: "plugin:main/sql-explorer", ActorPermissions: readInstances},
 			resource: rbac.ResourceInstances,
 			action:   rbac.ActionRead,
 		},
 		{
 			desc:     "user allowed, plugin did not declare it",
 			policy:   newPolicy("g, bob, role:admin"),
-			user:     rbac.User{Subject: "bob", Actor: "plugin:sql-explorer", ActorPermissions: readInstances},
+			user:     rbac.User{Subject: "bob", Kind: rbac.PrincipalDelegated, Actor: "plugin:main/sql-explorer", ActorPermissions: readInstances},
 			resource: rbac.ResourceInstances,
 			action:   rbac.ActionDelete,
 			wantErr:  ErrInsufficientPermissions,
@@ -62,7 +62,7 @@ func TestEnforce_DelegatedToken(t *testing.T) {
 		{
 			desc:     "plugin declared nothing",
 			policy:   newPolicy("g, bob, role:admin"),
-			user:     rbac.User{Subject: "bob", Actor: "plugin:sql-explorer"},
+			user:     rbac.User{Subject: "bob", Kind: rbac.PrincipalDelegated, Actor: "plugin:main/sql-explorer"},
 			resource: rbac.ResourceInstances,
 			action:   rbac.ActionRead,
 			wantErr:  ErrInsufficientPermissions,
@@ -70,7 +70,15 @@ func TestEnforce_DelegatedToken(t *testing.T) {
 		{
 			desc:     "plugin declared it, user not allowed",
 			policy:   newPolicy("p, role:other, instances, read, staging/*/*", "g, bob, role:other"),
-			user:     rbac.User{Subject: "bob", Actor: "plugin:sql-explorer", ActorPermissions: readInstances},
+			user:     rbac.User{Subject: "bob", Kind: rbac.PrincipalDelegated, Actor: "plugin:main/sql-explorer", ActorPermissions: readInstances},
+			resource: rbac.ResourceInstances,
+			action:   rbac.ActionRead,
+			wantErr:  ErrInsufficientPermissions,
+		},
+		{
+			desc:     "wildcard declaration does not match",
+			policy:   newPolicy("g, bob, role:admin"),
+			user:     rbac.User{Subject: "bob", Kind: rbac.PrincipalDelegated, Actor: "plugin:main/sql-explorer", ActorPermissions: []plugintoken.Permission{{Verb: rbac.ActionAll, Resource: rbac.ActionAll}}},
 			resource: rbac.ResourceInstances,
 			action:   rbac.ActionRead,
 			wantErr:  ErrInsufficientPermissions,
@@ -78,7 +86,7 @@ func TestEnforce_DelegatedToken(t *testing.T) {
 		{
 			desc:     "group grant still applies",
 			policy:   newPolicy("p, role:dba, instances, read, prod/*/*", "g, dba, role:dba"),
-			user:     rbac.User{Subject: "bob", Groups: []string{"dba"}, Actor: "plugin:sql-explorer", ActorPermissions: readInstances},
+			user:     rbac.User{Subject: "bob", Groups: []string{"dba"}, Kind: rbac.PrincipalDelegated, Actor: "plugin:main/sql-explorer", ActorPermissions: readInstances},
 			resource: rbac.ResourceInstances,
 			action:   rbac.ActionRead,
 		},
@@ -108,7 +116,8 @@ func TestGetUserPermissions_DelegatedTokenReportsDeclaredOnly(t *testing.T) {
 
 	user := rbac.User{
 		Subject:          "bob",
-		Actor:            "plugin:sql-explorer",
+		Kind:             rbac.PrincipalDelegated,
+		Actor:            "plugin:main/sql-explorer",
 		ActorPermissions: []plugintoken.Permission{{Verb: rbac.ActionRead, Resource: rbac.ResourceInstances}},
 	}
 	ctx := testUserContext(user)
@@ -137,7 +146,8 @@ func TestGetUserPermissions_DelegatedTokenNarrowsWildcards(t *testing.T) {
 
 	user := rbac.User{
 		Subject: "bob",
-		Actor:   "plugin:sql-explorer",
+		Kind:    rbac.PrincipalDelegated,
+		Actor:   "plugin:main/sql-explorer",
 		ActorPermissions: []plugintoken.Permission{
 			{Verb: rbac.ActionRead, Resource: rbac.ResourceInstances},
 			{Verb: rbac.ActionReadConnection, Resource: rbac.ResourceInstances},

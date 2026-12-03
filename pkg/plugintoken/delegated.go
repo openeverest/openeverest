@@ -26,7 +26,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -36,11 +35,10 @@ import (
 )
 
 // A delegated user token lets a plugin backend call the OpenEverest API on
-// behalf of the user whose request the plugin proxy forwarded (spec 003
-// §10.2). It follows the delegation semantics of RFC 8693: the plugin keeps
-// its own identity in the "act" claim and acts for the user named in "sub",
-// and the API allows only what both the user's policy and the plugin's
-// declared permissions allow.
+// behalf of the user whose request the plugin proxy forwarded (spec 005
+// §4.12). It follows the delegation semantics of RFC 8693: the plugin keeps
+// its own identity in the "act" claim and acts for the user named in "sub".
+// The API reads the Plugin's current delegated declaration on every request.
 const (
 	// DelegatedAudience is the "aud" of a delegated user token: it is issued
 	// for the OpenEverest API, not for the plugin that carries it.
@@ -50,8 +48,14 @@ const (
 	// refreshed, so it also bounds how long a token outlives a logout.
 	DelegatedTTL = 5 * time.Minute
 
-	// ActClaim names the actor (RFC 8693 §4.1): {"sub": "plugin:<name>"}.
+	// ActClaim names the actor (RFC 8693 §4.1).
 	ActClaim = "act"
+	// PluginUIDClaim binds an actor to one Plugin object.
+	PluginUIDClaim = "plugin_uid"
+	// ParentJTIClaim and ParentExpClaim identify the parent session token,
+	// so revoking that session also revokes delegated tokens minted from it.
+	ParentJTIClaim = session.ParentJTIClaim
+	ParentExpClaim = session.ParentExpClaim
 
 	// SealedGroupsClaim carries the user's groups encrypted, so that the
 	// plugin holding the token cannot read them (spec 013 §4.8).
@@ -68,7 +72,14 @@ const (
 //nolint:gochecknoglobals // immutable lookup table
 var userClaimsCopied = []string{"sub", "oidc_issuer", "email", "name", "preferred_username"}
 
-var errNoSubject = errors.New("user token has no subject")
+var (
+	errNoSubject     = errors.New("user token has no subject")
+	errNoParent      = errors.New("user token has no ID or expiry")
+	errInvalidPlugin = errors.New("invalid plugin reference")
+	// ErrInvalidPrincipal is returned for a token whose principal claims are
+	// malformed, unsupported, or mixed.
+	ErrInvalidPrincipal = errors.New("invalid principal")
+)
 
 // NewServiceWithKey creates a token service that signs with the given key.
 func NewServiceWithKey(key *rsa.PrivateKey) *Service {
@@ -76,29 +87,44 @@ func NewServiceWithKey(key *rsa.PrivateKey) *Service {
 }
 
 // MintDelegated mints a delegated user token for the user identified by
-// userClaims (the claims of their verified session token), for the named
-// plugin, bounded by the plugin's declared permissions.
-func (s *Service) MintDelegated(userClaims jwt.MapClaims, pluginName string, permissions []Permission) (string, error) {
+// userClaims (the claims of their verified session token), for plugin.
+func (s *Service) MintDelegated(userClaims jwt.MapClaims, plugin PluginRef) (string, error) {
 	if sub, _ := userClaims.GetSubject(); sub == "" {
 		return "", errNoSubject
+	}
+	if !plugin.valid() {
+		return "", errInvalidPlugin
+	}
+	if kind, err := PrincipalType(userClaims); err != nil || kind != "" {
+		return "", ErrInvalidPrincipal
+	}
+	parentJTI, _ := userClaims["jti"].(string)
+	parentExp, err := userClaims.GetExpirationTime()
+	if parentJTI == "" || err != nil || parentExp == nil {
+		return "", errNoParent
 	}
 
 	now := time.Now().UTC()
 	expires := now.Add(DelegatedTTL)
-	if userExp, err := userClaims.GetExpirationTime(); err == nil && userExp != nil && userExp.Before(expires) {
-		expires = userExp.Time
+	if parentExp.Before(expires) {
+		expires = parentExp.Time
 	}
 
 	// No "nbf": the token is used within milliseconds, possibly on another
 	// replica, and the API verifies it with no clock-skew leeway.
 	claims := jwt.MapClaims{
-		"iss":            session.SessionManagerClaimsIssuer,
-		"aud":            []string{DelegatedAudience},
-		"jti":            uuid.NewString(),
-		"iat":            jwt.NewNumericDate(now),
-		"exp":            jwt.NewNumericDate(expires),
-		ActClaim:         map[string]any{"sub": SubjectPrefix + pluginName},
-		PermissionsClaim: permissions,
+		"iss":              session.SessionManagerClaimsIssuer,
+		"aud":              []string{DelegatedAudience},
+		"jti":              uuid.NewString(),
+		"iat":              jwt.NewNumericDate(now),
+		"exp":              jwt.NewNumericDate(expires),
+		PrincipalTypeClaim: PrincipalTypeDelegated,
+		ActClaim: map[string]any{
+			"sub":          plugin.Subject(),
+			PluginUIDClaim: plugin.UID,
+		},
+		ParentJTIClaim: parentJTI,
+		ParentExpClaim: parentExp.Unix(),
 	}
 	for _, name := range userClaimsCopied {
 		if v, ok := userClaims[name]; ok {
@@ -142,19 +168,52 @@ func (s *Service) UnsealGroups(claims jwt.MapClaims) ([]string, error) {
 	return groups, nil
 }
 
-// DelegatedActor returns the name of the plugin a delegated user token was
-// issued to, and whether the claims are those of a delegated token at all.
-func DelegatedActor(claims jwt.MapClaims) (string, bool) {
+// PrincipalType returns the non-user principal type of claims, or "" for a
+// user token. A user token may not carry delegated or plugin-only claims.
+func PrincipalType(claims jwt.MapClaims) (string, error) {
+	raw, ok := claims[PrincipalTypeClaim]
+	if !ok {
+		for _, name := range []string{ActClaim, SealedGroupsClaim, ParentJTIClaim, ParentExpClaim, PluginUIDClaim, "permissions"} {
+			if _, has := claims[name]; has {
+				return "", ErrInvalidPrincipal
+			}
+		}
+		return "", nil
+	}
+	kind, ok := raw.(string)
+	if !ok {
+		return "", ErrInvalidPrincipal
+	}
+	switch kind {
+	case PrincipalTypeDelegated:
+		if _, ok := DelegatedActor(claims); !ok {
+			return "", ErrInvalidPrincipal
+		}
+		return kind, nil
+	case PrincipalTypePlugin:
+		return kind, nil
+	default:
+		return "", ErrInvalidPrincipal
+	}
+}
+
+// DelegatedActor returns the Plugin a delegated user token was issued to.
+func DelegatedActor(claims jwt.MapClaims) (PluginRef, bool) {
+	if claims[PrincipalTypeClaim] != PrincipalTypeDelegated {
+		return PluginRef{}, false
+	}
 	act, ok := claims[ActClaim].(map[string]any)
 	if !ok {
-		return "", false
+		return PluginRef{}, false
 	}
 	sub, _ := act["sub"].(string)
-	name, isPlugin := strings.CutPrefix(sub, SubjectPrefix)
-	if !isPlugin || name == "" {
-		return "", false
+	uid, _ := act[PluginUIDClaim].(string)
+	cluster, name, ok := ParsePluginSubject(sub)
+	ref := PluginRef{Cluster: cluster, Name: name, UID: uid}
+	if !ok || !ref.valid() {
+		return PluginRef{}, false
 	}
-	return name, true
+	return ref, true
 }
 
 func (s *Service) seal(groups []string) (string, error) {

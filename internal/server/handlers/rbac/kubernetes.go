@@ -53,7 +53,7 @@ func (h *rbacHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissi
 			}
 			// We don't want to expose the groups or roles in the permissions
 			// so we replace them with the user
-			if user.Actor == "" {
+			if user.Kind != rbac.PrincipalDelegated {
 				permsMap[[4]string{user.Subject, perm[1], perm[2], perm[3]}] = struct{}{}
 				continue
 			}

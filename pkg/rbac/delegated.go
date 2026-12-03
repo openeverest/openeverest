@@ -15,73 +15,80 @@
 package rbac
 
 import (
-	"encoding/json"
-	"fmt"
+	"context"
+	"errors"
+	"strings"
 
 	"github.com/casbin/casbin/v2/util"
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 )
 
+// PrincipalKind is the kind of authenticated API principal.
+type PrincipalKind string
+
+const (
+	// PrincipalUser is a human or external user.
+	PrincipalUser PrincipalKind = "user"
+	// PrincipalDelegated is a plugin acting for a user.
+	PrincipalDelegated PrincipalKind = "delegated"
+)
+
+// ErrReservedSubject is returned for a user subject or group in a reserved
+// non-human namespace.
+var ErrReservedSubject = errors.New("reserved principal subject")
+
+type delegationCtxKey struct{}
+
+// Delegation is the server-verified state of a delegated user token.
+type Delegation struct {
+	Groups      []string
+	Permissions []plugintoken.Permission
+}
+
+// WithDelegation stores verified delegated-token state in ctx.
+func WithDelegation(ctx context.Context, delegation Delegation) context.Context {
+	return context.WithValue(ctx, delegationCtxKey{}, delegation)
+}
+
+func delegationFromContext(ctx context.Context) (Delegation, bool) {
+	delegation, ok := ctx.Value(delegationCtxKey{}).(Delegation)
+	return delegation, ok
+}
+
 // ActorAllows reports whether a delegated user token's acting plugin
-// declared the action on the resource. A "*" verb or resource matches
-// anything; a plugin that declared nothing is allowed nothing.
+// declared exactly the action on the resource.
 func ActorAllows(declared []plugintoken.Permission, resource, action string) bool {
 	for _, p := range declared {
-		if (p.Resource == ActionAll || p.Resource == resource) && (p.Verb == ActionAll || p.Verb == action) {
+		if p.Resource == resource && p.Verb == action {
 			return true
 		}
 	}
 	return false
 }
 
-func delegatedPermissions(claims jwt.MapClaims) ([]plugintoken.Permission, error) {
-	raw, ok := claims[plugintoken.PermissionsClaim]
-	if !ok {
-		return nil, nil
-	}
-	// Claims decode into generic JSON values; round-trip them into the type.
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return nil, fmt.Errorf("encode delegated permissions: %w", err)
-	}
-	var perms []plugintoken.Permission
-	if err := json.Unmarshal(b, &perms); err != nil {
-		return nil, fmt.Errorf("decode delegated permissions: %w", err)
-	}
-	return perms, nil
-}
-
 // ActorNarrow intersects a policy row's resource and action, which may be
 // globs, with what a delegated token's acting plugin declared. It returns
-// the resource/action pairs both allow, so a user's "*" on instances is
-// reported as just the verbs the plugin declared on instances.
+// the resource/action pairs both allow.
 func ActorNarrow(declared []plugintoken.Permission, resource, action string) [][2]string {
 	var out [][2]string
 	for _, p := range declared {
-		res, ok := narrowGlob(p.Resource, resource)
-		if !ok {
+		if !matchesPolicy(p.Resource, resource) || !matchesPolicy(p.Verb, action) {
 			continue
 		}
-		act, ok := narrowGlob(p.Verb, action)
-		if !ok {
-			continue
-		}
-		out = append(out, [2]string{res, act})
+		out = append(out, [2]string{p.Resource, p.Verb})
 	}
 	return out
 }
 
-// narrowGlob intersects a declared value ("*" or exact) with a policy value
-// (a glob, as the Casbin model matches it).
-func narrowGlob(declared, policy string) (string, bool) {
-	if declared == ActionAll {
-		return policy, true
+func matchesPolicy(declared, policy string) bool {
+	if declared == "" || declared == ActionAll {
+		return false
 	}
 	ok, err := util.GlobMatch(declared, policy)
-	if err != nil || !ok {
-		return "", false
-	}
-	return declared, true
+	return err == nil && ok
+}
+
+func isReservedSubject(subject string) bool {
+	return strings.HasPrefix(subject, plugintoken.SubjectPrefix) || strings.HasPrefix(subject, "svc:")
 }

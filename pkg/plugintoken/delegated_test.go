@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,20 @@ func newTestService(t *testing.T) *Service {
 	return NewServiceWithKey(key)
 }
 
+func testPluginRef() PluginRef {
+	return PluginRef{Cluster: "main", Name: "sql-explorer", UID: "plugin-uid"}
+}
+
+func sessionClaims(extra jwt.MapClaims) jwt.MapClaims {
+	claims := jwt.MapClaims{
+		"sub": "alice",
+		"jti": "session-jti",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+	maps.Copy(claims, extra)
+	return claims
+}
+
 func parse(t *testing.T, s *Service, raw string) jwt.MapClaims {
 	t.Helper()
 	claims := jwt.MapClaims{}
@@ -49,18 +64,15 @@ func parse(t *testing.T, s *Service, raw string) jwt.MapClaims {
 func TestMintDelegated_Claims(t *testing.T) {
 	t.Parallel()
 	s := newTestService(t)
-	perms := []Permission{{Verb: "read", Resource: "instances"}}
-	user := jwt.MapClaims{
+	user := sessionClaims(jwt.MapClaims{
 		"sub":                "alice@example.com",
 		"oidc_issuer":        "https://idp.example.com",
 		"email":              "alice@example.com",
 		"groups":             []any{"dba", "ops"},
-		"jti":                "session-jti",
-		"exp":                float64(time.Now().Add(time.Hour).Unix()),
 		"refresh_token_hash": "must-not-be-copied",
-	}
+	})
 
-	raw, err := s.MintDelegated(user, "sql-explorer", perms)
+	raw, err := s.MintDelegated(user, testPluginRef())
 	require.NoError(t, err)
 	claims := parse(t, s, raw)
 
@@ -71,23 +83,25 @@ func TestMintDelegated_Claims(t *testing.T) {
 	assert.Equal(t, "alice@example.com", claims["sub"])
 	assert.Equal(t, "https://idp.example.com", claims["oidc_issuer"])
 	assert.Equal(t, "alice@example.com", claims["email"])
+	assert.Equal(t, PrincipalTypeDelegated, claims[PrincipalTypeClaim])
+	assert.Equal(t, "session-jti", claims[ParentJTIClaim])
+	assert.InDelta(t, user["exp"], claims[ParentExpClaim], 0)
 	assert.NotEqual(t, "session-jti", claims["jti"], "a delegated token gets its own ID")
+	assert.NotContains(t, claims, "permissions")
 	assert.NotContains(t, claims, "refresh_token_hash")
 	assert.NotContains(t, claims, "nbf", "another replica's clock may run behind")
 
 	actor, ok := DelegatedActor(claims)
 	assert.True(t, ok)
-	assert.Equal(t, "sql-explorer", actor)
-
-	assert.Equal(t, []any{map[string]any{"verb": "read", "resource": "instances"}}, claims[PermissionsClaim])
+	assert.Equal(t, testPluginRef(), actor)
 }
 
 func TestMintDelegated_GroupsAreSealed(t *testing.T) {
 	t.Parallel()
 	s := newTestService(t)
-	user := jwt.MapClaims{"sub": "alice", "groups": []any{"dba-secret-team"}}
+	user := sessionClaims(jwt.MapClaims{"groups": []any{"dba-secret-team"}})
 
-	raw, err := s.MintDelegated(user, "sql-explorer", nil)
+	raw, err := s.MintDelegated(user, testPluginRef())
 	require.NoError(t, err)
 	claims := parse(t, s, raw)
 
@@ -108,7 +122,7 @@ func TestMintDelegated_NoGroups(t *testing.T) {
 	t.Parallel()
 	s := newTestService(t)
 
-	raw, err := s.MintDelegated(jwt.MapClaims{"sub": "admin:login"}, "sql-explorer", nil)
+	raw, err := s.MintDelegated(sessionClaims(jwt.MapClaims{"sub": "admin:login"}), testPluginRef())
 	require.NoError(t, err)
 	claims := parse(t, s, raw)
 
@@ -124,22 +138,18 @@ func TestMintDelegated_Expiry(t *testing.T) {
 
 	testCases := []struct {
 		desc       string
-		userExp    time.Duration // zero: the session token never expires
+		userExp    time.Duration
 		wantAtMost time.Duration
 	}{
 		{desc: "capped at the delegated TTL", userExp: time.Hour, wantAtMost: DelegatedTTL},
 		{desc: "never outlives the session", userExp: time.Minute, wantAtMost: time.Minute},
-		{desc: "non-expiring session", wantAtMost: DelegatedTTL},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			user := jwt.MapClaims{"sub": "alice"}
-			if tc.userExp != 0 {
-				user["exp"] = float64(time.Now().Add(tc.userExp).Unix())
-			}
+			user := sessionClaims(jwt.MapClaims{"exp": float64(time.Now().Add(tc.userExp).Unix())})
 
-			raw, err := s.MintDelegated(user, "sql-explorer", nil)
+			raw, err := s.MintDelegated(user, testPluginRef())
 			require.NoError(t, err)
 			exp, err := parse(t, s, raw).GetExpirationTime()
 			require.NoError(t, err)
@@ -149,25 +159,83 @@ func TestMintDelegated_Expiry(t *testing.T) {
 	}
 }
 
-func TestMintDelegated_RequiresSubject(t *testing.T) {
+func TestMintDelegated_RejectsInvalidInput(t *testing.T) {
 	t.Parallel()
-	_, err := newTestService(t).MintDelegated(jwt.MapClaims{}, "sql-explorer", nil)
-	require.Error(t, err)
+	s := newTestService(t)
+	testCases := []struct {
+		desc   string
+		claims jwt.MapClaims
+		plugin PluginRef
+	}{
+		{desc: "no subject", claims: sessionClaims(jwt.MapClaims{"sub": ""}), plugin: testPluginRef()},
+		{desc: "no parent ID", claims: sessionClaims(jwt.MapClaims{"jti": ""}), plugin: testPluginRef()},
+		{desc: "no parent expiry", claims: jwt.MapClaims{"sub": "alice", "jti": "session-jti"}, plugin: testPluginRef()},
+		{desc: "no plugin UID", claims: sessionClaims(nil), plugin: PluginRef{Cluster: "main", Name: "sql-explorer"}},
+		{desc: "already delegated", claims: sessionClaims(jwt.MapClaims{PrincipalTypeClaim: PrincipalTypeDelegated}), plugin: testPluginRef()},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			_, err := s.MintDelegated(tc.claims, tc.plugin)
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestPrincipalType(t *testing.T) {
+	t.Parallel()
+	delegated := jwt.MapClaims{
+		PrincipalTypeClaim: PrincipalTypeDelegated,
+		ActClaim:           map[string]any{"sub": "plugin:main/audit", PluginUIDClaim: "uid"},
+	}
+	testCases := []struct {
+		desc    string
+		claims  jwt.MapClaims
+		want    string
+		wantErr bool
+	}{
+		{desc: "legacy user token", claims: jwt.MapClaims{"sub": "alice"}},
+		{desc: "delegated token", claims: delegated, want: PrincipalTypeDelegated},
+		{desc: "workload token", claims: jwt.MapClaims{PrincipalTypeClaim: PrincipalTypePlugin}, want: PrincipalTypePlugin},
+		{desc: "untyped actor", claims: jwt.MapClaims{ActClaim: map[string]any{"sub": "plugin:main/audit"}}, wantErr: true},
+		{desc: "untyped legacy permissions", claims: jwt.MapClaims{"permissions": []any{}}, wantErr: true},
+		{desc: "unknown type", claims: jwt.MapClaims{PrincipalTypeClaim: "service"}, wantErr: true},
+		{desc: "delegated without actor", claims: jwt.MapClaims{PrincipalTypeClaim: PrincipalTypeDelegated}, wantErr: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			got, err := PrincipalType(tc.claims)
+			if tc.wantErr {
+				require.ErrorIs(t, err, ErrInvalidPrincipal)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestDelegatedActor(t *testing.T) {
 	t.Parallel()
+	actor := func(sub, uid string) jwt.MapClaims {
+		return jwt.MapClaims{
+			PrincipalTypeClaim: PrincipalTypeDelegated,
+			ActClaim:           map[string]any{"sub": sub, PluginUIDClaim: uid},
+		}
+	}
 	testCases := []struct {
 		desc   string
 		claims jwt.MapClaims
-		want   string
+		want   PluginRef
 		wantOK bool
 	}{
 		{desc: "session token", claims: jwt.MapClaims{"sub": "alice"}},
-		{desc: "plugin actor", claims: jwt.MapClaims{"act": map[string]any{"sub": "plugin:audit"}}, want: "audit", wantOK: true},
-		{desc: "non-plugin actor", claims: jwt.MapClaims{"act": map[string]any{"sub": "alice"}}},
-		{desc: "empty plugin name", claims: jwt.MapClaims{"act": map[string]any{"sub": "plugin:"}}},
-		{desc: "malformed act", claims: jwt.MapClaims{"act": "plugin:audit"}},
+		{desc: "plugin actor", claims: actor("plugin:main/audit", "uid"), want: PluginRef{Cluster: "main", Name: "audit", UID: "uid"}, wantOK: true},
+		{desc: "legacy plugin actor", claims: actor("plugin:audit", "uid")},
+		{desc: "non-plugin actor", claims: actor("alice", "uid")},
+		{desc: "missing UID", claims: actor("plugin:main/audit", "")},
+		{desc: "malformed act", claims: jwt.MapClaims{PrincipalTypeClaim: PrincipalTypeDelegated, ActClaim: "plugin:main/audit"}},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {

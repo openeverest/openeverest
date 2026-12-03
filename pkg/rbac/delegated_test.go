@@ -41,8 +41,8 @@ func TestActorAllows(t *testing.T) {
 		{desc: "exact match", declared: []plugintoken.Permission{{Verb: ActionRead, Resource: ResourceInstances}}, resource: ResourceInstances, action: ActionRead, want: true},
 		{desc: "read does not imply read-connection", declared: []plugintoken.Permission{{Verb: ActionRead, Resource: ResourceInstances}}, resource: ResourceInstances, action: ActionReadConnection, want: false},
 		{desc: "other resource", declared: []plugintoken.Permission{{Verb: ActionRead, Resource: ResourceInstances}}, resource: ResourceSecrets, action: ActionRead, want: false},
-		{desc: "any verb", declared: []plugintoken.Permission{{Verb: ActionAll, Resource: ResourceInstances}}, resource: ResourceInstances, action: ActionDelete, want: true},
-		{desc: "any resource", declared: []plugintoken.Permission{{Verb: ActionRead, Resource: ActionAll}}, resource: ResourceSecrets, action: ActionRead, want: true},
+		{desc: "wildcard verb is not declared access", declared: []plugintoken.Permission{{Verb: ActionAll, Resource: ResourceInstances}}, resource: ResourceInstances, action: ActionDelete, want: false},
+		{desc: "wildcard resource is not declared access", declared: []plugintoken.Permission{{Verb: ActionRead, Resource: ActionAll}}, resource: ResourceSecrets, action: ActionRead, want: false},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
@@ -56,40 +56,82 @@ func TestGetUser_DelegatedToken(t *testing.T) {
 	t.Parallel()
 
 	token := &jwt.Token{Claims: jwt.MapClaims{
-		"iss":    session.SessionManagerClaimsIssuer,
-		"sub":    "alice:login",
-		"groups": []any{"dba"},
-		"act":    map[string]any{"sub": "plugin:sql-explorer"},
-		"permissions": []any{
-			map[string]any{"verb": "read", "resource": "instances"},
+		"iss":                          session.SessionManagerClaimsIssuer,
+		"sub":                          "alice:login",
+		"groups":                       []any{"forged"},
+		plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypeDelegated,
+		plugintoken.ActClaim: map[string]any{
+			"sub":                      "plugin:main/sql-explorer",
+			plugintoken.PluginUIDClaim: "plugin-uid",
 		},
 	}}
+	permissions := []plugintoken.Permission{{Verb: "read", Resource: "instances"}}
 	ctx := context.WithValue(context.Background(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
+	ctx = WithDelegation(ctx, Delegation{Groups: []string{"dba"}, Permissions: permissions})
 
 	user, err := GetUser(ctx)
 	require.NoError(t, err)
 
 	assert.Equal(t, "alice", user.Subject, "a delegated token identifies the user exactly as their session does")
-	assert.Equal(t, []string{"dba"}, user.Groups)
-	assert.Equal(t, "plugin:sql-explorer", user.Actor)
-	assert.Equal(t, []plugintoken.Permission{{Verb: "read", Resource: "instances"}}, user.ActorPermissions)
+	assert.Equal(t, PrincipalDelegated, user.Kind)
+	assert.Equal(t, []string{"dba"}, user.Groups, "groups come only from the admitted delegation")
+	assert.Equal(t, "plugin:main/sql-explorer", user.Actor)
+	assert.Equal(t, "plugin-uid", user.ActorUID)
+	assert.Equal(t, permissions, user.ActorPermissions)
 }
 
-func TestGetUser_SessionTokenHasNoActor(t *testing.T) {
+func TestGetUser_DelegatedTokenRequiresAdmission(t *testing.T) {
 	t.Parallel()
 
-	// A daemon token carries permissions but acts for no one.
 	token := &jwt.Token{Claims: jwt.MapClaims{
-		"iss":         session.SessionManagerClaimsIssuer,
-		"sub":         "plugin:audit",
-		"permissions": []any{map[string]any{"verb": "read", "resource": "instances"}},
+		"iss":                          session.SessionManagerClaimsIssuer,
+		"sub":                          "alice:login",
+		plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypeDelegated,
+		plugintoken.ActClaim:           map[string]any{"sub": "plugin:main/sql-explorer", plugintoken.PluginUIDClaim: "uid"},
 	}}
 	ctx := context.WithValue(context.Background(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 
-	user, err := GetUser(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, user.Actor)
-	assert.Empty(t, user.ActorPermissions)
+	_, err := GetUser(ctx)
+	require.Error(t, err)
+}
+
+func TestGetUser_RejectsInvalidPrincipals(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		desc    string
+		claims  jwt.MapClaims
+		wantErr error
+	}{
+		{
+			desc:    "legacy daemon permissions",
+			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "plugin:audit", "permissions": []any{}},
+			wantErr: plugintoken.ErrInvalidPrincipal,
+		},
+		{
+			desc:    "workload token before workload support",
+			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "plugin:main/audit", plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypePlugin},
+			wantErr: plugintoken.ErrInvalidPrincipal,
+		},
+		{
+			desc:    "reserved SSO subject",
+			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "plugin:main/audit", session.OIDCIssuerClaim: "https://idp.example.com"},
+			wantErr: ErrReservedSubject,
+		},
+		{
+			desc:    "reserved group",
+			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "alice:login", "groups": []any{"svc:ci"}},
+			wantErr: ErrReservedSubject,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: tc.claims}) //nolint:staticcheck // the JWT middleware stores the token under this key
+			_, err := GetUser(ctx)
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestActorNarrow(t *testing.T) {
@@ -97,7 +139,8 @@ func TestActorNarrow(t *testing.T) {
 
 	declared := []plugintoken.Permission{
 		{Verb: ActionRead, Resource: ResourceInstances},
-		{Verb: ActionAll, Resource: ResourceBackups},
+		{Verb: ActionRead, Resource: ResourceBackups},
+		{Verb: ActionAll, Resource: ResourceSecrets},
 	}
 	testCases := []struct {
 		desc             string
@@ -108,8 +151,7 @@ func TestActorNarrow(t *testing.T) {
 		{desc: "undeclared verb", resource: ResourceInstances, action: ActionDelete},
 		{desc: "wildcard action narrowed", resource: ResourceInstances, action: ActionAll, want: [][2]string{{ResourceInstances, ActionRead}}},
 		{desc: "wildcard resource narrowed", resource: ActionAll, action: ActionRead, want: [][2]string{{ResourceInstances, ActionRead}, {ResourceBackups, ActionRead}}},
-		{desc: "declared wildcard verb keeps the row's", resource: ResourceBackups, action: ActionDelete, want: [][2]string{{ResourceBackups, ActionDelete}}},
-		{desc: "undeclared resource", resource: ResourceSecrets, action: ActionAll},
+		{desc: "wildcard declaration ignored", resource: ResourceSecrets, action: ActionRead},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {

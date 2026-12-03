@@ -74,16 +74,9 @@ func (h *rbacHandler) enforce(
 		return err
 	}
 
-	// Hard denylist: plugin daemon tokens cannot write to provider or
-	// monitoring resources.
-	if rbac.IsPluginWriteDenied(user.Subject, resource, action) {
-		h.log.Warnf("Plugin write denied: [%s %s %s %s]", user.Subject, resource, action, object)
-		return ErrInsufficientPermissions
-	}
-
 	// A plugin acting for the user with a delegated token may do only what
 	// it declared, on top of what the user's own policy allows.
-	if user.Actor != "" && !rbac.ActorAllows(user.ActorPermissions, resource, action) {
+	if user.Kind == rbac.PrincipalDelegated && !rbac.ActorAllows(user.ActorPermissions, resource, action) {
 		h.log.Warnf("Delegated token outside the plugin's declared permissions: [%s via %s %s %s %s]", user.Subject, user.Actor, resource, action, object)
 		return ErrInsufficientPermissions
 	}

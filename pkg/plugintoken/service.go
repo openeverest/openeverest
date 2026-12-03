@@ -12,9 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package plugintoken mints and validates autonomous service tokens for
-// daemon-mode plugins. Tokens use the same RS256 signing key and issuer
-// as user session tokens, so the standard JWT middleware accepts them.
+// Package plugintoken mints and inspects credentials plugin backends use to
+// call the OpenEverest API.
 package plugintoken
 
 import (
@@ -27,32 +26,61 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
 const (
-	// SubjectPrefix is prepended to the plugin name to form the token subject.
+	// SubjectPrefix starts every plugin principal subject.
 	SubjectPrefix = "plugin:"
 
-	// DefaultTTL is the default token lifetime (24 h).
-	DefaultTTL = 24 * time.Hour
-
-	// PermissionsClaim is the custom claim key that carries allowed permissions.
-	PermissionsClaim = "permissions"
+	// PrincipalTypeClaim names the signed claim that identifies non-user
+	// principals. A token without it is a user token.
+	PrincipalTypeClaim = session.PrincipalTypeClaim
+	// PrincipalTypeDelegated is a plugin acting for a user.
+	PrincipalTypeDelegated = session.PrincipalTypeDelegated
+	// PrincipalTypePlugin is an autonomous plugin workload.
+	PrincipalTypePlugin = "plugin"
 )
 
-// Permission describes a single verb+resource pair the daemon may exercise.
+// Permission describes a single verb+resource pair a plugin may exercise.
 type Permission struct {
 	Verb     string `json:"verb"`
 	Resource string `json:"resource"`
 }
 
-// Service mints and inspects plugin service tokens.
+// PluginRef identifies a Plugin as an API principal.
+type PluginRef struct {
+	Cluster string
+	Name    string
+	UID     string
+}
+
+// Subject returns the canonical principal subject for r.
+func (r PluginRef) Subject() string {
+	return SubjectPrefix + r.Cluster + "/" + r.Name
+}
+
+func (r PluginRef) valid() bool {
+	return r.Cluster != "" && r.Name != "" && r.UID != "" &&
+		!strings.Contains(r.Cluster, "/") && !strings.Contains(r.Name, "/")
+}
+
+// ParsePluginSubject parses a canonical plugin principal subject.
+func ParsePluginSubject(subject string) (string, string, bool) {
+	ref, ok := strings.CutPrefix(subject, SubjectPrefix)
+	if !ok {
+		return "", "", false
+	}
+	cluster, name, ok := strings.Cut(ref, "/")
+	if !ok || cluster == "" || name == "" || strings.Contains(name, "/") {
+		return "", "", false
+	}
+	return cluster, name, true
+}
+
+// Service mints and inspects plugin credentials.
 type Service struct {
 	signingKey *rsa.PrivateKey
 
@@ -77,63 +105,4 @@ func NewService() (*Service, error) {
 		return nil, fmt.Errorf("parse private key: %w", err)
 	}
 	return &Service{signingKey: key}, nil
-}
-
-// Mint creates a new service token for the named plugin.
-func (s *Service) Mint(pluginName string, permissions []Permission, ttl time.Duration) (string, error) {
-	if ttl == 0 {
-		ttl = DefaultTTL
-	}
-	now := time.Now().UTC()
-
-	claims := pluginClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    session.SessionManagerClaimsIssuer,
-			Subject:   SubjectPrefix + pluginName,
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
-		},
-		Permissions: permissions,
-	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	return token.SignedString(s.signingKey)
-}
-
-// IsPluginToken returns true if the token subject starts with "plugin:".
-func IsPluginToken(token *jwt.Token) bool {
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return false
-	}
-	sub, _ := claims.GetSubject()
-	return strings.HasPrefix(sub, SubjectPrefix)
-}
-
-// IsSubjectPluginToken returns true if the subject string identifies a plugin daemon.
-func IsSubjectPluginToken(subject string) bool {
-	return strings.HasPrefix(subject, SubjectPrefix)
-}
-
-// PluginName extracts the plugin name from a plugin service token.
-func PluginName(token *jwt.Token) (string, error) {
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return "", errors.New("invalid claims type")
-	}
-	sub, err := claims.GetSubject()
-	if err != nil {
-		return "", err
-	}
-	if !strings.HasPrefix(sub, SubjectPrefix) {
-		return "", errors.New("not a plugin token")
-	}
-	return strings.TrimPrefix(sub, SubjectPrefix), nil
-}
-
-// pluginClaims extends registered claims with a permissions list.
-type pluginClaims struct {
-	jwt.RegisteredClaims
-	Permissions []Permission `json:"permissions,omitempty"`
 }
