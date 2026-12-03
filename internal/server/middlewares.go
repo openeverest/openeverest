@@ -18,6 +18,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -141,6 +142,8 @@ var pathParam = regexp.MustCompile(`\{([^}]+)\}`)
 
 // dryRun runs the operations whose spec declares the dryRun query parameter with a dry-run context,
 // and rejects the parameter on any other operation, which would otherwise persist the write.
+// It runs only dryRun=All: the spec reserves dryRun=Authorization, which is rejected until it is
+// implemented (openeverest#3818), because running it as All would not be what the caller asked.
 func dryRun(swagger *openapi3.T, basePath string) echo.MiddlewareFunc {
 	supported := make(map[string]bool)
 	for path, item := range swagger.Paths.Map() {
@@ -160,6 +163,19 @@ func dryRun(swagger *openapi3.T, basePath string) echo.MiddlewareFunc {
 				return c.JSON(http.StatusBadRequest, api.Error{
 					Message: new("dryRun is not supported by this endpoint"),
 				})
+			}
+			for _, value := range c.QueryParams()["dryRun"] {
+				switch api.DryRun(value) {
+				case api.DryRunAll:
+				case api.DryRunAuthorization:
+					return c.JSON(http.StatusBadRequest, api.Error{
+						Message: new("the dryRun value Authorization is not implemented yet"),
+					})
+				default:
+					return c.JSON(http.StatusBadRequest, api.Error{
+						Message: new(fmt.Sprintf("unsupported dryRun value %q, only All is supported", value)),
+					})
+				}
 			}
 			c.SetRequest(c.Request().WithContext(kubernetes.WithDryRun(c.Request().Context())))
 			return next(c)
