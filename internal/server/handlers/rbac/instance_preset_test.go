@@ -59,12 +59,12 @@ func TestRBAC_InstancePreset(t *testing.T) {
 
 	newHandler := func(t *testing.T, ctx context.Context, policy string) *rbacHandler {
 		t.Helper()
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		return &rbacHandler{
 			next:       mockInstancePresets(),
 			log:        zap.NewNop().Sugar(),
-			enforcer:   enf,
+			authorizer: enf,
 			userGetter: testUserGetter,
 		}
 	}
@@ -623,7 +623,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 	newHandler := func(t *testing.T, extraPolicy ...string) *rbacHandler {
 		t.Helper()
 		ctx := testUserContext(rbac.User{Subject: "bob"})
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		next := &handlers.MockHandler{}
 		next.On("GetInstancePreset", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
@@ -649,7 +649,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		return &rbacHandler{
 			next:       next,
 			log:        zap.NewNop().Sugar(),
-			enforcer:   enf,
+			authorizer: enf,
 			userGetter: testUserGetter,
 		}
 	}

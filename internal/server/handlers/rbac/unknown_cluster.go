@@ -17,9 +17,7 @@ package rbac
 import (
 	"context"
 	"fmt"
-	"strings"
 
-	"github.com/casbin/casbin/v2/util"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -34,49 +32,28 @@ import (
 // action on the resource in that cluster. Anyone else gets what they would
 // get for a cluster that exists: an empty list, or 403.
 
-// holdsGrantIn reports whether the caller holds a grant for action on any of
-// resources that can match an object in cluster: a policy whose object's
-// cluster segment matches it.
+// holdsGrantIn reports whether the caller may hold a grant for action on
+// any of resources in cluster: whether the policy can allow it on some
+// object of theirs in that cluster.
 func (h *rbacHandler) holdsGrantIn(ctx context.Context, cluster, action string, resources ...string) (bool, error) {
 	user, err := h.userGetter(ctx)
 	if err != nil {
 		return false, err
 	}
-	for _, sub := range append([]string{user.Subject}, user.Groups...) {
-		perms, err := h.enforcer.GetImplicitPermissionsForUser(sub)
+	for _, resource := range resources {
+		scope, err := h.authorizer.Scope(ctx, user, rbac.ScopeRequest{
+			Resource: resource,
+			Action:   action,
+			Object:   []string{cluster},
+		})
 		if err != nil {
-			return false, fmt.Errorf("failed to GetImplicitPermissionsForUser: %w", err)
+			return false, fmt.Errorf("failed to get the scope of %s %s in cluster %s: %w", action, resource, cluster, err)
 		}
-		for _, perm := range perms {
-			if len(perm) != 4 || !globMatch(action, perm[2]) || !clusterSegmentMatches(perm[3], cluster) {
-				continue
-			}
-			for _, resource := range resources {
-				// A delegated token is refused anything its plugin did not declare.
-				if user.Kind == rbac.PrincipalDelegated && !rbac.ActorAllows(user.ActorPermissions, resource, action) {
-					continue
-				}
-				if globMatch(resource, perm[1]) {
-					return true, nil
-				}
-			}
+		if scope != rbac.ScopeNone {
+			return true, nil
 		}
 	}
 	return false, nil
-}
-
-// clusterSegmentMatches reports whether the policy object pattern can match
-// an object in cluster. Objects of a cluster have at least two segments, the
-// first of them the cluster's name.
-func clusterSegmentMatches(pattern, cluster string) bool {
-	segment, _, found := strings.Cut(pattern, "/")
-	return found && globMatch(cluster, segment)
-}
-
-// globMatch matches as the policy model's globMatch does.
-func globMatch(value, pattern string) bool {
-	ok, err := util.GlobMatch(value, pattern)
-	return err == nil && ok
 }
 
 // hideUnknownCluster answers a list that failed with err. When err says

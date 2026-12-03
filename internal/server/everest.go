@@ -63,6 +63,7 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/oidc"
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 	"github.com/openeverest/openeverest/v2/pkg/session"
 	"github.com/openeverest/openeverest/v2/pkg/version"
 	"github.com/openeverest/openeverest/v2/public"
@@ -91,7 +92,10 @@ type EverestServer struct {
 	// ssoAttemptsStore is separate so SSO renewals neither consume nor penalize password logins.
 	ssoAttemptsStore *RateLimiterMemoryStore
 	handler          handlers.Handler
-	oidcProvider     *oidc.ProviderConfig
+	// authorizer is the replica's one Authorizer: the handler chain, the
+	// plugin proxy and the event filter all check with it.
+	authorizer   rbac.Authorizer
+	oidcProvider *oidc.ProviderConfig
 	// ssoTokenVerifier validates the ID tokens exchanged for Everest JWTs; nil when OIDC is not configured.
 	ssoTokenVerifier *oidc.IDTokenVerifier
 	// tokenBlocklist ends event streams whose access token was revoked; it is sessionMgr outside tests.
@@ -198,6 +202,11 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, errors.Join(err, errors.New("failed to create API token registry"))
 	}
 
+	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
+	}
+
 	e := &EverestServer{
 		config:           c,
 		l:                l,
@@ -211,12 +220,13 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		attemptsStore:    store,
 		authEventSlots:   make(chan struct{}, maxConcurrentAuthEventWrites),
 		ssoAttemptsStore: ssoStore,
+		authorizer:       authorizer,
 		oidcProvider:     oidcProvider,
 		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
 	}
 	e.echo.HTTPErrorHandler = e.errorHandlerChain()
 
-	if err := e.setupHandlers(ctx, l, kubeConnector, c.VersionServiceURL); err != nil {
+	if err := e.setupHandlers(l, kubeConnector, c.VersionServiceURL); err != nil {
 		return nil, err
 	}
 
@@ -338,17 +348,17 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
 
+	// Every RBAC check of a request answers from the policy pinned here.
+	pinPolicy := pinPolicySnapshot(e.authorizer) //nolint:contextcheck // the middleware uses the per-request context by design
+	apiGroup.Use(pinPolicy)
+
 	apiGroup.Use(e.checkOperatorUpgradeState)
 	apiGroup.Use(kubernetesWarnings)
 	api.RegisterHandlers(apiGroup, e)
 
 	// Setup plugin proxy routes (outside OpenAPI validation).
-	pp, err := newPluginProxy(ctx, e.l, e.kubeConnector, delegatedTokens)
-	if err != nil {
-		return err
-	}
-
-	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW) //nolint:contextcheck // the handlers use the per-request context by design
+	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: delegatedTokens}
+	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW, pinPolicy) //nolint:contextcheck // the handlers use the per-request context by design
 
 	return nil
 }
@@ -393,17 +403,13 @@ func (e *EverestServer) requestLoggerMiddleware() echo.MiddlewareFunc {
 }
 
 func (e *EverestServer) setupHandlers(
-	ctx context.Context,
 	log *zap.SugaredLogger,
 	kubeConnector kubernetes.KubernetesConnector,
 	vsURL string,
 ) error {
 	k8sH := k8shandler.New(log, kubeConnector, vsURL)
 	valH := valhandler.New(log, kubeConnector)
-	rbacH, err := rbachandler.New(ctx, log, kubeConnector)
-	if err != nil {
-		return errors.Join(err, errors.New("could not create rbac handler"))
-	}
+	rbacH := rbachandler.New(log, e.authorizer)
 	// RBAC runs first: the validation handler dials request-supplied endpoints with request-supplied credentials.
 	e.setHandlers(rbacH, valH, k8sH)
 	return nil

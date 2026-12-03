@@ -78,9 +78,9 @@ func TestRBAC_StorageClasses(t *testing.T) {
 				&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "standard"}}, nil,
 			)
 			ctx := testUserContext(rbac.User{Subject: "bob"})
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 			list, err := h.ListStorageClasses(ctx, "prod")
 			require.NoError(t, err)

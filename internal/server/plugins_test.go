@@ -146,7 +146,7 @@ func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func
 		Build()
 	kc := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(client)
 
-	enforcer, err := rbac.NewEnforcer(t.Context(), kc, zap.NewNop().Sugar())
+	authorizer, err := rbac.NewAuthorizer(t.Context(), kc, zap.NewNop().Sugar())
 	require.NoError(t, err)
 
 	e := echo.New()
@@ -154,7 +154,7 @@ func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	tokens := plugintoken.NewServiceWithKey(key)
-	registerPluginProxyRoutes(e, &pluginProxy{kubeConnector: kc, enforcer: enforcer, tokens: tokens}, fakeJWT)
+	registerPluginProxyRoutes(e, &pluginProxy{kubeConnector: kc, authorizer: authorizer, tokens: tokens}, fakeJWT)
 	return e
 }
 
