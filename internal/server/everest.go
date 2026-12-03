@@ -46,6 +46,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clientgo "k8s.io/client-go/kubernetes"
+	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -92,6 +93,10 @@ type EverestServer struct {
 	oidcProvider     *oidc.ProviderConfig
 	// ssoTokenVerifier validates the ID tokens exchanged for Everest JWTs; nil when OIDC is not configured.
 	ssoTokenVerifier *oidc.IDTokenVerifier
+	// tokenBlocklist ends event streams whose access token was revoked; it is sessionMgr outside tests.
+	tokenBlocklist tokenBlocklist
+	// clock times the event streams, so tests can step it.
+	clock clock.WithTicker
 }
 
 var errFailedToReadRequestBody = errors.New("failed to read request body")
@@ -199,6 +204,8 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		kubeConnector:    kubeConnector,
 		kubeStreamer:     kubeStreamer,
 		sessionMgr:       sessMgr,
+		tokenBlocklist:   sessMgr,
+		clock:            clock.RealClock{},
 		tokenRegistry:    tokenRegistry,
 		attemptsStore:    store,
 		authEventSlots:   make(chan struct{}, maxConcurrentAuthEventWrites),
