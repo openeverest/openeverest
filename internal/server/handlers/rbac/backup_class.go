@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1alpha1.BackupClassList, error) {
 	list, err := h.next.ListBackupClasses(ctx, cluster, provider)
 	if err != nil {
-		return nil, fmt.Errorf("ListBackupClasses failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupClasses failed: %w", err), &backupv1alpha1.BackupClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupClasses)
 	}
 	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
 	for _, bc := range list.Items {

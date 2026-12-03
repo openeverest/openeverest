@@ -31,7 +31,7 @@ import (
 func (h *rbacHandler) ListMonitoringDestinations(ctx context.Context, cluster, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
 	list, err := h.next.ListMonitoringDestinations(ctx, cluster, namespace, params)
 	if err != nil {
-		return nil, fmt.Errorf("ListMonitoringDestinations failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringDestinations failed: %w", err), &monitoringv1alpha1.MonitoringDestinationList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringDestinations)
 	}
 	filtered := make([]monitoringv1alpha1.MonitoringDestination, 0, len(list.Items))
 	for _, destination := range list.Items {

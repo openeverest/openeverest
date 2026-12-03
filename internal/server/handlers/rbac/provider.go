@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
 	list, err := h.next.ListProviders(ctx, cluster)
 	if err != nil {
-		return nil, fmt.Errorf("ListProviders failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListProviders failed: %w", err), &corev1alpha1.ProviderList{}, cluster, rbac.ActionRead, rbac.ResourceProviders)
 	}
 	filtered := make([]corev1alpha1.Provider, 0, len(list.Items))
 	for _, p := range list.Items {

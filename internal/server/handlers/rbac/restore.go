@@ -18,8 +18,6 @@ import (
 	"context"
 	"fmt"
 
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
@@ -31,10 +29,7 @@ import (
 func (h *rbacHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Restore, error) {
 	restore, err := h.next.GetRestore(ctx, cluster, namespace, name)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil, ErrInsufficientPermissions
-		}
-		return nil, fmt.Errorf("GetRestore failed: %w", err)
+		return nil, h.fetchError(ctx, fmt.Errorf("GetRestore failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceRestores)
 	}
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, restore.Spec.InstanceRef.Name)
 	if err := h.enforce(ctx, rbac.ResourceRestores, rbac.ActionRead, object); err != nil {
@@ -66,10 +61,7 @@ func (h *rbacHandler) CreateRestore(ctx context.Context, cluster string, restore
 func (h *rbacHandler) DeleteRestore(ctx context.Context, cluster, namespace, name string) error {
 	restore, err := h.next.GetRestore(ctx, cluster, namespace, name)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return ErrInsufficientPermissions
-		}
-		return fmt.Errorf("GetRestore failed: %w", err)
+		return h.fetchError(ctx, fmt.Errorf("GetRestore failed: %w", err), cluster, rbac.ActionDelete, rbac.ResourceRestores)
 	}
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, restore.Spec.InstanceRef.Name)
 	if err := h.enforce(ctx, rbac.ResourceRestores, rbac.ActionDelete, object); err != nil {

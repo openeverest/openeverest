@@ -32,7 +32,7 @@ import (
 func (h *rbacHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
 	list, err := h.next.ListBackupStorages(ctx, cluster, namespace, params)
 	if err != nil {
-		return nil, fmt.Errorf("ListBackupStorages failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorages failed: %w", err), &backupv1alpha1.BackupStorageList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorages)
 	}
 	filtered := make([]backupv1alpha1.BackupStorage, 0, len(list.Items))
 	for _, bs := range list.Items {
@@ -176,7 +176,7 @@ func (h *rbacHandler) enforceUseOnStorageSpecChange(ctx context.Context, cluster
 func (h *rbacHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
 	list, err := h.next.ListBackupStorageClasses(ctx, cluster)
 	if err != nil {
-		return nil, fmt.Errorf("ListBackupStorageClasses failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorageClasses failed: %w", err), &backupv1alpha1.BackupStorageClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorageClasses)
 	}
 	filtered := make([]backupv1alpha1.BackupStorageClass, 0, len(list.Items))
 	for _, class := range list.Items {

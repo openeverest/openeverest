@@ -38,7 +38,7 @@ func (h *rbacHandler) CreateSecret(ctx context.Context, cluster, namespace strin
 func (h *rbacHandler) ListSecrets(ctx context.Context, cluster, namespace string, filter handlers.SecretFilter) (*corev1.SecretList, error) {
 	list, err := h.next.ListSecrets(ctx, cluster, namespace, filter)
 	if err != nil {
-		return nil, fmt.Errorf("ListSecrets failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListSecrets failed: %w", err), &corev1.SecretList{}, cluster, rbac.ActionRead, rbac.ResourceSecrets)
 	}
 	filtered := make([]corev1.Secret, 0, len(list.Items))
 	for _, s := range list.Items {

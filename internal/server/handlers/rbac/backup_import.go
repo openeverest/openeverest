@@ -29,7 +29,7 @@ import (
 func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupImportList, error) {
 	list, err := h.next.ListBackupImports(ctx, cluster, namespace)
 	if err != nil {
-		return nil, err
+		return hideUnknownCluster(ctx, h, err, &backupv1alpha1.BackupImportList{}, cluster, rbac.ActionRead, rbac.ResourceBackupImports)
 	}
 	filtered := []backupv1alpha1.BackupImport{}
 	for _, bi := range list.Items {
