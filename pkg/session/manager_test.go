@@ -388,3 +388,95 @@ func userSecret(file string) *corev1.Secret {
 		},
 	}
 }
+
+func TestCreateRequiresExpiry(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+	require.NoError(t, err)
+	mgr := &Manager{signingKey: key}
+
+	for _, seconds := range []int64{0, -1} {
+		_, err := mgr.Create("alice", seconds, "id")
+		require.ErrorIs(t, err, errNoExpiry, "Create with %d seconds", seconds)
+		_, err = mgr.CreateSSO("alice", seconds, "id", "https://idp.example.com", SSOIdentity{})
+		require.ErrorIs(t, err, errNoExpiry, "CreateSSO with %d seconds", seconds)
+	}
+
+	raw, err := mgr.Create("alice", 60, "id")
+	require.NoError(t, err)
+	token, err := ParseAccessToken(raw, mgr.KeyFunc())
+	require.NoError(t, err)
+	exp, err := token.Claims.GetExpirationTime()
+	require.NoError(t, err)
+	require.NotNil(t, exp)
+	assert.WithinDuration(t, exp.Time, time.Now().Add(time.Minute), 5*time.Second)
+}
+
+func TestParseAccessToken(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+	require.NoError(t, err)
+	keyFunc := (&Manager{signingKey: key}).KeyFunc()
+	sign := func(t *testing.T, claims jwt.MapClaims) string {
+		t.Helper()
+		raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+		require.NoError(t, err)
+		return raw
+	}
+	now := time.Now()
+
+	tests := []struct {
+		name    string
+		raw     func(t *testing.T) string
+		wantErr error
+	}{
+		{
+			name: "expiring token",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix()})
+			},
+		},
+		{
+			name: "token without exp",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice"})
+			},
+			wantErr: jwt.ErrTokenRequiredClaimMissing,
+		},
+		{
+			name: "expired token",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice", "exp": now.Add(-time.Minute).Unix()})
+			},
+			wantErr: jwt.ErrTokenExpired,
+		},
+		{
+			name: "token signed with another method",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				claims := jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix()}
+				raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+				require.NoError(t, err)
+				return raw
+			},
+			wantErr: jwt.ErrTokenSignatureInvalid,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			token, err := ParseAccessToken(tt.raw(t), keyFunc)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, token.Valid)
+		})
+	}
+}

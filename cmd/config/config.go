@@ -19,6 +19,7 @@ package config
 
 import (
 	"crypto/aes"
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -64,7 +65,7 @@ type EverestConfig struct {
 	// X-Forwarded-For and X-Forwarded-Proto headers are trusted. Proxies on loopback, link-local
 	// and private addresses, such as an in-cluster ingress controller, are always trusted.
 	TrustedProxies []string `envconfig:"TRUSTED_PROXIES"`
-	// AccessTokenTTL is the lifetime of access JWTs.
+	// AccessTokenTTL is the lifetime of access JWTs. It must be at least one second.
 	AccessTokenTTL time.Duration `default:"15m" envconfig:"ACCESS_TOKEN_TTL"`
 	// RefreshTokenTTL is the lifetime of refresh tokens.
 	// The window is sliding: every refresh token rotation grants a fresh TTL.
@@ -96,6 +97,12 @@ func ParseConfig() (*EverestConfig, error) {
 
 	if c.TLSCertsPath != "" {
 		c.TLSCertsPath = filepath.Clean(c.TLSCertsPath)
+	}
+
+	// Access tokens carry their expiry in whole seconds, and a token that never
+	// expires could only be revoked by keeping it on the blocklist forever.
+	if c.AccessTokenTTL < time.Second {
+		return nil, fmt.Errorf("ACCESS_TOKEN_TTL must be at least 1s, got %s", c.AccessTokenTTL)
 	}
 
 	return c, nil
