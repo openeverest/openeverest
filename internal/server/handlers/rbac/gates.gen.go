@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
@@ -26,6 +27,14 @@ func (h *rbacHandler) GetCluster(ctx context.Context, name string) (*api.Cluster
 		return nil, err
 	}
 	return h.next.GetCluster(ctx, name)
+}
+
+// GetProvider is the generated gate of getProvider: providers:read on {cluster}/{provider}.
+func (h *rbacHandler) GetProvider(ctx context.Context, cluster string, name string) (*corev1alpha1.Provider, error) {
+	if err := h.require(ctx, rbac.ResourceProviders, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetProvider(ctx, cluster, name)
 }
 
 // ListBackupClasses is the generated gate of listBackupClasses: backup-classes:read on {cluster}/{name}, item by item.
@@ -56,6 +65,25 @@ func (h *rbacHandler) ListClusters(ctx context.Context) (*api.ClusterList, error
 	filtered := make([]api.Cluster, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceClusters, rbac.ActionRead, item.Name); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListProviders is the generated gate of listProviders: providers:read on {cluster}/{name}, item by item.
+func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
+	list, err := h.next.ListProviders(ctx, cluster)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListProviders failed: %w", err), &corev1alpha1.ProviderList{}, cluster, rbac.ActionRead, rbac.ResourceProviders)
+	}
+	filtered := make([]corev1alpha1.Provider, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceProviders, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
