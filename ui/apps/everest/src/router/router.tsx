@@ -48,6 +48,7 @@ import {
   // SettingsPoliciesRouter,
   // SplitHorizon,
   StorageLocations,
+  Clusters,
   UIGeneratorBuilder,
 } from './router-lazy-pages';
 import { withSuspense } from './router-suspense';
@@ -143,6 +144,10 @@ const router = createBrowserRouter([
           {
             path: SettingsTabs.namespaces,
             element: withSuspense(<Namespaces />),
+          },
+          {
+            path: SettingsTabs.clusters,
+            element: withSuspense(<Clusters />),
           },
           // {
           //   path: SettingsTabs.policies,

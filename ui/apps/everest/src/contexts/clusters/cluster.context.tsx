@@ -13,23 +13,41 @@
 // limitations under the License.
 
 import { Alert, Box } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
-import { getClustersFn } from 'api/clusters';
 import LoadingPageSkeleton from 'components/loading-page-skeleton/LoadingPageSkeleton';
+import { useClusters } from 'hooks/api/clusters/useClusters';
 import AuthContext from 'contexts/auth/auth.context';
-import { ReactNode, useContext } from 'react';
-import { ClusterContext } from './cluster';
+import { ReactNode, useCallback, useContext, useMemo, useState } from 'react';
+import { ClusterContext, ClusterSelectionContext } from './cluster';
+import { SELECTED_CLUSTER_STORAGE_KEY } from './cluster.constants';
+import { Messages } from './cluster.messages';
 
 export const ClusterProvider = ({ children }: { children: ReactNode }) => {
   const { authStatus } = useContext(AuthContext);
-  const { data, error, isPending } = useQuery({
-    queryKey: ['clusters'],
-    queryFn: getClustersFn,
-    enabled: authStatus === 'loggedIn',
-  });
+  const [storedCluster, setStoredCluster] = useState(() =>
+    localStorage.getItem(SELECTED_CLUSTER_STORAGE_KEY)
+  );
+  const { data, error, isPending } = useClusters(authStatus === 'loggedIn');
 
+  const clusters = useMemo(
+    () => data?.items.map((cluster) => cluster.name) ?? [],
+    [data]
+  );
+  // The first cluster is the local one, so a stale or missing choice lands there.
   const clusterName =
-    authStatus === 'loggedIn' ? (data?.items[0]?.name ?? '') : '';
+    authStatus === 'loggedIn'
+      ? storedCluster && clusters.includes(storedCluster)
+        ? storedCluster
+        : (clusters[0] ?? '')
+      : '';
+
+  const selectCluster = useCallback((name: string) => {
+    localStorage.setItem(SELECTED_CLUSTER_STORAGE_KEY, name);
+    setStoredCluster(name);
+  }, []);
+  const selection = useMemo(
+    () => ({ clusters, selectCluster }),
+    [clusters, selectCluster]
+  );
 
   if (authStatus === 'loggedIn' && isPending) {
     return <LoadingPageSkeleton />;
@@ -38,16 +56,16 @@ export const ClusterProvider = ({ children }: { children: ReactNode }) => {
   if (authStatus === 'loggedIn' && (error || !clusterName)) {
     return (
       <Box sx={{ p: 3 }}>
-        <Alert severity="error">
-          OpenEverest could not find a Kubernetes cluster available to manage.
-        </Alert>
+        <Alert severity="error">{Messages.noCluster}</Alert>
       </Box>
     );
   }
 
   return (
     <ClusterContext.Provider value={clusterName}>
-      {children}
+      <ClusterSelectionContext.Provider value={selection}>
+        {children}
+      </ClusterSelectionContext.Provider>
     </ClusterContext.Provider>
   );
 };

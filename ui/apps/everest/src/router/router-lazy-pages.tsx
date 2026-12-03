@@ -62,6 +62,12 @@ export const Settings = lazy(() =>
   }))
 );
 
+export const Clusters = lazy(() =>
+  import('pages/settings/clusters/clusters').then((module) => ({
+    default: module.Clusters,
+  }))
+);
+
 export const StorageLocations = lazy(() =>
   import('pages/settings/storage-locations/storage-locations').then(
     (module) => ({

@@ -17,9 +17,16 @@ import React from 'react';
 import mediaQuery from 'css-mediaquery';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeContextProvider, everestThemeOptions } from '@percona/design';
-import { ClusterContext } from 'contexts/clusters/cluster';
+import {
+  ClusterContext,
+  ClusterSelectionContext,
+} from 'contexts/clusters/cluster';
 
 const TEST_CLUSTER_NAME = 'main';
+const TEST_CLUSTER_SELECTION = {
+  clusters: [TEST_CLUSTER_NAME],
+  selectCluster: () => {},
+};
 
 export const createMatchMedia = (width: number) => {
   return (query: string) => {
@@ -43,9 +50,11 @@ export const resizeScreenSize = (width: number) => {
 export const TestWrapper = ({ children }: { children: React.ReactNode }) => (
   <MemoryRouter>
     <ClusterContext.Provider value={TEST_CLUSTER_NAME}>
-      <ThemeContextProvider themeOptions={everestThemeOptions}>
-        {children}
-      </ThemeContextProvider>
+      <ClusterSelectionContext.Provider value={TEST_CLUSTER_SELECTION}>
+        <ThemeContextProvider themeOptions={everestThemeOptions}>
+          {children}
+        </ThemeContextProvider>
+      </ClusterSelectionContext.Provider>
     </ClusterContext.Provider>
   </MemoryRouter>
 );
