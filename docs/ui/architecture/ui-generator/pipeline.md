@@ -43,8 +43,8 @@ flowchart TD
     whole topology, and drops (dev warning) a `map` or a `list` field whose item template
     `isRowsComponent` doesn't accept, one with several paths (an edit reads only the first), or one
     whose path another field writes, sits in or writes inside: such a field writes its whole
-    value. A dropped field is ignored like an unknown `uiType` — not rendered or sent, and an edit
-    keeps its saved value — so the toggleable rules below don't see it. See
+    value. A dropped field is not rendered, validated or sent, and an edit keeps its saved
+    value. The toggleable rules below don't see it. See
     [Rows fields](#rows-fields-map-and-list).
   - **`lintRowsFields`** (`utils/rows-field/lint-rows-fields.ts`) — warns (dev-time) about what a
     rendered map or list ignores or can't use: `regex` on the field, CEL, a `dataSource` or a
@@ -241,8 +241,8 @@ flowchart TD
       come with one empty row (see the codecs above), and removing the last row replaces it with
       one. `getRowAccess` decides each row: a marked row is disabled under `disableAdd`, where it
       can only be that empty row, and the Remove button of the only row is disabled while the row
-      is empty. The text under the rows (helper text or error) keeps a `theme.spacing(1)` gap
-      below it;
+      is empty. Between the label and the first row, the field shows its count or CEL error
+      in place of its helper text. Row-specific errors stay under the input they belong to;
     - has `dataSource` → `<ComponentErrorBoundary><DataSourceField><UIComponent/></DataSourceField></ComponentErrorBoundary>`
       (the wrapper loads options through `api-providers/registry` and sets a default via `useEffect`);
     - otherwise → `<ComponentErrorBoundary><UIComponent/></ComponentErrorBoundary>`.
@@ -572,4 +572,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-11-28
+- Last updated: 2026-12-03

@@ -145,7 +145,7 @@ describe.each(ROWS_FIELDS_WITH_RULES)(
   'UIGenerator - a %s with no entries',
   (uiType, itemTemplate, input, entry) => {
     const schemaWith = (
-      { fieldParams = '', rules = '' } = {},
+      { fieldParams = '', rules = '', validation = '{}' } = {},
       formMode = FormMode.New
     ): TopologyUISchemas =>
       preprocessSchema(
@@ -158,6 +158,7 @@ describe.each(ROWS_FIELDS_WITH_RULES)(
                     uiType: ${uiType}
                     path: spec.entries
                     fieldParams: { label: Entries, ${fieldParams} }
+                    validation: ${validation}
                     itemTemplate: ${itemTemplate(rules)}
         `),
         undefined,
@@ -267,20 +268,32 @@ describe.each(ROWS_FIELDS_WITH_RULES)(
       expect(removeFirst()).toBeDisabled();
     });
 
-    it('keeps the text under the rows clear of the next field, and adds no gap without it', () => {
-      const { unmount } = render(
+    it('replaces the hint below the label with a count error, not an error on the first input', async () => {
+      render(
         rowsForm(
-          schemaWith({ fieldParams: 'helperText: Added to the Service' })
+          schemaWith({
+            fieldParams: 'helperText: Added to the Service',
+            validation: '{ min: 2 }',
+          })
         )
       );
-      expect(screen.getByText('Added to the Service')).toHaveStyle({
-        marginBottom: '8px',
-      });
-      unmount();
+      const expectBelowLabelAboveRows = (message: HTMLElement) => {
+        expect(
+          screen.getByText('Entries').compareDocumentPosition(message)
+        ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(message.compareDocumentPosition(firstInput())).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING
+        );
+      };
+      expectBelowLabelAboveRows(screen.getByText('Added to the Service'));
 
-      const { container } = render(rowsForm(schemaWith()));
+      await type('team');
+
+      expectBelowLabelAboveRows(
+        await screen.findByText('Add 1 more entry (at least 2 required)')
+      );
       expect(
-        container.querySelector('.MuiFormHelperText-root')
+        screen.queryByText('Added to the Service')
       ).not.toBeInTheDocument();
     });
   }

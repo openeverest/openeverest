@@ -95,6 +95,11 @@ export const RowsField = ({
         },
       }}
     >
+      {(errorMessage || fieldParams.helperText) && (
+        <FormHelperText error={!!errorMessage} sx={{ mb: 1 }}>
+          {errorMessage ?? fieldParams.helperText}
+        </FormHelperText>
+      )}
       <Stack
         gap={stacked ? 2 : 1}
         divider={stacked ? <Divider flexItem /> : undefined}
@@ -137,13 +142,6 @@ export const RowsField = ({
           );
         })}
       </Stack>
-      {(errorMessage || fieldParams.helperText) && (
-        // The next field's floating label reaches up into the gap below, which
-        // would leave the text closer to that field than to its own rows.
-        <FormHelperText error={!!errorMessage} sx={{ mb: 1 }}>
-          {errorMessage ?? fieldParams.helperText}
-        </FormHelperText>
-      )}
     </ActionableLabeledContent>
   );
 };
