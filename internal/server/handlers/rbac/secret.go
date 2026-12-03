@@ -28,7 +28,7 @@ import (
 // CreateSecret creates a secret, gated by RBAC.
 func (h *rbacHandler) CreateSecret(ctx context.Context, cluster, namespace string, secret *corev1.Secret) (*corev1.Secret, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, secret.GetName())
-	if err := h.enforce(ctx, rbac.ResourceSecrets, rbac.ActionCreate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionCreate, object); err != nil {
 		return nil, err
 	}
 	return h.next.CreateSecret(ctx, cluster, namespace, secret)
@@ -57,7 +57,7 @@ func (h *rbacHandler) ListSecrets(ctx context.Context, cluster, namespace string
 // GetSecret returns a secret, gated by RBAC.
 func (h *rbacHandler) GetSecret(ctx context.Context, cluster, namespace, name string) (*corev1.Secret, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceSecrets, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetSecret(ctx, cluster, namespace, name)
@@ -66,7 +66,7 @@ func (h *rbacHandler) GetSecret(ctx context.Context, cluster, namespace, name st
 // PatchSecret applies a merge patch to the data of a secret, gated by RBAC.
 func (h *rbacHandler) PatchSecret(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1.Secret, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceSecrets, rbac.ActionUpdate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionUpdate, object); err != nil {
 		return nil, err
 	}
 	return h.next.PatchSecret(ctx, cluster, namespace, name, patch)
@@ -75,7 +75,7 @@ func (h *rbacHandler) PatchSecret(ctx context.Context, cluster, namespace, name 
 // DeleteSecret deletes a secret, gated by RBAC.
 func (h *rbacHandler) DeleteSecret(ctx context.Context, cluster, namespace, name string) error {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceSecrets, rbac.ActionDelete, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionDelete, object); err != nil {
 		return err
 	}
 	return h.next.DeleteSecret(ctx, cluster, namespace, name)

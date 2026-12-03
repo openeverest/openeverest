@@ -47,7 +47,7 @@ func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev
 // GetProvider returns a provider, gated by RBAC.
 func (h *rbacHandler) GetProvider(ctx context.Context, cluster, name string) (*corev1alpha1.Provider, error) {
 	object := rbac.ClusterObjectName(cluster, name)
-	if err := h.enforce(ctx, rbac.ResourceProviders, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceProviders, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetProvider(ctx, cluster, name)

@@ -88,10 +88,10 @@ func (h *rbacHandler) fetchError(ctx context.Context, err error, cluster, action
 		if held {
 			return err
 		}
-		return ErrInsufficientPermissions
+		return notFoundOrDenied()
 	}
 	if k8serrors.IsNotFound(err) {
-		return ErrInsufficientPermissions
+		return notFoundOrDenied()
 	}
 	return err
 }

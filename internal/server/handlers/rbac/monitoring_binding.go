@@ -47,14 +47,19 @@ func (h *rbacHandler) ListMonitoringBindings(ctx context.Context, cluster, names
 // GetMonitoringBinding returns the monitoring binding if the caller may read
 // it, see enforceReadMonitoringBinding.
 //
-// Not found and denied both return ErrInsufficientPermissions to prevent name
-// probing.
+// Not found and denied are answered alike, naming no grant, to prevent name
+// probing and to keep the binding's instance from showing.
 func (h *rbacHandler) GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringBinding, error) {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceMonitoringBindings, rbac.ActionRead); err != nil {
+		return nil, err
+	}
 	binding, err := h.next.GetMonitoringBinding(ctx, cluster, namespace, name)
 	if err != nil {
 		return nil, h.fetchError(ctx, fmt.Errorf("GetMonitoringBinding failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceMonitoringBindings)
 	}
-	if err := h.enforceReadMonitoringBinding(ctx, cluster, binding); err != nil {
+	if err := h.enforceReadMonitoringBinding(ctx, cluster, binding); errors.Is(err, ErrInsufficientPermissions) {
+		return nil, notFoundOrDenied()
+	} else if err != nil {
 		return nil, err
 	}
 	return binding, nil

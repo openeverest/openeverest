@@ -146,9 +146,44 @@ func TestEverestErrorHandler_Forbidden(t *testing.T) {
 		want string
 	}{
 		{
-			name: "missing permission",
+			name: "denial without causes",
 			err:  rbachandler.ErrInsufficientPermissions,
-			want: `{"message": "insufficient permissions for performing the operation"}`,
+			want: `{"message": "insufficient permissions for performing the operation", "reason": "Forbidden"}`,
+		},
+		{
+			name: "missing grants",
+			err: fmt.Errorf("create: %w", rbachandler.NewDeniedError(
+				handlers.Cause{
+					Reason:   handlers.ReasonReferenceNotPermitted,
+					Message:  "missing providers:read:prod/postgresql",
+					Field:    "spec.providerRef.name",
+					Required: []handlers.Requirement{{Resource: "providers", Action: "read", Cluster: "prod", Name: "postgresql"}},
+				},
+				handlers.Cause{
+					Reason:   handlers.ReasonMissingPermission,
+					Message:  "missing backups:create:prod/dev/db",
+					Field:    "spec.backup.storages[0]",
+					Required: []handlers.Requirement{{Resource: "backups", Action: "create", Cluster: "prod", Namespace: "dev", Name: "db"}},
+				},
+			)),
+			want: `{
+				"message": "insufficient permissions for performing the operation: spec.providerRef.name: missing providers:read:prod/postgresql; spec.backup.storages[0]: missing backups:create:prod/dev/db",
+				"reason": "Forbidden",
+				"causes": [
+					{
+						"reason": "ReferenceNotPermitted",
+						"message": "missing providers:read:prod/postgresql",
+						"field": "spec.providerRef.name",
+						"required": [{"resource": "providers", "action": "read", "cluster": "prod", "name": "postgresql"}]
+					},
+					{
+						"reason": "MissingPermission",
+						"message": "missing backups:create:prod/dev/db",
+						"field": "spec.backup.storages[0]",
+						"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db"}]
+					}
+				]
+			}`,
 		},
 		{
 			name: "instance differs from its preset",
@@ -160,10 +195,10 @@ func TestEverestErrorHandler_Forbidden(t *testing.T) {
 			}),
 			want: `{
 				"message": "instance does not match ClusterInstancePreset \"small\": it changes spec.version and sets metadata.labels[team]. instances:create-from-preset allows only an exact copy of the preset; changes need instances:create",
-				"reason": "PresetMismatch",
+				"reason": "Forbidden",
 				"causes": [
-					{"reason": "FieldValueForbidden", "message": "differs from ClusterInstancePreset \"small\"", "field": "spec.version"},
-					{"reason": "FieldValueForbidden", "message": "not allowed on an instance created from a preset", "field": "metadata.labels[team]"}
+					{"reason": "PresetMismatch", "message": "differs from ClusterInstancePreset \"small\"", "field": "spec.version"},
+					{"reason": "PresetMismatch", "message": "not allowed on an instance created from a preset", "field": "metadata.labels[team]"}
 				]
 			}`,
 		},

@@ -47,7 +47,7 @@ func (h *rbacHandler) ListClusterInstancePresets(ctx context.Context, cluster st
 // GetClusterInstancePreset returns a cluster instance preset, gated by RBAC.
 func (h *rbacHandler) GetClusterInstancePreset(ctx context.Context, cluster, name string) (*corev1alpha1.ClusterInstancePreset, error) {
 	object := rbac.ClusterObjectName(cluster, name)
-	if err := h.enforce(ctx, rbac.ResourceClusterInstancePresets, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceClusterInstancePresets, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetClusterInstancePreset(ctx, cluster, name)

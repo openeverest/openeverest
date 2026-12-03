@@ -25,7 +25,7 @@ import (
 
 // CreateConfigMap creates a ConfigMap with RBAC enforcement.
 func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
-	if err := h.enforce(ctx, rbac.ResourceConfigMaps, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, configMap.Name)); err != nil {
+	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, configMap.Name)); err != nil {
 		return nil, err
 	}
 
@@ -57,7 +57,7 @@ func (h *rbacHandler) ListConfigMaps(ctx context.Context, cluster, namespace, pr
 
 // GetConfigMap gets a ConfigMap with RBAC enforcement.
 func (h *rbacHandler) GetConfigMap(ctx context.Context, cluster, namespace, name string) (*corev1.ConfigMap, error) {
-	if err := h.enforce(ctx, rbac.ResourceConfigMaps, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
 		return nil, err
 	}
 
@@ -66,7 +66,7 @@ func (h *rbacHandler) GetConfigMap(ctx context.Context, cluster, namespace, name
 
 // DeleteConfigMap deletes a ConfigMap with RBAC enforcement.
 func (h *rbacHandler) DeleteConfigMap(ctx context.Context, cluster, namespace, name string) error {
-	if err := h.enforce(ctx, rbac.ResourceConfigMaps, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
 		return err
 	}
 

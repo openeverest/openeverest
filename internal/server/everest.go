@@ -613,7 +613,6 @@ func (e *EverestServer) errorHandlerChain() echo.HTTPErrorHandler {
 func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 	return func(err error, c echo.Context) {
 		echoErrTarget := &echo.HTTPError{}
-		presetMismatch := &rbachandler.PresetMismatchError{}
 		inUseMessage, inUse := inUseDenialMessage(err)
 		notWritable, managedElsewhere := secretManagedElsewhere(err)
 		switch {
@@ -688,20 +687,15 @@ func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 					Field:   conflictField(message),
 				},
 			}
-		// Before the plain 403 it also is, so the user can tell the two apart.
-		case errors.As(err, &presetMismatch):
+		case errors.Is(err, rbachandler.ErrInsufficientPermissions):
+			message, causes := rbachandler.Denial(err)
 			err = &echo.HTTPError{
 				Code: http.StatusForbidden,
 				Message: apiErrorBody{
-					Message: presetMismatch.Error(),
-					Reason:  reasonPresetMismatch,
-					Causes:  presetMismatch.Causes(),
+					Message: message,
+					Reason:  string(metav1.StatusReasonForbidden),
+					Causes:  causes,
 				},
-			}
-		case errors.Is(err, rbachandler.ErrInsufficientPermissions):
-			err = &echo.HTTPError{
-				Code:    http.StatusForbidden,
-				Message: rbachandler.ErrInsufficientPermissions.Error(),
 			}
 		case errors.Is(err, valhandler.ErrInvalidRequest),
 			errors.Is(err, k8shandler.ErrInvalidRequest),
@@ -729,20 +723,23 @@ func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 // form `message`, so clients can map a failure to a specific input instead
 // of only showing a generic notification.
 type apiErrorBody struct {
-	Message string               `json:"message"`
-	Reason  string               `json:"reason,omitempty"`
-	Field   string               `json:"field,omitempty"`
-	Causes  []metav1.StatusCause `json:"causes,omitempty"`
+	Message string           `json:"message"`
+	Reason  string           `json:"reason,omitempty"`
+	Field   string           `json:"field,omitempty"`
+	Causes  []handlers.Cause `json:"causes,omitempty"`
 }
 
-func invalidCauses(details *metav1.StatusDetails) []metav1.StatusCause {
+func invalidCauses(details *metav1.StatusDetails) []handlers.Cause {
 	if details == nil {
 		return nil
 	}
-	causes := make([]metav1.StatusCause, 0, len(details.Causes))
+	causes := make([]handlers.Cause, 0, len(details.Causes))
 	for _, c := range details.Causes {
-		c.Message = trimStrictDecodingError(c.Message)
-		causes = append(causes, c)
+		causes = append(causes, handlers.Cause{
+			Reason:  string(c.Type),
+			Message: trimStrictDecodingError(c.Message),
+			Field:   c.Field,
+		})
 	}
 	return causes
 }
@@ -792,10 +789,6 @@ func trimWebhookErrorText(fullText string) string {
 // reasonInUse is the reason of the 409 answering a deletion refused because
 // the object is still in use.
 const reasonInUse = "InUse"
-
-// reasonPresetMismatch is the reason of the 403 answering an instance created
-// with instances:create-from-preset that is not an exact copy of its preset.
-const reasonPresetMismatch = "PresetMismatch"
 
 // inUsePolicy matches the name of a ValidatingAdmissionPolicy that refuses
 // deleting an object still in use: <resource>-in-use.<group>, whatever
