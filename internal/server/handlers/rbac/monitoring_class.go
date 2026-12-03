@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
 	list, err := h.next.ListMonitoringClasses(ctx, cluster, provider)
 	if err != nil {
-		return nil, fmt.Errorf("ListMonitoringClasses failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringClasses failed: %w", err), &monitoringv1alpha1.MonitoringClassList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringClasses)
 	}
 	filtered := make([]monitoringv1alpha1.MonitoringClass, 0, len(list.Items))
 	for _, class := range list.Items {

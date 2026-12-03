@@ -20,8 +20,6 @@ import (
 	"errors"
 	"fmt"
 
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
@@ -33,7 +31,7 @@ import (
 func (h *rbacHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
 	list, err := h.next.ListBackups(ctx, cluster, namespace, params)
 	if err != nil {
-		return nil, fmt.Errorf("ListBackups failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackups failed: %w", err), &backupv1alpha1.BackupList{}, cluster, rbac.ActionRead, rbac.ResourceBackups)
 	}
 
 	filtered := make([]backupv1alpha1.Backup, 0, len(list.Items))
@@ -60,10 +58,7 @@ func (h *rbacHandler) ListBackups(ctx context.Context, cluster, namespace string
 func (h *rbacHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error) {
 	backup, err := h.next.GetBackup(ctx, cluster, namespace, name)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil, ErrInsufficientPermissions
-		}
-		return nil, fmt.Errorf("GetBackup failed: %w", err)
+		return nil, h.fetchError(ctx, fmt.Errorf("GetBackup failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceBackups)
 	}
 	if err := h.enforceReadBackup(ctx, cluster, backup); err != nil {
 		return nil, err
@@ -110,10 +105,7 @@ func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *
 func (h *rbacHandler) DeleteBackup(ctx context.Context, cluster, namespace, name string, params *api.DeleteBackupParams) error {
 	backup, err := h.next.GetBackup(ctx, cluster, namespace, name)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return ErrInsufficientPermissions
-		}
-		return fmt.Errorf("GetBackup failed: %w", err)
+		return h.fetchError(ctx, fmt.Errorf("GetBackup failed: %w", err), cluster, rbac.ActionDelete, rbac.ResourceBackups)
 	}
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, "*")
 	if ref := backup.Spec.Origin.InstanceRef; ref != nil {

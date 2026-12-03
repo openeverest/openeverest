@@ -34,9 +34,11 @@ func (h *validateHandler) GetBackupImport(ctx context.Context, cluster, namespac
 // CreateBackupImport rejects a BackupImport that cannot run, or that references an object that does not exist, before
 // creating it.
 func (h *validateHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
-	d, err := backupadmission.Import(ctx, h.kubeConnector, backupImport)
-	if err := admitOperation(ctx, d, err); err != nil {
-		return nil, err
+	if readsCluster(cluster) {
+		d, err := backupadmission.Import(ctx, h.kubeConnector, backupImport)
+		if err := admitOperation(ctx, d, err); err != nil {
+			return nil, err
+		}
 	}
 	return h.next.CreateBackupImport(ctx, cluster, backupImport)
 }

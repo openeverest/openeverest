@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListStorageClasses(ctx context.Context, cluster string) (*storagev1.StorageClassList, error) {
 	list, err := h.next.ListStorageClasses(ctx, cluster)
 	if err != nil {
-		return nil, fmt.Errorf("ListStorageClasses failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListStorageClasses failed: %w", err), &storagev1.StorageClassList{}, cluster, rbac.ActionRead, rbac.ResourceStorageClasses)
 	}
 	filtered := make([]storagev1.StorageClass, 0, len(list.Items))
 	for _, class := range list.Items {

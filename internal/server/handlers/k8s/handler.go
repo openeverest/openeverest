@@ -28,3 +28,15 @@ func New(log *zap.SugaredLogger, kubeConnector kubernetes.KubernetesConnector, v
 
 // SetNext sets the next handler to call in the chain.
 func (h *k8sHandler) SetNext(_ handlers.Handler) {}
+
+// connector returns the connector to the cluster a request names. This
+// server serves only the cluster it runs in, so any other name is a cluster
+// that does not exist, and its request must not reach that cluster's
+// objects. The handler is the last in the chain, so a caller is told the
+// cluster does not exist only once RBAC has let the request through.
+func (h *k8sHandler) connector(cluster string) (kubernetes.KubernetesConnector, error) {
+	if cluster != ServedClusterName {
+		return nil, handlers.NewClusterNotFound(cluster)
+	}
+	return h.kubeConnector, nil
+}

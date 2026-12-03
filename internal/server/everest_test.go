@@ -40,6 +40,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/secretdefinition"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	"github.com/openeverest/openeverest/v2/pkg/oidc"
 )
@@ -181,6 +182,36 @@ func TestEverestErrorHandler_Forbidden(t *testing.T) {
 
 			require.Equal(t, http.StatusForbidden, rec.Code)
 			assert.JSONEq(t, tt.want, rec.Body.String())
+		})
+	}
+}
+
+// A request for a cluster the server does not serve is a 404 naming the
+// cluster, also when a handler wrapped the error (#3803).
+func TestEverestErrorHandler_ClusterNotFound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{name: "as returned", err: handlers.NewClusterNotFound("prod")},
+		{name: "wrapped", err: fmt.Errorf("ListInstances failed: %w", handlers.NewClusterNotFound("prod"))},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := echo.New()
+			rec := httptest.NewRecorder()
+			c := e.NewContext(httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil), rec)
+
+			handler := everestErrorHandler(e.DefaultHTTPErrorHandler)
+			handler(tt.err, c)
+
+			require.Equal(t, http.StatusNotFound, rec.Code)
+			assert.JSONEq(t, `{"message": "clusters \"prod\" not found"}`, rec.Body.String())
 		})
 	}
 }

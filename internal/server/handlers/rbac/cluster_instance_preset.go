@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
 	list, err := h.next.ListClusterInstancePresets(ctx, cluster, provider)
 	if err != nil {
-		return nil, fmt.Errorf("ListClusterInstancePresets failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListClusterInstancePresets failed: %w", err), &corev1alpha1.ClusterInstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceClusterInstancePresets)
 	}
 	filtered := make([]corev1alpha1.ClusterInstancePreset, 0, len(list.Items))
 	for _, preset := range list.Items {

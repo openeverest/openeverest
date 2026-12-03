@@ -36,7 +36,7 @@ import (
 func (h *rbacHandler) ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error) {
 	list, err := h.next.ListInstances(ctx, cluster, namespace)
 	if err != nil {
-		return nil, fmt.Errorf("ListInstances failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstances failed: %w", err), &corev1alpha1.InstanceList{}, cluster, rbac.ActionRead, rbac.ResourceInstances)
 	}
 	filtered := make([]corev1alpha1.Instance, 0, len(list.Items))
 	for _, inst := range list.Items {

@@ -18,9 +18,9 @@ package k8s
 
 import (
 	"context"
-	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
@@ -50,7 +50,7 @@ func (h *k8sHandler) GetCluster(ctx context.Context, name string) (*api.Cluster,
 	// cluster where Everest is running. When we add support for multiple
 	// clusters, this will need to be updated.
 	if name != ServedClusterName {
-		return nil, fmt.Errorf("cluster not found: %s", name)
+		return nil, handlers.NewClusterNotFound(name)
 	}
 
 	return &api.Cluster{
