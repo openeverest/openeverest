@@ -50,14 +50,14 @@ They run with the map rules, on every field `l` with `uiType = list`:
 
 | # | Rule | Condition |
 |---|------|-----------|
-| 1 | `list-unsupported` | `l.itemTemplate` is not a text item: an item with `uiType = text` and no `components`, `path` or `id` key |
+| 1 | `list-unsupported` | `l.itemTemplate` is not one `text`, `number`, or static single `select` input without `components`, `path` or `id`. A select must declare non-empty `options` with string labels and non-empty string values, no `optionsPath` / `optionsPathConfig`, and no `multiple: true`. |
 | 2 | `list-multi-path` | `paths(l)` has more than one path |
 | 3 | `list-overlap` | another field `f` (any field but `l` that rules 1–2 of the map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(l)` |
 | — | *(rendered)* | none of the above |
 
 **Effect.** The UI drops every list field that matched a rule, like an unknown `uiType`: it is neither rendered nor sent, and an edit keeps its saved value.
 
-**Why.** Only a list of strings is implemented; a list of objects (a group as the item) and typed items are planned (rule 1). The item is the entry itself, so it has no `path` or `id` of its own. An edit reads a list from its first path and would leave the others drifting (rule 2). A list field writes its whole value, so a field writing its path, a path inside it or a path it sits in would clash with it (rule 3).
+**Why.** The item is the scalar entry itself, so it has no `path` or `id` of its own. Object and nested list items are not implemented (rule 1). An edit reads a list from its first path and would leave the others drifting (rule 2). A list field writes its whole value, so a field writing its path, a path inside it or a path it sits in would clash with it (rule 3).
 
 **Consequences:**
 
@@ -138,13 +138,13 @@ They run on every list field `l` the UI renders (no [list rule](#list-rules) mat
 | Rule | Condition |
 |------|-----------|
 | `list-ignored-option` | `l` sets an option the UI ignores: `regex` in `l.validation` or in one of its `modes.<mode>` branches; or, for the item `r = l.itemTemplate`: `required`, or a non-empty `celExpressions`, in `r.validation` or its mode branches; `defaultValue`, `badge` or `badgeToApi` in `r.fieldParams`; `defaultValue` in `r.fieldParams.modes.<mode>`; or `dataSource` or `modes` on `r`. An option counts as set when its key is present. |
-| `list-invalid-default` | `l.fieldParams.defaultValue`, or `l.fieldParams.modes.<mode>.defaultValue`, is present and is not a list whose entries are all strings |
+| `list-invalid-default` | A collection or mode default is not an array of numbers for `number`, strings for `text`, or declared option values for a static `select`. The options cannot be changed in a mode override. |
 | `list-invalid-limits` | in a form mode's validation, `min` or `max` is present and is not a whole number of 0 or more, or both are and `min > max`. A mode's validation is `l.validation` without `modes`, with `modes.<mode>` over it unless that branch sets `inheritShared: false`; `l.validation` itself is checked too. |
 | `list-unsatisfiable-limits` | the same as `map-unsatisfiable-limits`, see [Limits no form can meet](#limits-no-form-can-meet) |
 
 **Effect.** The UI renders the field and ignores the option (`list-ignored-option`), starts the field empty (`list-invalid-default`), applies limits no list meets (`list-invalid-limits`), or shows a form that can never be submitted (`list-unsatisfiable-limits`).
 
-**Why.** The same as for a map: a row starts empty and writes only its entry, takes no options from an API, is the same field in every form mode, and a rule set on the item has no row to read yet (a rule on the list or on another field can read the list). `required` on the item has nothing to check: a row is an entry only once it holds a value. A default that isn't a list of strings would be written back as text. Limits that clash block every save. The item's own `min` and `max` count characters, as on any text field, and are not checked here.
+**Why.** The same as for a map: a row starts empty and writes only its entry, takes no options from an API, is the same field in every form mode, and a rule set on the item has no row to read yet (a rule on the list or on another field can read the list). `required` on the item has nothing to check: a row is an entry only once it holds a value. List defaults are not coerced across types. Limits that clash block every save. The item's own `min` and `max` constrain text length or numeric value rather than the entry count.
 
 ## Reserved key rule: `reserved-key`
 

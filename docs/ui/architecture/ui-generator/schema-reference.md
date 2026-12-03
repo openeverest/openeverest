@@ -124,29 +124,29 @@ flowchart TD
   L["List"] --> LU["uiType: list"]
   L --> LP["path<br/>(one)"]
   L --> LI["itemTemplate"]
-  LI --> LIU["uiType: text"]
+  LI --> LIU["uiType: text, number, or static single select"]
   LI --> LIP["no path, no id"]
   L --> LR["_row<br/>(set by preprocess)"]
 ```
 
-- **A list of strings** — `list` writes `[value, …]` in the order of its rows. Non-text editors
-  and object items are outside this preview.
+- **A scalar list** — `list` writes `[value, …]` in row order: JSON numbers for number items,
+  strings for text and static single-select items. Object items are outside this preview.
 - **One field, one `path`**, as for a map: the list writes its whole value to `path`, and a list
   with several paths is dropped.
-- **`itemTemplate`** describes one text input per entry. The input is the entry, so it has no
+- **`itemTemplate`** describes one input per entry. The input is the entry, so it has no
   `path` or `id`. Preprocess turns it into the same kind of row a map has, in `_row`: a `line`
   group of that one field at `value` (`toListRow`). From there on a list is rows, and everything a
-  map's row does applies: the field renders through the UI Generator with a text field's params
+  map's row does applies: the field renders through the UI Generator with its scalar field's params
   and rules, but for `defaultValue`, badges, CEL, `dataSource` and component-level `modes`, which
   the row drops.
 - **The form keeps rows of objects** (`[{ value }]`), since `useFieldArray` holds objects, and the
-  codec turns them into the array of strings and back. An empty row is not an entry.
+  codec turns them into the array of scalars and back. An empty row is not an entry.
 - **Duplicates are allowed**, as an argument list needs them. `validation.unique` forbids them,
   after the item's transforms. A map's keys are always unique: that is where the rules of the
   two differ.
 - **The empty row, ignored options, row locks and other shapes** work as for a map, with rules
   named `list-…`: `list-ignored-option` (also `required` on the item, which has nothing to
-  check) / `list-invalid-default` (a default that isn't a list of strings) /
+  check) / `list-invalid-default` (a default of the wrong array or item type) /
   `list-invalid-limits` / `list-unsatisfiable-limits`, and `list-unsupported` /
   `list-multi-path` / `list-overlap`. A map and a
   list on overlapping paths are both dropped, each by its own rule.

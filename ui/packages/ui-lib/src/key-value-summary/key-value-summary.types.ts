@@ -15,7 +15,7 @@
 export interface KeyValueEntry {
   /** Left out by an entry of a list, which is a value alone. */
   key?: string;
-  value: string;
+  value: string | number;
   /** The row shows a mask in place of the entry, so the summary offers no copy. */
   masked?: boolean;
 }

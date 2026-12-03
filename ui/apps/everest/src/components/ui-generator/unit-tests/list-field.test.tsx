@@ -37,6 +37,8 @@ import {
 import { buildZodSchema } from '../utils/schema-builder';
 import { getDefaultValues } from '../utils/default-values';
 import { preprocessSchema } from '../utils/preprocess/preprocess-schema';
+import { postprocessSchemaData } from '../utils/postprocess/postprocess-schema';
+import { extractInstanceValues } from '../utils/default-values/extract-instance-values';
 
 const CIDR = { pattern: '^[0-9./]+$', message: 'Use CIDR notation' };
 
@@ -90,9 +92,13 @@ const rangesSchema = (
 const FormWrapper = ({
   children,
   uiSchema,
+  submit,
+  initialValues,
 }: {
   children: ReactNode;
   uiSchema: TopologyUISchemas;
+  submit?: (payload: unknown) => void;
+  initialValues?: Record<string, unknown>;
 }) => {
   const { schema: zodSchema, celDependencyGroups } = buildZodSchema(
     uiSchema,
@@ -101,11 +107,29 @@ const FormWrapper = ({
   const methods = useForm<Record<string, unknown>>({
     resolver: zodResolver(zodSchema),
     mode: 'onChange',
-    defaultValues: getDefaultValues(uiSchema, 'replicaSet'),
+    defaultValues: initialValues ?? getDefaultValues(uiSchema, 'replicaSet'),
   });
   // As the forms built on the generator do it.
   useCelValidation(celDependencyGroups, methods.control, methods.trigger);
-  return <FormProvider {...methods}>{children}</FormProvider>;
+  return (
+    <FormProvider {...methods}>
+      {children}
+      {submit && (
+        <button
+          onClick={methods.handleSubmit(() =>
+            submit(
+              postprocessSchemaData(methods.getValues(), {
+                schema: uiSchema,
+                selectedTopology: 'replicaSet',
+              })
+            )
+          )}
+        >
+          Save
+        </button>
+      )}
+    </FormProvider>
+  );
 };
 
 const listForm = (uiSchema: TopologyUISchemas) => (
@@ -136,6 +160,102 @@ const settle = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 describe('UIGenerator - list field', () => {
+  const typedLists = preprocessSchema(
+    parse(`
+    replicaSet:
+      sections:
+        advanced:
+          components:
+            groups:
+              uiType: list
+              path: spec.groups
+              fieldParams: { label: Groups, addButtonLabel: Add group }
+              validation:
+                unique: true
+                celExpressions: [{ celExpr: "!has(spec.groups) || spec.groups.all(v, v >= 0)", message: Nonnegative groups only }]
+              itemTemplate: { uiType: number, validation: { int: true, safe: true } }
+            plugins:
+              uiType: list
+              path: spec.plugins
+              fieldParams: { label: Plugins }
+              itemTemplate:
+                uiType: select
+                fieldParams: { label: Plugin, options: [{ label: Graph Data Science, value: gds }] }
+  `)
+  );
+  const renderTyped = (
+    submit: (payload: unknown) => void,
+    initialValues?: Record<string, unknown>
+  ) =>
+    render(
+      <TestWrapper>
+        <FormWrapper
+          uiSchema={typedLists}
+          submit={submit}
+          initialValues={initialValues}
+        >
+          <UIGenerator
+            sections={typedLists.replicaSet.sections}
+            sectionKey="advanced"
+          />
+        </FormWrapper>
+      </TestWrapper>
+    );
+
+  it('submits zero as a number and a selected option as its value, not its label', async () => {
+    const submit = vi.fn();
+    renderTyped(submit);
+    const first = screen.getByRole('spinbutton', { name: 'Value 1' });
+    fireEvent.change(first, { target: { value: '-1' } });
+    expect(
+      await screen.findByText('Nonnegative groups only')
+    ).toBeInTheDocument();
+    fireEvent.change(first, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+    const second = await screen.findByRole('spinbutton', { name: 'Value 2' });
+    fireEvent.change(second, { target: { value: '0' } });
+    expect(
+      await screen.findByText('0 is added more than once')
+    ).toBeInTheDocument();
+    fireEvent.change(second, { target: { value: '1001' } });
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(
+      await screen.findByRole('option', { name: 'Graph Data Science' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith({
+        spec: { groups: [0, 1001], plugins: ['gds'] },
+      })
+    );
+  });
+
+  it('keeps an incompatible saved list intact when editing another list', async () => {
+    const saved = {
+      spec: { plugins: [{ value: 'from an older schema' }], groups: [1] },
+    };
+    const submit = vi.fn();
+    renderTyped(
+      submit,
+      extractInstanceValues(
+        typedLists.replicaSet.sections,
+        saved,
+        FormMode.Edit
+      )
+    );
+    expect(screen.getByText(/saved value doesn't match/i)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton'), {
+      target: { value: '2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith({
+        spec: { groups: [2], plugins: [{ value: 'from an older schema' }] },
+      })
+    );
+  });
+
   it('opens with the default entries, and adds, fills and removes rows', async () => {
     render(listForm(rangesSchema()));
 

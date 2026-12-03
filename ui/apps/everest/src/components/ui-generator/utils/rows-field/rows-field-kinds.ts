@@ -19,21 +19,17 @@ import {
   type Component,
   type ComponentGroup,
   type RowsComponent,
-  type RowsFieldType,
   FieldType,
 } from '../../ui-generator.types';
-import { LIST_FIELD_KIND, toListRow } from '../list-field/list-field-kind';
+import { getListFieldKind, toListRow } from '../list-field/list-field-kind';
 import { MAP_FIELD_KIND } from '../map-field/map-field-kind';
 import { prepareRow } from './row-template';
 import type { RowsFieldKind } from './rows-field.types';
 
-const KINDS: Record<RowsFieldType, RowsFieldKind> = {
-  [FieldType.Map]: MAP_FIELD_KIND,
-  [FieldType.List]: LIST_FIELD_KIND,
-};
-
-export const getRowsFieldKind = ({ uiType }: RowsComponent): RowsFieldKind =>
-  KINDS[uiType];
+export const getRowsFieldKind = (component: RowsComponent): RowsFieldKind =>
+  component.uiType === FieldType.Map
+    ? MAP_FIELD_KIND
+    : getListFieldKind(component.itemTemplate);
 
 // The kind a field's `uiType` names, also in a shape this version doesn't
 // implement. Undefined for a field that isn't edited as rows.
@@ -41,7 +37,7 @@ export const findRowsFieldKind = (
   component: Component
 ): RowsFieldKind | undefined =>
   component.uiType === FieldType.Map || component.uiType === FieldType.List
-    ? KINDS[component.uiType]
+    ? getRowsFieldKind(component)
     : undefined;
 
 // Each field of a row as the schema writes it, with where it is written: a

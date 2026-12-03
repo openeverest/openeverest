@@ -75,7 +75,7 @@ export const buildRowsFieldSchema = (
         return;
       }
 
-      const seen = new Set<string>();
+      const seen = new Set<string | number>();
       let filledRows = 0;
       const reportOnIdentity = (index: number, message: string) =>
         ctx.addIssue({
@@ -107,7 +107,8 @@ export const buildRowsFieldSchema = (
           );
 
         if (missing || !unique) return;
-        if (seen.has(entry)) reportOnIdentity(index, messages.duplicate(entry));
+        if (seen.has(entry))
+          reportOnIdentity(index, messages.duplicate(String(entry)));
         seen.add(entry);
       });
 

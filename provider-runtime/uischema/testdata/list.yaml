@@ -73,7 +73,7 @@ cases:
     issues:
       - { rule: list-unsupported, topology: replicaSet, field: advanced.args }
 
-  - name: an item that is not text is not supported yet
+  - name: number and static select lists accept defaults in the item's API type
     uiSchema:
       replicaSet:
         sections:
@@ -82,10 +82,38 @@ cases:
               ports:
                 uiType: list
                 path: spec.ports
-                fieldParams: { label: Ports }
-                itemTemplate: { uiType: number }
+                fieldParams: { defaultValue: [0, 8080] }
+                itemTemplate: &numberItem { uiType: number, validation: { int: true } }
+              plugins:
+                uiType: list
+                path: spec.plugins
+                fieldParams: { defaultValue: [gds] }
+                itemTemplate: &selectItem
+                  uiType: select
+                  fieldParams: { options: [{ label: Graph Data Science, value: gds }] }
+    issues: []
+
+  - name: reject a mismatched numeric default and selects that cannot produce one string per row
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              ports: { uiType: list, path: spec.ports, itemTemplate: *numberItem, fieldParams: { defaultValue: ["8080"] } }
+              plugins: { uiType: list, path: spec.plugins, itemTemplate: *selectItem, fieldParams: { defaultValue: [1] } }
+              label: { uiType: list, path: spec.label, itemTemplate: *selectItem, fieldParams: { modes: { edit: { defaultValue: [Graph Data Science] } } } }
+              modeSwitch: { uiType: list, path: spec.modeSwitch, itemTemplate: { uiType: select, fieldParams: { options: [{ label: X, value: x }], modes: { edit: { multiple: true } } } } }
+              dynamic: { uiType: list, path: spec.dynamic, itemTemplate: { uiType: select, fieldParams: { optionsPath: spec.plugins } } }
+              multiple: { uiType: list, path: spec.multiple, itemTemplate: { uiType: select, fieldParams: { multiple: true, options: [{ label: X, value: x }] } } }
+              invalid: { uiType: list, path: spec.invalid, itemTemplate: { uiType: select, fieldParams: { options: [{ label: One, value: 1 }] } } }
     issues:
-      - { rule: list-unsupported, topology: replicaSet, field: advanced.ports }
+      - { rule: list-unsupported, topology: replicaSet, field: advanced.dynamic }
+      - { rule: list-unsupported, topology: replicaSet, field: advanced.invalid }
+      - { rule: list-invalid-default, topology: replicaSet, field: advanced.label }
+      - { rule: list-unsupported, topology: replicaSet, field: advanced.modeSwitch }
+      - { rule: list-unsupported, topology: replicaSet, field: advanced.multiple }
+      - { rule: list-invalid-default, topology: replicaSet, field: advanced.plugins }
+      - { rule: list-invalid-default, topology: replicaSet, field: advanced.ports }
 
   - name: a text field holds no components, so one that does is not an item
     uiSchema:
@@ -426,6 +454,6 @@ cases:
                 validation:
                   celExpressions:
                     - { celExpr: "spec.monitoring.url != ''", message: Set the URL }
-                itemTemplate: { uiType: number }
+                itemTemplate: { uiType: quantity }
     issues:
       - { rule: list-unsupported, topology: replicaSet, field: advanced.users }

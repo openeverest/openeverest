@@ -275,7 +275,7 @@ A rule on a row's key or value isn't supported yet: check the entries from the m
 
 ### Reading a List Field
 
-A rule reads a [list field](components/list-field.md) as the list it writes, an array of strings
+A rule reads a [list field](components/list-field.md) as the list it writes, an array of strings or numbers
 in the order of the rows, at the list's `path`. The error belongs to the field that declares the
 rule. On the list itself, it appears below the list label, before the first row. A list with no
 entries writes nothing, so the rule finds it unset: ask for it with `has()` first, as for any

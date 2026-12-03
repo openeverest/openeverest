@@ -16,7 +16,7 @@ import { InputAdornment } from '@mui/material';
 import { TextFieldProps, SelectProps, SwitchProps } from '@mui/material';
 import { FieldType } from 'components/ui-generator/ui-generator.types';
 import { MappedFieldProps } from './get-mapped-params';
-import { coerceNumberInputValue } from './coerce-number-input-value';
+import { coerceNumberInputValue } from '../../utils/coerce-number-input-value';
 import { isNumberLikeField } from './is-number-like-field';
 
 export const buildFieldProps = (
