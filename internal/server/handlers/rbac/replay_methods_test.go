@@ -27,6 +27,7 @@ import (
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // The handler methods of replayHandler: each maps its arguments to its
@@ -44,6 +45,29 @@ func (r *replayHandler) GetUserPermissions(ctx context.Context) (*api.UserPermis
 	c := r.call("getUserPermissions", "", params())
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetUserPermissions(ctx)
+	r.compare(c, want, err)
+	return got, err
+}
+
+func (r *replayHandler) CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
+	c := r.call("createSelfAccessReview", "", params())
+	want := r.evaluate(ctx, c)
+	got, err := r.h.CreateSelfAccessReview(ctx, review)
+	r.compare(c, want, err)
+	return got, err
+}
+
+// GetWhoAmI is compared only for a user's own token. The table has no way
+// to say that an operation open to every authenticated caller is refused to
+// a plugin acting for the user, which the handler does because a user's
+// groups and roles are never shown to plugins (spec 013 §4.8).
+func (r *replayHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
+	c := r.call("getWhoAmI", "", params())
+	want := r.evaluate(ctx, c)
+	got, err := r.h.GetWhoAmI(ctx)
+	if user, userErr := r.h.userGetter(ctx); userErr == nil && user.Kind == rbac.PrincipalDelegated {
+		return got, err
+	}
 	r.compare(c, want, err)
 	return got, err
 }

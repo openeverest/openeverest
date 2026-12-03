@@ -22,6 +22,7 @@ info:
     Writes that accept the `dryRun=All` query parameter run every check a real write would, including admission webhooks, and answer as it would, without persisting anything.
     The response body is the object as it would be stored, and errors and `Warning` headers are those of the real write.
     A write that does not accept the parameter rejects it with 400.
+    The value `Authorization`, which will run only the authorization checks, is reserved; this version rejects it with 400.
 tags:
   - name: Kubernetes
     description: Everything related to the Kubernetes Clusters
@@ -291,6 +292,135 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/self-access-reviews':
+    post:
+      tags:
+        - Authentication & Authorization
+      summary: Review what the caller may do
+      description: |
+        Answers, for each item, whether the caller may perform an API operation, so a client decides what to render without evaluating policy itself (spec 013 §4.10).
+        Any authenticated caller may ask about itself; no grant is needed.
+        The answers are advisory: every request is still authorized when it is made.
+
+        An item names an `operation`, an `operationId` of this API or one of the pseudo-operations for actions with no endpoint of their own (`useSecret`, `usePlugin`, `readEvents`), and its `params`:
+        - the operation's path parameters;
+        - `name`, for a create;
+        - the role-named body fields the operation declares: `instance`, or `storage` for an External backup, as the owner; `sourceInstance`, and `sourceBackup` when the source is a backup, as the source of a clone or restore; `instancePreset` or `clusterInstancePreset` for a preset.
+
+        The answer depends on which params the item binds:
+        - An item that binds every param its check is keyed on gets a `decision`: `allowed`; `denied`, with `reasons`; `conditional`, allowed except that parts of the body need more, listed in `conditions`; or `error`, with `error`.
+        - An item that leaves one of them out asks about every object in that position and gets a `scope`: `all`, every object is allowed by a single grant; `none`, no object can be allowed; or `some`, anything else, so ask per object. Only `all` and `none` are guarantees.
+
+        The server answers from the params alone and reads nothing, except the presets an item names: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
+        An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
+        Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
+
+        *Example:*
+        ```
+        POST /v1/self-access-reviews
+        {"items": [
+          {"id": "create", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev"}},
+          {"id": "row", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-1", "instance": "db1"}}
+        ]}
+        ```
+        ```
+        {"items": [
+          {"id": "create", "scope": "all"},
+          {"id": "row", "decision": "denied", "reasons": [{"reason": "MissingPermission", "message": "...",
+            "required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db1"}]}]}
+        ]}
+        ```
+
+        **Not implemented yet:** this version validates the request and answers 501.
+      operationId: createSelfAccessReview
+      x-everest-authz:
+        authenticated: true
+      requestBody:
+        description: The items to review
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SelfAccessReviewRequest'
+      responses:
+        '200':
+          description: Every item, answered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelfAccessReview'
+        '400':
+          description: Malformed request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many of the caller's review requests are in flight
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '501':
+          description: This version of the server does not answer reviews yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/whoami':
+    get:
+      tags:
+        - Authentication & Authorization
+      summary: Who the caller is
+      description: |
+        Shows the caller who the server takes it to be: its subject, how it signed in, its groups, the roles the policy binds to it and the number of rules that apply to it.
+        It is the caller's own view, for diagnosing access, and it is never answered to a plugin acting for the user with a delegated token, which gets 403.
+
+        `effectiveRules` counts the rules that apply to the caller, its own and those of its groups and roles, so zero means the caller holds nothing.
+        It is `null` when the server can't count them, such as when RBAC is disabled and every request is allowed; a client then tells what the caller may do from `POST /self-access-reviews`.
+      operationId: getWhoAmI
+      x-everest-authz:
+        authenticated: true
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhoAmI'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: A plugin acting for the user asked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenError'
         '500':
           description: Internal server error
           content:
@@ -4371,9 +4501,12 @@ components:
       required: false
       description: |
         `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+
+        `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+        This version does not implement it yet and rejects it with 400.
       schema:
         type: string
-        enum: [All]
+        enum: [All, Authorization]
   headers:
     Warning:
       description: |
@@ -4382,7 +4515,214 @@ components:
       schema:
         type: string
       example: '299 - "secret \"db-credentials\" named by spec.userSecretRef not found"'
+    RetryAfter:
+      description: The number of seconds to wait before asking again.
+      schema:
+        type: integer
+      example: 1
   schemas:
+    SelfAccessReviewRequest:
+      type: object
+      description: The items to review, at most 256, of which at most 4 may set `expand`.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/SelfAccessReviewItem'
+    SelfAccessReviewItem:
+      type: object
+      description: One question about the caller, asked as an API operation and its params.
+      required:
+        - id
+        - operation
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Chosen by the client to match the answer, unique within the request.
+          example: row-3-delete
+        operation:
+          type: string
+          minLength: 1
+          description: |
+            An `operationId` of this API, or a pseudo-operation for an action with no endpoint of its own: `useSecret`, `usePlugin` or `readEvents`.
+            An operation the server does not know is answered in place with `decision: error`.
+          example: deleteBackup
+        params:
+          type: object
+          description: |
+            The operation's path parameters, `name` for a create, and the role-named body fields the operation declares:
+            - owner: `instance`, or `storage` for an External backup;
+            - source: `sourceInstance`, and `sourceBackup` when the source is a backup;
+            - preset: `instancePreset` or `clusterInstancePreset`.
+
+            A param the check is keyed on that is left out asks about every object in that position, and gets a `scope`.
+            A param the operation does not take is answered in place with `decision: error`.
+          additionalProperties:
+            type: string
+          example:
+            cluster: prod
+            namespace: dev
+            backup: nightly-1
+            instance: db1
+        expand:
+          type: string
+          description: |
+            Answers the item for every object in a position at once, such as `namespace` for every namespace the caller can reach.
+            At most 4 items of a request may set it. The positions and the shape of their answer are not settled yet (openeverest#3819).
+          example: namespace
+    SelfAccessReview:
+      type: object
+      description: The answer to every item of a review request.
+      required:
+        - items
+      properties:
+        revision:
+          type: string
+          description: The `Everest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SelfAccessReviewAnswer'
+    SelfAccessReviewAnswer:
+      type: object
+      description: The answer to one item. It has either a `decision`, for an item that binds every param its check is keyed on, or a `scope`, for one that leaves one out.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: The `id` of the item.
+        decision:
+          type: string
+          description: |
+            - `allowed`: the caller may perform the operation.
+            - `denied`: it may not; `reasons` says what it lacks.
+            - `conditional`: it may, except that the parts of the body `conditions` names need more, such as backup schedules needing `backups:create`.
+            - `error`: the item could not be answered, whether or not it binds every param; `error` says why.
+          enum:
+            - allowed
+            - denied
+            - conditional
+            - error
+        scope:
+          type: string
+          description: |
+            - `all`: every object in the scope is allowed, by a single grant covering every requirement of the operation.
+            - `none`: no object in the scope can be allowed.
+            - `some`: anything else; ask per object. It does not mean that any object is allowed.
+          enum:
+            - all
+            - some
+            - none
+        reasons:
+          type: array
+          description: On `denied`, what the caller lacks, as the causes of the 403 the request would get.
+          items:
+            $ref: '#/components/schemas/APIErrorCause'
+        conditions:
+          type: array
+          description: |
+            On `conditional`, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
+            A condition already met for the whole scope is not listed.
+          items:
+            $ref: '#/components/schemas/APIErrorCause'
+        error:
+          $ref: '#/components/schemas/SelfAccessReviewError'
+    SelfAccessReviewError:
+      type: object
+      description: Why an item could not be answered.
+      required:
+        - reason
+        - message
+      properties:
+        reason:
+          type: string
+          description: |
+            `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
+            Any other reason is a failure to answer, which may succeed if asked again.
+          example: InvalidRequest
+        message:
+          type: string
+          example: unknown operation "deleteBackups"
+        field:
+          type: string
+          description: The part of the item at fault, such as `operation` or `params.instance`.
+          example: operation
+    WhoAmI:
+      type: object
+      description: Who the server takes the caller to be.
+      required:
+        - subject
+        - kind
+        - issuer
+        - groups
+        - roles
+        - effectiveRules
+      properties:
+        subject:
+          type: string
+          description: The caller's subject, as the policy names it.
+          example: alice
+        kind:
+          type: string
+          description: |
+            How the caller signed in:
+            - `local`: with an OpenEverest account;
+            - `sso`: through the configured identity provider, whose groups are fixed for the lifetime of the access token.
+          enum:
+            - local
+            - sso
+        issuer:
+          type: string
+          description: Who vouches for the caller's identity, the identity provider's issuer URL for `sso`.
+          example: https://idp.example.com
+        groups:
+          type: array
+          description: The caller's groups, from its token.
+          items:
+            type: string
+        roles:
+          type: array
+          description: The roles the policy binds to the caller, once for each subject they are bound through.
+          items:
+            $ref: '#/components/schemas/WhoAmIRole'
+        effectiveRules:
+          type: integer
+          nullable: true
+          description: |
+            The number of rules that apply to the caller, its own and those of its groups and roles.
+            `null` when the server can't count them, such as when RBAC is disabled.
+          example: 12
+        accessHelp:
+          type: string
+          description: Where the administrator says to ask for access. Absent when none is configured.
+          example: https://wiki.example.com/everest-access
+    WhoAmIRole:
+      type: object
+      description: A role the caller holds.
+      required:
+        - name
+        - via
+      properties:
+        name:
+          type: string
+          example: role:dev
+        via:
+          type: string
+          description: |
+            How the caller holds the role: `user` when it is bound to the caller's subject, `group` when it is bound to one of its groups, named by `group`.
+            A role bound to a role the caller holds is held the same way as that role.
+          enum:
+            - user
+            - group
+        group:
+          type: string
+          description: The group the role is bound to, when `via` is `group`.
+          example: dev-team
     LifecycleEventList:
       type: object
       required:
@@ -4542,7 +4882,7 @@ components:
         - `ReferenceNotPermitted`: the reference at `field` names an object the caller may not use. `required` names the grant, unless the object was read from another object rather than named by the request.
         - `PresetMismatch`: the instance, created with `instances:create-from-preset`, differs from its preset at `field`.
         - `NotFoundOrDenied`: the object, or the one the reference at `field` names, does not exist or the caller may not see it. The two are answered alike, and `required` is never set.
-        - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds.
+        - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds, or asked for what no plugin may have, such as who the user is (`required` is not set).
       properties:
         reason:
           type: string

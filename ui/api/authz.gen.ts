@@ -16,6 +16,7 @@ export type ReviewOperation =
   | 'createMonitoringDestination'
   | 'createRestore'
   | 'createSecret'
+  | 'createSelfAccessReview'
   | 'deleteBackup'
   | 'deleteBackupImport'
   | 'deleteBackupStorage'
@@ -46,6 +47,7 @@ export type ReviewOperation =
   | 'getSettings'
   | 'getStorageClass'
   | 'getUserPermissions'
+  | 'getWhoAmI'
   | 'listBackupClasses'
   | 'listBackupImports'
   | 'listBackupStorageClasses'
@@ -149,6 +151,7 @@ export interface ReviewParams {
     namespace?: string;
     name?: string;
   };
+  createSelfAccessReview: Record<string, never>;
   deleteBackup: {
     cluster?: string;
     namespace?: string;
@@ -289,6 +292,7 @@ export interface ReviewParams {
     name?: string;
   };
   getUserPermissions: Record<string, never>;
+  getWhoAmI: Record<string, never>;
   listBackupClasses: {
     cluster?: string;
   };
@@ -492,6 +496,7 @@ export const objectParamPaths: {
     namespace: ['metadata', 'namespace'],
     name: ['metadata', 'name'],
   },
+  createSelfAccessReview: {},
   deleteBackup: {
     namespace: ['metadata', 'namespace'],
     backup: ['metadata', 'name'],
@@ -602,6 +607,7 @@ export const objectParamPaths: {
     name: ['metadata', 'name'],
   },
   getUserPermissions: {},
+  getWhoAmI: {},
   listBackupClasses: {},
   listBackupImports: {},
   listBackupStorageClasses: {},

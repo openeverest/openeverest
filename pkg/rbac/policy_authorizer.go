@@ -15,9 +15,11 @@
 package rbac
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -154,6 +156,11 @@ func (a *PolicyAuthorizer) Grants(ctx context.Context, user User) ([]Grant, erro
 	return a.snapshot(ctx).grants(user)
 }
 
+// Bindings implements Authorizer.
+func (a *PolicyAuthorizer) Bindings(ctx context.Context, user User) (UserBindings, error) {
+	return a.snapshot(ctx).bindings(user)
+}
+
 // Revision implements Authorizer. It always answers ErrRevisionUnavailable
 // for now (openeverest#3808).
 func (a *PolicyAuthorizer) Revision(_ context.Context, _ User) (Revision, error) {
@@ -253,6 +260,41 @@ func (s *policySnapshot) grants(user User) ([]Grant, error) {
 		}
 	}
 	return out, nil
+}
+
+func (s *policySnapshot) bindings(user User) (UserBindings, error) {
+	var b UserBindings
+	seen := make(map[RoleBinding]struct{})
+	for i, sub := range user.subjects() {
+		roles, err := s.enforcer.GetImplicitRolesForUser(sub)
+		if err != nil {
+			return UserBindings{}, fmt.Errorf("resolve the roles of %s: %w", sub, err)
+		}
+		group := ""
+		if i > 0 {
+			group = sub
+		}
+		for _, role := range roles {
+			rb := RoleBinding{Role: role, Group: group}
+			if _, ok := seen[rb]; ok {
+				continue
+			}
+			seen[rb] = struct{}{}
+			b.Roles = append(b.Roles, rb)
+		}
+	}
+	slices.SortFunc(b.Roles, func(x, y RoleBinding) int {
+		return cmp.Or(cmp.Compare(x.Group, y.Group), cmp.Compare(x.Role, y.Role))
+	})
+	if !s.enabled {
+		return b, nil
+	}
+	grants, err := s.grants(user)
+	if err != nil {
+		return UserBindings{}, err
+	}
+	b.Rules = new(len(grants))
+	return b, nil
 }
 
 func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
