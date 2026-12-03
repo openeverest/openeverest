@@ -70,6 +70,16 @@ describe('RBAC hooks with v2 policies', () => {
     await waitFor(() => expect(result.current.canRead).toBe(true));
   });
 
+  it('matches cluster registration grants without a local-cluster prefix', async () => {
+    await grantRBAC(['clusters', 'create', 'new-cluster']);
+
+    const { result } = renderHook(() =>
+      useRBACPermissions('clusters', 'new-cluster')
+    );
+
+    await waitFor(() => expect(result.current.canCreate).toBe(true));
+  });
+
   it('matches a cluster-wide grant when checking every namespace', async () => {
     await grantRBAC(['instances', 'read', 'main/*/*']);
 

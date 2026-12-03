@@ -67,7 +67,8 @@ export type RBACResource =
   | 'plugins'
   | 'restores'
   | 'backup-imports'
-  | 'config-maps';
+  | 'config-maps'
+  | 'clusters';
 
 type FirstSegment<P extends string> = P extends `${infer Head}/${string}`
   ? Head
@@ -108,6 +109,7 @@ const RBAC_OBJECT_FORMATS: { [R in RBACResource]: RBACObjectFormat<R> } = {
   'pod-scheduling-policies': 'as-is',
   'load-balancer-configs': 'as-is',
   'enginefeatures/split-horizon-dns-configs': 'as-is',
+  clusters: 'as-is',
 };
 
 // Matches ClusterNamespacedObjectName / ClusterObjectName in pkg/rbac/rbac.go

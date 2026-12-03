@@ -21,6 +21,7 @@ import { ConfirmDialog } from 'components/confirm-dialog/confirm-dialog';
 import TableActionsMenu from 'components/table-actions-menu';
 import { useDeleteCluster } from 'hooks/api/clusters/useClusterMutations';
 import { useClusters } from 'hooks/api/clusters/useClusters';
+import { useRBACPermissions } from 'hooks/rbac';
 import { Messages } from './clusters.messages';
 import { ClusterRow } from './clusters.types';
 import { RegisterClusterDialog } from './register-cluster-dialog/register-cluster-dialog';
@@ -28,6 +29,7 @@ import { RegisterClusterDialog } from './register-cluster-dialog/register-cluste
 export const Clusters = () => {
   const { data, isLoading } = useClusters();
   const { mutate: deleteCluster, isPending: isDeleting } = useDeleteCluster();
+  const { canCreate: canRegisterCluster } = useRBACPermissions('clusters');
   const [isRegistering, setIsRegistering] = useState(false);
   const [deletion, setDeletion] = useState<ClusterRow>();
 
@@ -68,17 +70,19 @@ export const Clusters = () => {
         columns={columns}
         state={{ isLoading }}
         enableRowActions
-        renderTopToolbarCustomActions={() => (
-          <Button
-            size="small"
-            startIcon={<Add />}
-            data-testid="register-cluster-button"
-            variant="outlined"
-            onClick={() => setIsRegistering(true)}
-          >
-            {Messages.add}
-          </Button>
-        )}
+        renderTopToolbarCustomActions={() =>
+          canRegisterCluster ? (
+            <Button
+              size="small"
+              startIcon={<Add />}
+              data-testid="register-cluster-button"
+              variant="outlined"
+              onClick={() => setIsRegistering(true)}
+            >
+              {Messages.add}
+            </Button>
+          ) : undefined
+        }
         renderRowActions={({ row }) =>
           row.original.isLocal ? null : (
             <TableActionsMenu

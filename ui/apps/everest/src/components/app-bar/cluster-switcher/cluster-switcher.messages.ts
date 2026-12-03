@@ -14,4 +14,7 @@
 
 export const Messages = {
   label: 'Cluster',
+  noOptions: 'No matching clusters',
+  local: 'Local',
+  registerCluster: 'Register cluster',
 };
