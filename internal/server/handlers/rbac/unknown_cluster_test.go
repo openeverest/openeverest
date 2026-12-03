@@ -283,14 +283,14 @@ func TestRBAC_UnknownCluster(t *testing.T) {
 //nolint:ireturn
 func newUnknownClusterChain(t *testing.T) handlers.Handler {
 	t.Helper()
-	enforcer, err := rbac.NewEnforcer(context.Background(), newConfigMapMock(unknownClusterPolicy()), zap.NewNop().Sugar())
+	authorizer, err := rbac.NewAuthorizer(context.Background(), newConfigMapMock(unknownClusterPolicy()), zap.NewNop().Sugar())
 	require.NoError(t, err)
 	fakeClient := fake.NewClientBuilder().
 		WithScheme(kubernetes.CreateScheme()).
 		WithObjects(unknownClusterObjects()...).
 		Build()
 	connector := kubernetes.NewEmpty(zap.NewNop().Sugar(), "everest-system").WithKubernetesClient(fakeClient)
-	h := &rbacHandler{enforcer: enforcer, log: zap.NewNop().Sugar(), userGetter: rbac.GetUser}
+	h := &rbacHandler{authorizer: authorizer, log: zap.NewNop().Sugar(), userGetter: rbac.GetUser}
 	h.SetNext(k8shandler.New(zap.NewNop().Sugar(), connector, ""))
 	return h
 }
@@ -393,9 +393,9 @@ func TestHoldsGrantIn(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 
-			enforcer, err := rbac.NewEnforcer(context.Background(), newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			authorizer, err := rbac.NewAuthorizer(context.Background(), newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
-			h := &rbacHandler{enforcer: enforcer, log: zap.NewNop().Sugar(), userGetter: testUserGetter}
+			h := &rbacHandler{authorizer: authorizer, log: zap.NewNop().Sugar(), userGetter: testUserGetter}
 			user := tc.user
 			if user.Subject == "" {
 				user = rbac.User{Subject: "alice"}

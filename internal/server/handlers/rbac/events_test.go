@@ -190,12 +190,12 @@ func TestRBAC_ListEventsAuthorizesTheRegardingObject(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
 			next := &handlers.MockHandler{}
 			next.On("ListEvents", mock.Anything, "prod", mock.Anything, int64(100), "").
 				Return(&eventsv1.EventList{Items: evs}, nil)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 			list, err := h.ListEvents(ctx, "prod", nil, 100, "")
 			require.NoError(t, err)
@@ -330,12 +330,12 @@ func TestRBAC_ListEventsAuthorizesBackupsAndRestoresOnTheirInstance(t *testing.T
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
 			next := &handlers.MockHandler{}
 			next.On("ListEvents", mock.Anything, "prod", mock.Anything, int64(100), "").
 				Return(&eventsv1.EventList{Items: evs}, nil)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 			list, err := h.ListEvents(ctx, "prod", nil, 100, "")
 			require.NoError(t, err)
@@ -351,12 +351,12 @@ func TestRBAC_ListEvents(t *testing.T) {
 	for _, tc := range eventPolicyCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
 			next := &handlers.MockHandler{}
 			next.On("ListEvents", mock.Anything, "prod", mock.Anything, int64(100), "").
 				Return(&eventsv1.EventList{Items: allLifecycleEvents()}, nil)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 			list, err := h.ListEvents(ctx, "prod", nil, 100, "")
 			require.NoError(t, err)
@@ -372,12 +372,12 @@ func TestRBAC_WatchEvents(t *testing.T) {
 	for _, tc := range eventPolicyCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
 			source := watch.NewFake()
 			next := &handlers.MockHandler{}
 			next.On("WatchEvents", mock.Anything, "prod", mock.Anything, "42").Return(source, nil)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 			w, err := h.WatchEvents(ctx, "prod", nil, "42")
 			require.NoError(t, err)

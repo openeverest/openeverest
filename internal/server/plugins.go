@@ -15,7 +15,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,10 +23,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/casbin/casbin/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
-	"go.uber.org/zap"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
@@ -66,16 +63,8 @@ var (
 // so newly created/deleted CRs take effect immediately.
 type pluginProxy struct {
 	kubeConnector kubernetes.KubernetesConnector
-	enforcer      casbin.IEnforcer
+	authorizer    rbac.Authorizer
 	tokens        *plugintoken.Service
-}
-
-func newPluginProxy(ctx context.Context, log *zap.SugaredLogger, kc kubernetes.KubernetesConnector, tokens *plugintoken.Service) (*pluginProxy, error) {
-	enf, err := rbac.NewEnforcerWithRefresh(ctx, kc, log)
-	if err != nil {
-		return nil, err
-	}
-	return &pluginProxy{kubeConnector: kc, enforcer: enf, tokens: tokens}, nil
 }
 
 // registerPluginProxyRoutes wires the plugin proxy. Every method, GET
@@ -250,17 +239,15 @@ func (pp *pluginProxy) canUsePlugin(c echo.Context) (bool, error) {
 		return false, errors.Join(errUnauthenticated, err)
 	}
 
-	object := rbac.ClusterObjectName(c.Param("cluster"), c.Param("name"))
-	for _, sub := range append([]string{user.Subject}, user.Groups...) {
-		ok, err := pp.enforcer.Enforce(sub, rbac.ResourcePlugins, rbac.ActionUse, object)
-		if err != nil {
-			return false, fmt.Errorf("enforce error: %w", err)
-		}
-		if ok {
-			return true, nil
-		}
+	d, err := pp.authorizer.Decide(c.Request().Context(), user, rbac.Request{
+		Resource: rbac.ResourcePlugins,
+		Action:   rbac.ActionUse,
+		Object:   rbac.ClusterObjectName(c.Param("cluster"), c.Param("name")),
+	})
+	if err != nil {
+		return false, fmt.Errorf("enforce error: %w", err)
 	}
-	return false, nil
+	return d.Allowed, nil
 }
 
 // doProxy reverse-proxies the request to the plugin's backend. The caller's

@@ -96,9 +96,9 @@ func TestEnforce_DelegatedToken(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			ctx := testUserContext(tc.user)
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
-			h := &rbacHandler{log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := &rbacHandler{log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 			err = h.enforce(ctx, tc.resource, tc.action, object)
 
@@ -126,11 +126,11 @@ func TestGetUserPermissions_DelegatedTokenReportsDeclaredOnly(t *testing.T) {
 		"p, role:dev, instances, delete, prod/*/*",
 		"g, bob, role:dev",
 	)
-	enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
+	enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
 	require.NoError(t, err)
 	next := &handlers.MockHandler{}
 	next.On("GetUserPermissions", mock.Anything).Return(&api.UserPermissions{Enabled: true}, nil)
-	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 	perms, err := h.GetUserPermissions(ctx)
 	require.NoError(t, err)
@@ -155,11 +155,11 @@ func TestGetUserPermissions_DelegatedTokenNarrowsWildcards(t *testing.T) {
 	}
 	ctx := testUserContext(user)
 	policy := newPolicy("p, role:ops, instances, *, prod/*/*", "p, role:ops, *, read, staging/*/*", "g, bob, role:ops")
-	enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
+	enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
 	require.NoError(t, err)
 	next := &handlers.MockHandler{}
 	next.On("GetUserPermissions", mock.Anything).Return(&api.UserPermissions{Enabled: true}, nil)
-	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 	perms, err := h.GetUserPermissions(ctx)
 	require.NoError(t, err)

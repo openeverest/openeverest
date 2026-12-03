@@ -20,11 +20,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/casbin/casbin/v2"
 	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -32,30 +30,22 @@ import (
 var ErrInsufficientPermissions = errors.New("insufficient permissions for performing the operation")
 
 type rbacHandler struct {
-	enforcer   casbin.IEnforcer
+	authorizer rbac.Authorizer
 	log        *zap.SugaredLogger
 	next       handlers.Handler
 	userGetter func(ctx context.Context) (rbac.User, error)
 }
 
-// New returns a new RBAC handler.
+// New returns a new RBAC handler that checks every request with
+// authorizer.
 //
 //nolint:ireturn
-func New(
-	ctx context.Context,
-	log *zap.SugaredLogger,
-	kubeConnector kubernetes.KubernetesConnector,
-) (handlers.Handler, error) {
-	enf, err := rbac.NewEnforcerWithRefresh(ctx, kubeConnector, log)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create enforcer: %w", err)
-	}
-	l := log.With("handler", "rbac")
+func New(log *zap.SugaredLogger, authorizer rbac.Authorizer) handlers.Handler {
 	return &rbacHandler{
-		enforcer:   enf,
-		log:        l,
+		authorizer: authorizer,
+		log:        log.With("handler", "rbac"),
 		userGetter: rbac.GetUser,
-	}, nil
+	}
 }
 
 // SetNext sets the next handler to call in the chain.
@@ -74,25 +64,17 @@ func (h *rbacHandler) enforce(
 		return err
 	}
 
-	// A plugin acting for the user with a delegated token may do only what
-	// it declared, on top of what the user's own policy allows.
-	if user.Kind == rbac.PrincipalDelegated && !rbac.ActorAllows(user.ActorPermissions, resource, action) {
+	d, err := h.authorizer.Decide(ctx, user, rbac.Request{Resource: resource, Action: action, Object: object})
+	if err != nil {
+		return fmt.Errorf("enforce error: %w", err)
+	}
+	switch {
+	case d.Allowed:
+		return nil
+	case d.Reason == rbac.ReasonNotDeclaredByActor:
 		h.log.Warnf("Delegated token outside the plugin's declared permissions: [%s via %s %s %s %s]", user.Subject, user.Actor, resource, action, object)
-		return ErrInsufficientPermissions
+	default:
+		h.log.Warnf("Permission denied: [%s %s %s %s]", user.Subject, resource, action, object)
 	}
-
-	// User is allowed to perform the operation if the user's subject or any
-	// of its groups have the required permission.
-	for _, sub := range append([]string{user.Subject}, user.Groups...) {
-		ok, err := h.enforcer.Enforce(sub, resource, action, object)
-		if err != nil {
-			return fmt.Errorf("enforce error: %w", err)
-		}
-		if ok {
-			return nil
-		}
-	}
-
-	h.log.Warnf("Permission denied: [%s %s %s %s]", user.Subject, resource, action, object)
 	return ErrInsufficientPermissions
 }

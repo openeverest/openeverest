@@ -340,9 +340,9 @@ g, alice, role:user`
 		t.Helper()
 		backend := newHeaderBackend(t)
 		f := newDelegationFixture(t, policy, testPlugin("sql-explorer", true, backend.URL))
-		enforcer, err := rbac.NewEnforcer(t.Context(), f.kc, zap.NewNop().Sugar())
+		authorizer, err := rbac.NewAuthorizer(t.Context(), f.kc, zap.NewNop().Sugar())
 		require.NoError(t, err)
-		pp := &pluginProxy{kubeConnector: f.kc, enforcer: enforcer, tokens: f.tokens}
+		pp := &pluginProxy{kubeConnector: f.kc, authorizer: authorizer, tokens: f.tokens}
 
 		e := echo.New()
 		registerPluginProxyRoutes(e, pp, f.withVerifiedToken)

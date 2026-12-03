@@ -56,6 +56,11 @@ func (h *rbacHandler) ListEvents(ctx context.Context, cluster string, namespaces
 // WatchEvents streams the lifecycle events the caller can read. Bookmark and error
 // events carry no event data and are passed through.
 //
+// A stream outlives policy reloads, so each event is checked against the
+// policy current when it arrives, not the one pinned when the stream
+// opened: a revoked grant stops the events it allowed without waiting for
+// the client to reconnect.
+//
 //nolint:ireturn // watch.Interface is the client-go streaming contract
 func (h *rbacHandler) WatchEvents(
 	ctx context.Context, cluster string, namespaces []string, resourceVersion string,
@@ -71,7 +76,7 @@ func (h *rbacHandler) WatchEvents(
 		if !ok || !carriesEvent(in.Type) {
 			return in, true
 		}
-		allowed, err := h.canReadEvent(ctx, cluster, ev)
+		allowed, err := h.canReadEvent(h.authorizer.Pin(ctx), cluster, ev)
 		if err != nil {
 			h.log.Errorf("failed to authorize a lifecycle event: %v", err)
 			return in, false
