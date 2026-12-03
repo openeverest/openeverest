@@ -62,6 +62,7 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/oidc"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	"github.com/openeverest/openeverest/v2/pkg/session"
 	"github.com/openeverest/openeverest/v2/pkg/version"
 	"github.com/openeverest/openeverest/v2/public"
@@ -327,6 +328,13 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	}
 	apiGroup.Use(blocklistMW)
 
+	delegatedTokens, err := plugintoken.NewService()
+	if err != nil {
+		return err
+	}
+	// After authentication and the blocklist, so the token is already verified.
+	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
+
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
 
@@ -335,30 +343,12 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	api.RegisterHandlers(apiGroup, e)
 
 	// Setup plugin proxy routes (outside OpenAPI validation).
-	pp, err := newPluginProxy(ctx, e.l, e.kubeConnector)
+	pp, err := newPluginProxy(ctx, e.l, e.kubeConnector, delegatedTokens)
 	if err != nil {
 		return err
 	}
 
-	// Plugin bundle serving — no JWT required.
-	// Bundles are static JS assets, same as the main app's JS files.
-	// Only GET requests on the wildcard path are served without auth.
-	e.echo.GET("/v1/clusters/:cluster/plugins/:name/*", pp.proxyHandler)
-
-	// Plugin backend proxy — JWT protected, hand-registered because the
-	// wildcard sub-path spans multiple segments (the generators would collapse
-	// {path} into echo's single-segment :path). Discovery endpoints
-	// (list + context) go through the generated OpenAPI + RBAC chain instead.
-	pluginGroup := e.echo.Group("/v1/clusters/:cluster/plugins")
-	pluginGroup.Use(jwtMW)
-	pluginGroup.Use(blocklistMW)
-	pluginGroup.Any("/:name", pp.authedProxyHandler)
-	// Register non-GET methods on the wildcard subpath. GET is handled by
-	// the unauthenticated route above (for bundle serving via dynamic import).
-	pluginGroup.POST("/:name/*", pp.authedProxyHandler)
-	pluginGroup.PUT("/:name/*", pp.authedProxyHandler)
-	pluginGroup.DELETE("/:name/*", pp.authedProxyHandler)
-	pluginGroup.PATCH("/:name/*", pp.authedProxyHandler)
+	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW) //nolint:contextcheck // the handlers use the per-request context by design
 
 	return nil
 }

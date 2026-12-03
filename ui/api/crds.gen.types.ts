@@ -6296,6 +6296,26 @@ export interface components {
             metadata?: components["schemas"]["ObjectMeta"];
             /** @description PluginSpec defines the desired state of Plugin */
             spec: {
+                /** @description Access declares what the plugin may do through the OpenEverest API. */
+                access?: {
+                    /**
+                     * @description Delegated declares what the plugin backend may do with a delegated user
+                     *     token. A request is allowed only if these permissions and the user's
+                     *     RBAC policy both allow it.
+                     */
+                    delegated?: {
+                        /** @description Permissions are exact RBAC action and resource pairs. */
+                        permissions?: {
+                            /** @description Resource is the exact OpenEverest RBAC resource (e.g. "instances"). */
+                            resource: string;
+                            /**
+                             * @description Verb is the exact RBAC action.
+                             * @enum {string}
+                             */
+                            verb: "read" | "create" | "update" | "delete" | "use" | "create-from-preset" | "read-connection" | "read-events";
+                        }[];
+                    };
+                };
                 /** @description Backend defines the optional backend contribution of the plugin. */
                 backend?: {
                     /**
@@ -6413,13 +6433,6 @@ export interface components {
                 };
                 /** @description Icon is a URL to the plugin's icon image. */
                 icon?: string;
-                /** @description Permissions declares what OpenEverest API resources this plugin needs access to. */
-                permissions?: {
-                    /** @description Resource is the OpenEverest API resource (e.g. "database-clusters"). */
-                    resource: string;
-                    /** @description Verb is the action (e.g. "read", "create", "update", "delete"). */
-                    verb: string;
-                }[];
                 /** @description Vendor is the name of the plugin author or organisation. */
                 vendor?: string;
                 /** @description Version is the SemVer version of the plugin. */

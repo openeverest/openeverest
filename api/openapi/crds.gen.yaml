@@ -9527,6 +9527,51 @@ components:
         spec:
           description: PluginSpec defines the desired state of Plugin
           properties:
+            access:
+              description: Access declares what the plugin may do through the OpenEverest
+                API.
+              properties:
+                delegated:
+                  description: |-
+                    Delegated declares what the plugin backend may do with a delegated user
+                    token. A request is allowed only if these permissions and the user's
+                    RBAC policy both allow it.
+                  properties:
+                    permissions:
+                      description: Permissions are exact RBAC action and resource
+                        pairs.
+                      items:
+                        description: PluginPermission declares a single permission
+                          the plugin requires.
+                        properties:
+                          resource:
+                            description: Resource is the exact OpenEverest RBAC resource
+                              (e.g. "instances").
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                          verb:
+                            description: Verb is the exact RBAC action.
+                            enum:
+                            - read
+                            - create
+                            - update
+                            - delete
+                            - use
+                            - create-from-preset
+                            - read-connection
+                            - read-events
+                            type: string
+                        required:
+                        - resource
+                        - verb
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - verb
+                      - resource
+                      x-kubernetes-list-type: map
+                  type: object
+              type: object
             backend:
               description: Backend defines the optional backend contribution of the
                 plugin.
@@ -9687,25 +9732,6 @@ components:
             icon:
               description: Icon is a URL to the plugin's icon image.
               type: string
-            permissions:
-              description: Permissions declares what OpenEverest API resources this
-                plugin needs access to.
-              items:
-                description: PluginPermission declares a single permission the plugin
-                  requires.
-                properties:
-                  resource:
-                    description: Resource is the OpenEverest API resource (e.g. "database-clusters").
-                    type: string
-                  verb:
-                    description: Verb is the action (e.g. "read", "create", "update",
-                      "delete").
-                    type: string
-                required:
-                - resource
-                - verb
-                type: object
-              type: array
             vendor:
               description: Vendor is the name of the plugin author or organisation.
               type: string
