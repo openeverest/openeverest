@@ -46,3 +46,9 @@ it('escapes characters a YAML parser rejects or reads as a line break', () => {
     'note: "a\\u0085b\\u2028c\\u007f"'
   );
 });
+
+it('writes entries without a key as the items of a list', () => {
+  expect(toYamlLines([{ value: '10.0.0.0/8' }, { value: 'true' }])).toBe(
+    '- "10.0.0.0/8"\n- "true"'
+  );
+});
