@@ -196,7 +196,8 @@ func TestValidatedPatternsKeepArity(t *testing.T) {
 			require.NoError(t, err, "pattern %q, object %q", pattern, object)
 			if ok {
 				assert.Equal(t, arity, strings.Count(object, "/")+1,
-					"pattern %q matches object %q of another arity", pattern, object)
+					"pattern %q matches object %q of another arity", pattern, object,
+				)
 			}
 		}
 	}

@@ -109,7 +109,8 @@ func TestValidatePolicyDropsUnsatisfiable(t *testing.T) {
 		"p, alice, instances, read, prod/-*/*",
 		"p, alice, namespaces, read, prod/ns-",
 		"p, alice, providers, read, prod:1/*",
-	}, "\n")
+	}, "\n",
+	)
 	path := filepath.Join(t.TempDir(), "policy.csv")
 	require.NoError(t, os.WriteFile(path, []byte(policy), 0o600))
 
@@ -128,10 +129,12 @@ func TestValidatePolicyDropsUnsatisfiable(t *testing.T) {
 			Rule:   []string{"alice", "providers", "read", "prod:1/*"},
 			Reason: "no DNS-1123 name matches 'prod:1': names never contain ':'",
 		},
-	}, dropped)
+	}, dropped,
+	)
 	assert.Equal(t,
 		"'p, alice, instances, read, prod/-*/*': no DNS-1123 name matches '-*': names start with an alphanumeric character",
-		dropped[0].String())
+		dropped[0].String(),
+	)
 
 	enf, err := NewEnforcerFromFilePath(path)
 	require.NoError(t, err)

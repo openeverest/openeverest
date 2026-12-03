@@ -194,7 +194,8 @@ func checkObjectArity(policies [][]string) error {
 		if resource == "*" {
 			if segments > objectTiers {
 				return fmt.Errorf("object '%s' has %d segments, but objects have at most %d (%s)",
-					object, segments, objectTiers, objectFormat(objectTiers))
+					object, segments, objectTiers, objectFormat(objectTiers),
+				)
 			}
 			continue
 		}
@@ -204,7 +205,8 @@ func checkObjectArity(policies [][]string) error {
 		}
 		if segments != want {
 			return fmt.Errorf("object '%s' has %d segments, but '%s' objects have %d (%s), so the line would never match",
-				object, segments, resource, want, objectFormat(want))
+				object, segments, resource, want, objectFormat(want),
+			)
 		}
 	}
 	return nil
@@ -303,7 +305,8 @@ var (
 func validateTerms(terms []string) error {
 	if len(terms) != policyLineTerms {
 		return fmt.Errorf("policy line 'p, %s' has %d values, want %d",
-			strings.Join(terms, ", "), len(terms), policyLineTerms)
+			strings.Join(terms, ", "), len(terms), policyLineTerms,
+		)
 	}
 	for i, term := range terms {
 		if i != termSubject {
