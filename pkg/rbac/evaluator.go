@@ -95,6 +95,9 @@ func (p segmentPattern) match(value string) bool {
 type ruleSet struct {
 	rules []Grant
 	index resourceIndex
+	// revisions caches the revisions of the principals that hold the
+	// rules (see revision.go).
+	revisions revisionCache
 }
 
 // Rules returns the rules in canonical order. The caller must not change
