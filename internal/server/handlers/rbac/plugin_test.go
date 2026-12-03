@@ -130,12 +130,12 @@ func TestRBAC_Plugin(t *testing.T) {
 				require.NoError(t, err)
 				next := mockPlugins()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListPlugins(ctx, tc.cluster)
 				require.NoError(t, err)
@@ -177,12 +177,12 @@ func TestRBAC_Plugin(t *testing.T) {
 				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       mockPlugins(),
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetPluginContext(ctx, "prod")
 				require.NoError(t, err)
