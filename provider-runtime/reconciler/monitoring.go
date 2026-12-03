@@ -685,42 +685,59 @@ func validLogs(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, streams []v1a
 	var out []v1alpha1.LogStream
 	seen := make(map[[2]string]struct{})
 	for _, ls := range streams {
-		componentType, kind, kindValid := endpointType(in, spec, ls.Component, ls.Kind)
-		decl, isDeclared := declared[componentType]
-		switch {
-		case !isDeclared:
-			logger.Info("Dropping log stream of an undeclared component type", "component", ls.Component, "type", componentType)
-		case !kindValid:
-			logger.Info("Dropping log stream whose kind is not the declared kind of its component type",
-				"component", ls.Component, "type", componentType, "kind", ls.Kind, "declaredKind", kind,
-			)
-		case decl.Logs == nil || decl.Logs.Source == "" || decl.Logs.Source == v1alpha1.LogsSourceNone:
-			logger.Info("Dropping log stream of a component type declared without logs", "component", ls.Component, "type", componentType)
-		case ls.PodSelector[controller.InstanceLabel] != in.Name:
-			logger.Info("Dropping log stream whose pod selector lacks the Instance label", "component", ls.Component)
-		case ls.Container == "":
-			logger.Info("Dropping log stream without a container", "component", ls.Component)
-		case len(ls.Types) == 0:
-			logger.Info("Dropping log stream without types", "component", ls.Component)
-		case !declaresAllLogTypes(decl.Logs.Types, ls.Types):
-			logger.Info("Dropping log stream with an undeclared type", "component", ls.Component, "types", ls.Types)
-		case ls.Format != v1alpha1.LogFormatJSON && ls.Format != v1alpha1.LogFormatText:
-			logger.Info("Dropping log stream with an unsupported format", "component", ls.Component, "format", ls.Format)
-		case !validMultilineStart(ls.MultilineStart):
-			logger.Info("Dropping log stream whose multilineStart is not a regular expression", "component", ls.Component)
-		case hasLogStream(seen, ls):
-			logger.Info("Dropping duplicate log stream", "component", ls.Component, "container", ls.Container)
-		default:
-			seen[[2]string{ls.Component, ls.Container}] = struct{}{}
-			ls.Kind = kind
-			out = append(out, ls)
+		ls, ok := validateLog(in, spec, declared, ls, logger)
+		if !ok {
+			continue
 		}
+		if hasLogStream(seen, ls) {
+			logger.Info("Dropping duplicate log stream", "component", ls.Component, "container", ls.Container)
+			continue
+		}
+		seen[[2]string{ls.Component, ls.Container}] = struct{}{}
+		out = append(out, ls)
 	}
 	if len(out) > maxMetricsEndpoints {
 		logger.Info("Dropping log streams beyond the limit", "limit", maxMetricsEndpoints, "dropped", len(out)-maxMetricsEndpoints)
 		out = out[:maxMetricsEndpoints]
 	}
 	return out
+}
+
+func validateLog(
+	in *v1alpha1.Instance,
+	spec *v1alpha1.ProviderSpec,
+	declared map[string]v1alpha1.MonitoringComponentType,
+	ls v1alpha1.LogStream,
+	logger logr.Logger,
+) (v1alpha1.LogStream, bool) {
+	componentType, kind, kindValid := endpointType(in, spec, ls.Component, ls.Kind)
+	decl, isDeclared := declared[componentType]
+	switch {
+	case !isDeclared:
+		logger.Info("Dropping log stream of an undeclared component type", "component", ls.Component, "type", componentType)
+	case !kindValid:
+		logger.Info("Dropping log stream whose kind is not the declared kind of its component type",
+			"component", ls.Component, "type", componentType, "kind", ls.Kind, "declaredKind", kind,
+		)
+	case decl.Logs == nil || decl.Logs.Source == "" || decl.Logs.Source == v1alpha1.LogsSourceNone:
+		logger.Info("Dropping log stream of a component type declared without logs", "component", ls.Component, "type", componentType)
+	case ls.PodSelector[controller.InstanceLabel] != in.Name:
+		logger.Info("Dropping log stream whose pod selector lacks the Instance label", "component", ls.Component)
+	case ls.Container == "":
+		logger.Info("Dropping log stream without a container", "component", ls.Component)
+	case len(ls.Types) == 0:
+		logger.Info("Dropping log stream without types", "component", ls.Component)
+	case !declaresAllLogTypes(decl.Logs.Types, ls.Types):
+		logger.Info("Dropping log stream with an undeclared type", "component", ls.Component, "types", ls.Types)
+	case ls.Format != v1alpha1.LogFormatJSON && ls.Format != v1alpha1.LogFormatText:
+		logger.Info("Dropping log stream with an unsupported format", "component", ls.Component, "format", ls.Format)
+	case !validMultilineStart(ls.MultilineStart):
+		logger.Info("Dropping log stream whose multilineStart is not a regular expression", "component", ls.Component)
+	default:
+		ls.Kind = kind
+		return ls, true
+	}
+	return v1alpha1.LogStream{}, false
 }
 
 func declaresAllLogTypes(declared []v1alpha1.MonitoringLogType, types []string) bool {
