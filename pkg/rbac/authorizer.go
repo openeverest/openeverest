@@ -47,14 +47,35 @@ type Authorizer interface {
 	// Scope answers, from the policy alone, whether user may perform an
 	// action on every, some or none of the objects in a position, such
 	// as every instance in a namespace (spec 013 §4.10). It never lists
-	// objects.
-	//
-	// The answer is exact for none: every object in the scope is then
-	// denied by Decide. This version answers all only when enforcement is
-	// disabled, and some otherwise, which asks per object.
-	// TODO(openeverest#3807): answer all for a grant that covers the
-	// whole scope, with property tests for none and all.
+	// objects. It is ScopeOperation for an operation with one
+	// requirement, whose object is named by req.Object.
 	Scope(ctx context.Context, user User, req ScopeRequest) (ScopeResult, error)
+
+	// ScopeOperation answers, from the policy alone, whether user may
+	// perform an operation, that is every one of its requirements, on
+	// every, some or none of the objects its unbound parameters range
+	// over (spec 013 §4.10). It never lists objects.
+	//
+	//   - all: for each requirement, one rule the user holds covers the
+	//     requirement's object whatever values the unbound parameters
+	//     take, so Decide allows every requirement for every value.
+	//     Rules that each cover only part of the scope never answer all,
+	//     even together.
+	//   - none: no values of the unbound parameters let Decide allow
+	//     every requirement: one requirement has no rule that can match,
+	//     or the rules that can are on values that no single value of a
+	//     shared parameter matches together.
+	//   - some: anything else. It asks per object; it does not mean that
+	//     some object is allowed.
+	//
+	// Both all and none hold for every value of an unbound parameter that
+	// has no '/' and is not empty, DNS-1123 name or not. A question with
+	// every parameter bound is answered all or none: allowed or denied.
+	// An Authorizer that cannot settle none cheaply answers some, which is
+	// never wrong. One backed in part by a decision point that cannot
+	// answer for a scope, such as an external one unioned with the policy
+	// (spec 013 §7.5), answers as ScopeResult.UnionedWithOpaque says.
+	ScopeOperation(ctx context.Context, user User, req OperationRequest) (ScopeResult, error)
 
 	// Explain answers like Decide, and lists the rules that allow req,
 	// in the order of Grants. It is the "why" behind a decision, for
@@ -124,20 +145,36 @@ type Decision struct {
 	Reason  DecisionReason
 }
 
-// ScopeResult is the answer to a ScopeRequest.
+// ScopeResult is the answer to a ScopeRequest or an OperationRequest.
 type ScopeResult string
 
 const (
-	// ScopeAll means every object in the scope is allowed.
+	// ScopeAll means every object in the scope is allowed: one rule
+	// covers each requirement for the whole scope.
 	ScopeAll ScopeResult = "all"
 	// ScopeSome means anything else: ask per object. It does not mean
 	// that some object is allowed.
 	ScopeSome ScopeResult = "some"
-	// ScopeNone means no object in the scope is allowed.
+	// ScopeNone means no object in the scope is allowed: no values of
+	// the unbound parameters let every requirement be allowed.
 	ScopeNone ScopeResult = "none"
 )
 
-// Unbound is an object segment of a ScopeRequest that takes any value.
+// UnionedWithOpaque returns r, the policy's answer for a scope, as it
+// stands once the policy is unioned with a decision point that can only
+// add allows and cannot answer for a scope, such as an external one
+// (spec 013 §7.5): all stays all, because an added allow takes nothing
+// away, but none becomes some, because that decision point may allow an
+// object the policy does not.
+func (r ScopeResult) UnionedWithOpaque() ScopeResult {
+	if r == ScopeNone {
+		return ScopeSome
+	}
+	return r
+}
+
+// Unbound is an object segment of a ScopeRequest, or a parameter of an
+// OperationRequest, that takes any value.
 const Unbound = ""
 
 // ScopeRequest asks whether the user may perform Action on the objects of
@@ -145,11 +182,39 @@ const Unbound = ""
 // the namespace, then the name, as far as the resource's scope tier has
 // them. An Unbound segment, and every segment past the end of Object,
 // takes any value: {Resource: instances, Object: [prod, dev]} asks about
-// every instance in the dev namespace of the prod cluster.
+// every instance in the dev namespace of the prod cluster. A bound
+// segment is a value, never a pattern: a `*` in it is matched as the
+// character `*`, as Decide does, which only a rule granting every value in
+// that position matches.
 type ScopeRequest struct {
 	Resource string
 	Action   string
 	Object   []string
+}
+
+// Requirement is one check an operation makes: Action on the object of
+// Resource that Object names.
+type Requirement struct {
+	Resource string
+	Action   string
+	// Object is a template of the object's RBAC name, with the segments
+	// of the resource's scope tier (spec 013 §4.2), such as
+	// "{cluster}/{namespace}/{name}". Each segment is either a parameter,
+	// a name in braces, or a value; a value is never a pattern and holds
+	// no `*`.
+	Object string
+}
+
+// OperationRequest asks whether the user may perform an operation, every
+// one of Requirements, on the objects that Params name. Requirements that
+// name the same parameter take the same value for it: an operation that
+// reads its source and creates its target in one namespace names
+// {namespace} in both. A parameter missing from Params, or Unbound, takes
+// any value; a bound one is a value, never a pattern, and holds no '/'.
+// Every parameter in Params must be named by a requirement.
+type OperationRequest struct {
+	Requirements []Requirement
+	Params       map[string]string
 }
 
 // Grant is a rule a user holds.
