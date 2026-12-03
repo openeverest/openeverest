@@ -668,7 +668,8 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 				if tc.wantErr != nil {
 					require.ErrorIs(t, createErr, tc.wantErr)
 					require.ErrorIs(t, updateErr, tc.wantErr)
-					assert.Empty(t, next.Calls)
+					next.AssertNotCalled(t, "CreateMonitoringDestination", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+					next.AssertNotCalled(t, "UpdateMonitoringDestination", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 					return
 				}
 				require.NoError(t, createErr)

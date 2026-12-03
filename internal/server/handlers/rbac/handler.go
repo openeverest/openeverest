@@ -59,22 +59,34 @@ func (h *rbacHandler) enforce(
 	action,
 	object string,
 ) error {
-	user, err := h.userGetter(ctx)
+	_, d, err := h.decide(ctx, rbac.Request{Resource: resource, Action: action, Object: object})
 	if err != nil {
 		return err
 	}
+	if !d.Allowed {
+		return ErrInsufficientPermissions
+	}
+	return nil
+}
 
-	d, err := h.authorizer.Decide(ctx, user, rbac.Request{Resource: resource, Action: action, Object: object})
+// decide asks the authorizer whether the caller may perform req, and logs
+// a denial. It returns the caller, for denials that name what was missing.
+func (h *rbacHandler) decide(ctx context.Context, req rbac.Request) (rbac.User, rbac.Decision, error) {
+	user, err := h.userGetter(ctx)
 	if err != nil {
-		return fmt.Errorf("enforce error: %w", err)
+		return rbac.User{}, rbac.Decision{}, err
+	}
+
+	d, err := h.authorizer.Decide(ctx, user, req)
+	if err != nil {
+		return user, rbac.Decision{}, fmt.Errorf("enforce error: %w", err)
 	}
 	switch {
 	case d.Allowed:
-		return nil
 	case d.Reason == rbac.ReasonNotDeclaredByActor:
-		h.log.Warnf("Delegated token outside the plugin's declared permissions: [%s via %s %s %s %s]", user.Subject, user.Actor, resource, action, object)
+		h.log.Warnf("Delegated token outside the plugin's declared permissions: [%s via %s %s %s %s]", user.Subject, user.Actor, req.Resource, req.Action, req.Object)
 	default:
-		h.log.Warnf("Permission denied: [%s %s %s %s]", user.Subject, resource, action, object)
+		h.log.Warnf("Permission denied: [%s %s %s %s]", user.Subject, req.Resource, req.Action, req.Object)
 	}
-	return ErrInsufficientPermissions
+	return user, d, nil
 }

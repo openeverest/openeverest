@@ -16,7 +16,9 @@ package rbac
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -93,6 +95,8 @@ func unknownClusterObjects() []client.Object {
 // (spec 013 §4.5, #3803). For prod, a caller with a grant there learns that it
 // does not exist; a caller without one gets what they would get for a cluster
 // that exists: 403, or an empty list. Requests for main are served as before.
+// A caller with no grant anywhere gets the same answer for both, but for the
+// cluster named in the request.
 func TestRBAC_UnknownCluster(t *testing.T) {
 	t.Parallel()
 
@@ -264,6 +268,16 @@ func TestRBAC_UnknownCluster(t *testing.T) {
 				}
 				assert.ErrorIs(t, err, ErrInsufficientPermissions)
 			})
+			t.Run("prod and main, without any grant: the same answer", func(t *testing.T) {
+				t.Parallel()
+				if tc.onMainReachesConnector {
+					t.Skip("the test's connector can't serve main")
+				}
+				onProd, prodErr := tc.call(userContext("carol"), newUnknownClusterChain(t), "prod")
+				onMain, mainErr := tc.call(userContext("carol"), newUnknownClusterChain(t), k8shandler.ServedClusterName)
+				assert.Equal(t, onMain, onProd)
+				assert.Equal(t, denialJSON(t, mainErr), strings.ReplaceAll(denialJSON(t, prodErr), "prod", k8shandler.ServedClusterName))
+			})
 			t.Run("main: served", func(t *testing.T) {
 				t.Parallel()
 				_, err := tc.call(userContext("bob"), newUnknownClusterChain(t), k8shandler.ServedClusterName)
@@ -302,6 +316,20 @@ func newUnknownClusterChain(t *testing.T) handlers.Handler {
 func userContext(subject string) context.Context {
 	claims := jwt.MapClaims{"sub": subject + ":login", "iss": session.SessionManagerClaimsIssuer}
 	return context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: claims})
+}
+
+// denialJSON returns the message and causes of the denial err as the API
+// writes them, or "" for no error.
+func denialJSON(t *testing.T, err error) string {
+	t.Helper()
+	if err == nil {
+		return ""
+	}
+	require.ErrorIs(t, err, ErrInsufficientPermissions)
+	message, causes := Denial(err)
+	body, marshalErr := json.Marshal(map[string]any{"message": message, "causes": causes})
+	require.NoError(t, marshalErr)
+	return string(body)
 }
 
 // itemCount returns the number of items of a Kubernetes list.

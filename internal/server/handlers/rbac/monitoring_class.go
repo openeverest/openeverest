@@ -47,7 +47,7 @@ func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster, provid
 // GetMonitoringClass returns a monitoring class, gated by RBAC.
 func (h *rbacHandler) GetMonitoringClass(ctx context.Context, cluster, name string) (*monitoringv1alpha1.MonitoringClass, error) {
 	object := rbac.ClusterObjectName(cluster, name)
-	if err := h.enforce(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetMonitoringClass(ctx, cluster, name)

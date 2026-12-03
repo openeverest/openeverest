@@ -26,7 +26,7 @@ import (
 // Every item in the list belongs to the same instance, so one check against it is sufficient.
 func (h *rbacHandler) ListInstanceRestores(ctx context.Context, cluster, namespace, instanceName string) (*backupv1alpha1.RestoreList, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, instanceName)
-	if err := h.enforce(ctx, rbac.ResourceRestores, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceRestores, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.ListInstanceRestores(ctx, cluster, namespace, instanceName)

@@ -46,7 +46,7 @@ func (h *rbacHandler) ListStorageClasses(ctx context.Context, cluster string) (*
 
 // GetStorageClass returns a storage class, gated by RBAC.
 func (h *rbacHandler) GetStorageClass(ctx context.Context, cluster, name string) (*storagev1.StorageClass, error) {
-	if err := h.enforce(ctx, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
+	if err := h.require(ctx, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
 		return nil, err
 	}
 	return h.next.GetStorageClass(ctx, cluster, name)

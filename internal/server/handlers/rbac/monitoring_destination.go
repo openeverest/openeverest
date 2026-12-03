@@ -21,9 +21,12 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
+	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -50,7 +53,7 @@ func (h *rbacHandler) ListMonitoringDestinations(ctx context.Context, cluster, n
 // GetMonitoringDestination returns a monitoring destination, gated by RBAC.
 func (h *rbacHandler) GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetMonitoringDestination(ctx, cluster, namespace, name)
@@ -61,14 +64,19 @@ func (h *rbacHandler) GetMonitoringDestination(ctx context.Context, cluster, nam
 // references, whose contents are sent to or trusted for the destination.
 func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, destination.GetName())
-	if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionCreate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionCreate, object); err != nil {
 		return nil, err
 	}
+	var denied denials
 	class := rbac.ClusterObjectName(cluster, destination.Spec.ClassRef.Name)
-	if err := h.enforce(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, class); err != nil {
+	if err := denied.add(h.requireRef(ctx, "spec.classRef.name", rbac.ResourceMonitoringClasses, rbac.ActionRead, class)); err != nil {
 		return nil, err
 	}
-	if err := h.enforceUseSecrets(ctx, cluster, namespace, destination.Spec.SecretNames()); err != nil {
+	refs := secretRefs(destination.Spec.Authentication, destination.Spec.TLS)
+	if err := denied.add(h.enforceUseSecrets(ctx, cluster, namespace, refs, refs)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
 		return nil, err
 	}
 	return h.next.CreateMonitoringDestination(ctx, cluster, namespace, destination)
@@ -82,11 +90,12 @@ func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster, 
 // update of labels or annotations only needs no use.
 func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, namespace, name string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionUpdate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionUpdate, object); err != nil {
 		return nil, err
 	}
+	var denied denials
 	class := rbac.ClusterObjectName(cluster, destination.Spec.ClassRef.Name)
-	if err := h.enforce(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, class); err != nil {
+	if err := denied.add(h.requireRef(ctx, "spec.classRef.name", rbac.ResourceMonitoringClasses, rbac.ActionRead, class)); err != nil {
 		return nil, err
 	}
 	stored, err := h.next.GetMonitoringDestination(ctx, cluster, namespace, name)
@@ -94,7 +103,8 @@ func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, 
 		return nil, err
 	}
 	if !sameSpec(stored.Spec, destination.Spec) {
-		if err := h.enforceUseSecrets(ctx, cluster, namespace, destination.Spec.SecretNames()); err != nil {
+		refs := secretRefs(destination.Spec.Authentication, destination.Spec.TLS)
+		if err := denied.add(h.enforceUseSecrets(ctx, cluster, namespace, refs, refs)); err != nil {
 			return nil, err
 		}
 	} else if destination.GetResourceVersion() == "" {
@@ -104,18 +114,44 @@ func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, 
 		// API server rejects it if it is not the current one.
 		destination.SetResourceVersion(stored.GetResourceVersion())
 	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
 	return h.next.UpdateMonitoringDestination(ctx, cluster, namespace, name, destination)
 }
 
-// enforceUseSecrets requires use on each of the named Secrets in namespace.
-func (h *rbacHandler) enforceUseSecrets(ctx context.Context, cluster, namespace string, names []string) error {
-	for _, name := range names {
-		secret := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-		if err := h.enforce(ctx, rbac.ResourceSecrets, rbac.ActionUse, secret); err != nil {
+// secretRef is a Secret a spec names, and the path of the field naming it.
+type secretRef struct {
+	field, name string
+}
+
+// secretRefs returns the Secrets a spec with auth and tls names, each once.
+func secretRefs(auth apicommon.Authentication, tls *apicommon.TLSConfig) []secretRef {
+	var refs []secretRef
+	if ref := auth.CredentialsSecretRef; ref != nil {
+		refs = append(refs, secretRef{field: "spec.authentication.credentialsSecretRef.name", name: ref.Name})
+	}
+	if tls != nil && tls.CA != nil && tls.CA.SecretKeyRef != nil {
+		name := tls.CA.SecretKeyRef.Name
+		if !slices.ContainsFunc(refs, func(ref secretRef) bool { return ref.name == name }) {
+			refs = append(refs, secretRef{field: "spec.tls.ca.secretKeyRef.name", name: name})
+		}
+	}
+	return refs
+}
+
+// enforceUseSecrets requires use on each Secret refs names in namespace. A
+// denial names only the Secrets in named, those the request named.
+func (h *rbacHandler) enforceUseSecrets(ctx context.Context, cluster, namespace string, refs, named []secretRef) error {
+	var denied denials
+	for _, ref := range refs {
+		secret := rbac.ClusterNamespacedObjectName(cluster, namespace, ref.name)
+		use := grant{reason: handlers.ReasonReferenceNotPermitted, field: ref.field, unnamed: !slices.Contains(named, ref)}
+		if err := denied.add(h.check(ctx, use, rbac.ResourceSecrets, rbac.ActionUse, secret)); err != nil {
 			return err
 		}
 	}
-	return nil
+	return denied.err()
 }
 
 // sameSpec reports whether two specs encode to the same JSON document.
@@ -152,7 +188,7 @@ func jsonDocument(v any) (any, error) {
 // DeleteMonitoringDestination deletes a monitoring destination, gated by RBAC.
 func (h *rbacHandler) DeleteMonitoringDestination(ctx context.Context, cluster, namespace, name string) error {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionDelete, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionDelete, object); err != nil {
 		return err
 	}
 	return h.next.DeleteMonitoringDestination(ctx, cluster, namespace, name)
