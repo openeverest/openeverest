@@ -49,6 +49,14 @@ const (
 	// OIDCIssuerClaim marks an Everest-signed token as an SSO session. Its subject is the raw
 	// OIDC subject rather than the "<user>:<capability>" form of built-in accounts.
 	OIDCIssuerClaim = "oidc_issuer"
+	// PrincipalTypeClaim names the signed claim that identifies non-user principals.
+	PrincipalTypeClaim = "principal_type"
+	// PrincipalTypeDelegated is a plugin acting for a user.
+	PrincipalTypeDelegated = "delegated"
+	// ParentJTIClaim identifies the session a delegated token was minted from.
+	ParentJTIClaim = "parent_jti"
+	// ParentExpClaim is the expiry of that parent session.
+	ParentExpClaim = "parent_exp"
 
 	// metadataNameField is the field selector key for filtering objects by name.
 	metadataNameField = "metadata.name"
@@ -82,12 +90,6 @@ func (mgr *Manager) IsBlocked(ctx context.Context, token *jwt.Token) (bool, erro
 		return false, fmt.Errorf("failed to extract username: %w", err)
 	}
 
-	// Plugin service tokens (sub starts with "plugin:") are not user accounts.
-	// They are validated by expiry only, not against the account manager.
-	if strings.HasPrefix(username, "plugin:") {
-		return mgr.Blocklist.IsBlocked(ctx, token)
-	}
-
 	// for the built-in users check if the account exists
 	if isBuiltInUser {
 		blocked, err := mgr.isBuiltInUserBlocked(ctx, username, token)
@@ -98,7 +100,11 @@ func (mgr *Manager) IsBlocked(ctx context.Context, token *jwt.Token) (bool, erro
 			return true, nil
 		}
 	}
-	return mgr.Blocklist.IsBlocked(ctx, token)
+	blocked, err := mgr.Blocklist.IsBlocked(ctx, token)
+	if err != nil || blocked {
+		return blocked, err
+	}
+	return mgr.isParentSessionBlocked(ctx, token)
 }
 
 // New creates a new session manager with the given options.
@@ -333,6 +339,21 @@ func (mgr *Manager) BlocklistMiddleWare(skipperFunc func() (echomiddleware.Skipp
 			return next(c)
 		}
 	}, nil
+}
+
+// isParentSessionBlocked reports whether a delegated token's parent session
+// is blocked. A delegated token without a parent is treated as blocked.
+func (mgr *Manager) isParentSessionBlocked(ctx context.Context, token *jwt.Token) (bool, error) {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || claims[PrincipalTypeClaim] != PrincipalTypeDelegated {
+		return false, nil
+	}
+	parentJTI, _ := claims[ParentJTIClaim].(string)
+	parentExp, ok := claims[ParentExpClaim].(float64)
+	if parentJTI == "" || !ok {
+		return true, nil
+	}
+	return mgr.Blocklist.IsBlocked(ctx, &jwt.Token{Claims: jwt.MapClaims{"jti": parentJTI, "exp": parentExp}})
 }
 
 // isBuiltInUserBlocked checks if the token of a built-in user should be considered blocked:

@@ -39,6 +39,7 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes/informer"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	configmapadapter "github.com/openeverest/openeverest/v2/pkg/rbac/configmap-adapter"
 	readeradapter "github.com/openeverest/openeverest/v2/pkg/rbac/io-reader-adapter"
 	"github.com/openeverest/openeverest/v2/pkg/session"
@@ -216,6 +217,15 @@ var SupportedActions = []string{
 type User struct {
 	Subject string
 	Groups  []string
+	Kind    PrincipalKind
+	// Actor is set when the request carries a delegated user token: the
+	// plugin acting for Subject (spec 005 §4.12). Such a request is allowed
+	// only what Subject's policy and ActorPermissions both allow.
+	Actor string
+	// ActorUID is the UID of the acting Plugin.
+	ActorUID string
+	// ActorPermissions are the acting plugin's current delegated permissions.
+	ActorPermissions []plugintoken.Permission
 }
 
 // Setup a new informer that watches our RBAC ConfigMap.
@@ -433,8 +443,38 @@ func GetUser(ctx context.Context) (User, error) {
 		}
 	}
 
-	groups := getScopeValues(claims, []string{"groups"})
-	return User{Subject: subject, Groups: groups}, nil
+	kind, err := plugintoken.PrincipalType(claims)
+	if err != nil {
+		return User{}, err
+	}
+	user := User{Subject: subject, Kind: PrincipalUser}
+	switch kind {
+	case "":
+		user.Groups = getScopeValues(claims, []string{"groups"})
+	case plugintoken.PrincipalTypeDelegated:
+		actor, ok := plugintoken.DelegatedActor(claims)
+		if !ok {
+			return User{}, plugintoken.ErrInvalidPrincipal
+		}
+		delegation, ok := delegationFromContext(ctx)
+		if !ok {
+			return User{}, errors.New("delegated user token was not admitted")
+		}
+		user.Kind = PrincipalDelegated
+		user.Groups = delegation.Groups
+		user.Actor = actor.Subject()
+		user.ActorUID = actor.UID
+		user.ActorPermissions = delegation.Permissions
+	default:
+		return User{}, plugintoken.ErrInvalidPrincipal
+	}
+	if isReservedSubject(user.Subject) {
+		return User{}, ErrReservedSubject
+	}
+	if slices.ContainsFunc(user.Groups, isReservedSubject) {
+		return User{}, ErrReservedSubject
+	}
+	return user, nil
 }
 
 func getScopeValues(claims jwt.MapClaims, scopes []string) []string {
