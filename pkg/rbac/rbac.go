@@ -253,18 +253,33 @@ func refreshEnforcerInBackground(
 // reloadEnforcerFromConfigMap reloads the enforcer's policy in response to
 // an update of the RBAC ConfigMap.
 func reloadEnforcerFromConfigMap(enforcer *casbin.Enforcer, cm *corev1.ConfigMap, l *zap.SugaredLogger) {
+	policy, ok := cm.Data["policy.csv"]
+	if !ok {
+		l.Error("Invalid RBAC policy detected, keeping the previous policy: policy.csv not found in ConfigMap")
+		return
+	}
 	// Validate the incoming policy in-memory using the ConfigMap already
 	// delivered by the informer, so that an invalid update never reaches the
-	// live enforcer.
-	// Do not create a new enforcer here, because that calls LoadPolicy()
-	// sending an unnecessary request to GetConfigMap(), and causing
+	// live enforcer. The live enforcer then loads this same policy rather
+	// than fetching the ConfigMap again: a fresh copy may have changed since
+	// and would skip validation, and the extra GetConfigMap() request caused
 	// e2e test flakiness on CI due to policy not being loaded in time.
-	if _, err := NewIOReaderEnforcer(strings.NewReader(cm.Data["policy.csv"])); err != nil {
+	adapter, err := readeradapter.New(strings.NewReader(policy))
+	if err != nil {
+		l.Errorf("Failed to read RBAC policy, keeping the previous policy: %s", err)
+		return
+	}
+	_, dropped, err := newEnforcer(adapter)
+	if err != nil {
 		l.Errorf("Invalid RBAC policy detected, keeping the previous policy: %s", err)
 		return
 	}
 
-	if err := enforcer.LoadPolicy(); err != nil {
+	configMapAdapter := enforcer.GetAdapter()
+	enforcer.SetAdapter(adapter)
+	err = enforcer.LoadPolicy()
+	enforcer.SetAdapter(configMapAdapter)
+	if err != nil {
 		l.Errorf("Failed to load RBAC policy: %s", err)
 		return
 	}
@@ -274,6 +289,12 @@ func reloadEnforcerFromConfigMap(enforcer *casbin.Enforcer, cm *corev1.ConfigMap
 		l.Errorf("Failed to load admin policy: %s", err)
 		return
 	}
+
+	if err := dropRules(enforcer, dropped); err != nil {
+		l.Errorf("Failed to drop RBAC policy lines that never match: %s", err)
+		return
+	}
+	logDroppedRules(l, dropped)
 
 	enforcer.EnableEnforce(IsEnabled(cm))
 }
@@ -286,41 +307,58 @@ func getModel() (model.Model, error) {
 	return model.NewModelFromString(string(modelData))
 }
 
-func newEnforcer(adapter persist.Adapter, enableLogs bool) (*casbin.Enforcer, error) {
+// newEnforcer creates an enforcer for the adapter's policy and the admin
+// policy. It rejects an invalid policy, and drops the lines that can never
+// match, returning them.
+func newEnforcer(adapter persist.Adapter) (*casbin.Enforcer, []DroppedRule, error) {
 	model, err := getModel()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	enf, err := casbin.NewEnforcer(model, adapter, enableLogs)
+	enf, err := casbin.NewEnforcer(model, adapter, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := loadAdminPolicy(enf); err != nil {
-		return nil, errors.Join(err, errors.New("failed to load admin policy"))
+		return nil, nil, errors.Join(err, errors.New("failed to load admin policy"))
 	}
-	if err := validatePolicy(enf); err != nil {
-		return nil, err
+	dropped, err := validatePolicy(enf)
+	if err != nil {
+		return nil, nil, err
 	}
-	return enf, nil
+	if err := dropRules(enf, dropped); err != nil {
+		return nil, nil, err
+	}
+	return enf, dropped, nil
 }
 
 // NewEnforcerFromFilePath creates a new Casbin enforcer with the policy stored at the given filePath.
 func NewEnforcerFromFilePath(filePath string) (*casbin.Enforcer, error) {
+	enf, _, err := newFileEnforcer(filePath)
+	return enf, err
+}
+
+func newFileEnforcer(filePath string) (*casbin.Enforcer, []DroppedRule, error) {
 	f, err := os.Open(filePath) //nolint:gosec
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close() //nolint:errcheck
-	return NewIOReaderEnforcer(f)
+	return newIOReaderEnforcer(f)
 }
 
 // NewIOReaderEnforcer creates a new Casbin enforcer with the policy stored in the given io.Reader.
 func NewIOReaderEnforcer(r io.Reader) (*casbin.Enforcer, error) {
+	enf, _, err := newIOReaderEnforcer(r)
+	return enf, err
+}
+
+func newIOReaderEnforcer(r io.Reader) (*casbin.Enforcer, []DroppedRule, error) {
 	adapter, err := readeradapter.New(r)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return newEnforcer(adapter, false)
+	return newEnforcer(adapter)
 }
 
 // NewEnforcerWithRefresh creates a new enforcer that refreshes the policy whenever the ConfigMap is updated.
@@ -333,22 +371,36 @@ func NewEnforcerWithRefresh(ctx context.Context, kubeConnector kubernetes.Kubern
 }
 
 // NewEnforcer creates a new Casbin enforcer with the RBAC model and ConfigMap adapter.
+// It logs the policy lines it drops because they can never match.
 func NewEnforcer(ctx context.Context, kubeConnector kubernetes.KubernetesConnector, l *zap.SugaredLogger) (*casbin.Enforcer, error) {
+	enforcer, dropped, err := newConfigMapEnforcer(ctx, kubeConnector, l)
+	if err != nil {
+		return nil, err
+	}
+	logDroppedRules(l, dropped)
+	return enforcer, nil
+}
+
+func newConfigMapEnforcer(
+	ctx context.Context,
+	kubeConnector kubernetes.KubernetesConnector,
+	l *zap.SugaredLogger,
+) (*casbin.Enforcer, []DroppedRule, error) {
 	cmReq := types.NamespacedName{
 		Namespace: kubeConnector.Namespace(),
 		Name:      common.EverestRBACConfigMapName,
 	}
 	adapter := configmapadapter.New(l, kubeConnector, cmReq)
-	enforcer, err := newEnforcer(adapter, false)
+	enforcer, dropped, err := newEnforcer(adapter)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cm, err := adapter.ConfigMap(ctx)
 	if err != nil {
-		return nil, errors.Join(err, errors.New("failed to get RBAC ConfigMap"))
+		return nil, nil, errors.Join(err, errors.New("failed to get RBAC ConfigMap"))
 	}
 	enforcer.EnableEnforce(IsEnabled(cm))
-	return enforcer, nil
+	return enforcer, dropped, nil
 }
 
 // GetUser extracts the user from the JWT token in the context.
@@ -468,7 +520,7 @@ func Can(ctx context.Context, filePath string, k kubernetes.KubernetesConnector,
 			object = ""
 		}
 	}
-	enforcer, err := newKubeOrFileEnforcer(ctx, k, filePath)
+	enforcer, _, err := newKubeOrFileEnforcer(ctx, k, filePath)
 	if err != nil {
 		return false, err
 	}
