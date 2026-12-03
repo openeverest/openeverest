@@ -28,7 +28,8 @@ func TestNewRemote(t *testing.T) {
 		Endpoint:      "https://agent.example.test",
 		BearerToken:   "token",
 		TLSServerName: "agent.example.test",
-	}, zap.NewNop().Sugar(), "everest-system")
+	}, zap.NewNop().Sugar(), "everest-system",
+	)
 	require.NoError(t, err)
 	require.Equal(t, "https://agent.example.test", connector.Config().Host)
 	require.Equal(t, "token", connector.Config().BearerToken)

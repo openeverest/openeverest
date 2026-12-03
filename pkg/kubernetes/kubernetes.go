@@ -176,7 +176,8 @@ func NewRemote(
 			CAData:     config.CAData,
 			ServerName: config.TLSServerName,
 		},
-	}, l, namespace)
+	}, l, namespace,
+	)
 }
 
 func newForConfig(
