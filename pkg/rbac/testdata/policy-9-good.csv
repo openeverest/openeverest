@@ -1,0 +1,49 @@
+# The policy examples of spec 013 §4.9, with every role bound.
+
+# Full admin (equivalent to the built-in admin role)
+p, role:super-admin, *, *, *
+p, role:super-admin, *, *, */*
+p, role:super-admin, *, *, */*/*
+
+# Read-only everywhere (read does NOT include read-connection)
+p, role:viewer, *, read, *
+p, role:viewer, *, read, */*
+p, role:viewer, *, read, */*/*
+
+# Prod-cluster admin
+p, role:prod-admin, clusters, read, prod
+p, role:prod-admin, *, *, prod/*
+p, role:prod-admin, *, *, prod/*/*
+
+# Dev team: the dev namespace on any cluster
+p, role:dev, clusters, read, *
+p, role:dev, namespaces, read, */dev
+p, role:dev, providers, read, */*
+p, role:dev, instances, *, */dev/*
+p, role:dev, backups, *, */dev/*
+p, role:dev, backup-storages, read, */dev/*
+p, role:dev, plugins, read, */sql-explorer
+p, role:dev, plugins, use, */sql-explorer
+
+# Fine-grained: one instance, credentials included
+p, alice, clusters, read, prod
+p, alice, instances, read, prod/default/my-db
+p, alice, instances, read-connection, prod/default/my-db
+
+# Preset-only deployer: may materialize vetted presets
+p, role:deployer, clusters, read, *
+p, role:deployer, instance-presets, read, */*/*
+p, role:deployer, instances, read, */*/*
+p, role:deployer, instances, create-from-preset, */*/*
+
+# Prefix and suffix globs within one segment
+p, role:teams, instances, read, prod/team-*/*
+p, role:teams, instances, read, *-staging/*/*-db
+
+# Role assignments (users or OIDC groups)
+g, admin-user, role:super-admin
+g, viewer-user, role:viewer
+g, prod-group, role:prod-admin
+g, dev-group, role:dev
+g, deployer-group, role:deployer
+g, team-group, role:teams
