@@ -177,7 +177,8 @@ const (
 	ActionDelete = "delete"
 	// ActionUse grants consuming something rather than managing it. It has
 	// two meanings:
-	//   - on plugins, consuming a plugin via the /v1/plugins/{name}/* proxy.
+	//   - on plugins, consuming a plugin via the
+	//     /v1/clusters/{cluster}/plugins/{name}/* proxy, every method.
 	//     It is separate from CRUD so admins can install plugins (create)
 	//     without automatically granting broad read access to every user.
 	//   - on secrets, using a Secret's contents through an object that

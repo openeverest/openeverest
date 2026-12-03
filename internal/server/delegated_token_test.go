@@ -345,8 +345,7 @@ g, alice, role:user`
 		pp := &pluginProxy{kubeConnector: f.kc, enforcer: enforcer, tokens: f.tokens}
 
 		e := echo.New()
-		e.GET("/v1/clusters/:cluster/plugins/:name/*", pp.proxyHandler)
-		e.POST("/v1/clusters/:cluster/plugins/:name/*", pp.authedProxyHandler, f.withVerifiedToken)
+		registerPluginProxyRoutes(e, pp, f.withVerifiedToken)
 		return f, backend, e
 	}
 
@@ -381,7 +380,7 @@ g, alice, role:user`
 		assert.Equal(t, jwt.ClaimStrings{plugintoken.DelegatedAudience}, aud)
 	})
 
-	t.Run("unauthenticated request carries none", func(t *testing.T) {
+	t.Run("declared asset request carries none", func(t *testing.T) {
 		t.Parallel()
 		_, backend, e := setup(t)
 
