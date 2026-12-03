@@ -215,7 +215,7 @@ celExpressions:
 ```
 
 - `has()` of a nested path is false when an object above it is missing, so
-  `has(spec.components.proxy.service.type)` needs no check of `spec.components.proxy` before it.
+  `has(spec.components.proxy.service.serviceType)` needs no check of `spec.components.proxy` before it.
   The first segment is the exception: `has()` can't ask for it, and a rule that reads a path
   under a missing one fails. `spec` is there in practice. Another one, such as `config`, is
   missing in `edit` when the instance holds no value for any field under it.
@@ -229,10 +229,10 @@ celExpressions:
 ### Reading a Map Field
 
 A rule reads a [map field](components/map-field.md) as the map it writes, `{ key: value }`, at
-the map's `path`. The rule may sit on another field or on the map itself; its error shows under
-the field it sits on. A map with no entries writes nothing, so the rule finds it unset: ask for
-it with `has()` first, as for any [optional field](#optional-fields-and-has). The same goes for
-the saved map at `original.<path>`.
+the map's `path`. The error belongs to the field that declares the rule. On the map itself, it
+appears below the map label, before the first row. A map with no entries writes nothing, so the
+rule finds it unset: ask for it with `has()` first, as for any [optional field](#optional-fields-and-has).
+The same goes for the saved map at `original.<path>`.
 
 | To check                              | Write                                                                                                 |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -254,7 +254,7 @@ itself does so in every form.
 ```yaml
 externalAccess:
   uiType: select
-  path: spec.components.proxy.service.type
+  path: spec.components.proxy.service.serviceType
   fieldParams:
     label: External access
     options:
@@ -263,8 +263,8 @@ externalAccess:
   validation:
     celExpressions:
       - celExpr: >-
-          !has(spec.components.proxy.service.type) ||
-          spec.components.proxy.service.type != 'LoadBalancer' ||
+          !has(spec.components.proxy.service.serviceType) ||
+          spec.components.proxy.service.serviceType != 'LoadBalancer' ||
           (has(spec.components.proxy.service.annotations) &&
           'service.beta.kubernetes.io/aws-load-balancer-type' in spec.components.proxy.service.annotations)
         message: Add the aws-load-balancer-type annotation for a LoadBalancer
@@ -276,9 +276,9 @@ A rule on a row's key or value isn't supported yet: check the entries from the m
 ### Reading a List Field
 
 A rule reads a [list field](components/list-field.md) as the list it writes, an array of strings
-in the order of the rows, at the list's `path`. The rule may sit on another field or on the list
-itself; its error shows under the field it sits on. A list with no entries writes nothing, so the
-rule finds it unset: ask for it with `has()` first, as for any
+in the order of the rows, at the list's `path`. The error belongs to the field that declares the
+rule. On the list itself, it appears below the list label, before the first row. A list with no
+entries writes nothing, so the rule finds it unset: ask for it with `has()` first, as for any
 [optional field](#optional-fields-and-has). The same goes for the saved list at `original.<path>`.
 
 | To check                              | Write                                                                                         |
@@ -382,3 +382,5 @@ The server alone checks:
 
 A class without a destination form gets a form generated from `destinationParametersSchema`. Its
 text fields are checked against the same keywords.
+
+Last updated: 2026-12-03

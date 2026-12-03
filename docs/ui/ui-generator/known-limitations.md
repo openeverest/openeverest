@@ -54,7 +54,11 @@ rows of one input, see [List Field](components/list-field.md). Not supported yet
   main topology schema — will **not** bind. Arrays such as `storages[]` and `schedules[]` are
   managed by a host React component via `useFieldArray`, which renders one element's relative
   section per index.
-- **Older OpenEverest versions** don't know `uiType: map` or `uiType: list` and don't show the
-  field; a saved value is kept on edit.
+- **Older UIs without a renderer for the field** do not show it. That does not necessarily skip
+  validation: a rule in the unknown field's `validation.celExpressions` can still read a saved
+  value and block a change to another field. The user then has no input where they can see or
+  fix the error. Test edits with existing values when targeting older UIs.
 
 **Before adding other map- or array-bound fields to a schema, discuss with the team.**
+
+Last updated: 2026-12-03

@@ -42,7 +42,7 @@ For a list of strings, edited as the same rows with one input each, see the
   - `defaultValue`: Initial entries, written in the API shape, e.g. `{ team: db }`. Only a map of
     strings: the UI ignores anything else and `provider-sdk generate` rejects it (rule
     `map-invalid-default`)
-  - `helperText`: Help text displayed below the rows
+  - `helperText`: Help text displayed below the map label, before the first row
   - `disabled`: Whether the field is disabled: every input, the Add button and every Remove
     button (default: `false`)
   - `disableAdd`: Whether the Add button is disabled (default: `false`), see
@@ -130,7 +130,7 @@ ignores it and `provider-sdk generate` rejects it (rule `map-ignored-option`). T
 On a row's field, `min` and `max` are still a text field's: `max: 63` there limits the length of a
 key or a value, not the number of entries.
 
-A count error shows under the rows in place of the helper text and says what to do, e.g.
+A count error shows below the map label in place of the helper text and says what to do, e.g.
 `Remove 1 entry (at most 2 allowed)`. It doesn't hide the rows' own errors, which stay under
 their inputs. The map is checked again as the user types, whenever a key changes or a row fills
 or empties.
@@ -159,7 +159,7 @@ annotations:
   is `<path>[k]`.
 - **Other fields.** The rule can read any field.
 - **When it runs.** Again whenever a key or a value changes.
-- **Where the error shows.** Under the rows, in place of the helper text, like a count error. It
+- **Where the error shows.** Below the map label, in place of the helper text, like a count error. It
   names no row, so say in `message` which entries are wrong. One error shows there at a time: a
   count error first, then the rule's. The rows' own errors stay under their inputs.
 - **A rule on another field** reads the map the same way, and its error shows under that field.
@@ -481,8 +481,10 @@ podMonitorLabels:
   number, e.g. `Key 2`.
 - **Not rendered**: a map whose `itemTemplate` isn't [the row above](#the-row), a map with several
   paths (an edit reads only the first), or one whose path another field also writes, writes inside
-  or sits in (the map writes its whole value). It is ignored like an unknown `uiType`: not shown,
+  or sits in (the map writes its whole value). Preprocessing drops that map: it is not shown,
   not sent, and an edit keeps the saved value. `provider-sdk generate` rejects such a schema (rules
   `map-unsupported`, `map-multi-path` and `map-overlap`).
 
 Where the field works is listed in [Known Limitations](../known-limitations.md#maps-and-lists).
+
+Last updated: 2026-12-03

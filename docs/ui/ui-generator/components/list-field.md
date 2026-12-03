@@ -36,7 +36,7 @@ instead of a key and a value.
   - `defaultValue`: Initial entries, written in the API shape, e.g. `[10.0.0.0/8]`. Only a list of
     strings: the UI ignores anything else and `provider-sdk generate` rejects it (rule
     `list-invalid-default`)
-  - `helperText`: Help text displayed below the rows
+  - `helperText`: Help text displayed below the list label, before the first row
   - `disabled`: Whether the field is disabled: every input, the Add button and every Remove
     button (default: `false`)
   - `disableAdd`: Whether the Add button is disabled (default: `false`), see
@@ -123,7 +123,7 @@ is reported on the later row, e.g. `10.0.0.0/8 is added more than once`. Values 
 they are written, after the item's transforms: with `toLowerCase`, `Example.com` repeats
 `example.com`.
 
-A count error shows under the rows in place of the helper text and says what to do, e.g.
+A count error shows below the list label in place of the helper text and says what to do, e.g.
 `Remove 1 entry (at most 20 allowed)`. It doesn't hide the rows' own errors, which stay under
 their inputs. The list is checked again as the user types, whenever a row changes.
 
@@ -152,7 +152,7 @@ sourceRanges:
 - **Every entry.** `.all(v, …)` and `.exists(v, …)` run a condition for each entry `v`.
 - **Other fields.** The rule can read any field.
 - **When it runs.** Again whenever a row changes.
-- **Where the error shows.** Under the rows, in place of the helper text, like a count error. It
+- **Where the error shows.** Below the list label, in place of the helper text, like a count error. It
   names no row, so say in `message` which entries are wrong. One error shows there at a time: a
   count error first, then the rule's. The rows' own errors stay under their inputs.
 - **A rule on another field** reads the list the same way, and its error shows under that field.
@@ -223,7 +223,10 @@ sourceRanges:
 
 ### Source Ranges
 
-IPv4 ranges allowed to reach a load balancer, each in CIDR notation and none of them twice:
+LoadBalancer source ranges accept IPv4 and IPv6, as either an address or a CIDR range.
+For example, `192.0.2.10` and `2001:db8::/64` are both valid entries. The API helper
+normalizes a bare address to `/32` (IPv4) or `/128` (IPv6). This example trims whitespace
+and rejects duplicate strings; it does not try to validate IP syntax with a regex.
 
 ```yaml
 sourceRanges:
@@ -232,31 +235,27 @@ sourceRanges:
   fieldParams:
     label: Allowed source ranges
     addButtonLabel: Add range
-    helperText: Leave empty to allow every address
-    defaultValue:
-      - 10.0.0.0/8
+    helperText: Applies only to LoadBalancer. Leave empty for no source-range restriction.
   validation:
-    max: 20
     unique: true
   itemTemplate:
     uiType: text
     fieldParams:
       placeholder: 10.0.0.0/8
     validation:
-      regex:
-        pattern: '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(3[0-2]|[12]?[0-9])$'
-        message: Use CIDR notation, e.g. 10.0.0.0/8
+      trim: true
 ```
 
 ### TLS Additional Names
 
-Extra DNS names for a certificate. A name is written in lower case whatever the user types, so
+For providers that support extra certificate DNS names in their global parameters, bind the list
+to `spec.parameters.tls.additionalNames`. A name is written in lower case whatever the user types, so
 `DB.example.com` and `db.example.com` count as the same name:
 
 ```yaml
 additionalNames:
   uiType: list
-  path: spec.components.engine.parameters.tls.additionalNames
+  path: spec.parameters.tls.additionalNames
   fieldParams:
     label: Additional DNS names
     addButtonLabel: Add name
@@ -304,8 +303,10 @@ additionalNames:
   e.g. `Value 2`.
 - **Not rendered**: a list whose `itemTemplate` isn't [the item above](#the-item), a list with
   several paths (an edit reads only the first), or one whose path another field also writes,
-  writes inside or sits in (the list writes its whole value). It is ignored like an unknown
-  `uiType`: not shown, not sent, and an edit keeps the saved value. `provider-sdk generate` rejects
+  writes inside or sits in (the list writes its whole value). Preprocessing drops that list: it
+  is not shown or sent, and an edit keeps the saved value. `provider-sdk generate` rejects
   such a schema (rules `list-unsupported`, `list-multi-path` and `list-overlap`).
 
 Where the field works is listed in [Known Limitations](../known-limitations.md#maps-and-lists).
+
+Last updated: 2026-12-03

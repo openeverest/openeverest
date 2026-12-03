@@ -114,7 +114,7 @@ flowchart TD
   both can be set per mode in the map's `fieldParams.modes`. The map's own `disabled` disables
   everything. The mark never leaves the form: the codec reads a row's `key` and `value` only.
 - **Other shapes are ignored**: preprocess drops a map whose item template it doesn't implement,
-  with several paths, or that doesn't own its path, like an unknown `uiType`; the Go validator
+  with several paths, or that doesn't own its path; the Go validator
   reports `map-unsupported` / `map-multi-path` / `map-overlap`.
 
 ## Level 2 — List (repeatable leaf, Tech Preview)
@@ -129,11 +129,11 @@ flowchart TD
   L --> LR["_row<br/>(set by preprocess)"]
 ```
 
-- **A list of strings** — `list` writes `[value, …]` in the order of its rows. A list of objects
-  (a group as the item) and typed items are planned (🛠️).
+- **A list of strings** — `list` writes `[value, …]` in the order of its rows. Non-text editors
+  and object items are outside this preview.
 - **One field, one `path`**, as for a map: the list writes its whole value to `path`, and a list
   with several paths is dropped.
-- **`itemTemplate`** is one text field, written directly: the field is the entry, so it has no
+- **`itemTemplate`** describes one text input per entry. The input is the entry, so it has no
   `path` or `id`. Preprocess turns it into the same kind of row a map has, in `_row`: a `line`
   group of that one field at `value` (`toListRow`). From there on a list is rows, and everything a
   map's row does applies: the field renders through the UI Generator with a text field's params
@@ -390,4 +390,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-11-27
+- Last updated: 2026-12-03
