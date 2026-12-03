@@ -22,6 +22,10 @@ import {
   useRBACPermissions,
 } from './rbac';
 
+vi.mock('hooks/api/useClusterName', () => ({
+  useClusterName: () => 'main',
+}));
+
 vi.mock('api/policies');
 
 vi.mock('hooks/api/namespaces', () => {

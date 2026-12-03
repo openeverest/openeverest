@@ -69,6 +69,10 @@ func (pl *ListRunner) Run(ctx context.Context, opts ListOptions, cfgPath string)
 	if err != nil {
 		return err
 	}
+	opts.Cluster, err = cli.ResolveCluster(ctx, c, opts.Cluster)
+	if err != nil {
+		return err
+	}
 
 	providers, err := pl.listProviders(ctx, c, opts.Cluster)
 	if err != nil {

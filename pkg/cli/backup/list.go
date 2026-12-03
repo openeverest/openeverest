@@ -72,6 +72,10 @@ func (bl *ListRunner) Run(ctx context.Context, opts ListOptions, cfgPath string)
 	if err != nil {
 		return err
 	}
+	opts.Cluster, err = cli.ResolveCluster(ctx, c, opts.Cluster)
+	if err != nil {
+		return err
+	}
 
 	backups, err := bl.listInstanceBackups(ctx, c, opts.Cluster, opts.Namespace, opts.Instance)
 	if err != nil {

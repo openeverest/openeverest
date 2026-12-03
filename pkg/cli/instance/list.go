@@ -64,6 +64,10 @@ func (il *ListRunner) Run(ctx context.Context, opts ListOptions, cfgPath string)
 	if err != nil {
 		return err
 	}
+	opts.Cluster, err = cli.ResolveCluster(ctx, c, opts.Cluster)
+	if err != nil {
+		return err
+	}
 
 	namespaces := []string{opts.Namespace}
 	if opts.AllNamespaces {
