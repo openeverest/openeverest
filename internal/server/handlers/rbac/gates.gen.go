@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	storagev1 "k8s.io/api/storage/v1"
+
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/server/api"
@@ -35,6 +37,14 @@ func (h *rbacHandler) GetProvider(ctx context.Context, cluster string, name stri
 		return nil, err
 	}
 	return h.next.GetProvider(ctx, cluster, name)
+}
+
+// GetStorageClass is the generated gate of getStorageClass: storage-classes:read on {cluster}/{name}.
+func (h *rbacHandler) GetStorageClass(ctx context.Context, cluster string, name string) (*storagev1.StorageClass, error) {
+	if err := h.require(ctx, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetStorageClass(ctx, cluster, name)
 }
 
 // ListBackupClasses is the generated gate of listBackupClasses: backup-classes:read on {cluster}/{name}, item by item.
@@ -84,6 +94,25 @@ func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev
 	filtered := make([]corev1alpha1.Provider, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceProviders, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListStorageClasses is the generated gate of listStorageClasses: storage-classes:read on {cluster}/{name}, item by item.
+func (h *rbacHandler) ListStorageClasses(ctx context.Context, cluster string) (*storagev1.StorageClassList, error) {
+	list, err := h.next.ListStorageClasses(ctx, cluster)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListStorageClasses failed: %w", err), &storagev1.StorageClassList{}, cluster, rbac.ActionRead, rbac.ResourceStorageClasses)
+	}
+	filtered := make([]storagev1.StorageClass, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
