@@ -106,6 +106,11 @@ func (h *rbacHandler) GetSecret(ctx context.Context, cluster string, namespace s
 	return h.next.GetSecret(ctx, cluster, namespace, name)
 }
 
+// GetSettings is the generated gate of getSettings: Public callers.
+func (h *rbacHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
+	return h.next.GetSettings(ctx)
+}
+
 // GetStorageClass is the generated gate of getStorageClass: storage-classes:read on {cluster}/{name}.
 func (h *rbacHandler) GetStorageClass(ctx context.Context, cluster string, name string) (*storagev1.StorageClass, error) {
 	if err := h.require(ctx, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {

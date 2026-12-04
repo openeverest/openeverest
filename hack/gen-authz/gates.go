@@ -101,7 +101,6 @@ var handWritten = map[string]string{
 	"getMonitoringDestination":    notConverted,
 	"getPluginContext":            "answers an unknown cluster with a context of no namespaces, not an empty list",
 	"getRestore":                  notConverted,
-	"getSettings":                 notConverted,
 	"getUserPermissions":          "answers with the caller's grants rather than gating a call",
 	"listBackupImports":           notConverted,
 	"listBackupStorageClasses":    notConverted,
