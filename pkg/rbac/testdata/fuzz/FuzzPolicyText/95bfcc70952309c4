@@ -1,0 +1,6 @@
+go test fuzz v1
+string("")
+string("byb")
+string("cluster")
+string("rZ,d")
+string("poA")

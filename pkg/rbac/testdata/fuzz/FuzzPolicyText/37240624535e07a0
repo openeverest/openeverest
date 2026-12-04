@@ -1,0 +1,6 @@
+go test fuzz v1
+string("")
+string("0")
+string("clusters")
+string("\xe9")
+string("\xff\xff\x803\xbd\xe4C\x11\xf6\xb2\xec2\xd0*\xd4!\x8b\xfa\x1a)\x86h2\xe4\x81")
