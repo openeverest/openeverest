@@ -48,7 +48,7 @@ func groupModeFlags() []string {
 //	    new: {hidden: "false"}       # group-modes-invalid-flag: not a boolean
 //	    import: true                 # group-modes-not-a-map: no flags to read
 func validateGroupModes(topology string, sections map[string]any) []Issue {
-	var issues []Issue
+	issues := make([]Issue, 0, len(sections))
 	for _, key := range sortedKeys(sections) {
 		section, _ := sections[key].(map[string]any)
 		components, _ := section["components"].(map[string]any)
@@ -92,10 +92,16 @@ func isGroupItem(item map[string]any) bool {
 	return hasComponents
 }
 
-// checkGroupModes returns the issues of one group's `modes`, one per rule that
-// matched. A `modes`, or a mode entry, that is not a map is reported and not
-// read further: the UI reads nothing from it.
-func checkGroupModes(topology string, group map[string]any, keyPath []string) []Issue {
+// modesFindings holds what one group's `modes` gets wrong, each as the quoted
+// or dotted names of the offenders.
+type modesFindings struct {
+	notMaps, unknownModes, unknownFlags, invalidFlags []string
+}
+
+// scanGroupModes collects the offenders of one group's `modes`. A `modes`, or
+// a mode entry, that is not a map is reported and not read further: the UI
+// reads nothing from it.
+func scanGroupModes(group map[string]any) modesFindings {
 	var notMaps, unknownModes, unknownFlags, invalidFlags []string
 	rawModes, hasModes := group["modes"]
 	modes, modesIsMap := rawModes.(map[string]any)
@@ -122,47 +128,47 @@ func checkGroupModes(topology string, group map[string]any, keyPath []string) []
 			}
 		}
 	}
+	return modesFindings{notMaps, unknownModes, unknownFlags, invalidFlags}
+}
+
+// checkGroupModes returns the issues of one group's `modes`, one per rule that
+// matched, in the order the rules are listed in README.md.
+func checkGroupModes(topology string, group map[string]any, keyPath []string) []Issue {
+	found := scanGroupModes(group)
+	rules := []struct {
+		rule      Rule
+		offenders []string
+		message   string
+	}{
+		{
+			RuleGroupModesNotAMap, found.notMaps,
+			"sets %s to something other than a map (`modes: {<form mode>: {hidden: true}}`), so the UI reads nothing from it",
+		},
+		{
+			RuleGroupModesUnknownMode, found.unknownModes,
+			"has modes for %s, which are not form modes (" + strings.Join(formModes(), ", ") + "), so the UI never applies them",
+		},
+		{
+			RuleGroupModesUnknownFlag, found.unknownFlags,
+			"sets %s in its modes, but a group's modes only read " + strings.Join(groupModeFlags(), " and ") + ", so the UI ignores them",
+		},
+		{
+			RuleGroupModesInvalidFlag, found.invalidFlags,
+			"sets %s in its modes to something other than true or false, and the UI reads any truthy value (such as the text \"false\") as true",
+		},
+	}
 
 	field := strings.Join(keyPath, ".")
-	var issues []Issue
-	if len(notMaps) > 0 {
+	issues := make([]Issue, 0, len(rules))
+	for _, r := range rules {
+		if len(r.offenders) == 0 {
+			continue
+		}
 		issues = append(issues, Issue{
-			Rule:     RuleGroupModesNotAMap,
+			Rule:     r.rule,
 			Topology: topology,
 			Field:    field,
-			Message: fmt.Sprintf("sets %s to something other than a map (`modes: {<form mode>: {hidden: true}}`), so the UI reads nothing from it",
-				strings.Join(notMaps, ", "),
-			),
-		})
-	}
-	if len(unknownModes) > 0 {
-		issues = append(issues, Issue{
-			Rule:     RuleGroupModesUnknownMode,
-			Topology: topology,
-			Field:    field,
-			Message: fmt.Sprintf("has modes for %s, which are not form modes (%s), so the UI never applies them",
-				strings.Join(unknownModes, ", "), strings.Join(formModes(), ", "),
-			),
-		})
-	}
-	if len(unknownFlags) > 0 {
-		issues = append(issues, Issue{
-			Rule:     RuleGroupModesUnknownFlag,
-			Topology: topology,
-			Field:    field,
-			Message: fmt.Sprintf("sets %s in its modes, but a group's modes only read %s, so the UI ignores them",
-				strings.Join(unknownFlags, ", "), strings.Join(groupModeFlags(), " and "),
-			),
-		})
-	}
-	if len(invalidFlags) > 0 {
-		issues = append(issues, Issue{
-			Rule:     RuleGroupModesInvalidFlag,
-			Topology: topology,
-			Field:    field,
-			Message: fmt.Sprintf("sets %s in its modes to something other than true or false, and the UI reads any truthy value (such as the text \"false\") as true",
-				strings.Join(invalidFlags, ", "),
-			),
+			Message:  fmt.Sprintf(r.message, strings.Join(r.offenders, ", ")),
 		})
 	}
 	return issues
