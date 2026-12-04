@@ -337,8 +337,7 @@ paths:
         ]}
         ```
 
-        **Partly implemented:** this version decides items that bind every param their check is keyed on.
-        An item that leaves one unbound (openeverest#3814), or that asks about an exact copy of a preset the caller may create from (openeverest#3815), is answered `decision: error` with reason `NotImplemented`, which a later version answers.
+        **Partly implemented:** an item that asks about an exact copy of a preset the caller may create from (openeverest#3815) is answered `decision: error` with reason `NotImplemented`, which a later version answers.
       operationId: createSelfAccessReview
       x-everest-authz:
         authenticated: true
@@ -4609,6 +4608,9 @@ components:
             - `all`: every object in the scope is allowed, by a single grant covering every requirement of the operation.
             - `none`: no object in the scope can be allowed.
             - `some`: anything else; ask per object. It does not mean that any object is allowed.
+
+            The parts of the body a `conditional` decision lists are not part of the scope: under `all`, an object may still be `conditional`.
+            An owner left out also stands for an object without one, such as an External backup: such an object is allowed only on `all`.
           enum:
             - all
             - some
