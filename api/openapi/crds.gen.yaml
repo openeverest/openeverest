@@ -153,7 +153,8 @@ components:
             parameters:
               description: |-
                 Parameters is the backup-time structured configuration validated
-                against the BackupClass's .spec.parametersSchema.
+                against the BackupClass's .spec.parametersSchema. It is not used for
+                volume snapshot backups.
               type: object
               x-kubernetes-preserve-unknown-fields: true
             scheduleName:
@@ -169,7 +170,9 @@ components:
                 StorageRef references a BackupStorage in the same namespace that
                 defines where the backup data is written. For ProviderManaged classes
                 the referenced storage must already be registered on the Instance via
-                .spec.backup.storages so the engine can write to it.
+                .spec.backup.storages so the engine can write to it. Exactly one of
+                storageRef and volumeSnapshot is set; External backups always set
+                storageRef.
               properties:
                 name:
                   description: Name of the referenced object.
@@ -181,15 +184,28 @@ components:
               - name
               type: object
               x-kubernetes-map-type: atomic
+            volumeSnapshot:
+              description: |-
+                VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                VolumeSnapshots of the Instance's volumes rather than written to a
+                BackupStorage. The BackupClass must support volume snapshots
+                (spec.volumeSnapshot), and the snapshots are taken as configured in
+                the Instance's spec.backup.volumeSnapshot.
+              type: object
           required:
           - classRef
           - origin
-          - storageRef
           type: object
           x-kubernetes-validations:
           - message: deletionPolicy Delete is not allowed when origin.type is External;
               use Retain
             rule: self.origin.type != 'External' || self.deletionPolicy != 'Delete'
+          - message: exactly one of storageRef or volumeSnapshot is required
+            rule: has(self.storageRef) != has(self.volumeSnapshot)
+          - message: storageRef is required when origin.type is External
+            rule: self.origin.type != 'External' || has(self.storageRef)
+          - message: parameters are not allowed with volumeSnapshot
+            rule: '!has(self.volumeSnapshot) || !has(self.parameters)'
         status:
           description: BackupStatus defines the observed state of Backup.
           properties:
@@ -390,7 +406,8 @@ components:
                 BackupStorageClasses lists the BackupStorageClasses the class's executor
                 can write to, each with the authentication modes it supports. A
                 BackupStorage is usable with the class only when both its class and
-                its authentication mode are listed.
+                its authentication mode are listed. Optional for a class that takes
+                only volume snapshots; a class needs this, volumeSnapshot, or both.
               items:
                 description: |-
                   BackupStorageClassSupport is a BackupStorageClass a BackupClass can write
@@ -457,7 +474,6 @@ components:
                 - name
                 type: object
               maxItems: 16
-              minItems: 1
               type: array
               x-kubernetes-list-map-keys:
               - name
@@ -610,8 +626,27 @@ components:
                 (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
               type: object
               x-kubernetes-preserve-unknown-fields: true
+            volumeSnapshot:
+              description: |-
+                VolumeSnapshot, when set, means the class's executor can back up an
+                Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+                copied anywhere: the storage system keeps them next to the volumes. An
+                Instance enables them under spec.backup.volumeSnapshot, and a Backup
+                asks for one with spec.volumeSnapshot instead of spec.storageRef.
+              properties:
+                className:
+                  default: None
+                  description: |-
+                    ClassName is whether an Instance can choose the VolumeSnapshotClass
+                    with spec.backup.volumeSnapshot.className. None means the executor
+                    always uses the default VolumeSnapshotClass of each volume's CSI
+                    driver.
+                  enum:
+                  - Supported
+                  - None
+                  type: string
+              type: object
           required:
-          - backupStorageClasses
           - executionMode
           type: object
           x-kubernetes-validations:
@@ -619,6 +654,20 @@ components:
             rule: self.executionMode != 'ProviderManaged' || has(self.providerManaged)
           - message: spec.providerManaged is only allowed when executionMode is ProviderManaged
             rule: '!has(self.providerManaged) || self.executionMode == ''ProviderManaged'''
+          - message: 'spec.backupStorageClasses or spec.volumeSnapshot is required:
+              a class keeps its backups in a BackupStorage, as volume snapshots, or
+              both'
+            rule: (has(self.backupStorageClasses) && size(self.backupStorageClasses)
+              > 0) || has(self.volumeSnapshot)
+          - message: 'spec.supportsImport requires spec.backupStorageClasses: backups
+              are imported from a BackupStorage'
+            rule: '!has(self.supportsImport) || !self.supportsImport || (has(self.backupStorageClasses)
+              && size(self.backupStorageClasses) > 0)'
+          - message: 'spec.providerManaged.supportsPITR requires spec.backupStorageClasses:
+              PITR is configured on spec.backup.storages[] of an Instance'
+            rule: '!has(self.providerManaged) || !has(self.providerManaged.supportsPITR)
+              || !self.providerManaged.supportsPITR || (has(self.backupStorageClasses)
+              && size(self.backupStorageClasses) > 0)'
         status:
           default:
             conditions:
@@ -1661,8 +1710,8 @@ components:
                               description: |-
                                 Name uniquely identifies the schedule. The provider uses it as the
                                 schedule key on the engine and as the value of Backup.spec.scheduleName
-                                on mirrored Backup CRs. Names must be unique across all storages on
-                                the Instance.
+                                on mirrored Backup CRs. Names must be unique across all storages and
+                                the volume snapshot schedules of the Instance.
                               maxLength: 63
                               minLength: 1
                               type: string
@@ -1751,6 +1800,104 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot enables volume snapshot backups, which keep the backup
+                    as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                    to a BackupStorage. The BackupClass must support them
+                    (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                    snapshot configuration as it was and reports why on BackupConfigured
+                    and status.backup.volumeSnapshot.
+                  properties:
+                    className:
+                      description: |-
+                        ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                        Empty means the default VolumeSnapshotClass of each volume's CSI
+                        driver. Setting it requires a BackupClass whose
+                        spec.volumeSnapshot.className is Supported.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    schedules:
+                      description: |-
+                        Schedules registers recurring volume snapshot backups. Schedule names
+                        must be unique across these and the schedules of all storages.
+                      items:
+                        description: |-
+                          InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+                          backup task on the engine.
+                        properties:
+                          cron:
+                            description: |-
+                              Cron is a standard 5-field cron expression. The provider may reject
+                              expressions the engine does not support.
+                            minLength: 1
+                            type: string
+                          enabled:
+                            description: |-
+                              Enabled toggles the schedule. A disabled schedule is removed from
+                              the engine without losing its definition on the Instance.
+                            type: boolean
+                          name:
+                            description: |-
+                              Name uniquely identifies the schedule. Names must be unique across all
+                              storages and the volume snapshot schedules of the Instance.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          retention:
+                            description: |-
+                              Retention configures count-based or time-based backup retention for
+                              this schedule. Unset keeps all backups.
+                            properties:
+                              count:
+                                description: |-
+                                  Count is the number of recent backups to keep when Type is count.
+                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Omit Retention on the schedule to keep all backups.
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              duration:
+                                description: |-
+                                  Duration is the recovery window when Type is time, in the form
+                                  <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                pattern: ^[1-9][0-9]*[dwm]$
+                                type: string
+                              type:
+                                default: count
+                                description: Type selects count-based or time-based
+                                  retention.
+                                enum:
+                                - count
+                                - time
+                                type: string
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: count is required when retention type is count
+                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: duration is only allowed when retention type
+                                is time
+                              rule: 'self.type == ''count'' ? !has(self.duration)
+                                : true'
+                            - message: count is only allowed when retention type is
+                                count
+                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                            - message: duration is required when retention type is
+                                time
+                              rule: 'self.type == ''time'' ? has(self.duration) :
+                                true'
+                        required:
+                        - cron
+                        - enabled
+                        - name
+                        type: object
+                      maxItems: 10
+                      type: array
+                  type: object
               required:
               - classRef
               - enabled
@@ -1765,6 +1912,12 @@ components:
                   && s2.schedules.exists(sch2, sch2.name == sch1.name)).size() <=
                   1 && s1.schedules.filter(sch2, sch2.name == sch1.name).size() ==
                   1))'
+              - message: schedule names must be unique across volumeSnapshot.schedules
+                  and all storages
+                rule: '!has(self.volumeSnapshot) || !has(self.volumeSnapshot.schedules)
+                  || self.volumeSnapshot.schedules.all(sch1, self.volumeSnapshot.schedules.filter(sch2,
+                  sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s,
+                  has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
                 properties:
@@ -3087,7 +3240,8 @@ components:
                 must be in the same namespace, in Succeeded state, and its BackupClass
                 must be executed by the Instance's provider. Instance must
                 also have backup enabled and include a storage entry that matches the
-                storage used by the source Backup so the provider can access the data.
+                storage used by the source Backup so the provider can access the data,
+                unless the source Backup is a volume snapshot.
               properties:
                 backup:
                   description: Backup identifies the backup to restore. Required when
@@ -3877,8 +4031,8 @@ components:
                               description: |-
                                 Name uniquely identifies the schedule. The provider uses it as the
                                 schedule key on the engine and as the value of Backup.spec.scheduleName
-                                on mirrored Backup CRs. Names must be unique across all storages on
-                                the Instance.
+                                on mirrored Backup CRs. Names must be unique across all storages and
+                                the volume snapshot schedules of the Instance.
                               maxLength: 63
                               minLength: 1
                               type: string
@@ -3967,6 +4121,104 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot enables volume snapshot backups, which keep the backup
+                    as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                    to a BackupStorage. The BackupClass must support them
+                    (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                    snapshot configuration as it was and reports why on BackupConfigured
+                    and status.backup.volumeSnapshot.
+                  properties:
+                    className:
+                      description: |-
+                        ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                        Empty means the default VolumeSnapshotClass of each volume's CSI
+                        driver. Setting it requires a BackupClass whose
+                        spec.volumeSnapshot.className is Supported.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    schedules:
+                      description: |-
+                        Schedules registers recurring volume snapshot backups. Schedule names
+                        must be unique across these and the schedules of all storages.
+                      items:
+                        description: |-
+                          InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+                          backup task on the engine.
+                        properties:
+                          cron:
+                            description: |-
+                              Cron is a standard 5-field cron expression. The provider may reject
+                              expressions the engine does not support.
+                            minLength: 1
+                            type: string
+                          enabled:
+                            description: |-
+                              Enabled toggles the schedule. A disabled schedule is removed from
+                              the engine without losing its definition on the Instance.
+                            type: boolean
+                          name:
+                            description: |-
+                              Name uniquely identifies the schedule. Names must be unique across all
+                              storages and the volume snapshot schedules of the Instance.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          retention:
+                            description: |-
+                              Retention configures count-based or time-based backup retention for
+                              this schedule. Unset keeps all backups.
+                            properties:
+                              count:
+                                description: |-
+                                  Count is the number of recent backups to keep when Type is count.
+                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Omit Retention on the schedule to keep all backups.
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              duration:
+                                description: |-
+                                  Duration is the recovery window when Type is time, in the form
+                                  <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                pattern: ^[1-9][0-9]*[dwm]$
+                                type: string
+                              type:
+                                default: count
+                                description: Type selects count-based or time-based
+                                  retention.
+                                enum:
+                                - count
+                                - time
+                                type: string
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: count is required when retention type is count
+                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: duration is only allowed when retention type
+                                is time
+                              rule: 'self.type == ''count'' ? !has(self.duration)
+                                : true'
+                            - message: count is only allowed when retention type is
+                                count
+                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                            - message: duration is required when retention type is
+                                time
+                              rule: 'self.type == ''time'' ? has(self.duration) :
+                                true'
+                        required:
+                        - cron
+                        - enabled
+                        - name
+                        type: object
+                      maxItems: 10
+                      type: array
+                  type: object
               required:
               - classRef
               - enabled
@@ -3981,6 +4233,12 @@ components:
                   && s2.schedules.exists(sch2, sch2.name == sch1.name)).size() <=
                   1 && s1.schedules.filter(sch2, sch2.name == sch1.name).size() ==
                   1))'
+              - message: schedule names must be unique across volumeSnapshot.schedules
+                  and all storages
+                rule: '!has(self.volumeSnapshot) || !has(self.volumeSnapshot.schedules)
+                  || self.volumeSnapshot.schedules.all(sch1, self.volumeSnapshot.schedules.filter(sch2,
+                  sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s,
+                  has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
                 properties:
@@ -5303,7 +5561,8 @@ components:
                 must be in the same namespace, in Succeeded state, and its BackupClass
                 must be executed by the Instance's provider. Instance must
                 also have backup enabled and include a storage entry that matches the
-                storage used by the source Backup so the provider can access the data.
+                storage used by the source Backup so the provider can access the data,
+                unless the source Backup is a volume snapshot.
               properties:
                 backup:
                   description: Backup identifies the backup to restore. Required when
@@ -5724,6 +5983,21 @@ components:
                   x-kubernetes-list-map-keys:
                   - name
                   x-kubernetes-list-type: map
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot reports the volume snapshot configuration of
+                    spec.backup.volumeSnapshot.
+                  properties:
+                    message:
+                      description: Message explains Reason.
+                      type: string
+                    reason:
+                      description: |-
+                        Reason is why the volume snapshot configuration is not applied to the
+                        engine as specified, empty when it is. The engine keeps its last
+                        configuration meanwhile.
+                      type: string
+                  type: object
               type: object
             components:
               description: Components reports how many pods each component has and
@@ -6528,8 +6802,8 @@ components:
                               description: |-
                                 Name uniquely identifies the schedule. The provider uses it as the
                                 schedule key on the engine and as the value of Backup.spec.scheduleName
-                                on mirrored Backup CRs. Names must be unique across all storages on
-                                the Instance.
+                                on mirrored Backup CRs. Names must be unique across all storages and
+                                the volume snapshot schedules of the Instance.
                               maxLength: 63
                               minLength: 1
                               type: string
@@ -6618,6 +6892,104 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot enables volume snapshot backups, which keep the backup
+                    as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                    to a BackupStorage. The BackupClass must support them
+                    (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                    snapshot configuration as it was and reports why on BackupConfigured
+                    and status.backup.volumeSnapshot.
+                  properties:
+                    className:
+                      description: |-
+                        ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                        Empty means the default VolumeSnapshotClass of each volume's CSI
+                        driver. Setting it requires a BackupClass whose
+                        spec.volumeSnapshot.className is Supported.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    schedules:
+                      description: |-
+                        Schedules registers recurring volume snapshot backups. Schedule names
+                        must be unique across these and the schedules of all storages.
+                      items:
+                        description: |-
+                          InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+                          backup task on the engine.
+                        properties:
+                          cron:
+                            description: |-
+                              Cron is a standard 5-field cron expression. The provider may reject
+                              expressions the engine does not support.
+                            minLength: 1
+                            type: string
+                          enabled:
+                            description: |-
+                              Enabled toggles the schedule. A disabled schedule is removed from
+                              the engine without losing its definition on the Instance.
+                            type: boolean
+                          name:
+                            description: |-
+                              Name uniquely identifies the schedule. Names must be unique across all
+                              storages and the volume snapshot schedules of the Instance.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          retention:
+                            description: |-
+                              Retention configures count-based or time-based backup retention for
+                              this schedule. Unset keeps all backups.
+                            properties:
+                              count:
+                                description: |-
+                                  Count is the number of recent backups to keep when Type is count.
+                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Omit Retention on the schedule to keep all backups.
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              duration:
+                                description: |-
+                                  Duration is the recovery window when Type is time, in the form
+                                  <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                pattern: ^[1-9][0-9]*[dwm]$
+                                type: string
+                              type:
+                                default: count
+                                description: Type selects count-based or time-based
+                                  retention.
+                                enum:
+                                - count
+                                - time
+                                type: string
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: count is required when retention type is count
+                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: duration is only allowed when retention type
+                                is time
+                              rule: 'self.type == ''count'' ? !has(self.duration)
+                                : true'
+                            - message: count is only allowed when retention type is
+                                count
+                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                            - message: duration is required when retention type is
+                                time
+                              rule: 'self.type == ''time'' ? has(self.duration) :
+                                true'
+                        required:
+                        - cron
+                        - enabled
+                        - name
+                        type: object
+                      maxItems: 10
+                      type: array
+                  type: object
               required:
               - classRef
               - enabled
@@ -6632,6 +7004,12 @@ components:
                   && s2.schedules.exists(sch2, sch2.name == sch1.name)).size() <=
                   1 && s1.schedules.filter(sch2, sch2.name == sch1.name).size() ==
                   1))'
+              - message: schedule names must be unique across volumeSnapshot.schedules
+                  and all storages
+                rule: '!has(self.volumeSnapshot) || !has(self.volumeSnapshot.schedules)
+                  || self.volumeSnapshot.schedules.all(sch1, self.volumeSnapshot.schedules.filter(sch2,
+                  sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s,
+                  has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
                 properties:
@@ -7954,7 +8332,8 @@ components:
                 must be in the same namespace, in Succeeded state, and its BackupClass
                 must be executed by the Instance's provider. Instance must
                 also have backup enabled and include a storage entry that matches the
-                storage used by the source Backup so the provider can access the data.
+                storage used by the source Backup so the provider can access the data,
+                unless the source Backup is a volume snapshot.
               properties:
                 backup:
                   description: Backup identifies the backup to restore. Required when

@@ -157,6 +157,8 @@ const (
 	FlagBackupClass = "class"
 	// FlagBackupStorage is the name of the BackupStorage flag.
 	FlagBackupStorage = "storage"
+	// FlagBackupVolumeSnapshot is the name of the volume snapshot backup flag.
+	FlagBackupVolumeSnapshot = "volume-snapshot"
 	// FlagBackupName is the name of the backup name flag.
 	FlagBackupName = "name"
 	// FlagBackupDeletionPolicy is the name of the deletion-policy flag.

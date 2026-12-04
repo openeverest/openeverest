@@ -427,6 +427,10 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 			startsBackupsAt = fmt.Sprintf("spec.backup.storages[%d]", i)
 		}
 	}
+	// Volume snapshot schedules sit outside any storage entry.
+	if startsBackupsAt == "" && volumeSnapshotBackupsChanged(backup, current) {
+		startsBackupsAt = "spec.backup.volumeSnapshot"
+	}
 	if requireBackupCreate && startsBackupsAt != "" {
 		object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 		if err := denied.add(h.requireAt(ctx, startsBackupsAt, rbac.ResourceBackups, rbac.ActionCreate, object)); err != nil {
@@ -434,6 +438,19 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 		}
 	}
 	return denied.err()
+}
+
+func volumeSnapshotBackupsChanged(backup, current *corev1alpha1.InstanceBackupSpec) bool {
+	schedules := volumeSnapshotSchedules(backup)
+	return len(schedules) > 0 &&
+		((backup.Enabled && !current.Enabled) || !reflect.DeepEqual(schedules, volumeSnapshotSchedules(current)))
+}
+
+func volumeSnapshotSchedules(backup *corev1alpha1.InstanceBackupSpec) []corev1alpha1.InstanceVolumeSnapshotSchedule {
+	if backup.VolumeSnapshot == nil {
+		return nil
+	}
+	return backup.VolumeSnapshot.Schedules
 }
 
 // startsBackups reports whether storage adds, changes or switches on a

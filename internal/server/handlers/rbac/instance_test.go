@@ -1691,6 +1691,18 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		{desc: "removing schedules needs no backups create", mutate: func(i *corev1alpha1.Instance) {
 			i.Spec.Backup.Storages[0].Schedules = nil
 		}},
+		{desc: "adding a volume snapshot schedule requires backups create", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Backup.Storages = nil
+			i.Spec.Backup.VolumeSnapshot = &corev1alpha1.InstanceBackupVolumeSnapshot{
+				Schedules: []corev1alpha1.InstanceVolumeSnapshotSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
+			}
+		}, wantDeny: true},
+		{desc: "adding a volume snapshot schedule with backups create", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Backup.Storages = nil
+			i.Spec.Backup.VolumeSnapshot = &corev1alpha1.InstanceBackupVolumeSnapshot{
+				Schedules: []corev1alpha1.InstanceVolumeSnapshotSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
+			}
+		}, policy: []string{createBackups}},
 		{desc: "adding a data source from another instance without read-connection", mutate: func(i *corev1alpha1.Instance) {
 			i.Spec.DataSource = fromBackup
 		}, policy: []string{createRestore, readSource}, wantDeny: true},

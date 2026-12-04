@@ -183,7 +183,8 @@ spec:
               parameters:
                 description: |-
                   Parameters is the backup-time structured configuration validated
-                  against the BackupClass's .spec.parametersSchema.
+                  against the BackupClass's .spec.parametersSchema. It is not used for
+                  volume snapshot backups.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
               scheduleName:
@@ -199,7 +200,9 @@ spec:
                   StorageRef references a BackupStorage in the same namespace that
                   defines where the backup data is written. For ProviderManaged classes
                   the referenced storage must already be registered on the Instance via
-                  .spec.backup.storages so the engine can write to it.
+                  .spec.backup.storages so the engine can write to it. Exactly one of
+                  storageRef and volumeSnapshot is set; External backups always set
+                  storageRef.
                 properties:
                   name:
                     description: Name of the referenced object.
@@ -211,15 +214,28 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+              volumeSnapshot:
+                description: |-
+                  VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                  VolumeSnapshots of the Instance's volumes rather than written to a
+                  BackupStorage. The BackupClass must support volume snapshots
+                  (spec.volumeSnapshot), and the snapshots are taken as configured in
+                  the Instance's spec.backup.volumeSnapshot.
+                type: object
             required:
             - classRef
             - origin
-            - storageRef
             type: object
             x-kubernetes-validations:
             - message: deletionPolicy Delete is not allowed when origin.type is External;
                 use Retain
               rule: self.origin.type != 'External' || self.deletionPolicy != 'Delete'
+            - message: exactly one of storageRef or volumeSnapshot is required
+              rule: has(self.storageRef) != has(self.volumeSnapshot)
+            - message: storageRef is required when origin.type is External
+              rule: self.origin.type != 'External' || has(self.storageRef)
+            - message: parameters are not allowed with volumeSnapshot
+              rule: '!has(self.volumeSnapshot) || !has(self.parameters)'
           status:
             description: BackupStatus defines the observed state of Backup.
             properties:
