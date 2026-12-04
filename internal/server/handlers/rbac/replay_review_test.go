@@ -15,11 +15,13 @@
 package rbac
 
 import (
+	"context"
 	"errors"
 	"slices"
 
 	"github.com/stretchr/testify/assert"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 )
@@ -41,12 +43,17 @@ import (
 //
 // A review that is allowed while the handler denies is consistent when the
 // handler's causes are all on parts of the body the review does not name,
-// such as a monitoring destination a picker offers. Calls that fail other
-// than by a denial, lists, and items a review does not answer yet (scope
-// and preset questions) are not compared.
+// such as a monitoring destination a picker offers, or the edits of a
+// preset copy the review answers conditional. Calls that fail other than
+// by a denial, lists, and items a review does not answer yet (scope
+// questions) are not compared.
 //
-// The reviewer has no handler to fetch through, so every comparison also
-// shows the review read nothing.
+// The reviewer has no handler to fetch through, only the presets the
+// test's next answers, so every comparison also shows the review read
+// nothing else. A copy of a preset is asked about with the preset the
+// request names, and, for a data source from a backup, with the instance
+// the backup was taken from as sourceInstance, as a client names it from
+// the backup it renders.
 //
 // TODO(openeverest#3818): also compare with the outcome of the same
 // request with dryRun=Authorization.
@@ -72,7 +79,13 @@ func (r *replayHandler) compareReview(c *replayCall, err error) {
 			bound[name] = value
 		}
 	}
-	rev := &reviewer{authorizer: r.h.authorizer, user: user}
+	next := r.shadow().next
+	if bound["clusterInstancePreset"] != "" && bound["sourceBackup"] != "" && bound["sourceInstance"] == "" {
+		if backup, err := next.GetBackup(c.ctx, c.cluster, bound["namespace"], bound["sourceBackup"]); err == nil && backup.Spec.Origin.InstanceRef != nil {
+			bound["sourceInstance"] = backup.Spec.Origin.InstanceRef.Name
+		}
+	}
+	rev := &reviewer{authorizer: r.h.authorizer, user: user, presets: presetsByName{next: next, params: bound}}
 	got := rev.review(c.ctx, api.SelfAccessReviewItem{Id: c.op.ID, Operation: c.op.ID, Params: &bound})
 	answer := got.answer
 	if *answer.Decision == api.SelfAccessReviewAnswerDecisionError {
@@ -127,4 +140,33 @@ func sameGrant(want handlers.Cause) func(handlers.Cause) bool {
 		}
 		return slices.Equal(c.Required, want.Required)
 	}
+}
+
+// presetsByName lists the preset a review item names, as the test's next
+// answers when it is got by name.
+type presetsByName struct {
+	next   handlers.Handler
+	params map[string]string
+}
+
+func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespace, _ string) (*corev1alpha1.InstancePresetList, error) {
+	name := p.params["instancePreset"]
+	preset, err := p.next.GetInstancePreset(ctx, cluster, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	item := *preset.DeepCopy()
+	item.SetName(name)
+	return &corev1alpha1.InstancePresetList{Items: []corev1alpha1.InstancePreset{item}}, nil
+}
+
+func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, _ string) (*corev1alpha1.ClusterInstancePresetList, error) {
+	name := p.params["clusterInstancePreset"]
+	preset, err := p.next.GetClusterInstancePreset(ctx, cluster, name)
+	if err != nil {
+		return nil, err
+	}
+	item := *preset.DeepCopy()
+	item.SetName(name)
+	return &corev1alpha1.ClusterInstancePresetList{Items: []corev1alpha1.ClusterInstancePreset{item}}, nil
 }
