@@ -26,6 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
@@ -477,4 +478,79 @@ func TestRun_Unhealthy(t *testing.T) {
 
 	err := s.Run(context.Background())
 	require.NoError(t, err)
+}
+
+func TestCollectV2Status(t *testing.T) {
+	readyDeployment := func(name string) *appsv1.Deployment {
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:       name,
+				Namespace:  "test-ns",
+				Generation: 1,
+			},
+			Status: appsv1.DeploymentStatus{
+				Replicas:           1,
+				ReadyReplicas:      1,
+				UpdatedReplicas:    1,
+				ObservedGeneration: 1,
+			},
+		}
+	}
+
+	server := readyDeployment(common.PerconaEverestDeploymentName)
+	server.CreationTimestamp = metav1.Now()
+	server.Spec.Template.Spec.Containers = []corev1.Container{{
+		Name:  common.EverestContainerNameInDeployment,
+		Image: "ghcr.io/openeverest/everest-server:v2.0.0-alpha.1",
+	}}
+
+	provider := &corev1alpha1.Provider{
+		ObjectMeta: metav1.ObjectMeta{Name: "percona-postgresql-operator"},
+		Spec: corev1alpha1.ProviderSpec{
+			Release: &corev1alpha1.Release{Version: "0.1.0"},
+		},
+		Status: corev1alpha1.ProviderStatus{ContractVersion: "2.0.0"},
+	}
+
+	builder := fakeclient.NewClientBuilder().
+		WithScheme(kubernetes.CreateScheme()).
+		WithObjects(
+			server,
+			readyDeployment("everest-controller"),
+			readyDeployment("everest-plugin-hub"),
+			provider,
+		)
+	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").
+		WithKubernetesClient(builder.Build())
+	s := &Status{l: zap.NewNop().Sugar(), kubeClient: k}
+
+	result, err := s.collect(context.Background())
+	require.NoError(t, err)
+	assert.True(t, result.Healthy)
+	assert.Len(t, result.Components, 3)
+	assert.Empty(t, result.Operators, "v2 must not report v1 OLM operators")
+	require.Len(t, result.Providers, 1)
+	assert.Equal(t, "percona-postgresql-operator", result.Providers[0].Name)
+	assert.Equal(t, "0.1.0", result.Providers[0].Version)
+	assert.True(t, result.Providers[0].Ready)
+}
+
+func TestCollectV2StatusWithoutOptionalPluginHub(t *testing.T) {
+	server := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: common.PerconaEverestDeploymentName, Namespace: "test-ns", Generation: 1, CreationTimestamp: metav1.Now()},
+		Spec:       appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: common.EverestContainerNameInDeployment, Image: "ghcr.io/openeverest/everest-server:v2.0.0-alpha.1"}}}}},
+		Status:     appsv1.DeploymentStatus{Replicas: 1, ReadyReplicas: 1, UpdatedReplicas: 1, ObservedGeneration: 1},
+	}
+	controller := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "everest-controller", Namespace: "test-ns", Generation: 1},
+		Status:     appsv1.DeploymentStatus{Replicas: 1, ReadyReplicas: 1, UpdatedReplicas: 1, ObservedGeneration: 1},
+	}
+	provider := &corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "provider"}, Status: corev1alpha1.ProviderStatus{ContractVersion: "2.0.0"}}
+	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(
+		fakeclient.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).WithObjects(server, controller, provider).Build(),
+	)
+	result, err := (&Status{l: zap.NewNop().Sugar(), kubeClient: k}).collect(context.Background())
+	require.NoError(t, err)
+	assert.True(t, result.Healthy)
+	assert.Len(t, result.Components, 2)
 }

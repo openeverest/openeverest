@@ -81,7 +81,16 @@ type OverallStatus struct {
 	Healthy        bool              `json:"healthy"`
 	Components     []ComponentStatus `json:"components"`
 	Operators      []OperatorStatus  `json:"operators"`
+	Providers      []ProviderStatus  `json:"providers,omitempty"`
 	Namespaces     []string          `json:"namespaces"`
+}
+
+// ProviderStatus represents the runtime status of an installed v2 provider.
+type ProviderStatus struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Ready   bool   `json:"ready"`
+	Message string `json:"message,omitempty"`
 }
 
 // NewStatus returns a new Status struct.
@@ -104,34 +113,10 @@ func NewStatus(cfg Config, l *zap.SugaredLogger) (*Status, error) {
 
 // Run executes the status check.
 func (s *Status) Run(ctx context.Context) error {
-	result := &OverallStatus{
-		Healthy: true,
-	}
-
-	// Get Everest version.
-	ev, err := version.EverestVersionFromDeployment(ctx, s.kubeClient, s.kubeClient.Namespace())
+	result, err := s.collect(ctx)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			result.EverestVersion = "[NOT INSTALLED]"
-			result.Healthy = false
-		} else {
-			return fmt.Errorf("failed to get Everest version: %w", err)
-		}
-	} else {
-		result.EverestVersion = fmt.Sprintf("v%s", ev.String())
+		return err
 	}
-
-	// Check core components.
-	s.checkCoreComponents(ctx, result)
-
-	// Check OLM components.
-	s.checkOLMComponents(ctx, result)
-
-	// Check database operators.
-	s.checkDatabaseOperators(ctx, result)
-
-	// Get managed namespaces.
-	s.getManagedNamespaces(ctx, result)
 
 	// Print results.
 	if s.cfg.JSON {
@@ -145,6 +130,111 @@ func (s *Status) Run(ctx context.Context) error {
 	}
 	s.printPretty(result)
 	return nil
+}
+
+func (s *Status) collect(ctx context.Context) (*OverallStatus, error) {
+	result := &OverallStatus{
+		Healthy: true,
+	}
+
+	// Get Everest version.
+	ev, err := version.EverestVersionFromDeployment(ctx, s.kubeClient, s.kubeClient.Namespace())
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			result.EverestVersion = "[NOT INSTALLED]"
+			result.Healthy = false
+		} else {
+			return nil, fmt.Errorf("failed to get Everest version: %w", err)
+		}
+	} else {
+		result.EverestVersion = fmt.Sprintf("v%s", ev.String())
+	}
+
+	isV2 := false
+	if ev != nil {
+		segments := ev.Segments()
+		isV2 = len(segments) > 0 && segments[0] >= 2
+	}
+	if isV2 {
+		// OpenEverest v2 uses a controller and Provider resources; it does not
+		// use the v1 operator, OLM, or bundled database operators.
+		s.checkV2CoreComponents(ctx, result)
+		s.checkProviders(ctx, result)
+	} else {
+		// Preserve the v1 checks for clusters still running the v1 release line.
+		s.checkCoreComponents(ctx, result)
+		s.checkOLMComponents(ctx, result)
+		s.checkDatabaseOperators(ctx, result)
+	}
+
+	// Get managed namespaces.
+	s.getManagedNamespaces(ctx, result)
+	return result, nil
+}
+
+func (s *Status) checkV2CoreComponents(ctx context.Context, result *OverallStatus) {
+	coreDeployments := []string{
+		common.PerconaEverestDeploymentName,
+		"everest-controller",
+	}
+
+	for _, name := range coreDeployments {
+		component := s.checkDeployment(ctx, name, s.kubeClient.Namespace())
+		result.Components = append(result.Components, component)
+		if !component.Ready {
+			result.Healthy = false
+		}
+	}
+
+	// Plugin Hub is optional in v2 installations. Report it when deployed, but
+	// do not mark an otherwise healthy installation broken when it is disabled.
+	pluginHub, err := s.kubeClient.GetDeployment(ctx, types.NamespacedName{
+		Name:      "everest-plugin-hub",
+		Namespace: s.kubeClient.Namespace(),
+	})
+	if err == nil {
+		component := s.checkDeployment(ctx, pluginHub.Name, s.kubeClient.Namespace())
+		result.Components = append(result.Components, component)
+		if !component.Ready {
+			result.Healthy = false
+		}
+	} else if !k8serrors.IsNotFound(err) {
+		result.Components = append(result.Components, ComponentStatus{
+			Name:      "everest-plugin-hub",
+			Namespace: s.kubeClient.Namespace(),
+			Message:   fmt.Sprintf("error: %v", err),
+		})
+		result.Healthy = false
+	}
+}
+
+func (s *Status) checkProviders(ctx context.Context, result *OverallStatus) {
+	providers, err := s.kubeClient.ListProviders(ctx)
+	if err != nil {
+		s.l.Debugf("Failed to list providers: %v", err)
+		result.Providers = append(result.Providers, ProviderStatus{
+			Name:    "providers",
+			Ready:   false,
+			Message: fmt.Sprintf("failed to list providers: %v", err),
+		})
+		result.Healthy = false
+		return
+	}
+
+	for _, provider := range providers.Items {
+		status := ProviderStatus{
+			Name:  provider.Name,
+			Ready: provider.Status.ContractVersion != "",
+		}
+		if provider.Spec.Release != nil {
+			status.Version = provider.Spec.Release.Version
+		}
+		if !status.Ready {
+			status.Message = "provider runtime has not reported its contract version"
+			result.Healthy = false
+		}
+		result.Providers = append(result.Providers, status)
+	}
 }
 
 func (s *Status) checkCoreComponents(ctx context.Context, result *OverallStatus) {
@@ -330,6 +420,20 @@ func (s *Status) printPretty(result *OverallStatus) {
 				status = "❌ Not Ready"
 			}
 			_, _ = fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\n", op.Name, op.Namespace, op.Version, status, op.Message)
+		}
+		_ = w.Flush()
+	}
+
+	if len(result.Providers) > 0 {
+		_, _ = fmt.Fprintln(out, "\nProviders:")
+		w = tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+		_, _ = fmt.Fprintln(w, "  NAME\tVERSION\tSTATUS\tMESSAGE")
+		for _, provider := range result.Providers {
+			status := "✅ Ready"
+			if !provider.Ready {
+				status = "❌ Not Ready"
+			}
+			_, _ = fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", provider.Name, provider.Version, status, provider.Message)
 		}
 		_ = w.Flush()
 	}
