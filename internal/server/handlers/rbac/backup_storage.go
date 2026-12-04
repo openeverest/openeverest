@@ -23,6 +23,7 @@ import (
 	jsonpatch "github.com/evanphx/json-patch/v5"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
@@ -126,13 +127,15 @@ func (h *rbacHandler) storageClassReadable(ctx context.Context, cluster, _ strin
 	return h.requireRef(ctx, "spec.backupStorageClassRef.name", rbac.ResourceBackupStorageClasses, rbac.ActionRead, class)
 }
 
-// credentialsUsable is a hook of createBackupStorage: the caller must use
-// every Secret the new storage names, as the storage hands their contents
-// to whatever it is attached to.
+// credentialsUsable is a hook of createBackupStorage and
+// createMonitoringDestination: the caller must use every Secret the new
+// object names, whose contents it sends on or trusts.
 func (h *rbacHandler) credentialsUsable(ctx context.Context, cluster, namespace string, body any) error {
 	var refs []secretRef
 	switch body := body.(type) {
 	case *backupv1alpha1.BackupStorage:
+		refs = secretRefs(body.Spec.Authentication, body.Spec.TLS)
+	case *monitoringv1alpha1.MonitoringDestination:
 		refs = secretRefs(body.Spec.Authentication, body.Spec.TLS)
 	default:
 		return fmt.Errorf("credentialsUsable: unexpected body %T", body)
