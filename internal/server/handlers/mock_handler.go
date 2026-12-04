@@ -299,6 +299,36 @@ func (_m *MockHandler) CreateSecret(ctx context.Context, cluster string, namespa
 	return r0, r1
 }
 
+// CreateSelfAccessReview provides a mock function with given fields: ctx, review
+func (_m *MockHandler) CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
+	ret := _m.Called(ctx, review)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateSelfAccessReview")
+	}
+
+	var r0 *api.SelfAccessReview
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error)); ok {
+		return rf(ctx, review)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, *api.SelfAccessReviewRequest) *api.SelfAccessReview); ok {
+		r0 = rf(ctx, review)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*api.SelfAccessReview)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, *api.SelfAccessReviewRequest) error); ok {
+		r1 = rf(ctx, review)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // DeleteBackup provides a mock function with given fields: ctx, cluster, namespace, name, params
 func (_m *MockHandler) DeleteBackup(ctx context.Context, cluster string, namespace string, name string, params *api.DeleteBackupParams) error {
 	ret := _m.Called(ctx, cluster, namespace, name, params)
@@ -1079,6 +1109,36 @@ func (_m *MockHandler) GetUserPermissions(ctx context.Context) (*api.UserPermiss
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*api.UserPermissions)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// GetWhoAmI provides a mock function with given fields: ctx
+func (_m *MockHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetWhoAmI")
+	}
+
+	var r0 *api.WhoAmI
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) (*api.WhoAmI, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) *api.WhoAmI); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*api.WhoAmI)
 		}
 	}
 
