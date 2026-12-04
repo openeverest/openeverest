@@ -24,6 +24,7 @@ import { useUiGeneratorContext } from '../ui-generator-context';
 import { getMappedParams, MappedFieldProps } from './utils/get-mapped-params';
 import { resolveValidationForMode } from '../utils/validation/resolve-validation-for-mode';
 import { buildFieldProps } from './utils/build-field-props';
+import { applyRenderOverrides } from './utils/apply-render-overrides';
 import { applyFieldWrappers } from './utils/field-wrappers';
 
 type ComponentByType<T extends Component['uiType']> = Extract<
@@ -61,8 +62,11 @@ const UIComponent: React.FC<ComponentProps> = ({ item, name }) => {
     ) : null;
   }
 
-  const { uiType, fieldParams, validation } = item;
-  const isDisabled = !!loadingDefaultsForEdition || !!fieldParams?.disabled;
+  const { uiType, fieldParams, validation, _renderOverrides } = item;
+  const isDisabled =
+    !!loadingDefaultsForEdition ||
+    !!fieldParams?.disabled ||
+    !!_renderOverrides?.disabled;
   const resolvedValidation = resolveValidationForMode(validation, formMode);
   const errorObj = get(errors, name);
   const error = errorObj?.message as string | undefined;
@@ -75,7 +79,7 @@ const UIComponent: React.FC<ComponentProps> = ({ item, name }) => {
   const mappedProps = getMappedParams(uiType, fieldParams, resolvedValidation);
   const finalProps = buildFieldProps(
     uiType,
-    mappedProps as MappedFieldProps,
+    applyRenderOverrides(mappedProps as MappedFieldProps, _renderOverrides),
     isDisabled
   );
 
@@ -99,7 +103,7 @@ const UIComponent: React.FC<ComponentProps> = ({ item, name }) => {
     children
   );
 
-  return <>{applyFieldWrappers(fieldElement, item)}</>;
+  return <>{applyFieldWrappers(fieldElement, item, name)}</>;
 };
 
 export default UIComponent;
