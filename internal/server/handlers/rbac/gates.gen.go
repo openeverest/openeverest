@@ -32,6 +32,14 @@ func (h *rbacHandler) GetCluster(ctx context.Context, name string) (*api.Cluster
 	return h.next.GetCluster(ctx, name)
 }
 
+// GetClusterInstancePreset is the generated gate of getClusterInstancePreset: cluster-instance-presets:read on {cluster}/{name}.
+func (h *rbacHandler) GetClusterInstancePreset(ctx context.Context, cluster string, name string) (*corev1alpha1.ClusterInstancePreset, error) {
+	if err := h.require(ctx, rbac.ResourceClusterInstancePresets, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetClusterInstancePreset(ctx, cluster, name)
+}
+
 // GetMonitoringClass is the generated gate of getMonitoringClass: monitoring-classes:read on {cluster}/{name}.
 func (h *rbacHandler) GetMonitoringClass(ctx context.Context, cluster string, name string) (*monitoringv1alpha1.MonitoringClass, error) {
 	if err := h.require(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
@@ -65,6 +73,25 @@ func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster string, pro
 	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListClusterInstancePresets is the generated gate of listClusterInstancePresets: cluster-instance-presets:read on {cluster}/{name}, item by item.
+func (h *rbacHandler) ListClusterInstancePresets(ctx context.Context, cluster string, provider string) (*corev1alpha1.ClusterInstancePresetList, error) {
+	list, err := h.next.ListClusterInstancePresets(ctx, cluster, provider)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListClusterInstancePresets failed: %w", err), &corev1alpha1.ClusterInstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceClusterInstancePresets)
+	}
+	filtered := make([]corev1alpha1.ClusterInstancePreset, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceClusterInstancePresets, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
