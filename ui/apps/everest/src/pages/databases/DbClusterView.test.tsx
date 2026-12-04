@@ -15,39 +15,81 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ThemeContextProvider, everestThemeOptions } from '@percona/design';
+import { mockInstances } from 'hooks/api/db-instances/__mocks__/useDbInstanceList';
+import { Messages as EmptyDatabasesMessages } from 'components/empty-state-databases/messages';
+import { Messages as EmptyNamespacesMessages } from 'components/empty-state-namespaces/messages';
 import { DbClusterView } from './DbClusterView';
-vi.mock('hooks/api/db-instances/useDbInstanceList');
+import { Messages } from './dbClusterView.messages';
 
-// NOTE: the mocked hook must return a STABLE reference across renders, like
-// react-query does in production. `useNamespacePermissionsForResource` (used by
-// DbClusterView) derives a `useCallback` from `namespaces`; a fresh array on
-// every render would retrigger its effect -> setState -> re-render loop.
-vi.mock('hooks/api/namespaces/useNamespaces', () => {
-  const result = { data: ['default'], isLoading: false };
-  return { useNamespaces: () => result };
-});
+const mocks = vi.hoisted(() => ({
+  getNamespaces: vi.fn(),
+  getDbInstances: vi.fn(),
+  getProviders: vi.fn(),
+  rbac: {
+    canCreate: ['default'],
+    canRead: ['default'],
+    canUpdate: [] as string[],
+    canDelete: [] as string[],
+    isLoading: false,
+    isPermissionsLoading: false,
+  },
+  catalog: {
+    isLoading: false,
+    providerMeta: new Map(),
+    catalogProviders: [],
+    getProviderMeta: () => undefined,
+  },
+  backupClasses: {
+    data: [],
+    isLoading: false,
+  },
+}));
 
-vi.mock('hooks/api/providers/useProviders', () => ({
-  useProviders: () => ({ data: [] }),
+vi.mock('api/namespaces', () => ({
+  getNamespacesFn: (cluster: string) => mocks.getNamespaces(cluster),
+}));
+
+vi.mock('api/instanceApi', () => ({
+  getDbInstancesFn: (cluster: string, namespace: string) =>
+    mocks.getDbInstances(cluster, namespace),
+}));
+
+vi.mock('api/providers', () => ({
+  getProvidersFn: () => mocks.getProviders(),
+}));
+
+vi.mock('hooks/api/extension-catalog', () => ({
+  useExtensionCatalog: () => mocks.catalog,
+}));
+
+vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
+  useImportBackupClasses: () => mocks.backupClasses,
+}));
+
+vi.mock('hooks/rbac', () => ({
+  useNamespacePermissionsForResource: () => mocks.rbac,
 }));
 
 vi.mock('components/db-actions/db-actions', () => ({
   DbActions: () => null,
 }));
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false } },
-});
-
 function renderWithRouter() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
   const router = createMemoryRouter(
     [
       {
         path: '/databases',
         element: (
-          <QueryClientProvider client={queryClient}>
-            <DbClusterView />
-          </QueryClientProvider>
+          <ThemeContextProvider themeOptions={everestThemeOptions}>
+            <QueryClientProvider client={queryClient}>
+              <DbClusterView />
+            </QueryClientProvider>
+          </ThemeContextProvider>
         ),
       },
       {
@@ -59,21 +101,30 @@ function renderWithRouter() {
   );
 
   render(<RouterProvider router={router} />);
-  return router;
+  return { router, queryClient };
 }
 
-describe('DbClusterView navigation', () => {
-  it('navigates to the instance overview when a table row is clicked', async () => {
-    const router = renderWithRouter();
+describe('DbClusterView', () => {
+  beforeEach(() => {
+    mocks.getNamespaces.mockReset();
+    mocks.getDbInstances.mockReset();
+    mocks.getProviders.mockReset();
 
-    // Wait for the table data row to appear
+    mocks.getNamespaces.mockResolvedValue(['default']);
+    mocks.getDbInstances.mockResolvedValue({ items: [mockInstances[0]] });
+    mocks.getProviders.mockResolvedValue({
+      items: [{ metadata: { name: 'psmdb-provider' } }],
+    });
+  });
+
+  it('navigates to the instance overview when a table row is clicked', async () => {
+    const { router } = renderWithRouter();
+
     await waitFor(() => {
-      // The table should have more than just the header row
       const rows = screen.getAllByRole('row');
       expect(rows.length).toBeGreaterThan(1);
     });
 
-    // Click the first data row (index 0 is the header)
     const rows = screen.getAllByRole('row');
     const dataRow =
       rows.find((row) => row.getAttribute('data-index') === '0') ?? rows[1];
@@ -87,7 +138,7 @@ describe('DbClusterView navigation', () => {
   });
 
   it('navigates to the correct overview URL containing namespace and instance name', async () => {
-    const router = renderWithRouter();
+    const { router } = renderWithRouter();
 
     await waitFor(() => {
       expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
@@ -104,5 +155,141 @@ describe('DbClusterView navigation', () => {
       expect(pathname).toContain('/psmdb-primary');
       expect(pathname).toMatch(/\/overview$/);
     });
+  });
+
+  it('shows an error with Retry instead of no-namespaces when namespaces fail, and recovers on Retry', async () => {
+    let resolveRetry!: (value: string[]) => void;
+    mocks.getNamespaces
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<string[]>((resolve) => {
+            resolveRetry = resolve;
+          })
+      );
+
+    renderWithRouter();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(Messages.loadError);
+    expect(
+      screen.queryByText(EmptyNamespacesMessages.noNamespaces)
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: Messages.retry }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Retry/ })).toBeDisabled();
+    });
+
+    resolveRetry(['default']);
+
+    expect(await screen.findByText('psmdb-primary')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows an error with Retry instead of empty databases when instances fail, and recovers to the empty state', async () => {
+    mocks.getDbInstances
+      .mockRejectedValueOnce(new Error('503'))
+      .mockResolvedValueOnce({ items: [] });
+
+    renderWithRouter();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(Messages.loadError);
+    expect(
+      screen.queryByText(EmptyDatabasesMessages.createFirstResource)
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: Messages.retry }));
+
+    expect(
+      await screen.findByText(EmptyDatabasesMessages.createFirstResource)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the no-namespaces empty state when namespaces succeeds with an empty list', async () => {
+    mocks.getNamespaces.mockResolvedValueOnce([]);
+
+    renderWithRouter();
+
+    expect(
+      await screen.findByText(EmptyNamespacesMessages.noNamespaces)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(Messages.loadError)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: Messages.retry })
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps loaded instances visible with a partial error alert when one namespace fails, then clears on Retry', async () => {
+    mocks.getNamespaces.mockResolvedValue(['default', 'ns-2']);
+    mocks.getDbInstances.mockImplementation(
+      async (_cluster: string, namespace: string) => {
+        if (namespace === 'default') {
+          return { items: [mockInstances[0]] };
+        }
+        throw new Error('502');
+      }
+    );
+
+    renderWithRouter();
+
+    expect(await screen.findByText('psmdb-primary')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      Messages.partialLoadError
+    );
+
+    mocks.getDbInstances.mockImplementation(
+      async (_cluster: string, namespace: string) => ({
+        items: namespace === 'default' ? [mockInstances[0]] : [],
+      })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: Messages.retry }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('psmdb-primary')).toBeInTheDocument();
+  });
+
+  it('keeps cached instances visible with a refresh error alert when namespaces refetch fails, then clears on Retry', async () => {
+    const { queryClient } = renderWithRouter();
+
+    expect(await screen.findByText('psmdb-primary')).toBeInTheDocument();
+
+    mocks.getNamespaces.mockRejectedValueOnce(new Error('network error'));
+    await queryClient.refetchQueries();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      Messages.refreshError
+    );
+    expect(screen.getByText('psmdb-primary')).toBeInTheDocument();
+
+    mocks.getNamespaces.mockResolvedValueOnce(['default']);
+    fireEvent.click(screen.getByRole('button', { name: Messages.retry }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('psmdb-primary')).toBeInTheDocument();
+  });
+
+  it('transitions from loaded instances to the error state if instances fail mid-session', async () => {
+    const { queryClient } = renderWithRouter();
+
+    expect(await screen.findByText('psmdb-primary')).toBeInTheDocument();
+
+    mocks.getDbInstances.mockRejectedValueOnce(new Error('503'));
+    await queryClient.refetchQueries();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      Messages.loadError
+    );
+    expect(
+      screen.queryByText(EmptyDatabasesMessages.createFirstResource)
+    ).not.toBeInTheDocument();
   });
 });
