@@ -20,6 +20,7 @@ import {
   GroupType,
   SelectFieldParams,
   TopologyUISchemas,
+  isComponentGroup,
   isMapComponent,
 } from '../../ui-generator.types';
 import { Provider } from 'shared-types/api.types';
@@ -43,6 +44,7 @@ import {
   resolveMapFields,
   toMapRow,
 } from '../map-field';
+import { lintGroupModes } from '../group-modes';
 import { stripEngineKeys } from './strip-engine-keys';
 
 const describeIgnoredMap = ({
@@ -116,10 +118,7 @@ const preprocessComponent = (
   providerObject?: Provider,
   formMode?: FormMode
 ): Component | ComponentGroup => {
-  if (
-    (item.uiType === 'group' || item.uiType === 'hidden') &&
-    'components' in item
-  ) {
+  if (isComponentGroup(item)) {
     const resolution = resolveToggleable(item, keyPath, scope);
     const warning = describeDegrade(resolution);
     if (warning && import.meta.env.DEV) {
@@ -289,6 +288,10 @@ export const preprocessSchema = (
         lintMapFields(withMaps).forEach(({ keyPath, message }) =>
           // eslint-disable-next-line no-console
           console.warn(`[UISchema] Field "${keyPath}" ${message}.`)
+        );
+        lintGroupModes(declared).forEach(({ keyPath, message }) =>
+          // eslint-disable-next-line no-console
+          console.warn(`[UISchema] Group "${keyPath}" ${message}.`)
         );
       }
       const scope = createToggleableScope(withMaps);

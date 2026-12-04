@@ -15,6 +15,7 @@
 - [Mode-Aware Overrides](#mode-aware-overrides)
   - [Component-level modes](#component-level-modes)
   - [FieldParams-level modes](#fieldparams-level-modes)
+  - [Group-level modes](#group-level-modes)
   - [Validation-level modes](#validation-level-modes)
 - Field Types
   - [Map Field](components/map-field.md) (Tech Preview)
@@ -132,7 +133,7 @@ basicInfo:
 - **Key**: A unique identifier for the component (used for internal references)
 - **Value**: Either a single field or a group of nested fields or groups.
 
-Keys starting with `_` (e.g. `_row`, `_toggleable`) are reserved for the engine, which derives
+Keys starting with `_` (e.g. `_row`, `_toggleable`, `_disabled`) are reserved for the engine, which derives
 them while reading the schema. A component that sets one has it ignored, and
 `provider-sdk generate` rejects the schema (rule `reserved-key`).
 
@@ -174,6 +175,7 @@ A **ComponentGroup** allows you to group multiple components together with custo
 - **`groupType`** (optional). For a detailed description of the type of groups and their use, see [Groups](groups.md).
 - **`label`** (optional): Display label for the group.
 - **`description`** (optional): Description text for the group
+- **`modes`** (optional): Per-mode group overrides (`hidden` / `disabled`). See [Group-level modes](#group-level-modes).
 
 The label and description display format may look different for different groups. A detailed description can be found in [Groups](groups.md).
 
@@ -266,6 +268,50 @@ dbName:
         disabled: true
         helperText: Name cannot be changed after creation
 ```
+
+### Group-level modes
+
+Use a group's `modes` to hide or lock a whole section per form mode — without repeating the
+flag on every child. Applies to every group (no `groupType`, `line`, `bordered`, `accordion`,
+`toggleable`).
+
+| Flag       | Effect                                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`   | Group and descendants are **not rendered**. Existing instance values are **passthrough** (kept as-is on submit).                              |
+| `disabled` | Group renders **read-only**; `disabled` **cascades** to every descendant field, widget, and the toggleable switch. Children cannot re-enable. |
+
+A `disabled` group shows no reason of its own for the lock. To tell the user why, set
+`fieldParams.modes.<mode>.helperText` on the fields that matter, as in the
+[field-level example](#fieldparams-level-modes) above.
+
+This is **not** the same as turning a `toggleable` group off: an off toggleable **removes** its
+paths from the payload; group `modes` only change visibility / editability and **keep** the data.
+
+```yaml
+monitoring:
+  uiType: group
+  groupType: bordered
+  label: Monitoring
+  modes:
+    restore: { hidden: true } # section + children not shown in restore
+    edit: { disabled: true } # section shown but read-only (children disabled)
+  components:
+    endpoint:
+      uiType: select
+      path: spec.monitoring.monitoringConfigName
+    interval:
+      uiType: number
+      path: spec.monitoring.scrapeIntervalSeconds
+  componentsOrder: [endpoint, interval]
+```
+
+Only `new`, `edit`, `restore` and `import` are form modes, and only `hidden` and `disabled` are
+read from a mode. Both must be `true` or `false`: the UI treats any other truthy value (such as the
+text `"false"`). Each mode takes a map of flags: `restore: true` is not `restore: { hidden: true }`.
+A mode that isn't a form mode (`restor`), a flag that isn't read (`readOnly`), a flag that isn't a
+boolean, or a `modes` or mode that isn't a map is reported by `provider-sdk generate`
+(`group-modes-unknown-mode`, `group-modes-unknown-flag`, `group-modes-invalid-flag`,
+`group-modes-not-a-map`) and, in development builds, by a console warning.
 
 ### Validation-level modes
 

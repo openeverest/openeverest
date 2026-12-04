@@ -14,11 +14,13 @@
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { renderComponent } from './utils';
+import { DynamicSectionPreview } from './dynamic-section-preview';
 import { AffinityOperator } from 'shared-types/affinity.types';
 import {
   Component,
   ComponentGroup,
   FieldType,
+  FormMode,
   GroupType,
   WIDGET_UI_TYPE,
   WidgetType,
@@ -308,6 +310,71 @@ describe('renderComponent - toggleable group', () => {
 
     expect(screen.getByText('Endpoint: pmm:443')).toBeInTheDocument();
     expect(screen.queryByText('Monitoring: Disabled')).not.toBeInTheDocument();
+  });
+});
+
+describe('DynamicSectionPreview - mode-hidden group', () => {
+  // Mirrors the "Group-level modes" example in docs/ui/ui-generator/Readme.md.
+  const monitoringFromDocs: ComponentGroup = {
+    uiType: 'group',
+    groupType: GroupType.Bordered,
+    label: 'Monitoring',
+    modes: {
+      [FormMode.Restore]: { hidden: true },
+      [FormMode.Edit]: { disabled: true },
+    },
+    components: {
+      endpoint: {
+        uiType: FieldType.Select,
+        path: 'spec.monitoring.monitoringConfigName',
+        fieldParams: { label: 'Endpoint', options: [] },
+      },
+      interval: {
+        uiType: FieldType.Number,
+        path: 'spec.monitoring.scrapeIntervalSeconds',
+        fieldParams: { label: 'Interval' },
+      },
+    },
+    componentsOrder: ['endpoint', 'interval'],
+  };
+  const formValues = {
+    spec: {
+      monitoring: { monitoringConfigName: 'pmm', scrapeIntervalSeconds: 30 },
+    },
+  };
+
+  const renderPreview = (formMode: FormMode) => {
+    const { advanced } = preprocessSchema(
+      {
+        replicaSet: {
+          sections: {
+            advanced: { components: { monitoring: monitoringFromDocs } },
+          },
+        },
+      },
+      undefined,
+      formMode
+    ).replicaSet.sections;
+
+    return render(
+      <TestWrapper>
+        <DynamicSectionPreview section={advanced} formValues={formValues} />
+      </TestWrapper>
+    );
+  };
+
+  it('renders nothing for the group in the mode that hides it', () => {
+    renderPreview(FormMode.Restore);
+
+    expect(screen.queryByTestId('preview-content')).not.toBeInTheDocument();
+    expect(screen.queryByText(/monitoring/i)).not.toBeInTheDocument();
+  });
+
+  it('lists the group fields in a mode that does not hide it', () => {
+    renderPreview(FormMode.Edit);
+
+    expect(screen.getByText('Endpoint: pmm')).toBeInTheDocument();
+    expect(screen.getByText('Interval: 30')).toBeInTheDocument();
   });
 });
 

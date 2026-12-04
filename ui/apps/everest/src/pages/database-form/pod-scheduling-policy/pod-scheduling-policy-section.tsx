@@ -35,13 +35,16 @@ const widgetRegistry: WidgetRegistry = {
 
 // Renders the podSchedulingPolicy marker: one affinity editor per component the
 // provider accepts it for (targets resolved by preprocess), one tab each.
-export const PodSchedulingPolicySection: WidgetRenderer = ({ item }) => {
+export const PodSchedulingPolicySection: WidgetRenderer = ({
+  item,
+  disabled,
+}) => {
   const { providerObject } = useUiGeneratorContext();
   const { control } = useFormContext();
   const targets = item._widgetTargets;
   const sections = useMemo(
-    () => buildAffinitySections(targets ?? []),
-    [targets]
+    () => buildAffinitySections(targets ?? [], disabled),
+    [targets, disabled]
   );
   const paths = useMemo(
     () => (targets ?? []).map(({ path }) => path),
