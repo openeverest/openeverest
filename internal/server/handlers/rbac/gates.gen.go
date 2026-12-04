@@ -82,6 +82,24 @@ func (h *rbacHandler) GetConfigMap(ctx context.Context, cluster string, namespac
 	return h.next.GetConfigMap(ctx, cluster, namespace, name)
 }
 
+// GetMonitoringBinding is the generated gate of getMonitoringBinding: monitoring-bindings:read on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) GetMonitoringBinding(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1alpha1.MonitoringBinding, error) {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceMonitoringBindings, rbac.ActionRead); err != nil {
+		return nil, err
+	}
+	stored, err := h.next.GetMonitoringBinding(ctx, cluster, namespace, name)
+	if err != nil {
+		return nil, h.fetchError(ctx, fmt.Errorf("GetMonitoringBinding failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceMonitoringBindings)
+	}
+	if err := h.requireFetched(ctx, rbac.ResourceMonitoringBindings, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, stored.Spec.InstanceRef.Name)); err != nil {
+		return nil, err
+	}
+	if err := h.requireFetched(ctx, rbac.ResourceInstances, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, stored.Spec.InstanceRef.Name)); err != nil {
+		return nil, err
+	}
+	return stored, nil
+}
+
 // GetMonitoringClass is the generated gate of getMonitoringClass: monitoring-classes:read on {cluster}/{name}.
 func (h *rbacHandler) GetMonitoringClass(ctx context.Context, cluster string, name string) (*monitoringv1alpha1.MonitoringClass, error) {
 	if err := h.require(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
@@ -209,6 +227,30 @@ func (h *rbacHandler) ListInstanceRestores(ctx context.Context, cluster string, 
 		return nil, err
 	}
 	return h.next.ListInstanceRestores(ctx, cluster, namespace, instanceName)
+}
+
+// ListMonitoringBindings is the generated gate of listMonitoringBindings: monitoring-bindings:read on {cluster}/{namespace}/{instance}, item by item.
+func (h *rbacHandler) ListMonitoringBindings(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error) {
+	list, err := h.next.ListMonitoringBindings(ctx, cluster, namespace, params)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringBindings failed: %w", err), &monitoringv1alpha1.MonitoringBindingList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringBindings)
+	}
+	filtered := make([]monitoringv1alpha1.MonitoringBinding, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceMonitoringBindings, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Spec.InstanceRef.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Spec.InstanceRef.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
 }
 
 // ListMonitoringClasses is the generated gate of listMonitoringClasses: monitoring-classes:read on {cluster}/{name}, item by item.

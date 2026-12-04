@@ -3709,6 +3709,9 @@ paths:
       description: |
         This API gets the monitoring binding specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getMonitoringBinding
+      # Bindings are keyed by their Instance, like backups, because their
+      # names are generated; instances:read keeps them from revealing
+      # Instances the caller cannot see.
       x-everest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:
