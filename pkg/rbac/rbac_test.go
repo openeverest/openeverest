@@ -34,11 +34,9 @@ import (
 func TestSSOGroupPolicy(t *testing.T) {
 	t.Parallel()
 
-	enf, _, err := newIOReaderEnforcer(strings.NewReader(
-		"p, role:dev, instances, read, */*/*\n" +
-			"g, everest-devs, role:dev\n",
-	))
-	require.NoError(t, err)
+	a := newTestAuthorizer(t, "p, role:dev, instances, read, */*/*\n"+
+		"g, everest-devs, role:dev\n",
+	)
 
 	// Claims as produced by session.Manager.CreateSSO and decoded by the JWT middleware.
 	token := &jwt.Token{Claims: jwt.MapClaims{
@@ -54,13 +52,14 @@ func TestSSOGroupPolicy(t *testing.T) {
 	assert.Equal(t, "oidc-subject", user.Subject)
 	assert.Equal(t, []string{"everest-devs"}, user.Groups)
 
-	ok, err := enf.Enforce(user.Subject, "instances", "read", "prod/ns/db")
+	readDB := Request{Resource: "instances", Action: "read", Object: "prod/ns/db"}
+	d, err := a.Decide(t.Context(), User{Subject: user.Subject}, readDB)
 	require.NoError(t, err)
-	assert.False(t, ok, "the subject itself has no policy")
+	assert.False(t, d.Allowed, "the subject itself has no policy")
 
-	ok, err = enf.Enforce(user.Groups[0], "instances", "read", "prod/ns/db")
+	d, err = a.Decide(t.Context(), user, readDB)
 	require.NoError(t, err)
-	assert.True(t, ok, "the group policy must apply")
+	assert.True(t, d.Allowed, "the group policy must apply")
 }
 
 // TestGetUserSubject pins that only built-in tokens have their "<user>:<capability>" subject

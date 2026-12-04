@@ -1,0 +1,6 @@
+go test fuzz v1
+string("p, role:a, instances, read, prod/a/*\np, role:b, instances, read, prod/b/*\np, role:c, instances, read, prod/c/*\np, devs, backups, *, prod/*/*\ng, alice, role:a\ng, role:a, role:b\ng, role:b, role:a\ng, role:b, role:c\ng, devs, role:c\ng, bob, alice\ng, carol, carol\ng, , role:admin\ng, dave, role:c, ignored\np, role:unused, clusters, read, *\ng, x, role:unused")
+string("bob")
+string("clusters")
+string("readQX\xa8")
+string("")

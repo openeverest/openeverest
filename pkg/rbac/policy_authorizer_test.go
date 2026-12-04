@@ -420,8 +420,8 @@ func TestPolicyAuthorizerExplain(t *testing.T) {
 	assert.Equal(t, Explanation{
 		Decision: Decision{Allowed: true, Reason: ReasonGranted},
 		MatchedBy: []Grant{
-			{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 			{Holder: "dba", Resource: ResourceInstances, Action: "*", Object: "prod/*/*"},
+			{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 		},
 	}, got,
 	)
@@ -449,9 +449,9 @@ func TestPolicyAuthorizerGrants(t *testing.T) {
 	got, err := a.Grants(t.Context(), User{Subject: "alice", Groups: []string{"dba"}})
 	require.NoError(t, err)
 	assert.Equal(t, []Grant{
-		{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 		{Holder: "role:dev", Resource: ResourceBackups, Action: "*", Object: "prod/dev/*"},
-	}, got, "a rule held through the subject and a group is listed once",
+		{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
+	}, got, "a rule held through the subject and a group is listed once, in canonical order",
 	)
 
 	got, err = a.Grants(t.Context(), delegated("alice",

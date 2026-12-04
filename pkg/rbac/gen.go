@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,4 +17,3 @@
 package rbac
 
 //go:generate go run -C ../.. hack/gen-rbac-resources/main.go
-//go:generate go tool mockery --name=IEnforcer --case=snake --srcpkg=github.com/casbin/casbin/v2
