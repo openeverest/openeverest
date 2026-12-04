@@ -77,16 +77,12 @@ const (
 //nolint:gochecknoglobals // a constant table
 var handWritten = map[string]string{
 	"createInstance":              notConverted,
-	"createInstancePreset":        notConverted,
 	"deleteInstance":              notConverted,
-	"deleteInstancePreset":        notConverted,
 	"getInstance":                 notConverted,
 	"getInstanceConnection":       notConverted,
-	"getInstancePreset":           notConverted,
 	"getPluginContext":            "answers an unknown cluster with a context of no namespaces, not an empty list",
 	"getUserPermissions":          "answers with the caller's grants rather than gating a call",
 	"listEvents":                  "checks each event with eventReadable, by the kind of object it is about",
-	"listInstancePresets":         notConverted,
 	"listInstances":               notConverted,
 	"patchBackupStorage":          "checks the storage the patch produces, and " + pinsWrite,
 	"patchInstance":               "checks the instance the patch produces, and " + pinsWrite,
