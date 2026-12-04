@@ -18,12 +18,28 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
+// CreateConfigMap is the generated gate of createConfigMap: config-maps:create on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
+	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, configMap.Name)); err != nil {
+		return nil, err
+	}
+	return h.next.CreateConfigMap(ctx, cluster, namespace, configMap)
+}
+
 // CreateSecret is the generated gate of createSecret: secrets:create on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) CreateSecret(ctx context.Context, cluster string, namespace string, secret *corev1.Secret) (*corev1.Secret, error) {
 	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, secret.Name)); err != nil {
 		return nil, err
 	}
 	return h.next.CreateSecret(ctx, cluster, namespace, secret)
+}
+
+// DeleteConfigMap is the generated gate of deleteConfigMap: config-maps:delete on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) DeleteConfigMap(ctx context.Context, cluster string, namespace string, name string) error {
+	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return err
+	}
+	return h.next.DeleteConfigMap(ctx, cluster, namespace, name)
 }
 
 // DeleteSecret is the generated gate of deleteSecret: secrets:delete on {cluster}/{namespace}/{name}.
@@ -56,6 +72,14 @@ func (h *rbacHandler) GetClusterInstancePreset(ctx context.Context, cluster stri
 		return nil, err
 	}
 	return h.next.GetClusterInstancePreset(ctx, cluster, name)
+}
+
+// GetConfigMap is the generated gate of getConfigMap: config-maps:read on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) GetConfigMap(ctx context.Context, cluster string, namespace string, name string) (*corev1.ConfigMap, error) {
+	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetConfigMap(ctx, cluster, namespace, name)
 }
 
 // GetMonitoringClass is the generated gate of getMonitoringClass: monitoring-classes:read on {cluster}/{name}.
@@ -140,6 +164,25 @@ func (h *rbacHandler) ListClusters(ctx context.Context) (*api.ClusterList, error
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListConfigMaps is the generated gate of listConfigMaps: config-maps:read on {cluster}/{namespace}/{name}, item by item.
+func (h *rbacHandler) ListConfigMaps(ctx context.Context, cluster string, namespace string, provider string, definition string) (*corev1.ConfigMapList, error) {
+	list, err := h.next.ListConfigMaps(ctx, cluster, namespace, provider, definition)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, err, &corev1.ConfigMapList{}, cluster, rbac.ActionRead, rbac.ResourceConfigMaps)
+	}
+	filtered := make([]corev1.ConfigMap, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceConfigMaps, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, err
 		}
 		filtered = append(filtered, item)
 	}
