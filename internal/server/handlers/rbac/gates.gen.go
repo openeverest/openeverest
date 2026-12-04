@@ -56,6 +56,24 @@ func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, ba
 	return h.next.CreateBackupImport(ctx, cluster, backupImport)
 }
 
+// CreateBackupStorage is the generated gate of createBackupStorage: backup-storages:create on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
+	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, bs.Namespace, bs.Name)); err != nil {
+		return nil, err
+	}
+	var denied denials
+	if err := denied.add(h.storageClassReadable(ctx, cluster, bs.Namespace, bs)); err != nil {
+		return nil, err
+	}
+	if err := denied.add(h.credentialsUsable(ctx, cluster, bs.Namespace, bs)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
+	return h.next.CreateBackupStorage(ctx, cluster, bs)
+}
+
 // CreateConfigMap is the generated gate of createConfigMap: config-maps:create on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
 	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, configMap.Name)); err != nil {
@@ -115,6 +133,14 @@ func (h *rbacHandler) DeleteBackupImport(ctx context.Context, cluster string, na
 		return err
 	}
 	return h.next.DeleteBackupImport(ctx, cluster, namespace, name)
+}
+
+// DeleteBackupStorage is the generated gate of deleteBackupStorage: backup-storages:delete on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) DeleteBackupStorage(ctx context.Context, cluster string, namespace string, name string) error {
+	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return err
+	}
+	return h.next.DeleteBackupStorage(ctx, cluster, namespace, name)
 }
 
 // DeleteConfigMap is the generated gate of deleteConfigMap: config-maps:delete on {cluster}/{namespace}/{name}.
@@ -193,6 +219,22 @@ func (h *rbacHandler) GetBackupImport(ctx context.Context, cluster string, names
 		return nil, err
 	}
 	return stored, nil
+}
+
+// GetBackupStorage is the generated gate of getBackupStorage: backup-storages:read on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) GetBackupStorage(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.BackupStorage, error) {
+	if err := h.require(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetBackupStorage(ctx, cluster, namespace, name)
+}
+
+// GetBackupStorageClass is the generated gate of getBackupStorageClass: backup-storage-classes:read on {cluster}/{name}.
+func (h *rbacHandler) GetBackupStorageClass(ctx context.Context, cluster string, name string) (*backupv1alpha1.BackupStorageClass, error) {
+	if err := h.require(ctx, rbac.ResourceBackupStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetBackupStorageClass(ctx, cluster, name)
 }
 
 // GetCluster is the generated gate of getCluster: clusters:read on {name}.
@@ -322,6 +364,44 @@ func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster string, nam
 			return nil, fmt.Errorf("enforce failed: %w", err)
 		}
 		if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Spec.StorageRef.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListBackupStorageClasses is the generated gate of listBackupStorageClasses: backup-storage-classes:read on {cluster}/{name}, item by item.
+func (h *rbacHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
+	list, err := h.next.ListBackupStorageClasses(ctx, cluster)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorageClasses failed: %w", err), &backupv1alpha1.BackupStorageClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorageClasses)
+	}
+	filtered := make([]backupv1alpha1.BackupStorageClass, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceBackupStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListBackupStorages is the generated gate of listBackupStorages: backup-storages:read on {cluster}/{namespace}/{name}, item by item.
+func (h *rbacHandler) ListBackupStorages(ctx context.Context, cluster string, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
+	list, err := h.next.ListBackupStorages(ctx, cluster, namespace, params)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupStorages failed: %w", err), &backupv1alpha1.BackupStorageList{}, cluster, rbac.ActionRead, rbac.ResourceBackupStorages)
+	}
+	filtered := make([]backupv1alpha1.BackupStorage, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
