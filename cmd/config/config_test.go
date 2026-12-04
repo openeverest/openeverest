@@ -51,3 +51,35 @@ func TestParseConfigAccessTokenTTL(t *testing.T) {
 		})
 	}
 }
+
+func TestParseConfigWorkloadTokenAudience(t *testing.T) {
+	tests := []struct {
+		name     string
+		audience string
+		want     string
+		wantErr  bool
+	}{
+		{name: "default", want: "openeverest-workload:everest-system"},
+		{name: "explicit", audience: "openeverest-workload:prod-eu", want: "openeverest-workload:prod-eu"},
+		{name: "blank", audience: "  ", wantErr: true},
+		{name: "Kubernetes API URL", audience: "https://kubernetes.default.svc.cluster.local", wantErr: true},
+		{name: "Kubernetes API URL with a slash", audience: "https://kubernetes.default.svc/", wantErr: true},
+		{name: "Kubernetes API name", audience: "kubernetes.default.svc", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("NAMESPACE", "everest-system")
+			if tt.audience != "" {
+				t.Setenv("WORKLOAD_TOKEN_AUDIENCE", tt.audience)
+			}
+			c, err := ParseConfig()
+			if tt.wantErr {
+				require.ErrorContains(t, err, "WORKLOAD_TOKEN_AUDIENCE")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, c.WorkloadTokenAudience)
+			assert.Equal(t, 10, c.WorkloadTokenExchangeRateLimit)
+		})
+	}
+}

@@ -19,8 +19,11 @@ package config
 
 import (
 	"crypto/aes"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/kelseyhightower/envconfig"
@@ -61,6 +64,15 @@ type EverestConfig struct {
 	// SSOTokenExchangeRateLimit is the maximum number of SSO token exchange requests per second per IP.
 	// It is looser than LoginRateLimit: every open tab renews its SSO session, and users behind one NAT share an IP.
 	SSOTokenExchangeRateLimit int `default:"10" envconfig:"SSO_TOKEN_EXCHANGE_RATE_LIMIT"`
+	// WorkloadTokenExchangeRateLimit is the maximum number of plugin workload token exchange
+	// requests per second per IP. It is separate from the SSO limit, so daemons and users never
+	// throttle each other.
+	WorkloadTokenExchangeRateLimit int `default:"10" envconfig:"WORKLOAD_TOKEN_EXCHANGE_RATE_LIMIT"`
+	// WorkloadTokenAudience is the audience of the projected ServiceAccount tokens plugin
+	// daemons exchange for API tokens (spec 005 §4.12). It must be specific to this
+	// installation and must not be an audience the Kubernetes API accepts. Empty means
+	// DefaultWorkloadTokenAudience(Namespace).
+	WorkloadTokenAudience string `envconfig:"WORKLOAD_TOKEN_AUDIENCE"`
 	// TrustedProxies lists, comma separated, the CIDRs of proxies with public addresses whose
 	// X-Forwarded-For and X-Forwarded-Proto headers are trusted. Proxies on loopback, link-local
 	// and private addresses, such as an in-cluster ingress controller, are always trusted.
@@ -105,5 +117,48 @@ func ParseConfig() (*EverestConfig, error) {
 		return nil, fmt.Errorf("ACCESS_TOKEN_TTL must be at least 1s, got %s", c.AccessTokenTTL)
 	}
 
+	if c.WorkloadTokenAudience == "" {
+		c.WorkloadTokenAudience = DefaultWorkloadTokenAudience(c.Namespace)
+	}
+	if err := ValidateWorkloadTokenAudience(c.WorkloadTokenAudience); err != nil {
+		return nil, err
+	}
+
 	return c, nil
+}
+
+// DefaultWorkloadTokenAudience returns the workload token audience of an
+// installation in namespace. The Helm chart sets the same value explicitly.
+func DefaultWorkloadTokenAudience(namespace string) string {
+	return "openeverest-workload:" + namespace
+}
+
+// kubernetesAPIAudiences are audiences a Kubernetes API server accepts by
+// default. A token projected for one of them would also be a credential for
+// the Kubernetes API, and an ordinary ServiceAccount token could be
+// exchanged for a plugin's.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var kubernetesAPIAudiences = []string{
+	"api",
+	"kubernetes",
+	"kubernetes.default.svc",
+	"kubernetes.default.svc.cluster.local",
+	"https://kubernetes.default.svc",
+	"https://kubernetes.default.svc.cluster.local",
+}
+
+// ValidateWorkloadTokenAudience rejects an empty workload token audience and
+// the audiences the Kubernetes API accepts by default. The server also
+// checks it against the audiences of its own ServiceAccount token at start.
+func ValidateWorkloadTokenAudience(audience string) error {
+	if strings.TrimSpace(audience) == "" {
+		return errors.New("WORKLOAD_TOKEN_AUDIENCE must not be empty")
+	}
+	if slices.Contains(kubernetesAPIAudiences, strings.TrimSuffix(audience, "/")) {
+		return fmt.Errorf("WORKLOAD_TOKEN_AUDIENCE %q is an audience of the Kubernetes API; use one specific to OpenEverest, such as %q",
+			audience, DefaultWorkloadTokenAudience("<namespace>"),
+		)
+	}
+	return nil
 }
