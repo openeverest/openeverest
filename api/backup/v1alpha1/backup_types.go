@@ -26,6 +26,7 @@ import (
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || self.deletionPolicy != 'Delete'",message="deletionPolicy Delete is not allowed when origin.type is External; use Retain"
 // +kubebuilder:validation:XValidation:rule="has(self.storageRef) != has(self.volumeSnapshot)",message="exactly one of storageRef or volumeSnapshot is required"
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || has(self.storageRef)",message="storageRef is required when origin.type is External"
+// +kubebuilder:validation:XValidation:rule="!has(self.volumeSnapshot) || !has(self.parameters)",message="parameters are not allowed with volumeSnapshot"
 type BackupSpec struct {
 	// Origin identifies where this Backup's data comes from: produced by a
 	// live Instance, or imported from data already present in a BackupStorage.
@@ -59,7 +60,8 @@ type BackupSpec struct {
 	// +optional
 	ScheduleName string `json:"scheduleName,omitempty"`
 	// Parameters is the backup-time structured configuration validated
-	// against the BackupClass's .spec.parametersSchema.
+	// against the BackupClass's .spec.parametersSchema. It is not used for
+	// volume snapshot backups.
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +optional
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`

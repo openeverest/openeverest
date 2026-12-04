@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
@@ -28,6 +29,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
+	"github.com/openeverest/openeverest/v2/pkg/events"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -35,7 +37,7 @@ import (
 func (h *rbacHandler) ListEvents(ctx context.Context, cluster string, namespaces []string, limit int64, continueToken string) (*eventsv1.EventList, error) {
 	list, err := h.next.ListEvents(ctx, cluster, namespaces, limit, continueToken)
 	if err != nil {
-		return nil, fmt.Errorf("ListEvents failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListEvents failed: %w", err), &eventsv1.EventList{}, cluster, rbac.ActionReadEvents, eventResourceNames()...)
 	}
 	filtered := make([]eventsv1.Event, 0, len(list.Items))
 	for i := range list.Items {
@@ -54,20 +56,27 @@ func (h *rbacHandler) ListEvents(ctx context.Context, cluster string, namespaces
 // WatchEvents streams the lifecycle events the caller can read. Bookmark and error
 // events carry no event data and are passed through.
 //
+// A stream outlives policy reloads, so each event is checked against the
+// policy current when it arrives, not the one pinned when the stream
+// opened: a revoked grant stops the events it allowed without waiting for
+// the client to reconnect.
+//
 //nolint:ireturn // watch.Interface is the client-go streaming contract
 func (h *rbacHandler) WatchEvents(
 	ctx context.Context, cluster string, namespaces []string, resourceVersion string,
 ) (watch.Interface, error) {
 	w, err := h.next.WatchEvents(ctx, cluster, namespaces, resourceVersion)
 	if err != nil {
-		return nil, fmt.Errorf("WatchEvents failed: %w", err)
+		// A watch that delivers nothing until it is stopped.
+		idle := watch.NewProxyWatcher(make(chan watch.Event))
+		return hideUnknownCluster[watch.Interface](ctx, h, fmt.Errorf("WatchEvents failed: %w", err), idle, cluster, rbac.ActionReadEvents, eventResourceNames()...)
 	}
 	return watch.Filter(w, func(in watch.Event) (watch.Event, bool) {
 		ev, ok := in.Object.(*eventsv1.Event)
 		if !ok || !carriesEvent(in.Type) {
 			return in, true
 		}
-		allowed, err := h.canReadEvent(ctx, cluster, ev)
+		allowed, err := h.canReadEvent(h.authorizer.Pin(ctx), cluster, ev)
 		if err != nil {
 			h.log.Errorf("failed to authorize a lifecycle event: %v", err)
 			return in, false
@@ -83,56 +92,127 @@ func carriesEvent(t watch.EventType) bool {
 	return t == watch.Added || t == watch.Modified || t == watch.Deleted
 }
 
-// eventResources maps the kinds lifecycle events are recorded for to their RBAC
-// resource.
+// eventGrant is a permission the caller needs to read an event.
+type eventGrant struct {
+	resource, action, object string
+}
+
+// eventRule says how the events about one kind are authorized: grants returns
+// what the caller needs on resource to read ev, or nil when nothing can.
+type eventRule struct {
+	resource string
+	grants   func(cluster, resource string, ev *eventsv1.Event) []eventGrant
+}
+
+// eventRules maps the kinds lifecycle events are recorded for to how their
+// events are authorized. Events are keyed like the objects they are about:
+// backups and restores on their owning instance (spec 013 §4.2 †), every
+// other kind on its own name.
 //
 //nolint:gochecknoglobals // immutable lookup table
-var eventResources = map[schema.GroupKind]string{
-	{Group: corev1alpha1.GroupVersion.Group, Kind: "Instance"}:                    rbac.ResourceInstances,
-	{Group: corev1alpha1.GroupVersion.Group, Kind: "Provider"}:                    rbac.ResourceProviders,
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "Backup"}:                    rbac.ResourceBackups,
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "Restore"}:                   rbac.ResourceRestores,
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupImport"}:              rbac.ResourceBackupImports,
-	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupStorage"}:             rbac.ResourceBackupStorages,
-	{Group: monitoringv1alpha1.GroupVersion.Group, Kind: "MonitoringDestination"}: rbac.ResourceMonitoringDestinations,
-	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "Plugin"}:                rbac.ResourcePlugins,
-	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "InstalledExtension"}:    rbac.ResourceInstalledExtensions,
-	{Group: corev1.GroupName, Kind: "Namespace"}:                                  rbac.ResourceNamespaces,
+var eventRules = map[schema.GroupKind]eventRule{
+	{Group: corev1alpha1.GroupVersion.Group, Kind: "Instance"}:                    {rbac.ResourceInstances, ownObjectGrants},
+	{Group: corev1alpha1.GroupVersion.Group, Kind: "Provider"}:                    {rbac.ResourceProviders, ownObjectGrants},
+	{Group: backupv1alpha1.GroupVersion.Group, Kind: "Backup"}:                    {rbac.ResourceBackups, backupGrants},
+	{Group: backupv1alpha1.GroupVersion.Group, Kind: "Restore"}:                   {rbac.ResourceRestores, owningInstanceGrants},
+	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupImport"}:              {rbac.ResourceBackupImports, ownObjectGrants},
+	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupStorage"}:             {rbac.ResourceBackupStorages, ownObjectGrants},
+	{Group: monitoringv1alpha1.GroupVersion.Group, Kind: "MonitoringDestination"}: {rbac.ResourceMonitoringDestinations, ownObjectGrants},
+	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "Plugin"}:                {rbac.ResourcePlugins, ownObjectGrants},
+	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "InstalledExtension"}:    {rbac.ResourceInstalledExtensions, ownObjectGrants},
+	{Group: corev1.GroupName, Kind: "Namespace"}:                                  {rbac.ResourceNamespaces, ownObjectGrants},
 }
 
-// eventResource returns the RBAC resource of the object ref refers to.
-func eventResource(ref corev1.ObjectReference) (string, bool) {
+// eventResourceNames returns the RBAC resources lifecycle events are recorded
+// for.
+func eventResourceNames() []string {
+	names := make([]string, 0, len(eventRules))
+	for _, rule := range eventRules {
+		if !slices.Contains(names, rule.resource) {
+			names = append(names, rule.resource)
+		}
+	}
+	return names
+}
+
+// eventRuleFor returns the rule for the kind of the object ref refers to.
+func eventRuleFor(ref corev1.ObjectReference) (eventRule, bool) {
 	gv, err := schema.ParseGroupVersion(ref.APIVersion)
 	if err != nil {
-		return "", false
+		return eventRule{}, false
 	}
-	resource, ok := eventResources[gv.WithKind(ref.Kind).GroupKind()]
-	return resource, ok
+	rule, ok := eventRules[gv.WithKind(ref.Kind).GroupKind()]
+	return rule, ok
 }
 
-// canReadEvent reports whether the caller can read ev: read-events on the object
-// the event is about, or read on platform-events for logins and logouts. Events
-// about kinds without a resource are never shown.
-func (h *rbacHandler) canReadEvent(ctx context.Context, cluster string, ev *eventsv1.Event) (bool, error) {
+// ownObjectGrants requires read-events on the object the event is about.
+func ownObjectGrants(cluster, resource string, ev *eventsv1.Event) []eventGrant {
 	ref := ev.Regarding
-	resource, action, object := rbac.ResourcePlatformEvents, rbac.ActionRead, "*"
-	if ref.Kind != "User" {
-		var ok bool
-		if resource, ok = eventResource(ref); !ok {
+	object := rbac.ClusterNamespacedObjectName(cluster, ref.Namespace, ref.Name)
+	if ref.Namespace == "" {
+		object = rbac.ClusterObjectName(cluster, ref.Name)
+	}
+	return []eventGrant{{resource, rbac.ActionReadEvents, object}}
+}
+
+// owningInstanceGrants requires read-events on the Instance the event's object
+// belongs to, recorded in the event's instance annotation. An event that names
+// no Instance needs the namespace-wide grant, never one on the object's own
+// name, which may be any Instance's.
+func owningInstanceGrants(cluster, resource string, ev *eventsv1.Event) []eventGrant {
+	namespace := ev.Regarding.Namespace
+	if namespace == "" {
+		return nil
+	}
+	instance := ev.Annotations[events.AnnotationInstance]
+	if instance == "" {
+		instance = "*"
+	}
+	return []eventGrant{{resource, rbac.ActionReadEvents, rbac.ClusterNamespacedObjectName(cluster, namespace, instance)}}
+}
+
+// backupGrants authorizes Backup events as enforceReadBackup authorizes the
+// Backup: on its Instance, or, for an external backup, which has none,
+// namespace-wide plus read on its BackupStorage. An external backup event that
+// doesn't name its storage needs read on every storage of the namespace.
+func backupGrants(cluster, resource string, ev *eventsv1.Event) []eventGrant {
+	namespace := ev.Regarding.Namespace
+	if namespace == "" || ev.Annotations[events.AnnotationInstance] != "" {
+		return owningInstanceGrants(cluster, resource, ev)
+	}
+	storage := ev.Annotations[events.AnnotationBackupStorage]
+	if storage == "" {
+		storage = "*"
+	}
+	return []eventGrant{
+		{rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, storage)},
+		{resource, rbac.ActionReadEvents, rbac.ClusterNamespacedObjectName(cluster, namespace, "*")},
+	}
+}
+
+// canReadEvent reports whether the caller can read ev: the grants its kind's
+// rule requires, or read on platform-events for logins and logouts. Events
+// about kinds without a rule are never shown.
+func (h *rbacHandler) canReadEvent(ctx context.Context, cluster string, ev *eventsv1.Event) (bool, error) {
+	grants := []eventGrant{{rbac.ResourcePlatformEvents, rbac.ActionRead, "*"}}
+	if ev.Regarding.Kind != "User" {
+		rule, ok := eventRuleFor(ev.Regarding)
+		if !ok {
 			return false, nil
 		}
-		action = rbac.ActionReadEvents
-		object = rbac.ClusterNamespacedObjectName(cluster, ref.Namespace, ref.Name)
-		if ref.Namespace == "" {
-			object = rbac.ClusterObjectName(cluster, ref.Name)
-		}
+		grants = rule.grants(cluster, rule.resource, ev)
 	}
-	err := h.enforce(ctx, resource, action, object)
-	if errors.Is(err, ErrInsufficientPermissions) {
+	if len(grants) == 0 {
 		return false, nil
 	}
-	if err != nil {
-		return false, fmt.Errorf("enforce failed: %w", err)
+	for _, g := range grants {
+		err := h.enforce(ctx, g.resource, g.action, g.object)
+		if errors.Is(err, ErrInsufficientPermissions) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("enforce failed: %w", err)
+		}
 	}
 	return true, nil
 }

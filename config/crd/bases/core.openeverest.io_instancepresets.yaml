@@ -257,6 +257,7 @@ spec:
                           driver. Setting it requires a BackupClass whose
                           spec.volumeSnapshot.className is Supported.
                         maxLength: 253
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                         type: string
                       schedules:
                         description: |-
@@ -264,12 +265,8 @@ spec:
                           must be unique across these and the schedules of all storages.
                         items:
                           description: |-
-                            InstanceBackupSchedule configures a recurring backup task on the engine
-                            for the parent storage. The provider translates each schedule into the
-                            engine's native scheduler (e.g. PSMDB BackupTaskSpec, PXC
-                            PXCScheduledBackupSchedule, pgBackRest schedule). Operator-produced
-                            backups are mirrored back into Backup CRs by the provider, sharing the
-                            operator backup's name.
+                            InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+                            backup task on the engine.
                           properties:
                             cron:
                               description: |-
@@ -284,22 +281,11 @@ spec:
                               type: boolean
                             name:
                               description: |-
-                                Name uniquely identifies the schedule. The provider uses it as the
-                                schedule key on the engine and as the value of Backup.spec.scheduleName
-                                on mirrored Backup CRs. Names must be unique across all storages and
-                                the volume snapshot schedules of the Instance.
+                                Name uniquely identifies the schedule. Names must be unique across all
+                                storages and the volume snapshot schedules of the Instance.
                               maxLength: 63
                               minLength: 1
                               type: string
-                            parameters:
-                              description: |-
-                                Parameters is schedule-specific structured configuration validated
-                                against the BackupClass's .spec.parametersSchema. When unset the
-                                provider falls back to engine defaults. The schema is the same as for
-                                Backup.spec.parameters but applied per-schedule rather than
-                                per-backup-run.
-                              type: object
-                              x-kubernetes-preserve-unknown-fields: true
                             retention:
                               description: |-
                                 Retention configures count-based or time-based backup retention for

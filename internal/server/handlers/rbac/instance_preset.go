@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListInstancePresets(ctx context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error) {
 	list, err := h.next.ListInstancePresets(ctx, cluster, namespace, provider)
 	if err != nil {
-		return nil, fmt.Errorf("ListInstancePresets failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstancePresets failed: %w", err), &corev1alpha1.InstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceInstancePresets)
 	}
 	filtered := make([]corev1alpha1.InstancePreset, 0, len(list.Items))
 	for _, preset := range list.Items {
@@ -47,7 +47,7 @@ func (h *rbacHandler) ListInstancePresets(ctx context.Context, cluster, namespac
 // GetInstancePreset returns a namespace-scoped instance preset, gated by RBAC.
 func (h *rbacHandler) GetInstancePreset(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.InstancePreset, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceInstancePresets, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetInstancePreset(ctx, cluster, namespace, name)
@@ -56,7 +56,7 @@ func (h *rbacHandler) GetInstancePreset(ctx context.Context, cluster, namespace,
 // CreateInstancePreset creates a namespace-scoped instance preset, gated by RBAC.
 func (h *rbacHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, preset.GetNamespace(), preset.GetName())
-	if err := h.enforce(ctx, rbac.ResourceInstancePresets, rbac.ActionCreate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionCreate, object); err != nil {
 		return nil, err
 	}
 	if err := h.ensureInstancePresetReferencesAuthorized(ctx, cluster, nil, preset); err != nil {
@@ -79,16 +79,20 @@ func (h *rbacHandler) ensureInstancePresetReferencesAuthorized(ctx context.Conte
 		currentSpec = &current.Spec.InstanceSpec
 		currentMonitoring = current.Spec.Monitoring
 	}
-	if err := h.enforceReadMonitoringDestinations(ctx, cluster, preset.GetNamespace(), preset.Spec.Monitoring, currentMonitoring); err != nil {
+	var denied denials
+	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, preset.GetNamespace(), preset.Spec.Monitoring, currentMonitoring)); err != nil {
 		return err
 	}
-	return h.ensureInstanceReferencesAuthorized(ctx, cluster, preset.GetNamespace(), preset.GetName(), currentSpec, preset.Spec.InstanceSpec, false)
+	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, preset.GetNamespace(), "", currentSpec, preset.Spec.InstanceSpec, false)); err != nil {
+		return err
+	}
+	return denied.err()
 }
 
 // UpdateInstancePreset updates a namespace-scoped instance preset, gated by RBAC.
 func (h *rbacHandler) UpdateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, preset.GetNamespace(), preset.GetName())
-	if err := h.enforce(ctx, rbac.ResourceInstancePresets, rbac.ActionUpdate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionUpdate, object); err != nil {
 		return nil, err
 	}
 	current, err := h.next.GetInstancePreset(ctx, cluster, preset.GetNamespace(), preset.GetName())
@@ -108,7 +112,7 @@ func (h *rbacHandler) UpdateInstancePreset(ctx context.Context, cluster string, 
 // DeleteInstancePreset deletes a namespace-scoped instance preset, gated by RBAC.
 func (h *rbacHandler) DeleteInstancePreset(ctx context.Context, cluster, namespace, name string) error {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceInstancePresets, rbac.ActionDelete, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionDelete, object); err != nil {
 		return err
 	}
 	return h.next.DeleteInstancePreset(ctx, cluster, namespace, name)

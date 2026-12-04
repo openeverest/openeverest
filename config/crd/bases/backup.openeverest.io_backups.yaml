@@ -183,7 +183,8 @@ spec:
               parameters:
                 description: |-
                   Parameters is the backup-time structured configuration validated
-                  against the BackupClass's .spec.parametersSchema.
+                  against the BackupClass's .spec.parametersSchema. It is not used for
+                  volume snapshot backups.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
               scheduleName:
@@ -233,6 +234,8 @@ spec:
               rule: has(self.storageRef) != has(self.volumeSnapshot)
             - message: storageRef is required when origin.type is External
               rule: self.origin.type != 'External' || has(self.storageRef)
+            - message: parameters are not allowed with volumeSnapshot
+              rule: '!has(self.volumeSnapshot) || !has(self.parameters)'
           status:
             description: BackupStatus defines the observed state of Backup.
             properties:

@@ -61,7 +61,7 @@ func TestEmitter(t *testing.T) {
 		require.NoError(t, e.Emit(context.Background(), Record{
 			Regarding: instance, Reason: ReasonPhaseChanged, Note: "phase changed", Warning: true,
 			Actor: ControllerActor, PhaseFrom: "Provisioning", PhaseTo: "Failed", Key: "1234",
-			Instance: "db1", Provider: "percona-server-mysql",
+			Instance: "db1", Provider: "percona-server-mysql", BackupStorage: "s3",
 		}))
 
 		items := listEvents(t, c)
@@ -79,6 +79,7 @@ func TestEmitter(t *testing.T) {
 			AnnotationEventActorType: "system", AnnotationEventActorID: "controller",
 			AnnotationPhaseFrom: "Provisioning", AnnotationPhaseTo: "Failed",
 			AnnotationInstance: "db1", AnnotationProvider: "percona-server-mysql",
+			AnnotationBackupStorage: "s3",
 		}
 		assert.Equal(t, wantAnnotations, ev.Annotations)
 	})

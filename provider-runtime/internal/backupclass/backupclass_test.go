@@ -138,10 +138,8 @@ func TestLimitErrors(t *testing.T) {
 			want:   []string{"spec.backup.storages[1].schedules"},
 		},
 		{
-			name:   "volume snapshot schedules",
-			in:     withSnapshot(instance(), "", 2),
+			name: "volume snapshot schedules have a separate limit", in: withSnapshot(instance(), "", 2),
 			limits: &backupv1alpha1.BackupClassLimits{MaxSchedulesPerStorage: one},
-			want:   []string{"spec.backup.volumeSnapshot.schedules"},
 		},
 		{
 			name:   "backups off",
@@ -160,7 +158,7 @@ func TestLimitErrors(t *testing.T) {
 func withSnapshot(in *corev1alpha1.Instance, className string, schedules int) *corev1alpha1.Instance {
 	in.Spec.Backup.VolumeSnapshot = &corev1alpha1.InstanceBackupVolumeSnapshot{
 		ClassName: className,
-		Schedules: make([]corev1alpha1.InstanceBackupSchedule, schedules),
+		Schedules: make([]corev1alpha1.InstanceVolumeSnapshotSchedule, schedules),
 	}
 	return in
 }

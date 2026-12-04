@@ -14,6 +14,10 @@ info:
     A response carries one `Warning` header per distinct warning Kubernetes raised while handling the request, whether it succeeds or fails: an admission webhook warning on a write, for example, or the deprecation of a resource version.
     Each value has Kubernetes' warning format, `299 - "<text>"`, the `Warning` field of RFC 7234.
 
+    # Authorization errors
+    A request the RBAC policy denies is answered 403 with reason `Forbidden` and one cause for everything it lacks (see `ForbiddenError`).
+    A cause names a missing grant by its `resource`, `action` and object, only for objects the request itself names; a request for an object that does not exist, or that the caller may not see, is answered alike, naming none.
+
     # Dry run
     Writes that accept the `dryRun=All` query parameter run every check a real write would, including admission webhooks, and answer as it would, without persisting anything.
     The response body is the object as it would be stored, and errors and `Warning` headers are those of the real write.
@@ -311,7 +315,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Cluster not found
           content:
@@ -388,7 +392,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Storage class not found
           content:
@@ -494,7 +498,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Cluster instance preset not found
           content:
@@ -594,7 +598,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -659,7 +663,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance preset not found
           content:
@@ -724,7 +728,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance preset not found
           content:
@@ -783,7 +787,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance preset not found
           content:
@@ -865,7 +869,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Provider not found
           content:
@@ -976,6 +980,11 @@ paths:
         cursor received. A `bookmark` event only advances the cursor. When the cursor is
         too old for the cluster to resume from, the stream sends an `error` event with
         code 410: relist all pages and stream from the new `resourceVersion`.
+
+        A stream lasts no longer than the access token that opened it. When the token
+        expires or is revoked, the stream sends an `error` event with code 401 and
+        ends: stream again with a valid token and `since` set to the last cursor
+        received.
 
         **Access.** The events about an object require `read-events` on the object's own
         resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
@@ -1104,7 +1113,9 @@ paths:
         Every monitoring destination listed in `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403.
 
         `instances:create` allows any instance. Without it, `instances:create-from-preset` allows an instance only as an exact copy of the preset named by its `openeverest.io/instance-preset` or `openeverest.io/cluster-instance-preset` annotation, which also requires `read` on the preset: the preset's `spec`, and no metadata besides `name`, `generateName`, `namespace` and that annotation.
-        Any other difference fails with 403 and reason `PresetMismatch`, with a cause naming every field that differs; a 403 for a missing permission has no reason.
+        Any other difference fails with 403, with a `PresetMismatch` cause naming every field that differs, provided the caller may read the preset.
+
+        Once the caller may create the instance, every reference and setting is checked, and a 403 has a cause for each grant missing, with the field that needs it.
       operationId: createInstance
       parameters:
         - name: cluster
@@ -1147,7 +1158,7 @@ paths:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/Instance'
         '403':
-          description: A permission is missing, or the instance is not an exact copy of its preset (reason `PresetMismatch`)
+          description: A permission is missing, or the instance is not an exact copy of its preset (causes with reason `PresetMismatch`)
           content:
             application/json:
               schema:
@@ -1219,7 +1230,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance not found
           content:
@@ -1283,7 +1294,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance not found
           content:
@@ -1365,7 +1376,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance not found
           content:
@@ -1452,7 +1463,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance not found
           content:
@@ -1514,7 +1525,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Instance or connection details not found
           content:
@@ -1568,7 +1579,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         default:
           description: Error
           content:
@@ -1616,7 +1627,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         default:
           description: Error
           content:
@@ -1693,7 +1704,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup class not found
           content:
@@ -1808,7 +1819,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -1873,7 +1884,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup not found
           content:
@@ -1939,7 +1950,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup not found
           content:
@@ -2040,7 +2051,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -2105,7 +2116,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup import not found
           content:
@@ -2152,7 +2163,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '409':
           description: Conflict
           content:
@@ -2206,7 +2217,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -2271,7 +2282,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Restore not found
           content:
@@ -2324,7 +2335,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Restore not found
           content:
@@ -2407,7 +2418,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup storage class not found
           content:
@@ -2463,7 +2474,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -2612,7 +2623,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup storage not found
           content:
@@ -2674,7 +2685,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup storage not found
           content:
@@ -2760,7 +2771,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Backup storage not found
           content:
@@ -2833,7 +2844,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '409':
           description: Conflict
           content:
@@ -2917,7 +2928,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Monitoring class not found
           content:
@@ -2974,7 +2985,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -3103,7 +3114,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Monitoring destination not found
           content:
@@ -3164,7 +3175,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Monitoring destination not found
           content:
@@ -3237,7 +3248,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Monitoring destination not found
           content:
@@ -3348,7 +3359,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         default:
           description: Error
           content:
@@ -3403,7 +3414,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -3514,7 +3525,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: ConfigMap not found
           content:
@@ -3561,7 +3572,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: ConfigMap not found
           content:
@@ -3643,7 +3654,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Namespace not found
           content:
@@ -3770,7 +3781,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Secret not found, or not labelled
           content:
@@ -3842,7 +3853,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Secret not found, or not labelled
           content:
@@ -3913,7 +3924,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ForbiddenError'
         '404':
           description: Secret not found, or not labelled
           content:
@@ -4108,7 +4119,14 @@ components:
             - reason
     APIErrorCause:
       type: object
-      description: One field that failed validation, or that the request may not set.
+      description: |
+        One reason a request failed: a field that failed validation or that the request may not set, or a grant the request lacks.
+        On a 403, `reason` is one of:
+        - `MissingPermission`: the caller lacks a grant on the object the request acts on, or on it because of the body field at `field`, such as `backups:create` on an instance for the schedules it declares. `required` names the grant.
+        - `ReferenceNotPermitted`: the reference at `field` names an object the caller may not use. `required` names the grant, unless the object was read from another object rather than named by the request.
+        - `PresetMismatch`: the instance, created with `instances:create-from-preset`, differs from its preset at `field`.
+        - `NotFoundOrDenied`: the object, or the one the reference at `field` names, does not exist or the caller may not see it. The two are answered alike, and `required` is never set.
+        - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds.
       properties:
         reason:
           type: string
@@ -4122,22 +4140,53 @@ components:
           type: string
           description: The path of the field.
           example: spec.components[hidden].replicas
+        required:
+          type: array
+          description: |
+            On a 403, the grants that would lift the cause, all of them.
+            It names only objects the request names, and never a role or a group.
+          items:
+            $ref: '#/components/schemas/PermissionRequirement'
+    PermissionRequirement:
+      type: object
+      description: A grant of `action` on `resource` for an object, given by its parts.
+      properties:
+        resource:
+          type: string
+          example: backup-storages
+        action:
+          type: string
+          example: read
+        cluster:
+          type: string
+          example: prod
+        namespace:
+          type: string
+          description: The namespace of a namespaced object.
+          example: dev
+        name:
+          type: string
+          description: The object's name, or `*` for every object of the namespace. Objects keyed by their instance, such as backups, give the instance's name.
+          example: s3-primary
+      required:
+        - resource
+        - action
+        - cluster
     ForbiddenError:
       description: |
-        A 403. One answering a missing permission has only a `message`.
-        One answering a request the caller's permission covers only within limits has a `reason` and a cause for every field outside them:
-        `PresetMismatch` when `instances:create-from-preset` creates an instance that is not an exact copy of its preset.
+        A 403. One the RBAC policy answers has reason `Forbidden` and a cause for everything the request lacks, so a client can tell the user every grant to ask for, or every input to change, at once.
+        A 403 from an admission policy has only a `message`.
       allOf:
         - $ref: '#/components/schemas/Error'
         - type: object
           properties:
             reason:
               type: string
-              description: Machine-readable reason for the error; absent for a missing permission.
-              example: PresetMismatch
+              description: Machine-readable reason for the error; absent for a denial by an admission policy.
+              example: Forbidden
             causes:
               type: array
-              description: Every field outside what the permission allows.
+              description: Everything the request lacks.
               items:
                 $ref: '#/components/schemas/APIErrorCause'
     SecretList:

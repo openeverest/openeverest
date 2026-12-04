@@ -84,13 +84,6 @@ func LimitErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) fiel
 				))
 			}
 		}
-		// Volume snapshots are one more backup target, so their schedules
-		// count as those of one storage.
-		if vs := in.Spec.Backup.VolumeSnapshot; vs != nil && len(vs.Schedules) > int(*limits.MaxSchedulesPerStorage) {
-			errs = append(errs, field.TooMany(
-				field.NewPath("spec", "backup", "volumeSnapshot", "schedules"), len(vs.Schedules), int(*limits.MaxSchedulesPerStorage),
-			))
-		}
 	}
 	return errs
 }

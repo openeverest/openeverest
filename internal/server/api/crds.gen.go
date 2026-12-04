@@ -1122,6 +1122,42 @@ func (e MonitoringDestinationStatusConditionsStatus) Valid() bool {
 	}
 }
 
+// Defines values for PluginSpecAccessDelegatedPermissionsVerb.
+const (
+	PluginSpecAccessDelegatedPermissionsVerbCreate           PluginSpecAccessDelegatedPermissionsVerb = "create"
+	PluginSpecAccessDelegatedPermissionsVerbCreateFromPreset PluginSpecAccessDelegatedPermissionsVerb = "create-from-preset"
+	PluginSpecAccessDelegatedPermissionsVerbDelete           PluginSpecAccessDelegatedPermissionsVerb = "delete"
+	PluginSpecAccessDelegatedPermissionsVerbRead             PluginSpecAccessDelegatedPermissionsVerb = "read"
+	PluginSpecAccessDelegatedPermissionsVerbReadConnection   PluginSpecAccessDelegatedPermissionsVerb = "read-connection"
+	PluginSpecAccessDelegatedPermissionsVerbReadEvents       PluginSpecAccessDelegatedPermissionsVerb = "read-events"
+	PluginSpecAccessDelegatedPermissionsVerbUpdate           PluginSpecAccessDelegatedPermissionsVerb = "update"
+	PluginSpecAccessDelegatedPermissionsVerbUse              PluginSpecAccessDelegatedPermissionsVerb = "use"
+)
+
+// Valid indicates whether the value is a known member of the PluginSpecAccessDelegatedPermissionsVerb enum.
+func (e PluginSpecAccessDelegatedPermissionsVerb) Valid() bool {
+	switch e {
+	case PluginSpecAccessDelegatedPermissionsVerbCreate:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbCreateFromPreset:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbDelete:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbRead:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbReadConnection:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbReadEvents:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbUpdate:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbUse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginStatusConditionsStatus.
 const (
 	PluginStatusConditionsStatusFalse   PluginStatusConditionsStatus = "False"
@@ -1415,7 +1451,8 @@ type Backup struct {
 		} `json:"origin"`
 
 		// Parameters Parameters is the backup-time structured configuration validated
-		// against the BackupClass's .spec.parametersSchema.
+		// against the BackupClass's .spec.parametersSchema. It is not used for
+		// volume snapshot backups.
 		Parameters *map[string]interface{} `json:"parameters,omitempty"`
 
 		// ScheduleName ScheduleName, when set, identifies the InstanceBackupSchedule that
@@ -2395,18 +2432,9 @@ type ClusterInstancePreset struct {
 					// the engine without losing its definition on the Instance.
 					Enabled bool `json:"enabled"`
 
-					// Name Name uniquely identifies the schedule. The provider uses it as the
-					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages and
-					// the volume snapshot schedules of the Instance.
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
-
-					// Parameters Parameters is schedule-specific structured configuration validated
-					// against the BackupClass's .spec.parametersSchema. When unset the
-					// provider falls back to engine defaults. The schema is the same as for
-					// Backup.spec.parameters but applied per-schedule rather than
-					// per-backup-run.
-					Parameters *map[string]interface{} `json:"parameters,omitempty"`
 
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
@@ -3806,18 +3834,9 @@ type Instance struct {
 					// the engine without losing its definition on the Instance.
 					Enabled bool `json:"enabled"`
 
-					// Name Name uniquely identifies the schedule. The provider uses it as the
-					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages and
-					// the volume snapshot schedules of the Instance.
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
-
-					// Parameters Parameters is schedule-specific structured configuration validated
-					// against the BackupClass's .spec.parametersSchema. When unset the
-					// provider falls back to engine defaults. The schema is the same as for
-					// Backup.spec.parameters but applied per-schedule rather than
-					// per-backup-run.
-					Parameters *map[string]interface{} `json:"parameters,omitempty"`
 
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
@@ -5494,18 +5513,9 @@ type InstancePreset struct {
 					// the engine without losing its definition on the Instance.
 					Enabled bool `json:"enabled"`
 
-					// Name Name uniquely identifies the schedule. The provider uses it as the
-					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages and
-					// the volume snapshot schedules of the Instance.
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
-
-					// Parameters Parameters is schedule-specific structured configuration validated
-					// against the BackupClass's .spec.parametersSchema. When unset the
-					// provider falls back to engine defaults. The schema is the same as for
-					// Backup.spec.parameters but applied per-schedule rather than
-					// per-backup-run.
-					Parameters *map[string]interface{} `json:"parameters,omitempty"`
 
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
@@ -7123,6 +7133,23 @@ type Plugin struct {
 
 	// Spec PluginSpec defines the desired state of Plugin
 	Spec struct {
+		// Access Access declares what the plugin may do through the OpenEverest API.
+		Access *struct {
+			// Delegated Delegated declares what the plugin backend may do with a delegated user
+			// token. A request is allowed only if these permissions and the user's
+			// RBAC policy both allow it.
+			Delegated *struct {
+				// Permissions Permissions are exact RBAC action and resource pairs.
+				Permissions *[]struct {
+					// Resource Resource is the exact OpenEverest RBAC resource (e.g. "instances").
+					Resource string `json:"resource"`
+
+					// Verb Verb is the exact RBAC action.
+					Verb PluginSpecAccessDelegatedPermissionsVerb `json:"verb"`
+				} `json:"permissions,omitempty"`
+			} `json:"delegated,omitempty"`
+		} `json:"access,omitempty"`
+
 		// Backend Backend defines the optional backend contribution of the plugin.
 		Backend *struct {
 			// CredentialsSecretRef CredentialsSecretRef references a Secret in the same namespace as
@@ -7232,15 +7259,6 @@ type Plugin struct {
 		// Icon Icon is a URL to the plugin's icon image.
 		Icon *string `json:"icon,omitempty"`
 
-		// Permissions Permissions declares what OpenEverest API resources this plugin needs access to.
-		Permissions *[]struct {
-			// Resource Resource is the OpenEverest API resource (e.g. "database-clusters").
-			Resource string `json:"resource"`
-
-			// Verb Verb is the action (e.g. "read", "create", "update", "delete").
-			Verb string `json:"verb"`
-		} `json:"permissions,omitempty"`
-
 		// Vendor Vendor is the name of the plugin author or organisation.
 		Vendor *string `json:"vendor,omitempty"`
 
@@ -7279,6 +7297,9 @@ type Plugin struct {
 		} `json:"conditions,omitempty"`
 	} `json:"status,omitempty"`
 }
+
+// PluginSpecAccessDelegatedPermissionsVerb Verb is the exact RBAC action.
+type PluginSpecAccessDelegatedPermissionsVerb string
 
 // PluginStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type PluginStatusConditionsStatus string

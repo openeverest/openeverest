@@ -275,12 +275,13 @@ type InstanceBackupVolumeSnapshot struct {
 	// spec.volumeSnapshot.className is Supported.
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
 	ClassName string `json:"className,omitempty"`
 	// Schedules registers recurring volume snapshot backups. Schedule names
 	// must be unique across these and the schedules of all storages.
 	// +optional
 	// +kubebuilder:validation:MaxItems=10
-	Schedules []InstanceBackupSchedule `json:"schedules,omitempty"`
+	Schedules []InstanceVolumeSnapshotSchedule `json:"schedules,omitempty"`
 }
 
 // InstanceBackupStorage registers a BackupStorage on the Instance and
@@ -350,6 +351,29 @@ type BackupScheduleRetention struct {
 	// +optional
 	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*[dwm]$`
 	Duration string `json:"duration,omitempty"`
+}
+
+// InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+// backup task on the engine.
+type InstanceVolumeSnapshotSchedule struct {
+	// Name uniquely identifies the schedule. Names must be unique across all
+	// storages and the volume snapshot schedules of the Instance.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+	// Enabled toggles the schedule. A disabled schedule is removed from
+	// the engine without losing its definition on the Instance.
+	Enabled bool `json:"enabled"`
+	// Cron is a standard 5-field cron expression. The provider may reject
+	// expressions the engine does not support.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	Cron string `json:"cron"`
+	// Retention configures count-based or time-based backup retention for
+	// this schedule. Unset keeps all backups.
+	// +optional
+	Retention *BackupScheduleRetention `json:"retention,omitempty"`
 }
 
 // InstanceBackupSchedule configures a recurring backup task on the engine
