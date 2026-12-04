@@ -78,6 +78,9 @@ type replayCall struct {
 	stored func(next handlers.Handler) (any, error)
 	// list fetches the unfiltered list.
 	list func(next handlers.Handler) (any, error)
+	// ctx is the context the call was made with, for the review of the
+	// same call (replay_review_test.go).
+	ctx context.Context //nolint:containedctx // the call's, kept until it is compared
 }
 
 // verdict is what the table decides for a call.
@@ -122,6 +125,7 @@ func (r *replayHandler) shadow() *rbacHandler {
 
 // evaluate decides c with the requirements table.
 func (r *replayHandler) evaluate(ctx context.Context, c *replayCall) (v verdict) { //nolint:nonamedreturns // the recover sets it
+	c.ctx = ctx
 	defer func() {
 		if p := recover(); p != nil {
 			v = verdict{mismatch: fmt.Sprintf("the table's checks panicked: %v", p)}
@@ -436,6 +440,7 @@ func itemsOf(resp any, path []string) ([]json.RawMessage, error) {
 // compare fails the test if the handler's err is not the verdict.
 func (r *replayHandler) compare(c *replayCall, want verdict, err error) {
 	r.t.Helper()
+	r.compareReview(c, err)
 	if want.mismatch != "" {
 		r.t.Errorf("replay %s: %s", c.op.ID, want.mismatch)
 		return
