@@ -108,7 +108,9 @@ func TestCreateSelfAccessReview(t *testing.T) {
 			s := &EverestServer{l: log, handler: newHandlerChain(valhandler.New(log, nil), k8shandler.New(log, nil, ""))}
 			e := echo.New()
 			e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
-			e.Group("/v1", requestValidator(swagger)).POST("/self-access-reviews", s.CreateSelfAccessReview)
+			e.Group("/v1", requestValidator(swagger)).POST("/self-access-reviews", func(c echo.Context) error {
+				return s.CreateSelfAccessReview(c, api.CreateSelfAccessReviewParams{})
+			})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/self-access-reviews", strings.NewReader(tt.body))
 			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)

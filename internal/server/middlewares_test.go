@@ -23,11 +23,13 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +48,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
@@ -259,52 +262,76 @@ func TestDryRun(t *testing.T) {
 	swagger, err := api.GetSpec()
 	require.NoError(t, err)
 
+	const instances = "/v1/clusters/main/namespaces/ns/instances"
 	tests := []struct {
-		name       string
-		method     string
-		target     string
-		wantCode   int
-		wantDryRun bool
+		name   string
+		method string
+		target string
+		// handlerCode is what the handler answers, 200 if unset.
+		handlerCode int
+		wantCode    int
+		// wantDryRun and wantAuthorization are how the handler's context is
+		// marked.
+		wantDryRun        bool
+		wantAuthorization bool
 		// wantError is part of the message of a rejection.
 		wantError string
 	}{
 		{
-			name:       "operation declaring dryRun",
+			name:       "dryRun=All",
 			method:     http.MethodPost,
-			target:     "/v1/clusters/main/namespaces/ns/instances?dryRun=All",
+			target:     instances + "?dryRun=All",
 			wantCode:   http.StatusOK,
 			wantDryRun: true,
 		},
 		{
 			name:     "operation declaring dryRun, called without it",
 			method:   http.MethodPatch,
-			target:   "/v1/clusters/main/namespaces/ns/instances/db",
+			target:   instances + "/db",
 			wantCode: http.StatusOK,
 		},
 		{
 			name:     "operation not declaring dryRun",
-			method:   http.MethodDelete,
-			target:   "/v1/clusters/main/namespaces/ns/instances/db?dryRun=All",
+			method:   http.MethodGet,
+			target:   instances + "/db?dryRun=All",
 			wantCode: http.StatusBadRequest,
 		},
 		{
-			name:      "dryRun=Authorization, not implemented yet",
-			method:    http.MethodPost,
-			target:    "/v1/clusters/main/namespaces/ns/instances?dryRun=Authorization",
-			wantCode:  http.StatusBadRequest,
-			wantError: "The dryRun value Authorization is not implemented yet",
+			name:     "dryRun=Authorization on an operation not declaring dryRun",
+			method:   http.MethodGet,
+			target:   instances + "/db?dryRun=Authorization",
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:              "dryRun=Authorization, authorized",
+			method:            http.MethodPost,
+			target:            instances + "?dryRun=Authorization",
+			handlerCode:       http.StatusCreated,
+			wantCode:          http.StatusNoContent,
+			wantDryRun:        true,
+			wantAuthorization: true,
+		},
+		{
+			name:              "dryRun=Authorization, denied",
+			method:            http.MethodDelete,
+			target:            instances + "/db?dryRun=Authorization",
+			handlerCode:       http.StatusForbidden,
+			wantCode:          http.StatusForbidden,
+			wantDryRun:        true,
+			wantAuthorization: true,
+			wantError:         "Denied by the test handler",
 		},
 		{
 			name:      "dryRun=Authorization with dryRun=All",
 			method:    http.MethodPost,
-			target:    "/v1/clusters/main/namespaces/ns/instances?dryRun=All&dryRun=Authorization",
+			target:    instances + "?dryRun=All&dryRun=Authorization",
 			wantCode:  http.StatusBadRequest,
-			wantError: "The dryRun value Authorization is not implemented yet",
+			wantError: "The dryRun values All and Authorization can't be combined",
 		},
 		{
 			name:      "unknown dryRun value",
 			method:    http.MethodPost,
-			target:    "/v1/clusters/main/namespaces/ns/instances?dryRun=Everything",
+			target:    instances + "?dryRun=Everything",
 			wantCode:  http.StatusBadRequest,
 			wantError: `Unsupported dryRun value \"Everything\"`,
 		},
@@ -314,13 +341,20 @@ func TestDryRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var gotDryRun *bool
+			ran := false
+			var gotDryRun, gotAuthorization bool
 			handler := func(c echo.Context) error {
-				gotDryRun = new(kubernetes.IsDryRun(c.Request().Context()))
-				return c.NoContent(http.StatusOK)
+				ran = true
+				gotDryRun = kubernetes.IsDryRun(c.Request().Context())
+				gotAuthorization = handlers.IsAuthorizationDryRun(c.Request().Context())
+				if tt.handlerCode == http.StatusForbidden {
+					return c.JSON(tt.handlerCode, api.Error{Message: new("denied by the test handler")})
+				}
+				return c.JSON(cmp.Or(tt.handlerCode, http.StatusOK), map[string]string{"stored": "yes"})
 			}
 			e := echo.New()
 			g := e.Group("/v1", dryRun(swagger, "/v1"))
+			g.GET("/clusters/:cluster/namespaces/:namespace/instances/:instance", handler)
 			g.POST("/clusters/:cluster/namespaces/:namespace/instances", handler)
 			g.PATCH("/clusters/:cluster/namespaces/:namespace/instances/:instance", handler)
 			g.DELETE("/clusters/:cluster/namespaces/:namespace/instances/:instance", handler)
@@ -330,73 +364,82 @@ func TestDryRun(t *testing.T) {
 
 			assert.Equal(t, tt.wantCode, rec.Code)
 			assert.Contains(t, rec.Body.String(), tt.wantError)
-			if tt.wantCode != http.StatusOK {
-				assert.Nil(t, gotDryRun, "the handler must not run")
+			if tt.wantCode == http.StatusBadRequest {
+				assert.False(t, ran, "the handler must not run")
 				return
 			}
-			require.NotNil(t, gotDryRun)
-			assert.Equal(t, tt.wantDryRun, *gotDryRun)
+			require.True(t, ran)
+			assert.Equal(t, tt.wantDryRun, gotDryRun, "dry run")
+			assert.Equal(t, tt.wantAuthorization, gotAuthorization, "authorization dry run")
+			if tt.wantCode == http.StatusNoContent {
+				assert.Empty(t, rec.Body.String())
+				assert.Empty(t, rec.Header().Get(echo.HeaderContentType))
+			}
 		})
 	}
 }
 
-// TestDryRunDecidedForEveryWrite makes every write either declare the dryRun
-// parameter or be listed as going without it, so a new write makes the choice.
+// TestDryRunDecidedForEveryWrite makes every write declare the dryRun
+// parameter with both of its values, and checks the dryRun middleware runs
+// each value as what it is on every write's route. A write is any operation
+// but a GET that takes the caller's credentials: the session endpoints,
+// which declare no security, have no caller to authorize and store no
+// resource.
 func TestDryRunDecidedForEveryWrite(t *testing.T) {
 	t.Parallel()
-
-	// Operation IDs of the writes without dryRun.
-	withoutDryRun := map[string]bool{
-		// Session tokens, not stored resources.
-		"CreateAuthToken": true,
-		"RevokeAuthToken": true,
-		// A question about the caller's access, which stores nothing.
-		"CreateSelfAccessReview": true,
-
-		"CreateBackup":         true,
-		"CreateBackupImport":   true,
-		"CreateConfigMap":      true,
-		"CreateInstancePreset": true,
-		"CreateRestore":        true,
-		"DeleteBackup":         true,
-		"DeleteBackupImport":   true,
-		"DeleteConfigMap":      true,
-		"DeleteInstance":       true,
-		"DeleteInstancePreset": true,
-		"DeleteRestore":        true,
-		"UpdateInstancePreset": true,
-	}
 
 	swagger, err := api.GetSpec()
 	require.NoError(t, err)
 
-	var undecided, contradicted, unknown []string
-	writes := make(map[string]bool)
-	for _, item := range swagger.Paths.Map() {
+	type write struct {
+		method, route, operation string
+	}
+	var writes []write
+	var undeclared []string
+	for path, item := range swagger.Paths.Map() {
 		for method, op := range item.Operations() {
-			if method == http.MethodGet {
+			if method == http.MethodGet || (op.Security != nil && len(*op.Security) == 0) {
 				continue
 			}
-			writes[op.OperationID] = true
-			declared := op.Parameters.GetByInAndName(openapi3.ParameterInQuery, "dryRun") != nil
-			switch {
-			case !declared && !withoutDryRun[op.OperationID]:
-				undecided = append(undecided, op.OperationID)
-			case declared && withoutDryRun[op.OperationID]:
-				contradicted = append(contradicted, op.OperationID)
+			param := op.Parameters.GetByInAndName(openapi3.ParameterInQuery, "dryRun")
+			if param == nil {
+				undeclared = append(undeclared, op.OperationID)
+				continue
 			}
+			assert.ElementsMatch(t,
+				[]any{string(api.DryRunAll), string(api.DryRunAuthorization)},
+				param.Schema.Value.Enum,
+				"%s must take both dryRun values", op.OperationID,
+			)
+			writes = append(writes, write{method: method, route: "/v1" + pathParam.ReplaceAllString(path, ":$1"), operation: op.OperationID})
 		}
 	}
-	for id := range withoutDryRun {
-		if !writes[id] {
-			unknown = append(unknown, id)
-		}
-	}
-	slices.Sort(undecided)
-	slices.Sort(contradicted)
-	slices.Sort(unknown)
+	slices.Sort(undeclared)
+	assert.Empty(t, undeclared, "writes that don't declare dryRun")
+	require.NotEmpty(t, writes)
 
-	assert.Empty(t, undecided, "writes that neither declare dryRun nor are listed in withoutDryRun")
-	assert.Empty(t, contradicted, "writes listed in withoutDryRun that declare dryRun")
-	assert.Empty(t, unknown, "withoutDryRun entries that name no write")
+	e := echo.New()
+	g := e.Group("", dryRun(swagger, "/v1"))
+	marks := make(map[string][2]bool)
+	for _, w := range writes {
+		g.Add(w.method, w.route, func(c echo.Context) error {
+			ctx := c.Request().Context()
+			marks[c.Request().Method+" "+c.Path()+" "+c.QueryParam("dryRun")] = [2]bool{
+				kubernetes.IsDryRun(ctx), handlers.IsAuthorizationDryRun(ctx),
+			}
+			return c.NoContent(http.StatusOK)
+		})
+	}
+	for _, w := range writes {
+		target := strings.NewReplacer(":", "").Replace(w.route)
+		for value, want := range map[api.DryRun][2]bool{
+			api.DryRunAll:           {true, false},
+			api.DryRunAuthorization: {true, true},
+		} {
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), w.method, target+"?dryRun="+string(value), nil))
+			assert.Less(t, rec.Code, http.StatusBadRequest, "%s with dryRun=%s", w.operation, value)
+			assert.Equal(t, want, marks[w.method+" "+w.route+" "+string(value)], "%s with dryRun=%s: dry run, authorization dry run", w.operation, value)
+		}
+	}
 }
