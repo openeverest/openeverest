@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func (h *rbacHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
@@ -56,7 +57,9 @@ func (h *rbacHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissi
 		return nil, fmt.Errorf("failed to GetUserPermissions: %w", err)
 	}
 
-	enabled := nextRes.Enabled
+	// The workload ceiling holds whether enforcement is enabled or not, so
+	// a plugin workload is always told exactly what it may do.
+	enabled := nextRes.Enabled || user.Kind == rbac.PrincipalWorkload
 	if !enabled {
 		result = nil
 	}
