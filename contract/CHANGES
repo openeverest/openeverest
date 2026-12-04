@@ -13,3 +13,5 @@
 # A line that is neither blank, a comment ("# ...") nor an entry fails
 # make gen-contract, so nothing meant as an entry can fail to count. See
 # MAINTAINING.md.
+
+- #3798: core refuses a point-in-time Restore whose date is outside the window an Instance publishes, or whose window is Unavailable, so providers must publish only a window they can stand behind.
