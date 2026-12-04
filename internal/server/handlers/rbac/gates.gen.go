@@ -243,6 +243,24 @@ func (h *rbacHandler) ListNamespaces(ctx context.Context, cluster string) ([]str
 	return filtered, nil
 }
 
+// ListPlugins is the generated gate of listPlugins: plugins:read on {cluster}/{name}, item by item.
+func (h *rbacHandler) ListPlugins(ctx context.Context, cluster string) (api.PluginDescriptorList, error) {
+	list, err := h.next.ListPlugins(ctx, cluster)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListPlugins failed: %w", err), api.PluginDescriptorList{}, cluster, rbac.ActionRead, rbac.ResourcePlugins)
+	}
+	filtered := make(api.PluginDescriptorList, 0, len(list))
+	for _, item := range list {
+		if err := h.enforce(ctx, rbac.ResourcePlugins, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered, nil
+}
+
 // ListProviders is the generated gate of listProviders: providers:read on {cluster}/{name}, item by item.
 func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
 	list, err := h.next.ListProviders(ctx, cluster)

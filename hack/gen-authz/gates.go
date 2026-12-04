@@ -112,7 +112,6 @@ var handWritten = map[string]string{
 	"listInstances":               notConverted,
 	"listMonitoringBindings":      notConverted,
 	"listMonitoringDestinations":  notConverted,
-	"listPlugins":                 notConverted,
 	"patchBackupStorage":          "checks the storage the patch produces, and " + pinsWrite,
 	"patchInstance":               "checks the instance the patch produces, and " + pinsWrite,
 	"updateBackupStorage":         pinsWrite,
