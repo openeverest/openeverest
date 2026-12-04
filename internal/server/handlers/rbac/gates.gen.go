@@ -64,6 +64,24 @@ func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, names
 	return h.next.CreateConfigMap(ctx, cluster, namespace, configMap)
 }
 
+// CreateRestore is the generated gate of createRestore: restores:create on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
+	if restore.Spec.InstanceRef.Name == "" {
+		return nil, noInstanceNamed("spec.instanceRef.name")
+	}
+	if err := h.require(ctx, rbac.ResourceRestores, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, restore.Namespace, restore.Spec.InstanceRef.Name)); err != nil {
+		return nil, err
+	}
+	var denied denials
+	if err := denied.add(h.dataSourceReadable(ctx, cluster, restore.Namespace, restore)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
+	return h.next.CreateRestore(ctx, cluster, restore)
+}
+
 // CreateSecret is the generated gate of createSecret: secrets:create on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) CreateSecret(ctx context.Context, cluster string, namespace string, secret *corev1.Secret) (*corev1.Secret, error) {
 	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, secret.Name)); err != nil {
@@ -105,6 +123,21 @@ func (h *rbacHandler) DeleteConfigMap(ctx context.Context, cluster string, names
 		return err
 	}
 	return h.next.DeleteConfigMap(ctx, cluster, namespace, name)
+}
+
+// DeleteRestore is the generated gate of deleteRestore: restores:delete on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) DeleteRestore(ctx context.Context, cluster string, namespace string, name string) error {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceRestores, rbac.ActionDelete); err != nil {
+		return err
+	}
+	stored, err := h.next.GetRestore(ctx, cluster, namespace, name)
+	if err != nil {
+		return h.fetchError(ctx, fmt.Errorf("GetRestore failed: %w", err), cluster, rbac.ActionDelete, rbac.ResourceRestores)
+	}
+	if err := h.requireFetched(ctx, rbac.ResourceRestores, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, stored.Spec.InstanceRef.Name)); err != nil {
+		return err
+	}
+	return h.next.DeleteRestore(ctx, cluster, namespace, name)
 }
 
 // DeleteSecret is the generated gate of deleteSecret: secrets:delete on {cluster}/{namespace}/{name}.
@@ -218,6 +251,21 @@ func (h *rbacHandler) GetProvider(ctx context.Context, cluster string, name stri
 		return nil, err
 	}
 	return h.next.GetProvider(ctx, cluster, name)
+}
+
+// GetRestore is the generated gate of getRestore: restores:read on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) GetRestore(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.Restore, error) {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceRestores, rbac.ActionRead); err != nil {
+		return nil, err
+	}
+	stored, err := h.next.GetRestore(ctx, cluster, namespace, name)
+	if err != nil {
+		return nil, h.fetchError(ctx, fmt.Errorf("GetRestore failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceRestores)
+	}
+	if err := h.requireFetched(ctx, rbac.ResourceRestores, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, stored.Spec.InstanceRef.Name)); err != nil {
+		return nil, err
+	}
+	return stored, nil
 }
 
 // GetSecret is the generated gate of getSecret: secrets:read on {cluster}/{namespace}/{name}.

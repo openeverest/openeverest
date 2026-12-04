@@ -89,7 +89,7 @@ var replayHooks = map[string]replayHook{
 	},
 	"dataSourceReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		restore := c.body.(*backupv1alpha1.Restore)
-		return sh.ensureDataSourceReadable(ctx, c.cluster, restore.GetNamespace(), restore.Spec.InstanceRef.Name, restore.Spec.DataSource)
+		return sh.dataSourceReadable(ctx, c.cluster, restore.GetNamespace(), restore)
 	},
 	"storageClassReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		return sh.requireStorageClassReadable(ctx, c.cluster, c.body.(*backupv1alpha1.BackupStorage))
