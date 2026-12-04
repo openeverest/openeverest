@@ -26,7 +26,7 @@ import (
 
 // CreateSelfAccessReview answers, for each item, whether the caller may
 // perform an API operation.
-func (e *EverestServer) CreateSelfAccessReview(c echo.Context) error {
+func (e *EverestServer) CreateSelfAccessReview(c echo.Context, _ api.CreateSelfAccessReviewParams) error {
 	var review api.SelfAccessReviewRequest
 	if err := json.NewDecoder(c.Request().Body).Decode(&review); err != nil {
 		return errors.Join(errFailedToReadRequestBody, err)

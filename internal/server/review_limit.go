@@ -28,17 +28,20 @@ import (
 // reviewOperation is the operation of POST /self-access-reviews (#3811).
 // Its requests in flight are limited per caller: a review matches up to 256
 // items against the caller's rules, and one caller must not be able to tie
-// up the server with them. Attach another operation, such as a write with
-// dryRun=Authorization (#3818), by listing it where the middleware is wired.
+// up the server with them. Authorization dry runs of writes
+// (dryRun=Authorization, #3818) ask the same kind of question and share the
+// limit. Attach another operation by listing it where the middleware is
+// wired.
 const reviewOperation = "createSelfAccessReview"
 
 // retryAfterSeconds is the Retry-After of a request refused for its caller
 // having too many in flight: by then a review in flight has usually ended.
 const retryAfterSeconds = "1"
 
-// limitInFlightPerCaller answers 429 to a request to one of operations while
-// its caller has limiter's limit of them in flight, and counts it in
-// metrics. It must run after authentication, which tells the caller.
+// limitInFlightPerCaller answers 429 to a request to one of operations, or
+// to an authorization dry run of any operation, while its caller has
+// limiter's limit of them in flight, and counts it in metrics. It must run
+// after authentication, which tells the caller.
 func limitInFlightPerCaller(
 	limiter *inflight.Limiter,
 	index operationIndex,
@@ -48,7 +51,7 @@ func limitInFlightPerCaller(
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			operation := index.of(c)
-			if !slices.Contains(operations, operation) {
+			if !slices.Contains(operations, operation) && !authorizationDryRunRequested(c.Request()) {
 				return next(c)
 			}
 			user, err := rbac.GetUser(c.Request().Context())

@@ -40,9 +40,6 @@ const (
 	// precheckNone is the precheck of a request that did not say, or said
 	// something else than a precheck.
 	precheckNone = "none"
-	// dryRunAuthorization is the dryRun value that checks a write's
-	// permissions without running it (#3818).
-	dryRunAuthorization = "Authorization"
 	// unspecifiedCode is the code of a denial that names no cause.
 	unspecifiedCode = "Unspecified"
 	// unknownOperation is the operation of a route the API spec doesn't
@@ -56,8 +53,8 @@ type apiMetrics struct {
 	registry *prometheus.Registry
 	// denials counts the requests RBAC denied.
 	denials *prometheus.CounterVec
-	// throttled counts the requests refused for their caller having too
-	// many in flight.
+	// throttled counts the reviews and authorization dry runs refused for
+	// their caller having too many in flight.
 	throttled *prometheus.CounterVec
 }
 
@@ -77,7 +74,8 @@ func newAPIMetrics() *apiMetrics {
 		throttled: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "everest_rbac_reviews_throttled_total",
-				Help: "Review requests answered 429 because their caller had too many in flight, by OpenAPI operation.",
+				Help: "Review requests and authorization dry runs (dryRun=Authorization) answered 429 because their caller " +
+					"had too many in flight, by OpenAPI operation.",
 			},
 			[]string{"operation"},
 		),
@@ -111,7 +109,7 @@ func (m *apiMetrics) countDenial(err error, operation string, r *http.Request) {
 		codes = append(codes, unspecifiedCode)
 	}
 	prechecked := precheckOf(r)
-	preflight := strconv.FormatBool(r.URL.Query().Get("dryRun") == dryRunAuthorization)
+	preflight := strconv.FormatBool(authorizationDryRunRequested(r))
 	for _, code := range codes {
 		m.denials.WithLabelValues(code, operation, prechecked, preflight).Inc()
 	}

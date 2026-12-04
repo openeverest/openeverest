@@ -90,7 +90,7 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 		backup.Spec.DeletionPolicy = &policy
 	}
 
-	resp, err := c.CreateBackupWithResponse(ctx, opts.Cluster, opts.Namespace, backup)
+	resp, err := c.CreateBackupWithResponse(ctx, opts.Cluster, opts.Namespace, nil, backup)
 	if err != nil {
 		return fmt.Errorf("create backup request failed: %w", err)
 	}
