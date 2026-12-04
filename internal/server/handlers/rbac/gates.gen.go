@@ -84,6 +84,21 @@ func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, names
 	return h.next.CreateConfigMap(ctx, cluster, namespace, configMap)
 }
 
+// CreateInstancePreset is the generated gate of createInstancePreset: instance-presets:create on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
+	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, preset.Namespace, preset.Name)); err != nil {
+		return nil, err
+	}
+	var denied denials
+	if err := denied.add(h.presetReferencesAuthorized(ctx, cluster, preset.Namespace, preset)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
+	return h.next.CreateInstancePreset(ctx, cluster, preset)
+}
+
 // CreateMonitoringDestination is the generated gate of createMonitoringDestination: monitoring-destinations:create on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster string, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
 	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, destination.Name)); err != nil {
@@ -169,6 +184,14 @@ func (h *rbacHandler) DeleteConfigMap(ctx context.Context, cluster string, names
 		return err
 	}
 	return h.next.DeleteConfigMap(ctx, cluster, namespace, name)
+}
+
+// DeleteInstancePreset is the generated gate of deleteInstancePreset: instance-presets:delete on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) DeleteInstancePreset(ctx context.Context, cluster string, namespace string, name string) error {
+	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return err
+	}
+	return h.next.DeleteInstancePreset(ctx, cluster, namespace, name)
 }
 
 // DeleteMonitoringDestination is the generated gate of deleteMonitoringDestination: monitoring-destinations:delete on {cluster}/{namespace}/{name}.
@@ -287,6 +310,14 @@ func (h *rbacHandler) GetConfigMap(ctx context.Context, cluster string, namespac
 		return nil, err
 	}
 	return h.next.GetConfigMap(ctx, cluster, namespace, name)
+}
+
+// GetInstancePreset is the generated gate of getInstancePreset: instance-presets:read on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) GetInstancePreset(ctx context.Context, cluster string, namespace string, name string) (*corev1alpha1.InstancePreset, error) {
+	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetInstancePreset(ctx, cluster, namespace, name)
 }
 
 // GetMonitoringBinding is the generated gate of getMonitoringBinding: monitoring-bindings:read on {cluster}/{namespace}/{instance}.
@@ -541,6 +572,25 @@ func (h *rbacHandler) ListInstanceBackups(ctx context.Context, cluster string, n
 		return nil, err
 	}
 	return h.next.ListInstanceBackups(ctx, cluster, namespace, instance)
+}
+
+// ListInstancePresets is the generated gate of listInstancePresets: instance-presets:read on {cluster}/{namespace}/{name}, item by item.
+func (h *rbacHandler) ListInstancePresets(ctx context.Context, cluster string, namespace string, provider string) (*corev1alpha1.InstancePresetList, error) {
+	list, err := h.next.ListInstancePresets(ctx, cluster, namespace, provider)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstancePresets failed: %w", err), &corev1alpha1.InstancePresetList{}, cluster, rbac.ActionRead, rbac.ResourceInstancePresets)
+	}
+	filtered := make([]corev1alpha1.InstancePreset, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceInstancePresets, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
 }
 
 // ListInstanceRestores is the generated gate of listInstanceRestores: restores:read on {cluster}/{namespace}/{instance}.

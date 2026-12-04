@@ -73,7 +73,8 @@ var replayHooks = map[string]replayHook{
 		return sh.ensureInstanceChangeAuthorized(ctx, c.cluster, updated, current)
 	},
 	"presetReferencesAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		return sh.ensureInstancePresetReferencesAuthorized(ctx, c.cluster, nil, c.body.(*corev1alpha1.InstancePreset))
+		preset := c.body.(*corev1alpha1.InstancePreset)
+		return sh.presetReferencesAuthorized(ctx, c.cluster, preset.GetNamespace(), preset)
 	},
 	"presetChangeAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		preset := c.body.(*corev1alpha1.InstancePreset)
