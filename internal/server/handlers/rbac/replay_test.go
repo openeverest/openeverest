@@ -81,6 +81,9 @@ type replayCall struct {
 	// ctx is the context the call was made with, for the review of the
 	// same call (replay_review_test.go).
 	ctx context.Context //nolint:containedctx // the call's, kept until it is compared
+	// fetched is set once the stored object is read, and params hold its
+	// fields.
+	fetched bool
 }
 
 // verdict is what the table decides for a call.
@@ -165,6 +168,7 @@ func evaluateOne(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		if err != nil {
 			return err
 		}
+		c.fetched = true
 		return objectParams(stored, op.Params, rbac.FromStored, params)
 	}
 	if op.FetchesStored() {

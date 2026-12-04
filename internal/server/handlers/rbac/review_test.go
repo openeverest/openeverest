@@ -61,6 +61,7 @@ var reviewPolicy = newPolicy(
 // wantAnswer is an answer, its causes as the handler writes them.
 type wantAnswer struct {
 	decision   api.SelfAccessReviewAnswerDecision
+	scope      api.SelfAccessReviewAnswerScope
 	reasons    []handlers.Cause
 	conditions []handlers.Cause
 	// errReason and errField are the error's.
@@ -77,6 +78,10 @@ func denied(reasons ...handlers.Cause) wantAnswer {
 
 func conditional(conditions ...handlers.Cause) wantAnswer {
 	return wantAnswer{decision: api.SelfAccessReviewAnswerDecisionConditional, conditions: conditions}
+}
+
+func scoped(scope api.SelfAccessReviewAnswerScope) wantAnswer {
+	return wantAnswer{scope: scope}
 }
 
 func itemError(reason, field string) wantAnswer {
@@ -101,7 +106,13 @@ func refDenied(field, resource, action, object string) handlers.Cause {
 // gotAnswer returns answer as a wantAnswer.
 func gotAnswer(t *testing.T, answer api.SelfAccessReviewAnswer) wantAnswer {
 	t.Helper()
-	require.NotNil(t, answer.Decision, "every bound item gets a decision")
+	if answer.Scope != nil {
+		require.Nil(t, answer.Decision, "an answer has a scope or a decision")
+		assert.Nil(t, answer.Reasons)
+		assert.Nil(t, answer.Conditions)
+		return wantAnswer{scope: *answer.Scope}
+	}
+	require.NotNil(t, answer.Decision, "an answer has a scope or a decision")
 	got := wantAnswer{decision: *answer.Decision, reasons: handlerCauses(answer.Reasons), conditions: handlerCauses(answer.Conditions)}
 	if answer.Error != nil {
 		got.errReason = answer.Error.Reason
@@ -156,8 +167,9 @@ func newReviewer(t *testing.T, policy string, user rbac.User) *reviewer {
 	return &reviewer{authorizer: authorizer, user: user}
 }
 
-// TestReview checks the answers to bound items, and to items that are
-// answered in place with an error.
+// TestReview checks the answers to bound items, to items that are
+// answered in place with an error, and that items leaving a keyed param
+// out get a scope (review_scope_test.go checks scopes).
 func TestReview(t *testing.T) {
 	t.Parallel()
 
@@ -204,13 +216,13 @@ func TestReview(t *testing.T) {
 			name:      "an unbound param asks about a scope",
 			operation: "getInstance",
 			params:    params("cluster", "prod", "namespace", "dev"),
-			want:      itemError(reviewNotImplemented, "params.instance"),
+			want:      scoped(api.SelfAccessReviewAnswerScopeAll),
 		},
 		{
 			name:      "an empty param is unbound",
 			operation: "getInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "instance", ""),
-			want:      itemError(reviewNotImplemented, "params.instance"),
+			want:      scoped(api.SelfAccessReviewAnswerScopeAll),
 		},
 
 		// Operations open to every authenticated caller.
@@ -243,7 +255,7 @@ func TestReview(t *testing.T) {
 			name:      "a list without an item asks about a scope",
 			operation: "listInstances",
 			params:    params("cluster", "prod", "namespace", "dev"),
-			want:      itemError(reviewNotImplemented, "params.name"),
+			want:      scoped(api.SelfAccessReviewAnswerScopeAll),
 		},
 
 		// Owners, taken as given.
@@ -263,7 +275,7 @@ func TestReview(t *testing.T) {
 			name:      "an External backup has no owner, so it asks about a scope",
 			operation: "deleteBackup",
 			params:    params("cluster", "prod", "namespace", "dev", "backup", "nightly", "storage", "s3"),
-			want:      itemError(reviewNotImplemented, "params.instance"),
+			want:      scoped(api.SelfAccessReviewAnswerScopeSome),
 		},
 		{
 			name:      "an owner a requirement is keyed on",
@@ -281,7 +293,7 @@ func TestReview(t *testing.T) {
 			name:      "an unbound owner a requirement is keyed on asks about a scope",
 			operation: "getBackupImport",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "import-1"),
-			want:      itemError(reviewNotImplemented, "params.storage"),
+			want:      scoped(api.SelfAccessReviewAnswerScopeSome),
 		},
 		{
 			name:      "a body reference left out is offered by a picker",
@@ -328,7 +340,7 @@ func TestReview(t *testing.T) {
 			name:      "a restore without a target asks about a scope",
 			operation: "createRestore",
 			params:    params("cluster", "prod", "namespace", "dev", "sourceInstance", "db1"),
-			want:      itemError(reviewNotImplemented, "params.instance"),
+			want:      scoped(api.SelfAccessReviewAnswerScopeSome),
 		},
 		{
 			name:      "a clone needs the data source it implies",
@@ -480,7 +492,7 @@ func TestReview(t *testing.T) {
 			name:      "readEvents without a name asks about a scope",
 			operation: "readEvents",
 			params:    params("cluster", "prod", "resource", "instances", "namespace", "dev"),
-			want:      itemError(reviewNotImplemented, "params.name"),
+			want:      scoped(api.SelfAccessReviewAnswerScopeSome),
 		},
 	}
 	r := newReviewer(t, reviewPolicy, rbac.User{Subject: "alice"})
@@ -497,7 +509,6 @@ func TestReview(t *testing.T) {
 			}
 			got := r.review(t.Context(), item)
 			assert.Equal(t, "item", got.answer.Id)
-			assert.Nil(t, got.answer.Scope, "no scope answers yet")
 			assert.Equal(t, tt.want, gotAnswer(t, got.answer))
 		})
 	}

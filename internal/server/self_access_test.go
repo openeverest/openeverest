@@ -182,13 +182,13 @@ g, alice, role:dev`
 		{"id": "form", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev", "name": "db1"}},
 		{"id": "row", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-1", "instance": "db2"}},
 		{"id": "mine", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-2", "instance": "db1"}},
+		{"id": "external", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "imported", "storage": "s3"}},
 		{"id": "plugin", "operation": "noSuchOperation", "params": {"cluster": "prod"}}
 	]}`
 	rec := postReview(t, newReviewServer(t, policy), body)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	want := `{"items": [
-		{"id": "create", "decision": "error", "error": {"reason": "NotImplemented", "field": "params.name",
-			"message": "name is unbound, and scope answers are not implemented yet (openeverest/openeverest#3814)"}},
+		{"id": "create", "scope": "all"},
 		{"id": "form", "decision": "conditional", "conditions": [
 			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/db1", "field": "spec.backup.storages",
 				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]},
@@ -200,6 +200,7 @@ g, alice, role:dev`
 				"required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db2"}]}
 		]},
 		{"id": "mine", "decision": "allowed"},
+		{"id": "external", "scope": "some"},
 		{"id": "plugin", "decision": "error", "error": {"reason": "InvalidRequest", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
 	]}`
 	assert.JSONEq(t, want, rec.Body.String())
