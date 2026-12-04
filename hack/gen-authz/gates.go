@@ -66,8 +66,7 @@ const (
 
 // The reasons several hand-written methods share.
 const (
-	notConverted = "not converted yet"
-	pinsWrite    = "pins the write to the version its checks read, which changes the request rather than checks it"
+	pinsWrite = "pins the write to the version its checks read, which changes the request rather than checks it"
 )
 
 // handWritten are the operations whose RBAC handler method is hand-written,
@@ -76,7 +75,7 @@ const (
 //
 //nolint:gochecknoglobals // a constant table
 var handWritten = map[string]string{
-	"createInstance":              notConverted,
+	"createInstance":              "not converted yet",
 	"getPluginContext":            "answers an unknown cluster with a context of no namespaces, not an empty list",
 	"getUserPermissions":          "answers with the caller's grants rather than gating a call",
 	"listEvents":                  "checks each event with eventReadable, by the kind of object it is about",
@@ -108,6 +107,15 @@ var listErrorWraps = map[string]errorWrap{
 	"listBackupImports": {next: "", enforce: "enforce failed"},
 	"listConfigMaps":    {next: "", enforce: ""},
 	"listNamespaces":    {next: "failed to ListNamespaces", enforce: "enforce error"},
+}
+
+// decideErrorWraps are the operations with an alternative whose
+// hand-written methods wrapped the error of deciding the own grant. They
+// are kept so 500 bodies do not change.
+//
+//nolint:gochecknoglobals // a constant table
+var decideErrorWraps = map[string]string{
+	"createInstance": "enforce create permission failed",
 }
 
 // handlerMethods are the methods of handlers.Handler, and how to name the
@@ -586,8 +594,8 @@ func (x *gate) emit() error {
 func (x *gate) emitBody() error {
 	op := x.op
 	switch {
-	case op.Alternative != nil, op.ObjectResolver != "", op.PublicWhen != "":
-		return errors.New("an alternative, an object resolver or publicWhen needs a hand-written method")
+	case op.ObjectResolver != "", op.PublicWhen != "":
+		return errors.New("an object resolver or publicWhen needs a hand-written method")
 	case op.List != nil:
 		return x.emitList()
 	case op.Access != accessGranted:
@@ -597,11 +605,16 @@ func (x *gate) emitBody() error {
 	if err := x.requiredParams(); err != nil {
 		return err
 	}
-	if x.keyedOnStored(op.Object) {
+	switch {
+	case op.Alternative != nil:
+		if err := x.emitAlternative(); err != nil {
+			return err
+		}
+	case x.keyedOnStored(op.Object):
 		if err := x.emitStoredGrant(); err != nil {
 			return err
 		}
-	} else {
+	default:
 		object, err := x.object(op.Object)
 		if err != nil {
 			return err
@@ -610,7 +623,7 @@ func (x *gate) emitBody() error {
 		x.linef("%s", x.ret("err"))
 		x.linef("}")
 	}
-	if err := x.emitChecks(); err != nil {
+	if err := x.emitChecks(op.Requires, op.Hooks, op.Conditional); err != nil {
 		return err
 	}
 	if x.fetched && op.Method == http.MethodGet {
@@ -647,6 +660,54 @@ func (x *gate) keyedOnStored(object []segment) bool {
 		}
 	}
 	return false
+}
+
+// emitAlternative checks the own grant and, when it is denied and the
+// alternative's When holds, the alternative's action instead: its
+// requirements and hooks then run in place of the operation's, and the
+// request goes on. A denied own grant whose alternative does not apply
+// is denied as the own grant.
+func (x *gate) emitAlternative() error {
+	op, alt := x.op, x.op.Alternative
+	for _, name := range []string{"object", "user", "d"} {
+		if slices.Contains(x.args, name) {
+			return fmt.Errorf("an argument is named %s, which the gate declares", name)
+		}
+	}
+	object, err := x.object(op.Object)
+	if err != nil {
+		return err
+	}
+	cond, err := x.when(alt.When)
+	if err != nil {
+		return err
+	}
+	rbac, handlersName := x.use(rbacPkg, "rbac"), x.use(handlersPkg, "handlers")
+	resource, action := resourceConst(op.Resource), actionConst(op.Action)
+	x.linef("object := %s", object)
+	x.linef("user, d, err := h.decide(%s, %s.Request{Resource: %s, Action: %s, Object: object})", x.ctx, rbac, resource, action)
+	x.linef("if err != nil {")
+	x.linef("%s", x.ret(x.wrapped(decideErrorWraps[op.ID])))
+	x.linef("}")
+	x.linef("if !d.Allowed {")
+	if cond != "" {
+		x.linef("if !(%s) {", cond)
+		x.linef("%s", x.ret(fmt.Sprintf("denialOf(user, d, grant{reason: %s.ReasonMissingPermission}, %s.NewRequirement(%s, %s, object))",
+			handlersName, handlersName, resource, action,
+		)))
+		x.linef("}")
+	}
+	x.linef("if err := h.require(%s, %s, %s, object); err != nil {", x.ctx, resource, actionConst(alt.Action))
+	x.linef("%s", x.ret("err"))
+	x.linef("}")
+	// Creating from a preset implies the conditions, which the preset
+	// pins.
+	if err := x.emitChecks(alt.Requires, alt.Hooks, nil); err != nil {
+		return err
+	}
+	x.linef("return %s", x.call())
+	x.linef("}")
+	return nil
 }
 
 // emitStoredGrant checks the own grant on the stored object: a plugin's
@@ -741,15 +802,15 @@ func (x *gate) fetchStored() error {
 	return nil
 }
 
-// emitChecks runs Requires, then Hooks, collecting their denials. A
+// emitChecks runs requires, then hooks, collecting their denials. A
 // requirement keyed on the stored object fetches it, and its denial is
 // answered as not found at once.
-func (x *gate) emitChecks() error {
-	if err := x.checkEnforcedBy(); err != nil {
+func (x *gate) emitChecks(requires []requirement, hooks []string, conditional []condition) error {
+	if err := x.checkEnforcedBy(requires, hooks, conditional); err != nil {
 		return err
 	}
 	c := &collector{gate: x}
-	for _, r := range x.op.Requires {
+	for _, r := range requires {
 		if r.EnforcedBy != "" {
 			continue
 		}
@@ -776,7 +837,7 @@ func (x *gate) emitChecks() error {
 			c.add(cond, fmt.Sprintf("h.require(%s, %s, %s, %s)", x.ctx, resource, action, object))
 		}
 	}
-	if err := x.emitHooks(c); err != nil {
+	if err := x.emitHooks(c, hooks); err != nil {
 		return err
 	}
 	if c.collecting {
@@ -825,10 +886,9 @@ func (x *gate) emitStoredRequirement(r requirement) error {
 	return nil
 }
 
-// emitHooks calls the operation's hooks with its cluster, namespace and
-// body.
-func (x *gate) emitHooks(c *collector) error {
-	if len(x.op.Hooks) == 0 {
+// emitHooks calls hooks with the operation's cluster, namespace and body.
+func (x *gate) emitHooks(c *collector, hooks []string) error {
+	if len(hooks) == 0 {
 		return nil
 	}
 	if x.body == "" {
@@ -842,7 +902,7 @@ func (x *gate) emitHooks(c *collector) error {
 	if err != nil {
 		return err
 	}
-	for _, hook := range x.op.Hooks {
+	for _, hook := range hooks {
 		c.add("", fmt.Sprintf("h.%s(%s, %s, %s, %s)", hook, x.ctx, cluster, namespace, x.body))
 	}
 	return nil
@@ -861,16 +921,16 @@ func (x *gate) objectWhen(r requirement) (string, string, error) {
 	return object, cond, nil
 }
 
-// checkEnforcedBy checks every check the table leaves to a hook names one
-// the gate runs.
-func (x *gate) checkEnforcedBy() error {
-	for _, r := range x.op.Requires {
-		if r.EnforcedBy != "" && !slices.Contains(x.op.Hooks, r.EnforcedBy) {
+// checkEnforcedBy checks every requirement and condition the table leaves
+// to a hook names one of hooks.
+func (x *gate) checkEnforcedBy(requires []requirement, hooks []string, conditional []condition) error {
+	for _, r := range requires {
+		if r.EnforcedBy != "" && !slices.Contains(hooks, r.EnforcedBy) {
 			return fmt.Errorf("%s:%s is enforced by %s, which the operation does not run", r.Resource, r.Action, r.EnforcedBy)
 		}
 	}
-	for _, c := range x.op.Conditional {
-		if !slices.Contains(x.op.Hooks, c.EnforcedBy) {
+	for _, c := range conditional {
+		if !slices.Contains(hooks, c.EnforcedBy) {
 			return fmt.Errorf("the condition on %s is enforced by %s, which the operation does not run", c.Field, c.EnforcedBy)
 		}
 	}
