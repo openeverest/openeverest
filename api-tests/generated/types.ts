@@ -137,6 +137,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/self-access-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review what the caller may do
+         * @description Answers, for each item, whether the caller may perform an API operation, so a client decides what to render without evaluating policy itself (spec 013 §4.10).
+         *     Any authenticated caller may ask about itself; no grant is needed.
+         *     The answers are advisory: every request is still authorized when it is made.
+         *
+         *     An item names an `operation`, an `operationId` of this API or one of the pseudo-operations for actions with no endpoint of their own (`useSecret`, `usePlugin`, `readEvents`), and its `params`:
+         *     - the operation's path parameters;
+         *     - `name`, for a create;
+         *     - the role-named body fields the operation declares: `instance`, or `storage` for an External backup, as the owner; `sourceInstance`, and `sourceBackup` when the source is a backup, as the source of a clone or restore; `instancePreset` or `clusterInstancePreset` for a preset.
+         *
+         *     The answer depends on which params the item binds:
+         *     - An item that binds every param its check is keyed on gets a `decision`: `allowed`; `denied`, with `reasons`; `conditional`, allowed except that parts of the body need more, listed in `conditions`; or `error`, with `error`.
+         *     - An item that leaves one of them out asks about every object in that position and gets a `scope`: `all`, every object is allowed by a single grant; `none`, no object can be allowed; or `some`, anything else, so ask per object. Only `all` and `none` are guarantees.
+         *
+         *     The server answers from the params alone and reads nothing, except the presets an item names: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
+         *     An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
+         *     Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
+         *
+         *     *Example:*
+         *     ```
+         *     POST /v1/self-access-reviews
+         *     {"items": [
+         *       {"id": "create", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev"}},
+         *       {"id": "row", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-1", "instance": "db1"}}
+         *     ]}
+         *     ```
+         *     ```
+         *     {"items": [
+         *       {"id": "create", "scope": "all"},
+         *       {"id": "row", "decision": "denied", "reasons": [{"reason": "MissingPermission", "message": "...",
+         *         "required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db1"}]}]}
+         *     ]}
+         *     ```
+         *
+         *     **Partly implemented:** this version decides items that bind every param their check is keyed on.
+         *     An item that leaves one unbound (openeverest#3814), or that asks about an exact copy of a preset the caller may create from (openeverest#3815), is answered `decision: error` with reason `NotImplemented`, which a later version answers.
+         */
+        post: operations["createSelfAccessReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/whoami": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who the caller is
+         * @description Shows the caller who the server takes it to be: its subject, how it signed in, its groups, the roles the policy binds to it and the number of rules that apply to it.
+         *     It is the caller's own view, for diagnosing access, and it is never answered to a plugin acting for the user with a delegated token, which gets 403.
+         *
+         *     `effectiveRules` counts the rules that apply to the caller, its own and those of its groups and roles, so zero means the caller holds nothing.
+         *     It is `null` when the server can't count them, such as when RBAC is disabled and every request is allowed; a client then tells what the caller may do from `POST /self-access-reviews`.
+         */
+        get: operations["getWhoAmI"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/version": {
         parameters: {
             query?: never;
@@ -1241,6 +1319,149 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The items to review, at most 256, of which at most 4 may set `expand`. */
+        SelfAccessReviewRequest: {
+            items: components["schemas"]["SelfAccessReviewItem"][];
+        };
+        /** @description One question about the caller, asked as an API operation and its params. */
+        SelfAccessReviewItem: {
+            /**
+             * @description Chosen by the client to match the answer, unique within the request.
+             * @example row-3-delete
+             */
+            id: string;
+            /**
+             * @description An `operationId` of this API, or a pseudo-operation for an action with no endpoint of its own: `useSecret`, `usePlugin` or `readEvents`.
+             *     An operation the server does not know is answered in place with `decision: error`.
+             * @example deleteBackup
+             */
+            operation: string;
+            /**
+             * @description The operation's path parameters, `name` for a create, and the role-named body fields the operation declares:
+             *     - owner: `instance`, or `storage` for an External backup;
+             *     - source: `sourceInstance`, and `sourceBackup` when the source is a backup;
+             *     - preset: `instancePreset` or `clusterInstancePreset`.
+             *
+             *     A param the check is keyed on that is left out asks about every object in that position, and gets a `scope`.
+             *     A param the operation does not take is answered in place with `decision: error`.
+             * @example {
+             *       "cluster": "prod",
+             *       "namespace": "dev",
+             *       "backup": "nightly-1",
+             *       "instance": "db1"
+             *     }
+             */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description Answers the item for every object in a position at once, such as `namespace` for every namespace the caller can reach.
+             *     At most 4 items of a request may set it. The positions and the shape of their answer are not settled yet (openeverest#3819).
+             * @example namespace
+             */
+            expand?: string;
+        };
+        /** @description The answer to every item of a review request. */
+        SelfAccessReview: {
+            /** @description The `Everest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
+            revision?: string;
+            items: components["schemas"]["SelfAccessReviewAnswer"][];
+        };
+        /** @description The answer to one item. It has either a `decision`, for an item that binds every param its check is keyed on, or a `scope`, for one that leaves one out. */
+        SelfAccessReviewAnswer: {
+            /** @description The `id` of the item. */
+            id: string;
+            /**
+             * @description - `allowed`: the caller may perform the operation.
+             *     - `denied`: it may not; `reasons` says what it lacks.
+             *     - `conditional`: it may, except that the parts of the body `conditions` names need more, such as backup schedules needing `backups:create`.
+             *     - `error`: the item could not be answered, whether or not it binds every param; `error` says why.
+             * @enum {string}
+             */
+            decision?: "allowed" | "denied" | "conditional" | "error";
+            /**
+             * @description - `all`: every object in the scope is allowed, by a single grant covering every requirement of the operation.
+             *     - `none`: no object in the scope can be allowed.
+             *     - `some`: anything else; ask per object. It does not mean that any object is allowed.
+             * @enum {string}
+             */
+            scope?: "all" | "some" | "none";
+            /** @description On `denied`, what the caller lacks, as the causes of the 403 the request would get. */
+            reasons?: components["schemas"]["APIErrorCause"][];
+            /**
+             * @description On `conditional`, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
+             *     A condition already met for the whole scope is not listed.
+             */
+            conditions?: components["schemas"]["APIErrorCause"][];
+            error?: components["schemas"]["SelfAccessReviewError"];
+        };
+        /** @description Why an item could not be answered. */
+        SelfAccessReviewError: {
+            /**
+             * @description `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, or `InternalError` when the policy could not be evaluated.
+             * @example InvalidRequest
+             */
+            reason: string;
+            /** @example unknown operation "deleteBackups" */
+            message: string;
+            /**
+             * @description The part of the item at fault, such as `operation` or `params.instance`.
+             * @example operation
+             */
+            field?: string;
+        };
+        /** @description Who the server takes the caller to be. */
+        WhoAmI: {
+            /**
+             * @description The caller's subject, as the policy names it.
+             * @example alice
+             */
+            subject: string;
+            /**
+             * @description How the caller signed in:
+             *     - `local`: with an OpenEverest account;
+             *     - `sso`: through the configured identity provider, whose groups are fixed for the lifetime of the access token.
+             * @enum {string}
+             */
+            kind: "local" | "sso";
+            /**
+             * @description Who vouches for the caller's identity, the identity provider's issuer URL for `sso`.
+             * @example https://idp.example.com
+             */
+            issuer: string;
+            /** @description The caller's groups, from its token. */
+            groups: string[];
+            /** @description The roles the policy binds to the caller, once for each subject they are bound through. */
+            roles: components["schemas"]["WhoAmIRole"][];
+            /**
+             * @description The number of rules that apply to the caller, its own and those of its groups and roles.
+             *     `null` when the server can't count them, such as when RBAC is disabled.
+             * @example 12
+             */
+            effectiveRules: number | null;
+            /**
+             * @description Where the administrator says to ask for access. Absent when none is configured.
+             * @example https://wiki.example.com/everest-access
+             */
+            accessHelp?: string;
+        };
+        /** @description A role the caller holds. */
+        WhoAmIRole: {
+            /** @example role:dev */
+            name: string;
+            /**
+             * @description How the caller holds the role: `user` when it is bound to the caller's subject, `group` when it is bound to one of its groups, named by `group`.
+             *     A role bound to a role the caller holds is held the same way as that role.
+             * @enum {string}
+             */
+            via: "user" | "group";
+            /**
+             * @description The group the role is bound to, when `via` is `group`.
+             * @example dev-team
+             */
+            group?: string;
+        };
         LifecycleEventList: {
             items: components["schemas"]["LifecycleEvent"][];
             /** @description Pass it as `since` with `watch=true` to stream the events recorded after the list. */
@@ -1334,7 +1555,7 @@ export interface components {
          *     - `ReferenceNotPermitted`: the reference at `field` names an object the caller may not use. `required` names the grant, unless the object was read from another object rather than named by the request.
          *     - `PresetMismatch`: the instance, created with `instances:create-from-preset`, differs from its preset at `field`.
          *     - `NotFoundOrDenied`: the object, or the one the reference at `field` names, does not exist or the caller may not see it. The two are answered alike, and `required` is never set.
-         *     - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds.
+         *     - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds, or asked for what no plugin may have, such as who the user is (`required` is not set).
          */
         APIErrorCause: {
             /**
@@ -8462,8 +8683,13 @@ export interface components {
     };
     responses: never;
     parameters: {
-        /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
-        DryRun: "All";
+        /**
+         * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+         *
+         *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+         *     This version does not implement it yet and rejects it with 400.
+         */
+        DryRun: "All" | "Authorization";
     };
     requestBodies: never;
     headers: {
@@ -8473,6 +8699,11 @@ export interface components {
          * @example 299 - "secret \"db-credentials\" named by spec.userSecretRef not found"
          */
         Warning: string;
+        /**
+         * @description The number of seconds to wait before asking again.
+         * @example 1
+         */
+        RetryAfter: number;
     };
     pathItems: never;
 }
@@ -8614,6 +8845,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createSelfAccessReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The items to review */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfAccessReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Every item, answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfAccessReview"];
+                };
+            };
+            /** @description Malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many of the caller's review requests are in flight */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getWhoAmI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhoAmI"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A plugin acting for the user asked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Internal server error */
@@ -9507,7 +9847,12 @@ export interface operations {
     createInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9651,7 +9996,12 @@ export interface operations {
     updateInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9811,7 +10161,12 @@ export interface operations {
     patchInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -10952,7 +11307,12 @@ export interface operations {
     createBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11102,7 +11462,12 @@ export interface operations {
     updateBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11191,7 +11556,12 @@ export interface operations {
     deleteBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11255,7 +11625,12 @@ export interface operations {
     patchBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11484,7 +11859,12 @@ export interface operations {
     createMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11625,7 +12005,12 @@ export interface operations {
     updateMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11714,7 +12099,12 @@ export interface operations {
     deleteMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12150,7 +12540,12 @@ export interface operations {
     createSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12291,7 +12686,12 @@ export interface operations {
     deleteSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12355,7 +12755,12 @@ export interface operations {
     patchSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
+                 *     This version does not implement it yet and rejects it with 400.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
