@@ -57,6 +57,7 @@ import {
   useErrorRouting,
   StepDefinition,
 } from 'components/ui-generator/form-engine';
+import { useCelValidation } from 'components/ui-generator/hooks/use-cel-validation';
 import { widgetRegistry } from './widget-registry';
 import { DataSourcePrefetcher } from 'components/ui-generator/api-providers';
 import { SecretNamespaceSync } from 'components/ui-generator/secret-field';
@@ -428,6 +429,12 @@ export const DatabasePage = () => {
   useEffect(() => {
     validationSchemaRef.current = validationSchema;
   }, [validationSchema]);
+
+  useCelValidation(
+    engine.celDependencyGroups,
+    control as never,
+    trigger as never
+  );
 
   // Revalidate after validation schema changes or defaults finish loading.
   // Runs after useDatabaseFormSync (called above) so its reset() lands first.
