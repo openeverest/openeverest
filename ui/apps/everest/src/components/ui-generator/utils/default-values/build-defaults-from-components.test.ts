@@ -41,7 +41,5 @@ describe('buildDefaultsFromComponents', () => {
     });
 
     expect(result).toEqual({ 'spec.name': 'db-1' });
-    expect(result).not.toHaveProperty('spec.monitoring.endpoint');
-    expect(result).not.toHaveProperty('g-monitoring');
   });
 });

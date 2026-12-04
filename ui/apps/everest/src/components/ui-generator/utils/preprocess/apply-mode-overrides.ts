@@ -48,21 +48,19 @@ const stripCelFromValidation = (
   return result;
 };
 
+const withFieldParamsDisabled = <T extends { fieldParams?: object }>(
+  component: T
+): T => ({
+  ...component,
+  fieldParams: { ...component.fieldParams, disabled: true },
+});
+
 const forceFieldDisabled = (component: Component): Component => {
   if (isWidgetComponent(component)) {
     return { ...component, _disabled: true };
   }
 
-  if (!component.fieldParams) {
-    return component;
-  }
-
-  // Discriminated Component union can't be rebuilt from a spread without a
-  // cast — same pattern as the fieldParams.modes merge below.
-  return {
-    ...component,
-    fieldParams: { ...component.fieldParams, disabled: true },
-  } as Component;
+  return component.fieldParams ? withFieldParamsDisabled(component) : component;
 };
 
 const applyModeToField = (

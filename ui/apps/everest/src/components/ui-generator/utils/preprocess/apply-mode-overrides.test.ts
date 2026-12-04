@@ -22,8 +22,11 @@ import {
   FormMode,
   WIDGET_UI_TYPE,
   WidgetType,
+  isComponentGroup,
+  isMapComponent,
   isWidgetComponent,
 } from '../../ui-generator.types';
+import { keyValueRow } from '../../test-fixtures/key-value-row.fixture';
 
 const makeComponent = (overrides: Partial<Component> = {}): Component =>
   ({
@@ -441,5 +444,49 @@ describe('applyModeOverrides', () => {
     ).toBe(true);
     expect(nested.uiType).toBe('hidden');
     expect(nested._disabled).toBeUndefined();
+  });
+
+  it('disables a map in a disabled group and still applies modes to its own row', () => {
+    const labels: Component = {
+      uiType: FieldType.Map,
+      path: 'spec.labels',
+      fieldParams: { label: 'Labels' },
+      itemTemplate: keyValueRow(),
+      _row: keyValueRow({
+        key: {
+          fieldParams: { modes: { [FormMode.Edit]: { disabled: true } } },
+        },
+      }),
+    };
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: { labels },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const { labels: mapItem } = (
+      result.advanced.components.group as ComponentGroup
+    ).components;
+    if (
+      isComponentGroup(mapItem) ||
+      !isMapComponent(mapItem) ||
+      !mapItem._row
+    ) {
+      throw new Error('expected a map with a prepared row');
+    }
+
+    expect(mapItem.fieldParams.disabled).toBe(true);
+    expect(mapItem._row._disabled).toBeUndefined();
+    const { key, value } = mapItem._row.components;
+    expect(isComponentGroup(key) ? undefined : key.fieldParams?.disabled).toBe(
+      true
+    );
+    expect(
+      isComponentGroup(value) ? undefined : value.fieldParams?.disabled
+    ).toBeUndefined();
   });
 });
