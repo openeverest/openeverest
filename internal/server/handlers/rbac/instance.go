@@ -26,41 +26,11 @@ import (
 	jsonpatch "github.com/evanphx/json-patch/v5"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
-
-// ListInstances returns instances filtered by RBAC permissions.
-func (h *rbacHandler) ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error) {
-	list, err := h.next.ListInstances(ctx, cluster, namespace)
-	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstances failed: %w", err), &corev1alpha1.InstanceList{}, cluster, rbac.ActionRead, rbac.ResourceInstances)
-	}
-	filtered := make([]corev1alpha1.Instance, 0, len(list.Items))
-	for _, inst := range list.Items {
-		object := rbac.ClusterNamespacedObjectName(cluster, inst.GetNamespace(), inst.GetName())
-		if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionRead, object); errors.Is(err, ErrInsufficientPermissions) {
-			continue
-		} else if err != nil {
-			return nil, fmt.Errorf("enforce failed: %w", err)
-		}
-		filtered = append(filtered, inst)
-	}
-	list.Items = filtered
-	return list, nil
-}
-
-// GetInstance returns an instance, gated by RBAC.
-func (h *rbacHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.Instance, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionRead, object); err != nil {
-		return nil, err
-	}
-	return h.next.GetInstance(ctx, cluster, namespace, name)
-}
 
 // CreateInstance creates an instance, gated by RBAC.
 func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
@@ -259,24 +229,6 @@ func mergePatchInstance(current *corev1alpha1.Instance, patch []byte) (*corev1al
 		return nil, errors.Join(valhandler.ErrInvalidRequest, err)
 	}
 	return patched, nil
-}
-
-// DeleteInstance deletes an instance, gated by RBAC.
-func (h *rbacHandler) DeleteInstance(ctx context.Context, cluster, namespace, name string, params *api.DeleteInstanceParams) error {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionDelete, object); err != nil {
-		return err
-	}
-	return h.next.DeleteInstance(ctx, cluster, namespace, name, params)
-}
-
-// GetInstanceConnection returns connection details, gated by the read-connection action.
-func (h *rbacHandler) GetInstanceConnection(ctx context.Context, cluster, namespace, name string) (*api.InstanceConnectionDetails, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionReadConnection, object); err != nil {
-		return nil, err
-	}
-	return h.next.GetInstanceConnection(ctx, cluster, namespace, name)
 }
 
 // enforceReadMonitoringDestinations requires read on every MonitoringDestination

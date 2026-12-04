@@ -184,6 +184,14 @@ func (h *rbacHandler) DeleteConfigMap(ctx context.Context, cluster string, names
 	return h.next.DeleteConfigMap(ctx, cluster, namespace, name)
 }
 
+// DeleteInstance is the generated gate of deleteInstance: instances:delete on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) DeleteInstance(ctx context.Context, cluster string, namespace string, name string, params *api.DeleteInstanceParams) error {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return err
+	}
+	return h.next.DeleteInstance(ctx, cluster, namespace, name, params)
+}
+
 // DeleteInstancePreset is the generated gate of deleteInstancePreset: instance-presets:delete on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) DeleteInstancePreset(ctx context.Context, cluster string, namespace string, name string) error {
 	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
@@ -308,6 +316,22 @@ func (h *rbacHandler) GetConfigMap(ctx context.Context, cluster string, namespac
 		return nil, err
 	}
 	return h.next.GetConfigMap(ctx, cluster, namespace, name)
+}
+
+// GetInstance is the generated gate of getInstance: instances:read on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) GetInstance(ctx context.Context, cluster string, namespace string, name string) (*corev1alpha1.Instance, error) {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetInstance(ctx, cluster, namespace, name)
+}
+
+// GetInstanceConnection is the generated gate of getInstanceConnection: instances:read-connection on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) GetInstanceConnection(ctx context.Context, cluster string, namespace string, name string) (*api.InstanceConnectionDetails, error) {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionReadConnection, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetInstanceConnection(ctx, cluster, namespace, name)
 }
 
 // GetInstancePreset is the generated gate of getInstancePreset: instance-presets:read on {cluster}/{namespace}/{name}.
@@ -597,6 +621,25 @@ func (h *rbacHandler) ListInstanceRestores(ctx context.Context, cluster string, 
 		return nil, err
 	}
 	return h.next.ListInstanceRestores(ctx, cluster, namespace, instanceName)
+}
+
+// ListInstances is the generated gate of listInstances: instances:read on {cluster}/{namespace}/{name}, item by item.
+func (h *rbacHandler) ListInstances(ctx context.Context, cluster string, namespace string) (*corev1alpha1.InstanceList, error) {
+	list, err := h.next.ListInstances(ctx, cluster, namespace)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstances failed: %w", err), &corev1alpha1.InstanceList{}, cluster, rbac.ActionRead, rbac.ResourceInstances)
+	}
+	filtered := make([]corev1alpha1.Instance, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
 }
 
 // ListMonitoringBindings is the generated gate of listMonitoringBindings: monitoring-bindings:read on {cluster}/{namespace}/{instance}, item by item.
