@@ -23,6 +23,12 @@ flowchart TD
 **Input:** raw `TopologyUISchemas` + `Provider` object. **Output:** normalized sections.
 
 - **`preprocessSchema(schema, provider, formMode?)`** — for each component:
+  - **`stripEngineKeys`** (`strip-engine-keys.ts`) — runs before anything reads the schema and
+    drops (dev warning) every key starting with `_` from a component, a map's `itemTemplate` and
+    its fields included: those are the engine's own
+    (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_renderOverrides`), and a later stage
+    would take a schema-set one for the engine's, e.g. a widget's `_widgetTargets`, which no
+    resolver overwrites when the widget has none.
   - **`withNormalizedPathMeta`** → `_normalized.sourcePath` / `targetPaths` (parses `path` — a string
     or an array for multi-path). This is the only place paths are parsed.
   - **`resolveSelectOptions`** — `optionsPath` → static `options[]` (reads the array from the Provider
@@ -33,6 +39,22 @@ flowchart TD
   - **`dataSource` validation** — for a component with `dataSource: { provider }`, warns (dev-time) if
     the provider is not registered. Options are not resolved here — they are loaded at runtime by
     `DataSourceField` and prefetched by `DataSourcePrefetcher`.
+  - **`resolveMapFields`** (`utils/map-field/resolve-map-fields.ts`) — runs first, over the whole
+    topology, and drops (dev warning) a `map` field whose item template `isMapComponent` doesn't
+    accept, one with several paths (an edit reads only the first), or one whose path another field
+    writes, sits in or writes inside: a map writes its whole value. A dropped field is ignored like
+    an unknown `uiType` — not rendered or sent, and an edit keeps its saved value — so the
+    toggleable rules below don't see it.
+  - **`lintMapFields`** (`utils/map-field/lint-map-fields.ts`) — warns (dev-time) about what a
+    rendered map field ignores or can't use: `regex` on the map, CEL, a `dataSource` or a
+    default / badge on a row's field, a `defaultValue` that isn't a map of strings (`getSchemaDefault` ignores it),
+    limits no map meets.
+  - **`toMapRow`** (`utils/map-field/map-row.ts`) — prepares a map's row from its `itemTemplate`
+    into `_row`: the group as the schema writes it, each field named `Key` or `Value` until the
+    schema says otherwise, minus what a row can't act on yet (`defaultValue`, `badge`,
+    `badgeToApi`, `celExpressions`, `dataSource`, component-level `modes`). A row field is the key or the value by its
+    `path` (`getRowFieldRole`), not by its name. `applyModeOverrides` reaches into `_row` too. A
+    form that skips preprocess gets the same row from `getMapRow`.
   - **`resolveToggleable`** (`utils/toggleable/toggleable.ts`) — sets
     `_toggleable: { switchName, childPaths }` on a `toggleable` group. The switch is
     named after the group's key path (`toggleable-switches.advanced~monitoring`), so form modes
@@ -42,8 +64,10 @@ flowchart TD
   - **`findUnguardedCelReferences`** (`utils/toggleable/find-unguarded-cel-references.ts`) —
     warns (dev-time) when a CEL rule outside a working toggleable reads one of its paths without
     `has()` on that exact path: while the group is off the path is absent and the rule fails.
-  - The Go validator `provider-runtime/uischema` applies the same toggleable rules to provider schemas;
-    `provider-runtime/uischema/testdata/toggleable.yaml` is the case set both are tested against.
+  - The Go validator `provider-runtime/uischema` applies the same map, toggleable, lint and
+    reserved-key rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
+    `provider-runtime/uischema/testdata/` is a case set both are tested against
+    (`utils/preprocess/preprocess-shared-cases.test.ts` here), so a rule changes on both sides.
 - **`applyModeOverrides(sections, formMode)`** (`apply-mode-overrides.ts`) — applies `modes` overrides
   for the current `FormMode`. `preprocessSchema` runs it last when given a `formMode`: the create
   wizard (`useSchema`) passes its mode, so defaults, validation, render and postprocess all see the
@@ -67,11 +91,36 @@ flowchart TD
   - **`buildShapeFromComponents`** — `ZOD_SCHEMA_MAP[uiType]` (base zod type) +
     `applyValidationFromSchema` (min/max/regex/required/…) + CEL expression collection. A field
     without `validation` is optional, like a validated field without `required: true`.
+    A `map` field gets `buildMapFieldSchema` (`utils/map-field/`) even without `validation`: it
+    validates the rows the form keeps against the row's own fields (their shape built by this same
+    `buildShapeFromComponents`), plus a unique key, a key in every filled row, and `required` /
+    `min` / `max` on filled rows. Empty rows pass. A count issue goes to the map's
+    `root`, where RHF keeps an array's own error, so it sits beside the rows' issues instead of
+    replacing them. Its output is each filled row as its fields parse it (e.g. a trimmed key), and
+    duplicates are found on that key.
+    The row's shape is built twice. A row the form opened with is checked against the row as it
+    is, so a disabled field of it skips its rules like any disabled field. A row the user added
+    (marked in the form data, see [Render](#4-render)) is checked against `toAddedMapRow(row)`,
+    the row with its fields' `disabled` cleared, so the field's rules apply to it. A disabled map
+    skips validation whole, added rows too.
   - **`convertToNestedSchema`** — flat fields → nested `z.object`. A parent object is optional when
     all of its fields are, so edit mode accepts an instance that lacks it (e.g. no
     `spec.components.engine.parameters` when Engine configuration is unset).
-  - **`applyCelValidation(schema, celExprs, originalData?, toggleables?)`** — attaches CEL (in edit
-    mode the `original` namespace — persisted instance data — is available).
+  - **`applyCelValidation(schema, celExprs, originalData?, toggleables?, celValueReaders?)`** —
+    attaches CEL (in edit mode the `original` namespace — persisted instance data — is available).
+    A rule evaluates the form's values, except at the paths of fields whose codec has `toCel`
+    (`getCelValueReaders`, `readValuesForCel` in `utils/field-codecs/`): a `map` is read as what
+    it writes, so a provider writes the rule against the API. That is the map, and nothing while
+    it has no entries: the path is removed along with the objects that leaves empty, as
+    postprocess does for the payload, and a rule asks for it with `has()`. Reading never adds a
+    value where the form holds none. `original` is read the same way. A path with no parent
+    (`labels`) can't be asked for with `has()`, so it stays as the form holds it. A `quantity`
+    has no `toCel`: a rule compares the number in `unit`.
+  - **CEL dependencies** — `extractCelFieldPaths` collects the dotted paths of an expression
+    (quoted strings left out, so a map key like `'example.com/role'` isn't one), and the form
+    re-runs the rule when a field at one of them changes (`useCelValidation`).
+    `watchFieldsReadByCel` turns a path inside a `toCel` field (`spec.labels.team`) into that
+    field's path (`spec.labels`): the form has one field for the whole value.
   - **Toggleable children** — `schema.or(z.any())`; the real rules run in
     `applyToggleableValidation` only while the switch is on, and their CEL carries `activeWhen`.
     CEL on other fields sees switched-off paths as absent and re-runs when the switch flips.
@@ -87,6 +136,25 @@ flowchart TD
 
 - Collects initial values from `fieldParams.defaultValue` (create). A `secret` field never takes
   one: a Secret is namespaced, while the schema is cluster-wide (`getSchemaDefault`).
+- **Field codecs** (`utils/field-codecs/`) — a field whose form value differs from its API value
+  has a codec: `toForm` (a saved value → the form), `toApi` (the form → the API, given the value
+  stored at the same path), `defaultToForm` (a schema default → the form, when the default is
+  written in the API shape), `toCel` (what a CEL rule reads, when not the form's value) and
+  `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
+  stages below call it instead of branching on the field type. Two fields have one today:
+
+  - **map** (`utils/map-field/map-field-codec.ts`) — rows (`[{ key, value }]`) in the form, a map
+    in the API and in the schema's `defaultValue`; owns its whole value. It reads a row's `key`
+    and `value` only, so the mark of an added row (`ADDED_ROW_FLAG`) stays in the form: it reaches
+    neither the API, nor CEL, nor a read-only view.
+  - **quantity** (`utils/quantity/quantity-codec.ts`) — a number in `unit` in the form and in
+    the schema's `defaultValue`, a Kubernetes quantity string in the API.
+
+  A new field type that converts adds its resolver to `RESOLVERS` in `field-codecs.ts`; no stage
+  changes. Zod transforms can't do the conversion: the create wizard runs the generated schema in
+  a `superRefine`, so its output never reaches submit.
+
+- `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one.
 - **Topology switch** (create wizard, no preset) — `useDatabaseFormSync` drops the previous
   topology's values with `dropOtherTopologyValues` (`utils/topology-scope/`), then merges the new
   topology's defaults over the rest (`mergeTopologyDefaults`). Switching back therefore starts from
@@ -94,8 +162,8 @@ flowchart TD
 - **`extractInstanceValues`** — reads values from the instance (by `sourcePath`). In edit it uses
   **only** the instance, so edit doesn't inject defaults; in restore and for a preset it falls back
   to schema defaults. A field hidden in the mode has no `sourcePath`, so restore doesn't copy its
-  value from the source. A `quantity` field is read through `readQuantity` into a number in
-  `unit` (or cores / bytes when `unit` is omitted).
+  value from the source. A field with a codec is read through its `toForm`: a `quantity` into a
+  number in `unit` (or cores / bytes when `unit` is omitted), a `map` into rows.
 - **Toggleable switches** — `false` on create; when values come from an instance or preset, on
   if any of the group's `childPaths` has a value.
 
@@ -116,6 +184,20 @@ flowchart TD
 - **`renderComponent({ item, name, root })`** — recursive traversal:
   - `group` / `hidden` → recurse into nested `components`;
   - leaf → `generateFieldId(item, name)` joined with `root` (form field name) →
+    - `secret` → `SecretField`; `map` → `MapField`: `useFieldArray` rows, each rendered by
+      `renderComponent` from the row group under `root` `<path>.<index>` (so row fields are
+      ordinary fields; `_renderOverrides` names them `Key 2` etc. and has a value its input cuts
+      off shown on hover, see `TruncatedValueTooltip`), with add / remove buttons, the
+      map's own error (`root`), and re-validation of the whole map (`useRevalidateMap`) when a key
+      changes or a row fills or empties, since a duplicate, the count and a value without a key
+      span rows. The Add button appends a row marked as added (`createAddedRow`, the
+      `ADDED_ROW_FLAG` key of the row in the form data). The rows a form is initialised with, or
+      `reset()` with loaded values (an instance, a restore source, a preset, defaults), come from
+      the codec, unmarked, so they are rows the form opened with. The topology switch resets the
+      form with its current values and keeps the marks. For a marked row `toRowAtIndex` clears a
+      row field's own `disabled` and `readOnly` (`toAddedMapRow`), and `fieldParams.disableRemove` leaves its Remove button enabled;
+      `fieldParams.disableAdd` disables Add. The map's own `disabled` disables all of it, marked
+      rows too;
     - has `dataSource` → `<ComponentErrorBoundary><DataSourceField><UIComponent/></DataSourceField></ComponentErrorBoundary>`
       (the wrapper loads options through `api-providers/registry` and sets a default via `useEffect`);
     - otherwise → `<ComponentErrorBoundary><UIComponent/></ComponentErrorBoundary>`.
@@ -196,14 +278,22 @@ Read-only and disabled fields keep their value.
     switch, e.g. `spec.components.mixCoord` after switching Milvus cluster → standalone). Paths shared with the selected topology, or nested under/over one of its paths, are
     kept; values no topology binds (`dbName`, `backup`, …) are untouched.
   - **`extractMultiPathMappings` / `applyMultiPathMappings`** — one value → all `targetPaths`.
-  - **`extractQuantityMappings` / `applyQuantitiesToFormData`** — number in `unit` → quantity
-    string (`10` → `"10Gi"`). When `originalData` is set and the form number still equals the
-    stored quantity, the stored string is kept (`"10240Mi"` stays). Runs before badges.
+  - **`writeFieldsInApiShape`** (`utils/field-codecs/`) — every field with a codec is written
+    through its `toApi`, at each path it writes. Runs after multi-path, so each path is compared
+    with what is stored at that very path, and before badges. Walks all sections regardless of
+    `sectionsOrder`: the values of a section left out of it are sent too.
+    - **quantity** — number in `unit` → quantity string (`10` → `"10Gi"`). When `originalData` is
+      set and the form number still equals the stored quantity, the stored string is kept
+      (`"10240Mi"` stays).
+    - **map** — rows → the map; empty rows are dropped, and no filled row leaves the path unset.
+      A value that isn't rows, like a saved map a form loaded as it is, is left untouched.
   - **`extractBadgeMappings` / `applyBadgesToFormData`** — unit suffix (`8` → `8Gi`). Skips
     `quantity` fields (they use `unit`, not `badge` / `badgeToApi`).
   - **`getInactiveToggleablePaths`** — returns the `childPaths` of switched-off toggleable groups;
     they are deleted together with the form-only `toggleable-switches` key.
-  - **`removeEmptyFieldValues`** — strip `undefined` / `null` / `""`.
+  - **`removeEmptyFieldValues`** — strip `undefined` / `null` / `""`, and the objects that leaves
+    empty. It doesn't look inside the value of a field that owns it whole (`getWholeValuePaths`),
+    like a map: there an empty string is an entry, like a label with an empty value.
 
 **Principle:** the mapping source is the same `_normalized` computed in preprocess.
 
@@ -221,7 +311,7 @@ flowchart TD
   ZOD_EDIT --> FORM["FormDialog + UIGenerator"]
   VALUES --> FORM
   FORM --> SUBMIT["submit"]
-  SUBMIT --> MERGE["mergeSectionEdit:<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>(and parents left empty)"]
+  SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>(and parents left empty)<br/>→ replace widget and map values whole"]
   MERGE --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
 ```
 
@@ -235,7 +325,27 @@ CEL's `original` is built from the same read as the form (`extractInstanceValues
 
 The update replaces the whole instance and `deepMerge` keeps keys missing from the form, so
 `mergeSectionEdit` deletes the paths of switched-off toggleable groups explicitly, with parents
-left empty.
+left empty. Widget and map values are written whole for the same reason: a map entry removed
+in the form would otherwise survive the merge. The merge gets the same mode-applied sections the
+form was read and rendered with: a field the edit mode hides isn't in the form, so it is neither
+replaced nor deleted.
+
+## Section forms
+
+A section rendered as a form of its own, outside a provider topology (today a monitoring class's
+destination, credentials and Instance entry forms), goes through the same stages via
+`utils/section-form/`:
+
+- **`toSectionForm(sectionKey, section, formMode)`** — wraps the section as a one-section topology
+  (`preprocessSection`) and keeps both shapes the stages take: `{ sectionKey, sections, schema }`.
+- **`getSectionFormDefaults`** — create defaults (`getDefaultValues`).
+- **`getSectionFormValues(form, saved)`** — edit values: saved values over the defaults, then the
+  fields the schema owns in the form's shape (`extractInstanceValues`, e.g. a map → rows).
+  Saved keys the schema doesn't own are kept, so a save doesn't drop them. The destination modal
+  reads with it; the Instance's monitoring entries editor still loads saved entries as they are
+  (see [Known Limitations](../../ui-generator/known-limitations.md#maps-and-lists)).
+- **`getSectionFormZodSchema`** — `buildSectionZodSchema` for the section.
+- **`postprocessSectionForm`** — `postprocessSchemaData` for the section.
 
 ## Section forms
 
@@ -334,6 +444,9 @@ Each `modes` object overrides only the properties of the object it belongs to.
 | `validation.modes`  | any validation field + `inheritShared`                                     | implemented     |
 | `group.modes`       | `hidden` / `disabled` at the group level                                   | planned (#3080) |
 
+A `map` field's `fieldParams.modes` also take `disableAdd` and `disableRemove`
+(`MapFieldParams`), which no other field type has.
+
 ```yaml
 components:
   dbName:
@@ -363,7 +476,8 @@ components:
 | CEL validation             | `utils/schema-builder/cel-validation/`                      |
 | Defaults                   | `utils/default-values/`                                     |
 | Instance values            | `utils/default-values/extract-instance-values.ts`           |
-| Quantity codec             | `utils/quantity/`                                           |
+| Field codecs (form ↔ API) | `utils/field-codecs/`                                       |
+| Quantity read / write      | `utils/quantity/`                                           |
 | Section editability        | `utils/section-editable/is-section-editable.ts`             |
 | Renderer                   | `utils/component-renderer/render-component.tsx`             |
 | UI component mapper        | `ui-component/`                                             |
@@ -375,6 +489,8 @@ components:
 | Section forms              | `utils/section-form/section-form.ts`                        |
 | Field overrides            | `utils/field-overrides/field-overrides.ts`                  |
 | OpenAPI constraints        | `utils/openapi-constraints/openapi-constraints.ts`          |
+| Map fields (rows ↔ map)   | `utils/map-field/`                                          |
+| Map field render           | `map-field/map-field.tsx`                                   |
 | Topology scope             | `utils/topology-scope/topology-scope.ts`                    |
 | Object path                | `utils/object-path/object-path.ts`                          |
 | API provider registry      | `api-providers/registry.ts`                                 |
@@ -389,4 +505,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-11-28
+- Last updated: 2026-12-04

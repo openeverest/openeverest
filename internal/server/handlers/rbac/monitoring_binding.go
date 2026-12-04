@@ -19,8 +19,6 @@ import (
 	"errors"
 	"fmt"
 
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
@@ -31,7 +29,7 @@ import (
 func (h *rbacHandler) ListMonitoringBindings(ctx context.Context, cluster, namespace string, params *api.ListMonitoringBindingsParams) (*monitoringv1alpha1.MonitoringBindingList, error) {
 	list, err := h.next.ListMonitoringBindings(ctx, cluster, namespace, params)
 	if err != nil {
-		return nil, fmt.Errorf("ListMonitoringBindings failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringBindings failed: %w", err), &monitoringv1alpha1.MonitoringBindingList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringBindings)
 	}
 	filtered := make([]monitoringv1alpha1.MonitoringBinding, 0, len(list.Items))
 	for _, binding := range list.Items {
@@ -49,17 +47,19 @@ func (h *rbacHandler) ListMonitoringBindings(ctx context.Context, cluster, names
 // GetMonitoringBinding returns the monitoring binding if the caller may read
 // it, see enforceReadMonitoringBinding.
 //
-// Not found and denied both return ErrInsufficientPermissions to prevent name
-// probing.
+// Not found and denied are answered alike, naming no grant, to prevent name
+// probing and to keep the binding's instance from showing.
 func (h *rbacHandler) GetMonitoringBinding(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringBinding, error) {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceMonitoringBindings, rbac.ActionRead); err != nil {
+		return nil, err
+	}
 	binding, err := h.next.GetMonitoringBinding(ctx, cluster, namespace, name)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil, ErrInsufficientPermissions
-		}
-		return nil, fmt.Errorf("GetMonitoringBinding failed: %w", err)
+		return nil, h.fetchError(ctx, fmt.Errorf("GetMonitoringBinding failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceMonitoringBindings)
 	}
-	if err := h.enforceReadMonitoringBinding(ctx, cluster, binding); err != nil {
+	if err := h.enforceReadMonitoringBinding(ctx, cluster, binding); errors.Is(err, ErrInsufficientPermissions) {
+		return nil, notFoundOrDenied()
+	} else if err != nil {
 		return nil, err
 	}
 	return binding, nil

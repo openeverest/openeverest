@@ -154,7 +154,7 @@ func TestK8s_ListBackups(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 
-			list, err := newHandler().ListBackups(context.Background(), "prod", "ns1", tc.params)
+			list, err := newHandler().ListBackups(context.Background(), ServedClusterName, "ns1", tc.params)
 			require.NoError(t, err)
 
 			names := make([]string, 0, len(list.Items))

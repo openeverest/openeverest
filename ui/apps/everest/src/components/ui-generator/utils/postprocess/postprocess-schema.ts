@@ -23,6 +23,7 @@ import {
   deleteByPath,
   isEmptyFieldValue,
   toFormId,
+  appendPath,
 } from '../object-path';
 import {
   collectAllSchemaPaths,
@@ -44,13 +45,10 @@ import {
   applyBadgesToFormData,
 } from '../badge-to-api/badge-to-api';
 import {
-  extractQuantityMappings,
-  applyQuantitiesToFormData,
-} from '../quantity';
-import {
   TOGGLEABLE_SWITCHES_KEY,
   getInactiveToggleablePaths,
 } from '../toggleable/toggleable';
+import { getWholeValuePaths, writeFieldsInApiShape } from '../field-codecs';
 
 export type PostprocessInput = Record<string, unknown>;
 
@@ -284,14 +282,24 @@ export const applyMultiPathMappings = (
   return result;
 };
 
+// Drops empty field values and the objects they leave empty. A value at one of
+// `wholeValuePaths` belongs to a field that owns it whole, like a map field,
+// where an empty string is still an entry, so it is kept as is.
 export const removeEmptyFieldValues = (
-  input: PostprocessInput
+  input: PostprocessInput,
+  wholeValuePaths: string[] = []
 ): PostprocessInput => {
   const result = deepClone(input);
+  const wholeValues = new Set(wholeValuePaths);
 
-  const prune = (obj: Record<string, unknown>) => {
+  const prune = (obj: Record<string, unknown>, parentPath?: string) => {
     Object.keys(obj).forEach((key) => {
+      const path = appendPath(parentPath, key);
       const value = obj[key];
+
+      if (wholeValues.has(path)) {
+        return;
+      }
 
       if (isEmptyFieldValue(value)) {
         delete obj[key];
@@ -302,7 +310,7 @@ export const removeEmptyFieldValues = (
         return;
       }
 
-      prune(value);
+      prune(value, path);
 
       if (Object.keys(value).length === 0) {
         delete obj[key];
@@ -389,6 +397,10 @@ export const postprocessSchemaData = (
         )
       : apiValues;
 
+  const sections =
+    options?.schema && options.selectedTopology
+      ? options.schema[options.selectedTopology]?.sections
+      : undefined;
   const mapped = applyMultiPathMappings(scoped, allMappings);
 
   const coerced =
@@ -396,33 +408,37 @@ export const postprocessSchemaData = (
       ? coerceSchemaNumbers(mapped, options.schema, options.selectedTopology)
       : mapped;
 
-  // Quantity paths must become strings before badge append; they are never
-  // coerced to JSON numbers (that is what broke fractional CPU).
-  const quantityMappings =
-    options?.schema && options.selectedTopology
-      ? extractQuantityMappings(options.schema, options.selectedTopology)
-      : [];
-  const withQuantities = applyQuantitiesToFormData(
-    coerced,
-    quantityMappings,
-    options?.originalData
-  );
+  // After the multi-path copies, so each path a field writes is converted on
+  // its own: a quantity is compared with what is stored at that very path.
+  // Before the badges: a quantity must be a string by then, never a JSON
+  // number (that is what broke fractional CPU).
+  const inApiShape = deepClone(coerced);
+  Object.values(sections ?? {}).forEach((section) => {
+    if (section?.components) {
+      writeFieldsInApiShape(
+        inApiShape,
+        section.components,
+        options?.originalData
+      );
+    }
+  });
 
   const badgeMappings =
     options?.schema && options.selectedTopology
       ? extractBadgeMappings(options.schema, options.selectedTopology)
       : [];
-  const withBadges = applyBadgesToFormData(withQuantities, badgeMappings);
+  const withBadges = applyBadgesToFormData(inApiShape, badgeMappings);
 
-  const sections =
-    options?.schema && options.selectedTopology
-      ? options.schema[options.selectedTopology]?.sections
-      : undefined;
   const withoutInactive = deepClone(withBadges);
   (sections ? getInactiveToggleablePaths(sections, formValues) : []).forEach(
     (path) => deleteByPath(withoutInactive, path)
   );
   deleteByPath(withoutInactive, TOGGLEABLE_SWITCHES_KEY);
 
-  return removeEmptyFieldValues(withoutInactive);
+  return removeEmptyFieldValues(
+    withoutInactive,
+    Object.values(sections ?? {}).flatMap((section) =>
+      section?.components ? getWholeValuePaths(section.components) : []
+    )
+  );
 };

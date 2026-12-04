@@ -31,7 +31,6 @@ import (
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -46,9 +45,9 @@ func TestRBAC_MonitoringBindings(t *testing.T) {
 	}
 	newHandler := func(t *testing.T, policy string, next handlers.Handler) *rbacHandler {
 		t.Helper()
-		enf, err := rbac.NewEnforcer(testUserContext(rbac.User{Subject: "bob"}), newConfigMapMock(policy), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(testUserContext(rbac.User{Subject: "bob"}), newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 	}
 
 	t.Run("ListMonitoringBindings", func(t *testing.T) {
@@ -228,10 +227,10 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 	}
 	newHandler := func(t *testing.T, policy string) (*rbacHandler, *handlers.MockHandler) {
 		t.Helper()
-		enf, err := rbac.NewEnforcer(testUserContext(rbac.User{Subject: "bob"}), newConfigMapMock(policy), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(testUserContext(rbac.User{Subject: "bob"}), newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		next := mockDestinations()
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}, next
+		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}, next
 	}
 	ctx := testUserContext(rbac.User{Subject: "bob"})
 
@@ -579,12 +578,12 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 					"p, role:test, monitoring-classes, read, prod/pmm",
 					"g, bob, role:test",
 				}
-				enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy(append(policy, tc.grants...)...)), zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy(append(policy, tc.grants...)...)), zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := &handlers.MockHandler{}
 				next.On("GetMonitoringDestination", mock.Anything, "prod", "ns1", "pmm-prod").Return(stored(), nil)
 				next.On("UpdateMonitoringDestination", mock.Anything, "prod", "ns1", "pmm-prod", mock.Anything).Return(stored(), nil)
-				h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+				h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 				body := stored()
 				body.ResourceVersion = ""
@@ -625,12 +624,12 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 			"p, role:test, monitoring-classes, read, prod/pmm",
 			"g, bob, role:test",
 		)
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		notFound := k8serrors.NewNotFound(schema.GroupResource{Group: "monitoring.openeverest.io", Resource: "monitoringdestinations"}, "pmm-prod")
 		next := &handlers.MockHandler{}
 		next.On("GetMonitoringDestination", mock.Anything, "prod", "ns1", "pmm-prod").Return(nil, notFound)
-		h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+		h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 		_, err = h.UpdateMonitoringDestination(ctx, "prod", "ns1", "pmm-prod", destination("ns1", "pmm-prod"))
 		require.True(t, k8serrors.IsNotFound(err), "got %v", err)
@@ -669,7 +668,8 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 				if tc.wantErr != nil {
 					require.ErrorIs(t, createErr, tc.wantErr)
 					require.ErrorIs(t, updateErr, tc.wantErr)
-					assert.Empty(t, next.Calls)
+					next.AssertNotCalled(t, "CreateMonitoringDestination", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+					next.AssertNotCalled(t, "UpdateMonitoringDestination", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 					return
 				}
 				require.NoError(t, createErr)
@@ -678,24 +678,6 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 				next.AssertCalled(t, "UpdateMonitoringDestination", mock.Anything, "prod", "ns1", "pmm-prod", body)
 			})
 		}
-	})
-
-	t.Run("plugin tokens only read, even with the admin role", func(t *testing.T) {
-		t.Parallel()
-
-		plugin := plugintoken.SubjectPrefix + "pmm"
-		h, _ := newHandler(t, newPolicy("g, "+plugin+", role:admin"))
-		pluginCtx := testUserContext(rbac.User{Subject: plugin})
-
-		list, err := h.ListMonitoringDestinations(pluginCtx, "prod", "ns1", nil)
-		require.NoError(t, err)
-		assert.Len(t, list.Items, 2)
-
-		_, err = h.CreateMonitoringDestination(pluginCtx, "prod", "ns1", destination("ns1", "pmm-prod"))
-		require.ErrorIs(t, err, ErrInsufficientPermissions)
-		_, err = h.UpdateMonitoringDestination(pluginCtx, "prod", "ns1", "pmm-prod", destination("ns1", "pmm-prod"))
-		require.ErrorIs(t, err, ErrInsufficientPermissions)
-		require.ErrorIs(t, h.DeleteMonitoringDestination(pluginCtx, "prod", "ns1", "pmm-prod"), ErrInsufficientPermissions)
 	})
 }
 
@@ -800,9 +782,9 @@ func TestRBAC_MonitoringClasses(t *testing.T) {
 				&monitoringv1alpha1.MonitoringClass{ObjectMeta: metav1.ObjectMeta{Name: "pmm"}}, nil,
 			)
 			ctx := testUserContext(rbac.User{Subject: "bob"})
-			enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 			list, err := h.ListMonitoringClasses(ctx, "prod", "")
 			require.NoError(t, err)

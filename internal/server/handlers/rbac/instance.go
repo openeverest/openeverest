@@ -27,6 +27,7 @@ import (
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
@@ -36,7 +37,7 @@ import (
 func (h *rbacHandler) ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error) {
 	list, err := h.next.ListInstances(ctx, cluster, namespace)
 	if err != nil {
-		return nil, fmt.Errorf("ListInstances failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstances failed: %w", err), &corev1alpha1.InstanceList{}, cluster, rbac.ActionRead, rbac.ResourceInstances)
 	}
 	filtered := make([]corev1alpha1.Instance, 0, len(list.Items))
 	for _, inst := range list.Items {
@@ -55,7 +56,7 @@ func (h *rbacHandler) ListInstances(ctx context.Context, cluster, namespace stri
 // GetInstance returns an instance, gated by RBAC.
 func (h *rbacHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.Instance, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetInstance(ctx, cluster, namespace, name)
@@ -63,89 +64,122 @@ func (h *rbacHandler) GetInstance(ctx context.Context, cluster, namespace, name 
 
 // CreateInstance creates an instance, gated by RBAC.
 func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
-	if err := h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil); err != nil {
-		return nil, err
-	}
-
 	object := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instance.GetName())
 
 	// If user has create permission on Instance, allow any customization
-	err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionCreate, object)
-	if err == nil {
-		if err := h.ensureInstanceReferencesAuthorized(ctx, cluster, instance.GetNamespace(), instance.GetName(), nil, instance.Spec, true); err != nil {
-			return nil, err
-		}
-		return h.next.CreateInstance(ctx, cluster, instance)
-	}
-
-	if !errors.Is(err, ErrInsufficientPermissions) {
+	user, d, err := h.decide(ctx, rbac.Request{Resource: rbac.ResourceInstances, Action: rbac.ActionCreate, Object: object})
+	if err != nil {
 		return nil, fmt.Errorf("enforce create permission failed: %w", err)
 	}
-
-	// Without create, the instance must be an exact copy of a preset.
-	// instances:create-from-preset implies backups:create and restores:create on
-	// the new instance for the schedules, PITR and data source the preset pins:
-	// they are keyed on the instance, which does not exist when the preset is written.
-	if err = h.enforce(ctx, rbac.ResourceInstances, rbac.ActionCreateFromPreset, object); err != nil {
-		return nil, err
+	if !d.Allowed {
+		required := handlers.NewRequirement(rbac.ResourceInstances, rbac.ActionCreate, object)
+		createDenied := denialOf(user, d, grant{reason: handlers.ReasonMissingPermission}, required)
+		return h.createInstanceFromPreset(ctx, cluster, instance, object, createDenied)
 	}
 
-	// The preset vouches for the references it pins, but not for the user
-	// secret: whose credentials to seed is the requester's own choice.
-	if err = h.ensureUserSecretReadable(ctx, cluster, instance.GetNamespace(), nil, instance.Spec); err != nil {
+	var denied denials
+	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
 		return nil, err
 	}
+	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, instance.GetNamespace(), instance.GetName(), nil, instance.Spec, true)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
+	return h.next.CreateInstance(ctx, cluster, instance)
+}
 
+// createInstanceFromPreset creates an instance the caller may not create
+// with instances:create: it must be an exact copy of a preset.
+// instances:create-from-preset implies backups:create and restores:create on
+// the new instance for the schedules, PITR and data source the preset pins:
+// they are keyed on the instance, which does not exist when the preset is
+// written. createDenied is the denial of instances:create.
+func (h *rbacHandler) createInstanceFromPreset(
+	ctx context.Context,
+	cluster string,
+	instance *corev1alpha1.Instance,
+	object string,
+	createDenied error,
+) (*corev1alpha1.Instance, error) {
 	var instancePreset, clusterInstancePreset string
 	if annotations := instance.GetAnnotations(); annotations != nil {
 		instancePreset = annotations[common.InstancePresetAnnotation]
 		clusterInstancePreset = annotations[common.ClusterInstancePresetAnnotation]
 	}
-
-	switch {
-	case instancePreset != "":
-		// User must have read permission on the InstancePreset
-		presetObj := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instancePreset)
-		if err = h.enforce(ctx, rbac.ResourceInstancePresets, rbac.ActionRead, presetObj); err != nil {
-			return nil, err
-		}
-
-		// Reading the preset comes first, so only users who may see it learn how the instance differs from it.
-		if err = h.ensureMatchesInstancePreset(ctx, cluster, instance, instancePreset); err != nil {
-			return nil, err
-		}
-	case clusterInstancePreset != "":
-		// User must have read permission on the ClusterInstancePreset
-		clusterPresetObj := rbac.ClusterObjectName(cluster, clusterInstancePreset)
-		if err = h.enforce(ctx, rbac.ResourceClusterInstancePresets, rbac.ActionRead, clusterPresetObj); err != nil {
-			return nil, err
-		}
-
-		if err = h.ensureMatchesClusterInstancePreset(ctx, cluster, instance, clusterInstancePreset); err != nil {
-			return nil, err
-		}
-	default:
-		// no preset specified
-		return nil, ErrInsufficientPermissions
+	// Without a preset, create-from-preset allows nothing.
+	if instancePreset == "" && clusterInstancePreset == "" {
+		return nil, createDenied
+	}
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionCreateFromPreset, object); err != nil {
+		return nil, err
 	}
 
+	var denied denials
+	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
+		return nil, err
+	}
+	// The preset vouches for the references it pins, but not for the user
+	// secret: whose credentials to seed is the requester's own choice.
+	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, instance.GetNamespace(), nil, instance.Spec)); err != nil {
+		return nil, err
+	}
+
+	if err := denied.add(h.ensureCopiesPreset(ctx, cluster, instance, instancePreset, clusterInstancePreset)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
 	return h.next.CreateInstance(ctx, cluster, instance)
+}
+
+// ensureCopiesPreset checks the instance is an exact copy of the preset it
+// names, instancePreset or else clusterInstancePreset. Reading the preset
+// comes first, so only users who may see it learn how the instance differs
+// from it.
+func (h *rbacHandler) ensureCopiesPreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance, instancePreset, clusterInstancePreset string) error {
+	if instancePreset != "" {
+		presetObj := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instancePreset)
+		field := fmt.Sprintf("metadata.annotations[%s]", common.InstancePresetAnnotation)
+		if err := h.requireRef(ctx, field, rbac.ResourceInstancePresets, rbac.ActionRead, presetObj); err != nil {
+			return err
+		}
+		return h.ensureMatchesInstancePreset(ctx, cluster, instance, instancePreset)
+	}
+
+	var denied denials
+	clusterPresetObj := rbac.ClusterObjectName(cluster, clusterInstancePreset)
+	field := fmt.Sprintf("metadata.annotations[%s]", common.ClusterInstancePresetAnnotation)
+	readable := h.requireRef(ctx, field, rbac.ResourceClusterInstancePresets, rbac.ActionRead, clusterPresetObj)
+	if readable == nil {
+		readable = h.ensureMatchesClusterInstancePreset(ctx, cluster, instance, clusterInstancePreset)
+	}
+	if err := denied.add(readable); err != nil {
+		return err
+	}
+	// Cluster presets aren't written through the API, so nothing has
+	// checked their data source; the caller must be able to read it.
+	if dataSource := instance.Spec.DataSource; dataSource != nil {
+		if err := denied.add(h.ensureDataSourceReadable(ctx, cluster, instance.GetNamespace(), instance.GetName(), *dataSource)); err != nil {
+			return err
+		}
+	}
+	return denied.err()
 }
 
 // UpdateInstance updates an instance, gated by RBAC.
 func (h *rbacHandler) UpdateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instance.GetName())
-	if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionUpdate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionUpdate, object); err != nil {
 		return nil, err
 	}
 	current, err := h.next.GetInstance(ctx, cluster, instance.GetNamespace(), instance.GetName())
 	if err != nil {
 		return nil, err
 	}
-	if err := h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, current.Spec.Monitoring); err != nil {
-		return nil, err
-	}
-	if err := h.ensureInstanceReferencesAuthorized(ctx, cluster, instance.GetNamespace(), instance.GetName(), &current.Spec, instance.Spec, true); err != nil {
+	if err := h.ensureInstanceChangeAuthorized(ctx, cluster, instance, current); err != nil {
 		return nil, err
 	}
 	// Pin the write to the version the checks ran against, so a reference
@@ -163,7 +197,7 @@ func (h *rbacHandler) UpdateInstance(ctx context.Context, cluster string, instan
 // same checks as an update.
 func (h *rbacHandler) PatchInstance(ctx context.Context, cluster, namespace, name string, patch []byte) (*corev1alpha1.Instance, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionUpdate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionUpdate, object); err != nil {
 		return nil, err
 	}
 	current, err := h.next.GetInstance(ctx, cluster, namespace, name)
@@ -174,10 +208,7 @@ func (h *rbacHandler) PatchInstance(ctx context.Context, cluster, namespace, nam
 	if err != nil {
 		return nil, err
 	}
-	if err := h.enforceReadMonitoringDestinations(ctx, cluster, namespace, patched.Spec.Monitoring, current.Spec.Monitoring); err != nil {
-		return nil, err
-	}
-	if err := h.ensureInstanceReferencesAuthorized(ctx, cluster, namespace, name, &current.Spec, patched.Spec, true); err != nil {
+	if err := h.ensureInstanceChangeAuthorized(ctx, cluster, patched, current); err != nil {
 		return nil, err
 	}
 	// Same pin as UpdateInstance. patched carries the caller's version if the
@@ -190,6 +221,20 @@ func (h *rbacHandler) PatchInstance(ctx context.Context, cluster, namespace, nam
 		return nil, fmt.Errorf("failed to pin resource version: %w", err)
 	}
 	return h.next.PatchInstance(ctx, cluster, namespace, name, patch)
+}
+
+// ensureInstanceChangeAuthorized checks the caller may use what updated
+// references and current does not. Only what the request adds or changes is
+// checked, so every object a denial names is one the request sent.
+func (h *rbacHandler) ensureInstanceChangeAuthorized(ctx context.Context, cluster string, updated, current *corev1alpha1.Instance) error {
+	var denied denials
+	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, updated.GetNamespace(), updated.Spec.Monitoring, current.Spec.Monitoring)); err != nil {
+		return err
+	}
+	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, updated.GetNamespace(), updated.GetName(), &current.Spec, updated.Spec, true)); err != nil {
+		return err
+	}
+	return denied.err()
 }
 
 // mergePatchInstance returns the instance a JSON merge patch would produce.
@@ -219,7 +264,7 @@ func mergePatchInstance(current *corev1alpha1.Instance, patch []byte) (*corev1al
 // DeleteInstance deletes an instance, gated by RBAC.
 func (h *rbacHandler) DeleteInstance(ctx context.Context, cluster, namespace, name string, params *api.DeleteInstanceParams) error {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionDelete, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionDelete, object); err != nil {
 		return err
 	}
 	return h.next.DeleteInstance(ctx, cluster, namespace, name, params)
@@ -228,7 +273,7 @@ func (h *rbacHandler) DeleteInstance(ctx context.Context, cluster, namespace, na
 // GetInstanceConnection returns connection details, gated by the read-connection action.
 func (h *rbacHandler) GetInstanceConnection(ctx context.Context, cluster, namespace, name string) (*api.InstanceConnectionDetails, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionReadConnection, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionReadConnection, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetInstanceConnection(ctx, cluster, namespace, name)
@@ -240,18 +285,20 @@ func (h *rbacHandler) enforceReadMonitoringDestinations(ctx context.Context, clu
 	if monitoring == nil {
 		return nil
 	}
-	for _, destination := range monitoring.Destinations {
+	var denied denials
+	for i, destination := range monitoring.Destinations {
 		if stored != nil && slices.ContainsFunc(stored.Destinations, func(kept corev1alpha1.InstanceMonitoringDestination) bool {
 			return kept.DestinationRef.Name == destination.DestinationRef.Name
 		}) {
 			continue
 		}
+		field := fmt.Sprintf("spec.monitoring.destinations[%d].destinationRef.name", i)
 		object := rbac.ClusterNamespacedObjectName(cluster, namespace, destination.DestinationRef.Name)
-		if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, object); err != nil {
+		if err := denied.add(h.requireRef(ctx, field, rbac.ResourceMonitoringDestinations, rbac.ActionRead, object)); err != nil {
 			return err
 		}
 	}
-	return nil
+	return denied.err()
 }
 
 // ensureMatchesInstancePreset checks the instance is an exact copy of the instance preset it names.
@@ -283,7 +330,8 @@ func (h *rbacHandler) logMismatch(err error) error {
 // On update, current is the stored instance spec and only references the request adds or changes are checked,
 // so losing a grant on an untouched reference doesn't lock the caller out of editing unrelated fields.
 // requireBackupAndRestoreCreate also checks backups:create and restores:create on the instance.
-// Presets pass false: there is no instance yet, and instances:create-from-preset implies both.
+// Presets pass an empty name and false: there is no instance yet, and instances:create-from-preset implies both.
+// Every check runs, and the denial names all that fail.
 func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 	ctx context.Context,
 	cluster, namespace, name string,
@@ -294,29 +342,31 @@ func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 	if current == nil {
 		current = &corev1alpha1.InstanceSpec{}
 	}
+	var denied denials
 	if provider := spec.ProviderRef.Name; provider != current.ProviderRef.Name {
-		if err := h.enforce(ctx, rbac.ResourceProviders, rbac.ActionRead, rbac.ClusterObjectName(cluster, provider)); err != nil {
+		err := h.requireRef(ctx, "spec.providerRef.name", rbac.ResourceProviders, rbac.ActionRead, rbac.ClusterObjectName(cluster, provider))
+		if err := denied.add(err); err != nil {
 			return err
 		}
 	}
-	if err := h.ensureUserSecretReadable(ctx, cluster, namespace, current, spec); err != nil {
+	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, namespace, current, spec)); err != nil {
 		return err
 	}
-	if err := h.ensureInstanceBackupAuthorized(ctx, cluster, namespace, name, current.Backup, spec.Backup, requireBackupAndRestoreCreate); err != nil {
+	if err := denied.add(h.ensureInstanceBackupAuthorized(ctx, cluster, namespace, name, current.Backup, spec.Backup, requireBackupAndRestoreCreate)); err != nil {
 		return err
 	}
 	if dataSource := spec.DataSource; dataSource != nil && !reflect.DeepEqual(dataSource, current.DataSource) {
 		if requireBackupAndRestoreCreate {
 			object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-			if err := h.enforce(ctx, rbac.ResourceRestores, rbac.ActionCreate, object); err != nil {
+			if err := denied.add(h.requireAt(ctx, dataSourceField, rbac.ResourceRestores, rbac.ActionCreate, object)); err != nil {
 				return err
 			}
 		}
-		if err := h.ensureDataSourceReadable(ctx, cluster, namespace, name, *dataSource); err != nil {
+		if err := denied.add(h.ensureDataSourceReadable(ctx, cluster, namespace, name, *dataSource)); err != nil {
 			return err
 		}
 	}
-	return nil
+	return denied.err()
 }
 
 // ensureUserSecretReadable checks the caller may read a user secret the
@@ -331,7 +381,7 @@ func (h *rbacHandler) ensureUserSecretReadable(ctx context.Context, cluster, nam
 		return nil
 	}
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, secret.Name)
-	return h.enforce(ctx, rbac.ResourceSecrets, rbac.ActionRead, object)
+	return h.requireRef(ctx, "spec.userSecretRef.name", rbac.ResourceSecrets, rbac.ActionRead, object)
 }
 
 // ensureInstanceBackupAuthorized checks the backup class and storages the
@@ -349,8 +399,10 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 	if current == nil {
 		current = &corev1alpha1.InstanceBackupSpec{}
 	}
+	var denied denials
 	if name := backup.ClassRef.Name; name != current.ClassRef.Name {
-		if err := h.enforce(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
+		err := h.requireRef(ctx, "spec.backup.classRef.name", rbac.ResourceBackupClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name))
+		if err := denied.add(err); err != nil {
 			return err
 		}
 	}
@@ -359,25 +411,29 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 	for _, storage := range current.Storages {
 		currentStorages[storage.StorageRef.Name] = storage
 	}
-	schedulesChanged := false
-	for _, storage := range backup.Storages {
+	// The first storage that adds, changes or switches on a schedule or PITR.
+	startsBackupsAt := ""
+	for i, storage := range backup.Storages {
 		currentStorage, referenced := currentStorages[storage.StorageRef.Name]
 		if !referenced {
+			field := fmt.Sprintf("spec.backup.storages[%d].storageRef.name", i)
 			object := rbac.ClusterNamespacedObjectName(cluster, namespace, storage.StorageRef.Name)
-			if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, object); err != nil {
+			if err := denied.add(h.requireRef(ctx, field, rbac.ResourceBackupStorages, rbac.ActionRead, object)); err != nil {
 				return err
 			}
 		}
 		// Enabling backups turns on schedules that are already defined.
-		if startsBackups(storage, currentStorage, backup.Enabled && !current.Enabled) {
-			schedulesChanged = true
+		if startsBackupsAt == "" && startsBackups(storage, currentStorage, backup.Enabled && !current.Enabled) {
+			startsBackupsAt = fmt.Sprintf("spec.backup.storages[%d]", i)
 		}
 	}
-	if !requireBackupCreate || !schedulesChanged {
-		return nil
+	if requireBackupCreate && startsBackupsAt != "" {
+		object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
+		if err := denied.add(h.requireAt(ctx, startsBackupsAt, rbac.ResourceBackups, rbac.ActionCreate, object)); err != nil {
+			return err
+		}
 	}
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	return h.enforce(ctx, rbac.ResourceBackups, rbac.ActionCreate, object)
+	return denied.err()
 }
 
 // startsBackups reports whether storage adds, changes or switches on a

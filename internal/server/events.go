@@ -15,6 +15,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 	eventsv1 "k8s.io/api/events/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,12 +34,19 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/events"
 )
 
-// eventStreamKeepAlive is how often an idle event stream sends a comment, so proxies
-// don't close it.
+// eventStreamKeepAlive is how often an idle event stream sends a comment, so
+// proxies don't close it, and checks that its access token was not revoked.
 const eventStreamKeepAlive = 30 * time.Second
+
+// tokenBlocklist reports whether an access token was revoked: the user logged out,
+// or the built-in account was deleted or its password changed.
+type tokenBlocklist interface {
+	IsBlocked(ctx context.Context, token *jwt.Token) (bool, error)
+}
 
 // ListEvents lists the lifecycle events of a cluster, or streams them as Server-Sent
 // Events with watch=true.
@@ -87,6 +96,16 @@ func (e *EverestServer) ListEvents(c echo.Context, cluster string, params api.Li
 
 func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces []string, since string, filter eventFilter) error {
 	ctx := c.Request().Context()
+	token, err := common.ExtractToken(ctx)
+	if err != nil {
+		return c.JSON(http.StatusUnauthorized, api.Error{Message: new("Invalid token")})
+	}
+	// Access tokens always expire; a token without an expiry can't bound the stream.
+	exp, err := token.Claims.GetExpirationTime()
+	if err != nil || exp == nil {
+		return c.JSON(http.StatusUnauthorized, api.Error{Message: new("Invalid token")})
+	}
+
 	w, err := e.handler.WatchEvents(ctx, cluster, namespaces, since)
 	if err != nil {
 		return err
@@ -104,13 +123,30 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 	}
 	res.Flush()
 
-	keepAlive := time.NewTicker(eventStreamKeepAlive)
+	// The JWT middleware checks the token only when the stream opens: end the
+	// stream when the token expires, so the client reconnects with a fresh one,
+	// and check on every keepalive that it was not revoked.
+	expiry := e.clock.NewTimer(exp.Sub(e.clock.Now()))
+	defer expiry.Stop()
+	keepAlive := e.clock.NewTicker(eventStreamKeepAlive)
 	defer keepAlive.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-keepAlive.C:
+		case <-expiry.C():
+			_ = writeSSE(res, "", "error", eventStreamError{
+				Code:    http.StatusUnauthorized,
+				Message: "the access token expired: stream again with a new token and since set to the last cursor received",
+			})
+			res.Flush()
+			return nil
+		case <-keepAlive.C():
+			if streamErr, revoked := e.checkEventStreamToken(ctx, token); revoked {
+				_ = writeSSE(res, "", "error", streamErr)
+				res.Flush()
+				return nil
+			}
 			if _, err := io.WriteString(res, ": keepalive\n\n"); err != nil {
 				return nil // the client is gone
 			}
@@ -125,6 +161,20 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 		}
 		res.Flush()
 	}
+}
+
+// checkEventStreamToken reports whether a stream must end because its token was
+// revoked, or could not be checked, and the error event that ends it.
+func (e *EverestServer) checkEventStreamToken(ctx context.Context, token *jwt.Token) (eventStreamError, bool) {
+	blocked, err := e.tokenBlocklist.IsBlocked(ctx, token)
+	if err != nil {
+		e.l.Errorf("failed to check the access token of an event stream: %v", err)
+		return eventStreamError{Code: http.StatusInternalServerError, Message: "the access token could not be checked"}, true
+	}
+	if blocked {
+		return eventStreamError{Code: http.StatusUnauthorized, Message: "the access token was revoked"}, true
+	}
+	return eventStreamError{}, false
 }
 
 // writeWatchEvent writes ev as a Server-Sent Event. It returns done when the stream
