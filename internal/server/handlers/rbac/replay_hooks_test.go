@@ -85,8 +85,7 @@ var replayHooks = map[string]replayHook{
 	},
 	"backupClassReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		backup := c.body.(*backupv1alpha1.Backup)
-		class := rbac.ClusterObjectName(c.cluster, backup.Spec.ClassRef.Name)
-		return sh.requireRef(ctx, "spec.classRef.name", rbac.ResourceBackupClasses, rbac.ActionRead, class)
+		return sh.backupClassReadable(ctx, c.cluster, backup.GetNamespace(), backup)
 	},
 	"dataSourceReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		restore := c.body.(*backupv1alpha1.Restore)

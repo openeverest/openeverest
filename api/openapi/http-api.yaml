@@ -2121,6 +2121,11 @@ paths:
       description: |
         This API gets the backup specified by the `backup` name in the specified `namespace` and `cluster`.
       operationId: getBackup
+      # Backups are keyed by their Instance, as their names are usually
+      # generated; the Instance grant is enough, so revoking storage access
+      # does not hide them. An External backup has no Instance: it needs a
+      # namespace-wide grant, and read on its BackupStorage, which hides
+      # backup paths in a storage from callers without access to it.
       x-everest-authz:
         object: '{cluster}/{namespace}/{instance}'
         params:

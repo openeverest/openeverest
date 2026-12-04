@@ -3,6 +3,7 @@
 package rbac
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,30 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
+
+// CreateBackup is the generated gate of createBackup: backups:create on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
+	var bodyInstance string
+	if backup.Spec.Origin.InstanceRef != nil {
+		bodyInstance = backup.Spec.Origin.InstanceRef.Name
+	}
+	if err := h.require(ctx, rbac.ResourceBackups, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, backup.Namespace, cmp.Or(bodyInstance, "*"))); err != nil {
+		return nil, err
+	}
+	var denied denials
+	if backup.Spec.StorageRef.Name != "" {
+		if err := denied.add(h.requireRef(ctx, "spec.storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, backup.Namespace, backup.Spec.StorageRef.Name))); err != nil {
+			return nil, err
+		}
+	}
+	if err := denied.add(h.backupClassReadable(ctx, cluster, backup.Namespace, backup)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
+	return h.next.CreateBackup(ctx, cluster, backup)
+}
 
 // CreateBackupImport is the generated gate of createBackupImport: backup-imports:create on {cluster}/{namespace}/*.
 func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
@@ -49,6 +74,25 @@ func (h *rbacHandler) CreateSecret(ctx context.Context, cluster string, namespac
 	return h.next.CreateSecret(ctx, cluster, namespace, secret)
 }
 
+// DeleteBackup is the generated gate of deleteBackup: backups:delete on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) DeleteBackup(ctx context.Context, cluster string, namespace string, name string, params *api.DeleteBackupParams) error {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceBackups, rbac.ActionDelete); err != nil {
+		return err
+	}
+	stored, err := h.next.GetBackup(ctx, cluster, namespace, name)
+	if err != nil {
+		return h.fetchError(ctx, fmt.Errorf("GetBackup failed: %w", err), cluster, rbac.ActionDelete, rbac.ResourceBackups)
+	}
+	var storedInstance string
+	if stored.Spec.Origin.InstanceRef != nil {
+		storedInstance = stored.Spec.Origin.InstanceRef.Name
+	}
+	if err := h.requireFetched(ctx, rbac.ResourceBackups, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, cmp.Or(storedInstance, "*"))); err != nil {
+		return err
+	}
+	return h.next.DeleteBackup(ctx, cluster, namespace, name, params)
+}
+
 // DeleteBackupImport is the generated gate of deleteBackupImport: backup-imports:delete on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) DeleteBackupImport(ctx context.Context, cluster string, namespace string, name string) error {
 	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
@@ -71,6 +115,30 @@ func (h *rbacHandler) DeleteSecret(ctx context.Context, cluster string, namespac
 		return err
 	}
 	return h.next.DeleteSecret(ctx, cluster, namespace, name)
+}
+
+// GetBackup is the generated gate of getBackup: backups:read on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) GetBackup(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.Backup, error) {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceBackups, rbac.ActionRead); err != nil {
+		return nil, err
+	}
+	stored, err := h.next.GetBackup(ctx, cluster, namespace, name)
+	if err != nil {
+		return nil, h.fetchError(ctx, fmt.Errorf("GetBackup failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceBackups)
+	}
+	var storedInstance string
+	if stored.Spec.Origin.InstanceRef != nil {
+		storedInstance = stored.Spec.Origin.InstanceRef.Name
+	}
+	if err := h.requireFetched(ctx, rbac.ResourceBackups, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, cmp.Or(storedInstance, "*"))); err != nil {
+		return nil, err
+	}
+	if storedInstance == "" {
+		if err := h.requireFetched(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, stored.Spec.StorageRef.Name)); err != nil {
+			return nil, err
+		}
+	}
+	return stored, nil
 }
 
 // GetBackupClass is the generated gate of getBackupClass: backup-classes:read on {cluster}/{backupClass}.
@@ -211,6 +279,36 @@ func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster string, nam
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListBackups is the generated gate of listBackups: backups:read on {cluster}/{namespace}/{instance}, item by item.
+func (h *rbacHandler) ListBackups(ctx context.Context, cluster string, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
+	list, err := h.next.ListBackups(ctx, cluster, namespace, params)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackups failed: %w", err), &backupv1alpha1.BackupList{}, cluster, rbac.ActionRead, rbac.ResourceBackups)
+	}
+	filtered := make([]backupv1alpha1.Backup, 0, len(list.Items))
+	for _, item := range list.Items {
+		var itemInstance string
+		if item.Spec.Origin.InstanceRef != nil {
+			itemInstance = item.Spec.Origin.InstanceRef.Name
+		}
+		if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, cmp.Or(itemInstance, "*"))); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		if itemInstance == "" {
+			if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Spec.StorageRef.Name)); errors.Is(err, ErrInsufficientPermissions) {
+				continue
+			} else if err != nil {
+				return nil, fmt.Errorf("enforce failed: %w", err)
+			}
 		}
 		filtered = append(filtered, item)
 	}
