@@ -301,6 +301,14 @@ monitoring:
   componentsOrder: [endpoint, interval]
 ```
 
+Only `new`, `edit`, `restore` and `import` are form modes, and only `hidden` and `disabled` are
+read from a mode. Both must be `true` or `false`: the UI treats any other truthy value (such as the
+text `"false"`). Each mode takes a map of flags: `restore: true` is not `restore: { hidden: true }`.
+A mode that isn't a form mode (`restor`), a flag that isn't read (`readOnly`), a flag that isn't a
+boolean, or a `modes` or mode that isn't a map is reported by `provider-sdk generate`
+(`group-modes-unknown-mode`, `group-modes-unknown-flag`, `group-modes-invalid-flag`,
+`group-modes-not-a-map`) and, in development builds, by a console warning.
+
 ### Validation-level modes
 
 Use `validation.modes` when the override belongs to validation logic.

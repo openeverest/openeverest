@@ -1,0 +1,185 @@
+# Shared contract for a group's `modes`.
+# Go: provider-runtime/uischema (Validate) reports `issues`.
+# UI: applyModeOverrides reads only `modes.<formMode>.hidden` and `.disabled` of
+#     a group, with a truthy check, so a mode it never visits, a flag it never
+#     reads, a flag that isn't a boolean and a `modes` or mode entry that isn't
+#     a map pass silently; lintGroupModes reports them by name at dev time.
+cases:
+  - name: hidden and disabled booleans in the form modes are valid
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  new: { hidden: false }
+                  edit: { disabled: true }
+                  restore: { hidden: true, disabled: true }
+                  import: {}
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues: []
+
+  - name: a mode that is not a form mode is never applied
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  restor: { hidden: true }
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues:
+      - { rule: group-modes-unknown-mode, topology: replicaSet, field: advanced.monitoring }
+
+  - name: a flag other than hidden and disabled is ignored
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  edit: { readOnly: true }
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues:
+      - { rule: group-modes-unknown-flag, topology: replicaSet, field: advanced.monitoring }
+
+  - name: a flag that is not a boolean is read as truthy
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  new: { hidden: "false" }
+                  edit: { disabled: null }
+                  restore: { hidden: 0 }
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues:
+      - { rule: group-modes-invalid-flag, topology: replicaSet, field: advanced.monitoring }
+
+  - name: a mode entry that is not a map has no flags to read
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  restore: true
+                  edit:
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues:
+      - { rule: group-modes-not-a-map, topology: replicaSet, field: advanced.monitoring }
+
+  - name: modes that is not a map is read as nothing
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes: [restore]
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues:
+      - { rule: group-modes-not-a-map, topology: replicaSet, field: advanced.monitoring }
+
+  - name: a group breaking every rule gets one issue per rule, in the rules' order
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  restor: { hidden: true }
+                  edit: { readOnly: true, hidden: "yes" }
+                  import: true
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues:
+      - { rule: group-modes-not-a-map, topology: replicaSet, field: advanced.monitoring }
+      - { rule: group-modes-unknown-mode, topology: replicaSet, field: advanced.monitoring }
+      - { rule: group-modes-unknown-flag, topology: replicaSet, field: advanced.monitoring }
+      - { rule: group-modes-invalid-flag, topology: replicaSet, field: advanced.monitoring }
+
+  - name: nested groups and hidden containers are checked on their own
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              outer:
+                uiType: group
+                modes:
+                  edit: { disabled: true }
+                components:
+                  inner:
+                    uiType: group
+                    modes:
+                      restor: { hidden: true }
+                    components:
+                      url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+              wrapper:
+                uiType: hidden
+                modes:
+                  new: { hidden: "no" }
+                components:
+                  interval: { uiType: number, path: spec.monitoring.interval, fieldParams: { label: Interval } }
+    issues:
+      - { rule: group-modes-unknown-mode, topology: replicaSet, field: advanced.outer.inner }
+      - { rule: group-modes-invalid-flag, topology: replicaSet, field: advanced.wrapper }
+
+  - name: the row a map declares is a group too
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              labels:
+                uiType: map
+                path: spec.labels
+                fieldParams: { label: Labels }
+                itemTemplate:
+                  uiType: group
+                  groupType: line
+                  modes:
+                    edit: { readOnly: true }
+                  components:
+                    key: { uiType: text, path: key }
+                    value: { uiType: text, path: value }
+    issues:
+      - { rule: group-modes-unknown-flag, topology: replicaSet, field: advanced.labels.itemTemplate }
+
+  - name: a field's modes are not a group's modes
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              url:
+                uiType: text
+                path: spec.monitoring.url
+                modes:
+                  restore: { uiType: hidden }
+                fieldParams:
+                  label: URL
+                  modes:
+                    edit: { readOnly: true }
+    issues: []

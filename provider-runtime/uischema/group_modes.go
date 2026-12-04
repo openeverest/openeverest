@@ -1,0 +1,169 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package uischema
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// formModes returns the form modes a group's `modes` can name (FormMode in
+// the UI).
+func formModes() []string {
+	return []string{"new", "edit", "restore", "import"}
+}
+
+// groupModeFlags returns the flags a mode of a group's `modes` reads.
+func groupModeFlags() []string {
+	return []string{"hidden", "disabled"}
+}
+
+// validateGroupModes mirrors lintGroupModes in the UI. applyModeOverrides reads
+// `modes.<mode>.hidden` and `modes.<mode>.disabled` of a group, with a truthy
+// check, for the form's own mode only. So a mode it never visits, a flag it
+// never reads and a flag that isn't a boolean (`hidden: "false"` is truthy and
+// hides the group) all pass silently, as does a `modes` or mode entry that
+// isn't a map; this reports each. Groups are the items
+// with `uiType` group or hidden holding `components`, and the row a map
+// declares in `itemTemplate`.
+//
+//	monitoring:
+//	  uiType: group
+//	  modes:
+//	    restor: {hidden: true}       # group-modes-unknown-mode: no such form mode
+//	    edit: {readOnly: true}       # group-modes-unknown-flag: only hidden and disabled are read
+//	    new: {hidden: "false"}       # group-modes-invalid-flag: not a boolean
+//	    import: true                 # group-modes-not-a-map: no flags to read
+func validateGroupModes(topology string, sections map[string]any) []Issue {
+	var issues []Issue
+	for _, key := range sortedKeys(sections) {
+		section, _ := sections[key].(map[string]any)
+		components, _ := section["components"].(map[string]any)
+		issues = append(issues, findGroupModes(topology, components, []string{key})...)
+	}
+	return issues
+}
+
+func findGroupModes(topology string, components map[string]any, parent []string) []Issue {
+	var issues []Issue
+	for _, key := range sortedKeys(components) {
+		item, ok := components[key].(map[string]any)
+		if !ok {
+			continue
+		}
+		keyPath := slices.Concat(parent, []string{key})
+		if isGroupItem(item) {
+			issues = append(issues, checkGroupModes(topology, item, keyPath)...)
+		}
+		if children, ok := item["components"].(map[string]any); ok {
+			issues = append(issues, findGroupModes(topology, children, keyPath)...)
+		}
+		if row, ok := item["itemTemplate"].(map[string]any); ok {
+			rowPath := slices.Concat(keyPath, []string{"itemTemplate"})
+			issues = append(issues, checkGroupModes(topology, row, rowPath)...)
+			if children, ok := row["components"].(map[string]any); ok {
+				issues = append(issues, findGroupModes(topology, children, rowPath)...)
+			}
+		}
+	}
+	return issues
+}
+
+// isGroupItem reports whether the UI treats item as a group (isComponentGroup):
+// a group or hidden `uiType` and a `components` key.
+func isGroupItem(item map[string]any) bool {
+	if uiType := item["uiType"]; uiType != uiTypeGroup && uiType != uiTypeHidden {
+		return false
+	}
+	_, hasComponents := item["components"]
+	return hasComponents
+}
+
+// checkGroupModes returns the issues of one group's `modes`, one per rule that
+// matched. A `modes`, or a mode entry, that is not a map is reported and not
+// read further: the UI reads nothing from it.
+func checkGroupModes(topology string, group map[string]any, keyPath []string) []Issue {
+	var notMaps, unknownModes, unknownFlags, invalidFlags []string
+	rawModes, hasModes := group["modes"]
+	modes, modesIsMap := rawModes.(map[string]any)
+	if hasModes && !modesIsMap {
+		notMaps = append(notMaps, `"modes"`)
+	}
+	for _, mode := range sortedKeys(modes) {
+		if !slices.Contains(formModes(), mode) {
+			unknownModes = append(unknownModes, fmt.Sprintf("%q", mode))
+		}
+		flags, entryIsMap := modes[mode].(map[string]any)
+		if !entryIsMap {
+			notMaps = append(notMaps, fmt.Sprintf("%q", "modes."+mode))
+			continue
+		}
+		for _, flag := range sortedKeys(flags) {
+			at := fmt.Sprintf("%s.%s", mode, flag)
+			if !slices.Contains(groupModeFlags(), flag) {
+				unknownFlags = append(unknownFlags, at)
+				continue
+			}
+			if _, isBool := flags[flag].(bool); !isBool {
+				invalidFlags = append(invalidFlags, at)
+			}
+		}
+	}
+
+	field := strings.Join(keyPath, ".")
+	var issues []Issue
+	if len(notMaps) > 0 {
+		issues = append(issues, Issue{
+			Rule:     RuleGroupModesNotAMap,
+			Topology: topology,
+			Field:    field,
+			Message: fmt.Sprintf("sets %s to something other than a map (`modes: {<form mode>: {hidden: true}}`), so the UI reads nothing from it",
+				strings.Join(notMaps, ", "),
+			),
+		})
+	}
+	if len(unknownModes) > 0 {
+		issues = append(issues, Issue{
+			Rule:     RuleGroupModesUnknownMode,
+			Topology: topology,
+			Field:    field,
+			Message: fmt.Sprintf("has modes for %s, which are not form modes (%s), so the UI never applies them",
+				strings.Join(unknownModes, ", "), strings.Join(formModes(), ", "),
+			),
+		})
+	}
+	if len(unknownFlags) > 0 {
+		issues = append(issues, Issue{
+			Rule:     RuleGroupModesUnknownFlag,
+			Topology: topology,
+			Field:    field,
+			Message: fmt.Sprintf("sets %s in its modes, but a group's modes only read %s, so the UI ignores them",
+				strings.Join(unknownFlags, ", "), strings.Join(groupModeFlags(), " and "),
+			),
+		})
+	}
+	if len(invalidFlags) > 0 {
+		issues = append(issues, Issue{
+			Rule:     RuleGroupModesInvalidFlag,
+			Topology: topology,
+			Field:    field,
+			Message: fmt.Sprintf("sets %s in its modes to something other than true or false, and the UI reads any truthy value (such as the text \"false\") as true",
+				strings.Join(invalidFlags, ", "),
+			),
+		})
+	}
+	return issues
+}

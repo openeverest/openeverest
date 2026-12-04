@@ -44,6 +44,7 @@ import {
   resolveMapFields,
   toMapRow,
 } from '../map-field';
+import { lintGroupModes } from '../group-modes';
 import { stripEngineKeys } from './strip-engine-keys';
 
 const describeIgnoredMap = ({
@@ -287,6 +288,10 @@ export const preprocessSchema = (
         lintMapFields(withMaps).forEach(({ keyPath, message }) =>
           // eslint-disable-next-line no-console
           console.warn(`[UISchema] Field "${keyPath}" ${message}.`)
+        );
+        lintGroupModes(declared).forEach(({ keyPath, message }) =>
+          // eslint-disable-next-line no-console
+          console.warn(`[UISchema] Group "${keyPath}" ${message}.`)
         );
       }
       const scope = createToggleableScope(withMaps);

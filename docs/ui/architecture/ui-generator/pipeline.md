@@ -49,6 +49,12 @@ flowchart TD
     rendered map field ignores or can't use: `regex` on the map, CEL, a `dataSource` or a
     default / badge on a row's field, a `defaultValue` that isn't a map of strings (`getSchemaDefault` ignores it),
     limits no map meets.
+  - **`lintGroupModes`** (`utils/group-modes/lint-group-modes.ts`) — warns (dev-time) about a
+    group's `modes` that `applyModeOverrides` passes over silently: a mode that isn't a form mode
+    (`restor`), a flag other than `hidden` / `disabled` (`readOnly`), and a flag that isn't a
+    boolean (`hidden: "false"` is truthy and hides the group), and a `modes` or mode entry that
+    isn't an object (`restore: true`). It also checks the row a map
+    declares in `itemTemplate`.
   - **`toMapRow`** (`utils/map-field/map-row.ts`) — prepares a map's row from its `itemTemplate`
     into `_row`: the group as the schema writes it, each field named `Key` or `Value` until the
     schema says otherwise, minus what a row can't act on yet (`defaultValue`, `badge`,
@@ -64,8 +70,8 @@ flowchart TD
   - **`findUnguardedCelReferences`** (`utils/toggleable/find-unguarded-cel-references.ts`) —
     warns (dev-time) when a CEL rule outside a working toggleable reads one of its paths without
     `has()` on that exact path: while the group is off the path is absent and the rule fails.
-  - The Go validator `provider-runtime/uischema` applies the same map, toggleable, lint and
-    reserved-key rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
+  - The Go validator `provider-runtime/uischema` applies the same map, toggleable, lint,
+    group modes and reserved-key rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
     `provider-runtime/uischema/testdata/` is a case set both are tested against
     (`utils/preprocess/preprocess-shared-cases.test.ts` here), so a rule changes on both sides.
 - **`applyModeOverrides(sections, formMode)`** (`apply-mode-overrides.ts`) — applies `modes` overrides
