@@ -15,14 +15,18 @@
 package rbac
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
+	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
 const testWorkloadSubject = "plugin:main/audit"
@@ -496,5 +500,78 @@ func TestIsPluginDeclarationDenial(t *testing.T) {
 	}
 	for _, reason := range []DecisionReason{ReasonGranted, ReasonNoGrant, ReasonEnforcementDisabled, ReasonDeclaredByWorkload} {
 		assert.False(t, IsPluginDeclarationDenial(reason), reason)
+	}
+}
+
+func workloadTokenContext(claims jwt.MapClaims) context.Context {
+	return context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: claims}) //nolint:staticcheck // the JWT middleware stores the token under this key
+}
+
+func workloadClaims(sub, uid string) jwt.MapClaims {
+	return jwt.MapClaims{
+		"iss":                          session.SessionManagerClaimsIssuer,
+		"sub":                          sub,
+		plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypePlugin,
+		plugintoken.PluginUIDClaim:     uid,
+		plugintoken.WorkloadClaim: map[string]any{
+			"namespace":           "everest-plugins",
+			"service_account":     "audit",
+			"service_account_uid": "sa-uid",
+			"pod":                 "audit-7d9c",
+			"pod_uid":             "pod-uid",
+		},
+	}
+}
+
+func TestGetUser_WorkloadToken(t *testing.T) {
+	t.Parallel()
+
+	declared := []plugintoken.Permission{perm(ActionRead, ResourceInstances)}
+	admitted := Workload{Plugin: plugintoken.PluginRef{Cluster: "main", Name: "audit", UID: "audit-uid"}, Permissions: declared}
+
+	user, err := GetUser(WithWorkload(workloadTokenContext(workloadClaims(testWorkloadSubject, "audit-uid")), admitted))
+	require.NoError(t, err)
+	assert.Equal(t, testWorkloadSubject, user.Subject)
+	assert.Equal(t, PrincipalWorkload, user.Kind)
+	assert.Empty(t, user.Groups)
+	assert.Empty(t, user.Actor)
+	assert.Empty(t, user.ActorPermissions, "a workload declaration is never a delegated one")
+	require.NotNil(t, user.Workload)
+	assert.Equal(t, admitted, *user.Workload)
+
+	testCases := []struct {
+		desc   string
+		claims jwt.MapClaims
+		ctx    func(context.Context) context.Context
+	}{
+		{
+			desc:   "not admitted",
+			claims: workloadClaims(testWorkloadSubject, "audit-uid"),
+			ctx:    func(ctx context.Context) context.Context { return ctx },
+		},
+		{
+			desc:   "admitted for another plugin",
+			claims: workloadClaims("plugin:main/other", "audit-uid"),
+			ctx:    func(ctx context.Context) context.Context { return WithWorkload(ctx, admitted) },
+		},
+		{
+			desc:   "admitted for another Plugin UID",
+			claims: workloadClaims(testWorkloadSubject, "old-uid"),
+			ctx:    func(ctx context.Context) context.Context { return WithWorkload(ctx, admitted) },
+		},
+		{
+			desc:   "admitted as a delegation",
+			claims: workloadClaims(testWorkloadSubject, "audit-uid"),
+			ctx: func(ctx context.Context) context.Context {
+				return WithDelegation(ctx, Delegation{Permissions: declared})
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			_, err := GetUser(tc.ctx(workloadTokenContext(tc.claims)))
+			require.Error(t, err)
+		})
 	}
 }

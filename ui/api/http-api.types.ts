@@ -32,6 +32,19 @@ export interface paths {
          *       disabled in the IdP loses access at the latest 5 minutes plus one access JWT lifetime
          *       later.
          *
+         *       The same grant with `subject_token_type` `urn:ietf:params:oauth:token-type:jwt`
+         *       exchanges the projected, pod-bound Kubernetes ServiceAccount token of an in-cluster
+         *       plugin daemon for the plugin's own access JWT (spec 005 §4.12). It works whether or not
+         *       OIDC is configured, and has its own rate limit. The server verifies the token with a
+         *       Kubernetes TokenReview for the installation's workload-token audience, requires it to
+         *       be bound to a pod, and resolves its ServiceAccount to the one enabled Plugin whose
+         *       `spec.access.workload.serviceAccountRef` names it; the pod and ServiceAccount must
+         *       still exist with the UIDs the token was issued for. The access JWT identifies
+         *       `plugin:<cluster>/<name>`, is bound to the Plugin's UID, lasts at most 15 minutes and
+         *       never outlives the exchanged token. No refresh token is issued: the daemon exchanges
+         *       its current projected token again. `subject_token_type` selects how `subject_token`
+         *       is verified; a token that fails verification is never tried as the other type.
+         *
          *     When `refresh_token_delivery` is set to `cookie`, the refresh token is returned in an
          *     `HttpOnly` cookie instead of the response body. For the `refresh_token` grant the
          *     refresh token may then be omitted from the request body; it is read from the cookie.
@@ -1417,16 +1430,20 @@ export interface components {
              */
             refresh_token?: string;
             /**
-             * @description The OIDC ID token to exchange.
+             * @description The token to exchange: an OIDC ID token, or a plugin daemon's projected
+             *     Kubernetes ServiceAccount token.
              *     Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
              */
             subject_token?: string;
             /**
-             * @description The type of `subject_token`. Only OIDC ID tokens are supported.
+             * @description The type of `subject_token`, which selects how it is verified:
+             *     `urn:ietf:params:oauth:token-type:id_token` for an OIDC ID token, or
+             *     `urn:ietf:params:oauth:token-type:jwt` for a plugin daemon's projected
+             *     Kubernetes ServiceAccount token.
              *     Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
              * @enum {string}
              */
-            subject_token_type?: "urn:ietf:params:oauth:token-type:id_token";
+            subject_token_type?: "urn:ietf:params:oauth:token-type:id_token" | "urn:ietf:params:oauth:token-type:jwt";
             /**
              * @description How the refresh token is returned to the client.
              *     `body` returns it in the response body; `cookie` sets an HttpOnly cookie
