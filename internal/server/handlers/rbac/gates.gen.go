@@ -7,14 +7,32 @@ import (
 	"errors"
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
+
+// CreateSecret is the generated gate of createSecret: secrets:create on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) CreateSecret(ctx context.Context, cluster string, namespace string, secret *corev1.Secret) (*corev1.Secret, error) {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, secret.Name)); err != nil {
+		return nil, err
+	}
+	return h.next.CreateSecret(ctx, cluster, namespace, secret)
+}
+
+// DeleteSecret is the generated gate of deleteSecret: secrets:delete on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) DeleteSecret(ctx context.Context, cluster string, namespace string, name string) error {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return err
+	}
+	return h.next.DeleteSecret(ctx, cluster, namespace, name)
+}
 
 // GetBackupClass is the generated gate of getBackupClass: backup-classes:read on {cluster}/{backupClass}.
 func (h *rbacHandler) GetBackupClass(ctx context.Context, cluster string, name string) (*backupv1alpha1.BackupClass, error) {
@@ -54,6 +72,14 @@ func (h *rbacHandler) GetProvider(ctx context.Context, cluster string, name stri
 		return nil, err
 	}
 	return h.next.GetProvider(ctx, cluster, name)
+}
+
+// GetSecret is the generated gate of getSecret: secrets:read on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) GetSecret(ctx context.Context, cluster string, namespace string, name string) (*corev1.Secret, error) {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetSecret(ctx, cluster, namespace, name)
 }
 
 // GetStorageClass is the generated gate of getStorageClass: storage-classes:read on {cluster}/{name}.
@@ -159,6 +185,25 @@ func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev
 	return list, nil
 }
 
+// ListSecrets is the generated gate of listSecrets: secrets:read on {cluster}/{namespace}/{name}, item by item.
+func (h *rbacHandler) ListSecrets(ctx context.Context, cluster string, namespace string, filter handlers.SecretFilter) (*corev1.SecretList, error) {
+	list, err := h.next.ListSecrets(ctx, cluster, namespace, filter)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListSecrets failed: %w", err), &corev1.SecretList{}, cluster, rbac.ActionRead, rbac.ResourceSecrets)
+	}
+	filtered := make([]corev1.Secret, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceSecrets, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
 // ListStorageClasses is the generated gate of listStorageClasses: storage-classes:read on {cluster}/{name}, item by item.
 func (h *rbacHandler) ListStorageClasses(ctx context.Context, cluster string) (*storagev1.StorageClassList, error) {
 	list, err := h.next.ListStorageClasses(ctx, cluster)
@@ -176,4 +221,12 @@ func (h *rbacHandler) ListStorageClasses(ctx context.Context, cluster string) (*
 	}
 	list.Items = filtered
 	return list, nil
+}
+
+// PatchSecret is the generated gate of patchSecret: secrets:update on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) PatchSecret(ctx context.Context, cluster string, namespace string, name string, patch []byte) (*corev1.Secret, error) {
+	if err := h.require(ctx, rbac.ResourceSecrets, rbac.ActionUpdate, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.PatchSecret(ctx, cluster, namespace, name, patch)
 }
