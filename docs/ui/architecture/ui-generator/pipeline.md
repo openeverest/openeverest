@@ -26,7 +26,7 @@ flowchart TD
   - **`stripEngineKeys`** (`strip-engine-keys.ts`) — runs before anything reads the schema and
     drops (dev warning) every key starting with `_` from a component, a map's `itemTemplate` and
     its fields included: those are the engine's own
-    (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_renderOverrides`), and a later stage
+    (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_disabled`, `_renderOverrides`), and a later stage
     would take a schema-set one for the engine's, e.g. a widget's `_widgetTargets`, which no
     resolver overwrites when the widget has none.
   - **`withNormalizedPathMeta`** → `_normalized.sourcePath` / `targetPaths` (parses `path` — a string
@@ -71,8 +71,8 @@ flowchart TD
 - **`applyModeOverrides(sections, formMode)`** (`apply-mode-overrides.ts`) — applies `modes` overrides
   for the current `FormMode` (component / fieldParams / **group**). Group `hidden` sets
   `uiType: hidden` (subtree not rendered; instance data stays passthrough). Group `disabled` sets
-  `disabled` on the group and cascades `fieldParams.disabled` to every descendant field and
-  `disabled` on nested widgets (children cannot re-enable; a toggleable group's switch is disabled
+  `_disabled` on the group and cascades `fieldParams.disabled` to every descendant field and
+  `_disabled` on nested widgets (children cannot re-enable; a toggleable group's switch is disabled
   too; a map field's rows are disabled with the map). `preprocessSchema` runs it last when given a
   `formMode`: the create wizard (`useSchema`) passes its mode, so defaults, validation, render and
   postprocess all see the same fields. The section edit modal calls it directly.
@@ -494,4 +494,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-02
+- Last updated: 2026-12-04

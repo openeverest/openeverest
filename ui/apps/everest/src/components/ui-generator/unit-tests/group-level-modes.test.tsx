@@ -230,6 +230,6 @@ describe('UIGenerator - group-level modes', () => {
     expect(screen.getByTestId('probe-widget')).toBeInTheDocument();
     expect(received).toHaveLength(1);
     expect(received[0].disabled).toBe(true);
-    expect(received[0].item.disabled).toBe(true);
+    expect(received[0].item._disabled).toBe(true);
   });
 });

@@ -340,8 +340,8 @@ export type WidgetComponent = ComponentCommonFields & {
   validation?: CommonValidation;
   // No widget type reads schema params yet; add per-widget params here when one does.
   fieldParams?: never;
-  // Set by group-level modes cascade (widgets have no fieldParams.disabled).
-  disabled?: boolean;
+  // Set by the group-level modes cascade (widgets have no fieldParams.disabled).
+  _disabled?: boolean;
   // API paths a marker widget writes, resolved by preprocess from the provider.
   _widgetTargets?: WidgetTarget[];
   // A pure marker widget (e.g. podSchedulingPolicy) binds no value.
@@ -436,7 +436,8 @@ export type ComponentGroup = {
   components: { [key: string]: Component | ComponentGroup };
   componentsOrder?: string[];
   modes?: GroupModeOverrides;
-  disabled?: boolean;
+  // Set by the group-level modes cascade.
+  _disabled?: boolean;
   _toggleable?: ToggleableMeta;
 };
 

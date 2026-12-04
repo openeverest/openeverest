@@ -57,7 +57,7 @@ const UIComponent: React.FC<ComponentProps> = ({ item, name }) => {
       <Widget
         name={name}
         item={item}
-        disabled={!!item.disabled || !!loadingDefaultsForEdition}
+        disabled={!!item._disabled || !!loadingDefaultsForEdition}
       />
     ) : null;
   }

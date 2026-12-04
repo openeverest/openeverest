@@ -46,7 +46,7 @@ flowchart TD
 
 - **`modes?`** — `{ [FormMode]: { hidden?, disabled? } }`. `hidden` drops the group from render
   (passthrough data). `disabled` makes the group read-only and cascades `disabled` to every
-  descendant field (and the toggleable switch). Orthogonal to `groupType`.
+  descendant field (and the toggleable switch), marking the group `_disabled`. Orthogonal to `groupType`.
 - `gate` 🛠️ is a flag on a child `toggle` (part of the group-kernel proposal, tracked separately).
 
 ## Level 2 — Component (leaf field)
@@ -125,8 +125,9 @@ flowchart TD
 ```
 
 - **Supported props:** `uiType: widget` and `widgetType`.
-- **`disabled?`** — resolved by group-level `modes` cascade (widgets have no `fieldParams`);
-  passed to the host renderer as `WidgetRendererProps.disabled`.
+- **`_disabled?`** — engine key set by the group-level `modes` cascade (widgets have no
+  `fieldParams`); passed to the host renderer as `WidgetRendererProps.disabled`. A schema can't
+  set it.
 - **`widgetType`** selects the renderer from the consumer's `WidgetRegistry` (edit) and
   `WidgetSummaryRegistry` (`label` + `View` + `digest` for the overview and wizard preview).
   Unknown types render nothing.
@@ -311,7 +312,8 @@ classDiagram
 ## Reserved Keys
 
 A key starting with `_` on a component is the engine's: preprocess derives `_normalized`, `_row`,
-`_toggleable` and `_widgetTargets`, and `MapField` sets `_renderOverrides` on the row fields it
+`_toggleable`, `_widgetTargets` and `_disabled` (the group-level `modes` cascade's mark on a group
+or widget), and `MapField` sets `_renderOverrides` on the row fields it
 renders. `stripEngineKeys` drops any such key a schema sets before anything reads it, and the Go
 validator reports it (`reserved-key`).
 
@@ -337,4 +339,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-02
+- Last updated: 2026-12-04

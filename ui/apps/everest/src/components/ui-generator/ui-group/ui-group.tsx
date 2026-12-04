@@ -34,7 +34,7 @@ const UIGroup = ({ groupType, children, item }: UIGroupProps) => {
     <Component
       label={item?.label}
       description={item?.description}
-      disabled={item?.disabled}
+      disabled={item?._disabled}
       toggleable={item && getToggleableMeta(item)}
     >
       {children}

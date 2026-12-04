@@ -64,6 +64,24 @@ cases:
       - { rule: reserved-key, topology: replicaSet, field: advanced.monitoring }
       - { rule: reserved-key, topology: replicaSet, field: advanced.monitoring.scheduling }
 
+  - name: a group or widget may not mark itself disabled
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                _disabled: true
+                components:
+                  scheduling:
+                    uiType: widget
+                    widgetType: podSchedulingPolicy
+                    _disabled: true
+    issues:
+      - { rule: reserved-key, topology: replicaSet, field: advanced.monitoring }
+      - { rule: reserved-key, topology: replicaSet, field: advanced.monitoring.scheduling }
+
   - name: an underscore elsewhere is the schema's own
     uiSchema:
       replicaSet:

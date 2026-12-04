@@ -92,7 +92,7 @@ They run on every map field `m` the UI renders (no [map rule](#map-rules) matche
 
 ## Reserved key rule: `reserved-key`
 
-A key starting with `_` on any item under `components` (a field, a container or an item without `uiType`), at any depth, or on a map field's `itemTemplate` and the items under its `components`, is reserved: the UI derives such keys itself (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_renderOverrides`) and drops any a schema sets before reading it. One issue per item that sets at least one; `Field` is the item's key path, a group's included. An item template's key path is its map's followed by `itemTemplate`, e.g. `advanced.labels.itemTemplate.key`.
+A key starting with `_` on any item under `components` (a field, a container or an item without `uiType`), at any depth, or on a map field's `itemTemplate` and the items under its `components`, is reserved: the UI derives such keys itself (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_disabled`, `_renderOverrides`) and drops any a schema sets before reading it. One issue per item that sets at least one; `Field` is the item's key path, a group's included. An item template's key path is its map's followed by `itemTemplate`, e.g. `advanced.labels.itemTemplate.key`.
 
 ## CEL rule: `toggleable-cel-unguarded`
 

@@ -33,7 +33,7 @@ const hasEditableComponent = (
         item.uiType === 'hidden' ||
         groupOverrides?.hidden ||
         groupOverrides?.disabled ||
-        item.disabled
+        item._disabled
       ) {
         continue;
       }

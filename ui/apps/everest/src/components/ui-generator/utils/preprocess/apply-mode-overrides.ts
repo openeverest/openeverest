@@ -50,7 +50,7 @@ const stripCelFromValidation = (
 
 const forceFieldDisabled = (component: Component): Component => {
   if (isWidgetComponent(component)) {
-    return { ...component, disabled: true };
+    return { ...component, _disabled: true };
   }
 
   if (!component.fieldParams) {
@@ -121,7 +121,7 @@ const applyModeToGroup = (
   const disabled = !!groupOverrides?.disabled || forceDisabled;
   return {
     ...group,
-    ...(disabled ? { disabled: true } : {}),
+    ...(disabled ? { _disabled: true } : {}),
     components: applyModeToComponents(group.components, mode, disabled),
   };
 };

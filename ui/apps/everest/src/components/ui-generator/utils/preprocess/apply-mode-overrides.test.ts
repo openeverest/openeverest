@@ -273,7 +273,7 @@ describe('applyModeOverrides', () => {
     const result = applyModeOverrides(sections, FormMode.Restore);
     const hidden = result.advanced.components.monitoring as ComponentGroup;
     expect(hidden.uiType).toBe('hidden');
-    expect(hidden.disabled).toBeUndefined();
+    expect(hidden._disabled).toBeUndefined();
   });
 
   it('does not hide a group when a different mode is active', () => {
@@ -313,7 +313,7 @@ describe('applyModeOverrides', () => {
     const disabledGroup = result.advanced.components
       .monitoring as ComponentGroup;
     expect(disabledGroup.uiType).toBe('group');
-    expect(disabledGroup.disabled).toBe(true);
+    expect(disabledGroup._disabled).toBe(true);
     expect(
       (disabledGroup.components.endpoint as Component).fieldParams?.disabled
     ).toBe(true);
@@ -341,8 +341,8 @@ describe('applyModeOverrides', () => {
     const result = applyModeOverrides(sections, FormMode.Edit);
     const outerResult = result.basic.components.outer as ComponentGroup;
     const innerResult = outerResult.components.resources as ComponentGroup;
-    expect(outerResult.disabled).toBe(true);
-    expect(innerResult.disabled).toBe(true);
+    expect(outerResult._disabled).toBe(true);
+    expect(innerResult._disabled).toBe(true);
     expect(
       (innerResult.components.cpu as Component).fieldParams?.disabled
     ).toBe(true);
@@ -385,7 +385,7 @@ describe('applyModeOverrides', () => {
     const result = applyModeOverrides(sections, FormMode.Edit);
     const g = result.basic.components.group as ComponentGroup;
     expect(g.uiType).toBe('hidden');
-    expect(g.disabled).toBeUndefined();
+    expect(g._disabled).toBeUndefined();
     expect(
       (g.components.name as Component).fieldParams?.disabled
     ).toBeUndefined();
@@ -409,7 +409,7 @@ describe('applyModeOverrides', () => {
     const result = applyModeOverrides(sections, FormMode.Edit);
     const widget = (result.advanced.components.scheduling as ComponentGroup)
       .components.policy;
-    expect(isWidgetComponent(widget) && widget.disabled).toBe(true);
+    expect(isWidgetComponent(widget) && widget._disabled).toBe(true);
   });
 
   it('nested group hidden overrides a parent disabled cascade for that subtree', () => {
@@ -435,11 +435,11 @@ describe('applyModeOverrides', () => {
     const result = applyModeOverrides(sections, FormMode.Edit);
     const outerResult = result.basic.components.outer as ComponentGroup;
     const nested = outerResult.components.nested as ComponentGroup;
-    expect(outerResult.disabled).toBe(true);
+    expect(outerResult._disabled).toBe(true);
     expect(
       (outerResult.components.visible as Component).fieldParams?.disabled
     ).toBe(true);
     expect(nested.uiType).toBe('hidden');
-    expect(nested.disabled).toBeUndefined();
+    expect(nested._disabled).toBeUndefined();
   });
 });
