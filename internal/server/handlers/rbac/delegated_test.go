@@ -130,7 +130,7 @@ func TestGetUserPermissions_DelegatedTokenReportsDeclaredOnly(t *testing.T) {
 	require.NoError(t, err)
 	next := &handlers.MockHandler{}
 	next.On("GetUserPermissions", mock.Anything).Return(&api.UserPermissions{Enabled: true}, nil)
-	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+	h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 	perms, err := h.GetUserPermissions(ctx)
 	require.NoError(t, err)
@@ -159,7 +159,7 @@ func TestGetUserPermissions_DelegatedTokenNarrowsWildcards(t *testing.T) {
 	require.NoError(t, err)
 	next := &handlers.MockHandler{}
 	next.On("GetUserPermissions", mock.Anything).Return(&api.UserPermissions{Enabled: true}, nil)
-	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+	h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 	perms, err := h.GetUserPermissions(ctx)
 	require.NoError(t, err)
