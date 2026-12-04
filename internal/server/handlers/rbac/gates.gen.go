@@ -18,6 +18,21 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
+// CreateBackupImport is the generated gate of createBackupImport: backup-imports:create on {cluster}/{namespace}/*.
+func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
+	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, backupImport.Namespace, "*")); err != nil {
+		return nil, err
+	}
+	var denied denials
+	if err := denied.add(h.requireRef(ctx, "spec.storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, backupImport.Namespace, backupImport.Spec.StorageRef.Name))); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
+	return h.next.CreateBackupImport(ctx, cluster, backupImport)
+}
+
 // CreateConfigMap is the generated gate of createConfigMap: config-maps:create on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, namespace string, configMap *corev1.ConfigMap) (*corev1.ConfigMap, error) {
 	if err := h.require(ctx, rbac.ResourceConfigMaps, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, configMap.Name)); err != nil {
@@ -32,6 +47,14 @@ func (h *rbacHandler) CreateSecret(ctx context.Context, cluster string, namespac
 		return nil, err
 	}
 	return h.next.CreateSecret(ctx, cluster, namespace, secret)
+}
+
+// DeleteBackupImport is the generated gate of deleteBackupImport: backup-imports:delete on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) DeleteBackupImport(ctx context.Context, cluster string, namespace string, name string) error {
+	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return err
+	}
+	return h.next.DeleteBackupImport(ctx, cluster, namespace, name)
 }
 
 // DeleteConfigMap is the generated gate of deleteConfigMap: config-maps:delete on {cluster}/{namespace}/{name}.
@@ -56,6 +79,21 @@ func (h *rbacHandler) GetBackupClass(ctx context.Context, cluster string, name s
 		return nil, err
 	}
 	return h.next.GetBackupClass(ctx, cluster, name)
+}
+
+// GetBackupImport is the generated gate of getBackupImport: backup-imports:read on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) GetBackupImport(ctx context.Context, cluster string, namespace string, name string) (*backupv1alpha1.BackupImport, error) {
+	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	stored, err := h.next.GetBackupImport(ctx, cluster, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.requireFetched(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, stored.Spec.StorageRef.Name)); err != nil {
+		return nil, err
+	}
+	return stored, nil
 }
 
 // GetCluster is the generated gate of getCluster: clusters:read on {name}.
@@ -146,6 +184,30 @@ func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster string, pro
 	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListBackupImports is the generated gate of listBackupImports: backup-imports:read on {cluster}/{namespace}/{name}, item by item.
+func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster string, namespace string) (*backupv1alpha1.BackupImportList, error) {
+	list, err := h.next.ListBackupImports(ctx, cluster, namespace)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, err, &backupv1alpha1.BackupImportList{}, cluster, rbac.ActionRead, rbac.ResourceBackupImports)
+	}
+	filtered := make([]backupv1alpha1.BackupImport, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceBackupImports, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Spec.StorageRef.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)
