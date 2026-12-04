@@ -30,8 +30,11 @@ import (
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
@@ -57,8 +60,8 @@ func reviewBody(n, expanded int) string {
 
 // newReviewServer returns an echo server that answers reviews through the
 // OpenAPI validator and the handler chain, RBAC included, for alice, who
-// holds policy.
-func newReviewServer(t *testing.T, policy string) *echo.Echo {
+// holds policy, on a cluster holding objects.
+func newReviewServer(t *testing.T, policy string, objects ...ctrlclient.Object) *echo.Echo {
 	t.Helper()
 	swagger, err := api.GetSpec()
 	require.NoError(t, err)
@@ -70,12 +73,13 @@ func newReviewServer(t *testing.T, policy string) *echo.Echo {
 			ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: common.EverestRBACConfigMapName},
 			Data:       map[string]string{"enabled": "true", "policy.csv": policy},
 		}).
+		WithObjects(objects...).
 		Build(),
 	)
 	authorizer, err := rbac.NewAuthorizer(t.Context(), kc, log)
 	require.NoError(t, err)
 
-	s := &EverestServer{l: log, handler: newHandlerChain(rbachandler.New(log, authorizer), valhandler.New(log, nil), k8shandler.New(log, nil, ""))}
+	s := &EverestServer{l: log, handler: newHandlerChain(rbachandler.New(log, authorizer), valhandler.New(log, nil), k8shandler.New(log, kc, ""))}
 	e := echo.New()
 	e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
 	signedIn := func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -203,6 +207,47 @@ g, alice, role:dev`
 		]},
 		{"id": "mine", "decision": "allowed"},
 		{"id": "plugin", "decision": "error", "error": {"reason": "InvalidRequest", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
+	]}`
+	assert.JSONEq(t, want, rec.Body.String())
+}
+
+// TestCreateSelfAccessReview_PresetCopy checks the answers to copies of
+// presets through the whole chain, which reads the presets from the
+// cluster.
+func TestCreateSelfAccessReview_PresetCopy(t *testing.T) {
+	t.Parallel()
+
+	policy := `p, role:preset, instances, create-from-preset, main/presets/*
+p, role:preset, instance-presets, read, main/presets/small
+p, role:preset, instance-presets, read, main/presets/gone
+g, alice, role:preset`
+	preset := func(name string) *corev1alpha1.InstancePreset {
+		return &corev1alpha1.InstancePreset{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "presets", Name: name},
+			Spec: corev1alpha1.InstancePresetSpec{InstanceSpec: corev1alpha1.InstanceSpec{
+				ProviderRef: apicommon.ObjectRef{Name: "mysql"},
+			}},
+		}
+	}
+	body := `{"items": [
+		{"id": "card", "operation": "createInstance", "params": {"cluster": "main", "namespace": "presets", "name": "db1", "instancePreset": "small"}},
+		{"id": "gone", "operation": "createInstance", "params": {"cluster": "main", "namespace": "presets", "name": "db1", "instancePreset": "gone"}},
+		{"id": "hidden", "operation": "createInstance", "params": {"cluster": "main", "namespace": "presets", "name": "db1", "instancePreset": "large"}}
+	]}`
+	rec := postReview(t, newReviewServer(t, policy, preset("small"), preset("large")), body)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	want := `{"items": [
+		{"id": "card", "decision": "conditional", "conditions": [
+			{"reason": "MissingPermission", "message": "missing instances:create:main/presets/db1", "field": "spec",
+				"required": [{"resource": "instances", "action": "create", "cluster": "main", "namespace": "presets", "name": "db1"}]}
+		]},
+		{"id": "gone", "decision": "denied", "reasons": [
+			{"reason": "NotFoundOrDenied", "message": "not found, or not permitted", "field": "metadata.annotations[openeverest.io/instance-preset]"}
+		]},
+		{"id": "hidden", "decision": "denied", "reasons": [
+			{"reason": "ReferenceNotPermitted", "message": "missing instance-presets:read:main/presets/large", "field": "metadata.annotations[openeverest.io/instance-preset]",
+				"required": [{"resource": "instance-presets", "action": "read", "cluster": "main", "namespace": "presets", "name": "large"}]}
+		]}
 	]}`
 	assert.JSONEq(t, want, rec.Body.String())
 }
