@@ -48,10 +48,10 @@ import (
 //     listed with its field and grant; a met one is not;
 //   - error, for an item that could not be answered.
 //
-// Items that leave a keyed param unbound ask about a scope
-// (openeverest#3814), and items that need a preset read
-// (openeverest#3815) are not answered yet: both get an error the client
-// may ask again about later.
+// An item that leaves a keyed param unbound asks about a scope instead,
+// and gets all, some or none (review_scope.go). Items that need a preset
+// read (openeverest#3815) are not answered yet: they get an error the
+// client may ask again about later.
 
 // The reasons of a review item's error.
 const (
@@ -60,7 +60,7 @@ const (
 	// answer.
 	reviewInvalidRequest = "InvalidRequest"
 	// reviewNotImplemented is an item this version of the server can't
-	// answer yet, such as a scope question.
+	// answer yet, such as an exact copy of a preset.
 	reviewNotImplemented = "NotImplemented"
 	// reviewInternalError is an item the policy could not be evaluated
 	// for.
@@ -182,9 +182,11 @@ type itemReview struct {
 // review answers item.
 func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) reviewResult {
 	ir, failure := r.prepare(item)
+	var scope api.SelfAccessReviewAnswerScope
 	if failure == nil && ir.op.Access == rbac.AccessGranted {
-		failure = ir.unbound()
-		if failure == nil {
+		if unbound := ir.unbound(); len(unbound) > 0 {
+			scope, failure = ir.scope(ctx, unbound)
+		} else {
 			failure = ir.decide(ctx)
 		}
 	}
@@ -196,6 +198,8 @@ func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) re
 	case failure != nil:
 		res.answer.Decision = decision(api.SelfAccessReviewAnswerDecisionError)
 		res.answer.Error = failure
+	case scope != "":
+		res.answer.Scope = &scope
 	case len(ir.reasons) > 0:
 		res.answer.Decision = decision(api.SelfAccessReviewAnswerDecisionDenied)
 		res.answer.Reasons = apiCauses(ir.reasons)
@@ -260,29 +264,39 @@ func operationParam(op *rbac.Operation, name string) (rbac.Param, bool) {
 	return rbac.Param{}, false
 }
 
-// unbound returns the error of an item that leaves a param its checks are
-// keyed on unbound: one of its own object's, or one a requirement that
-// applies reads from the stored object, as an owner. A requirement on a
-// body reference the item does not name is not keyed: pickers filtered by
-// read offer those.
-func (ir *itemReview) unbound() *api.SelfAccessReviewError {
-	if name, ok := ir.unboundIn(ir.object); ok {
-		return scopeNotImplemented(name)
+// unbound returns the params the item leaves unbound that its checks are
+// keyed on: its own object's, and those a requirement that may apply reads
+// from the stored object, as an owner. A requirement on a body reference
+// the item does not name is not keyed: pickers filtered by read offer
+// those. An item that binds every param it is keyed on gets nothing.
+func (ir *itemReview) unbound() []string {
+	var keyed []string
+	addUnbound := func(object rbac.ObjectTemplate, ownObject bool) bool {
+		added := false
+		for _, name := range object.Params() {
+			if ir.params[name] != "" || slices.Contains(keyed, name) {
+				continue
+			}
+			if p, known := operationParam(ir.op, name); !ownObject && known && p.In == rbac.FromBody {
+				continue
+			}
+			keyed = append(keyed, name)
+			added = true
+		}
+		return added
 	}
-	for _, req := range ir.requirements() {
-		if !req.When.Holds(ir.params) {
-			continue
+	addUnbound(ir.object, true)
+	// A requirement's When may hold only once an unbound param is keyed,
+	// and its object may then key another.
+	for changed := true; changed; {
+		changed = false
+		for _, req := range ir.requirements() {
+			if may, _ := ir.whenRange(req.When, keyed); may && addUnbound(req.Object, false) {
+				changed = true
+			}
 		}
-		name, ok := ir.unboundIn(req.Object)
-		if !ok {
-			continue
-		}
-		if p, known := operationParam(ir.op, name); known && p.In == rbac.FromBody {
-			continue
-		}
-		return scopeNotImplemented(name)
 	}
-	return nil
+	return keyed
 }
 
 // unboundIn returns the first param of object the item leaves unbound.
@@ -518,18 +532,6 @@ func decision(d api.SelfAccessReviewAnswerDecision) *api.SelfAccessReviewAnswerD
 
 func invalidItem(field, message string) *api.SelfAccessReviewError {
 	return &api.SelfAccessReviewError{Reason: reviewInvalidRequest, Message: message, Field: new(field)}
-}
-
-// scopeNotImplemented is the answer to an item that leaves the keyed param
-// name unbound.
-//
-// TODO(openeverest#3814): answer all, some or none.
-func scopeNotImplemented(name string) *api.SelfAccessReviewError {
-	return &api.SelfAccessReviewError{
-		Reason:  reviewNotImplemented,
-		Message: fmt.Sprintf("%s is unbound, and scope answers are not implemented yet (openeverest/openeverest#3814)", name),
-		Field:   new("params." + name),
-	}
 }
 
 func policyError(err error) *api.SelfAccessReviewError {
