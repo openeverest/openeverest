@@ -76,19 +76,16 @@ const (
 //
 //nolint:gochecknoglobals // a constant table
 var handWritten = map[string]string{
-	"createBackup":                notConverted,
 	"createBackupStorage":         notConverted,
 	"createInstance":              notConverted,
 	"createInstancePreset":        notConverted,
 	"createMonitoringDestination": notConverted,
 	"createRestore":               notConverted,
-	"deleteBackup":                notConverted,
 	"deleteBackupStorage":         notConverted,
 	"deleteInstance":              notConverted,
 	"deleteInstancePreset":        notConverted,
 	"deleteMonitoringDestination": notConverted,
 	"deleteRestore":               notConverted,
-	"getBackup":                   notConverted,
 	"getBackupStorage":            notConverted,
 	"getBackupStorageClass":       notConverted,
 	"getInstance":                 notConverted,
@@ -100,7 +97,6 @@ var handWritten = map[string]string{
 	"getUserPermissions":          "answers with the caller's grants rather than gating a call",
 	"listBackupStorageClasses":    notConverted,
 	"listBackupStorages":          notConverted,
-	"listBackups":                 notConverted,
 	"listEvents":                  "checks each event with eventReadable, by the kind of object it is about",
 	"listInstancePresets":         notConverted,
 	"listInstances":               notConverted,
