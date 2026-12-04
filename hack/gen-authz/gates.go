@@ -109,7 +109,6 @@ var handWritten = map[string]string{
 	"listBackups":                 notConverted,
 	"listEvents":                  "checks each event with eventReadable, by the kind of object it is about",
 	"listInstancePresets":         notConverted,
-	"listInstanceRestores":        notConverted,
 	"listInstances":               notConverted,
 	"listMonitoringBindings":      notConverted,
 	"listMonitoringDestinations":  notConverted,

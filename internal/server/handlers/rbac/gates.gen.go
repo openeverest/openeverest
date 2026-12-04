@@ -198,6 +198,14 @@ func (h *rbacHandler) ListInstanceBackups(ctx context.Context, cluster string, n
 	return h.next.ListInstanceBackups(ctx, cluster, namespace, instance)
 }
 
+// ListInstanceRestores is the generated gate of listInstanceRestores: restores:read on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) ListInstanceRestores(ctx context.Context, cluster string, namespace string, instanceName string) (*backupv1alpha1.RestoreList, error) {
+	if err := h.require(ctx, rbac.ResourceRestores, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, instanceName)); err != nil {
+		return nil, err
+	}
+	return h.next.ListInstanceRestores(ctx, cluster, namespace, instanceName)
+}
+
 // ListMonitoringClasses is the generated gate of listMonitoringClasses: monitoring-classes:read on {cluster}/{name}, item by item.
 func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster string, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
 	list, err := h.next.ListMonitoringClasses(ctx, cluster, provider)
