@@ -196,8 +196,9 @@ func (h *rbacHandler) requireFetched(ctx context.Context, resource, action, obje
 	return err
 }
 
-// requireDeclared refuses a plugin calling with a delegated token what it did
-// not declare, before the handler fetches anything. Handlers that must fetch
+// requireDeclared refuses a plugin calling with a delegated or workload token
+// what it did not declare, or what the workload ceiling never allows, before
+// the handler fetches anything. Handlers that must fetch
 // an object to know which grant it needs answer every later denial as not
 // found, so a plugin's missing declaration is told here or not at all. A
 // declaration names a resource and an action, not objects, so any object of
@@ -209,10 +210,10 @@ func (h *rbacHandler) requireDeclared(ctx context.Context, cluster, namespace, r
 	if err != nil {
 		return err
 	}
-	if d.Reason != rbac.ReasonNotDeclaredByActor {
+	if !rbac.IsPluginDeclarationDenial(d.Reason) {
 		return nil
 	}
-	return pluginTokenDenied(user, "", handlers.Requirement{
+	return pluginTokenDenied(user, d.Reason, "", handlers.Requirement{
 		Resource:  resource,
 		Action:    action,
 		Cluster:   cluster,
@@ -237,8 +238,8 @@ func denialOf(user rbac.User, d rbac.Decision, g grant, required handlers.Requir
 	if g.unnamed {
 		required.Namespace, required.Name = "", ""
 	}
-	if d.Reason == rbac.ReasonNotDeclaredByActor {
-		return pluginTokenDenied(user, g.field, required)
+	if rbac.IsPluginDeclarationDenial(d.Reason) {
+		return pluginTokenDenied(user, d.Reason, g.field, required)
 	}
 	cause := handlers.Cause{Reason: g.reason, Field: g.field}
 	if g.unnamed {
@@ -251,12 +252,23 @@ func denialOf(user rbac.User, d rbac.Decision, g grant, required handlers.Requir
 }
 
 // pluginTokenDenied returns the denial of required to a plugin calling with a
-// delegated token that did not declare it. It is told whatever the user's
-// own policy holds: the plugin may only learn what it declared.
-func pluginTokenDenied(user rbac.User, field string, required handlers.Requirement) error {
+// delegated or workload token, for reason: its Plugin did not declare it, or
+// the workload ceiling never allows it. A delegated token is told this
+// whatever the user's own policy holds: the plugin may only learn what it
+// declared.
+func pluginTokenDenied(user rbac.User, reason rbac.DecisionReason, field string, required handlers.Requirement) error {
+	var message string
+	switch reason { //nolint:exhaustive // only plugin declaration denials reach here
+	case rbac.ReasonOutsideWorkloadCeiling:
+		message = fmt.Sprintf("plugin workloads may never use %s:%s", required.Resource, required.Action)
+	case rbac.ReasonNotDeclaredByWorkload:
+		message = fmt.Sprintf("%s does not declare %s:%s for its workload in cluster %s", user.Subject, required.Resource, required.Action, required.Cluster)
+	default:
+		message = fmt.Sprintf("%s does not declare %s:%s for the tokens it calls with", user.Actor, required.Resource, required.Action)
+	}
 	return NewDeniedError(handlers.Cause{
 		Reason:   handlers.ReasonPluginTokenDenied,
-		Message:  fmt.Sprintf("%s does not declare %s:%s for the tokens it calls with", user.Actor, required.Resource, required.Action),
+		Message:  message,
 		Field:    field,
 		Required: []handlers.Requirement{required},
 	})

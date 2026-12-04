@@ -35,7 +35,9 @@ const (
 	ReasonNotFoundOrDenied = "NotFoundOrDenied"
 	// ReasonPluginTokenDenied is a grant the plugin calling with a delegated
 	// user token did not declare. The user may hold it; the plugin may not
-	// use it for them.
+	// use it for them. For a plugin workload token, it is a grant its Plugin
+	// did not declare for the workload, or one the workload ceiling never
+	// allows (spec 003 §10.4).
 	ReasonPluginTokenDenied = "PluginTokenDenied"
 )
 

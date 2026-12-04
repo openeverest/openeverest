@@ -85,8 +85,18 @@ func (h *rbacHandler) decide(ctx context.Context, req rbac.Request) (rbac.User, 
 	case d.Allowed:
 	case d.Reason == rbac.ReasonNotDeclaredByActor:
 		h.log.Warnf("Delegated token outside the plugin's declared permissions: [%s via %s %s %s %s]", user.Subject, user.Actor, req.Resource, req.Action, req.Object)
+	case user.Kind == rbac.PrincipalWorkload:
+		h.log.Warnw("Plugin workload denied", "principal", user.Subject, "pluginUID", workloadUID(user), "reason", d.Reason, "resource", req.Resource, "action", req.Action, "object", req.Object)
 	default:
 		h.log.Warnf("Permission denied: [%s %s %s %s]", user.Subject, req.Resource, req.Action, req.Object)
 	}
 	return user, d, nil
+}
+
+// workloadUID returns the UID of the Plugin a workload principal is bound to.
+func workloadUID(user rbac.User) string {
+	if user.Workload == nil {
+		return ""
+	}
+	return user.Workload.Plugin.UID
 }
