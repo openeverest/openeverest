@@ -34,12 +34,18 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 
 	dir := t.TempDir()
 	out := func(name string) string { return filepath.Join(dir, name) }
-	require.NoError(t, run(filepath.Join(repoRoot, "api/openapi/http-api.yaml"), out("requirements.gen.go"), out("resources.gen.go"), out("authz.gen.ts")))
+	require.NoError(t, run(repoRoot, filepath.Join(repoRoot, "api/openapi/http-api.yaml"), outputs{
+		requirements: out("requirements.gen.go"),
+		resources:    out("resources.gen.go"),
+		ts:           out("authz.gen.ts"),
+		gates:        out("gates.gen.go"),
+	}))
 
 	for generated, committed := range map[string]string{
 		"requirements.gen.go": "pkg/rbac/requirements.gen.go",
 		"resources.gen.go":    "pkg/rbac/resources.gen.go",
 		"authz.gen.ts":        "ui/api/authz.gen.ts",
+		"gates.gen.go":        "internal/server/handlers/rbac/gates.gen.go",
 	} {
 		want, err := os.ReadFile(filepath.Join(repoRoot, committed)) //nolint:gosec // the committed files the test names
 		require.NoError(t, err)

@@ -26,113 +26,40 @@ import (
 	jsonpatch "github.com/evanphx/json-patch/v5"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
-// ListInstances returns instances filtered by RBAC permissions.
-func (h *rbacHandler) ListInstances(ctx context.Context, cluster, namespace string) (*corev1alpha1.InstanceList, error) {
-	list, err := h.next.ListInstances(ctx, cluster, namespace)
-	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListInstances failed: %w", err), &corev1alpha1.InstanceList{}, cluster, rbac.ActionRead, rbac.ResourceInstances)
-	}
-	filtered := make([]corev1alpha1.Instance, 0, len(list.Items))
-	for _, inst := range list.Items {
-		object := rbac.ClusterNamespacedObjectName(cluster, inst.GetNamespace(), inst.GetName())
-		if err := h.enforce(ctx, rbac.ResourceInstances, rbac.ActionRead, object); errors.Is(err, ErrInsufficientPermissions) {
-			continue
-		} else if err != nil {
-			return nil, fmt.Errorf("enforce failed: %w", err)
-		}
-		filtered = append(filtered, inst)
-	}
-	list.Items = filtered
-	return list, nil
+// monitoringDestinationsReadable is a hook of createInstance, also when it
+// creates from a preset: the caller must read every MonitoringDestination
+// the instance sends to.
+func (h *rbacHandler) monitoringDestinationsReadable(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+	return h.enforceReadMonitoringDestinations(ctx, cluster, namespace, instance.Spec.Monitoring, nil)
 }
 
-// GetInstance returns an instance, gated by RBAC.
-func (h *rbacHandler) GetInstance(ctx context.Context, cluster, namespace, name string) (*corev1alpha1.Instance, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionRead, object); err != nil {
-		return nil, err
-	}
-	return h.next.GetInstance(ctx, cluster, namespace, name)
+// instanceReferencesAuthorized is a hook of createInstance, see
+// ensureInstanceReferencesAuthorized.
+func (h *rbacHandler) instanceReferencesAuthorized(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+	return h.ensureInstanceReferencesAuthorized(ctx, cluster, namespace, instance.GetName(), nil, instance.Spec, true)
 }
 
-// CreateInstance creates an instance, gated by RBAC.
-func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instance.GetName())
-
-	// If user has create permission on Instance, allow any customization
-	user, d, err := h.decide(ctx, rbac.Request{Resource: rbac.ResourceInstances, Action: rbac.ActionCreate, Object: object})
-	if err != nil {
-		return nil, fmt.Errorf("enforce create permission failed: %w", err)
-	}
-	if !d.Allowed {
-		required := handlers.NewRequirement(rbac.ResourceInstances, rbac.ActionCreate, object)
-		createDenied := denialOf(user, d, grant{reason: handlers.ReasonMissingPermission}, required)
-		return h.createInstanceFromPreset(ctx, cluster, instance, object, createDenied)
-	}
-
-	var denied denials
-	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
-		return nil, err
-	}
-	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, instance.GetNamespace(), instance.GetName(), nil, instance.Spec, true)); err != nil {
-		return nil, err
-	}
-	if err := denied.err(); err != nil {
-		return nil, err
-	}
-	return h.next.CreateInstance(ctx, cluster, instance)
+// userSecretReadable is a hook of createInstance from a preset. The preset
+// vouches for the references it pins, but not for the user secret: whose
+// credentials to seed is the requester's own choice.
+func (h *rbacHandler) userSecretReadable(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+	return h.ensureUserSecretReadable(ctx, cluster, namespace, nil, instance.Spec)
 }
 
-// createInstanceFromPreset creates an instance the caller may not create
-// with instances:create: it must be an exact copy of a preset.
-// instances:create-from-preset implies backups:create and restores:create on
-// the new instance for the schedules, PITR and data source the preset pins:
-// they are keyed on the instance, which does not exist when the preset is
-// written. createDenied is the denial of instances:create.
-func (h *rbacHandler) createInstanceFromPreset(
-	ctx context.Context,
-	cluster string,
-	instance *corev1alpha1.Instance,
-	object string,
-	createDenied error,
-) (*corev1alpha1.Instance, error) {
-	var instancePreset, clusterInstancePreset string
-	if annotations := instance.GetAnnotations(); annotations != nil {
-		instancePreset = annotations[common.InstancePresetAnnotation]
-		clusterInstancePreset = annotations[common.ClusterInstancePresetAnnotation]
-	}
-	// Without a preset, create-from-preset allows nothing.
-	if instancePreset == "" && clusterInstancePreset == "" {
-		return nil, createDenied
-	}
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionCreateFromPreset, object); err != nil {
-		return nil, err
-	}
-
-	var denied denials
-	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
-		return nil, err
-	}
-	// The preset vouches for the references it pins, but not for the user
-	// secret: whose credentials to seed is the requester's own choice.
-	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, instance.GetNamespace(), nil, instance.Spec)); err != nil {
-		return nil, err
-	}
-
-	if err := denied.add(h.ensureCopiesPreset(ctx, cluster, instance, instancePreset, clusterInstancePreset)); err != nil {
-		return nil, err
-	}
-	if err := denied.err(); err != nil {
-		return nil, err
-	}
-	return h.next.CreateInstance(ctx, cluster, instance)
+// copiesPreset is a hook of createInstance from a preset: an instance the
+// caller may not create with instances:create must be an exact copy of the
+// preset it names. instances:create-from-preset implies backups:create and
+// restores:create on the new instance for the schedules, PITR and data
+// source the preset pins: they are keyed on the instance, which does not
+// exist when the preset is written.
+func (h *rbacHandler) copiesPreset(ctx context.Context, cluster, _ string, instance *corev1alpha1.Instance) error {
+	annotations := instance.GetAnnotations()
+	return h.ensureCopiesPreset(ctx, cluster, instance, annotations[common.InstancePresetAnnotation], annotations[common.ClusterInstancePresetAnnotation])
 }
 
 // ensureCopiesPreset checks the instance is an exact copy of the preset it
@@ -259,24 +186,6 @@ func mergePatchInstance(current *corev1alpha1.Instance, patch []byte) (*corev1al
 		return nil, errors.Join(valhandler.ErrInvalidRequest, err)
 	}
 	return patched, nil
-}
-
-// DeleteInstance deletes an instance, gated by RBAC.
-func (h *rbacHandler) DeleteInstance(ctx context.Context, cluster, namespace, name string, params *api.DeleteInstanceParams) error {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionDelete, object); err != nil {
-		return err
-	}
-	return h.next.DeleteInstance(ctx, cluster, namespace, name, params)
-}
-
-// GetInstanceConnection returns connection details, gated by the read-connection action.
-func (h *rbacHandler) GetInstanceConnection(ctx context.Context, cluster, namespace, name string) (*api.InstanceConnectionDetails, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionReadConnection, object); err != nil {
-		return nil, err
-	}
-	return h.next.GetInstanceConnection(ctx, cluster, namespace, name)
 }
 
 // enforceReadMonitoringDestinations requires read on every MonitoringDestination
