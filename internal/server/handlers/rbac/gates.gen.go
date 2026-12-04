@@ -82,6 +82,24 @@ func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, names
 	return h.next.CreateConfigMap(ctx, cluster, namespace, configMap)
 }
 
+// CreateMonitoringDestination is the generated gate of createMonitoringDestination: monitoring-destinations:create on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster string, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
+	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, namespace, destination.Name)); err != nil {
+		return nil, err
+	}
+	var denied denials
+	if err := denied.add(h.monitoringClassReadable(ctx, cluster, namespace, destination)); err != nil {
+		return nil, err
+	}
+	if err := denied.add(h.credentialsUsable(ctx, cluster, namespace, destination)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		return nil, err
+	}
+	return h.next.CreateMonitoringDestination(ctx, cluster, namespace, destination)
+}
+
 // CreateRestore is the generated gate of createRestore: restores:create on {cluster}/{namespace}/{instance}.
 func (h *rbacHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
 	if restore.Spec.InstanceRef.Name == "" {
@@ -149,6 +167,14 @@ func (h *rbacHandler) DeleteConfigMap(ctx context.Context, cluster string, names
 		return err
 	}
 	return h.next.DeleteConfigMap(ctx, cluster, namespace, name)
+}
+
+// DeleteMonitoringDestination is the generated gate of deleteMonitoringDestination: monitoring-destinations:delete on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) DeleteMonitoringDestination(ctx context.Context, cluster string, namespace string, name string) error {
+	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionDelete, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return err
+	}
+	return h.next.DeleteMonitoringDestination(ctx, cluster, namespace, name)
 }
 
 // DeleteRestore is the generated gate of deleteRestore: restores:delete on {cluster}/{namespace}/{instance}.
@@ -285,6 +311,14 @@ func (h *rbacHandler) GetMonitoringClass(ctx context.Context, cluster string, na
 		return nil, err
 	}
 	return h.next.GetMonitoringClass(ctx, cluster, name)
+}
+
+// GetMonitoringDestination is the generated gate of getMonitoringDestination: monitoring-destinations:read on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) GetMonitoringDestination(ctx context.Context, cluster string, namespace string, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
+	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, name)); err != nil {
+		return nil, err
+	}
+	return h.next.GetMonitoringDestination(ctx, cluster, namespace, name)
 }
 
 // GetProvider is the generated gate of getProvider: providers:read on {cluster}/{provider}.
@@ -548,6 +582,25 @@ func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster string,
 	filtered := make([]monitoringv1alpha1.MonitoringClass, 0, len(list.Items))
 	for _, item := range list.Items {
 		if err := h.enforce(ctx, rbac.ResourceMonitoringClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce failed: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// ListMonitoringDestinations is the generated gate of listMonitoringDestinations: monitoring-destinations:read on {cluster}/{namespace}/{name}, item by item.
+func (h *rbacHandler) ListMonitoringDestinations(ctx context.Context, cluster string, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
+	list, err := h.next.ListMonitoringDestinations(ctx, cluster, namespace, params)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringDestinations failed: %w", err), &monitoringv1alpha1.MonitoringDestinationList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringDestinations)
+	}
+	filtered := make([]monitoringv1alpha1.MonitoringDestination, 0, len(list.Items))
+	for _, item := range list.Items {
+		if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, item.Namespace, item.Name)); errors.Is(err, ErrInsufficientPermissions) {
 			continue
 		} else if err != nil {
 			return nil, fmt.Errorf("enforce failed: %w", err)

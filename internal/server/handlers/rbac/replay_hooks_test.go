@@ -96,22 +96,12 @@ var replayHooks = map[string]replayHook{
 		return sh.storageClassReadable(ctx, c.cluster, bs.GetNamespace(), bs)
 	},
 	"monitoringClassReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		destination := c.body.(*monitoringv1alpha1.MonitoringDestination)
-		class := rbac.ClusterObjectName(c.cluster, destination.Spec.ClassRef.Name)
-		return sh.requireRef(ctx, "spec.classRef.name", rbac.ResourceMonitoringClasses, rbac.ActionRead, class)
+		return sh.monitoringClassReadable(ctx, c.cluster, c.params["namespace"], c.body.(*monitoringv1alpha1.MonitoringDestination))
 	},
 	"credentialsUsable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
-		var refs []secretRef
-		switch body := c.body.(type) {
-		case *backupv1alpha1.BackupStorage:
-			refs = secretRefs(body.Spec.Authentication, body.Spec.TLS)
-		case *monitoringv1alpha1.MonitoringDestination:
-			refs = secretRefs(body.Spec.Authentication, body.Spec.TLS)
-		default:
-			return fmt.Errorf("credentialsUsable: unexpected body %T", c.body)
-		}
-		return sh.enforceUseSecrets(ctx, c.cluster, c.params["namespace"], refs, refs)
+		return sh.credentialsUsable(ctx, c.cluster, c.params["namespace"], c.body)
 	},
+
 	"credentialsUsableOnChange": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		namespace, name := c.params["namespace"], c.params["name"]
 		switch body := c.body.(type) {
