@@ -2217,6 +2217,21 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider publishes the Instance's log streams
+                             *     and runs the tailers of its file-based logs. OnDemand publishes them
+                             *     while a destination's class needs logs. Always publishes them without
+                             *     a destination, for log collectors that OpenEverest does not
+                             *     configure. Which logs the engine writes (e.g. the slow log) stays
+                             *     with the engine configuration. The published streams are listed in
+                             *     status.monitoring.sources.logs.
+                             * @default OnDemand
+                             * @enum {string}
+                             */
+                            policy?: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -3702,6 +3717,21 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider publishes the Instance's log streams
+                             *     and runs the tailers of its file-based logs. OnDemand publishes them
+                             *     while a destination's class needs logs. Always publishes them without
+                             *     a destination, for log collectors that OpenEverest does not
+                             *     configure. Which logs the engine writes (e.g. the slow log) stays
+                             *     with the engine configuration. The published streams are listed in
+                             *     status.monitoring.sources.logs.
+                             * @default OnDemand
+                             * @enum {string}
+                             */
+                            policy?: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -4079,6 +4109,44 @@ export interface components {
                                 [key: string]: string;
                             };
                         };
+                        /** @description Logs lists the log streams that are currently being written. */
+                        logs?: {
+                            /** @description Component is the Instance component name (e.g. "engine", "proxy"). */
+                            component: string;
+                            /**
+                             * @description Container is the name of the container whose stdout and stderr carry
+                             *     the stream.
+                             */
+                            container: string;
+                            /**
+                             * @description Format is how each record is encoded: "json" or "text".
+                             * @enum {string}
+                             */
+                            format: "json" | "text";
+                            /**
+                             * @description Kind is the kind of the component's type
+                             *     (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+                             *     A provider may leave it empty; a stream it computes with another kind
+                             *     is not published.
+                             */
+                            kind: string;
+                            /**
+                             * @description MultilineStart is a regular expression (RE2) matching the first line
+                             *     of a record, for text records that span several lines. Empty means
+                             *     one record per line.
+                             */
+                            multilineStart?: string;
+                            /** @description PodSelector selects the pods writing the stream. */
+                            podSelector: {
+                                [key: string]: string;
+                            };
+                            /**
+                             * @description Types lists what the stream carries. Until records can split a
+                             *     container, destinations receive the entire stream and therefore need to
+                             *     accept every sensitive type it lists.
+                             */
+                            types: string[];
+                        }[];
                         /** @description Metrics lists the OpenMetrics endpoints that are currently serving. */
                         metrics?: {
                             /** @description Auth names the credential profile the scraper must authenticate with. */
@@ -5461,6 +5529,21 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider publishes the Instance's log streams
+                             *     and runs the tailers of its file-based logs. OnDemand publishes them
+                             *     while a destination's class needs logs. Always publishes them without
+                             *     a destination, for log collectors that OpenEverest does not
+                             *     configure. Which logs the engine writes (e.g. the slow log) stays
+                             *     with the engine configuration. The published streams are listed in
+                             *     status.monitoring.sources.logs.
+                             * @default OnDemand
+                             * @enum {string}
+                             */
+                            policy?: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -5832,10 +5915,27 @@ export interface components {
                          */
                         kinds?: string[];
                         /**
+                         * @description Logs requires the component to publish log streams
+                         *     (logs.source: Native or Sidecar).
+                         */
+                        logs?: boolean;
+                        /**
                          * @description Metrics requires the component to expose OpenMetrics
                          *     (metrics: Native or Exporter).
                          */
                         metrics?: boolean;
+                    };
+                    /**
+                     * @description Signals lists the source signals this class consumes when a provider
+                     *     publishes them. When omitted, the signals are derived from Requires.
+                     *     Put a signal in Requires instead only when the class cannot work
+                     *     without every eligible provider publishing it.
+                     */
+                    signals?: {
+                        /** @description Logs consumes container log streams. */
+                        logs?: Record<string, never>;
+                        /** @description Metrics consumes OpenMetrics endpoints. */
+                        metrics?: Record<string, never>;
                     };
                 };
                 /**
@@ -6496,6 +6596,28 @@ export interface components {
                              * @enum {string}
                              */
                             connection?: "Supported" | "None";
+                            /** @description Logs describes the container log streams the component provides. */
+                            logs?: {
+                                /**
+                                 * @description Source states how the component's logs reach a container stream.
+                                 * @default None
+                                 * @enum {string}
+                                 */
+                                source?: "Native" | "Sidecar" | "None";
+                                /**
+                                 * @description Types lists every kind of log that can appear in the component's
+                                 *     streams. Consumers must explicitly select sensitive types.
+                                 */
+                                types?: {
+                                    /** @description Sensitive excludes this type from an unfiltered destination. */
+                                    sensitive?: boolean;
+                                    /**
+                                     * @description Type identifies the log using a shared name such as "audit", or an
+                                     *     engine-specific name such as "postgresql/pgbackrest".
+                                     */
+                                    type: string;
+                                }[];
+                            };
                             /**
                              * @description Metrics states how the component exposes OpenMetrics.
                              * @default None

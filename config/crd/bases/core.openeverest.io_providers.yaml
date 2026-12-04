@@ -152,6 +152,47 @@ spec:
                           - Supported
                           - None
                           type: string
+                        logs:
+                          description: Logs describes the container log streams the
+                            component provides.
+                          properties:
+                            source:
+                              default: None
+                              description: Source states how the component's logs
+                                reach a container stream.
+                              enum:
+                              - Native
+                              - Sidecar
+                              - None
+                              type: string
+                            types:
+                              description: |-
+                                Types lists every kind of log that can appear in the component's
+                                streams. Consumers must explicitly select sensitive types.
+                              items:
+                                description: MonitoringLogType describes one type
+                                  of log a component can publish.
+                                properties:
+                                  sensitive:
+                                    description: Sensitive excludes this type from
+                                      an unfiltered destination.
+                                    type: boolean
+                                  type:
+                                    description: |-
+                                      Type identifies the log using a shared name such as "audit", or an
+                                      engine-specific name such as "postgresql/pgbackrest".
+                                    maxLength: 63
+                                    pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                    type: string
+                                required:
+                                - type
+                                type: object
+                              maxItems: 32
+                              type: array
+                              x-kubernetes-list-map-keys:
+                              - type
+                              x-kubernetes-list-type: map
+                          type: object
                         metrics:
                           default: None
                           description: Metrics states how the component exposes OpenMetrics.

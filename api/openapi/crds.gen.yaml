@@ -3319,6 +3319,24 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider publishes the Instance's log streams
+                            and runs the tailers of its file-based logs. OnDemand publishes them
+                            while a destination's class needs logs. Always publishes them without
+                            a destination, for log collectors that OpenEverest does not
+                            configure. Which logs the engine writes (e.g. the slow log) stays
+                            with the engine configuration. The published streams are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -5535,6 +5553,24 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider publishes the Instance's log streams
+                            and runs the tailers of its file-based logs. OnDemand publishes them
+                            while a destination's class needs logs. Always publishes them without
+                            a destination, for log collectors that OpenEverest does not
+                            configure. Which logs the engine writes (e.g. the slow log) stays
+                            with the engine configuration. The published streams are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -6124,6 +6160,80 @@ components:
                             openeverest_namespace, openeverest_provider, k8s_cluster_id).
                           type: object
                       type: object
+                    logs:
+                      description: Logs lists the log streams that are currently being
+                        written.
+                      items:
+                        description: |-
+                          LogStream describes one log stream: the stdout and stderr of one container
+                          of the selected pods. It never names a file, so collectors read only the
+                          node's pod logs and need no access to data volumes; a provider streams a
+                          file-based log through a container (e.g. a tailer sidecar) to publish it.
+                        properties:
+                          component:
+                            description: Component is the Instance component name
+                              (e.g. "engine", "proxy").
+                            type: string
+                          container:
+                            description: |-
+                              Container is the name of the container whose stdout and stderr carry
+                              the stream.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          format:
+                            description: 'Format is how each record is encoded: "json"
+                              or "text".'
+                            enum:
+                            - json
+                            - text
+                            type: string
+                          kind:
+                            description: |-
+                              Kind is the kind of the component's type
+                              (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+                              A provider may leave it empty; a stream it computes with another kind
+                              is not published.
+                            pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                            type: string
+                          multilineStart:
+                            description: |-
+                              MultilineStart is a regular expression (RE2) matching the first line
+                              of a record, for text records that span several lines. Empty means
+                              one record per line.
+                            maxLength: 256
+                            type: string
+                          podSelector:
+                            additionalProperties:
+                              type: string
+                            description: PodSelector selects the pods writing the
+                              stream.
+                            minProperties: 1
+                            type: object
+                          types:
+                            description: |-
+                              Types lists what the stream carries. Until records can split a
+                              container, destinations receive the entire stream and therefore need to
+                              accept every sensitive type it lists.
+                            items:
+                              maxLength: 63
+                              pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                              type: string
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-type: set
+                        required:
+                        - component
+                        - container
+                        - format
+                        - kind
+                        - podSelector
+                        - types
+                        type: object
+                      maxItems: 32
+                      type: array
+                      x-kubernetes-list-type: atomic
                     metrics:
                       description: Metrics lists the OpenMetrics endpoints that are
                         currently serving.
@@ -8186,6 +8296,24 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider publishes the Instance's log streams
+                            and runs the tailers of its file-based logs. OnDemand publishes them
+                            while a destination's class needs logs. Always publishes them without
+                            a destination, for log collectors that OpenEverest does not
+                            configure. Which logs the engine writes (e.g. the slow log) stays
+                            with the engine configuration. The published streams are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -8808,11 +8936,30 @@ components:
                       maxItems: 32
                       type: array
                       x-kubernetes-list-type: set
+                    logs:
+                      description: |-
+                        Logs requires the component to publish log streams
+                        (logs.source: Native or Sidecar).
+                      type: boolean
                     metrics:
                       description: |-
                         Metrics requires the component to expose OpenMetrics
                         (metrics: Native or Exporter).
                       type: boolean
+                  type: object
+                signals:
+                  description: |-
+                    Signals lists the source signals this class consumes when a provider
+                    publishes them. When omitted, the signals are derived from Requires.
+                    Put a signal in Requires instead only when the class cannot work
+                    without every eligible provider publishing it.
+                  properties:
+                    logs:
+                      description: Logs consumes container log streams.
+                      type: object
+                    metrics:
+                      description: Metrics consumes OpenMetrics endpoints.
+                      type: object
                   type: object
               type: object
             instanceParametersSchema:
@@ -9818,6 +9965,47 @@ components:
                         - Supported
                         - None
                         type: string
+                      logs:
+                        description: Logs describes the container log streams the
+                          component provides.
+                        properties:
+                          source:
+                            default: None
+                            description: Source states how the component's logs reach
+                              a container stream.
+                            enum:
+                            - Native
+                            - Sidecar
+                            - None
+                            type: string
+                          types:
+                            description: |-
+                              Types lists every kind of log that can appear in the component's
+                              streams. Consumers must explicitly select sensitive types.
+                            items:
+                              description: MonitoringLogType describes one type of
+                                log a component can publish.
+                              properties:
+                                sensitive:
+                                  description: Sensitive excludes this type from an
+                                    unfiltered destination.
+                                  type: boolean
+                                type:
+                                  description: |-
+                                    Type identifies the log using a shared name such as "audit", or an
+                                    engine-specific name such as "postgresql/pgbackrest".
+                                  maxLength: 63
+                                  pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                  type: string
+                              required:
+                              - type
+                              type: object
+                            maxItems: 32
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - type
+                            x-kubernetes-list-type: map
+                        type: object
                       metrics:
                         default: None
                         description: Metrics states how the component exposes OpenMetrics.

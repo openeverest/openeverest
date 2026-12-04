@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -429,6 +430,9 @@ func (r *ProviderReconciler) monitoringSources(ctx context.Context, syncCtx *con
 	if dropped := len(computed.Connections) - len(validated.Connections); dropped > 0 {
 		return validated, fmt.Sprintf("%d of %d connection endpoints dropped", dropped, len(computed.Connections))
 	}
+	if dropped := len(computed.Logs) - len(validated.Logs); dropped > 0 {
+		return validated, fmt.Sprintf("%d of %d log streams dropped", dropped, len(computed.Logs))
+	}
 	return validated, ""
 }
 
@@ -540,6 +544,7 @@ func (r *ProviderReconciler) validateSources(ctx context.Context, syncCtx *contr
 	}
 	out.Metrics = validMetrics(in, spec, out.Credentials, out.Metrics, logger)
 	out.Connections = validConnections(in, spec, out.Credentials, out.Connections, logger)
+	out.Logs = validLogs(in, spec, out.Logs, logger)
 
 	out.Identity = v1alpha1.MonitoringIdentity{
 		ClusterID: clusterID,
@@ -666,6 +671,99 @@ func validConnections(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, creden
 		out = out[:maxMetricsEndpoints]
 	}
 	return out
+}
+
+// validLogs drops the log streams the Provider declaration or the Instance
+// status schema rejects, sets each kind to its component type's declared kind
+// (see endpointType) and keeps at most maxMetricsEndpoints.
+func validLogs(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, streams []v1alpha1.LogStream, logger logr.Logger) []v1alpha1.LogStream {
+	var declared map[string]v1alpha1.MonitoringComponentType
+	if spec.Monitoring != nil {
+		declared = spec.Monitoring.ComponentTypes
+	}
+
+	var out []v1alpha1.LogStream
+	seen := make(map[[2]string]struct{})
+	for _, ls := range streams {
+		ls, ok := validateLog(in, spec, declared, ls, logger)
+		if !ok {
+			continue
+		}
+		if hasLogStream(seen, ls) {
+			logger.Info("Dropping duplicate log stream", "component", ls.Component, "container", ls.Container)
+			continue
+		}
+		seen[[2]string{ls.Component, ls.Container}] = struct{}{}
+		out = append(out, ls)
+	}
+	if len(out) > maxMetricsEndpoints {
+		logger.Info("Dropping log streams beyond the limit", "limit", maxMetricsEndpoints, "dropped", len(out)-maxMetricsEndpoints)
+		out = out[:maxMetricsEndpoints]
+	}
+	return out
+}
+
+func validateLog(
+	in *v1alpha1.Instance,
+	spec *v1alpha1.ProviderSpec,
+	declared map[string]v1alpha1.MonitoringComponentType,
+	ls v1alpha1.LogStream,
+	logger logr.Logger,
+) (v1alpha1.LogStream, bool) {
+	componentType, kind, kindValid := endpointType(in, spec, ls.Component, ls.Kind)
+	decl, isDeclared := declared[componentType]
+	switch {
+	case !isDeclared:
+		logger.Info("Dropping log stream of an undeclared component type", "component", ls.Component, "type", componentType)
+	case !kindValid:
+		logger.Info("Dropping log stream whose kind is not the declared kind of its component type",
+			"component", ls.Component, "type", componentType, "kind", ls.Kind, "declaredKind", kind,
+		)
+	case decl.Logs == nil || decl.Logs.Source == "" || decl.Logs.Source == v1alpha1.LogsSourceNone:
+		logger.Info("Dropping log stream of a component type declared without logs", "component", ls.Component, "type", componentType)
+	case ls.PodSelector[controller.InstanceLabel] != in.Name:
+		logger.Info("Dropping log stream whose pod selector lacks the Instance label", "component", ls.Component)
+	case ls.Container == "":
+		logger.Info("Dropping log stream without a container", "component", ls.Component)
+	case len(ls.Types) == 0:
+		logger.Info("Dropping log stream without types", "component", ls.Component)
+	case !declaresAllLogTypes(decl.Logs.Types, ls.Types):
+		logger.Info("Dropping log stream with an undeclared type", "component", ls.Component, "types", ls.Types)
+	case ls.Format != v1alpha1.LogFormatJSON && ls.Format != v1alpha1.LogFormatText:
+		logger.Info("Dropping log stream with an unsupported format", "component", ls.Component, "format", ls.Format)
+	case !validMultilineStart(ls.MultilineStart):
+		logger.Info("Dropping log stream whose multilineStart is not a regular expression", "component", ls.Component)
+	default:
+		ls.Kind = kind
+		return ls, true
+	}
+	return v1alpha1.LogStream{}, false
+}
+
+func declaresAllLogTypes(declared []v1alpha1.MonitoringLogType, types []string) bool {
+	for _, typ := range types {
+		if !slices.ContainsFunc(declared, func(candidate v1alpha1.MonitoringLogType) bool {
+			return candidate.Type == typ
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasLogStream(seen map[[2]string]struct{}, stream v1alpha1.LogStream) bool {
+	_, ok := seen[[2]string{stream.Component, stream.Container}]
+	return ok
+}
+
+// validMultilineStart: collectors compile the expression, so a stream with
+// one that does not compile would break their pipeline rather than ours.
+func validMultilineStart(expr string) bool {
+	if expr == "" {
+		return true
+	}
+	_, err := regexp.Compile(expr)
+	return err == nil
 }
 
 // endpointType returns the type of an endpoint's component (from the

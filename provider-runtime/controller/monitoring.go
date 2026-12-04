@@ -185,13 +185,13 @@ func (r Requirement) Else(current bool) bool {
 	return current
 }
 
-// RequiredSources is what the Instance's metrics source policy and the
-// classes bound to it need from it.
+// RequiredSources is what the Instance's source policies and the classes
+// bound to it need from it.
 // Bindings whose entry was removed from spec.monitoring.destinations are
 // ignored: only removing the entry removes what it asked for.
 type RequiredSources struct {
 	// Metrics is Required when spec.monitoring.sources.metrics.policy is
-	// Always or an ExtensionManaged binding's class requires metrics.
+	// Always or an ExtensionManaged binding's class consumes metrics.
 	// Acceptance is deliberately not looked at: a binding that is
 	// not Accepted still records that the user asked for metrics, and the
 	// exporter must not flap with it. Otherwise it is Unresolved while an
@@ -202,6 +202,11 @@ type RequiredSources struct {
 	// requires connections; the provider then publishes connection
 	// endpoints and the monitor credential. Resolved like Metrics.
 	Connections Requirement
+	// Logs is Required when spec.monitoring.sources.logs.policy is Always or
+	// an ExtensionManaged binding's class consumes logs; the provider then
+	// publishes its log streams and, for logs: Sidecar, runs the tailers.
+	// Resolved like Metrics.
+	Logs Requirement
 	// Integrations has one key per integration the Provider declares in
 	// spec.monitoring.integrations or the provider returns from
 	// MonitoringIntegrations. An integration is Required while one of its
@@ -217,7 +222,7 @@ type RequiredSources struct {
 
 // RequiredSources tells the provider which sources and integrations the
 // Instance needs, so it runs exporters and agents only while the metrics
-// source policy or a bound class asks for them.
+// source policy or a bound class consumes them.
 func (c *Context) RequiredSources() (RequiredSources, error) {
 	bindings, err := c.MonitoringBindings()
 	if err != nil {
@@ -233,12 +238,21 @@ func (c *Context) RequiredSources() (RequiredSources, error) {
 	}
 	metrics := Required
 	if c.in.GetMetricsSourcePolicy() != v1alpha1.MonitoringSourcePolicyAlways {
-		metrics = sourceRequirement(bindings, entries, func(r monitoringv1alpha1.SourceRequirements) bool { return r.Metrics })
+		metrics = sourceRequirement(bindings, entries, func(em *monitoringv1alpha1.ExtensionManagedFulfilment) bool {
+			return em.EffectiveSignals().Metrics != nil
+		})
+	}
+	logs := Required
+	if c.in.GetLogsSourcePolicy() != v1alpha1.MonitoringSourcePolicyAlways {
+		logs = sourceRequirement(bindings, entries, func(em *monitoringv1alpha1.ExtensionManagedFulfilment) bool {
+			return em.EffectiveSignals().Logs != nil
+		})
 	}
 	return RequiredSources{
 		Metrics: metrics,
-		Connections: sourceRequirement(bindings, entries, func(r monitoringv1alpha1.SourceRequirements) bool {
-			return r.Connection
+		Logs:    logs,
+		Connections: sourceRequirement(bindings, entries, func(em *monitoringv1alpha1.ExtensionManagedFulfilment) bool {
+			return em.Requires.Connection
 		}),
 		Integrations: integrationRequirements(c.knownIntegrations(spec), bindings, entries),
 	}, nil
@@ -247,7 +261,7 @@ func (c *Context) RequiredSources() (RequiredSources, error) {
 func sourceRequirement(
 	bindings []ResolvedBinding,
 	entries []v1alpha1.InstanceMonitoringDestination,
-	requires func(monitoringv1alpha1.SourceRequirements) bool,
+	needs func(em *monitoringv1alpha1.ExtensionManagedFulfilment) bool,
 ) Requirement {
 	resolved := make(map[string]bool)
 	for _, rb := range bindings {
@@ -262,7 +276,7 @@ func sourceRequirement(
 				continue
 			}
 			resolved[rb.Entry.Name] = true
-			if em := rb.Class.Spec.ExtensionManaged; em != nil && requires(em.Requires) {
+			if em := rb.Class.Spec.ExtensionManaged; em != nil && needs(em) {
 				return Required
 			}
 		}
