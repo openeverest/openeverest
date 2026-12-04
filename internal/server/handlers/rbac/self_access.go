@@ -30,7 +30,9 @@ import (
 // caller may ask what it may do itself.
 //
 // The rest of the chain runs first, so a malformed request is refused
-// before any item is answered.
+// before any item is answered. The presets items ask to copy are listed
+// through the rest of the chain too, once per scope, after read on each
+// has been checked.
 func (h *rbacHandler) CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
 	user, err := h.userGetter(ctx)
 	if err != nil {
@@ -40,12 +42,12 @@ func (h *rbacHandler) CreateSelfAccessReview(ctx context.Context, review *api.Se
 	if err != nil {
 		return nil, err
 	}
-	r := &reviewer{authorizer: h.authorizer, user: user}
+	r := &reviewer{authorizer: h.authorizer, user: user, presets: h.next}
 	res.Items = make([]api.SelfAccessReviewAnswer, 0, len(review.Items))
-	for _, item := range review.Items {
-		answer := r.review(ctx, item).answer
-		if answer.Error != nil && answer.Error.Reason == reviewInternalError {
-			h.log.Errorf("Failed to answer review item %q of %s: %s", item.Id, user.Subject, answer.Error.Message)
+	for i, result := range r.reviewAll(ctx, review.Items) {
+		answer := result.answer
+		if answer.Error != nil && (answer.Error.Reason == reviewInternalError || answer.Error.Reason == reviewUnavailable) {
+			h.log.Errorf("Failed to answer review item %q of %s: %s", review.Items[i].Id, user.Subject, answer.Error.Message)
 		}
 		res.Items = append(res.Items, answer)
 	}
