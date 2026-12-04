@@ -75,7 +75,6 @@ const (
 //
 //nolint:gochecknoglobals // a constant table
 var handWritten = map[string]string{
-	"createInstance":              "not converted yet",
 	"getPluginContext":            "answers an unknown cluster with a context of no namespaces, not an empty list",
 	"getUserPermissions":          "answers with the caller's grants rather than gating a call",
 	"listEvents":                  "checks each event with eventReadable, by the kind of object it is about",

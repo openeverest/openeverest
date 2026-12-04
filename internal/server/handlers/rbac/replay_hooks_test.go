@@ -44,19 +44,19 @@ type replayListHook func(ctx context.Context, sh *rbacHandler, c *replayCall, it
 var replayHooks = map[string]replayHook{
 	"monitoringDestinationsReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		instance := c.body.(*corev1alpha1.Instance)
-		return sh.enforceReadMonitoringDestinations(ctx, c.cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)
+		return sh.monitoringDestinationsReadable(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"instanceReferencesAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		instance := c.body.(*corev1alpha1.Instance)
-		return sh.ensureInstanceReferencesAuthorized(ctx, c.cluster, instance.GetNamespace(), instance.GetName(), nil, instance.Spec, true)
+		return sh.instanceReferencesAuthorized(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"userSecretReadable": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		instance := c.body.(*corev1alpha1.Instance)
-		return sh.ensureUserSecretReadable(ctx, c.cluster, instance.GetNamespace(), nil, instance.Spec)
+		return sh.userSecretReadable(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"copiesPreset": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		instance := c.body.(*corev1alpha1.Instance)
-		return sh.ensureCopiesPreset(ctx, c.cluster, instance, c.params["instancePreset"], c.params["clusterInstancePreset"])
+		return sh.copiesPreset(ctx, c.cluster, instance.GetNamespace(), instance)
 	},
 	"instanceChangeAuthorized": func(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 		namespace, name := c.params["namespace"], c.params["instance"]
