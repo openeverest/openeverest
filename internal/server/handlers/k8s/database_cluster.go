@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/AlekSi/pointer"
@@ -327,7 +328,8 @@ func (h *k8sHandler) connectionURL(ctx context.Context, db *everestv1alpha1.Data
 // however such char may appear in the db passwords.
 func queryEscapedURL(scheme, user, password, hosts string) string {
 	format := "%s://%s:%s@%s"
-	return fmt.Sprintf(format, scheme, user, url.QueryEscape(password), hosts)
+	// Userinfo requires percent-encoded spaces; a literal plus is part of the password.
+	return fmt.Sprintf(format, scheme, user, strings.ReplaceAll(url.QueryEscape(password), "+", "%20"), hosts)
 }
 
 func psmdbHosts(
