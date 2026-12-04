@@ -20,6 +20,7 @@ import {
   Component,
   ComponentGroup,
   FieldType,
+  isComponentGroup,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { getValueByPath } from 'components/ui-generator/ui-component/utils/get-value-by-path';
@@ -60,7 +61,11 @@ export const renderComponent = (
 ): React.ReactNode => {
   if (!component) return null;
 
-  if (component.uiType === 'group' && 'components' in component) {
+  if (isComponentGroup(component)) {
+    if (component.uiType === 'hidden') {
+      return null;
+    }
+
     // Sections are preprocessed, so degraded toggleables are already bordered.
     const toggleable = getToggleableMeta(component);
     if (toggleable && !isToggleableOn(formValues, toggleable.switchName)) {
@@ -83,7 +88,7 @@ export const renderComponent = (
     );
   }
 
-  const leafComponent = component as Component;
+  const leafComponent = component;
 
   if (isWidgetComponent(leafComponent)) {
     const summary = widgetSummaryRegistry[leafComponent.widgetType];

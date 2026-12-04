@@ -20,7 +20,7 @@ import type {
   ModeAwareValidation,
   Section,
 } from '../../ui-generator.types';
-import { isWidgetComponent } from '../../ui-generator.types';
+import { isComponentGroup, isWidgetComponent } from '../../ui-generator.types';
 
 const stripCelFromValidation = (
   validation: ModeAwareValidation<CommonValidation>
@@ -45,11 +45,6 @@ const stripCelFromValidation = (
 
   return result;
 };
-
-const isComponentGroup = (
-  item: Component | ComponentGroup
-): item is ComponentGroup =>
-  (item.uiType === 'group' || item.uiType === 'hidden') && 'components' in item;
 
 const forceFieldDisabled = (component: Component): Component => {
   if (isWidgetComponent(component)) {

@@ -18,6 +18,7 @@ import {
   FieldType,
   FormMode,
   Section,
+  isComponentGroup,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { UI_TYPE_DEFAULT_VALUE } from 'components/ui-generator/constants';
@@ -52,10 +53,7 @@ const extractFlat = (
   for (const [key, item] of Object.entries(components)) {
     const generatedName = basePath ? `${basePath}.${key}` : key;
 
-    if (
-      (item.uiType === 'group' || item.uiType === 'hidden') &&
-      'components' in item
-    ) {
+    if (isComponentGroup(item)) {
       const toggleable = getToggleableMeta(item);
       if (toggleable) {
         result[toggleable.switchName] = isToggleableOnInInstance(
@@ -66,7 +64,7 @@ const extractFlat = (
       Object.assign(
         result,
         extractFlat(
-          (item as ComponentGroup).components,
+          item.components,
           instance,
           generatedName,
           formMode

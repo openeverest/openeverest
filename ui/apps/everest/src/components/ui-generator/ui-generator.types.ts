@@ -298,6 +298,13 @@ export const isWidgetComponent = (
   item: Component | ComponentGroup
 ): item is WidgetComponent => item.uiType === WIDGET_UI_TYPE;
 
+// A mode-hidden group keeps its children but carries `uiType: 'hidden'`, so a
+// container check on `'group'` alone would mistake it for a leaf field.
+export const isComponentGroup = (
+  item: Component | ComponentGroup
+): item is ComponentGroup =>
+  (item.uiType === 'group' || item.uiType === 'hidden') && 'components' in item;
+
 // Narrows an opaque API payload (e.g. a CRD's uiSchema) to a section.
 export const isSection = (value: unknown): value is Section =>
   typeof value === 'object' &&

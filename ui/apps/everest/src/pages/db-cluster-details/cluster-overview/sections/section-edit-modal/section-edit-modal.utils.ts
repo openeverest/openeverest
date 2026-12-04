@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type {
-  Component,
-  ComponentGroup,
-  Section,
+import {
+  type Component,
+  type ComponentGroup,
+  type Section,
+  isComponentGroup,
 } from 'components/ui-generator/ui-generator.types';
 import type { KubernetesClusterInfo } from 'shared-types/kubernetes.types';
 import type { Instance } from 'shared-types/api.types';
@@ -32,14 +33,10 @@ const enrichComponent = (
   item: Component | ComponentGroup,
   overrides: Record<string, { disabled?: boolean; tooltip?: string }>
 ): Component | ComponentGroup => {
-  if (
-    (item.uiType === 'group' || item.uiType === 'hidden') &&
-    'components' in item
-  ) {
-    const group = item as ComponentGroup;
+  if (isComponentGroup(item)) {
     return {
-      ...group,
-      components: enrichComponents(group.components, overrides),
+      ...item,
+      components: enrichComponents(item.components, overrides),
     };
   }
 

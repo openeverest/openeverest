@@ -20,6 +20,7 @@ import {
   GroupType,
   SelectFieldParams,
   TopologyUISchemas,
+  isComponentGroup,
 } from '../../ui-generator.types';
 import { Provider } from 'shared-types/api.types';
 import { resolveSelectOptions } from '../../ui-component/utils/select-component-handler';
@@ -94,10 +95,7 @@ const preprocessComponent = (
   providerObject?: Provider,
   formMode?: FormMode
 ): Component | ComponentGroup => {
-  if (
-    (item.uiType === 'group' || item.uiType === 'hidden') &&
-    'components' in item
-  ) {
+  if (isComponentGroup(item)) {
     const resolution = resolveToggleable(item, keyPath, scope);
     const warning = describeDegrade(resolution);
     if (warning && import.meta.env.DEV) {

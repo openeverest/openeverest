@@ -15,6 +15,7 @@
 import {
   Component,
   ComponentGroup,
+  isComponentGroup,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { generateFieldId } from '../component-renderer/generate-field-id';
@@ -43,10 +44,7 @@ export const buildDefaultsFromComponents = (
 
     // Mode-hidden containers are omitted from create defaults (restore/edit use
     // extractInstanceValues, which still walks them for passthrough).
-    if (
-      (item.uiType === 'group' || item.uiType === 'hidden') &&
-      'components' in item
-    ) {
+    if (isComponentGroup(item)) {
       if (item.uiType === 'hidden') {
         return;
       }
@@ -58,7 +56,7 @@ export const buildDefaultsFromComponents = (
       }
       // Recursively process nested components
       const nestedDefaults = buildDefaultsFromComponents(
-        (item as ComponentGroup).components,
+        item.components,
         generatedName,
         buildOnlySchemaDefaults
       );

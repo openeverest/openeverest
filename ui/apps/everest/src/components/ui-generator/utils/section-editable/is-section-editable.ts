@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type {
-  Component,
-  ComponentGroup,
-  FormMode,
-  Section,
+import {
+  type Component,
+  type ComponentGroup,
+  type FormMode,
+  type Section,
+  isComponentGroup,
 } from '../../ui-generator.types';
 
 const hasEditableComponent = (
@@ -24,23 +25,19 @@ const hasEditableComponent = (
   mode: FormMode
 ): boolean => {
   for (const item of Object.values(components)) {
-    if (
-      (item.uiType === 'group' || item.uiType === 'hidden') &&
-      'components' in item
-    ) {
-      const group = item as ComponentGroup;
-      const groupOverrides = group.modes?.[mode];
+    if (isComponentGroup(item)) {
+      const groupOverrides = item.modes?.[mode];
       // A hidden or disabled group contributes no editable fields (authored
       // uiType: hidden, mode-applied hidden, or disabled cascade).
       if (
-        group.uiType === 'hidden' ||
+        item.uiType === 'hidden' ||
         groupOverrides?.hidden ||
         groupOverrides?.disabled ||
-        group.disabled
+        item.disabled
       ) {
         continue;
       }
-      if (hasEditableComponent(group.components, mode)) {
+      if (hasEditableComponent(item.components, mode)) {
         return true;
       }
       continue;
