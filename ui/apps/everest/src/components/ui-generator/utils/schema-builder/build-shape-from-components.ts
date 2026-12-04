@@ -19,6 +19,7 @@ import {
   FieldType,
   FormMode,
   isComponentGroup,
+  isHiddenContainer,
   isMapComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
@@ -65,11 +66,11 @@ export const buildShapeFromComponents = (
     // Groups (and mode-hidden containers) carry nested components — never treat
     // them as leaf fields. A hidden container drops its subtree from validation;
     // values still passthrough via form defaults + zod `.passthrough()`.
-    if (isComponentGroup(item)) {
-      if (item.uiType === 'hidden') {
-        return;
-      }
+    if (isHiddenContainer(item)) {
+      return;
+    }
 
+    if (isComponentGroup(item)) {
       const toggleable = getToggleableMeta(item);
       if (toggleable) {
         schemaShape[TOGGLEABLE_SWITCHES_KEY] = toggleableSwitchesSchema;

@@ -21,6 +21,7 @@ import {
   ComponentGroup,
   FieldType,
   isComponentGroup,
+  isHiddenContainer,
   isMapComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
@@ -64,11 +65,11 @@ export const renderComponent = (
 ): React.ReactNode => {
   if (!component) return null;
 
-  if (isComponentGroup(component)) {
-    if (component.uiType === 'hidden') {
-      return null;
-    }
+  if (isHiddenContainer(component)) {
+    return null;
+  }
 
+  if (isComponentGroup(component)) {
     // Sections are preprocessed, so degraded toggleables are already bordered.
     const toggleable = getToggleableMeta(component);
     if (toggleable && !isToggleableOn(formValues, toggleable.switchName)) {

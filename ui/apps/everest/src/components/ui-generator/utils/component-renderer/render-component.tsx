@@ -18,6 +18,8 @@ import {
   FieldType,
   type Component,
   type ComponentGroup,
+  isComponentGroup,
+  isHiddenContainer,
   isMapComponent,
 } from 'components/ui-generator/ui-generator.types';
 import UIComponent from 'components/ui-generator/ui-component/ui-component';
@@ -51,28 +53,27 @@ export const renderComponent = ({
 
   // A hidden container (authored or from group.modes) drops the whole subtree;
   // instance values stay in form defaults and pass through on submit.
-  if (item?.uiType === 'hidden' && 'components' in item) {
+  if (isHiddenContainer(item)) {
     return null;
   }
 
-  const isGroup = item?.uiType === 'group' && 'components' in item;
+  const isGroup = isComponentGroup(item);
 
   const children = isGroup ? (
-    orderComponents(
-      (item as ComponentGroup).components,
-      (item as ComponentGroup).componentsOrder
-    ).map(([childKey, childItem]) => {
-      const childName = `${fieldId}.${childKey}`;
-      return (
-        <React.Fragment key={childName}>
-          {renderComponent({
-            item: childItem,
-            name: childName,
-            root,
-          })}
-        </React.Fragment>
-      );
-    })
+    orderComponents(item.components, item.componentsOrder).map(
+      ([childKey, childItem]) => {
+        const childName = `${fieldId}.${childKey}`;
+        return (
+          <React.Fragment key={childName}>
+            {renderComponent({
+              item: childItem,
+              name: childName,
+              root,
+            })}
+          </React.Fragment>
+        );
+      }
+    )
   ) : item.uiType === FieldType.Secret ? (
     <ComponentErrorBoundary key={fieldName} componentName={name}>
       <SecretField item={item} name={fieldName} />
@@ -104,11 +105,7 @@ export const renderComponent = ({
   if (isGroup) {
     return (
       <ComponentErrorBoundary key={fieldName} componentName={name}>
-        <UIGroup
-          key={fieldName}
-          item={item}
-          groupType={(item as ComponentGroup).groupType}
-        >
+        <UIGroup key={fieldName} item={item} groupType={item.groupType}>
           {children}
         </UIGroup>
       </ComponentErrorBoundary>
