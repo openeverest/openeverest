@@ -36,7 +36,7 @@ import (
 
 // newTestAuthorizer returns an Authorizer for policy, with enforcement
 // enabled, read from a fake RBAC ConfigMap.
-func newTestAuthorizer(t *testing.T, policy string) *PolicyAuthorizer {
+func newTestAuthorizer(t *testing.T, policy string, opts ...AuthorizerOption) *PolicyAuthorizer {
 	t.Helper()
 	cm := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
@@ -53,7 +53,7 @@ func newTestAuthorizer(t *testing.T, policy string) *PolicyAuthorizer {
 		WithObjects(cm).
 		Build()
 	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(client)
-	a, err := NewAuthorizer(t.Context(), k, zap.NewNop().Sugar())
+	a, err := NewAuthorizer(t.Context(), k, zap.NewNop().Sugar(), opts...)
 	require.NoError(t, err)
 	return a
 }
@@ -465,7 +465,7 @@ func TestPolicyAuthorizerGrants(t *testing.T) {
 	)
 }
 
-func TestPolicyAuthorizerRevisionIsUnavailable(t *testing.T) {
+func TestPolicyAuthorizerRevisionIsUnavailableWithoutAKey(t *testing.T) {
 	t.Parallel()
 	a := newTestAuthorizer(t, "")
 	_, err := a.Revision(t.Context(), User{Subject: "alice"})
