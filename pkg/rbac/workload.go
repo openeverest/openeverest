@@ -15,8 +15,12 @@
 package rbac
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 )
@@ -49,6 +53,18 @@ const PrincipalWorkload PrincipalKind = plugintoken.PrincipalTypePlugin
 type Workload struct {
 	Plugin      plugintoken.PluginRef
 	Permissions []plugintoken.Permission
+}
+
+type workloadCtxKey struct{}
+
+// WithWorkload stores the verified state of a plugin workload token in ctx.
+func WithWorkload(ctx context.Context, w Workload) context.Context {
+	return context.WithValue(ctx, workloadCtxKey{}, w)
+}
+
+func workloadFromContext(ctx context.Context) (Workload, bool) {
+	w, ok := ctx.Value(workloadCtxKey{}).(Workload)
+	return w, ok
 }
 
 // NewWorkloadUser returns the principal of a plugin workload.
@@ -343,4 +359,19 @@ func (s *policySnapshot) explainWorkload(user User, req Request) (Explanation, e
 		}
 	}
 	return exp, nil
+}
+
+// workloadUser returns the principal of a plugin workload token, whose
+// claims are claims. The token must have been admitted: its Plugin, as it
+// is now, stored in ctx by WithWorkload.
+func workloadUser(ctx context.Context, claims jwt.MapClaims) (User, error) {
+	ref, _, ok := plugintoken.WorkloadPrincipal(claims)
+	if !ok {
+		return User{}, plugintoken.ErrInvalidPrincipal
+	}
+	w, ok := workloadFromContext(ctx)
+	if !ok || w.Plugin != ref {
+		return User{}, errors.New("plugin workload token was not admitted")
+	}
+	return NewWorkloadUser(w), nil
 }

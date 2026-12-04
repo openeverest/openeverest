@@ -41,9 +41,15 @@ const delegatedUserHeader = "X-Everest-User"
 // after the JWT and blocklist middleware, so the token is already verified.
 // A delegated token must be issued for the API and name an existing, enabled
 // Plugin with the same UID; its groups are unsealed and the Plugin's current
-// delegated permissions are stored in the request context. User tokens may
-// not use reserved non-human subjects or groups.
-func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service, kc kubernetes.KubernetesConnector) echo.MiddlewareFunc {
+// delegated permissions are stored in the request context. A workload token
+// must be issued for the API and name an existing, enabled Plugin with the
+// same UID whose workload still runs as the token's ServiceAccount; that
+// Plugin's current workload permissions are stored in the request context.
+// Either plugin token may call only the resource API, /permissions, /version
+// and /settings, never account, credential or policy management. User
+// tokens may not use reserved non-human subjects or groups.
+func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service, kc kubernetes.KubernetesConnector, basePath string) echo.MiddlewareFunc {
+	pluginRoutes := pluginTokenRoutes(basePath)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			ctx := c.Request().Context()
@@ -60,7 +66,12 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 				l.Infow("token principal rejected", "reason", err, "path", c.Request().URL.Path)
 				return errInvalidDelegatedToken
 			}
-			if kind == plugintoken.PrincipalTypeDelegated {
+			if kind != "" && !pluginRoutes[c.Path()] {
+				l.Infow("plugin token refused on an endpoint it may not call", "type", kind, "path", c.Request().URL.Path)
+				return errPluginTokenNotEligible
+			}
+			switch kind {
+			case plugintoken.PrincipalTypeDelegated:
 				delegation, err := admitDelegatedToken(ctx, tokens, kc, claims)
 				switch {
 				case errors.Is(err, errDelegatedTokenRejected):
@@ -71,11 +82,19 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 					return err
 				}
 				ctx = rbac.WithDelegation(ctx, delegation)
-				c.SetRequest(c.Request().WithContext(ctx))
-			} else if kind != "" {
-				l.Infow("unsupported token principal", "type", kind, "path", c.Request().URL.Path)
-				return errInvalidDelegatedToken
+			case plugintoken.PrincipalTypePlugin:
+				workload, err := admitWorkloadToken(ctx, kc, claims)
+				switch {
+				case errors.Is(err, errWorkloadTokenRejected):
+					l.Infow("plugin workload token rejected", "reason", err, "path", c.Request().URL.Path)
+					return errInvalidDelegatedToken
+				case err != nil:
+					l.Errorw("cannot admit plugin workload token", "error", err)
+					return err
+				}
+				ctx = rbac.WithWorkload(ctx, workload)
 			}
+			c.SetRequest(c.Request().WithContext(ctx))
 			if _, err := rbac.GetUser(ctx); err != nil {
 				l.Infow("token principal rejected", "reason", err, "path", c.Request().URL.Path)
 				return errInvalidDelegatedToken
@@ -85,8 +104,25 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 	}
 }
 
+// pluginTokenRoutes returns the routes a plugin token may call: those of the
+// resource API, which the RBAC handler authorizes per resource, and
+// /permissions, /version and /settings. Any other route, such as a future
+// account, credential or policy management endpoint, refuses plugin tokens
+// until it is added here.
+func pluginTokenRoutes(basePath string) map[string]bool {
+	routes := make(map[string]bool)
+	for path := range rbac.GetResourcePathMap(basePath) {
+		routes[path] = true
+	}
+	for _, path := range []string{"/permissions", "/version", "/settings"} {
+		routes[basePath+path] = true
+	}
+	return routes
+}
+
 var (
 	errInvalidDelegatedToken  = echo.NewHTTPError(http.StatusUnauthorized, "Invalid token")
+	errPluginTokenNotEligible = echo.NewHTTPError(http.StatusForbidden, "Plugin tokens may not call this endpoint")
 	errDelegatedTokenRejected = errors.New("delegated user token rejected")
 )
 
@@ -129,6 +165,55 @@ func delegatedPermissions(plugin *pluginv1alpha1.Plugin) []plugintoken.Permissio
 		return nil
 	}
 	declared := plugin.Spec.Access.Delegated.Permissions
+	permissions := make([]plugintoken.Permission, 0, len(declared))
+	for _, p := range declared {
+		permissions = append(permissions, plugintoken.Permission{Verb: p.Verb, Resource: p.Resource})
+	}
+	return permissions
+}
+
+// admitWorkloadToken checks a plugin workload token against its Plugin as it
+// is now, and returns the workload the RBAC handler authorizes: the Plugin
+// and its current workload permissions. A rejection wraps
+// errWorkloadTokenRejected. The token's pod and ServiceAccount were checked
+// when it was issued; replacing them takes a new exchange, and a token
+// already issued lasts at most plugintoken.WorkloadTTL.
+func admitWorkloadToken(ctx context.Context, kc kubernetes.KubernetesConnector, claims jwt.MapClaims) (rbac.Workload, error) {
+	ref, binding, ok := plugintoken.WorkloadPrincipal(claims)
+	if !ok {
+		return rbac.Workload{}, rejectWorkloadToken("invalid plugin principal")
+	}
+	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, plugintoken.DelegatedAudience) {
+		return rbac.Workload{}, rejectWorkloadToken("not issued for the API")
+	}
+	if ref.Cluster != common.LocalClusterName {
+		return rbac.Workload{}, rejectWorkloadToken("plugin cluster %q is not served", ref.Cluster)
+	}
+	plugin, err := kc.GetPlugin(ctx, pluginKey(ref.Name))
+	switch {
+	case k8serrors.IsNotFound(err):
+		return rbac.Workload{}, rejectWorkloadToken("plugin %q not found", ref.Name)
+	case err != nil:
+		return rbac.Workload{}, fmt.Errorf("get plugin %q: %w", ref.Name, err)
+	case string(plugin.UID) != ref.UID:
+		return rbac.Workload{}, rejectWorkloadToken("plugin %q was replaced", ref.Name)
+	case !plugin.Spec.Enabled:
+		return rbac.Workload{}, rejectWorkloadToken("plugin %q is disabled", ref.Name)
+	case !plugin.DeletionTimestamp.IsZero():
+		return rbac.Workload{}, rejectWorkloadToken("plugin %q is being deleted", ref.Name)
+	case !namesServiceAccount(plugin, binding.Namespace, binding.ServiceAccount):
+		return rbac.Workload{}, rejectWorkloadToken("plugin %q no longer runs its workload as ServiceAccount %s/%s", ref.Name, binding.Namespace, binding.ServiceAccount)
+	}
+	return rbac.Workload{Plugin: ref, Permissions: workloadPermissions(plugin)}, nil
+}
+
+// workloadPermissions returns the API permissions a plugin declares for its
+// workload, never its delegated ones.
+func workloadPermissions(plugin *pluginv1alpha1.Plugin) []plugintoken.Permission {
+	if plugin.Spec.Access == nil || plugin.Spec.Access.Workload == nil {
+		return nil
+	}
+	declared := plugin.Spec.Access.Workload.Permissions
 	permissions := make([]plugintoken.Permission, 0, len(declared))
 	for _, p := range declared {
 		permissions = append(permissions, plugintoken.Permission{Verb: p.Verb, Resource: p.Resource})

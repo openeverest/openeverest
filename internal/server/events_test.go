@@ -42,6 +42,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/events"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 )
 
 func kubeEvent(name, rv, kind, reason string, at time.Time) eventsv1.Event {
@@ -247,6 +248,15 @@ func TestStreamEventsEnd(t *testing.T) {
 		"at the token expiry": {
 			claims: expiresAt(start.Add(5 * time.Minute)), endsAfter: 5 * time.Minute,
 			code: http.StatusUnauthorized, message: "the access token expired",
+		},
+		// The daemon exchanges its projected token again and reconnects.
+		"at a plugin workload token's expiry": {
+			claims: jwt.MapClaims{
+				"sub":                          "plugin:main/audit",
+				plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypePlugin,
+				"exp":                          float64(start.Add(plugintoken.WorkloadTTL).Unix()),
+			},
+			endsAfter: plugintoken.WorkloadTTL, code: http.StatusUnauthorized, message: "the access token expired",
 		},
 		"when the token is revoked": {
 			claims: expiresAt(start.Add(time.Hour)), blocklist: fakeTokenBlocklist{blocked: true},

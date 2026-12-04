@@ -357,6 +357,10 @@ func GetUser(ctx context.Context) (User, error) {
 		user.Actor = actor.Subject()
 		user.ActorUID = actor.UID
 		user.ActorPermissions = delegation.Permissions
+	case plugintoken.PrincipalTypePlugin:
+		// The workload's subject is its plugin's, so it is not checked
+		// against the reserved subjects below.
+		return workloadUser(ctx, claims)
 	default:
 		return User{}, plugintoken.ErrInvalidPrincipal
 	}
