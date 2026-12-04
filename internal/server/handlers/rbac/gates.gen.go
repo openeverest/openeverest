@@ -190,6 +190,14 @@ func (h *rbacHandler) ListConfigMaps(ctx context.Context, cluster string, namesp
 	return list, nil
 }
 
+// ListInstanceBackups is the generated gate of listInstanceBackups: backups:read on {cluster}/{namespace}/{instance}.
+func (h *rbacHandler) ListInstanceBackups(ctx context.Context, cluster string, namespace string, instance string) (*backupv1alpha1.BackupList, error) {
+	if err := h.require(ctx, rbac.ResourceBackups, rbac.ActionRead, rbac.ClusterNamespacedObjectName(cluster, namespace, instance)); err != nil {
+		return nil, err
+	}
+	return h.next.ListInstanceBackups(ctx, cluster, namespace, instance)
+}
+
 // ListMonitoringClasses is the generated gate of listMonitoringClasses: monitoring-classes:read on {cluster}/{name}, item by item.
 func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster string, provider string) (*monitoringv1alpha1.MonitoringClassList, error) {
 	list, err := h.next.ListMonitoringClasses(ctx, cluster, provider)
