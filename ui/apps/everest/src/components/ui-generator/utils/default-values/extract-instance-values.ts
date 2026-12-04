@@ -62,12 +62,7 @@ const extractFlat = (
       }
       Object.assign(
         result,
-        extractFlat(
-          item.components,
-          instance,
-          generatedName,
-          formMode
-        )
+        extractFlat(item.components, instance, generatedName, formMode)
       );
       continue;
     }
