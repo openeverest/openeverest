@@ -75,7 +75,6 @@ const (
 //
 //nolint:gochecknoglobals // a constant table
 var handWritten = map[string]string{
-	"createInstance":              "not converted yet",
 	"getPluginContext":            "answers an unknown cluster with a context of no namespaces, not an empty list",
 	"getUserPermissions":          "answers with the caller's grants rather than gating a call",
 	"listEvents":                  "checks each event with eventReadable, by the kind of object it is about",
@@ -623,7 +622,7 @@ func (x *gate) emitBody() error {
 		x.linef("%s", x.ret("err"))
 		x.linef("}")
 	}
-	if err := x.emitChecks(op.Requires, op.Hooks, op.Conditional); err != nil {
+	if err := x.emitChecksThen(op.Requires, op.Hooks, op.Conditional, x.ownDenied()); err != nil {
 		return err
 	}
 	if x.fetched && op.Method == http.MethodGet {
@@ -666,7 +665,8 @@ func (x *gate) keyedOnStored(object []segment) bool {
 // alternative's When holds, the alternative's action instead: its
 // requirements and hooks then run in place of the operation's, and the
 // request goes on. A denied own grant whose alternative does not apply
-// is denied as the own grant.
+// is denied as the own grant. A Fallback alternative also runs when the
+// own grant's checks deny, see emitFallback.
 func (x *gate) emitAlternative() error {
 	op, alt := x.op, x.op.Alternative
 	for _, name := range []string{"object", "user", "d"} {
@@ -708,6 +708,37 @@ func (x *gate) emitAlternative() error {
 	x.linef("return %s", x.call())
 	x.linef("}")
 	return nil
+}
+
+// ownDenied returns what to emit for a denial the own grant's checks
+// collect: the fallback to the alternative, if it is one.
+func (x *gate) ownDenied() func() error {
+	if alt := x.op.Alternative; alt != nil && alt.Fallback {
+		return x.emitFallback
+	}
+	return x.returnDenial
+}
+
+// emitFallback runs, once the own grant's checks have collected a denial
+// err, the alternative's checks in their place when its When holds, as the
+// own grant opens the alternative too. The request goes on if they pass,
+// and is denied as the own checks deny it if they deny it too.
+func (x *gate) emitFallback() error {
+	alt := x.op.Alternative
+	cond, err := x.when(alt.When)
+	if err != nil {
+		return err
+	}
+	if cond != "" {
+		x.linef("if !(%s) {", cond)
+		x.linef("%s", x.ret("err"))
+		x.linef("}")
+	}
+	x.linef("ownDenied := err")
+	return x.emitChecksThen(alt.Requires, alt.Hooks, nil, func() error {
+		x.linef("%s", x.ret("ownDenied"))
+		return nil
+	})
 }
 
 // emitStoredGrant checks the own grant on the stored object: a plugin's
@@ -806,6 +837,18 @@ func (x *gate) fetchStored() error {
 // requirement keyed on the stored object fetches it, and its denial is
 // answered as not found at once.
 func (x *gate) emitChecks(requires []requirement, hooks []string, conditional []condition) error {
+	return x.emitChecksThen(requires, hooks, conditional, x.returnDenial)
+}
+
+// returnDenial returns the denial err the checks collected.
+func (x *gate) returnDenial() error {
+	x.linef("%s", x.ret("err"))
+	return nil
+}
+
+// emitChecksThen emits the checks as emitChecks does, and onDenied for the
+// denial err they collect.
+func (x *gate) emitChecksThen(requires []requirement, hooks []string, conditional []condition, onDenied func() error) error {
 	if err := x.checkEnforcedBy(requires, hooks, conditional); err != nil {
 		return err
 	}
@@ -842,7 +885,9 @@ func (x *gate) emitChecks(requires []requirement, hooks []string, conditional []
 	}
 	if c.collecting {
 		x.linef("if err := denied.err(); err != nil {")
-		x.linef("%s", x.ret("err"))
+		if err := onDenied(); err != nil {
+			return err
+		}
 		x.linef("}")
 	}
 	return nil

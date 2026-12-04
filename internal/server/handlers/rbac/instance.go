@@ -26,101 +26,41 @@ import (
 	jsonpatch "github.com/evanphx/json-patch/v5"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
-// CreateInstance creates an instance, gated by RBAC.
-func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, instance.GetNamespace(), instance.GetName())
-
-	// If user has create permission on Instance, allow any customization
-	user, d, err := h.decide(ctx, rbac.Request{Resource: rbac.ResourceInstances, Action: rbac.ActionCreate, Object: object})
-	if err != nil {
-		return nil, fmt.Errorf("enforce create permission failed: %w", err)
-	}
-	if !d.Allowed {
-		required := handlers.NewRequirement(rbac.ResourceInstances, rbac.ActionCreate, object)
-		createDenied := denialOf(user, d, grant{reason: handlers.ReasonMissingPermission}, required)
-		return h.createInstanceFromPreset(ctx, cluster, instance, object, createDenied)
-	}
-
-	var denied denials
-	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
-		return nil, err
-	}
-	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, instance.GetNamespace(), instance.GetName(), nil, instance.Spec, true)); err != nil {
-		return nil, err
-	}
-	if refsDenied := denied.err(); refsDenied != nil {
-		// A reference is denied, but create also opens the preset path: an exact
-		// copy of a preset the user can read needs no read on what the preset pins.
-		if err := h.authorizeFromPreset(ctx, cluster, instance); err != nil {
-			if errors.Is(err, ErrInsufficientPermissions) {
-				return nil, refsDenied
-			}
-			return nil, err
-		}
-	}
-	return h.next.CreateInstance(ctx, cluster, instance)
+// monitoringDestinationsReadable is a hook of createInstance, also when it
+// creates from a preset: the caller must read every MonitoringDestination
+// the instance sends to.
+func (h *rbacHandler) monitoringDestinationsReadable(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+	return h.enforceReadMonitoringDestinations(ctx, cluster, namespace, instance.Spec.Monitoring, nil)
 }
 
-// createInstanceFromPreset creates an instance the caller may not create
-// with instances:create: it must be an exact copy of a preset, and the caller
-// needs instances:create-from-preset. createDenied is the denial of instances:create.
-func (h *rbacHandler) createInstanceFromPreset(
-	ctx context.Context,
-	cluster string,
-	instance *corev1alpha1.Instance,
-	object string,
-	createDenied error,
-) (*corev1alpha1.Instance, error) {
-	// Without a preset, create-from-preset allows nothing.
+// instanceReferencesAuthorized is a hook of createInstance, see
+// ensureInstanceReferencesAuthorized.
+func (h *rbacHandler) instanceReferencesAuthorized(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+	return h.ensureInstanceReferencesAuthorized(ctx, cluster, namespace, instance.GetName(), nil, instance.Spec, true)
+}
+
+// userSecretReadable is a hook of createInstance from a preset. The preset
+// vouches for the references it pins, but not for the user secret: whose
+// credentials to seed is the requester's own choice.
+func (h *rbacHandler) userSecretReadable(ctx context.Context, cluster, namespace string, instance *corev1alpha1.Instance) error {
+	return h.ensureUserSecretReadable(ctx, cluster, namespace, nil, instance.Spec)
+}
+
+// copiesPreset is a hook of createInstance from a preset: the instance must
+// be an exact copy of the preset it names. The preset path is open to
+// instances:create-from-preset, and to instances:create when the create
+// path denies a reference. Either one then implies backups:create and
+// restores:create on the new instance for the schedules, PITR and data
+// source the preset pins: they are keyed on the instance, which does not
+// exist when the preset is written.
+func (h *rbacHandler) copiesPreset(ctx context.Context, cluster, _ string, instance *corev1alpha1.Instance) error {
 	annotations := instance.GetAnnotations()
-	if annotations[common.InstancePresetAnnotation] == "" && annotations[common.ClusterInstancePresetAnnotation] == "" {
-		return nil, createDenied
-	}
-	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionCreateFromPreset, object); err != nil {
-		return nil, err
-	}
-
-	if err := h.authorizeFromPreset(ctx, cluster, instance); err != nil {
-		return nil, err
-	}
-	return h.next.CreateInstance(ctx, cluster, instance)
-}
-
-// authorizeFromPreset checks that the instance is an exact copy of a preset the
-// user can read. The caller has already checked create or create-from-preset.
-// Either one then implies backups:create and restores:create on the new
-// instance for the schedules, PITR and data source the preset pins: they are
-// keyed on the instance, which does not exist when the preset is written.
-// An instance that names no preset is denied.
-func (h *rbacHandler) authorizeFromPreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance) error {
-	var instancePreset, clusterInstancePreset string
-	if annotations := instance.GetAnnotations(); annotations != nil {
-		instancePreset = annotations[common.InstancePresetAnnotation]
-		clusterInstancePreset = annotations[common.ClusterInstancePresetAnnotation]
-	}
-	if instancePreset == "" && clusterInstancePreset == "" {
-		return ErrInsufficientPermissions
-	}
-
-	var denied denials
-	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
-		return err
-	}
-	// The preset vouches for the references it pins, but not for the user
-	// secret: whose credentials to seed is the requester's own choice.
-	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, instance.GetNamespace(), nil, instance.Spec)); err != nil {
-		return err
-	}
-	if err := denied.add(h.ensureCopiesPreset(ctx, cluster, instance, instancePreset, clusterInstancePreset)); err != nil {
-		return err
-	}
-	return denied.err()
+	return h.ensureCopiesPreset(ctx, cluster, instance, annotations[common.InstancePresetAnnotation], annotations[common.ClusterInstancePresetAnnotation])
 }
 
 // ensureCopiesPreset checks the instance is an exact copy of the preset it

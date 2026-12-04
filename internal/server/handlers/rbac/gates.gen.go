@@ -84,6 +84,64 @@ func (h *rbacHandler) CreateConfigMap(ctx context.Context, cluster string, names
 	return h.next.CreateConfigMap(ctx, cluster, namespace, configMap)
 }
 
+// CreateInstance is the generated gate of createInstance: instances:create on {cluster}/{namespace}/{name}.
+func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instance *corev1alpha1.Instance) (*corev1alpha1.Instance, error) {
+	object := rbac.ClusterNamespacedObjectName(cluster, instance.Namespace, instance.Name)
+	user, d, err := h.decide(ctx, rbac.Request{Resource: rbac.ResourceInstances, Action: rbac.ActionCreate, Object: object})
+	if err != nil {
+		return nil, fmt.Errorf("enforce create permission failed: %w", err)
+	}
+	if !d.Allowed {
+		if !(instance.Annotations["openeverest.io/instance-preset"] != "" || instance.Annotations["openeverest.io/cluster-instance-preset"] != "") {
+			return nil, denialOf(user, d, grant{reason: handlers.ReasonMissingPermission}, handlers.NewRequirement(rbac.ResourceInstances, rbac.ActionCreate, object))
+		}
+		if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionCreateFromPreset, object); err != nil {
+			return nil, err
+		}
+		var denied denials
+		if err := denied.add(h.monitoringDestinationsReadable(ctx, cluster, instance.Namespace, instance)); err != nil {
+			return nil, err
+		}
+		if err := denied.add(h.userSecretReadable(ctx, cluster, instance.Namespace, instance)); err != nil {
+			return nil, err
+		}
+		if err := denied.add(h.copiesPreset(ctx, cluster, instance.Namespace, instance)); err != nil {
+			return nil, err
+		}
+		if err := denied.err(); err != nil {
+			return nil, err
+		}
+		return h.next.CreateInstance(ctx, cluster, instance)
+	}
+	var denied denials
+	if err := denied.add(h.monitoringDestinationsReadable(ctx, cluster, instance.Namespace, instance)); err != nil {
+		return nil, err
+	}
+	if err := denied.add(h.instanceReferencesAuthorized(ctx, cluster, instance.Namespace, instance)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
+		if !(instance.Annotations["openeverest.io/instance-preset"] != "" || instance.Annotations["openeverest.io/cluster-instance-preset"] != "") {
+			return nil, err
+		}
+		ownDenied := err
+		var denied denials
+		if err := denied.add(h.monitoringDestinationsReadable(ctx, cluster, instance.Namespace, instance)); err != nil {
+			return nil, err
+		}
+		if err := denied.add(h.userSecretReadable(ctx, cluster, instance.Namespace, instance)); err != nil {
+			return nil, err
+		}
+		if err := denied.add(h.copiesPreset(ctx, cluster, instance.Namespace, instance)); err != nil {
+			return nil, err
+		}
+		if err := denied.err(); err != nil {
+			return nil, ownDenied
+		}
+	}
+	return h.next.CreateInstance(ctx, cluster, instance)
+}
+
 // CreateInstancePreset is the generated gate of createInstancePreset: instance-presets:create on {cluster}/{namespace}/{name}.
 func (h *rbacHandler) CreateInstancePreset(ctx context.Context, cluster string, preset *corev1alpha1.InstancePreset) (*corev1alpha1.InstancePreset, error) {
 	if err := h.require(ctx, rbac.ResourceInstancePresets, rbac.ActionCreate, rbac.ClusterNamespacedObjectName(cluster, preset.Namespace, preset.Name)); err != nil {
