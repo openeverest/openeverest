@@ -318,6 +318,7 @@ paths:
         - An item that leaves one of them out asks about every object in that position and gets a `scope`: `all`, every object is allowed by a single grant; `none`, no object can be allowed; or `some`, anything else, so ask per object. Only `all` and `none` are guarantees.
 
         The server answers from the params alone and reads nothing, except the presets an item names: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
+        An item that names a preset asks whether the caller may create an exact copy of it, with everything it pins. The server reads a request's presets together, after checking read on each, so a preset the caller can't read is `denied` like one that does not exist. A copy the caller may create only from the preset is `conditional`: editing it needs `instances:create`, listed as a condition on `spec`.
         An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
         Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
 
@@ -338,7 +339,7 @@ paths:
         ```
 
         **Partly implemented:** this version decides items that bind every param their check is keyed on.
-        An item that leaves one unbound (openeverest#3814), or that asks about an exact copy of a preset the caller may create from (openeverest#3815), is answered `decision: error` with reason `NotImplemented`, which a later version answers.
+        An item that leaves one unbound (openeverest#3814) is answered `decision: error` with reason `NotImplemented`, which a later version answers.
       operationId: createSelfAccessReview
       x-everest-authz:
         authenticated: true
@@ -4652,7 +4653,7 @@ components:
           type: string
           description: |
             `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
-            Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, or `InternalError` when the policy could not be evaluated.
+            Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, `Unavailable` when an object the answer depends on, such as a preset, could not be read, or `InternalError` when the policy could not be evaluated.
           example: InvalidRequest
         message:
           type: string
