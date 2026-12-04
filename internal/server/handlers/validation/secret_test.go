@@ -40,6 +40,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
@@ -63,7 +64,7 @@ func TestCreateSecret_Validation(t *testing.T) {
 
 	ctx := context.Background()
 	namespace := "test-namespace"
-	cluster := "test-cluster"
+	cluster := k8shandler.ServedClusterName
 
 	// Provider with secret definition.
 	provider := &corev1alpha1.Provider{
@@ -328,7 +329,7 @@ func TestPatchSecret_Validation(t *testing.T) {
 
 	ctx := context.Background()
 	namespace := "test-namespace"
-	cluster := "test-cluster"
+	cluster := k8shandler.ServedClusterName
 
 	class := &monitoringv1alpha1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},

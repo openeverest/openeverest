@@ -21,14 +21,18 @@ import (
 
 	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // ListPlugins returns the enabled plugins advertised to the frontend loader.
-// The cluster param follows the multi-cluster routing convention; today it only
-// shapes the asset URLs the descriptors point back to.
+// The cluster also shapes the asset URLs the descriptors point back to.
 func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.PluginDescriptorList, error) {
-	plugins, err := h.kubeConnector.ListPlugins(ctx)
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	plugins, err := kc.ListPlugins(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,13 +72,17 @@ func (h *k8sHandler) ListPlugins(ctx context.Context, cluster string) (api.Plugi
 
 // GetPluginContext returns the calling user's identity and the namespaces they
 // can access in the cluster. Plugins use it to scope their queries per tenant.
-func (h *k8sHandler) GetPluginContext(ctx context.Context, _ string) (*api.PluginContext, error) {
+func (h *k8sHandler) GetPluginContext(ctx context.Context, cluster string) (*api.PluginContext, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
 	user, err := rbac.GetUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	nsList, err := h.kubeConnector.GetDBNamespaces(ctx)
+	nsList, err := kc.GetDBNamespaces(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,17 +91,7 @@ func (h *k8sHandler) GetPluginContext(ctx context.Context, _ string) (*api.Plugi
 		namespaces = append(namespaces, ns.Name)
 	}
 
-	pc := &api.PluginContext{
-		User:       user.Subject,
-		Namespaces: namespaces,
-	}
-	// A plugin backend calling with a delegated user token must not learn
-	// the user's groups: the token carries them sealed for that reason
-	// (spec 013 §4.8).
-	if user.Kind != rbac.PrincipalDelegated {
-		pc.Groups = user.Groups
-	}
-	return pc, nil
+	return handlers.NewPluginContext(user, namespaces), nil
 }
 
 // PluginBundleURL returns the URL the UI imports a plugin's frontend bundle

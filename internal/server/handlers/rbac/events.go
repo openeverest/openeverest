@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
@@ -36,7 +37,7 @@ import (
 func (h *rbacHandler) ListEvents(ctx context.Context, cluster string, namespaces []string, limit int64, continueToken string) (*eventsv1.EventList, error) {
 	list, err := h.next.ListEvents(ctx, cluster, namespaces, limit, continueToken)
 	if err != nil {
-		return nil, fmt.Errorf("ListEvents failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListEvents failed: %w", err), &eventsv1.EventList{}, cluster, rbac.ActionReadEvents, eventResourceNames()...)
 	}
 	filtered := make([]eventsv1.Event, 0, len(list.Items))
 	for i := range list.Items {
@@ -55,20 +56,27 @@ func (h *rbacHandler) ListEvents(ctx context.Context, cluster string, namespaces
 // WatchEvents streams the lifecycle events the caller can read. Bookmark and error
 // events carry no event data and are passed through.
 //
+// A stream outlives policy reloads, so each event is checked against the
+// policy current when it arrives, not the one pinned when the stream
+// opened: a revoked grant stops the events it allowed without waiting for
+// the client to reconnect.
+//
 //nolint:ireturn // watch.Interface is the client-go streaming contract
 func (h *rbacHandler) WatchEvents(
 	ctx context.Context, cluster string, namespaces []string, resourceVersion string,
 ) (watch.Interface, error) {
 	w, err := h.next.WatchEvents(ctx, cluster, namespaces, resourceVersion)
 	if err != nil {
-		return nil, fmt.Errorf("WatchEvents failed: %w", err)
+		// A watch that delivers nothing until it is stopped.
+		idle := watch.NewProxyWatcher(make(chan watch.Event))
+		return hideUnknownCluster[watch.Interface](ctx, h, fmt.Errorf("WatchEvents failed: %w", err), idle, cluster, rbac.ActionReadEvents, eventResourceNames()...)
 	}
 	return watch.Filter(w, func(in watch.Event) (watch.Event, bool) {
 		ev, ok := in.Object.(*eventsv1.Event)
 		if !ok || !carriesEvent(in.Type) {
 			return in, true
 		}
-		allowed, err := h.canReadEvent(ctx, cluster, ev)
+		allowed, err := h.canReadEvent(h.authorizer.Pin(ctx), cluster, ev)
 		if err != nil {
 			h.log.Errorf("failed to authorize a lifecycle event: %v", err)
 			return in, false
@@ -113,6 +121,18 @@ var eventRules = map[schema.GroupKind]eventRule{
 	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "Plugin"}:                {rbac.ResourcePlugins, ownObjectGrants},
 	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "InstalledExtension"}:    {rbac.ResourceInstalledExtensions, ownObjectGrants},
 	{Group: corev1.GroupName, Kind: "Namespace"}:                                  {rbac.ResourceNamespaces, ownObjectGrants},
+}
+
+// eventResourceNames returns the RBAC resources lifecycle events are recorded
+// for.
+func eventResourceNames() []string {
+	names := make([]string, 0, len(eventRules))
+	for _, rule := range eventRules {
+		if !slices.Contains(names, rule.resource) {
+			names = append(names, rule.resource)
+		}
+	}
+	return names
 }
 
 // eventRuleFor returns the rule for the kind of the object ref refers to.

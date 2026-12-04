@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1alpha1.BackupClassList, error) {
 	list, err := h.next.ListBackupClasses(ctx, cluster, provider)
 	if err != nil {
-		return nil, fmt.Errorf("ListBackupClasses failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackupClasses failed: %w", err), &backupv1alpha1.BackupClassList{}, cluster, rbac.ActionRead, rbac.ResourceBackupClasses)
 	}
 	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
 	for _, bc := range list.Items {
@@ -47,7 +47,7 @@ func (h *rbacHandler) ListBackupClasses(ctx context.Context, cluster, provider s
 // GetBackupClass returns a backup class, gated by RBAC.
 func (h *rbacHandler) GetBackupClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupClass, error) {
 	object := rbac.ClusterObjectName(cluster, name)
-	if err := h.enforce(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetBackupClass(ctx, cluster, name)

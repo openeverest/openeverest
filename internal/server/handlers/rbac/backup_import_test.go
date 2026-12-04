@@ -57,12 +57,12 @@ func TestRBAC_BackupImport(t *testing.T) {
 	newHandler := func(policy string) *rbacHandler {
 		ctx := context.WithValue(context.Background(), pkgcommon.UserCtxKey, rbac.User{Subject: "bob"}) //nolint:staticcheck // test use only
 		k8sMock := newConfigMapMock(policy)
-		enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 		require.NoError(t, err)
 		return &rbacHandler{
 			next:       mockBackupImports(),
 			log:        zap.NewNop().Sugar(),
-			enforcer:   enf,
+			authorizer: enf,
 			userGetter: testUserGetter,
 		}
 	}
