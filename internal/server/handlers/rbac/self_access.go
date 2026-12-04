@@ -24,13 +24,39 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
-// CreateSelfAccessReview needs no grant: every authenticated caller may ask
-// what it may do itself.
+// CreateSelfAccessReview answers, for each item, whether the caller may
+// perform an operation, from the requirements table and the policy this
+// handler enforces (see review.go). It needs no grant: every authenticated
+// caller may ask what it may do itself.
 //
-// TODO(openeverest#3813): answer the items here, from the requirements
-// table (openeverest#3812).
+// The rest of the chain runs first, so a malformed request is refused
+// before any item is answered.
 func (h *rbacHandler) CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
-	return h.next.CreateSelfAccessReview(ctx, review)
+	user, err := h.userGetter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := h.next.CreateSelfAccessReview(ctx, review)
+	if err != nil {
+		return nil, err
+	}
+	r := &reviewer{authorizer: h.authorizer, user: user}
+	res.Items = make([]api.SelfAccessReviewAnswer, 0, len(review.Items))
+	for _, item := range review.Items {
+		answer := r.review(ctx, item).answer
+		if answer.Error != nil && answer.Error.Reason == reviewInternalError {
+			h.log.Errorf("Failed to answer review item %q of %s: %s", item.Id, user.Subject, answer.Error.Message)
+		}
+		res.Items = append(res.Items, answer)
+	}
+	revision, err := h.authorizer.Revision(ctx, user)
+	switch {
+	case err == nil:
+		res.Revision = new(string(revision))
+	case !errors.Is(err, rbac.ErrRevisionUnavailable):
+		return nil, fmt.Errorf("failed to get the authorization revision: %w", err)
+	}
+	return res, nil
 }
 
 // GetWhoAmI tells the caller who it is: its identity from the token, the

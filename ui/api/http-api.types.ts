@@ -181,7 +181,8 @@ export interface paths {
          *     ]}
          *     ```
          *
-         *     **Not implemented yet:** this version validates the request and answers 501.
+         *     **Partly implemented:** this version decides items that bind every param their check is keyed on.
+         *     An item that leaves one unbound (openeverest#3814), or that asks about an exact copy of a preset the caller may create from (openeverest#3815), is answered `decision: error` with reason `NotImplemented`, which a later version answers.
          */
         post: operations["createSelfAccessReview"];
         delete?: never;
@@ -1398,7 +1399,7 @@ export interface components {
         SelfAccessReviewError: {
             /**
              * @description `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
-             *     Any other reason is a failure to answer, which may succeed if asked again.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, or `InternalError` when the policy could not be evaluated.
              * @example InvalidRequest
              */
             reason: string;
@@ -8910,15 +8911,6 @@ export interface operations {
             };
             /** @description Internal server error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description This version of the server does not answer reviews yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
