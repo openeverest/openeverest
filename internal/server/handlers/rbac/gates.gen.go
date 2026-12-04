@@ -209,6 +209,24 @@ func (h *rbacHandler) ListMonitoringClasses(ctx context.Context, cluster string,
 	return list, nil
 }
 
+// ListNamespaces is the generated gate of listNamespaces: namespaces:read on {cluster}/{name}, item by item.
+func (h *rbacHandler) ListNamespaces(ctx context.Context, cluster string) ([]string, error) {
+	list, err := h.next.ListNamespaces(ctx, cluster)
+	if err != nil {
+		return hideUnknownCluster(ctx, h, fmt.Errorf("failed to ListNamespaces: %w", err), []string{}, cluster, rbac.ActionRead, rbac.ResourceNamespaces)
+	}
+	filtered := make([]string, 0, len(list))
+	for _, item := range list {
+		if err := h.enforce(ctx, rbac.ResourceNamespaces, rbac.ActionRead, rbac.ClusterObjectName(cluster, item)); errors.Is(err, ErrInsufficientPermissions) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("enforce error: %w", err)
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered, nil
+}
+
 // ListProviders is the generated gate of listProviders: providers:read on {cluster}/{name}, item by item.
 func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
 	list, err := h.next.ListProviders(ctx, cluster)
