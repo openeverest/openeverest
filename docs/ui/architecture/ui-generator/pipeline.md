@@ -417,6 +417,12 @@ fields' `fieldParams` of the preprocessed sections. Render internals never check
 themselves. The section edit modal (`applyRuntimeOverrides`) and section forms (`overrides`) both
 use it.
 
+**Precedence.** An override wins over a field's own `modes` (`fieldParams.modes`), but not over a
+group-level `disabled` cascade (see `applyModeOverrides`): a field inside a `_disabled` group stays
+disabled, an override's `disabled: false` is ignored there, and its `tooltip` still applies. The
+cascade's invariant, "children cannot re-enable", therefore holds after overrides too. Widgets take
+no field params, so an override never changes them; a disabled group still locks them.
+
 ## Cross-cutting principles
 
 1. **Single path pass** — `_normalized` is computed in preprocess and reused by validation / render /
