@@ -235,6 +235,36 @@ func TestConnectionURL(t *testing.T) {
 	//nolint:gosec // test fixtures, not real credentials
 	cases := []testCase{
 		{
+			name: "mysql password with spaces and plus",
+			db: everestv1alpha1.DatabaseCluster{
+				Spec:   everestv1alpha1.DatabaseClusterSpec{Engine: everestv1alpha1.Engine{Type: everestv1alpha1.DatabaseEnginePXC}},
+				Status: everestv1alpha1.DatabaseClusterStatus{Hostname: "mysql.example", Port: 3306},
+			},
+			user:     "admin",
+			password: "a b+c,@",
+			expected: "jdbc:mysql://admin:a%20b%2Bc%2C%40@mysql.example:3306",
+		},
+		{
+			name: "postgres password with spaces and plus",
+			db: everestv1alpha1.DatabaseCluster{
+				Spec:   everestv1alpha1.DatabaseClusterSpec{Engine: everestv1alpha1.Engine{Type: everestv1alpha1.DatabaseEnginePostgresql}},
+				Status: everestv1alpha1.DatabaseClusterStatus{Hostname: "postgres.example", Port: 5432},
+			},
+			user:     "admin",
+			password: "a b+c,@",
+			expected: "postgres://admin:a%20b%2Bc%2C%40@postgres.example:5432",
+		},
+		{
+			name: "mongodb password with spaces and plus",
+			db: everestv1alpha1.DatabaseCluster{
+				Spec:   everestv1alpha1.DatabaseClusterSpec{Engine: everestv1alpha1.Engine{Type: everestv1alpha1.DatabaseEnginePSMDB}},
+				Status: everestv1alpha1.DatabaseClusterStatus{Hostname: "mongo.example:27017", Port: 27017},
+			},
+			user:     "admin",
+			password: "a b+c,@",
+			expected: "mongodb://admin:a%20b%2Bc%2C%40@mongo.example:27017",
+		},
+		{
 			name: "non-sharded psmdb 1 node",
 			db: everestv1alpha1.DatabaseCluster{
 				ObjectMeta: metav1.ObjectMeta{
