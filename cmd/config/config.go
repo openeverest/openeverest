@@ -61,6 +61,14 @@ type EverestConfig struct {
 	// SSOTokenExchangeRateLimit is the maximum number of SSO token exchange requests per second per IP.
 	// It is looser than LoginRateLimit: every open tab renews its SSO session, and users behind one NAT share an IP.
 	SSOTokenExchangeRateLimit int `default:"10" envconfig:"SSO_TOKEN_EXCHANGE_RATE_LIMIT"`
+	// ReviewRequestsInFlightPerUser is the most self-access review requests a user may have in flight
+	// at once; above it the API answers 429 with Retry-After. Normal use of the UI never reaches it.
+	// A plugin calling with a delegated token of the user has a limit of its own.
+	ReviewRequestsInFlightPerUser int `default:"8" envconfig:"REVIEW_REQUESTS_IN_FLIGHT_PER_USER"`
+	// MetricsBindAddress is the address the Prometheus metrics endpoint, /metrics, listens on in
+	// plain HTTP, such as :8082. It is separate from the API's listener so the metrics are not
+	// exposed wherever the API is. "0" or empty disables it.
+	MetricsBindAddress string `default:"0" envconfig:"METRICS_BIND_ADDRESS"`
 	// TrustedProxies lists, comma separated, the CIDRs of proxies with public addresses whose
 	// X-Forwarded-For and X-Forwarded-Proto headers are trusted. Proxies on loopback, link-local
 	// and private addresses, such as an in-cluster ingress controller, are always trusted.
@@ -105,5 +113,14 @@ func ParseConfig() (*EverestConfig, error) {
 		return nil, fmt.Errorf("ACCESS_TOKEN_TTL must be at least 1s, got %s", c.AccessTokenTTL)
 	}
 
+	if c.ReviewRequestsInFlightPerUser < 1 {
+		return nil, fmt.Errorf("REVIEW_REQUESTS_IN_FLIGHT_PER_USER must be at least 1, got %d", c.ReviewRequestsInFlightPerUser)
+	}
+
 	return c, nil
+}
+
+// MetricsEnabled reports whether the metrics endpoint is served.
+func (c *EverestConfig) MetricsEnabled() bool {
+	return c.MetricsBindAddress != "" && c.MetricsBindAddress != "0"
 }

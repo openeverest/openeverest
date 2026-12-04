@@ -24,6 +24,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListBackupImports lists backup imports.
@@ -47,7 +48,7 @@ func (e *EverestServer) GetBackupImport(c echo.Context, cluster string, namespac
 }
 
 // CreateBackupImport creates a new backup import.
-func (e *EverestServer) CreateBackupImport(c echo.Context, cluster string, namespace string) error {
+func (e *EverestServer) CreateBackupImport(c echo.Context, cluster string, namespace string, _ api.CreateBackupImportParams) error {
 	backupImport := &backupv1alpha1.BackupImport{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
@@ -69,7 +70,7 @@ func (e *EverestServer) CreateBackupImport(c echo.Context, cluster string, names
 }
 
 // DeleteBackupImport deletes a backup import.
-func (e *EverestServer) DeleteBackupImport(c echo.Context, cluster string, namespace string, name string) error {
+func (e *EverestServer) DeleteBackupImport(c echo.Context, cluster string, namespace string, name string, _ api.DeleteBackupImportParams) error {
 	if err := e.handler.DeleteBackupImport(c.Request().Context(), cluster, namespace, name); err != nil {
 		e.l.Errorf("DeleteBackupImport failed: %v", err)
 		return err

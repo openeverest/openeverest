@@ -33,13 +33,10 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/golang-jwt/jwt/v5"
 	echojwt "github.com/labstack/echo-jwt/v4"
 	"github.com/labstack/echo/v4"
 	echomiddleware "github.com/labstack/echo/v4/middleware"
-	middleware "github.com/oapi-codegen/echo-middleware"
 	"github.com/unrolled/secure"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
@@ -55,8 +52,10 @@ import (
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers/preflight"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
+	"github.com/openeverest/openeverest/v2/internal/server/inflight"
 	"github.com/openeverest/openeverest/v2/internal/tokenregistry"
 	"github.com/openeverest/openeverest/v2/pkg/accounts"
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -102,6 +101,9 @@ type EverestServer struct {
 	tokenBlocklist tokenBlocklist
 	// clock times the event streams, so tests can step it.
 	clock clock.WithTicker
+	// metrics are served by metricsServer, which is nil when disabled.
+	metrics       *apiMetrics
+	metricsServer *http.Server
 }
 
 var errFailedToReadRequestBody = errors.New("failed to read request body")
@@ -223,6 +225,14 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		authorizer:       authorizer,
 		oidcProvider:     oidcProvider,
 		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
+		metrics:          newAPIMetrics(),
+	}
+	if c.MetricsEnabled() {
+		e.metricsServer = &http.Server{
+			Addr:              c.MetricsBindAddress,
+			Handler:           e.metrics.handler(),
+			ReadHeaderTimeout: httpReadHeaderTimeout,
+		}
 	}
 	e.echo.HTTPErrorHandler = e.errorHandlerChain()
 
@@ -240,6 +250,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 func (e *EverestServer) Start(ctx context.Context) error {
 	// Periodically prune expired API token records.
 	go e.pruneExpiredTokens(ctx)
+	go e.serveMetrics()
 
 	addr := fmt.Sprintf("0.0.0.0:%d", e.config.ListenPort)
 	if e.config.TLSCertsPath != "" {
@@ -250,6 +261,11 @@ func (e *EverestServer) Start(ctx context.Context) error {
 
 // Shutdown gracefully stops the Everest server.
 func (e *EverestServer) Shutdown(ctx context.Context) error {
+	if e.metricsServer != nil {
+		if err := e.metricsServer.Shutdown(ctx); err != nil {
+			e.l.Error(fmt.Errorf("could not shut down metrics server: %w", err))
+		}
+	}
 	e.l.Info("Shutting down http server")
 	if err := e.echo.Shutdown(ctx); err != nil {
 		e.l.Error(errors.Join(err, errors.New("could not shut down http server")))
@@ -258,6 +274,17 @@ func (e *EverestServer) Shutdown(ctx context.Context) error {
 	e.l.Info("http server shut down")
 
 	return nil
+}
+
+// serveMetrics serves the metrics until the server shuts down, if enabled.
+func (e *EverestServer) serveMetrics() {
+	if e.metricsServer == nil {
+		return
+	}
+	e.l.Infof("Serving metrics on %s/metrics", e.metricsServer.Addr)
+	if err := e.metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		e.l.Error(fmt.Errorf("metrics server failed: %w", err))
+	}
 }
 
 // Template is an echo renderer for the embedded UI templates.
@@ -345,6 +372,13 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	// After authentication and the blocklist, so the token is already verified.
 	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
 
+	// After the delegated token is admitted, so the caller is known. Reviews and authorization dry runs
+	// share the per-caller limit.
+	operations := newOperationIndex(swagger, basePath)
+	apiGroup.Use(countDenials(e.metrics, operations))
+	reviewLimiter := inflight.New(e.config.ReviewRequestsInFlightPerUser)
+	apiGroup.Use(limitInFlightPerCaller(reviewLimiter, operations, []string{reviewOperation}, e.metrics)) //nolint:contextcheck // the middleware uses the per-request context by design
+
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
 
@@ -411,7 +445,9 @@ func (e *EverestServer) setupHandlers(
 	valH := valhandler.New(log, kubeConnector)
 	rbacH := rbachandler.New(log, e.authorizer)
 	// RBAC runs first: the validation handler dials request-supplied endpoints with request-supplied credentials.
-	e.setHandlers(rbacH, valH, k8sH)
+	// The preflight handler right after it ends an authorization dry run (dryRun=Authorization) once RBAC
+	// has authorized the write, so nothing after it runs.
+	e.setHandlers(rbacH, preflight.New(), valH, k8sH)
 	return nil
 }
 
@@ -587,20 +623,6 @@ func (e *EverestServer) getBodyFromContext(ctx echo.Context, into any) error {
 func newGrantRateLimiter(limit int) *RateLimiterMemoryStore {
 	return NewRateLimiterMemoryStoreWithConfig(RateLimiterMemoryStoreConfig{
 		Rate: rate.Limit(limit),
-	})
-}
-
-// requestValidator checks requests against the OpenAPI schema. It also sets the
-// schema defaults of omitted parameters on the request.
-func requestValidator(swagger *openapi3.T) echo.MiddlewareFunc {
-	return middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{
-		SilenceServersWarning: true,
-		ErrorHandler:          validationErrorHandler,
-		// This field is required if a security scheme is specified.
-		// However, the actual authentication is handled by the JWT middleware, so we can use a noop function here.
-		Options: openapi3filter.Options{
-			AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
-		},
 	})
 }
 

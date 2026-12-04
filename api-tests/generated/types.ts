@@ -8680,13 +8680,38 @@ export interface components {
             };
         };
     };
-    responses: never;
+    responses: {
+        /** @description With `dryRun=Authorization`, the write would be authorized. Nothing was written. */
+        AuthorizedDryRun: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /** @description With `dryRun=Authorization`, too many of the caller's self-access reviews and authorization dry runs are in flight */
+        TooManyInFlight: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+    };
     parameters: {
         /**
          * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
          *
-         *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-         *     This version does not implement it yet and rejects it with 400.
+         *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+         *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+         *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+         *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+         *     Reads the checks need, such as the stored object an update changes, are made as usual.
+         *     A write that would be authorized is answered `204` with no body.
+         *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+         *
+         *     The two values can't be combined.
          */
         DryRun: "All" | "Authorization";
     };
@@ -8859,7 +8884,22 @@ export interface operations {
     };
     createSelfAccessReview: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8880,6 +8920,7 @@ export interface operations {
                     "application/json": components["schemas"]["SelfAccessReview"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Malformed request */
             400: {
                 headers: {
@@ -8898,7 +8939,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Too many of the caller's review requests are in flight */
+            /** @description Too many of the caller's review requests and authorization dry runs are in flight */
             429: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -9327,7 +9368,22 @@ export interface operations {
     };
     createInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9353,6 +9409,7 @@ export interface operations {
                     "application/json": components["schemas"]["InstancePreset"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -9398,6 +9455,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9465,7 +9523,22 @@ export interface operations {
     };
     updateInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9493,6 +9566,7 @@ export interface operations {
                     "application/json": components["schemas"]["InstancePreset"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -9538,6 +9612,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9551,7 +9626,22 @@ export interface operations {
     };
     deleteInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9599,6 +9689,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9858,8 +9949,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -9899,6 +9997,7 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description A permission is missing, or the instance is not an exact copy of its preset (causes with reason `PresetMismatch`) */
             403: {
                 headers: {
@@ -9936,6 +10035,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10007,8 +10107,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -10040,6 +10147,7 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -10077,6 +10185,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10098,6 +10207,20 @@ export interface operations {
                  *     When omitted, the existing value on the Instance CR is used.
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
             path: {
@@ -10155,6 +10278,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10172,8 +10296,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -10207,6 +10338,7 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -10253,6 +10385,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10547,7 +10680,22 @@ export interface operations {
     };
     createBackup: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10573,6 +10721,7 @@ export interface operations {
                     "application/json": components["schemas"]["Backup"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -10609,6 +10758,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10684,6 +10834,20 @@ export interface operations {
                  *     When omitted, the existing value on the Backup CR is used.
                  */
                 deletionPolicy?: "Delete" | "Retain";
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
             path: {
@@ -10741,6 +10905,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10788,7 +10953,22 @@ export interface operations {
     };
     createBackupImport: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10814,6 +10994,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupImport"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -10859,6 +11040,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10926,7 +11108,22 @@ export interface operations {
     };
     deleteBackupImport: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10965,6 +11162,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10978,7 +11176,22 @@ export interface operations {
     };
     createRestore: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -11004,6 +11217,7 @@ export interface operations {
                     "application/json": components["schemas"]["Restore"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -11040,6 +11254,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11107,7 +11322,22 @@ export interface operations {
     };
     deleteRestore: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -11164,6 +11394,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11318,8 +11549,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -11348,6 +11586,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11393,6 +11632,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -11473,8 +11713,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -11505,6 +11752,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11550,6 +11798,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11567,8 +11816,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -11619,6 +11875,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11636,8 +11893,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -11670,6 +11934,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11724,6 +11989,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11870,8 +12136,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -11900,6 +12173,7 @@ export interface operations {
                     "application/json": components["schemas"]["MonitoringDestination"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11945,6 +12219,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -12016,8 +12291,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -12048,6 +12330,7 @@ export interface operations {
                     "application/json": components["schemas"]["MonitoringDestination"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12093,6 +12376,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -12110,8 +12394,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -12162,6 +12453,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -12305,7 +12597,22 @@ export interface operations {
     };
     createConfigMap: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -12331,6 +12638,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConfigMap"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12376,6 +12684,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12443,7 +12752,22 @@ export interface operations {
     };
     deleteConfigMap: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 *
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -12491,6 +12815,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12551,8 +12876,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -12581,6 +12913,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12626,6 +12959,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12697,8 +13031,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -12749,6 +13090,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12766,8 +13108,15 @@ export interface operations {
                 /**
                  * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
                  *
-                 *     `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-                 *     This version does not implement it yet and rejects it with 400.
+                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *
+                 *     The two values can't be combined.
                  */
                 dryRun?: components["parameters"]["DryRun"];
             };
@@ -12800,6 +13149,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12854,6 +13204,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
