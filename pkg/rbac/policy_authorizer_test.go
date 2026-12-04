@@ -227,10 +227,51 @@ func TestPolicyAuthorizerScope(t *testing.T) {
 			want:   ScopeSome,
 		},
 		{
-			desc:   "a grant on the whole namespace is not answered all yet",
+			desc:   "a grant on the whole namespace",
 			policy: "p, alice, instances, read, prod/dev/*",
 			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{"prod", "dev"}},
+			want:   ScopeAll,
+		},
+		{
+			desc:   "a grant on the names with a prefix",
+			policy: "p, alice, instances, read, prod/dev/db-*",
+			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{"prod", "dev"}},
 			want:   ScopeSome,
+		},
+		{
+			desc: "a grant on the whole namespace among narrower ones",
+			policy: strings.Join([]string{
+				"p, alice, instances, read, prod/dev/db-*",
+				"p, alice, instances, read, prod/dev/*",
+			}, "\n",
+			),
+			req:  ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{"prod", "dev"}},
+			want: ScopeAll,
+		},
+		{
+			// Every name starts with a lowercase letter or a digit.
+			desc:   "a union of grants that covers every name is not one grant",
+			policy: everyNameByItsFirstCharacter("p, alice, instances, read, prod/dev/"),
+			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{"prod", "dev"}},
+			want:   ScopeSome,
+		},
+		{
+			desc:   "a grant on the whole namespace, in one cluster",
+			policy: "p, alice, instances, read, prod/dev/*",
+			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{Unbound, "dev"}},
+			want:   ScopeSome,
+		},
+		{
+			desc:   "a bound name is a value, not a pattern",
+			policy: "p, alice, instances, read, prod/dev/db-*",
+			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{"prod", "dev", "*"}},
+			want:   ScopeNone,
+		},
+		{
+			desc:   "a bound name that a rule allows",
+			policy: "p, alice, instances, read, prod/dev/db-*",
+			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{"prod", "dev", "db-1"}},
+			want:   ScopeAll,
 		},
 		{
 			desc:   "a grant in another namespace",
@@ -257,6 +298,12 @@ func TestPolicyAuthorizerScope(t *testing.T) {
 			want:   ScopeSome,
 		},
 		{
+			desc:   "every object of the resource, granted",
+			policy: "p, alice, *, read, */*/*",
+			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead},
+			want:   ScopeAll,
+		},
+		{
 			desc:   "another action",
 			policy: "p, alice, instances, read, prod/*/*",
 			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionDelete, Object: []string{"prod"}},
@@ -278,14 +325,14 @@ func TestPolicyAuthorizerScope(t *testing.T) {
 			desc:   "a any-resource rule of the resource's scope tier",
 			policy: "p, alice, *, read, prod/*",
 			req:    ScopeRequest{Resource: ResourceProviders, Action: ActionRead, Object: []string{"prod"}},
-			want:   ScopeSome,
+			want:   ScopeAll,
 		},
 		{
 			desc:   "through a role and a group",
 			policy: "p, role:dev, instances, *, prod/dev/*\ng, dba, role:dev",
 			user:   User{Subject: "alice", Groups: []string{"dba"}},
 			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionCreate, Object: []string{"prod", "dev"}},
-			want:   ScopeSome,
+			want:   ScopeAll,
 		},
 		{
 			desc:   "a delegated token whose plugin did not declare the action",
@@ -299,7 +346,7 @@ func TestPolicyAuthorizerScope(t *testing.T) {
 			policy: "p, alice, instances, read, prod/*/*",
 			user:   delegated("alice", plugintoken.Permission{Resource: ResourceInstances, Verb: ActionRead}),
 			req:    ScopeRequest{Resource: ResourceInstances, Action: ActionRead, Object: []string{"prod"}},
-			want:   ScopeSome,
+			want:   ScopeAll,
 		},
 	}
 	for _, tc := range testCases {
@@ -337,8 +384,9 @@ func TestPolicyAuthorizerScope(t *testing.T) {
 	})
 }
 
-// TestPolicyAuthorizerScopeNoneIsDenied checks the one guarantee Scope
-// makes so far: every object in a scope answered none is denied by Decide.
+// TestPolicyAuthorizerScopeNoneIsDenied checks Scope against Decide over
+// every small scope: every object in a scope answered none is denied, and
+// every object in a scope answered all is allowed.
 func TestPolicyAuthorizerScopeNoneIsDenied(t *testing.T) {
 	t.Parallel()
 	policy := strings.Join([]string{
@@ -361,16 +409,27 @@ func TestPolicyAuthorizerScopeNoneIsDenied(t *testing.T) {
 				for _, scope := range scopesOf(object) {
 					got, err := a.Scope(t.Context(), alice, ScopeRequest{Resource: resource, Action: action, Object: scope})
 					require.NoError(t, err)
-					if got != ScopeNone {
+					if got == ScopeSome {
 						continue
 					}
 					d, err := a.Decide(t.Context(), alice, Request{Resource: resource, Action: action, Object: strings.Join(object, "/")})
 					require.NoError(t, err)
-					assert.False(t, d.Allowed, "%s %s %v is none, but %v is allowed", resource, action, scope, object)
+					assert.Equal(t, got == ScopeAll, d.Allowed, "%s %s %v is %s, but %v is allowed: %t", resource, action, scope, got, object, d.Allowed)
 				}
 			}
 		}
 	}
+}
+
+// everyNameByItsFirstCharacter returns one line per character a name can
+// start with: prefix, then that character and `*`.
+func everyNameByItsFirstCharacter(prefix string) string {
+	const first = "abcdefghijklmnopqrstuvwxyz0123456789"
+	lines := make([]string, 0, len(first))
+	for _, c := range first {
+		lines = append(lines, prefix+string(c)+"*")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // objects returns every object of arity segments taken from values.
@@ -420,8 +479,8 @@ func TestPolicyAuthorizerExplain(t *testing.T) {
 	assert.Equal(t, Explanation{
 		Decision: Decision{Allowed: true, Reason: ReasonGranted},
 		MatchedBy: []Grant{
-			{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 			{Holder: "dba", Resource: ResourceInstances, Action: "*", Object: "prod/*/*"},
+			{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 		},
 	}, got,
 	)
@@ -449,9 +508,9 @@ func TestPolicyAuthorizerGrants(t *testing.T) {
 	got, err := a.Grants(t.Context(), User{Subject: "alice", Groups: []string{"dba"}})
 	require.NoError(t, err)
 	assert.Equal(t, []Grant{
-		{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 		{Holder: "role:dev", Resource: ResourceBackups, Action: "*", Object: "prod/dev/*"},
-	}, got, "a rule held through the subject and a group is listed once",
+		{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
+	}, got, "a rule held through the subject and a group is listed once, in canonical order",
 	)
 
 	got, err = a.Grants(t.Context(), delegated("alice",
