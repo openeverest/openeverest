@@ -91,7 +91,7 @@ flowchart TD
   - **`buildShapeFromComponents`** — `ZOD_SCHEMA_MAP[uiType]` (base zod type) +
     `applyValidationFromSchema` (min/max/regex/required/…) + CEL expression collection. A field
     without `validation` is optional, like a validated field without `required: true`.
-    A `map` field gets `buildMapFieldSchema` (`utils/map-field/`) even without `validation`: it
+  - **Map-field validation** — A `map` field gets `buildMapFieldSchema` (`utils/map-field/`) even without `validation`: it
     validates the rows the form keeps against the row's own fields (their shape built by this same
     `buildShapeFromComponents`), plus a unique key, a key in every filled row, and `required` /
     `min` / `max` on filled rows. Empty rows pass. A count issue goes to the map's
