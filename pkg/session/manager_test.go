@@ -406,6 +406,46 @@ func TestIsBlocked_DelegatedParent(t *testing.T) {
 	}
 }
 
+// A plugin workload token names a plugin, not an account, so it is not
+// blocked for having no account; the blocklist still applies to it.
+func TestIsBlocked_PluginWorkload(t *testing.T) {
+	t.Parallel()
+
+	workload := func(principalType string) *jwt.Token {
+		return &jwt.Token{Claims: jwt.MapClaims{
+			"iat":              float64(1847058000),
+			"exp":              float64(1847058325),
+			"jti":              "workload-jti",
+			"sub":              "plugin:main/audit",
+			"iss":              SessionManagerClaimsIssuer,
+			PrincipalTypeClaim: principalType,
+		}}
+	}
+	testCases := []struct {
+		name    string
+		token   *jwt.Token
+		revoked bool
+		want    bool
+	}{
+		{name: "workload token", token: workload(PrincipalTypePlugin), want: false},
+		{name: "revoked workload token", token: workload(PrincipalTypePlugin), revoked: true, want: true},
+		{name: "same subject without the type is an unknown account", token: workload(""), want: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			manager, err := mockManager(ctx, "", "")
+			require.NoError(t, err)
+			manager.Blocklist = parentBlocklist{blocked: map[string]bool{"workload-jti": tc.revoked}}
+
+			blocked, err := manager.IsBlocked(ctx, tc.token)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, blocked)
+		})
+	}
+}
+
 type parentBlocklist struct {
 	blocked map[string]bool
 }

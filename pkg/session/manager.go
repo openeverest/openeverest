@@ -53,6 +53,9 @@ const (
 	PrincipalTypeClaim = "principal_type"
 	// PrincipalTypeDelegated is a plugin acting for a user.
 	PrincipalTypeDelegated = "delegated"
+	// PrincipalTypePlugin is an autonomous plugin workload. Its subject is
+	// the plugin's, not an account's.
+	PrincipalTypePlugin = "plugin"
 	// ParentJTIClaim identifies the session a delegated token was minted from.
 	ParentJTIClaim = "parent_jti"
 	// ParentExpClaim is the expiry of that parent session.
@@ -90,8 +93,10 @@ func (mgr *Manager) IsBlocked(ctx context.Context, token *jwt.Token) (bool, erro
 		return false, fmt.Errorf("failed to extract username: %w", err)
 	}
 
-	// for the built-in users check if the account exists
-	if isBuiltInUser {
+	// for the built-in users check if the account exists. A plugin
+	// workload token names a plugin, never an account: the API checks its
+	// Plugin on every request instead.
+	if isBuiltInUser && !isPluginWorkload(token) {
 		blocked, err := mgr.isBuiltInUserBlocked(ctx, username, token)
 		if err != nil {
 			return false, err
@@ -339,6 +344,12 @@ func (mgr *Manager) BlocklistMiddleWare(skipperFunc func() (echomiddleware.Skipp
 			return next(c)
 		}
 	}, nil
+}
+
+// isPluginWorkload reports whether token is a plugin workload token.
+func isPluginWorkload(token *jwt.Token) bool {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	return ok && claims[PrincipalTypeClaim] == PrincipalTypePlugin
 }
 
 // isParentSessionBlocked reports whether a delegated token's parent session
