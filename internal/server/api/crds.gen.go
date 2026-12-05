@@ -4502,14 +4502,8 @@ type Instance struct {
 		//
 		// The field is mutable on a live Instance but is frozen once deletion
 		// has started: switching policies after .metadata.deletionTimestamp
-		// has been set is rejected at Kubernetes API admission via a
-		// ValidatingAdmissionPolicy (and by the Everest API with HTTP 409 Conflict)
-		// so the cascade path cannot race with itself.
-		//
-		// Operators and users must not attempt to switch deletionPolicy to Orphan
-		// as an escape hatch or workaround for an Instance stuck in Terminating
-		// due to failing child Backup or Restore deletions; any stuck child
-		// finalizers or resources should be diagnosed and resolved directly.
+		// has been set is rejected so the cascade path cannot race with
+		// itself.
 		DeletionPolicy *InstanceSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
 		// Maintenance Maintenance governs how disruptive actions raised against this
@@ -5045,14 +5039,8 @@ type InstanceSpecDataSourceType string
 //
 // The field is mutable on a live Instance but is frozen once deletion
 // has started: switching policies after .metadata.deletionTimestamp
-// has been set is rejected at Kubernetes API admission via a
-// ValidatingAdmissionPolicy (and by the Everest API with HTTP 409 Conflict)
-// so the cascade path cannot race with itself.
-//
-// Operators and users must not attempt to switch deletionPolicy to Orphan
-// as an escape hatch or workaround for an Instance stuck in Terminating
-// due to failing child Backup or Restore deletions; any stuck child
-// finalizers or resources should be diagnosed and resolved directly.
+// has been set is rejected so the cascade path cannot race with
+// itself.
 type InstanceSpecDeletionPolicy string
 
 // InstanceSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
@@ -6130,14 +6118,8 @@ type InstancePreset struct {
 		//
 		// The field is mutable on a live Instance but is frozen once deletion
 		// has started: switching policies after .metadata.deletionTimestamp
-		// has been set is rejected at Kubernetes API admission via a
-		// ValidatingAdmissionPolicy (and by the Everest API with HTTP 409 Conflict)
-		// so the cascade path cannot race with itself.
-		//
-		// Operators and users must not attempt to switch deletionPolicy to Orphan
-		// as an escape hatch or workaround for an Instance stuck in Terminating
-		// due to failing child Backup or Restore deletions; any stuck child
-		// finalizers or resources should be diagnosed and resolved directly.
+		// has been set is rejected so the cascade path cannot race with
+		// itself.
 		DeletionPolicy *InstancePresetSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
 		// Maintenance Maintenance governs how disruptive actions raised against this
@@ -6345,14 +6327,8 @@ type InstancePresetSpecDataSourceType string
 //
 // The field is mutable on a live Instance but is frozen once deletion
 // has started: switching policies after .metadata.deletionTimestamp
-// has been set is rejected at Kubernetes API admission via a
-// ValidatingAdmissionPolicy (and by the Everest API with HTTP 409 Conflict)
-// so the cascade path cannot race with itself.
-//
-// Operators and users must not attempt to switch deletionPolicy to Orphan
-// as an escape hatch or workaround for an Instance stuck in Terminating
-// due to failing child Backup or Restore deletions; any stuck child
-// finalizers or resources should be diagnosed and resolved directly.
+// has been set is rejected so the cascade path cannot race with
+// itself.
 type InstancePresetSpecDeletionPolicy string
 
 // InstancePresetSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
