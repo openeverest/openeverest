@@ -16,31 +16,46 @@ import { z } from 'zod';
 import {
   Component,
   ComponentGroup,
-  CelExpression,
+  FieldType,
   FormMode,
+  isMapComponent,
+  isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { ZOD_SCHEMA_MAP } from 'components/ui-generator/constants';
 import { generateFieldId } from '../component-renderer/generate-field-id';
-import { applyValidationFromSchema } from './apply-from-schema';
+import { getComponentSourcePath } from '../preprocess/normalized-component';
+import {
+  MAP_ROOT_ERROR_PATH,
+  buildMapFieldSchema,
+  getMapRow,
+  toAddedMapRow,
+} from '../map-field';
+import {
+  applyValidationFromSchema,
+  extractCelValidationData,
+} from './apply-from-schema';
 import { resolveValidationForMode } from '../validation/resolve-validation-for-mode';
-
-export type ComponentSchemaResult = {
-  schemaShape: Record<string, z.ZodTypeAny>;
-  celExpValidations: { path: string[]; celExpressions: CelExpression[] }[];
-  celDependencyGroups: string[][];
-};
+import {
+  TOGGLEABLE_SWITCHES_KEY,
+  getToggleableMeta,
+  toggleableSwitchesSchema,
+} from '../toggleable/toggleable';
+import type {
+  CelExpValidation,
+  ComponentSchemaResult,
+  ToggleableFieldRule,
+} from './schema-builder.types';
 
 export const buildShapeFromComponents = (
   components: { [key: string]: Component | ComponentGroup },
   basePath: string = '',
-  formMode?: FormMode
+  formMode?: FormMode,
+  activeSwitch?: string
 ): ComponentSchemaResult => {
   const schemaShape: Record<string, z.ZodTypeAny> = {};
-  const celExpValidations: {
-    path: string[];
-    celExpressions: CelExpression[];
-  }[] = [];
+  const celExpValidations: CelExpValidation[] = [];
   const celDependencyGroups: string[][] = [];
+  const toggleableFieldRules: ToggleableFieldRule[] = [];
 
   Object.entries(components).forEach(([key, item]) => {
     const generatedName = basePath ? `${basePath}.${key}` : key;
@@ -48,16 +63,22 @@ export const buildShapeFromComponents = (
 
     // Handle groups recursively
     if (item.uiType === 'group' && 'components' in item) {
+      const toggleable = getToggleableMeta(item);
+      if (toggleable) {
+        schemaShape[TOGGLEABLE_SWITCHES_KEY] = toggleableSwitchesSchema;
+      }
       const groupResult = buildShapeFromComponents(
         (item as ComponentGroup).components,
         generatedName,
-        formMode
+        formMode,
+        toggleable?.switchName ?? activeSwitch
       );
 
       // Merge nested schemas into parent level (flat structure)
       Object.assign(schemaShape, groupResult.schemaShape);
       celExpValidations.push(...groupResult.celExpValidations);
       celDependencyGroups.push(...groupResult.celDependencyGroups);
+      toggleableFieldRules.push(...groupResult.toggleableFieldRules);
       return;
     }
 
@@ -67,6 +88,17 @@ export const buildShapeFromComponents = (
     // Disabled fields bypass all validation — they can't be changed by the user
     if (component.fieldParams?.disabled) {
       schemaShape[fieldId] = z.any().optional();
+      return;
+    }
+
+    // Widget components own their value shape and validation. A pure marker
+    // widget (no bound path) owns no form value, so it must not contribute a
+    // schema entry — its synthetic id would otherwise nest into a required
+    // parent object and wrongly invalidate the form.
+    if (isWidgetComponent(component)) {
+      if (getComponentSourcePath(component)) {
+        schemaShape[fieldId] = z.any().optional();
+      }
       return;
     }
 
@@ -80,8 +112,49 @@ export const buildShapeFromComponents = (
 
     let fieldSchema: z.ZodTypeAny;
 
-    // Apply validation rules if present
-    if (resolvedValidation) {
+    if (component.uiType === FieldType.Map) {
+      // Rows are validated even without rules: a map can't hold a key twice.
+      // Each row against its own fields' rules, built here like any field's. A
+      // row field disabled for the rows the form opened with skips its rules
+      // there, as any disabled field does, and keeps them for a row added
+      // since, where it is enabled. A shape this version doesn't implement
+      // isn't validated, so its value passes through like an unknown uiType's.
+      const mapValidation = resolveValidationForMode(
+        component.validation,
+        formMode
+      );
+      if (isMapComponent(component)) {
+        const row = getMapRow(component);
+        const buildRowShape = ({ components: rowFields }: ComponentGroup) =>
+          buildShapeFromComponents(rowFields, '', formMode).schemaShape;
+        fieldSchema = buildMapFieldSchema(
+          {
+            openedWith: buildRowShape(row),
+            added: buildRowShape(toAddedMapRow(row)),
+          },
+          mapValidation,
+          // A schema comes from YAML, so a map may have no `fieldParams`.
+          !!component.fieldParams?.disableRemove
+        );
+      } else {
+        fieldSchema = z.any().optional();
+      }
+
+      // A rule on the map reads it by its path, like a rule on any field. Its
+      // error goes where the map's count errors go, beside the rows' own.
+      if (isMapComponent(component) && mapValidation?.celExpressions?.length) {
+        const { celExpValidation, celDependencyGroup } =
+          extractCelValidationData(mapValidation.celExpressions, fieldId);
+        if (celExpValidation) {
+          celExpValidations.push({
+            ...celExpValidation,
+            path: [fieldId, ...MAP_ROOT_ERROR_PATH],
+            activeWhen: activeSwitch,
+          });
+        }
+        if (celDependencyGroup) celDependencyGroups.push(celDependencyGroup);
+      }
+    } else if (resolvedValidation) {
       // Create a component with resolved (flat) validation for the downstream pipeline
       const resolvedComponent = {
         ...component,
@@ -93,13 +166,39 @@ export const buildShapeFromComponents = (
 
       // Collect CEL validation data
       if (celData.celExpValidation) {
-        celExpValidations.push(celData.celExpValidation);
+        celExpValidations.push({
+          ...celData.celExpValidation,
+          activeWhen: activeSwitch,
+        });
       }
       if (celData.celDependencyGroup) {
         celDependencyGroups.push(celData.celDependencyGroup);
       }
     } else {
-      fieldSchema = baseSchema;
+      // No validation means not required, same as a validated non-required field.
+      fieldSchema = baseSchema.optional();
+    }
+
+    if (activeSwitch) {
+      toggleableFieldRules.push({
+        switchName: activeSwitch,
+        fieldId,
+        schema: fieldSchema,
+      });
+      // Still transforms valid values, but never fails on its own.
+      schemaShape[fieldId] = fieldSchema.or(z.any());
+      return;
+    }
+
+    if (activeSwitch) {
+      toggleableFieldRules.push({
+        switchName: activeSwitch,
+        fieldId,
+        schema: fieldSchema,
+      });
+      // Still transforms valid values, but never fails on its own.
+      schemaShape[fieldId] = fieldSchema.or(z.any());
+      return;
     }
 
     schemaShape[fieldId] = fieldSchema;
@@ -109,5 +208,6 @@ export const buildShapeFromComponents = (
     schemaShape,
     celExpValidations,
     celDependencyGroups,
+    toggleableFieldRules,
   };
 };

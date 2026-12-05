@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,8 +14,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { InstanceTone } from 'shared-types/instance.types';
+
 export const Messages = {
-  createDatabase: 'Create database',
+  createDatabase: 'Create',
+  statusFilter: {
+    error: 'Error',
+    attention: 'Warning',
+    unknown: 'Unknown',
+    progress: 'In progress',
+    stopped: 'Stopped',
+    deleting: 'Deleting',
+    ok: 'OK',
+  } satisfies Record<InstanceTone, string>,
   statusProvider: {
     up: 'Up',
     down: 'Down',
@@ -60,7 +72,7 @@ export const Messages = {
   },
   dbCluster: {
     noData:
-      'You currently do not have any database cluster. Create one to get started.',
+      'You currently do not have any instances. Create one to get started.',
   },
   responseMessages: {
     restart: 'The database is being restarted',

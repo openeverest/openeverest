@@ -47,8 +47,8 @@ func TestK8s_PatchInstance(t *testing.T) {
 			Spec: corev1alpha1.InstanceSpec{
 				Version: "8.0",
 				Components: map[string]corev1alpha1.ComponentSpec{
-					"engine": {Name: "engine", Replicas: &replicas},
-					"proxy":  {Name: "proxy", Version: "1.2"},
+					"engine": {Type: "mongod", Replicas: &replicas},
+					"proxy":  {Type: "mongos", Version: "1.2"},
 				},
 			},
 		}
@@ -70,8 +70,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("named member changes and the rest survives", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"components":{"engine":{"replicas":5}}}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"components":{"engine":{"replicas":5}}}}`),
+		)
 		require.NoError(t, err)
 
 		require.NotNil(t, result.Spec.Components["engine"].Replicas)
@@ -80,7 +81,7 @@ func TestK8s_PatchInstance(t *testing.T) {
 		// Anything the patch did not name keeps its stored value.
 		assert.Equal(t, "8.0", result.Spec.Version)
 		assert.Equal(t, "1.2", result.Spec.Components["proxy"].Version)
-		assert.Equal(t, "engine", result.Spec.Components["engine"].Name)
+		assert.Equal(t, "mongod", result.Spec.Components["engine"].Type)
 	})
 
 	t.Run("stamps the calling actor", func(t *testing.T) {
@@ -89,8 +90,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
 			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
 		})
-		result, err := newHandler().PatchInstance(userCtx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"version":"8.1"}}`))
+		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"version":"8.1"}}`),
+		)
 		require.NoError(t, err)
 
 		assert.Equal(t, "user", result.Annotations[events.AnnotationActorType])
@@ -100,8 +102,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("no JWT leaves no empty stamp", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"version":"8.1"}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"version":"8.1"}}`),
+		)
 		require.NoError(t, err)
 
 		assert.NotContains(t, result.Annotations, events.AnnotationActorType)
@@ -113,8 +116,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
 			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
 		})
-		result, err := newHandler().PatchInstance(userCtx, "prod", "ns1", "db1",
-			[]byte(`{"metadata":{"annotations":{"team.example.com/owner":null}}}`))
+		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"metadata":{"annotations":{"team.example.com/owner":null}}}`),
+		)
 		require.NoError(t, err)
 
 		assert.NotContains(t, result.Annotations, "team.example.com/owner")
@@ -124,11 +128,12 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("null removes a member", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"components":{"engine":{"replicas":null}}}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"components":{"engine":{"replicas":null}}}}`),
+		)
 		require.NoError(t, err)
 
 		assert.Nil(t, result.Spec.Components["engine"].Replicas)
-		assert.Equal(t, "engine", result.Spec.Components["engine"].Name)
+		assert.Equal(t, "mongod", result.Spec.Components["engine"].Type)
 	})
 }

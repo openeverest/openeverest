@@ -18,7 +18,6 @@ package backup
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -80,18 +79,34 @@ func newDeleteServer(t *testing.T, deleteHandler, getHandler http.HandlerFunc) *
 // the generated anonymous Status struct. Empty state/policy omits the field.
 func backupFixture(t *testing.T, name string, state client.BackupStatusState, policy string) *client.Backup {
 	t.Helper()
-	statusField := ""
-	if state != "" {
-		statusField = fmt.Sprintf(`,"status":{"state":%q}`, string(state))
+
+	spec := map[string]any{
+		"origin": map[string]any{
+			"type":        "Instance",
+			"instanceRef": map[string]any{"name": "my-mongo"},
+		},
+		"classRef":   map[string]any{"name": "psmdb-backup"},
+		"storageRef": map[string]any{"name": "my-s3"},
 	}
-	policyField := ""
 	if policy != "" {
-		policyField = fmt.Sprintf(`,"deletionPolicy":%q`, policy)
+		spec["deletionPolicy"] = policy
 	}
-	body := fmt.Sprintf(
-		`{"metadata":{"name":%q,"namespace":"everest"},"spec":{"instanceRef":{"name":"my-mongo"},"classRef":{"name":"psmdb-backup"},"storageRef":{"name":"my-s3"}%s}%s}`,
-		name, policyField, statusField,
-	)
+
+	obj := map[string]any{
+		"metadata": map[string]any{
+			"name":      name,
+			"namespace": "everest",
+		},
+		"spec": spec,
+	}
+
+	if state != "" {
+		obj["status"] = map[string]any{"state": state}
+	}
+
+	body, err := json.Marshal(obj)
+	require.NoError(t, err)
+
 	var b client.Backup
 	require.NoError(t, json.Unmarshal([]byte(body), &b))
 	return &b
@@ -317,12 +332,12 @@ func TestDelete_JSONMode_NonInteractiveWithoutYes_FailsFast(t *testing.T) {
 	defer srv.Close()
 
 	opts := DeleteOptions{
-		Name:      "pre-upgrade",
-		Namespace: "everest",
-		Cluster:   "main",
-		JSON:      true,
-		// IsTerminal is true here to prove --json alone forces non-interactive,
-		// independent of whether stdin is actually a real terminal.
+		Name:            "pre-upgrade",
+		Namespace:       "everest",
+		Cluster:         "main",
+		MachineReadable: true,
+		// IsTerminal is true here to prove machine-readable output alone forces
+		// non-interactive, independent of whether stdin is actually a real terminal.
 		IsTerminal: func() bool { return true },
 	}
 
@@ -333,7 +348,7 @@ func TestDelete_JSONMode_NonInteractiveWithoutYes_FailsFast(t *testing.T) {
 }
 
 // TestDelete_VerboseAloneDoesNotForceNonInteractive proves --verbose alone
-// does not force non-interactive mode on a real TTY, only --json should.
+// does not force non-interactive mode on a real TTY, only -o json|yaml should.
 func TestDelete_VerboseAloneDoesNotForceNonInteractive(t *testing.T) {
 	t.Parallel()
 
@@ -343,12 +358,12 @@ func TestDelete_VerboseAloneDoesNotForceNonInteractive(t *testing.T) {
 	defer srv.Close()
 
 	opts := DeleteOptions{
-		Name:       "pre-upgrade",
-		Namespace:  "everest",
-		Cluster:    "main",
-		JSON:       false,
-		IsTerminal: func() bool { return true },
-		Yes:        true,
+		Name:            "pre-upgrade",
+		Namespace:       "everest",
+		Cluster:         "main",
+		MachineReadable: false,
+		IsTerminal:      func() bool { return true },
+		Yes:             true,
 	}
 
 	bd := NewDeleter(Config{Pretty: false}, zap.NewNop().Sugar())
@@ -435,6 +450,36 @@ func TestDelete_IgnoreNotFound_AlreadyGone_JSONOutput(t *testing.T) {
 	require.NoError(t, runErr)
 	assert.False(t, deleteCalled)
 	assert.JSONEq(t, `{"name":"pre-upgrade","namespace":"everest","deleted":false}`, out)
+}
+
+//nolint:paralleltest // mutates global os.Stdout; must run serially
+func TestDelete_IgnoreNotFound_AlreadyGone_YAMLOutput(t *testing.T) {
+	deleteCalled := false
+	srv := newDeleteServer(t,
+		func(w http.ResponseWriter, _ *http.Request) {
+			deleteCalled = true
+			w.WriteHeader(http.StatusNoContent)
+		},
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
+	)
+	defer srv.Close()
+
+	opts := DeleteOptions{
+		Name:           "pre-upgrade",
+		Namespace:      "everest",
+		Cluster:        "main",
+		IgnoreNotFound: true,
+		IsTerminal:     isTerminalFalse,
+	}
+
+	bd := NewDeleter(Config{Pretty: false, YAML: true}, zap.NewNop().Sugar())
+	var runErr error
+	out := captureStdout(t, func() {
+		runErr = bd.Run(context.Background(), opts, newConfigPath(t, srv.URL))
+	})
+	require.NoError(t, runErr)
+	assert.False(t, deleteCalled)
+	assert.Equal(t, "deleted: false\nname: pre-upgrade\nnamespace: everest\n", out)
 }
 
 // TestDelete_InFlight_ForceWithoutYes_StillRequiresConfirmation pins the

@@ -16,62 +16,215 @@ package rbac
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidatePolicy(t *testing.T) {
 	t.Parallel()
 	testcases := []struct {
-		path string
-		err  error
+		path    string
+		wantErr string
 	}{
-		{
-			path: "./testdata/policy-1-good.csv",
-			err:  nil,
-		},
-		{
-			path: "./testdata/policy-2-bad.csv",
-			err:  errPolicySyntax,
-		},
-		{
-			path: "./testdata/policy-3-bad.csv",
-			err:  errPolicySyntax,
-		},
-		{
-			path: "./testdata/policy-4-bad.csv",
-			err:  errPolicySyntax,
-		},
-		{
-			path: "./testdata/policy-5-bad.csv",
-			err:  errPolicySyntax,
-		},
-		{
-			path: "./testdata/policy-6-bad.csv",
-			err:  errPolicySyntax,
-		},
-		{
-			path: "./testdata/policy-7-bad.csv",
-			err:  errPolicySyntax,
-		},
+		{path: "./testdata/policy-1-good.csv"},
+		{path: "./testdata/policy-2-bad.csv", wantErr: "invalid policy line 'this is a bad policy'"},
+		{path: "./testdata/policy-3-bad.csv", wantErr: "invalid policy term 'monitoring destinations'"},
+		{path: "./testdata/policy-4-bad.csv", wantErr: "role 'role:notexists' does not exist"},
+		{path: "./testdata/policy-5-bad.csv", wantErr: "invalid policy rule size"},
+		{path: "./testdata/policy-6-bad.csv", wantErr: "unknown resource name 'non-existent-resource'"},
+		{path: "./testdata/policy-7-bad.csv", wantErr: "invalid policy line 'a, role:admin, instances, *, */*/*'"},
+		{path: "./testdata/policy-8-bad.csv", wantErr: "unknown action 'read*'"},
+		// The policy examples of spec 013 §4.9.
+		{path: "./testdata/policy-9-good.csv"},
 	}
 
-	ctx := context.Background()
-	for i, tc := range testcases {
-		t.Run(fmt.Sprintf("test-%d", i), func(t *testing.T) {
+	for _, tc := range testcases {
+		t.Run(tc.path, func(t *testing.T) {
 			t.Parallel()
-			err := ValidatePolicy(ctx, nil, tc.path)
-			if err != nil && tc.err == nil {
-				t.Fatalf("expected no error, got %v", err)
+			dropped, err := ValidatePolicy(t.Context(), nil, tc.path)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				assert.Empty(t, dropped)
+				return
 			}
-			if err == nil && tc.err != nil {
-				t.Fatalf("expected error %v, got nil", tc.err)
+			require.ErrorIs(t, err, errPolicySyntax)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+// TestValidatePolicyInvalidForms pins that each invalid pattern form rejects
+// the whole policy when it loads (spec 013 §4.6).
+func TestValidatePolicyInvalidForms(t *testing.T) {
+	t.Parallel()
+	testcases := []struct {
+		name    string
+		line    string
+		wantErr string
+	}{
+		{name: "double star object", line: "p, alice, instances, read, **", wantErr: "'**' is not supported"},
+		{name: "double star segment", line: "p, alice, instances, read, prod/**", wantErr: "'**' is not supported"},
+		{name: "double star within segment", line: "p, alice, instances, read, prod/ns/db**", wantErr: "'**' is not supported"},
+		{name: "double star resource", line: "p, alice, **, read, prod", wantErr: "'**' is not supported"},
+		{name: "double star action", line: "p, alice, instances, **, prod/ns/db", wantErr: "'**' is not supported"},
+		{name: "two stars in a segment", line: "p, alice, instances, read, prod/ns/a*b*", wantErr: "at most one '*' per segment"},
+		{name: "question mark", line: "p, alice, instances, read, prod/ns/db?", wantErr: "the only wildcard is a single '*'"},
+		{name: "character class", line: "p, alice, instances, read, prod/ns/[ab]", wantErr: "the only wildcard is a single '*'"},
+		{name: "alternation", line: "p, alice, instances, read, prod/ns/{a-db}", wantErr: "the only wildcard is a single '*'"},
+		{name: "escape", line: `p, alice, instances, read, prod/ns/\*`, wantErr: "the only wildcard is a single '*'"},
+		{name: "empty middle segment", line: "p, alice, instances, read, prod//db", wantErr: "empty segment"},
+		{name: "leading slash", line: "p, alice, instances, read, /ns/db", wantErr: "empty segment"},
+		{name: "trailing slash", line: "p, alice, namespaces, read, prod/", wantErr: "empty segment"},
+		{name: "global object too long", line: "p, alice, clusters, read, prod/x", wantErr: "'clusters' objects have 1 (name)"},
+		{name: "cluster-scoped object too short", line: "p, alice, providers, read, *", wantErr: "'providers' objects have 2 (cluster/name)"},
+		{name: "cluster-scoped object too long", line: "p, alice, plugins, use, */*/*", wantErr: "'plugins' objects have 2 (cluster/name)"},
+		{name: "namespaced object too short", line: "p, alice, instances, read, */*", wantErr: "'instances' objects have 3 (cluster/namespace/name)"},
+		{name: "namespaced object too long", line: "p, alice, secrets, read, */*/*/*", wantErr: "'secrets' objects have 3 (cluster/namespace/name)"},
+		{name: "any resource object too long", line: "p, alice, *, read, */*/*/*", wantErr: "objects have at most 3"},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, _, err := newIOReaderEnforcer(strings.NewReader(tc.line))
+			require.ErrorIs(t, err, errPolicySyntax)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+// TestValidatePolicyDropsUnsatisfiable pins that a line no DNS-1123 name can
+// match is dropped and reported, while the rest of the policy loads.
+func TestValidatePolicyDropsUnsatisfiable(t *testing.T) {
+	t.Parallel()
+
+	policy := strings.Join([]string{
+		"p, alice, instances, read, prod/ns/db",
+		"p, alice, instances, read, prod/-*/*",
+		"p, alice, namespaces, read, prod/ns-",
+		"p, alice, providers, read, prod:1/*",
+	}, "\n",
+	)
+	path := filepath.Join(t.TempDir(), "policy.csv")
+	require.NoError(t, os.WriteFile(path, []byte(policy), 0o600))
+
+	dropped, err := ValidatePolicy(t.Context(), nil, path)
+	require.NoError(t, err)
+	assert.Equal(t, []DroppedRule{
+		{
+			Rule:   []string{"alice", "instances", "read", "prod/-*/*"},
+			Reason: "no DNS-1123 name matches '-*': names start with an alphanumeric character",
+		},
+		{
+			Rule:   []string{"alice", "namespaces", "read", "prod/ns-"},
+			Reason: "no DNS-1123 name matches 'ns-': names end with an alphanumeric character",
+		},
+		{
+			Rule:   []string{"alice", "providers", "read", "prod:1/*"},
+			Reason: "no DNS-1123 name matches 'prod:1': names never contain ':'",
+		},
+	}, dropped,
+	)
+	assert.Equal(t,
+		"'p, alice, instances, read, prod/-*/*': no DNS-1123 name matches '-*': names start with an alphanumeric character",
+		dropped[0].String(),
+	)
+
+	enf, _, err := newFileEnforcer(path)
+	require.NoError(t, err)
+	rules, err := enf.GetFilteredPolicy(0, "alice")
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"alice", "instances", "read", "prod/ns/db"}}, rules)
+}
+
+func TestCheckObjectArity(t *testing.T) {
+	t.Parallel()
+	testcases := []struct {
+		resource string
+		object   string
+		valid    bool
+	}{
+		{resource: "clusters", object: "*", valid: true},
+		{resource: "clusters", object: "prod", valid: true},
+		{resource: "clusters", object: "*/*", valid: false},
+		{resource: "platform-events", object: "*", valid: true},
+		{resource: "namespaces", object: "*/dev", valid: true},
+		{resource: "namespaces", object: "dev", valid: false},
+		{resource: "plugins", object: "*/sql-explorer", valid: true},
+		{resource: "storage-classes", object: "*/*/*", valid: false},
+		{resource: "instances", object: "prod/*/*", valid: true},
+		{resource: "instance-presets", object: "*/*/small-*", valid: true},
+		{resource: "instance-presets", object: "*/small-*", valid: false},
+		{resource: "backups", object: "*/*", valid: false},
+		{resource: "*", object: "*", valid: true},
+		{resource: "*", object: "prod/*", valid: true},
+		{resource: "*", object: "prod/*/*", valid: true},
+		{resource: "*", object: "prod/*/*/*", valid: false},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.resource+":"+tc.object, func(t *testing.T) {
+			t.Parallel()
+			err := checkObjectArity([][]string{{"alice", tc.resource, "read", tc.object}})
+			if tc.valid {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
 			}
-			if !errors.Is(err, tc.err) {
-				t.Fatalf("unexpected error %v", err)
+		})
+	}
+}
+
+// TestEveryResourceHasArity pins that every resource is in a scope tier, so
+// the arity check never rejects a known resource for lacking one.
+func TestEveryResourceHasArity(t *testing.T) {
+	t.Parallel()
+	for _, resource := range AllResources {
+		_, ok := objectArity(resource)
+		assert.True(t, ok, "resource %q is in no scope tier", resource)
+	}
+}
+
+func TestUnsatisfiableSegment(t *testing.T) {
+	t.Parallel()
+	testcases := []struct {
+		segment     string
+		satisfiable bool
+	}{
+		{segment: "*", satisfiable: true},
+		{segment: "db", satisfiable: true},
+		{segment: "0", satisfiable: true},
+		{segment: "my-db", satisfiable: true},
+		{segment: "my--db", satisfiable: true},
+		{segment: "db-*", satisfiable: true},  // db-1
+		{segment: "*-db", satisfiable: true},  // a-db
+		{segment: "*-", satisfiable: false},   // ends with -
+		{segment: "-*", satisfiable: false},   // starts with -
+		{segment: "a*-", satisfiable: false},  // ends with -
+		{segment: "-*a", satisfiable: false},  // starts with -
+		{segment: "-*-", satisfiable: false},  // starts and ends with -
+		{segment: "a-*-b", satisfiable: true}, // a-x-b
+		{segment: "-", satisfiable: false},
+		{segment: "-db", satisfiable: false},
+		{segment: "db-", satisfiable: false},
+		{segment: "db:1", satisfiable: false},
+		{segment: "*:", satisfiable: false},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.segment, func(t *testing.T) {
+			t.Parallel()
+			reason := unsatisfiableSegment(tc.segment)
+			if tc.satisfiable {
+				assert.Empty(t, reason)
+			} else {
+				assert.NotEmpty(t, reason)
 			}
 		})
 	}
@@ -86,17 +239,31 @@ func TestCheckResourceNames(t *testing.T) {
 		{
 			policies: [][]string{
 				{"role:admin", "instances", "create", "*"},
-				{"role:admin", "monitoring-configs", "*", "*"},
+				{"role:admin", "monitoring-destinations", "*", "*"},
 			},
 			valid: true,
 		},
 		{
 			policies: [][]string{
 				{"role:admin", "instances", "create", "*"},
-				{"role:admin", "monitoring-configs", "*", "*"},
+				{"role:admin", "monitoring-destinations", "*", "*"},
 				{"role:admin", "does-not-exist", "*", "*"},
 			},
 			valid: false,
+		},
+		{
+			policies: [][]string{
+				{"role:ops", "monitoring-classes", "read", "*/*"},
+				{"role:ops", "monitoring-destinations", "*", "*/*/*"},
+				{"role:ops", "monitoring-bindings", "read", "*/*/*"},
+			},
+			valid: true,
+		},
+		{
+			policies: [][]string{
+				{"role:dev", "storage-classes", "read", "*/*"},
+			},
+			valid: true,
 		},
 	}
 
@@ -114,6 +281,29 @@ func TestCheckResourceNames(t *testing.T) {
 	}
 }
 
+func TestCheckResourceNamesRejectsMonitoringConfigs(t *testing.T) {
+	t.Parallel()
+
+	err := checkResourceNames([][]string{
+		{"role:ops", "instances", "read", "*/*/*"},
+		{"role:ops", "monitoring-configs", "*", "*/*/*"},
+	})
+
+	require.EqualError(t, err, "resource name 'monitoring-configs' was removed; use 'monitoring-destinations' instead")
+}
+
+func TestCheckActionNamesRejectsDeploy(t *testing.T) {
+	t.Parallel()
+
+	err := checkActionNames([][]string{
+		{"role:deployer", "instance-presets", "read", "*/*/*"},
+		{"role:deployer", "instances", "deploy", "*/*/*"},
+	})
+
+	require.EqualError(t, err, "action 'deploy' was renamed; use 'create-from-preset' instead")
+	require.NoError(t, checkActionNames([][]string{{"role:deployer", "instances", "create-from-preset", "*/*/*"}}))
+}
+
 func TestCheckRoles(t *testing.T) {
 	t.Parallel()
 	testcases := []struct {
@@ -125,7 +315,7 @@ func TestCheckRoles(t *testing.T) {
 			roles: []string{"role:admin", "role:viewer"},
 			policies: [][]string{
 				{"role:admin", "instances", "create", "*"},
-				{"role:admin", "monitoring-configs", "*", "*"},
+				{"role:admin", "monitoring-destinations", "*", "*"},
 			},
 			valid: true,
 		},
@@ -133,8 +323,8 @@ func TestCheckRoles(t *testing.T) {
 			roles: []string{"role:admin", "role:viewer"},
 			policies: [][]string{
 				{"role:admin", "instances", "create", "*"},
-				{"role:admin", "monitoring-configs", "*", "*"},
-				{"role:does-not-exist", "monitoring-configs", "*", "*"},
+				{"role:admin", "monitoring-destinations", "*", "*"},
+				{"role:does-not-exist", "monitoring-destinations", "*", "*"},
 			},
 			valid: false,
 		},
@@ -157,36 +347,119 @@ func TestCheckRoles(t *testing.T) {
 func TestValidateTerms(t *testing.T) {
 	t.Parallel()
 	testcases := []struct {
+		name  string
 		terms []string
 		valid bool
 	}{
 		{
+			name:  "basic policy row",
 			terms: []string{"role:admin", "instances", "create", "*"},
 			valid: true,
 		},
 		{
+			name:  "email subject stays valid",
+			terms: []string{"alice@example.com", "instances", "read", "prod/dev/db"},
+			valid: true,
+		},
+		{
+			name:  "dotted email subject",
+			terms: []string{"jane.doe@corp.io", "backups", "read", "*/dev/*"},
+			valid: true,
+		},
+		{
+			// `+` subaddressing was accepted pre-fix (via the range) and is common
+			name:  "plus-addressed email subject",
+			terms: []string{"alice+everest@example.com", "instances", "read", "*"},
+			valid: true,
+		},
+		{
+			name:  "bang in subject",
 			terms: []string{"role:admin!!", "instances", "create", "*"},
 			valid: false,
 		},
 		{
-			terms: []string{"role:admin!!", "instances names", "create", "*"},
+			name:  "space in resource",
+			terms: []string{"role:admin", "instances names", "create", "*"},
 			valid: false,
 		},
 		{
-			terms: []string{"role:admin!!", "", "create", "*"},
+			name:  "empty term",
+			terms: []string{"role:admin", "", "create", "*"},
+			valid: false,
+		},
+		{
+			// `[` was admitted by the old `*-_` range and produces
+			// ErrBadPattern at enforce time — every request 500s.
+			name:  "glob class in object",
+			terms: []string{"role:admin", "instances", "read", "prod/[db"},
+			valid: false,
+		},
+		{
+			name:  "range-admitted metacharacters in object",
+			terms: []string{"role:admin", "instances", "read", "prod/db?;=<>@+,\\]^"},
+			valid: false,
+		},
+		{
+			name:  "at-sign in resource",
+			terms: []string{"role:admin", "instances@", "read", "*"},
+			valid: false,
+		},
+		{
+			name:  "uppercase in resource",
+			terms: []string{"role:admin", "Instances", "read", "*"},
+			valid: false,
+		},
+		{
+			name:  "uppercase in object",
+			terms: []string{"role:admin", "instances", "read", "prod/ns/DB"},
+			valid: false,
+		},
+		{
+			name:  "single star per segment",
+			terms: []string{"role:admin", "instances", "read", "*/team-*/*-db"},
+			valid: true,
+		},
+		{
+			name:  "double star in object",
+			terms: []string{"role:admin", "instances", "read", "prod/**"},
+			valid: false,
+		},
+		{
+			name:  "two stars in a segment",
+			terms: []string{"role:admin", "instances", "read", "*a*"},
+			valid: false,
+		},
+		{
+			name:  "empty object segment",
+			terms: []string{"role:admin", "instances", "read", "prod//db"},
+			valid: false,
+		},
+		{
+			// The subject is matched by the role manager, not globMatch.
+			name:  "star in subject is not a pattern",
+			terms: []string{"a**b@example.com", "instances", "read", "*"},
+			valid: true,
+		},
+		{
+			name:  "too few values",
+			terms: []string{"role:admin", "instances", "read"},
+			valid: false,
+		},
+		{
+			name:  "too many values",
+			terms: []string{"role:admin", "instances", "read", "*", "*"},
 			valid: false,
 		},
 	}
 
-	for i, tc := range testcases {
-		t.Run(fmt.Sprintf("test-%d", i), func(t *testing.T) {
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := validateTerms(tc.terms)
-			if err != nil && tc.valid {
-				t.Fatalf("expected no error, got %v", err)
-			}
-			if err == nil && !tc.valid {
-				t.Fatalf("expected error, got nil")
+			if tc.valid {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
 			}
 		})
 	}

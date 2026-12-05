@@ -22,11 +22,14 @@ import (
 	"github.com/labstack/echo/v4"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
-// ListBackupStorages lists all backup storages in a namespace.
-func (e *EverestServer) ListBackupStorages(c echo.Context, cluster, namespace string) error {
-	result, err := e.handler.ListBackupStorages(c.Request().Context(), cluster, namespace)
+// ListBackupStorages lists the backup storages in a namespace, optionally those
+// a backup class can write to, of one backup storage class, or referencing a
+// Secret.
+func (e *EverestServer) ListBackupStorages(c echo.Context, cluster, namespace string, params api.ListBackupStoragesParams) error {
+	result, err := e.handler.ListBackupStorages(c.Request().Context(), cluster, namespace, &params)
 	if err != nil {
 		e.l.Errorf("ListBackupStorages failed: %v", err)
 		return err
@@ -35,7 +38,7 @@ func (e *EverestServer) ListBackupStorages(c echo.Context, cluster, namespace st
 }
 
 // CreateBackupStorage creates a new backup storage.
-func (e *EverestServer) CreateBackupStorage(c echo.Context, cluster, namespace string) error {
+func (e *EverestServer) CreateBackupStorage(c echo.Context, cluster, namespace string, _ api.CreateBackupStorageParams) error {
 	bs := &backupv1alpha1.BackupStorage{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
@@ -66,22 +69,15 @@ func (e *EverestServer) GetBackupStorage(c echo.Context, cluster, namespace, nam
 	return c.JSON(http.StatusOK, result)
 }
 
-// PatchBackupStorage patches a backup storage.
-func (e *EverestServer) PatchBackupStorage(c echo.Context, cluster, namespace, name string) error {
-	bs := &backupv1alpha1.BackupStorage{}
-	body, err := io.ReadAll(c.Request().Body)
+// PatchBackupStorage applies a merge patch to an existing backup storage.
+func (e *EverestServer) PatchBackupStorage(c echo.Context, cluster, namespace, name string, _ api.PatchBackupStorageParams) error {
+	patch, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		e.l.Errorf("PatchBackupStorage: failed to read request body: %v", err)
 		return err
 	}
-	if err := json.Unmarshal(body, bs); err != nil {
-		e.l.Errorf("PatchBackupStorage: failed to decode request body: %v", err)
-		return err
-	}
 
-	bs.Namespace = namespace
-	bs.Name = name
-	result, err := e.handler.PatchBackupStorage(c.Request().Context(), cluster, bs)
+	result, err := e.handler.PatchBackupStorage(c.Request().Context(), cluster, namespace, name, patch)
 	if err != nil {
 		e.l.Errorf("PatchBackupStorage failed: %v", err)
 		return err
@@ -90,7 +86,7 @@ func (e *EverestServer) PatchBackupStorage(c echo.Context, cluster, namespace, n
 }
 
 // UpdateBackupStorage updates a backup storage.
-func (e *EverestServer) UpdateBackupStorage(c echo.Context, cluster, namespace, name string) error {
+func (e *EverestServer) UpdateBackupStorage(c echo.Context, cluster, namespace, name string, _ api.UpdateBackupStorageParams) error {
 	bs := &backupv1alpha1.BackupStorage{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
@@ -113,7 +109,7 @@ func (e *EverestServer) UpdateBackupStorage(c echo.Context, cluster, namespace, 
 }
 
 // DeleteBackupStorage deletes a backup storage.
-func (e *EverestServer) DeleteBackupStorage(c echo.Context, cluster, namespace, name string) error {
+func (e *EverestServer) DeleteBackupStorage(c echo.Context, cluster, namespace, name string, _ api.DeleteBackupStorageParams) error {
 	if err := e.handler.DeleteBackupStorage(c.Request().Context(), cluster, namespace, name); err != nil {
 		e.l.Errorf("DeleteBackupStorage failed: %v", err)
 		return err

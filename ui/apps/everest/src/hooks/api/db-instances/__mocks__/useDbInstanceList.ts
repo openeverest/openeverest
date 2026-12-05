@@ -45,13 +45,14 @@ export const mockInstances: Instance[] = [
       },
     },
     status: {
-      phase: 'Ready',
+      phase: 'Provisioned',
       components: [
         {
-          podRefs: [{ name: 'psmdb-primary-0' }],
-          ready: 3,
-          state: 'Ready',
-          total: 3,
+          name: 'psmdb',
+          selector:
+            'core.openeverest.io/component=psmdb,core.openeverest.io/instance=psmdb-primary',
+          replicas: 3,
+          readyReplicas: 3,
         },
       ],
       conditions: [
@@ -61,6 +62,20 @@ export const mockInstances: Instance[] = [
           reason: 'Ready',
           status: 'True',
           type: 'Ready',
+        },
+        {
+          lastTransitionTime: '2026-03-20T10:00:00Z',
+          message: '',
+          reason: 'Available',
+          status: 'True',
+          type: 'Available',
+        },
+        {
+          lastTransitionTime: '2026-03-20T10:00:00Z',
+          message: '',
+          reason: 'Available',
+          status: 'True',
+          type: 'ConnectionDetailsReady',
         },
       ],
       connectionSecretRef: { name: 'psmdb-primary-connection' },
@@ -93,9 +108,17 @@ export const mockInstances: Instance[] = [
       },
     },
     status: {
-      phase: 'Initializing',
+      phase: 'Pending',
       components: [],
-      conditions: [],
+      conditions: [
+        {
+          lastTransitionTime: '2026-03-20T10:00:00Z',
+          message: 'Waiting for the operator to apply the latest configuration',
+          reason: 'Creating',
+          status: 'False',
+          type: 'Ready',
+        },
+      ],
     },
   },
 ];

@@ -44,10 +44,10 @@ func newFakeClient(scheme *runtime.Scheme, objs ...client.Object) client.Client 
 		WithObjects(objs...).
 		WithIndex(&backupv1alpha1.Backup{}, controller.IndexBackupInstanceName, func(obj client.Object) []string {
 			b, ok := obj.(*backupv1alpha1.Backup)
-			if !ok || b.Spec.InstanceRef.Name == "" {
+			if !ok || b.Spec.Origin.InstanceRef == nil {
 				return nil
 			}
-			return []string{b.Spec.InstanceRef.Name}
+			return []string{b.Spec.Origin.InstanceRef.Name}
 		}).
 		WithIndex(&backupv1alpha1.Restore{}, controller.IndexRestoreInstanceName, func(obj client.Object) []string {
 			rs, ok := obj.(*backupv1alpha1.Restore)
@@ -80,25 +80,34 @@ func TestCascadeDeleteChildren_DeletesBackupsAndRestores(t *testing.T) {
 	backup1 := &backupv1alpha1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "default"},
 		Spec: backupv1alpha1.BackupSpec{
-			InstanceRef: common.ObjectRef{Name: "my-db"},
-			ClassRef:    common.ObjectRef{Name: "bc"},
-			StorageRef:  common.ObjectRef{Name: "s3"},
+			Origin: backupv1alpha1.BackupOrigin{
+				Type:        backupv1alpha1.BackupOriginTypeInstance,
+				InstanceRef: &common.ObjectRef{Name: "my-db"},
+			},
+			ClassRef:   common.ObjectRef{Name: "bc"},
+			StorageRef: common.ObjectRef{Name: "s3"},
 		},
 	}
 	backup2 := &backupv1alpha1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-2", Namespace: "default"},
 		Spec: backupv1alpha1.BackupSpec{
-			InstanceRef: common.ObjectRef{Name: "my-db"},
-			ClassRef:    common.ObjectRef{Name: "bc"},
-			StorageRef:  common.ObjectRef{Name: "s3"},
+			Origin: backupv1alpha1.BackupOrigin{
+				Type:        backupv1alpha1.BackupOriginTypeInstance,
+				InstanceRef: &common.ObjectRef{Name: "my-db"},
+			},
+			ClassRef:   common.ObjectRef{Name: "bc"},
+			StorageRef: common.ObjectRef{Name: "s3"},
 		},
 	}
 	backupOther := &backupv1alpha1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "backup-other", Namespace: "default"},
 		Spec: backupv1alpha1.BackupSpec{
-			InstanceRef: common.ObjectRef{Name: "other-db"},
-			ClassRef:    common.ObjectRef{Name: "bc"},
-			StorageRef:  common.ObjectRef{Name: "s3"},
+			Origin: backupv1alpha1.BackupOrigin{
+				Type:        backupv1alpha1.BackupOriginTypeInstance,
+				InstanceRef: &common.ObjectRef{Name: "other-db"},
+			},
+			ClassRef:   common.ObjectRef{Name: "bc"},
+			StorageRef: common.ObjectRef{Name: "s3"},
 		},
 	}
 	restore1 := &backupv1alpha1.Restore{
@@ -113,11 +122,12 @@ func TestCascadeDeleteChildren_DeletesBackupsAndRestores(t *testing.T) {
 	inCtx := controller.NewContext(context.Background(), c, instance, "test-provider")
 	logger := &testLogger{t: t}
 
-	remaining, err := r.cascadeDeleteChildren(context.Background(), inCtx, logger)
+	backupsLeft, restoresLeft, err := r.cascadeDeleteChildren(context.Background(), inCtx, logger)
 	require.NoError(t, err)
-	// We expect 3 items (2 backups + 1 restore for "my-db") to be in the remaining count
+	// We expect the 2 backups and the restore of "my-db" to be counted as remaining
 	// because the list is done before deletion and the objects still exist at count time.
-	assert.Equal(t, 3, remaining)
+	assert.Equal(t, 2, backupsLeft)
+	assert.Equal(t, 1, restoresLeft)
 
 	// After deletion, re-listing should show them gone (fake client honors Delete immediately).
 	backups := &backupv1alpha1.BackupList{}
@@ -155,7 +165,8 @@ func TestCascadeDeleteChildren_NoChildren(t *testing.T) {
 	inCtx := controller.NewContext(context.Background(), c, instance, "test-provider")
 	logger := &testLogger{t: t}
 
-	remaining, err := r.cascadeDeleteChildren(context.Background(), inCtx, logger)
+	backupsLeft, restoresLeft, err := r.cascadeDeleteChildren(context.Background(), inCtx, logger)
 	require.NoError(t, err)
-	assert.Equal(t, 0, remaining)
+	assert.Zero(t, backupsLeft)
+	assert.Zero(t, restoresLeft)
 }

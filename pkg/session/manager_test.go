@@ -123,6 +123,13 @@ func TestExtractUsername(t *testing.T) {
 			isBuiltInUser: true,
 		},
 		{
+			name:          "everest-signed sso session",
+			token:         jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "oidc-subject-uuid", "iss": "everest", "oidc_issuer": "https://idp.example.com"}),
+			error:         nil,
+			username:      "oidc-subject-uuid",
+			isBuiltInUser: false,
+		},
+		{
 			name:          "no sub in token",
 			token:         jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{}),
 			error:         errExtractSub,
@@ -147,6 +154,54 @@ func TestExtractUsername(t *testing.T) {
 			assert.Equal(t, tc.error, err)
 		})
 	}
+}
+
+func TestCreateSSO(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+	require.NoError(t, err)
+	mgr := &Manager{signingKey: key}
+
+	subject := "oidc-subject-uuid"
+	id := "9d1c1f98-a479-41e3-8939-c7cb3e049a"
+	issuer := "https://idp.example.com/application/o/everest/"
+	identity := SSOIdentity{
+		Email:             "user@example.com",
+		Name:              "Example User",
+		PreferredUsername: "euser",
+		Groups:            []string{"everest-admins", "everest-devs"},
+	}
+
+	tokenStr, err := mgr.CreateSSO(subject, int64(time.Hour.Seconds()), id, issuer, identity)
+	require.NoError(t, err)
+
+	keyFunc := func(_ *jwt.Token) (any, error) {
+		return key.Public(), nil
+	}
+	parsed, err := jwt.Parse(tokenStr, keyFunc, jwt.WithValidMethods([]string{"RS256"}))
+	require.NoError(t, err)
+	require.True(t, parsed.Valid)
+
+	claims, ok := parsed.Claims.(jwt.MapClaims)
+	require.True(t, ok)
+	assert.Equal(t, subject, claims["sub"])
+	assert.Equal(t, SessionManagerClaimsIssuer, claims["iss"])
+	assert.Equal(t, id, claims["jti"])
+	assert.Equal(t, issuer, claims["oidc_issuer"])
+	assert.Equal(t, identity.Email, claims["email"])
+	// The UI resolves the displayed user as preferred_username || name || email || sub.
+	assert.Equal(t, identity.Name, claims["name"])
+	assert.Equal(t, identity.PreferredUsername, claims["preferred_username"])
+	// rbac.GetUser reads group memberships from the "groups" claim.
+	assert.Equal(t, []any{"everest-admins", "everest-devs"}, claims["groups"])
+	assert.Contains(t, claims, "exp")
+
+	// An SSO session token must be treated as an external (non-built-in) user keyed on the OIDC subject.
+	username, isBuiltInUser, err := extractUsername(parsed)
+	require.NoError(t, err)
+	assert.Equal(t, subject, username)
+	assert.False(t, isBuiltInUser)
 }
 
 func TestExtractIssueTime(t *testing.T) {
@@ -293,6 +348,81 @@ func TestIsBlocked(t *testing.T) {
 	}
 }
 
+func TestIsBlocked_DelegatedParent(t *testing.T) {
+	t.Parallel()
+
+	const parentExp = float64(1847058325)
+	delegated := func(parent bool) *jwt.Token {
+		claims := jwt.MapClaims{
+			"iat":                  float64(1847058000),
+			"exp":                  parentExp,
+			"jti":                  "delegated-jti",
+			"sub":                  "admin:login",
+			"iss":                  SessionManagerClaimsIssuer,
+			PrincipalTypeClaim:     PrincipalTypeDelegated,
+			"act":                  map[string]any{"sub": "plugin:main/audit", "plugin_uid": "uid"},
+			"aud":                  []any{"openeverest-api"},
+			"sealed_groups":        "",
+			"preferred_username":   "admin",
+			"unrelated_user_claim": "kept",
+		}
+		if parent {
+			claims[ParentJTIClaim] = "session-jti"
+			claims[ParentExpClaim] = parentExp
+		}
+		return &jwt.Token{Claims: claims}
+	}
+	users := `admin:
+  enabled: true
+  capabilities:
+  - login`
+
+	testCases := []struct {
+		name         string
+		token        *jwt.Token
+		revokeParent bool
+		want         bool
+	}{
+		{name: "parent active", token: delegated(true), want: false},
+		{name: "parent revoked", token: delegated(true), revokeParent: true, want: true},
+		{name: "parent missing", token: delegated(false), want: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			manager, err := mockManager(ctx, users, "")
+			require.NoError(t, err)
+			revoked := make(map[string]bool)
+			if tc.revokeParent {
+				revoked["session-jti"] = true
+			}
+			manager.Blocklist = parentBlocklist{blocked: revoked}
+
+			blocked, err := manager.IsBlocked(ctx, tc.token)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, blocked)
+		})
+	}
+}
+
+type parentBlocklist struct {
+	blocked map[string]bool
+}
+
+func (parentBlocklist) Block(context.Context, *jwt.Token) error {
+	return nil
+}
+
+func (b parentBlocklist) IsBlocked(_ context.Context, token *jwt.Token) (bool, error) {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return false, errors.New("invalid claims")
+	}
+	jti, _ := claims["jti"].(string)
+	return b.blocked[jti], nil
+}
+
 func mockManager(ctx context.Context, usersFile, blocklistContent string) (*Manager, error) {
 	l := zap.NewNop().Sugar()
 
@@ -331,5 +461,97 @@ func userSecret(file string) *corev1.Secret {
 		Data: map[string][]byte{
 			common.EverestAccountsFileName: []byte(file),
 		},
+	}
+}
+
+func TestCreateRequiresExpiry(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+	require.NoError(t, err)
+	mgr := &Manager{signingKey: key}
+
+	for _, seconds := range []int64{0, -1} {
+		_, err := mgr.Create("alice", seconds, "id")
+		require.ErrorIs(t, err, errNoExpiry, "Create with %d seconds", seconds)
+		_, err = mgr.CreateSSO("alice", seconds, "id", "https://idp.example.com", SSOIdentity{})
+		require.ErrorIs(t, err, errNoExpiry, "CreateSSO with %d seconds", seconds)
+	}
+
+	raw, err := mgr.Create("alice", 60, "id")
+	require.NoError(t, err)
+	token, err := ParseAccessToken(raw, mgr.KeyFunc())
+	require.NoError(t, err)
+	exp, err := token.Claims.GetExpirationTime()
+	require.NoError(t, err)
+	require.NotNil(t, exp)
+	assert.WithinDuration(t, exp.Time, time.Now().Add(time.Minute), 5*time.Second)
+}
+
+func TestParseAccessToken(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+	require.NoError(t, err)
+	keyFunc := (&Manager{signingKey: key}).KeyFunc()
+	sign := func(t *testing.T, claims jwt.MapClaims) string {
+		t.Helper()
+		raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+		require.NoError(t, err)
+		return raw
+	}
+	now := time.Now()
+
+	tests := []struct {
+		name    string
+		raw     func(t *testing.T) string
+		wantErr error
+	}{
+		{
+			name: "expiring token",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix()})
+			},
+		},
+		{
+			name: "token without exp",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice"})
+			},
+			wantErr: jwt.ErrTokenRequiredClaimMissing,
+		},
+		{
+			name: "expired token",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice", "exp": now.Add(-time.Minute).Unix()})
+			},
+			wantErr: jwt.ErrTokenExpired,
+		},
+		{
+			name: "token signed with another method",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				claims := jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix()}
+				raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+				require.NoError(t, err)
+				return raw
+			},
+			wantErr: jwt.ErrTokenSignatureInvalid,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			token, err := ParseAccessToken(tt.raw(t), keyFunc)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, token.Valid)
+		})
 	}
 }

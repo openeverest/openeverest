@@ -66,14 +66,23 @@ func TestRBAC_Kubernetes(t *testing.T) {
 					{"bob", "clusters", "*", "*"},
 					{"bob", "providers", "*", "*/*"},
 					{"bob", "backup-classes", "*", "*/*"},
-					{"bob", "instance-presets", "*", "*/*"},
+					{"bob", "cluster-instance-presets", "*", "*/*"},
 					{"bob", "instances", "*", "*/*/*"},
+					{"bob", "instance-presets", "*", "*/*/*"},
 					{"bob", "backups", "*", "*/*/*"},
 					{"bob", "restores", "*", "*/*/*"},
 					{"bob", "backup-storages", "*", "*/*/*"},
-					{"bob", "monitoring-configs", "*", "*/*/*"},
+					{"bob", "backup-storage-classes", "read", "*/*"},
+					{"bob", "backup-imports", "*", "*/*/*"},
+					{"bob", "monitoring-classes", "read", "*/*"},
+					{"bob", "monitoring-destinations", "*", "*/*/*"},
+					{"bob", "monitoring-bindings", "read", "*/*/*"},
 					{"bob", "config-maps", "*", "*/*/*"},
 					{"bob", "secrets", "*", "*/*/*"},
+					{"bob", "storage-classes", "read", "*/*"},
+					{"bob", "plugins", "*", "*/*"},
+					{"bob", "installed-extensions", "*", "*/*"},
+					{"bob", "platform-events", "read", "*"},
 				},
 			},
 			{
@@ -146,14 +155,14 @@ func TestRBAC_Kubernetes(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := data()
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 

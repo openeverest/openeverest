@@ -18,11 +18,22 @@ import (
 	"context"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // ListBackupStorages proxies the request to the next handler.
-func (h *validateHandler) ListBackupStorages(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupStorageList, error) {
-	return h.next.ListBackupStorages(ctx, cluster, namespace)
+func (h *validateHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
+	return h.next.ListBackupStorages(ctx, cluster, namespace, params)
+}
+
+// ListBackupStorageClasses proxies the request to the next handler.
+func (h *validateHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
+	return h.next.ListBackupStorageClasses(ctx, cluster)
+}
+
+// GetBackupStorageClass proxies the request to the next handler.
+func (h *validateHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupStorageClass, error) {
+	return h.next.GetBackupStorageClass(ctx, cluster, name)
 }
 
 // GetBackupStorage proxies the request to the next handler.
@@ -42,10 +53,12 @@ func (h *validateHandler) UpdateBackupStorage(ctx context.Context, cluster strin
 	return h.next.UpdateBackupStorage(ctx, cluster, bs)
 }
 
-// PatchBackupStorage proxies the request to the next handler.
-func (h *validateHandler) PatchBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
-	// Add validation here if needed in the future
-	return h.next.PatchBackupStorage(ctx, cluster, bs)
+// PatchBackupStorage rejects a patch naming a member the caller may not write, then proxies to the next handler.
+func (h *validateHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+	if _, err := validateMergePatch(patch); err != nil {
+		return nil, err
+	}
+	return h.next.PatchBackupStorage(ctx, cluster, namespace, name, patch)
 }
 
 // DeleteBackupStorage proxies the request to the next handler.

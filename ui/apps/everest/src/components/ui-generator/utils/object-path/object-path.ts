@@ -22,6 +22,18 @@ export const isPlainObject = (
 ): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+// Empty value contract (applies to all field types by default):
+// - Removed: undefined, null, ''
+// - Preserved: false, 0, [], non-empty objects
+export const isEmptyFieldValue = (value: unknown): boolean =>
+  value === undefined || value === null || value === '';
+
+export const isSameOrNestedPath = (a: string, b: string): boolean =>
+  a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+
+export const joinPath = (base: string | undefined, path: string): string =>
+  base ? `${base}.${path}` : path;
+
 export const deepClone = <T>(value: T): T => {
   if (typeof structuredClone === 'function') {
     return structuredClone(value);
@@ -107,6 +119,34 @@ export const deleteByPath = (
 };
 
 export type FlatEntry = { key: string; value: unknown };
+
+// Also removes ancestors left empty, so a cleared section doesn't linger as `{}`.
+export const deleteByPathAndEmptyParents = (
+  obj: Record<string, unknown>,
+  path: string
+): void => {
+  deleteByPath(obj, path);
+  const parts = path.split('.');
+  for (let depth = parts.length - 1; depth > 0; depth--) {
+    const parentPath = parts.slice(0, depth).join('.');
+    const parent = getByPath(obj, parentPath);
+    if (!isPlainObject(parent) || Object.keys(parent).length > 0) return;
+    deleteByPath(obj, parentPath);
+  }
+};
+
+// Like deleteByPathAndEmptyParents, but the first segment (e.g. `spec`) stays,
+// empty or not: CEL fails on an unknown variable, not on an absent field.
+export const deleteByPathBelowRoot = (
+  obj: Record<string, unknown>,
+  path: string
+): void => {
+  const [root, ...rest] = path.split('.');
+  const scope = obj[root];
+  if (isPlainObject(scope) && rest.length > 0) {
+    deleteByPathAndEmptyParents(scope, rest.join('.'));
+  }
+};
 
 export const flattenObject = (obj: unknown, prefix = ''): FlatEntry[] => {
   const result: FlatEntry[] = [];

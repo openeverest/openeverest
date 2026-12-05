@@ -27,11 +27,13 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/golang-jwt/jwt/v5"
 	echojwt "github.com/labstack/echo-jwt/v4"
@@ -42,11 +44,14 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clientgo "k8s.io/client-go/kubernetes"
+	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/cmd/config"
+	"github.com/openeverest/openeverest/v2/internal/secretdefinition"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
@@ -55,10 +60,12 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/tokenregistry"
 	"github.com/openeverest/openeverest/v2/pkg/accounts"
 	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/events"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/oidc"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/pkg/version"
 	"github.com/openeverest/openeverest/v2/public"
 )
 
@@ -73,17 +80,28 @@ const (
 
 // EverestServer represents the server struct.
 type EverestServer struct {
-	config        *config.EverestConfig
-	l             *zap.SugaredLogger
-	echo          *echo.Echo
-	kubeConnector kubernetes.KubernetesConnector
-	kubeStreamer  clientgo.Interface
-	sessionMgr    *session.Manager
-	tokenRegistry *tokenregistry.Registry
-	attemptsStore *RateLimiterMemoryStore
-	handler       handlers.Handler
-	oidcProvider  *oidc.ProviderConfig
-	eventHub      *events.Hub
+	config         *config.EverestConfig
+	l              *zap.SugaredLogger
+	echo           *echo.Echo
+	kubeConnector  kubernetes.KubernetesConnector
+	kubeStreamer   clientgo.Interface
+	sessionMgr     *session.Manager
+	tokenRegistry  *tokenregistry.Registry
+	attemptsStore  *RateLimiterMemoryStore
+	authEventSlots chan struct{}
+	// ssoAttemptsStore is separate so SSO renewals neither consume nor penalize password logins.
+	ssoAttemptsStore *RateLimiterMemoryStore
+	handler          handlers.Handler
+	// authorizer is the replica's one Authorizer: the handler chain, the
+	// plugin proxy and the event filter all check with it.
+	authorizer   rbac.Authorizer
+	oidcProvider *oidc.ProviderConfig
+	// ssoTokenVerifier validates the ID tokens exchanged for Everest JWTs; nil when OIDC is not configured.
+	ssoTokenVerifier *oidc.IDTokenVerifier
+	// tokenBlocklist ends event streams whose access token was revoked; it is sessionMgr outside tests.
+	tokenBlocklist tokenBlocklist
+	// clock times the event streams, so tests can step it.
+	clock clock.WithTicker
 }
 
 var errFailedToReadRequestBody = errors.New("failed to read request body")
@@ -107,8 +125,24 @@ func getOIDCProviderConfig(ctx context.Context, kubeClient kubernetes.Kubernetes
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to create OIDC provider config"))
 	}
+	oidcProvider.ClientID = oidcConfig.ClientID
 
 	return &oidcProvider, nil
+}
+
+// newSSOTokenVerifier returns nil, disabling only the SSO token exchange, when OIDC is not
+// configured or its settings are invalid. Password login must keep working while an
+// administrator fixes the OIDC settings.
+func newSSOTokenVerifier(ctx context.Context, l *zap.SugaredLogger, provider *oidc.ProviderConfig) *oidc.IDTokenVerifier {
+	if provider == nil {
+		return nil
+	}
+	verifier, err := provider.NewIDTokenVerifier(ctx)
+	if err != nil {
+		l.Errorf("SSO is disabled because the OIDC settings are invalid: %v", err)
+		return nil
+	}
+	return verifier
 }
 
 // NewEverestServer creates and configures everest API.
@@ -126,8 +160,25 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	}
 
 	echoServer := echo.New()
+	if err := configureProxyTrust(echoServer, c.TrustedProxies); err != nil {
+		return nil, err
+	}
+	// Pre() so it also wraps the Pre() middlewares; the bare HTTPError keeps the
+	// panic text out of the response body.
+	echoServer.Pre(echomiddleware.RecoverWithConfig(echomiddleware.RecoverConfig{
+		LogErrorFunc: func(c echo.Context, err error, stack []byte) error {
+			l.Errorw("panic recovered while serving request",
+				"error", err,
+				"method", c.Request().Method,
+				"uri", c.Request().RequestURI,
+				"stack", string(stack),
+			)
+			return echo.NewHTTPError(http.StatusInternalServerError)
+		},
+	}))
 	echoServer.Use(echomiddleware.RateLimiter(echomiddleware.NewRateLimiterMemoryStore(rate.Limit(c.APIRequestsRateLimit))))
-	store := newPasswordGrantLimiter(c.LoginRateLimit)
+	store := newGrantRateLimiter(c.LoginRateLimit)
+	ssoStore := newGrantRateLimiter(c.SSOTokenExchangeRateLimit)
 
 	sessionManagerClient, err := createSessionManagerClient(ctx, l, kubeConnector.Namespace())
 	if err != nil {
@@ -151,21 +202,31 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, errors.Join(err, errors.New("failed to create API token registry"))
 	}
 
+	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
+	}
+
 	e := &EverestServer{
-		config:        c,
-		l:             l,
-		echo:          echoServer,
-		kubeConnector: kubeConnector,
-		kubeStreamer:  kubeStreamer,
-		sessionMgr:    sessMgr,
-		tokenRegistry: tokenRegistry,
-		attemptsStore: store,
-		oidcProvider:  oidcProvider,
-		eventHub:      events.NewHub(l, kubeConnector, events.NewRingBuffer(c.EventBufferMaxEvents, c.EventBufferMaxAge)),
+		config:           c,
+		l:                l,
+		echo:             echoServer,
+		kubeConnector:    kubeConnector,
+		kubeStreamer:     kubeStreamer,
+		sessionMgr:       sessMgr,
+		tokenBlocklist:   sessMgr,
+		clock:            clock.RealClock{},
+		tokenRegistry:    tokenRegistry,
+		attemptsStore:    store,
+		authEventSlots:   make(chan struct{}, maxConcurrentAuthEventWrites),
+		ssoAttemptsStore: ssoStore,
+		authorizer:       authorizer,
+		oidcProvider:     oidcProvider,
+		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
 	}
 	e.echo.HTTPErrorHandler = e.errorHandlerChain()
 
-	if err := e.setupHandlers(ctx, l, kubeConnector, c.VersionServiceURL); err != nil {
+	if err := e.setupHandlers(l, kubeConnector, c.VersionServiceURL); err != nil {
 		return nil, err
 	}
 
@@ -177,13 +238,6 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 
 // Start starts everest server.
 func (e *EverestServer) Start(ctx context.Context) error {
-	// Start the event hub in the background.
-	go func() {
-		if err := e.eventHub.Start(ctx); err != nil && ctx.Err() == nil {
-			e.l.Errorf("event hub stopped: %v", err)
-		}
-	}()
-
 	// Periodically prune expired API token records.
 	go e.pruneExpiredTokens(ctx)
 
@@ -234,7 +288,12 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 			// See the securityHeaders middleware for more information.
 			return c.Render(
 				http.StatusOK, "index.html",
-				map[string]any{"CSPNonce": secure.CSPNonce(c.Request().Context())},
+				map[string]any{
+					"CSPNonce": secure.CSPNonce(c.Request().Context()),
+					// Published so the UI can enforce a plugin's
+					// spec.compatibleHostVersions at load time.
+					"EverestVersion": version.Version,
+				},
 			)
 		}, e.securityHeaders(),
 	)
@@ -264,18 +323,10 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	apiGroup := e.echo.Group(basePath)
 
 	// Use our validation middleware to check all requests against the OpenAPI schema.
-	apiGroup.Use(middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{
-		SilenceServersWarning: true,
-		ErrorHandler:          validationErrorHandler,
-		// This field is required if a security scheme is specified.
-		// However, the actual authentication is handled by the JWT middleware, so we can use a noop function here.
-		Options: openapi3filter.Options{
-			AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
-		},
-	}))
+	apiGroup.Use(requestValidator(swagger))
 
 	// Setup and use JWT middleware.
-	jwtMW, err := e.jwtMiddleWare(ctx)
+	jwtMW, err := e.jwtMiddleWare()
 	if err != nil {
 		return err
 	}
@@ -287,39 +338,27 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	}
 	apiGroup.Use(blocklistMW)
 
-	apiGroup.Use(e.checkOperatorUpgradeState)
-	api.RegisterHandlers(apiGroup, e)
-
-	// Setup plugin proxy routes (outside OpenAPI validation).
-	pp, err := newPluginProxy(ctx, e.l, e.kubeConnector)
+	delegatedTokens, err := plugintoken.NewService()
 	if err != nil {
 		return err
 	}
+	// After authentication and the blocklist, so the token is already verified.
+	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
 
-	// Plugin bundle serving — no JWT required.
-	// Bundles are static JS assets, same as the main app's JS files.
-	// Only GET requests on the wildcard path are served without auth.
-	e.echo.GET("/v1/plugins/:name/*", pp.proxyHandler)
+	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
+	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
 
-	// Plugin discovery & API — JWT protected.
-	pluginGroup := e.echo.Group("/v1/plugins")
-	pluginGroup.Use(jwtMW)
-	pluginGroup.Use(blocklistMW)
-	pluginGroup.GET("", pp.listPluginsHandler)
-	pluginGroup.GET("/context", e.pluginContextHandler)
-	pluginGroup.Any("/:name", pp.authedProxyHandler)
-	// Register non-GET methods on the wildcard subpath. GET is handled by
-	// the unauthenticated route above (for bundle serving via dynamic import).
-	pluginGroup.POST("/:name/*", pp.authedProxyHandler)
-	pluginGroup.PUT("/:name/*", pp.authedProxyHandler)
-	pluginGroup.DELETE("/:name/*", pp.authedProxyHandler)
-	pluginGroup.PATCH("/:name/*", pp.authedProxyHandler)
+	// Every RBAC check of a request answers from the policy pinned here.
+	pinPolicy := pinPolicySnapshot(e.authorizer) //nolint:contextcheck // the middleware uses the per-request context by design
+	apiGroup.Use(pinPolicy)
 
-	// Event stream — JWT protected, outside OpenAPI validation.
-	eventsGroup := e.echo.Group("/v1/events")
-	eventsGroup.Use(jwtMW)
-	eventsGroup.Use(blocklistMW)
-	eventsGroup.GET("", e.eventsHandler)
+	apiGroup.Use(e.checkOperatorUpgradeState)
+	apiGroup.Use(kubernetesWarnings)
+	api.RegisterHandlers(apiGroup, e)
+
+	// Setup plugin proxy routes (outside OpenAPI validation).
+	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: delegatedTokens}
+	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW, pinPolicy) //nolint:contextcheck // the handlers use the per-request context by design
 
 	return nil
 }
@@ -364,17 +403,13 @@ func (e *EverestServer) requestLoggerMiddleware() echo.MiddlewareFunc {
 }
 
 func (e *EverestServer) setupHandlers(
-	ctx context.Context,
 	log *zap.SugaredLogger,
 	kubeConnector kubernetes.KubernetesConnector,
 	vsURL string,
 ) error {
 	k8sH := k8shandler.New(log, kubeConnector, vsURL)
 	valH := valhandler.New(log, kubeConnector)
-	rbacH, err := rbachandler.New(ctx, log, kubeConnector)
-	if err != nil {
-		return errors.Join(err, errors.New("could not create rbac handler"))
-	}
+	rbacH := rbachandler.New(log, e.authorizer)
 	// RBAC runs first: the validation handler dials request-supplied endpoints with request-supplied credentials.
 	e.setHandlers(rbacH, valH, k8sH)
 	return nil
@@ -398,44 +433,25 @@ func newHandlerChain(hs ...handlers.Handler) handlers.Handler { //nolint:ireturn
 	return hs[0]
 }
 
-func (e *EverestServer) newJWTKeyFunc(ctx context.Context) (jwt.Keyfunc, error) {
-	var oidcKeyFn jwt.Keyfunc
-	if e.oidcProvider != nil {
-		fn, err := e.oidcProvider.NewKeyFunc(ctx)
-		if err != nil {
-			return nil, errors.Join(err, errors.New("failed to get OIDC key function"))
-		}
-		oidcKeyFn = fn
+// everestJWTKeyFunc accepts only Everest-signed JWTs. Tokens issued by the OIDC provider are
+// never accepted as API credentials: they must be exchanged first (see handleTokenExchangeGrant),
+// which checks that the provider issued them to the Everest client.
+func (e *EverestServer) everestJWTKeyFunc(token *jwt.Token) (any, error) {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return nil, errors.New("failed to get claims from token")
 	}
-
-	return func(token *jwt.Token) (any, error) {
-		claims, ok := token.Claims.(jwt.MapClaims)
-		if !ok {
-			return nil, errors.New("failed to get claims from token")
-		}
-		issuer, err := claims.GetIssuer()
-		if err != nil {
-			return "", errors.Join(err, errors.New("failed to get issuer from claims"))
-		}
-
-		if issuer == session.SessionManagerClaimsIssuer {
-			return e.sessionMgr.KeyFunc()(token)
-		}
-		// XXX: currently we use OIDC only, but once we have multiple protocols supported,
-		// we should have a way to select which KeyFunc to use.
-		if oidcKeyFn != nil {
-			return oidcKeyFn(token)
-		}
-		return nil, errors.New("no key found for token")
-	}, nil
+	issuer, err := claims.GetIssuer()
+	if err != nil {
+		return nil, errors.Join(err, errors.New("failed to get issuer from claims"))
+	}
+	if issuer != session.SessionManagerClaimsIssuer {
+		return nil, fmt.Errorf("tokens issued by %q are not accepted", issuer)
+	}
+	return e.sessionMgr.KeyFunc()(token)
 }
 
-func (e *EverestServer) jwtMiddleWare(ctx context.Context) (echo.MiddlewareFunc, error) {
-	keyFunc, err := e.newJWTKeyFunc(ctx)
-	if err != nil {
-		return nil, err
-	}
-
+func (e *EverestServer) jwtMiddleWare() (echo.MiddlewareFunc, error) {
 	skipper, err := newSkipperFunc()
 	if err != nil {
 		return nil, err
@@ -443,10 +459,10 @@ func (e *EverestServer) jwtMiddleWare(ctx context.Context) (echo.MiddlewareFunc,
 
 	tokenLookup := "header:Authorization:Bearer "
 	return echojwt.WithConfig(echojwt.Config{
-		Skipper:     skipper,
-		TokenLookup: tokenLookup,
-		KeyFunc:     keyFunc,
-		ContextKey:  common.UserCtxKey,
+		Skipper:        skipper,
+		TokenLookup:    tokenLookup,
+		ParseTokenFunc: parseAccessToken(e.everestJWTKeyFunc),
+		ContextKey:     common.UserCtxKey,
 		SuccessHandler: func(c echo.Context) {
 			// The user key exists only in the echo.Context object.
 			// We will copy it to the context.Context as well.
@@ -456,6 +472,22 @@ func (e *EverestServer) jwtMiddleWare(ctx context.Context) (echo.MiddlewareFunc,
 			c.SetRequest(newReq)
 		},
 	}), nil
+}
+
+// parseAccessToken returns the JWT middleware's token parser. It replaces
+// echojwt's default parser, which accepts tokens without an expiry and, with a
+// custom KeyFunc, any signing method.
+func parseAccessToken(keyFunc jwt.Keyfunc) func(echo.Context, string) (any, error) {
+	return func(_ echo.Context, auth string) (any, error) {
+		token, err := session.ParseAccessToken(auth, keyFunc)
+		if err != nil {
+			return nil, &echojwt.TokenError{Token: token, Err: err}
+		}
+		if !token.Valid {
+			return nil, &echojwt.TokenError{Token: token, Err: errors.New("invalid token")}
+		}
+		return token, nil
+	}
 }
 
 func newSkipperFunc() (echomiddleware.Skipper, error) {
@@ -552,9 +584,23 @@ func (e *EverestServer) getBodyFromContext(ctx echo.Context, into any) error {
 	return nil
 }
 
-func newPasswordGrantLimiter(limit int) *RateLimiterMemoryStore {
+func newGrantRateLimiter(limit int) *RateLimiterMemoryStore {
 	return NewRateLimiterMemoryStoreWithConfig(RateLimiterMemoryStoreConfig{
 		Rate: rate.Limit(limit),
+	})
+}
+
+// requestValidator checks requests against the OpenAPI schema. It also sets the
+// schema defaults of omitted parameters on the request.
+func requestValidator(swagger *openapi3.T) echo.MiddlewareFunc {
+	return middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{
+		SilenceServersWarning: true,
+		ErrorHandler:          validationErrorHandler,
+		// This field is required if a security scheme is specified.
+		// However, the actual authentication is handled by the JWT middleware, so we can use a noop function here.
+		Options: openapi3filter.Options{
+			AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
+		},
 	})
 }
 
@@ -567,8 +613,20 @@ func (e *EverestServer) errorHandlerChain() echo.HTTPErrorHandler {
 func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 	return func(err error, c echo.Context) {
 		echoErrTarget := &echo.HTTPError{}
+		inUseMessage, inUse := inUseDenialMessage(err)
+		notWritable, managedElsewhere := secretManagedElsewhere(err)
 		switch {
 		case errors.As(err, &echoErrTarget):
+		case inUse:
+			err = &echo.HTTPError{
+				Code:    http.StatusConflict,
+				Message: apiErrorBody{Message: inUseMessage, Reason: reasonInUse},
+			}
+		case managedElsewhere:
+			err = &echo.HTTPError{
+				Code:    http.StatusConflict,
+				Message: notWritable,
+			}
 		case k8serrors.IsNotFound(err):
 			statusError := &k8serrors.StatusError{}
 			if errors.As(err, &statusError) {
@@ -577,8 +635,7 @@ func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 					Message: trimWebhookErrorText(statusError.Status().Message),
 				}
 			}
-		case k8serrors.IsForbidden(err),
-			k8serrors.IsInvalid(err):
+		case k8serrors.IsForbidden(err):
 			statusError := &k8serrors.StatusError{}
 			if errors.As(err, &statusError) {
 				err = &echo.HTTPError{
@@ -586,22 +643,62 @@ func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 					Message: trimStrictDecodingError(trimWebhookErrorText(statusError.Status().Message)),
 				}
 			}
-		case k8serrors.IsAlreadyExists(err),
-			k8serrors.IsConflict(err):
-			// A bare 409 renders as a null body, leaving a client with nothing
-			// to show for a failed resourceVersion precondition.
-			httpErr := &echo.HTTPError{Code: http.StatusConflict}
+		case k8serrors.IsInvalid(err):
 			statusError := &k8serrors.StatusError{}
 			if errors.As(err, &statusError) {
-				httpErr.Message = trimWebhookErrorText(statusError.Status().Message)
+				err = &echo.HTTPError{
+					Code: int(statusError.Status().Code),
+					Message: apiErrorBody{
+						Message: trimStrictDecodingError(trimWebhookErrorText(statusError.Status().Message)),
+						Reason:  string(metav1.StatusReasonInvalid),
+						Causes:  invalidCauses(statusError.Status().Details),
+					},
+				}
 			}
-			err = httpErr
-		case errors.Is(err, rbachandler.ErrInsufficientPermissions):
+		case k8serrors.IsAlreadyExists(err):
+			var message string
+
+			statusError := &k8serrors.StatusError{}
+			if errors.As(err, &statusError) {
+				message = trimWebhookErrorText(statusError.Status().Message)
+			}
+
 			err = &echo.HTTPError{
-				Code:    http.StatusForbidden,
-				Message: rbachandler.ErrInsufficientPermissions.Error(),
+				Code: http.StatusConflict,
+				Message: apiErrorBody{
+					Message: message,
+					Reason:  string(metav1.StatusReasonAlreadyExists),
+					Field:   "metadata.name",
+				},
+			}
+		case k8serrors.IsConflict(err):
+			var message string
+
+			statusError := &k8serrors.StatusError{}
+			if errors.As(err, &statusError) {
+				message = trimWebhookErrorText(statusError.Status().Message)
+			}
+
+			err = &echo.HTTPError{
+				Code: http.StatusConflict,
+				Message: apiErrorBody{
+					Message: message,
+					Reason:  string(metav1.StatusReasonConflict),
+					Field:   conflictField(message),
+				},
+			}
+		case errors.Is(err, rbachandler.ErrInsufficientPermissions):
+			message, causes := rbachandler.Denial(err)
+			err = &echo.HTTPError{
+				Code: http.StatusForbidden,
+				Message: apiErrorBody{
+					Message: message,
+					Reason:  string(metav1.StatusReasonForbidden),
+					Causes:  causes,
+				},
 			}
 		case errors.Is(err, valhandler.ErrInvalidRequest),
+			errors.Is(err, k8shandler.ErrInvalidRequest),
 			errors.Is(err, errFailedToReadRequestBody):
 			err = &echo.HTTPError{
 				Code:    http.StatusBadRequest,
@@ -622,6 +719,50 @@ func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 	}
 }
 
+// apiErrorBody exposes `reason` and the offending `field` beyond the free
+// form `message`, so clients can map a failure to a specific input instead
+// of only showing a generic notification.
+type apiErrorBody struct {
+	Message string           `json:"message"`
+	Reason  string           `json:"reason,omitempty"`
+	Field   string           `json:"field,omitempty"`
+	Causes  []handlers.Cause `json:"causes,omitempty"`
+}
+
+func invalidCauses(details *metav1.StatusDetails) []handlers.Cause {
+	if details == nil {
+		return nil
+	}
+	causes := make([]handlers.Cause, 0, len(details.Causes))
+	for _, c := range details.Causes {
+		causes = append(causes, handlers.Cause{
+			Reason:  string(c.Type),
+			Message: trimStrictDecodingError(c.Message),
+			Field:   c.Field,
+		})
+	}
+	return causes
+}
+
+// conflictField maps a Kubernetes Conflict message to the object field whose
+// precondition was violated.
+func conflictField(message string) string {
+	switch {
+	// https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/registry/rest/delete.go#L86
+	case strings.Contains(message, "UID"):
+		return "metadata.uid"
+
+		// https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go#L277
+	case strings.Contains(message, "the object has been modified"),
+		// https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/registry/rest/delete.go#L89
+		strings.Contains(message, "ResourceVersion"):
+		return "metadata.resourceVersion"
+
+	default:
+		return ""
+	}
+}
+
 // trimStrictDecodingError drops the API server's dump of the whole submitted
 // object, managedFields included, which buries the fields it is rejecting.
 func trimStrictDecodingError(fullText string) string {
@@ -632,11 +773,64 @@ func trimStrictDecodingError(fullText string) string {
 	return fullText
 }
 
+// admissionDenial matches what the API server writes before the message of
+// an admission webhook or ValidatingAdmissionPolicy that denied a request,
+// including the resource and name it puts first when the denial is Forbidden.
+var admissionDenial = regexp.MustCompile(
+	`^(?:\S+ "[^"]*" is forbidden: )?(?:admission webhook "[^"]*" denied the request|ValidatingAdmissionPolicy '[^']*'(?: with binding '[^']*')? denied request): `,
+)
+
+// trimWebhookErrorText keeps only the message an admission webhook or policy
+// gave for denying a request.
 func trimWebhookErrorText(fullText string) string {
-	monitoringWebhookPrefix := `admission webhook "vmonitoringconfig-v1alpha1.everest.percona.com" denied the request: `
-	loadBalancerConfigWebhookPrefix := `admission webhook "vloadbalancerconfig-v1alpha1.everest.percona.com" denied the request: `
-	dbcWebhookPrefix := `admission webhook "vdatabasecluster-v1alpha1.everest.percona.com" denied the request: `
-	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(fullText, loadBalancerConfigWebhookPrefix), monitoringWebhookPrefix), dbcWebhookPrefix)
+	return admissionDenial.ReplaceAllString(fullText, "")
+}
+
+// reasonInUse is the reason of the 409 answering a deletion refused because
+// the object is still in use.
+const reasonInUse = "InUse"
+
+// inUsePolicy matches the name of a ValidatingAdmissionPolicy that refuses
+// deleting an object still in use: <resource>-in-use.<group>, whatever
+// prefix kustomize's namePrefix adds.
+var inUsePolicy = regexp.MustCompile(`ValidatingAdmissionPolicy '[^']*-in-use\.[^']*openeverest\.io'`)
+
+// inUseDenialMessage reports whether err is the denial of an in-use policy
+// and returns its message. A policy can only deny as Forbidden, which the
+// API also answers when the caller lacks a permission; an object in use is a
+// conflict with its current state the caller can resolve, hence a 409.
+func inUseDenialMessage(err error) (string, bool) {
+	statusError := &k8serrors.StatusError{}
+	if !errors.As(err, &statusError) || statusError.ErrStatus.Reason != metav1.StatusReasonForbidden ||
+		!inUsePolicy.MatchString(statusError.ErrStatus.Message) {
+		return "", false
+	}
+	return trimWebhookErrorText(statusError.ErrStatus.Message), true
+}
+
+const (
+	// reasonManagedByController is the reason of the 409 answering a change
+	// to a Secret that a controller owns.
+	reasonManagedByController = "ManagedByController"
+	// reasonManagedOutside is the reason of the 409 answering a change to a
+	// Secret that was not created through the API.
+	reasonManagedOutside = "ManagedOutside"
+)
+
+// secretManagedElsewhere reports whether err refuses a write to a Secret
+// that something other than the API manages, and returns the body answering
+// it. Like a stale resourceVersion, it is a conflict with the Secret's
+// current state, so it is a 409; the reason tells them apart.
+func secretManagedElsewhere(err error) (apiErrorBody, bool) {
+	var byController *secretdefinition.ManagedByControllerError
+	switch {
+	case errors.As(err, &byController):
+		return apiErrorBody{Message: err.Error(), Reason: reasonManagedByController}, true
+	case errors.Is(err, secretdefinition.ErrManagedOutside):
+		return apiErrorBody{Message: err.Error(), Reason: reasonManagedOutside}, true
+	default:
+		return apiErrorBody{}, false
+	}
 }
 
 // createSessionManagerClient creates a k8s client for a session manager.

@@ -13,26 +13,56 @@
 // limitations under the License.
 
 import { z } from 'zod';
-import { CelExpression } from 'components/ui-generator/ui-generator.types';
+import type { ToggleableMeta } from 'components/ui-generator/ui-generator.types';
 import { validateCelExpression } from './cel-validation';
+import { type CelValueReader, readValuesForCel } from '../field-codecs';
+import { deepClone, deleteByPathBelowRoot } from '../object-path/object-path';
+import { getSwitchedOffPaths, isToggleableOn } from '../toggleable/toggleable';
+import type { CelExpValidation } from './schema-builder.types';
+
+// A switched-off group's fields are not sent, so CEL sees them as absent (as
+// the API would), not as the values the form still holds.
+const withoutSwitchedOffFields = (
+  data: Record<string, unknown>,
+  toggleables: ToggleableMeta[]
+): Record<string, unknown> => {
+  const offPaths = getSwitchedOffPaths(toggleables, data);
+  if (offPaths.length === 0) return data;
+  const visible = deepClone(data);
+  offPaths.forEach((path) => deleteByPathBelowRoot(visible, path));
+  return visible;
+};
 
 export const applyCelValidation = (
   schema: z.ZodTypeAny,
-  celExpValidations: { path: string[]; celExpressions: CelExpression[] }[],
-  originalData?: Record<string, unknown>
+  celExpValidations: CelExpValidation[],
+  originalData?: Record<string, unknown>,
+  toggleables: ToggleableMeta[] = [],
+  celValueReaders: CelValueReader[] = []
 ): z.ZodTypeAny => {
   if (celExpValidations.length === 0) {
     return schema;
   }
 
+  // `original` is read like the form's values, so a rule can compare the two.
+  const celOriginal =
+    originalData && readValuesForCel(originalData, celValueReaders);
+
   return schema.superRefine((data, ctx) => {
-    celExpValidations.forEach(({ path, celExpressions }) => {
+    const celData = readValuesForCel(
+      withoutSwitchedOffFields(data, toggleables),
+      celValueReaders
+    );
+
+    celExpValidations.forEach(({ path, celExpressions, activeWhen }) => {
+      if (activeWhen && !isToggleableOn(data, activeWhen)) return;
+
       // Evaluate each CEL expression for this field
       celExpressions.forEach((celExpr) => {
         const validationResult = validateCelExpression(
           celExpr,
-          data,
-          originalData
+          celData,
+          celOriginal
         );
 
         if (!validationResult.isValid) {

@@ -12,12 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { renderComponent } from './utils';
+import { AffinityOperator } from 'shared-types/affinity.types';
 import {
   Component,
+  ComponentGroup,
   FieldType,
+  GroupType,
+  WIDGET_UI_TYPE,
+  WidgetType,
 } from 'components/ui-generator/ui-generator.types';
+import { keyValueRow } from 'components/ui-generator/test-fixtures/key-value-row.fixture';
+import { TOGGLEABLE_SWITCHES_KEY } from 'components/ui-generator/utils/toggleable/toggleable';
+import { preprocessSchema } from 'components/ui-generator/utils/preprocess/preprocess-schema';
 import { TestWrapper } from 'utils/test';
 
 const makeSelectComponent = (path: string, label: string): Component => ({
@@ -139,6 +147,51 @@ describe('renderComponent - string values are shown correctly in preview', () =>
     expect(screen.getByText('Replicas: 3')).toBeInTheDocument();
   });
 
+  it('renders quantity fields with unitLabel / unit', () => {
+    const cpu: Component = {
+      uiType: FieldType.Quantity,
+      path: 'spec.resources.cpu',
+      fieldParams: { label: 'CPU', unitLabel: 'cores', step: 0.1 },
+    };
+    const memory: Component = {
+      uiType: FieldType.Quantity,
+      path: 'spec.resources.memory',
+      fieldParams: { label: 'Memory', unit: 'Gi' },
+    };
+
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('cpu', cpu, { spec: { resources: { cpu: 0.5 } } })}
+          {renderComponent('memory', memory, {
+            spec: { resources: { memory: 10 } },
+          })}
+        </>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('CPU: 0.5 cores')).toBeInTheDocument();
+    expect(screen.getByText('Memory: 10 Gi')).toBeInTheDocument();
+  });
+
+  it('renders a typed quantity in the field unit, not as bytes', () => {
+    const memory: Component = {
+      uiType: FieldType.Quantity,
+      path: 'spec.resources.memory',
+      fieldParams: { label: 'Memory', unit: 'Gi' },
+    };
+
+    render(
+      <TestWrapper>
+        {renderComponent('memory', memory, {
+          spec: { resources: { memory: '4' } },
+        })}
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Memory: 4 Gi')).toBeInTheDocument();
+  });
+
   it('uses first path from multipath field for preview lookup', () => {
     const component: Component = {
       uiType: FieldType.Text,
@@ -158,5 +211,184 @@ describe('renderComponent - string values are shown correctly in preview', () =>
     );
 
     expect(screen.getByText('Version: 8.0.41')).toBeInTheDocument();
+  });
+
+  it('masks a password value', () => {
+    const component: Component = {
+      uiType: FieldType.Text,
+      path: 'spec.token',
+      fieldParams: { label: 'Token', type: 'password' },
+    };
+
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('token', component, { spec: { token: 's3cr3t' } })}
+        </>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Token: ***************')).toBeInTheDocument();
+    expect(screen.queryByText(/s3cr3t/)).not.toBeInTheDocument();
+  });
+});
+
+describe('renderComponent - map field', () => {
+  const env: Component = {
+    uiType: FieldType.Map,
+    path: 'spec.env',
+    fieldParams: { label: 'Environment' },
+    itemTemplate: keyValueRow({
+      value: { fieldParams: { type: 'password' } },
+    }),
+  };
+
+  it('sums the rows up in a count; the dialog masks values like their inputs', () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('env', env, {
+            spec: {
+              env: [
+                { key: 'API_KEY', value: 'secret' },
+                { key: '', value: '' },
+                { key: 'TAGS', value: 'a,b' },
+              ],
+            },
+          })}
+        </>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Environment:')).toBeInTheDocument();
+    const toggle = screen.getByTestId('preview-map-field-toggle');
+    expect(toggle).toHaveTextContent('2 entries');
+
+    fireEvent.click(toggle);
+    expect(screen.getByText('API_KEY')).toBeInTheDocument();
+    expect(screen.getAllByText('***************')).toHaveLength(2);
+    expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
+    // A copy would hand over the mask, not the entry.
+    expect(screen.queryByRole('button', { name: 'Copy all' })).toBeNull();
+  });
+
+  it('shows a dash for a map with no entries', () => {
+    render(
+      <TestWrapper>
+        <>{renderComponent('env', env, { spec: { env: [] } })}</>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Environment: -')).toBeInTheDocument();
+  });
+});
+
+describe('renderComponent - toggleable group', () => {
+  const rawMonitoring: ComponentGroup = {
+    uiType: 'group',
+    groupType: GroupType.Toggleable,
+    label: 'Monitoring',
+    components: {
+      endpoint: makeTextComponent('spec.monitoring.endpoint', 'Endpoint'),
+    },
+  };
+  const monitoring = preprocessSchema({
+    replicaSet: {
+      sections: { advanced: { components: { monitoring: rawMonitoring } } },
+    },
+  }).replicaSet.sections.advanced.components.monitoring;
+
+  const renderWithSwitch = (switchOn: boolean) =>
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('monitoring', monitoring, {
+            [TOGGLEABLE_SWITCHES_KEY]: {
+              'advanced~monitoring': switchOn,
+            },
+            spec: { monitoring: { endpoint: 'pmm:443' } },
+          })}
+        </>
+      </TestWrapper>
+    );
+
+  it('summarises a switched-off section as disabled, without its fields', () => {
+    renderWithSwitch(false);
+
+    expect(screen.getByText('Monitoring: Disabled')).toBeInTheDocument();
+    expect(screen.queryByText(/Endpoint/)).not.toBeInTheDocument();
+  });
+
+  it('lists the fields of a switched-on section', () => {
+    renderWithSwitch(true);
+
+    expect(screen.getByText('Endpoint: pmm:443')).toBeInTheDocument();
+    expect(screen.queryByText('Monitoring: Disabled')).not.toBeInTheDocument();
+  });
+});
+
+describe('renderComponent - widget markers', () => {
+  const enginePath = 'spec.components.engine.schedulingPolicy.affinity';
+  const marker: Component = {
+    uiType: WIDGET_UI_TYPE,
+    widgetType: WidgetType.PodSchedulingPolicy,
+    id: 'podSchedulingPolicy',
+    _widgetTargets: [
+      { key: 'engine', path: enginePath },
+      { key: 'proxy', path: 'spec.components.proxy.schedulingPolicy.affinity' },
+    ],
+  };
+  const engineAffinity = {
+    nodeAffinity: {
+      requiredDuringSchedulingIgnoredDuringExecution: {
+        nodeSelectorTerms: [
+          {
+            matchExpressions: [
+              {
+                key: 'disktype',
+                operator: AffinityOperator.In,
+                values: ['ssd'],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  const renderMarker = (formValues: Record<string, unknown>) =>
+    render(
+      <TestWrapper>
+        <>{renderComponent('podSchedulingPolicy', marker, formValues)}</>
+      </TestWrapper>
+    );
+
+  it('digests rules per component and opens the full view on demand', () => {
+    renderMarker({
+      spec: {
+        components: {
+          engine: { schedulingPolicy: { affinity: engineAffinity } },
+        },
+      },
+    });
+
+    expect(screen.getByText('engine: 1 required')).toBeInTheDocument();
+    expect(screen.queryByText(/^proxy:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('disktype')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('preview-widget-toggle'));
+
+    expect(screen.getByText('disktype')).toBeInTheDocument();
+  });
+
+  it('shows a dash when no component has rules', () => {
+    renderMarker({ spec: {} });
+
+    expect(screen.getByText('Pod scheduling policy: -')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('preview-widget-toggle')
+    ).not.toBeInTheDocument();
   });
 });

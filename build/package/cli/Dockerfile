@@ -1,6 +1,6 @@
 # This image is used to run everestctl in Helm chart hooks (e.g. pre-upgrade checks).
 # Stage 1: Build the everestctl binary inside Docker
-FROM golang:1.26-alpine@sha256:3ad57304ad93bbec8548a0437ad9e06a455660655d9af011d58b993f6f615648 AS builder
+FROM golang:1.27-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS builder
 
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
@@ -16,6 +16,8 @@ COPY commands/ commands/
 COPY internal/ internal/
 COPY pkg/ pkg/
 COPY api/ api/
+COPY backupstorageclasses/ backupstorageclasses/
+COPY contract/ contract/
 COPY client/ client/
 COPY data/ data/
 
@@ -25,9 +27,9 @@ RUN mkdir -p ./public/dist && touch ./public/dist/index.html
 RUN go mod download && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -ldflags "-s -w \
-      -X 'github.com/percona/everest/pkg/version.Version=${VERSION}' \
-      -X 'github.com/percona/everest/pkg/version.FullCommit=${RELEASE_FULLCOMMIT}' \
-      -X 'github.com/percona/everest/pkg/version.ProjectName=everestctl'" \
+      -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=${VERSION}' \
+      -X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=${RELEASE_FULLCOMMIT}' \
+      -X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everestctl'" \
     -o /usr/local/bin/everestctl \
     ./cmd/cli
 

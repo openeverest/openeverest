@@ -40,3 +40,25 @@ func TestMessage(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, first, msg)
 }
+
+func TestFromAPIError(t *testing.T) {
+	t.Parallel()
+	invalid := "invalid"
+	msg, ok := clienterr.Message(clienterr.FromAPIError(&client.APIError{Message: &invalid, Reason: "Invalid"}))
+	require.True(t, ok)
+	assert.Equal(t, invalid, msg)
+
+	_, ok = clienterr.Message(clienterr.FromAPIError(nil))
+	assert.False(t, ok)
+}
+
+func TestFromForbiddenError(t *testing.T) {
+	t.Parallel()
+	denied := "insufficient permissions for performing the operation: missing secrets:use:prod/ns1/s3-keys"
+	msg, ok := clienterr.Message(clienterr.FromForbiddenError(&client.ForbiddenError{Message: &denied}))
+	require.True(t, ok)
+	assert.Equal(t, denied, msg)
+
+	_, ok = clienterr.Message(clienterr.FromForbiddenError(nil))
+	assert.False(t, ok)
+}

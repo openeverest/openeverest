@@ -13,15 +13,31 @@
 // limitations under the License.
 
 import { Stack, Typography } from '@mui/material';
-import { ExpandableClampedText } from '@percona/ui-lib';
+import { ExpandableClampedText, KeyValueSummary } from '@percona/ui-lib';
 import { PreviewContentText } from '../preview-section';
 import { orderComponents } from 'components/ui-generator/utils/component-renderer';
 import {
   Component,
   ComponentGroup,
   FieldType,
+  isMapComponent,
+  isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { getValueByPath } from 'components/ui-generator/ui-component/utils/get-value-by-path';
+import { maskPasswordValue } from 'components/ui-generator/utils/display-value';
+import { getMapFieldDisplayRows } from 'components/ui-generator/utils/map-field';
+import { formatFormQuantity } from 'components/ui-generator/utils/quantity';
+import {
+  getToggleableMeta,
+  isToggleableOn,
+} from 'components/ui-generator/utils/toggleable/toggleable';
+import {
+  getWidgetTargets,
+  readWidgetTargetValues,
+} from 'components/ui-generator/utils/widget-targets';
+import { widgetSummaryRegistry } from 'pages/database-form/widget-registry';
+import { Messages } from './dynamic-section-preview.messages';
+import { WidgetPreview } from './widget-preview';
 
 const getPrimaryPath = (
   path: Component['path'] | undefined
@@ -48,6 +64,17 @@ export const renderComponent = (
   if (!component) return null;
 
   if (component.uiType === 'group' && 'components' in component) {
+    // Sections are preprocessed, so degraded toggleables are already bordered.
+    const toggleable = getToggleableMeta(component);
+    if (toggleable && !isToggleableOn(formValues, toggleable.switchName)) {
+      return (
+        <PreviewContentText
+          key={`${parentPrefix}:${toggleable.switchName}`}
+          text={`${component.label || componentKey.split('.').pop()}: ${Messages.disabled}`}
+        />
+      );
+    }
+
     return orderComponents(component.components, component.componentsOrder).map(
       ([subKey, subComp]) =>
         renderComponent(
@@ -60,25 +87,80 @@ export const renderComponent = (
   }
 
   const leafComponent = component as Component;
+
+  if (isWidgetComponent(leafComponent)) {
+    const summary = widgetSummaryRegistry[leafComponent.widgetType];
+    const targets = getWidgetTargets(leafComponent);
+    if (summary && targets.length > 0) {
+      return (
+        <WidgetPreview
+          key={`${parentPrefix}:${componentKey}`}
+          label={summary.label}
+          item={leafComponent}
+          value={readWidgetTargetValues(targets, formValues)}
+          summary={summary}
+        />
+      );
+    }
+  }
+
   const primaryPath = getPrimaryPath(leafComponent.path);
   const value = primaryPath
     ? getValueByPath(formValues, primaryPath)
     : undefined;
   const label = leafComponent.fieldParams?.label || componentKey;
 
+  const uniqueKey = `${parentPrefix || ''}:${primaryPath || componentKey}`;
+
+  if (isMapComponent(leafComponent)) {
+    const mapEntries =
+      value === null || value === undefined
+        ? []
+        : getMapFieldDisplayRows(value, leafComponent);
+    if (mapEntries.length === 0) {
+      return <PreviewContentText key={uniqueKey} text={`${label}: -`} />;
+    }
+    return (
+      <Stack
+        key={uniqueKey}
+        direction="row"
+        spacing={0.5}
+        alignItems="center"
+        data-testid="preview-map-field"
+        sx={{ width: '100%' }}
+      >
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          {label}:
+        </Typography>
+        <Typography variant="caption" component="div">
+          <KeyValueSummary
+            entries={mapEntries}
+            label={label}
+            dataTestId="preview-map-field"
+          />
+        </Typography>
+      </Stack>
+    );
+  }
+
   let displayValue: string = '-';
 
   if (value === null || value === undefined) {
     displayValue = '-';
   } else if (typeof value === 'boolean') {
-    displayValue = value ? 'Enabled' : 'Disabled';
+    displayValue = value ? Messages.enabled : Messages.disabled;
   } else if (typeof value === 'object' && !Array.isArray(value)) {
     displayValue = JSON.stringify(value);
+  } else if (leafComponent.uiType === FieldType.Quantity) {
+    displayValue =
+      formatFormQuantity(
+        value,
+        leafComponent.fieldParams.unit,
+        leafComponent.fieldParams.unitLabel
+      ) ?? '-';
   } else {
-    displayValue = String(value);
+    displayValue = maskPasswordValue(leafComponent, String(value));
   }
-
-  const uniqueKey = `${parentPrefix || ''}:${primaryPath || componentKey}`;
 
   const isMultilineText =
     leafComponent.uiType === FieldType.Text &&

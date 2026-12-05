@@ -14,7 +14,7 @@ We welcome many types of contributions including:
 
 - New features and enhancements
 - Bug reports and fixes
-- [Documentation](https://github.com/openeverest/everest-doc)
+- [Documentation](https://github.com/openeverest/docs)
 - Builds, CI/CD improvements
 - Issue triage
 - Answering questions on [Slack or other community channels](https://openeverest.io/#community) and GitHub Discussions
@@ -66,7 +66,7 @@ They describe where our thinking has got to, not what you are allowed to do. An 
 
 ### Claiming an issue
 
-**Comment `/assign` on any open issue.** A bot assigns it to you straight away — no maintainer needs to be involved, and you do not need to wait for the issue to be triaged. Comment `/unassign` at any time to release it. The bot will decline only if somebody else already has it, or if you are at your limit: **at most two open assigned issues at a time**.
+**Comment `/assign` on any open issue.** A bot assigns it to you straight away — no maintainer needs to be involved, and you do not need to wait for the issue to be triaged. Comment `/unassign` at any time to release it. The bot will decline only if somebody else already has it.
 
 **Being assigned is not the same as us agreeing to the fix.** If the issue still says `needs-triage`, we might yet decide it isn't a bug, or that we want it solved differently. For a small, obvious fix — a wrong error message, a missing nil check — go straight ahead. For anything larger, waiting for the triage decision costs you a few days and can save you a weekend. That is a judgement call about your own time, not a rule.
 
@@ -195,7 +195,7 @@ same way, with `v2` in place of `release-2.0`.
 
 ### Backend
 
-The backend is written in Go. To set up a full local development environment — including a local Kubernetes cluster, the Everest operator, and all dependent services — follow the [Backend Development Guide](https://github.com/openeverest/openeverest/blob/main/dev/README.md).
+The backend is written in Go. To set up a full local development environment — a local Kubernetes cluster running the API server, the controller, the CRDs and the UI — follow the [Backend Development Guide](https://github.com/openeverest/openeverest/blob/main/dev/README.md). Database providers live in their own repositories and are developed against that environment; see the provider repository's own `dev/README.md`.
 
 ### Frontend
 

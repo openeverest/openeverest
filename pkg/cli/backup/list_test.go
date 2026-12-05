@@ -16,6 +16,7 @@
 package backup
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -27,15 +28,19 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/v2/client"
 	"github.com/openeverest/openeverest/v2/pkg/cli/config"
 )
 
 type testBackup struct {
 	Metadata map[string]any `json:"metadata"`
 	Spec     struct {
-		InstanceRef struct {
-			Name string `json:"name"`
-		} `json:"instanceRef"`
+		Origin struct {
+			Type        string `json:"type"`
+			InstanceRef struct {
+				Name string `json:"name"`
+			} `json:"instanceRef"`
+		} `json:"origin"`
 		StorageRef struct {
 			Name string `json:"name"`
 		} `json:"storageRef"`
@@ -55,7 +60,8 @@ func newTestBackup(name, namespace, instance, storage string, age time.Duration)
 			"creationTimestamp": time.Now().Add(-age).UTC().Format(time.RFC3339),
 		},
 	}
-	tb.Spec.InstanceRef.Name = instance
+	tb.Spec.Origin.Type = "Instance"
+	tb.Spec.Origin.InstanceRef.Name = instance
 	tb.Spec.StorageRef.Name = storage
 	tb.Status = &struct {
 		State string `json:"state,omitempty"`
@@ -188,4 +194,13 @@ func TestBackupList_JSONOutput(t *testing.T) {
 	runner := NewListRunner(Config{Pretty: false}, zap.NewNop().Sugar())
 	err := runner.Run(t.Context(), ListOptions{Cluster: "main", Namespace: "everest", Instance: "my-mongo"}, cfgPath)
 	require.NoError(t, err)
+}
+
+func TestBackupList_YAMLOutput(t *testing.T) {
+	t.Parallel()
+
+	b := backupFromJSON(t, `{"metadata":{"name":"my-mongo-20260722"}}`)
+	var buf bytes.Buffer
+	NewListRunner(Config{YAML: true}, zap.NewNop().Sugar()).render(&buf, []client.Backup{*b})
+	assert.Contains(t, buf.String(), "- metadata:\n    name: my-mongo-20260722\n")
 }

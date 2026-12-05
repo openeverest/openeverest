@@ -27,11 +27,13 @@ import type {
 import type { Provider } from 'shared-types/api.types';
 import { collectSectionFields } from '../utils/cluster-overview.helpers';
 import type { SectionField } from '../utils/cluster-overview.helpers';
+import { widgetSummaryRegistry } from 'pages/database-form/widget-registry';
 import {
   flattenObject,
   formatDisplayValue,
 } from 'components/ui-generator/utils/object-path/object-path';
 import { collectAllSchemaPaths } from 'components/ui-generator/utils/schema-walker';
+import { hasConnectionDetails } from 'utils/instance-gating';
 
 export interface SchemaSectionCard {
   key: string;
@@ -53,10 +55,10 @@ export const useClusterOverviewData = () => {
     instanceName || '',
     namespace,
     {
+      // Published once and valid through later changes, so an upgrade
+      // doesn't hide them.
       enabled:
-        canReadCredentials &&
-        !!instanceName &&
-        instance?.status?.phase === 'Ready',
+        canReadCredentials && !!instanceName && hasConnectionDetails(instance),
     }
   );
 
@@ -119,7 +121,8 @@ export const useClusterOverviewData = () => {
           fields: collectSectionFields(
             section.components,
             instanceAsRecord,
-            section.componentsOrder
+            section.componentsOrder,
+            widgetSummaryRegistry
           ),
         };
       })

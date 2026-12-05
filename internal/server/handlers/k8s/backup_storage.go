@@ -16,92 +16,164 @@ package k8s
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
-	corev1 "k8s.io/api/core/v1"
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"github.com/AlekSi/pointer"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
-// ListBackupStorages returns list of backup storages in a namespace.
-func (h *k8sHandler) ListBackupStorages(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupStorageList, error) {
-	return h.kubeConnector.ListBackupStorages(ctx, ctrlclient.InNamespace(namespace))
+// ListBackupStorages returns the backup storages in a namespace, only those
+// of params.BackupStorageClass, referencing params.Secret and that
+// params.BackupClass can write to when they are set. The backup storage
+// class and Secret filters are field selectors answered by the Kubernetes
+// API server, as for kubectl get --field-selector. A Secret is referenced
+// through either of two fields, so it takes one list per field, merged with
+// each storage once. The backup class filter is computed here from the
+// class's spec.backupStorageClasses.
+func (h *k8sHandler) ListBackupStorages(ctx context.Context, cluster, namespace string, params *api.ListBackupStoragesParams) (*backupv1alpha1.BackupStorageList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	if params == nil {
+		params = &api.ListBackupStoragesParams{}
+	}
+	fields := ctrlclient.MatchingFields{}
+	if class := pointer.Get(params.BackupStorageClass); class != "" {
+		fields[backupv1alpha1.BackupStorageClassField] = class
+	}
+	list, err := listBackupStoragesReferencing(ctx, kc, namespace, fields, pointer.Get(params.Secret))
+	backupClass := pointer.Get(params.BackupClass)
+	if err != nil || backupClass == "" {
+		return list, err
+	}
+	class, err := kc.GetBackupClass(ctx, types.NamespacedName{Name: backupClass})
+	if apierrors.IsNotFound(err) {
+		list.Items = []backupv1alpha1.BackupStorage{}
+		return list, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get BackupClass %q: %w", backupClass, err)
+	}
+	filtered := make([]backupv1alpha1.BackupStorage, 0, len(list.Items))
+	for _, bs := range list.Items {
+		if class.CanWriteTo(&bs).Compatible {
+			filtered = append(filtered, bs)
+		}
+	}
+	list.Items = filtered
+	return list, nil
+}
+
+// listBackupStoragesReferencing lists the storages matching fields and, when
+// secret is set, referencing it. A field selector cannot express "or", so
+// the storages that reference the Secret as credentials and those that
+// reference it as CA bundle come from two lists, merged with each storage
+// once and sorted by name.
+func listBackupStoragesReferencing(ctx context.Context, kc kubernetes.KubernetesConnector, namespace string, fields ctrlclient.MatchingFields, secret string) (*backupv1alpha1.BackupStorageList, error) {
+	if secret == "" {
+		return listBackupStorages(ctx, kc, namespace, fields)
+	}
+	withSecret := func(field string) ctrlclient.MatchingFields {
+		selected := maps.Clone(fields)
+		selected[field] = secret
+		return selected
+	}
+	merged, err := listBackupStorages(ctx, kc, namespace, withSecret(backupv1alpha1.BackupStorageCredentialsSecretField))
+	if err != nil {
+		return nil, err
+	}
+	byCA, err := listBackupStorages(ctx, kc, namespace, withSecret(backupv1alpha1.BackupStorageCASecretField))
+	if err != nil {
+		return nil, err
+	}
+	for _, bs := range byCA.Items {
+		if !slices.ContainsFunc(merged.Items, func(b backupv1alpha1.BackupStorage) bool {
+			return b.GetName() == bs.GetName()
+		}) {
+			merged.Items = append(merged.Items, bs)
+		}
+	}
+	if merged.Items == nil {
+		merged.Items = []backupv1alpha1.BackupStorage{}
+	}
+	// Two reads have no single resourceVersion to report.
+	merged.ResourceVersion = ""
+	slices.SortFunc(merged.Items, func(a, b backupv1alpha1.BackupStorage) int {
+		return strings.Compare(a.GetName(), b.GetName())
+	})
+	return merged, nil
+}
+
+func listBackupStorages(ctx context.Context, kc kubernetes.KubernetesConnector, namespace string, fields ctrlclient.MatchingFields) (*backupv1alpha1.BackupStorageList, error) {
+	opts := []ctrlclient.ListOption{ctrlclient.InNamespace(namespace)}
+	if len(fields) > 0 {
+		opts = append(opts, fields)
+	}
+	return kc.ListBackupStorages(ctx, opts...)
 }
 
 // GetBackupStorage returns a backup storage by name and namespace.
 func (h *k8sHandler) GetBackupStorage(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupStorage, error) {
-	return h.kubeConnector.GetBackupStorage(ctx, types.NamespacedName{Namespace: namespace, Name: name})
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.GetBackupStorage(ctx, types.NamespacedName{Namespace: namespace, Name: name})
 }
 
-// CreateBackupStorage creates a backup storage.
+// CreateBackupStorage creates a backup storage. Its credentials Secret is
+// created beforehand, through the Secrets API.
 func (h *k8sHandler) CreateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
-	if err := h.applyS3Credentials(ctx, bs); err != nil {
-		return nil, fmt.Errorf("failed to apply S3 credentials: %w", err)
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
 	}
-	return h.kubeConnector.CreateBackupStorage(ctx, bs)
+	return kc.CreateBackupStorage(ctx, bs)
 }
 
 // UpdateBackupStorage updates a backup storage.
 func (h *k8sHandler) UpdateBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
-	if err := h.applyS3Credentials(ctx, bs); err != nil {
-		return nil, fmt.Errorf("failed to apply S3 credentials: %w", err)
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
 	}
-	return h.kubeConnector.UpdateBackupStorage(ctx, bs)
+	return kc.UpdateBackupStorage(ctx, bs)
 }
 
-// PatchBackupStorage patches a backup storage by fetching the current state and
-// merging only the non-zero fields from bs onto it before updating.
-func (h *k8sHandler) PatchBackupStorage(ctx context.Context, cluster string, bs *backupv1alpha1.BackupStorage) (*backupv1alpha1.BackupStorage, error) {
-	current, err := h.kubeConnector.GetBackupStorage(ctx, types.NamespacedName{
-		Namespace: bs.GetNamespace(),
-		Name:      bs.GetName(),
-	})
+// PatchBackupStorage applies a merge patch to a backup storage, leaving the read-modify-write to the API server.
+// Strict validation is not optional: without it a misspelt path is pruned and returns 200 having changed nothing.
+func (h *k8sHandler) PatchBackupStorage(ctx context.Context, cluster, namespace, name string, patch []byte) (*backupv1alpha1.BackupStorage, error) {
+	kc, err := h.connector(cluster)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get backup storage: %w", err)
+		return nil, err
 	}
-
-	if bs.Spec.S3 != nil {
-		if current.Spec.S3 == nil {
-			current.Spec.S3 = &backupv1alpha1.BackupStorageS3Spec{}
-		}
-		s3 := bs.Spec.S3
-		if s3.Bucket != "" {
-			current.Spec.S3.Bucket = s3.Bucket
-		}
-		if s3.Region != "" {
-			current.Spec.S3.Region = s3.Region
-		}
-		if s3.EndpointURL != "" {
-			current.Spec.S3.EndpointURL = s3.EndpointURL
-		}
-		if s3.CredentialsSecretRef.Name != "" {
-			current.Spec.S3.CredentialsSecretRef = s3.CredentialsSecretRef
-		}
-		if s3.VerifyTLS != nil {
-			current.Spec.S3.VerifyTLS = s3.VerifyTLS
-		}
-		if s3.ForcePathStyle != nil {
-			current.Spec.S3.ForcePathStyle = s3.ForcePathStyle
-		}
-		// Credential fields: merge into current so applyS3Credentials sees them.
-		current.Spec.S3.AccessKeyID = s3.AccessKeyID
-		current.Spec.S3.SecretAccessKey = s3.SecretAccessKey
+	bs := &backupv1alpha1.BackupStorage{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
 	}
-
-	if err := h.applyS3Credentials(ctx, current); err != nil {
-		return nil, fmt.Errorf("failed to apply S3 credentials: %w", err)
-	}
-	return h.kubeConnector.UpdateBackupStorage(ctx, current)
+	return kc.PatchBackupStorage(ctx, bs,
+		ctrlclient.RawPatch(types.MergePatchType, patch),
+		ctrlclient.FieldValidation(metav1.FieldValidationStrict),
+	)
 }
 
 // DeleteBackupStorage deletes a backup storage.
 func (h *k8sHandler) DeleteBackupStorage(ctx context.Context, cluster, namespace, name string) error {
-	bs, err := h.kubeConnector.GetBackupStorage(ctx, types.NamespacedName{Namespace: namespace, Name: name})
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return err
+	}
+	bs, err := kc.GetBackupStorage(ctx, types.NamespacedName{Namespace: namespace, Name: name})
 	if ctrlclient.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("failed to get backup storage: %w", err)
 	}
@@ -111,59 +183,27 @@ func (h *k8sHandler) DeleteBackupStorage(ctx context.Context, cluster, namespace
 		return nil
 	}
 
-	if err := h.kubeConnector.DeleteBackupStorage(ctx, bs); ctrlclient.IgnoreNotFound(err) != nil {
+	if err := kc.DeleteBackupStorage(ctx, bs); ctrlclient.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("failed to delete backup storage: %w", err)
 	}
 
 	return nil
 }
 
-// applyS3Credentials creates or updates the credentials Secret when AccessKeyID
-// and SecretAccessKey are set on the spec, then clears the write-only fields so
-// they are never persisted on the BackupStorage CR.
-// Returns an error if exactly one of the two credential fields is provided.
-func (h *k8sHandler) applyS3Credentials(ctx context.Context, bs *backupv1alpha1.BackupStorage) error {
-	if bs.Spec.S3 == nil {
-		return nil
+// ListBackupStorageClasses returns the backup storage classes.
+func (h *k8sHandler) ListBackupStorageClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupStorageClassList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
 	}
-	s3 := bs.Spec.S3
-	switch {
-	case s3.AccessKeyID != "" && s3.SecretAccessKey == "":
-		return errors.New("secretAccessKey is not provided")
-	case s3.AccessKeyID == "" && s3.SecretAccessKey != "":
-		return errors.New("accessKeyID is not provided")
-	case s3.AccessKeyID == "" && s3.SecretAccessKey == "":
-		return nil // no credentials to update
-	}
+	return kc.ListBackupStorageClasses(ctx)
+}
 
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      s3.CredentialsSecretRef.Name,
-			Namespace: bs.GetNamespace(),
-		},
-		Type: corev1.SecretTypeOpaque,
-		StringData: map[string]string{
-			"AWS_ACCESS_KEY_ID":     s3.AccessKeyID,
-			"AWS_SECRET_ACCESS_KEY": s3.SecretAccessKey,
-		},
+// GetBackupStorageClass returns a backup storage class by name.
+func (h *k8sHandler) GetBackupStorageClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupStorageClass, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := h.kubeConnector.CreateSecret(ctx, secret); k8serrors.IsAlreadyExists(err) {
-		existing, err := h.kubeConnector.GetSecret(ctx, types.NamespacedName{
-			Name:      s3.CredentialsSecretRef.Name,
-			Namespace: bs.GetNamespace(),
-		})
-		if err != nil {
-			return fmt.Errorf("failed to get existing credentials secret: %w", err)
-		}
-		existing.StringData = secret.StringData
-		if _, err := h.kubeConnector.UpdateSecret(ctx, existing); err != nil {
-			return fmt.Errorf("failed to update credentials secret: %w", err)
-		}
-	} else if err != nil {
-		return fmt.Errorf("failed to create credentials secret: %w", err)
-	}
-
-	s3.AccessKeyID = ""
-	s3.SecretAccessKey = ""
-	return nil
+	return kc.GetBackupStorageClass(ctx, types.NamespacedName{Name: name})
 }

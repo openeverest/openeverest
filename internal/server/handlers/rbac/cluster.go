@@ -46,7 +46,7 @@ func (h *rbacHandler) ListClusters(ctx context.Context) (*api.ClusterList, error
 
 // GetCluster returns a cluster by name, gated by RBAC.
 func (h *rbacHandler) GetCluster(ctx context.Context, name string) (*api.Cluster, error) {
-	if err := h.enforce(ctx, rbac.ResourceClusters, rbac.ActionRead, name); err != nil {
+	if err := h.require(ctx, rbac.ResourceClusters, rbac.ActionRead, name); err != nil {
 		return nil, err
 	}
 	return h.next.GetCluster(ctx, name)

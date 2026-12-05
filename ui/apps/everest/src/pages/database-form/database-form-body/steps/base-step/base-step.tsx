@@ -22,19 +22,37 @@ import { StepProps } from '../../../database-form.types.js';
 import { DbWizardFormFields } from 'consts.ts';
 import { useDatabasePageMode } from '../../../hooks/use-database-page-mode.js';
 import { StepHeader } from '../../steps-old/step-header/step-header.js';
-import { Messages } from '../../steps-old/first/first-step.messages.js';
+import { Messages } from './base-step.messages.js';
+import { ImportSourceBanner } from './import-source-banner';
 import { useNamespacePermissionsForResource } from 'hooks/rbac';
 import { useNamespaces } from 'hooks/index.ts';
 import { FormMode } from 'components/ui-generator/ui-generator.types.js';
 import { useDatabaseFormContext } from 'pages/database-form/database-form-context';
+import { useImportNavigationState } from 'pages/database-form/hooks/use-import-navigation-state';
+import { getImportPrefill } from 'pages/database-form/utils/import-prefill';
+import {
+  PresetSelectCards,
+  usePresetSelectionContext,
+} from 'pages/database-form/preset-selection';
 
 export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   const mode = useDatabasePageMode();
+  const importNavigation = useImportNavigationState();
   // TODO probably we should show only list of available namespaces for provider, needs to be checked
   const { data: namespaces = [] } = useNamespaces({
     refetchInterval: 10 * 1000,
   });
-  const { topologies, hasMultipleTopologies } = useDatabaseFormContext();
+  const { topologies, hasMultipleTopologies, providerObject } =
+    useDatabaseFormContext();
+  const importPrefill =
+    mode === FormMode.Import && importNavigation
+      ? getImportPrefill(
+          importNavigation.importSource.sourceMetadata,
+          providerObject,
+          topologies
+        )
+      : undefined;
+  const { status: presetStatus, presets } = usePresetSelectionContext();
   const { watch, setValue, getFieldState } = useFormContext();
 
   // const dbType: DbType = watch(DbWizardFormFields.dbType);
@@ -78,31 +96,13 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   //   !!valid(dbEngineData?.operatorVersion) &&
   //   lt(dbEngineData?.operatorVersion || '', '1.17.0');
 
-  const { isLoading } = useNamespacePermissionsForResource('database-clusters');
+  const { isLoading } = useNamespacePermissionsForResource('instances');
 
   // const filteredNamespaces = canCreate.filter((namespace) =>
   //   dbEnginesDataWithNamespaces?.find(
   //     (dbEngine) => dbEngine.namespace === namespace
   //   )
   // );
-
-  // setting the dbnamespace default value
-  useEffect(() => {
-    const { isTouched: k8sNamespaceTouched } = getFieldState(
-      DbWizardFormFields.k8sNamespace
-    );
-    if (
-      !k8sNamespaceTouched &&
-      mode === FormMode.New &&
-      namespaces.length > 0 &&
-      !isLoading
-    ) {
-      setValue(DbWizardFormFields.k8sNamespace, namespaces[0], {
-        shouldValidate: true,
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, isLoading, namespaces.length]);
 
   // setting the topology default value
   useEffect(() => {
@@ -138,8 +138,18 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
     <>
       <StepHeader
         pageTitle={Messages.pageTitle}
-        pageDescription={Messages.pageDescription}
+        pageDescription={
+          presets.length > 0
+            ? Messages.pageDescriptionWithPresets
+            : Messages.pageDescription
+        }
       />
+      {importNavigation && importPrefill && (
+        <ImportSourceBanner
+          importSource={importNavigation.importSource}
+          prefill={importPrefill}
+        />
+      )}
       <FormGroup sx={{ mt: 3 }}>
         <AutoCompleteInput
           labelProps={{
@@ -149,13 +159,25 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
           label={Messages.labels.k8sNamespace}
           loading={isLoading}
           options={namespaces}
-          disabled={mode === FormMode.Restore || loadingDefaultsForEdition}
+          // Restore and import seed from a backup in this namespace.
+          disabled={
+            mode === FormMode.Restore ||
+            mode === FormMode.Import ||
+            loadingDefaultsForEdition
+          }
           // onChange={onNamespaceChange}
           autoCompleteProps={{
             disableClearable: true,
             isOptionEqualToValue: (option, value) => option === value,
           }}
         />
+      </FormGroup>
+      {/*
+        Below the namespace, which decides the presets on offer. Kept out of the
+        form groups: their wrapping column layout mis-sizes the card grid.
+      */}
+      {mode === FormMode.New && <PresetSelectCards />}
+      <FormGroup sx={{ mt: 3 }}>
         <TextInput
           name={DbWizardFormFields.dbName}
           label={Messages.labels.dbName}
@@ -167,9 +189,13 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
         {hasMultipleTopologies && (
           <SelectInput
             name={DbWizardFormFields.topology}
-            label="Database Topology"
+            label={Messages.labels.topology}
             selectFieldProps={{
-              disabled: mode === FormMode.Restore || loadingDefaultsForEdition,
+              disabled:
+                mode === FormMode.Restore ||
+                !!importPrefill?.topology ||
+                loadingDefaultsForEdition ||
+                presetStatus !== 'none',
             }}
           >
             {topologies.map((topology) => (

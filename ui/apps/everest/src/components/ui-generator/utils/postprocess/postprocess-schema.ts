@@ -19,13 +19,21 @@ import {
   getByPath,
   setByPath,
   deleteByPath,
+  isEmptyFieldValue,
+  joinPath,
 } from '../object-path';
 import { walkTopologyComponents } from '../schema-walker';
+import { dropOtherTopologyValues } from '../topology-scope';
 import { getComponentTargetPaths } from '../preprocess/normalized-component';
 import {
   extractBadgeMappings,
   applyBadgesToFormData,
 } from '../badge-to-api/badge-to-api';
+import {
+  TOGGLEABLE_SWITCHES_KEY,
+  getInactiveToggleablePaths,
+} from '../toggleable/toggleable';
+import { getWholeValuePaths, writeFieldsInApiShape } from '../field-codecs';
 
 export type PostprocessInput = Record<string, unknown>;
 
@@ -39,13 +47,10 @@ export type PostprocessOptions = {
   schema?: TopologyUISchemas;
   selectedTopology?: string;
   multiPathMappings?: MultiPathMapping[];
+  // Instance / restore source at the same paths as form data. Used so an
+  // untouched quantity field is written back as stored (e.g. "10240Mi").
+  originalData?: Record<string, unknown>;
 };
-
-// Empty value contract (applies to all field types by default):
-// - Removed: undefined, null, ''
-// - Preserved: false, 0, [], non-empty objects
-export const isEmptyFieldValue = (value: unknown): boolean =>
-  value === undefined || value === null || value === '';
 
 const normalizeRuntimePathArray = (paths: unknown): string[] => {
   if (!Array.isArray(paths)) {
@@ -127,14 +132,24 @@ export const applyMultiPathMappings = (
   return result;
 };
 
+// Drops empty field values and the objects they leave empty. A value at one of
+// `wholeValuePaths` belongs to a field that owns it whole, like a map field,
+// where an empty string is still an entry, so it is kept as is.
 export const removeEmptyFieldValues = (
-  input: PostprocessInput
+  input: PostprocessInput,
+  wholeValuePaths: string[] = []
 ): PostprocessInput => {
   const result = deepClone(input);
+  const wholeValues = new Set(wholeValuePaths);
 
-  const prune = (obj: Record<string, unknown>) => {
+  const prune = (obj: Record<string, unknown>, parentPath?: string) => {
     Object.keys(obj).forEach((key) => {
+      const path = joinPath(parentPath, key);
       const value = obj[key];
+
+      if (wholeValues.has(path)) {
+        return;
+      }
 
       if (isEmptyFieldValue(value)) {
         delete obj[key];
@@ -145,7 +160,7 @@ export const removeEmptyFieldValues = (
         return;
       }
 
-      prune(value);
+      prune(value, path);
 
       if (Object.keys(value).length === 0) {
         delete obj[key];
@@ -200,18 +215,57 @@ export const postprocessSchemaData = (
     ...(options?.multiPathMappings ?? []),
   ];
 
-  const mapped = applyMultiPathMappings(formValues, allMappings);
+  const scoped =
+    options?.schema && options.selectedTopology
+      ? dropOtherTopologyValues(
+          formValues,
+          options.schema,
+          options.selectedTopology
+        )
+      : formValues;
+
+  const sections =
+    options?.schema && options.selectedTopology
+      ? options.schema[options.selectedTopology]?.sections
+      : undefined;
+  const mapped = applyMultiPathMappings(scoped, allMappings);
 
   const coerced =
     options?.schema && options.selectedTopology
       ? coerceSchemaNumbers(mapped, options.schema, options.selectedTopology)
       : mapped;
 
+  // After the multi-path copies, so each path a field writes is converted on
+  // its own: a quantity is compared with what is stored at that very path.
+  // Before the badges: a quantity must be a string by then, never a JSON
+  // number (that is what broke fractional CPU).
+  const inApiShape = deepClone(coerced);
+  Object.values(sections ?? {}).forEach((section) => {
+    if (section?.components) {
+      writeFieldsInApiShape(
+        inApiShape,
+        section.components,
+        options?.originalData
+      );
+    }
+  });
+
   const badgeMappings =
     options?.schema && options.selectedTopology
       ? extractBadgeMappings(options.schema, options.selectedTopology)
       : [];
-  const withBadges = applyBadgesToFormData(coerced, badgeMappings);
+  const withBadges = applyBadgesToFormData(inApiShape, badgeMappings);
 
-  return removeEmptyFieldValues(withBadges);
+  const withoutInactive = deepClone(withBadges);
+  (sections ? getInactiveToggleablePaths(sections, formValues) : []).forEach(
+    (path) => deleteByPath(withoutInactive, path)
+  );
+  deleteByPath(withoutInactive, TOGGLEABLE_SWITCHES_KEY);
+
+  return removeEmptyFieldValues(
+    withoutInactive,
+    Object.values(sections ?? {}).flatMap((section) =>
+      section?.components ? getWholeValuePaths(section.components) : []
+    )
+  );
 };

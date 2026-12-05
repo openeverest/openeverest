@@ -30,9 +30,12 @@ import (
 // +kubebuilder:validation:XValidation:rule="!has(self.dataSource) || (has(self.backup) && self.backup.enabled)",message="spec.dataSource requires spec.backup.enabled=true with at least one storage so the provider can read the source backup"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.dataSource) || (has(self.dataSource) && self.dataSource == oldSelf.dataSource)",message="spec.dataSource is immutable once set"
 // +kubebuilder:validation:XValidation:rule="!has(self.dataSource) || self.dataSource.type != 'PointInTime' || has(self.dataSource.pointInTime.source.instanceRef)",message="spec.dataSource.pointInTime.source.instanceRef is required when seeding an Instance: a new Instance has no stream of its own, so there is no target Instance to default to"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef == oldSelf.userSecretRef)",message="spec.userSecretRef is immutable once set"
 type InstanceSpec struct {
 	// ProviderRef references the cluster-scoped Provider that manages this
-	// Instance (e.g., "percona-server-mongodb", "postgresql").
+	// Instance (e.g., "percona-server-mongodb", "postgresql"). An Instance's
+	// providerRef cannot be changed: the provider that picked it up owns its
+	// finalizer and engine resources, and only that provider cleans them up.
 	// +kubebuilder:validation:Required
 	ProviderRef common.ObjectRef `json:"providerRef"`
 
@@ -63,9 +66,8 @@ type InstanceSpec struct {
 	// Backup configures the backup feature for this Instance. When enabled,
 	// the provider's reconciler is given the resolved BackupClass and storage
 	// list so it can configure the engine accordingly (sidecars, agent
-	// configuration, etc.). Required for ProviderManaged BackupClasses; Job
-	// classes do not need an entry here because they read directly from
-	// individual Backup CRs.
+	// configuration, etc.). Required to back up the Instance with its
+	// ProviderManaged BackupClass.
 	// +optional
 	Backup *InstanceBackupSpec `json:"backup,omitempty"`
 
@@ -97,11 +99,36 @@ type InstanceSpec struct {
 	//
 	// Only ProviderManaged BackupClasses are supported. The referenced Backup
 	// must be in the same namespace, in Succeeded state, and its BackupClass
-	// must list the Instance's provider in SupportedProviders. Instance must
+	// must be executed by the Instance's provider. Instance must
 	// also have backup enabled and include a storage entry that matches the
 	// storage used by the source Backup so the provider can access the data.
 	// +optional
 	DataSource *backupv1alpha1.DataSource `json:"dataSource,omitempty"`
+
+	// Maintenance governs how disruptive actions raised against this
+	// Instance (e.g. the convergence step after a provider upgrade) are
+	// authorized. It does NOT govern the deliberate engine-version upgrade
+	// flow (spec.version / spec.components[].version).
+	// +optional
+	Maintenance *MaintenanceSpec `json:"maintenance,omitempty"`
+
+	// UserSecretRef optionally seeds the engine's initial (bootstrap)
+	// credentials from a Secret in the same namespace, for providers whose
+	// engine supports setting initial credentials at creation time.
+	//
+	// When omitted, the provider generates credentials automatically. The
+	// referenced Secret's required keys are provider-specific and validated
+	// by the referenced Provider. The field is immutable once set: initial
+	// credentials only apply at engine creation time, so changing it later
+	// would have no effect.
+	// +optional
+	UserSecretRef *common.SecretRef `json:"userSecretRef,omitempty"`
+
+	// Monitoring configures where this Instance sends monitoring data. Core
+	// creates one MonitoringBinding per destination; the resolved state is
+	// mirrored in status.monitoring.destinations[].
+	// +optional
+	Monitoring *InstanceMonitoringSpec `json:"monitoring,omitempty"`
 }
 
 // InstanceDeletionPolicy controls what happens to Backup and Restore CRs
@@ -128,6 +155,74 @@ const (
 	InstanceDeletionPolicyOrphan InstanceDeletionPolicy = "Orphan"
 )
 
+// MaintenanceSeverity classifies a disruptive action by its observable
+// database impact — what the application experiences, never the internal
+// mechanism that produces it. The levels are ordered: NonDisruptive <
+// RollingRestart < Downtime.
+//
+// +kubebuilder:validation:Enum=NonDisruptive;RollingRestart;Downtime
+type MaintenanceSeverity string
+
+const (
+	// MaintenanceNonDisruptive means the application observes nothing: no
+	// restart, no dropped connections.
+	MaintenanceNonDisruptive MaintenanceSeverity = "NonDisruptive"
+
+	// MaintenanceRollingRestart means connections blip and reconnect while
+	// nodes restart one at a time; high availability is preserved and there
+	// is no outage.
+	MaintenanceRollingRestart MaintenanceSeverity = "RollingRestart"
+
+	// MaintenanceDowntime means the service is unavailable for a window;
+	// writes pause until the action completes.
+	MaintenanceDowntime MaintenanceSeverity = "Downtime"
+)
+
+// MaintenanceSpec governs how disruptive actions raised against an Instance
+// are authorized. The default (NonDisruptive tolerance, no approval) holds
+// every restart-or-worse action until the owner approves it, so a provider
+// upgrade can never cause surprise downtime.
+type MaintenanceSpec struct {
+	// AutoApproveUpTo is the standing disruption tolerance: any action at or
+	// below this impact applies automatically, anything above it is held on
+	// status.pendingMaintenance. It is cause-agnostic — the tolerance applies
+	// whether the action was raised by a provider upgrade or anything else.
+	// +kubebuilder:default=NonDisruptive
+	// +optional
+	AutoApproveUpTo MaintenanceSeverity `json:"autoApproveUpTo,omitempty"`
+
+	// Approved is a one-time authorization for an action above the standing
+	// tolerance: set it to the exact approvalToken of the held action from
+	// status.pendingMaintenance. It is matched literally, authorizes only
+	// that occurrence, and re-arms naturally — a later action carries a
+	// different token, so a stale value never authorizes it. It is NOT a
+	// provider version.
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Approved string `json:"approved,omitempty"`
+}
+
+// PendingMaintenanceAction is one disruptive action currently held awaiting
+// approval.
+type PendingMaintenanceAction struct {
+	// Description is a human-readable summary of the action and its
+	// observable impact. It never exposes operator internals.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=1024
+	Description string `json:"description"`
+
+	// Severity is the action's observable database impact.
+	// +kubebuilder:validation:Required
+	Severity MaintenanceSeverity `json:"severity"`
+
+	// ApprovalToken is the occurrence-unique, human-readable token the
+	// provider assigned to this held action. Copy it verbatim into
+	// spec.maintenance.approved to authorize this specific action.
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	ApprovalToken string `json:"approvalToken,omitempty"`
+}
+
 // InstanceBackupSpec configures the backup feature on an Instance.
 //
 // Schedules and PITR are configured per storage (under
@@ -145,8 +240,8 @@ type InstanceBackupSpec struct {
 	Enabled bool `json:"enabled"`
 	// ClassRef references the cluster-scoped BackupClass that the provider
 	// should use to configure the engine. The class must have
-	// ExecutionMode=ProviderManaged and list the Instance's provider in its
-	// SupportedProviders.
+	// ExecutionMode=ProviderManaged and name the Instance's provider in
+	// providerManaged.providerRef.
 	// +kubebuilder:validation:Required
 	ClassRef common.ObjectRef `json:"classRef"`
 	// Storages registers BackupStorages on the engine. Each entry references
@@ -185,6 +280,49 @@ type InstanceBackupStorage struct {
 	PITR *InstanceBackupStoragePITR `json:"pitr,omitempty"`
 }
 
+// BackupScheduleRetentionType selects how a schedule's retention is expressed.
+//
+// +kubebuilder:validation:Enum=count;time
+type BackupScheduleRetentionType string
+
+const (
+	// BackupScheduleRetentionTypeCount keeps the N most recent backups.
+	BackupScheduleRetentionTypeCount BackupScheduleRetentionType = "count"
+	// BackupScheduleRetentionTypeTime keeps backups inside a recovery window
+	// expressed as Nd/Nw/Nm.
+	BackupScheduleRetentionTypeTime BackupScheduleRetentionType = "time"
+)
+
+// BackupScheduleRetention configures how backups produced by a schedule are
+// retained. Type selects which field is meaningful:
+//   - count: keep Count recent backups (Count >= 1)
+//   - time:  keep backups within Duration (e.g. "30d", "4w", "2m")
+//
+// Omit Retention on the schedule to keep all backups.
+//
+// +kubebuilder:validation:XValidation:rule="self.type == 'count' ? has(self.count) : true",message="count is required when retention type is count"
+// +kubebuilder:validation:XValidation:rule="self.type == 'count' ? !has(self.duration) : true",message="duration is only allowed when retention type is time"
+// +kubebuilder:validation:XValidation:rule="self.type == 'time' ? !has(self.count) : true",message="count is only allowed when retention type is count"
+// +kubebuilder:validation:XValidation:rule="self.type == 'time' ? has(self.duration) : true",message="duration is required when retention type is time"
+type BackupScheduleRetention struct {
+	// Type selects count-based or time-based retention.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:default=count
+	Type BackupScheduleRetentionType `json:"type"`
+	// Count is the number of recent backups to keep when Type is count.
+	// Required when Type is count (minimum 1). Forbidden when Type is time.
+	// Omit Retention on the schedule to keep all backups.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	Count *int32 `json:"count,omitempty"`
+	// Duration is the recovery window when Type is time, in the form
+	// <positive-integer><unit> where unit is d (days), w (weeks), or m
+	// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*[dwm]$`
+	Duration string `json:"duration,omitempty"`
+}
+
 // InstanceBackupSchedule configures a recurring backup task on the engine
 // for the parent storage. The provider translates each schedule into the
 // engine's native scheduler (e.g. PSMDB BackupTaskSpec, PXC
@@ -208,12 +346,10 @@ type InstanceBackupSchedule struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	Cron string `json:"cron"`
-	// RetentionCopies is the number of recent backups to keep for this
-	// schedule. Zero (or unset) means "keep all". Negative values are
-	// rejected.
-	// +kubebuilder:validation:Minimum=0
+	// Retention configures count-based or time-based backup retention for
+	// this schedule. Unset keeps all backups.
 	// +optional
-	RetentionCopies int32 `json:"retentionCopies,omitempty"`
+	Retention *BackupScheduleRetention `json:"retention,omitempty"`
 	// Parameters is schedule-specific structured configuration validated
 	// against the BackupClass's .spec.parametersSchema. When unset the
 	// provider falls back to engine defaults. The schema is the same as for
@@ -253,8 +389,6 @@ type TopologySpec struct {
 }
 
 type ComponentSpec struct {
-	// Name of the component.
-	Name string `json:"name,omitempty"`
 	// Type of the component from the Provider.
 	Type string `json:"type,omitempty"`
 	// Version of the component from ComponentVersions.
@@ -322,12 +456,12 @@ type Storage struct {
 	StorageClass *string           `json:"storageClass,omitempty"`
 }
 
-// GetComponentsOfType returns all components that match the given type.
-func (in *Instance) GetComponentsOfType(t string) []ComponentSpec {
-	var result []ComponentSpec
-	for _, c := range in.Spec.Components {
+// GetComponentsOfType returns the components of the given type, keyed by name.
+func (in *Instance) GetComponentsOfType(t string) map[string]ComponentSpec {
+	result := make(map[string]ComponentSpec)
+	for name, c := range in.Spec.Components {
 		if c.Type == t {
-			result = append(result, c)
+			result[name] = c
 		}
 	}
 	return result
@@ -384,7 +518,20 @@ func (sr *SourceRanges) NormalizedSourceRanges() SourceRanges {
 
 // InstanceStatus defines the observed state of Instance.
 type InstanceStatus struct {
-	// Phase of the database cluster.
+	// ObservedGeneration is the metadata.generation the provider-runtime last
+	// reconciled. Status describes an older spec while it is lower than
+	// metadata.generation. It defaults to -1, so an Instance no provider has
+	// reconciled reads as in progress, never as current.
+	// +optional
+	// +kubebuilder:default=-1
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// Phase is where the Instance is in its life: Pending until the database
+	// is first available, Provisioned afterwards, Terminating once deletion
+	// is requested. The CRD sets Pending at creation; only provider-runtime
+	// changes it. Read the conditions for everything else.
+	// +optional
+	// +kubebuilder:default=Pending
 	Phase InstancePhase `json:"phase,omitempty"`
 
 	// Version is the effective version bundle that is currently applied to this
@@ -414,16 +561,29 @@ type InstanceStatus struct {
 	//
 	// +optional
 	ConnectionSecretRef *common.SecretRef `json:"connectionSecretRef,omitempty"`
-	// Components is the status of the components in the database cluster.
+	// Components reports how many pods each component has and how many are Ready.
+	//
+	// +optional
+	// +listType=map
+	// +listMapKey=name
 	Components []ComponentStatus `json:"components,omitempty"`
 
-	// Message is a custom user-facing message describing the current state of the instance.
-	// +optional
-	Message string `json:"message,omitempty"`
 	// Backup surfaces backup-related observability data reported by the
 	// provider, such as the latest restorable time for PITR-enabled storages.
 	// +optional
 	Backup *InstanceBackupStatus `json:"backup,omitempty"`
+
+	// PendingMaintenance lists the disruptive actions currently held awaiting
+	// approval. It is recomputed on every reconcile from the actions the
+	// provider currently requests above the Instance's tolerance, so it can
+	// never go stale: an action the provider stops requesting disappears.
+	// +optional
+	PendingMaintenance []PendingMaintenanceAction `json:"pendingMaintenance,omitempty"`
+	// Monitoring is what the Instance exposes to monitoring (sources) and
+	// one read-only summary per spec.monitoring.destinations[] entry.
+	// Written only by provider-runtime.
+	// +optional
+	Monitoring *InstanceMonitoringStatus `json:"monitoring,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -448,6 +608,18 @@ type InstanceBackupStorageStatus struct {
 	// spec.backup.storages[].storageRef.name).
 	// +kubebuilder:validation:Required
 	Name string `json:"name"`
+	// Location is the path in the storage's bucket under which the engine
+	// writes this Instance's backups.
+	// +optional
+	Location string `json:"location,omitempty"`
+	// Reason is why the entry is not configured on the engine as specified,
+	// empty when it is. An entry the engine already had keeps its last
+	// configuration meanwhile.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// Message explains Reason.
+	// +optional
+	Message string `json:"message,omitempty"`
 	// PITR reports the point-in-time recovery window observed on this storage.
 	// Only populated when PITR is enabled for the storage.
 	// +optional
@@ -501,111 +673,438 @@ const (
 	PITRStateUnavailable PITRState = "Unavailable"
 )
 
-// InstancePhase represents the high-level, mutually exclusive lifecycle state
-// of an Instance. These phases are designed for human readability, providing an
-// immediate understanding of the instance's current lifecycle stage.
+// InstancePhase says where the Instance is in its life, and nothing else.
+// Health, availability and what is happening right now are conditions.
 //
-// +kubebuilder:validation:Enum=Pending;Provisioning;Initializing;Ready;Updating;Terminating;Failed;Restoring;Suspending;Suspended;Resuming
+// Only provider-runtime writes it, and it only moves forward. It can be
+// rebuilt from observation: an Instance whose status was lost starts at
+// Pending and becomes Provisioned the next time it is Available. Losing it
+// changes only wording, so nothing may decide behaviour on it.
+//
+// +kubebuilder:validation:Enum=Pending;Provisioned;Terminating
 type InstancePhase string
 
 const (
-	// --- Core Lifecycle Phases ---
-
-	// InstancePhasePending indicates the Instance CR has been accepted by the
-	// API server, but the provider has not yet begun provisioning (e.g.,
-	// waiting on resource quotas or prerequisite checks).
+	// InstancePhasePending indicates the database has not been available yet.
 	InstancePhasePending InstancePhase = "Pending"
 
-	// InstancePhaseProvisioning indicates the provider is actively creating the
-	// underlying Kubernetes infrastructure (StatefulSets, PVCs, Services,
-	// Secrets, ConfigMaps).
-	InstancePhaseProvisioning InstancePhase = "Provisioning"
+	// InstancePhaseProvisioned indicates the database has been brought up at
+	// least once. It says nothing about its health now.
+	InstancePhaseProvisioned InstancePhase = "Provisioned"
 
-	// InstancePhaseInitializing indicates the infrastructure exists and a fresh
-	// instance engine is booting. This covers operations such as bootstrap
-	// scripts, default user setup, or initial quorum establishment.
-	InstancePhaseInitializing InstancePhase = "Initializing"
-
-	// InstancePhaseReady indicates the instance is fully operational, healthy,
-	// and actively accepting client connections. This is the target steady
-	// state.
-	InstancePhaseReady InstancePhase = "Ready"
-
-	// InstancePhaseUpdating indicates the provider is actively rolling out a
-	// mutation (e.g., scaling resources, modifying configuration flags, or
-	// performing a version upgrade).
-	InstancePhaseUpdating InstancePhase = "Updating"
-
-	// InstancePhaseTerminating indicates the user has requested deletion. The
-	// instance is actively spinning down and resources are being reclaimed.
+	// InstancePhaseTerminating indicates deletion was requested.
 	InstancePhaseTerminating InstancePhase = "Terminating"
-
-	// InstancePhaseFailed indicates a terminal or semi-terminal error requiring
-	// human intervention (e.g., persistent CrashLoopBackOff or unrecoverable
-	// disk corruption).
-	InstancePhaseFailed InstancePhase = "Failed"
-
-	// --- Data Recovery Phase ---
-
-	// InstancePhaseRestoring indicates the instance is actively downloading and
-	// unpacking data from an external backup source (e.g., S3 bucket or volume
-	// snapshot). This phase is distinct from Initializing because it can take
-	// hours, has different failure domains (network/storage vs. compute), and
-	// is triggered by a spec.init.fromBackup directive or a Restore CR.
-	InstancePhaseRestoring InstancePhase = "Restoring"
-
-	// --- Cost-Saving (Compute-to-Zero) Phases ---
-
-	// InstancePhaseSuspending indicates the provider is gracefully shutting
-	// down the instance engine, flushing memory buffers to disk, and preparing
-	// to scale compute replicas to zero.
-	InstancePhaseSuspending InstancePhase = "Suspending"
-
-	// InstancePhaseSuspended indicates the instance compute is scaled to zero.
-	// The instance is completely offline and not incurring compute charges, but
-	// PersistentVolumes remain intact.
-	InstancePhaseSuspended InstancePhase = "Suspended"
-
-	// InstancePhaseResuming indicates the user has requested the instance to
-	// wake up. The provider is scaling compute back up, reattaching existing
-	// storage, and warming the instance engine. Once complete, the instance
-	// transitions to Ready.
-	InstancePhaseResuming InstancePhase = "Resuming"
 )
 
 // Condition types for Instance.
+//
+// The summary conditions answer the questions every reader has. Available:
+// can clients connect? Ready: has it converged, and with what status word?
+// Reconciling or Stalled: wait, or act? NeedsAttention: has a problem been
+// observed, even if it may still clear? The remaining conditions are checks
+// (True is fine, Unknown is in progress, False is a problem), operations
+// (True while a long operation runs) and notices (True when a decision is
+// wanted and nothing is broken).
 const (
+	// ConditionAvailable is True while the published endpoint serves the
+	// engine's normal requests: for a database, reads and writes of all its
+	// data. It is Unknown when nobody can tell, and it is "as of the last
+	// observation". A highly available cluster stays Available through a
+	// rolling change.
+	ConditionAvailable = "Available"
+
+	// ConditionReady is True when the Instance has converged: the spec was
+	// applied, every check that gates it is True, no operation a user asked
+	// for is running and nothing is held. Its reason is the one status word
+	// every client shows (kubectl, everestctl, Argo CD, the UI), and it always
+	// names the cause behind whichever of Stalled and Reconciling is True. Its
+	// message is one sentence a person can act on.
+	ConditionReady = "Ready"
+
+	// ConditionReconciling is True while provider-runtime or the provider is
+	// working towards the spec: wait. kstatus reads it as in progress. While
+	// Ready is not True, exactly one of Reconciling and Stalled is True.
+	ConditionReconciling = "Reconciling"
+
+	// ConditionStalled is True when the Instance will not converge without a
+	// person: act. It is set at once only for causes nothing but a person can
+	// resolve, such as a rejected spec, and otherwise once a problem or an
+	// unnamed wait has outlasted its deadline. kstatus reads it as failed.
+	ConditionStalled = "Stalled"
+
+	// ConditionNeedsAttention is True while a problem is observed: a check
+	// that gates Ready is False, or Stalled is True. It lets a client warn
+	// before Stalled is set, without knowing which checks gate Ready. It
+	// carries the cause's reason and message, and its lastTransitionTime is
+	// when the problem began.
+	ConditionNeedsAttention = "NeedsAttention"
+
+	// ConditionUnattended is written by core, never by a provider. It is
+	// present only while nobody is reconciling the Instance's current spec,
+	// and removed as soon as a provider catches up: True with reason
+	// ProviderNotFound while the Provider named by spec.providerRef does not
+	// exist, Unknown with reason NotResponding while the Provider exists but
+	// has not reported on the current generation. Clients honour it only
+	// while status.observedGeneration is below metadata.generation.
+	ConditionUnattended = "Unattended"
+
+	// ConditionReferencesResolved is a check: False while the Provider, the
+	// user Secret or another object the Instance names is missing or does not
+	// fit. The provider is not called meanwhile.
+	ConditionReferencesResolved = "ReferencesResolved"
+
+	// ConditionSynced is a check: False once the provider's Sync or Status
+	// call has failed continuously for a minute, True again on the first
+	// success.
+	ConditionSynced = "Synced"
+
+	// ConditionEngineHealthy is a check: False while the provider reports a
+	// problem with the engine.
+	ConditionEngineHealthy = "EngineHealthy"
+
+	// ConditionRestoring is an operation: True while a restore is running,
+	// including the seeding of a new Instance from a backup.
+	ConditionRestoring = "Restoring"
+
 	// ConditionConnectionDetailsReady indicates whether the connection
-	// details Secret has been populated by the provider.
+	// details Secret has been populated by the provider. It does not gate
+	// Ready: an engine exposed only inside the cluster may publish none.
 	ConditionConnectionDetailsReady = "ConnectionDetailsReady"
 
-	// ConditionStorageResizing is a state-indicator condition that is True
-	// while a PVC volume expansion is in flight, and False when storage is in
-	// a steady state. Monitoring tools can use this to suppress disk I/O alerts
-	// during the storage controller's block metadata rewrite.
+	// ConditionStorageResizing is an operation: True while a PVC volume
+	// expansion is in flight, and False when storage is in a steady state.
+	// Monitoring tools can use this to suppress disk I/O alerts during the
+	// storage controller's block metadata rewrite.
 	ConditionStorageResizing = "StorageResizing"
 
-	// ConditionUpgrading is a state-indicator condition that is True while a
-	// version upgrade is in flight, and False when the instance is running its
-	// target version. External CI/CD pipelines can use this to block subsequent
+	// ConditionUpgrading is an operation: True while a version upgrade is in
+	// flight, and False when the instance is running its target version.
+	// External CI/CD pipelines can use this to block subsequent
 	// infrastructure changes until the upgrade completes.
 	ConditionUpgrading = "Upgrading"
 
-	// ConditionBackupConfigured indicates whether the provider has successfully
-	// configured the backup feature on the instance engine. This condition is
-	// only set when Backup.Enabled=true; it remains absent otherwise. When False,
-	// the reason and message explain the configuration failure (e.g., storage
+	// ConditionBackupConfigured is a check that gates Ready: it indicates
+	// whether the provider has successfully configured the backup feature on
+	// the instance engine. This condition is only set when
+	// Backup.Enabled=true; it remains absent otherwise. When False, the
+	// reason and message explain the configuration failure (e.g., storage
 	// resolution or PITR wiring error).
 	ConditionBackupConfigured = "BackupConfigured"
 
-	// ConditionDataSourceReady indicates the outcome of seeding an Instance
-	// from .spec.dataSource. The condition is set only when the Instance has
-	// a DataSource configured. Status=True means the source data has been
-	// fully restored into the new Instance; Status=False with the matching
-	// reason explains why the seeding is still in progress or has failed.
+	// ConditionMonitoringConfigured aggregates status.monitoring.destinations[]:
+	// False if any entry is not Accepted or Configured=False, else Unknown if
+	// any entry is Unknown or has no binding yet, else True. Its message lists
+	// "entry: reason" for every non-True entry. Absent when spec.monitoring
+	// has no destinations.
+	ConditionMonitoringConfigured = "MonitoringConfigured"
+
+	// ConditionMonitoringReady aggregates the Ready condition of
+	// status.monitoring.destinations[] the same way MonitoringConfigured
+	// aggregates Configured: False if any entry is Ready=False, else Unknown
+	// if any is Unknown, else True. It goes False when a destination is not
+	// Ready even though every entry is Configured. It never claims data
+	// flows and does not affect the Instance's Ready. Absent when
+	// spec.monitoring has no destinations.
+	ConditionMonitoringReady = "MonitoringReady"
+
+	// ConditionDataSourceReady is a check that gates Ready: it indicates the
+	// outcome of seeding an Instance from .spec.dataSource. The condition is
+	// set only when the Instance has a DataSource configured. Status=True
+	// means the source data has been fully restored into the new Instance,
+	// Unknown that seeding is in progress, and False that it cannot proceed
+	// or has failed, with the reason.
 	// The condition is sticky: once True it remains True for the lifetime of
 	// the Instance.
 	ConditionDataSourceReady = "DataSourceReady"
+
+	// ConditionComponentVersionDeprecated is a read-only, informational condition
+	// that is True while any of the Instance's effective component versions is
+	// flagged as deprecated in the installed Provider catalog. The message
+	// names the affected versions and, when scheduled, the provider release
+	// that removes them, so owners can remediate before that provider upgrade
+	// is attempted. It never blocks or mutates anything.
+	ConditionComponentVersionDeprecated = "ComponentVersionDeprecated"
+
+	// ConditionMaintenancePending is True while at least one disruptive
+	// action is held awaiting approval (listed in status.pendingMaintenance),
+	// and False once nothing is held. The database keeps running while the
+	// condition is True — a held action never affects availability.
+	ConditionMaintenancePending = "MaintenancePending"
+
+	// ConditionPodsScheduled is a check that gates Ready: False once a pod has
+	// waited more than a minute for a node, for example because a required
+	// anti-affinity needs more nodes than the cluster has. The message has
+	// one line per affected component and quotes the scheduler. Only set when
+	// the provider labels its pods.
+	ConditionPodsScheduled = "PodsScheduled"
+
+	// ConditionPodsReady is a check that gates Ready. It is Unknown while a
+	// pod is merely not Ready yet (reason NotReady), and False while a pod is
+	// in a back-off: CrashLoopBackOff, ImagePullBackOff or
+	// CreateContainerConfigError. A crash loop is read from the pod's restart
+	// history, so the check does not flap between crashes. The message has
+	// one line per affected component. Only set when the provider labels its
+	// pods.
+	ConditionPodsReady = "PodsReady"
+)
+
+// Reasons for the Ready condition. The reason is the status word clients show,
+// so besides the reasons below it takes the reason of the check that is False
+// (CrashLoopBackOff, Unschedulable, ...) or the type of the operation that is
+// running (Restoring, Upgrading, StorageResizing). The vocabulary is open:
+// clients must show a reason they do not know.
+const (
+	// ReasonCreating indicates the database is being brought up for the first
+	// time and nothing more specific is known.
+	ReasonCreating = "Creating"
+
+	// ReasonApplyingChanges indicates a database that has been up before is
+	// converging on its spec and no named operation is running.
+	ReasonApplyingChanges = "ApplyingChanges"
+
+	// ReasonDeleting indicates the Instance is being deleted.
+	ReasonDeleting = "Deleting"
+
+	// ReasonWaitingForBackups indicates the deletion of the Instance waits
+	// for its Backups, and any Restores, to be deleted first.
+	ReasonWaitingForBackups = "WaitingForBackups"
+
+	// ReasonWaitingForRestores indicates the deletion of the Instance waits
+	// for its Restores to be deleted first.
+	ReasonWaitingForRestores = "WaitingForRestores"
+
+	// ReasonReconcileError indicates the provider's Sync or Status call keeps
+	// failing.
+	ReasonReconcileError = "ReconcileError"
+
+	// ReasonProgressDeadlineExceeded indicates the Instance has been
+	// converging for longer than the progress deadline with no named
+	// operation running.
+	ReasonProgressDeadlineExceeded = "ProgressDeadlineExceeded"
+
+	// ReasonEngineError is the reason of a problem a provider reports without
+	// naming it.
+	ReasonEngineError = "EngineError"
+
+	// ReasonProviderNotFound indicates the Provider named by
+	// spec.providerRef does not exist. The provider is not called.
+	ReasonProviderNotFound = "ProviderNotFound"
+
+	// ReasonNotResponding is the reason of Unattended while the Provider
+	// exists but has not reported on the Instance's current generation.
+	ReasonNotResponding = "NotResponding"
+
+	// ReasonUserSecretNotFound indicates the Secret named by
+	// spec.userSecretRef does not exist. The provider is not called, so a new
+	// Instance waits instead of being seeded with generated credentials.
+	ReasonUserSecretNotFound = "UserSecretNotFound"
+
+	// ReasonValidationFailed indicates the provider rejected the spec. The
+	// message carries the provider's error.
+	ReasonValidationFailed = "ValidationFailed"
+
+	// ReasonInvalidReference indicates an object the Instance names exists but
+	// its contents don't fit the Instance, such as a user Secret missing a key
+	// the provider needs. The provider is not called.
+	ReasonInvalidReference = "InvalidReference"
+)
+
+// Reasons for the Available condition.
+const (
+	// ReasonAvailable indicates the endpoint serves requests.
+	ReasonAvailable = "Available"
+
+	// ReasonNotAvailable indicates the endpoint does not serve requests and
+	// the provider gave no more specific reason.
+	ReasonNotAvailable = "NotAvailable"
+
+	// ReasonNotCreated indicates the database has never been available.
+	ReasonNotCreated = "NotCreated"
+
+	// ReasonNotReported indicates the provider cannot tell whether clients
+	// can connect while the Instance is converging.
+	ReasonNotReported = "NotReported"
+
+	// ReasonLoadingData indicates the Instance is being seeded from a backup,
+	// so anything written now would be overwritten.
+	ReasonLoadingData = "LoadingData"
+)
+
+// Reasons shared by the checks and the summary conditions.
+const (
+	// ReasonResolved indicates every object the Instance names exists and fits.
+	ReasonResolved = "Resolved"
+
+	// ReasonSynced indicates the provider's last Sync and Status calls succeeded.
+	ReasonSynced = "Synced"
+
+	// ReasonHealthy indicates the provider reports no problem with the engine.
+	ReasonHealthy = "Healthy"
+
+	// ReasonNoProblems is the reason of NeedsAttention while it is False: no
+	// problem is observed.
+	ReasonNoProblems = "NoProblems"
+
+	// ReasonConverged is the reason of Reconciling and Stalled while they are
+	// False because the Instance is Ready.
+	ReasonConverged = "Converged"
+
+	// ReasonReconciling is the reason of Stalled while it is False because
+	// the Instance is still being worked on.
+	ReasonReconciling = "Reconciling"
+
+	// ReasonStalled is the reason of Reconciling while it is False because
+	// the Instance is stalled.
+	ReasonStalled = "Stalled"
+
+	// ReasonSeeding indicates a new Instance is being seeded from a backup.
+	ReasonSeeding = "Seeding"
+
+	// ReasonSucceeded indicates an operation finished successfully.
+	ReasonSucceeded = "Succeeded"
+)
+
+// Reasons for the PodsScheduled condition.
+const (
+	// ReasonScheduled indicates no pod has waited more than a minute for a node.
+	ReasonScheduled = "Scheduled"
+
+	// ReasonUnschedulable indicates a pod fits no node.
+	ReasonUnschedulable = "Unschedulable"
+)
+
+// Reasons for the PodsReady condition.
+const (
+	// ReasonReady indicates every pod is Ready.
+	ReasonReady = "Ready"
+
+	// ReasonCrashLoopBackOff indicates a container keeps exiting after it starts.
+	ReasonCrashLoopBackOff = "CrashLoopBackOff"
+
+	// ReasonImagePullBackOff indicates a container image cannot be pulled.
+	ReasonImagePullBackOff = "ImagePullBackOff"
+
+	// ReasonCreateContainerConfigError indicates a container cannot be created,
+	// typically because a Secret or ConfigMap it uses is missing.
+	ReasonCreateContainerConfigError = "CreateContainerConfigError"
+
+	// ReasonNotReady indicates a pod is not Ready for no reason listed above,
+	// for example while it starts.
+	ReasonNotReady = "NotReady"
+)
+
+// Reasons for the MaintenancePending condition.
+const (
+	// ReasonAwaitingApproval indicates at least one held action requires the
+	// owner to copy its approvalToken into spec.maintenance.approved before
+	// it can proceed.
+	ReasonAwaitingApproval = "AwaitingApproval"
+
+	// ReasonNoActionsPending indicates no disruptive action is currently
+	// held; everything the provider requested was within the Instance's
+	// standing tolerance or has been applied.
+	ReasonNoActionsPending = "NoActionsPending"
+
+	// ReasonRetriesExhausted indicates an approved disruptive action kept
+	// failing and the runtime stopped retrying it so a crash-looping
+	// provider cannot repeatedly disrupt the database. Changing
+	// spec.maintenance.approved re-arms the retries: set it to the pending
+	// action's token (for actions auto-approved by autoApproveUpTo), or
+	// clear and re-set it.
+	ReasonRetriesExhausted = "RetriesExhausted"
+)
+
+// Reasons for the BackupConfigured condition set by the provider-runtime before
+// it calls the provider. Providers set their own reasons through
+// BackupConfigError.
+const (
+	// ReasonBackupClassNotFound indicates the BackupClass named by
+	// spec.backup.classRef does not exist.
+	ReasonBackupClassNotFound = "BackupClassNotFound"
+
+	// ReasonBackupClassIncompatible indicates the BackupClass named by
+	// spec.backup.classRef is Incompatible with the Instance's provider in
+	// its status.providers, or has no entry for it there.
+	ReasonBackupClassIncompatible = "BackupClassIncompatible"
+
+	// ReasonBackupClassPending indicates the compatibility of the BackupClass
+	// named by spec.backup.classRef with the Instance's provider is not
+	// published for the class's current generation yet, or is Pending, as
+	// while the provider has not claimed the class. The Instance is held
+	// until it is Compatible.
+	ReasonBackupClassPending = "BackupClassPending"
+
+	// ReasonBackupStorageNotFound indicates a BackupStorage named in
+	// spec.backup.storages does not exist in the Instance's namespace.
+	ReasonBackupStorageNotFound = "BackupStorageNotFound"
+
+	// ReasonBackupStorageNotAccepted indicates a BackupStorage named in
+	// spec.backup.storages is not Accepted by its BackupStorageClass.
+	ReasonBackupStorageNotAccepted = "BackupStorageNotAccepted"
+
+	// ReasonBackupStorageIncompatible indicates the Instance's BackupClass
+	// cannot write to a BackupStorage named in spec.backup.storages: the
+	// storage's verdict for the class in status.backupClasses is
+	// Incompatible.
+	ReasonBackupStorageIncompatible = "BackupStorageIncompatible"
+
+	// ReasonBackupStorageVerdictPending indicates the verdict of a
+	// BackupStorage named in spec.backup.storages for the Instance's
+	// BackupClass is Pending, or predates a change of the storage, the class
+	// or its BackupStorageClass. The entry is held until core publishes a
+	// current verdict.
+	ReasonBackupStorageVerdictPending = "BackupStorageVerdictPending"
+
+	// ReasonBackupStorageLocationChanged indicates the path a storage entry
+	// renders to differs from the one recorded in status.backup.storages,
+	// for example because the BackupStorage was recreated elsewhere.
+	ReasonBackupStorageLocationChanged = "BackupStorageLocationChanged"
+
+	// ReasonUnsupportedParameter indicates a BackupStorage sets a parameter
+	// the provider does not know or cannot honour.
+	ReasonUnsupportedParameter = "UnsupportedParameter"
+
+	// ReasonImplementationUnsupported indicates the engine does not support
+	// the implementation a BackupStorage names.
+	ReasonImplementationUnsupported = "ImplementationUnsupported"
+
+	// ReasonTLSOptionUnsupported indicates the engine cannot honour the TLS
+	// settings of a BackupStorage.
+	ReasonTLSOptionUnsupported = "TLSOptionUnsupported"
+
+	// ReasonBackupStoragesUnusable indicates more than one entry of
+	// spec.backup.storages is not configured; status.backup.storages names
+	// each entry's reason.
+	ReasonBackupStoragesUnusable = "BackupStoragesUnusable"
+)
+
+// Reasons for the MonitoringConfigured condition.
+const (
+	// ReasonMonitoringConfigured indicates every destination is Configured.
+	ReasonMonitoringConfigured = "MonitoringConfigured"
+
+	// ReasonMonitoringNotConfigured indicates at least one destination is
+	// not Accepted or not Configured.
+	ReasonMonitoringNotConfigured = "MonitoringNotConfigured"
+
+	// ReasonMonitoringPending indicates at least one destination has not
+	// reported yet.
+	ReasonMonitoringPending = "MonitoringPending"
+
+	// ReasonMonitoringIntegrationUnsupported indicates the provider
+	// implements no monitoring interface, so no destination can be served.
+	ReasonMonitoringIntegrationUnsupported = "MonitoringIntegrationUnsupported"
+)
+
+// Reasons for the MonitoringReady condition, besides ReasonMonitoringPending
+// and ReasonMonitoringIntegrationUnsupported.
+const (
+	// ReasonMonitoringReady indicates every destination is Ready.
+	ReasonMonitoringReady = "MonitoringReady"
+
+	// ReasonMonitoringNotReady indicates at least one destination is not
+	// Ready.
+	ReasonMonitoringNotReady = "MonitoringNotReady"
 )
 
 // Reasons for the DataSourceReady condition.
@@ -650,9 +1149,39 @@ const (
 	ReasonDataSourceStorageMismatch = "StorageMismatch"
 
 	// ReasonDataSourceClassUnsupported indicates the source Backup's
-	// BackupClass either does not exist, is not ProviderManaged, or does not
-	// list the target Instance's provider in SupportedProviders.
+	// BackupClass either does not exist or is Incompatible with the target
+	// Instance's provider in its status.providers.
 	ReasonDataSourceClassUnsupported = "BackupClassUnsupported"
+
+	// ReasonDataSourceClassPending indicates the compatibility of the source
+	// Backup's BackupClass with the target Instance's provider is not
+	// published for the class's current generation yet, or is Pending.
+	ReasonDataSourceClassPending = "BackupClassPending"
+
+	// ReasonDataSourceUserSecretMismatch indicates the restore failed terminally
+	// because the credentials in the Secret named by spec.userSecretRef differ
+	// from the users stored in the source backup data, so the engine cannot
+	// authenticate against the restored data. Like every False
+	// DataSourceReady reason, it is also propagated to Ready.
+	ReasonDataSourceUserSecretMismatch = "UserSecretMismatch"
+)
+
+// Reasons for the ComponentVersionDeprecated condition.
+const (
+	// ReasonScheduledForRemoval indicates at least one effective component
+	// version is deprecated in the installed Provider catalog and is dropped
+	// in a future provider release named in the condition message.
+	ReasonScheduledForRemoval = "ScheduledForRemoval"
+
+	// ReasonVersionsUnsupported indicates at least one effective component
+	// version is no longer supported by the installed Provider catalog at
+	// all — past its removal release or absent entirely. Upgrade the
+	// database to a supported version.
+	ReasonVersionsUnsupported = "VersionsUnsupported"
+
+	// ReasonVersionsSupported indicates every effective component version is
+	// fully supported by the installed Provider catalog.
+	ReasonVersionsSupported = "VersionsSupported"
 )
 
 // Reasons for the StorageResizing condition.
@@ -703,24 +1232,50 @@ const (
 	ReasonUpgradeFailed = "UpgradeFailed"
 )
 
+// ComponentStatus counts the pods of one component.
 type ComponentStatus struct {
-	// PodRefs references the Pods backing this component.
+	// Name is a key of spec.components.
+	Name string `json:"name"`
+	// Selector selects the component's pods in the Instance's namespace, in
+	// the form kubectl get pods -l accepts.
 	// +optional
-	PodRefs []common.ObjectRef `json:"podRefs,omitempty"`
-	Total   *int32             `json:"total,omitempty"`
-	Ready   *int32             `json:"ready,omitempty"`
-	State   string             `json:"state,omitempty"`
+	Selector string `json:"selector,omitempty"`
+	// Replicas is the number of the component's pods that are not terminating.
+	// +optional
+	Replicas *int32 `json:"replicas,omitempty"`
+	// ReadyReplicas is the number of those pods that are Ready.
+	// +optional
+	ReadyReplicas *int32 `json:"readyReplicas,omitempty"`
+	// DesiredReplicas is how many pods the component will have once the
+	// current generation has converged, as the provider reports it. It
+	// describes status.observedGeneration: it is absent until the provider
+	// reports for that generation, during deletion, and for providers that
+	// don't report it; clients then show readyReplicas over replicas. Zero is
+	// a real target, for example a model scaled to zero. A cluster paused
+	// outside OpenEverest keeps its target, so it reads 0 of N; one stopped
+	// through its spec has a target of zero.
+	//
+	// It is meant for display. When a component sums several groups, such as
+	// the replica sets of every shard, it cannot tell whether each group has
+	// a majority.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	DesiredReplicas *int32 `json:"desiredReplicas,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=in;inst
+// +kubebuilder:selectablefield:JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerRef.name"
 // +kubebuilder:printcolumn:name="Version",type="string",JSONPath=".status.version"
-// +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase"
+// +kubebuilder:printcolumn:name="Available",type="string",JSONPath=".status.conditions[?(@.type==\"Available\")].status"
+// +kubebuilder:printcolumn:name="Status",type="string",JSONPath=".status.conditions[?(@.type==\"Ready\")].reason"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase",priority=1
+// +kubebuilder:printcolumn:name="Stalled",type="string",JSONPath=".status.conditions[?(@.type==\"Stalled\")].status",priority=1
 // +kubebuilder:printcolumn:name="Topology",type="string",JSONPath=".spec.topology.type",priority=1
-// +kubebuilder:printcolumn:name="Message",type="string",JSONPath=".status.message",priority=1
+// +kubebuilder:printcolumn:name="Message",type="string",JSONPath=".status.conditions[?(@.type==\"Ready\")].message",priority=1
 
 // Instance is the Schema for the instances API
 type Instance struct {
@@ -729,8 +1284,10 @@ type Instance struct {
 	metav1.ObjectMeta `json:"metadata,omitzero"`
 
 	// +required
+	// +kubebuilder:validation:XValidation:rule="self.providerRef == oldSelf.providerRef",message="spec.providerRef is immutable: delete the Instance and create it again with the provider you want"
 	Spec InstanceSpec `json:"spec"`
 	// +optional
+	// +kubebuilder:default={}
 	Status InstanceStatus `json:"status,omitzero"`
 }
 
