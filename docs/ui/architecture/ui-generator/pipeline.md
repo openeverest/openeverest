@@ -91,7 +91,7 @@ flowchart TD
   - **`buildShapeFromComponents`** — `ZOD_SCHEMA_MAP[uiType]` (base zod type) +
     `applyValidationFromSchema` (min/max/regex/required/…) + CEL expression collection. A field
     without `validation` is optional, like a validated field without `required: true`.
-    A `map` field gets `buildMapFieldSchema` (`utils/map-field/`) even without `validation`: it
+  - **Map-field validation** — A `map` field gets `buildMapFieldSchema` (`utils/map-field/`) even without `validation`: it
     validates the rows the form keeps against the row's own fields (their shape built by this same
     `buildShapeFromComponents`), plus a unique key, a key in every filled row, and `required` /
     `min` / `max` on filled rows. Empty rows pass. A count issue goes to the map's
@@ -103,6 +103,11 @@ flowchart TD
     (marked in the form data, see [Render](#4-render)) is checked against `toAddedMapRow(row)`,
     the row with its fields' `disabled` cleared, so the field's rules apply to it. A disabled map
     skips validation whole, added rows too.
+  - **Select validation without static options** — For selects backed by `dataSource`
+    or with an empty `options` array, validation respects `validation.required`.
+    Required selects reject empty values with "Field is required", while optional
+    selects allow empty or missing values. Selects with predefined options
+    continue to validate against their allowed values.
   - **`convertToNestedSchema`** — flat fields → nested `z.object`. A parent object is optional when
     all of its fields are, so edit mode accepts an instance that lacks it (e.g. no
     `spec.components.engine.parameters` when Engine configuration is unset).
@@ -488,4 +493,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-11-27
+- Last updated: 2026-11-29
