@@ -16,9 +16,16 @@ import {
   Component,
   FieldType,
 } from 'components/ui-generator/ui-generator.types';
+import { getFieldCodec } from '../field-codecs';
 
 // A Secret is namespaced, so a cluster-wide schema can't name a default one.
-export const getSchemaDefault = (component: Component): unknown =>
-  component.uiType === FieldType.Secret || !('fieldParams' in component)
-    ? undefined
-    : component.fieldParams?.defaultValue;
+// A field whose default is written in the API shape, like a map's, reads it
+// the way the form keeps it.
+export const getSchemaDefault = (component: Component): unknown => {
+  if (component.uiType === FieldType.Secret || !('fieldParams' in component)) {
+    return undefined;
+  }
+  const defaultValue = component.fieldParams?.defaultValue;
+  const { defaultToForm } = getFieldCodec(component) ?? {};
+  return defaultToForm ? defaultToForm(defaultValue) : defaultValue;
+};

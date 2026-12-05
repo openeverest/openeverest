@@ -128,7 +128,7 @@ func createSecret(
 	case http.StatusConflict:
 		return fmt.Errorf("secret %q already exists in namespace %q: reference it with --%s, or delete it first", name, namespace, refFlag)
 	}
-	if msg, ok := clienterr.Message(resp.JSON400, resp.JSON403, resp.JSON404, resp.JSON500); ok {
+	if msg, ok := clienterr.Message(resp.JSON400, clienterr.FromForbiddenError(resp.JSON403), resp.JSON404, resp.JSON500); ok {
 		return fmt.Errorf("server error creating secret %q: %s", name, msg)
 	}
 	return fmt.Errorf("unexpected response creating secret %q: %s", name, resp.Status())
@@ -153,7 +153,7 @@ func (cr *CreateRunner) deleteSecrets(ctx context.Context, c *client.ClientWithR
 		reason := fmt.Sprint(err)
 		if err == nil {
 			reason = resp.Status()
-			if msg, ok := clienterr.Message(resp.JSON403, resp.JSON500); ok {
+			if msg, ok := clienterr.Message(clienterr.FromForbiddenError(resp.JSON403), resp.JSON500); ok {
 				reason = msg
 			}
 		}

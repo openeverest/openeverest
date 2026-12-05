@@ -20,8 +20,6 @@ import (
 	"errors"
 	"fmt"
 
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
@@ -33,7 +31,7 @@ import (
 func (h *rbacHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
 	list, err := h.next.ListBackups(ctx, cluster, namespace, params)
 	if err != nil {
-		return nil, fmt.Errorf("ListBackups failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListBackups failed: %w", err), &backupv1alpha1.BackupList{}, cluster, rbac.ActionRead, rbac.ResourceBackups)
 	}
 
 	filtered := make([]backupv1alpha1.Backup, 0, len(list.Items))
@@ -55,17 +53,19 @@ func (h *rbacHandler) ListBackups(ctx context.Context, cluster, namespace string
 //   - Instance origin: backups read on the Instance.
 //   - External origin: namespace-wide backups read and read on its BackupStorage.
 //
-// Not found and denied both return ErrInsufficientPermissions to prevent name
-// probing.
+// Not found and denied are answered alike, naming no grant, to prevent name
+// probing and to keep the backup's instance from showing.
 func (h *rbacHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error) {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceBackups, rbac.ActionRead); err != nil {
+		return nil, err
+	}
 	backup, err := h.next.GetBackup(ctx, cluster, namespace, name)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil, ErrInsufficientPermissions
-		}
-		return nil, fmt.Errorf("GetBackup failed: %w", err)
+		return nil, h.fetchError(ctx, fmt.Errorf("GetBackup failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceBackups)
 	}
-	if err := h.enforceReadBackup(ctx, cluster, backup); err != nil {
+	if err := h.enforceReadBackup(ctx, cluster, backup); errors.Is(err, ErrInsufficientPermissions) {
+		return nil, notFoundOrDenied()
+	} else if err != nil {
 		return nil, err
 	}
 	return backup, nil
@@ -86,15 +86,19 @@ func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *
 	if ref := backup.Spec.Origin.InstanceRef; ref != nil {
 		object = rbac.ClusterNamespacedObjectName(cluster, namespace, ref.Name)
 	}
-	if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionCreate, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceBackups, rbac.ActionCreate, object); err != nil {
 		return nil, err
 	}
+	var denied denials
 	storageObject := rbac.ClusterNamespacedObjectName(cluster, namespace, backup.Spec.StorageRef.Name)
-	if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, storageObject); err != nil {
+	if err := denied.add(h.requireRef(ctx, "spec.storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, storageObject)); err != nil {
 		return nil, err
 	}
 	classObject := rbac.ClusterObjectName(cluster, backup.Spec.ClassRef.Name)
-	if err := h.enforce(ctx, rbac.ResourceBackupClasses, rbac.ActionRead, classObject); err != nil {
+	if err := denied.add(h.requireRef(ctx, "spec.classRef.name", rbac.ResourceBackupClasses, rbac.ActionRead, classObject)); err != nil {
+		return nil, err
+	}
+	if err := denied.err(); err != nil {
 		return nil, err
 	}
 	return h.next.CreateBackup(ctx, cluster, backup)
@@ -105,21 +109,21 @@ func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *
 //   - External origin: namespace-wide backups delete. No storage check, since
 //     external backups are always Retain and deletion leaves the data intact.
 //
-// Not found and denied both return ErrInsufficientPermissions to prevent name
-// probing.
+// Not found and denied are answered alike, naming no grant, to prevent name
+// probing and to keep the backup's instance from showing.
 func (h *rbacHandler) DeleteBackup(ctx context.Context, cluster, namespace, name string, params *api.DeleteBackupParams) error {
+	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceBackups, rbac.ActionDelete); err != nil {
+		return err
+	}
 	backup, err := h.next.GetBackup(ctx, cluster, namespace, name)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return ErrInsufficientPermissions
-		}
-		return fmt.Errorf("GetBackup failed: %w", err)
+		return h.fetchError(ctx, fmt.Errorf("GetBackup failed: %w", err), cluster, rbac.ActionDelete, rbac.ResourceBackups)
 	}
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, "*")
 	if ref := backup.Spec.Origin.InstanceRef; ref != nil {
 		object = rbac.ClusterNamespacedObjectName(cluster, namespace, ref.Name)
 	}
-	if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionDelete, object); err != nil {
+	if err := h.requireFetched(ctx, rbac.ResourceBackups, rbac.ActionDelete, object); err != nil {
 		return err
 	}
 	return h.next.DeleteBackup(ctx, cluster, namespace, name, params)

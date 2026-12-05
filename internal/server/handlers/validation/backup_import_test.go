@@ -30,6 +30,7 @@ import (
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/contract/referents"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
@@ -156,7 +157,7 @@ func TestCreateBackupImport_Validation(t *testing.T) {
 			}
 
 			ctx, warnings := kubernetes.WithWarningCollector(ctx)
-			_, err := handler.CreateBackupImport(ctx, "prod", tt.backupImport)
+			_, err := handler.CreateBackupImport(ctx, k8shandler.ServedClusterName, tt.backupImport)
 			if tt.err != "" {
 				require.ErrorContains(t, err, tt.err)
 				require.ErrorIs(t, err, ErrInvalidRequest)

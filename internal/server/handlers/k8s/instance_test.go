@@ -76,8 +76,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("named member changes and the rest survives", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"components":{"engine":{"replicas":5}}}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"components":{"engine":{"replicas":5}}}}`),
+		)
 		require.NoError(t, err)
 
 		require.NotNil(t, result.Spec.Components["engine"].Replicas)
@@ -95,8 +96,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
 			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
 		})
-		result, err := newHandler().PatchInstance(userCtx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"version":"8.1"}}`))
+		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"version":"8.1"}}`),
+		)
 		require.NoError(t, err)
 
 		assert.Equal(t, "user", result.Annotations[events.AnnotationActorType])
@@ -106,8 +108,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("no JWT leaves no empty stamp", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"version":"8.1"}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"version":"8.1"}}`),
+		)
 		require.NoError(t, err)
 
 		assert.NotContains(t, result.Annotations, events.AnnotationActorType)
@@ -119,8 +122,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
 			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
 		})
-		result, err := newHandler().PatchInstance(userCtx, "prod", "ns1", "db1",
-			[]byte(`{"metadata":{"annotations":{"team.example.com/owner":null}}}`))
+		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"metadata":{"annotations":{"team.example.com/owner":null}}}`),
+		)
 		require.NoError(t, err)
 
 		assert.NotContains(t, result.Annotations, "team.example.com/owner")
@@ -130,8 +134,9 @@ func TestK8s_PatchInstance(t *testing.T) {
 	t.Run("null removes a member", func(t *testing.T) {
 		t.Parallel()
 
-		result, err := newHandler().PatchInstance(ctx, "prod", "ns1", "db1",
-			[]byte(`{"spec":{"components":{"engine":{"replicas":null}}}}`))
+		result, err := newHandler().PatchInstance(ctx, ServedClusterName, "ns1", "db1",
+			[]byte(`{"spec":{"components":{"engine":{"replicas":null}}}}`),
+		)
 		require.NoError(t, err)
 
 		assert.Nil(t, result.Spec.Components["engine"].Replicas)
