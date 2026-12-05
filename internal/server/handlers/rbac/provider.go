@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev1alpha1.ProviderList, error) {
 	list, err := h.next.ListProviders(ctx, cluster)
 	if err != nil {
-		return nil, fmt.Errorf("ListProviders failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListProviders failed: %w", err), &corev1alpha1.ProviderList{}, cluster, rbac.ActionRead, rbac.ResourceProviders)
 	}
 	filtered := make([]corev1alpha1.Provider, 0, len(list.Items))
 	for _, p := range list.Items {
@@ -47,7 +47,7 @@ func (h *rbacHandler) ListProviders(ctx context.Context, cluster string) (*corev
 // GetProvider returns a provider, gated by RBAC.
 func (h *rbacHandler) GetProvider(ctx context.Context, cluster, name string) (*corev1alpha1.Provider, error) {
 	object := rbac.ClusterObjectName(cluster, name)
-	if err := h.enforce(ctx, rbac.ResourceProviders, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceProviders, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	return h.next.GetProvider(ctx, cluster, name)

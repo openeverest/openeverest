@@ -12,31 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { InstancePreset, InstancePresetList } from 'shared-types/api.types';
+import { InstancePresetList } from 'shared-types/api.types';
 import { api } from './api';
 
 export const getInstancePresetsFn = async (
   clusterName: string,
+  namespace: string,
   provider?: string
 ) => {
   const query = provider ? `?provider=${encodeURIComponent(provider)}` : '';
   const response = await api.get<InstancePresetList>(
-    `clusters/${clusterName}/instance-presets${query}`
-  );
-  return response.data;
-};
-
-// Resolve fills the preset spec with namespace defaults (e.g. default
-// StorageClass) so it can be used verbatim as an Instance spec.
-export const resolveInstancePresetFn = async (
-  clusterName: string,
-  name: string,
-  namespace: string
-) => {
-  const response = await api.get<InstancePreset>(
-    `clusters/${clusterName}/instance-presets/${name}/resolve?namespace=${encodeURIComponent(
-      namespace
-    )}`
+    `clusters/${clusterName}/namespaces/${namespace}/instance-presets${query}`
   );
   return response.data;
 };

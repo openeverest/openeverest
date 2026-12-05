@@ -13,10 +13,11 @@
 // limitations under the License.
 
 export { CardPicker } from './card-picker';
+export { SelectableCard } from './selectable-card';
 export { flattenToSearchText } from './card-picker.utils';
 export type {
+  CardPickerBadge,
   CardPickerItem,
   CardPickerMessages,
-  CardPickerStatus,
   CardPickerProps,
 } from './card-picker.types';

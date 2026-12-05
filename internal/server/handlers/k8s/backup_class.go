@@ -24,12 +24,32 @@ import (
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 )
 
-// ListBackupClasses returns list of backup classes.
-func (h *k8sHandler) ListBackupClasses(ctx context.Context, cluster string) (*backupv1alpha1.BackupClassList, error) {
-	return h.kubeConnector.ListBackupClasses(ctx)
+// ListBackupClasses returns the backup classes, only those that provider
+// executes when it is set.
+func (h *k8sHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1alpha1.BackupClassList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	list, err := kc.ListBackupClasses(ctx)
+	if err != nil || provider == "" {
+		return list, err
+	}
+	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
+	for _, bc := range list.Items {
+		if bc.Spec.ExecutorProvider() == provider {
+			filtered = append(filtered, bc)
+		}
+	}
+	list.Items = filtered
+	return list, nil
 }
 
 // GetBackupClass returns backup class that matches the criteria.
 func (h *k8sHandler) GetBackupClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupClass, error) {
-	return h.kubeConnector.GetBackupClass(ctx, types.NamespacedName{Name: name})
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.GetBackupClass(ctx, types.NamespacedName{Name: name})
 }

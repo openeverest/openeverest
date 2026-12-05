@@ -23,6 +23,9 @@ import { addZeroToSingleDigit } from 'components/time-selection/time-selection.u
 
 export const Messages = {
   title: 'Summary',
+  monitoring: 'Monitoring',
+  noMonitoring: 'Not configured',
+  noBackupSchedules: 'No backup schedules',
 };
 
 export const getTimeSelectionPreviewMessage = ({

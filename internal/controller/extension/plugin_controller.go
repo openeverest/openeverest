@@ -24,15 +24,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 )
 
 const (
-	pluginFinalizer = "plugin.core.openeverest.io/finalizer"
-
 	// ConditionTypeAvailable is True when the Plugin CR is valid and the
 	// backend (if declared) was reachable at last check.
 	ConditionTypeAvailable = "Available"
@@ -50,12 +47,13 @@ const (
 // PluginReconciler reconciles a Plugin object
 //
 // Phase 1 responsibilities:
-//   - Add/remove a finalizer so we can react to deletion.
 //   - Validate required fields (displayName) and surface errors as status conditions.
 //   - Set Available/Ready status conditions based on spec.enabled and spec.backend.
 //
 // Phase 2+ will add: serviceRef DNS resolution, health checks, RBAC auto-provisioning.
 // Phase 3+ will add: daemon token minting, NetworkPolicy generation.
+// Clean up what those phases create through owner references rather than a
+// finalizer, so deleting a Plugin never depends on the controller running.
 type PluginReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
@@ -63,7 +61,6 @@ type PluginReconciler struct {
 
 // +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins/finalizers,verbs=update
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -78,28 +75,8 @@ func (r *PluginReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	// --- Deletion path ---
 	if !plugin.GetDeletionTimestamp().IsZero() {
-		if controllerutil.ContainsFinalizer(plugin, pluginFinalizer) {
-			// Phase 2+: revoke tokens, remove auto-provisioned RBAC/NetworkPolicy here.
-			controllerutil.RemoveFinalizer(plugin, pluginFinalizer)
-			if err := r.Client.Update(ctx, plugin); err != nil {
-				return ctrl.Result{}, fmt.Errorf("failed to remove finalizer: %w", err)
-			}
-		}
 		return ctrl.Result{}, nil
-	}
-
-	// --- Ensure finalizer ---
-	if !controllerutil.ContainsFinalizer(plugin, pluginFinalizer) {
-		controllerutil.AddFinalizer(plugin, pluginFinalizer)
-		if err := r.Client.Update(ctx, plugin); err != nil {
-			return ctrl.Result{}, fmt.Errorf("failed to add finalizer: %w", err)
-		}
-		// Re-fetch after update so we work with the latest resourceVersion.
-		if err := r.Client.Get(ctx, req.NamespacedName, plugin); err != nil {
-			return ctrl.Result{}, client.IgnoreNotFound(err)
-		}
 	}
 
 	// --- Reconcile status conditions ---

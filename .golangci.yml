@@ -33,6 +33,27 @@ linters:
               desc: use "errors" instead
             - pkg: github.com/gogo/protobuf/proto
               desc: use "github.com/golang/protobuf/proto" instead
+        # provider-runtime is the SDK extensions link. Code that core and
+        # extensions both run is part of what extensions depend on, so it
+        # lives in the versioned contract packages; keeping core off
+        # provider-runtime also lets provider-runtime be released on its own.
+        provider-runtime:
+          files:
+            - $all
+            - '!**/provider-runtime/**'
+          deny:
+            - pkg: github.com/openeverest/openeverest/v2/provider-runtime
+              desc: core must not import provider-runtime; move what both sides run to github.com/openeverest/openeverest/v2/contract/...
+        # The policy engine is internal to pkg/rbac (spec 013 §4.11):
+        # everything else checks access through rbac.Authorizer, so the
+        # engine can be replaced without touching its callers.
+        casbin:
+          files:
+            - $all
+            - '!**/pkg/rbac/**'
+          deny:
+            - pkg: github.com/casbin
+              desc: use rbac.Authorizer; only pkg/rbac may use the policy engine
     errcheck:
       exclude-functions:
         - fmt.Fprint

@@ -15,22 +15,47 @@
 package server
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"path"
+	"slices"
 	"strings"
 
-	"github.com/casbin/casbin/v2"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
-	"go.uber.org/zap"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
+	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
+)
+
+// pluginProxyPath is the route every request to a plugin's backend goes
+// through. It is hand-registered rather than generated because the wildcard
+// sub-path spans multiple segments (the generators would collapse {path} into
+// echo's single-segment :path). Discovery endpoints (list and context) go
+// through the generated OpenAPI + RBAC chain instead.
+const pluginProxyPath = "/v1/clusters/:cluster/plugins/:name"
+
+// pluginContextKey carries the Plugin that declaredAssetOr already read to
+// authedProxyHandler, so a request does not read it from the API server twice.
+const pluginContextKey = "everest.plugin"
+
+// pluginErrorKey is the JSON field the plugin proxy reports its own errors in.
+const pluginErrorKey = "error"
+
+var (
+	errUnauthenticated = errors.New("unauthenticated")
+	// errBackendCredentialsUnsupported is returned for a plugin that names a
+	// credentials Secret: Plugin is cluster-scoped and SecretRef has no
+	// namespace, so the Secret cannot be resolved. Proxying without it would
+	// silently send the backend unauthenticated requests.
+	errBackendCredentialsUnsupported = errors.New("plugin backend credentials are not supported yet")
 )
 
 // pluginProxy handles plugin discovery and reverse-proxying.
@@ -38,124 +63,245 @@ import (
 // so newly created/deleted CRs take effect immediately.
 type pluginProxy struct {
 	kubeConnector kubernetes.KubernetesConnector
-	enforcer      casbin.IEnforcer
+	authorizer    rbac.Authorizer
+	tokens        *plugintoken.Service
 }
 
-func newPluginProxy(ctx context.Context, log *zap.SugaredLogger, kc kubernetes.KubernetesConnector) (*pluginProxy, error) {
-	enf, err := rbac.NewEnforcerWithRefresh(ctx, kc, log)
-	if err != nil {
-		return nil, err
+// registerPluginProxyRoutes wires the plugin proxy. Every method, GET
+// included, goes through authMW and needs plugins:use on {cluster}/{name}.
+// The one exception is a GET or HEAD for one of the plugin's declared static
+// assets (its frontend bundle and icons): the UI loads those with import()
+// and <img>, which cannot carry a bearer token, and their contents are public
+// by declaration (spec 013 §4.2).
+func registerPluginProxyRoutes(e *echo.Echo, pp *pluginProxy, authMW ...echo.MiddlewareFunc) {
+	authed := echo.HandlerFunc(pp.authedProxyHandler)
+	for _, mw := range slices.Backward(authMW) {
+		authed = mw(authed)
 	}
-	return &pluginProxy{kubeConnector: kc, enforcer: enf}, nil
+	e.Any(pluginProxyPath, servedClusterOnly(authed))
+	e.Any(pluginProxyPath+"/*", servedClusterOnly(pp.declaredAssetOr(authed)))
 }
 
-// canUsePlugin returns true when the caller has the "use" verb on
-// "plugin/<name>". Admins that have "*" on "plugins" are also permitted.
-func (pp *pluginProxy) canUsePlugin(c echo.Context, name string) (bool, error) {
-	user, err := rbac.GetUser(c.Request().Context())
-	if err != nil {
-		return false, err
+// servedClusterOnly answers 404 for any cluster but the one this server
+// serves. Every plugin request reaches the same backend whatever its
+// {cluster}, so a request naming another cluster, or this one spelled
+// differently ("%6Dain"), must not be authorised against that cluster's
+// policy.
+func servedClusterOnly(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if c.Param("cluster") != k8shandler.ServedClusterName {
+			return echo.NewHTTPError(http.StatusNotFound, "cluster not found")
+		}
+		return next(c)
 	}
-	// resource is "plugin/<name>" per the design (§9.2).
-	resource := "plugin/" + name
-	for _, sub := range append([]string{user.Subject}, user.Groups...) {
-		// Direct "use" grant on the specific plugin.
-		if ok, err := pp.enforcer.Enforce(sub, resource, rbac.ActionUse, "*"); err != nil {
-			return false, err
-		} else if ok {
-			return true, nil
+}
+
+// declaredAssetOr serves a GET or HEAD for one of the plugin's declared
+// static assets without authentication, and hands every other request to
+// authed. A request it cannot match, for a plugin that does not exist
+// included, goes to authed and gets 401. It looks the plugin up before
+// authenticating, so a public 200 on an asset does show that the plugin is
+// installed; its declared assets are public anyway.
+func (pp *pluginProxy) declaredAssetOr(authed echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		req := c.Request()
+		// The UI requests assets by their plain URLs; an escaped path is
+		// never one of them, and comparing it decoded could forward a
+		// different path than the one that matched.
+		if (req.Method != http.MethodGet && req.Method != http.MethodHead) || req.URL.RawPath != "" {
+			return authed(c)
 		}
-		// Wildcard "use" grant (e.g. "plugin/*" → use).
-		if ok, err := pp.enforcer.Enforce(sub, "plugin/*", rbac.ActionUse, "*"); err != nil {
-			return false, err
-		} else if ok {
-			return true, nil
+		plugin, err := pp.kubeConnector.GetPlugin(req.Context(), pluginKey(c.Param("name")))
+		if err != nil {
+			return authed(c)
 		}
-		// Admin shortcut: "*" action on "plugins" resource also grants use.
-		if ok, err := pp.enforcer.Enforce(sub, rbac.ResourcePlugins, rbac.ActionAll, rbac.ClusterObjectName(c.Param("cluster"), name)); err != nil {
-			return false, err
-		} else if ok {
-			return true, nil
+		c.Set(pluginContextKey, plugin)
+		if !plugin.Spec.Enabled || plugin.Spec.Backend == nil {
+			return authed(c)
+		}
+		target, err := pluginBackendURL(plugin.Spec.Backend)
+		if err != nil {
+			return authed(c)
+		}
+		if !slices.Contains(declaredAssetURLs(c.Param("cluster"), plugin), req.URL.Path) {
+			return authed(c)
+		}
+		if req.Header.Get("Upgrade") != "" {
+			return authed(c)
+		}
+		// An asset is a fixed file: nothing in the query or a body is meant
+		// for the backend, so an unauthenticated caller does not get to send
+		// either.
+		req.URL.RawQuery = ""
+		req.Body = http.NoBody
+		req.ContentLength = 0
+		return pp.doProxy(c, target, "")
+	}
+}
+
+// declaredAssetURLs returns the URLs of the static assets a plugin declares,
+// exactly as ListPlugins advertises them to the UI: its frontend bundle and
+// those of its icons served through the plugin proxy.
+func declaredAssetURLs(cluster string, plugin *pluginv1alpha1.Plugin) []string {
+	icons := []string{plugin.Spec.Icon}
+	if fe := plugin.Spec.Frontend; fe != nil {
+		for _, ep := range fe.ExtensionPoints {
+			icons = append(icons, ep.Icon)
 		}
 	}
-	return false, nil
+
+	proxied := k8shandler.PluginBasePath(cluster, plugin.Name) + "/"
+	urls := []string{k8shandler.PluginBundleURL(cluster, plugin)}
+	for _, icon := range icons {
+		if u := k8shandler.ResolvePluginAssetPath(cluster, plugin.Name, icon); strings.HasPrefix(u, proxied) {
+			urls = append(urls, u)
+		}
+	}
+	return urls
 }
 
-// proxyHandler reverse-proxies unauthenticated bundle-asset requests to a
-// plugin's backend (no RBAC) on the /v1/clusters/:cluster/plugins/:name/*
-// route.
-func (pp *pluginProxy) proxyHandler(c echo.Context) error {
-	return pp.doProxy(c)
-}
-
-// authedProxyHandler reverse-proxies requests to a plugin's backend with RBAC:
-// the caller must have the "use" verb on "plugin/<name>" (§9.2). Served on the
-// JWT-protected /v1/clusters/:cluster/plugins/:name group.
+// authedProxyHandler reverse-proxies a request to a plugin's backend once the
+// caller is authenticated and holds plugins:use on {cluster}/{name}. It
+// checks the permission before it looks the plugin up itself, so a caller
+// without it gets 403 whether or not the plugin exists.
 func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
-	name := c.Param("name")
-	allowed, err := pp.canUsePlugin(c, name)
-	if err != nil {
+	allowed, err := pp.canUsePlugin(c)
+	if errors.Is(err, errUnauthenticated) {
 		return echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
+	}
+	if err != nil {
+		return err
 	}
 	if !allowed {
 		return echo.NewHTTPError(http.StatusForbidden, "insufficient permissions")
 	}
-	return pp.doProxy(c)
-}
 
-// doProxy performs the actual reverse proxy to a plugin backend.
-func (pp *pluginProxy) doProxy(c echo.Context) error {
 	name := c.Param("name")
-
-	plugin, err := pp.kubeConnector.GetPlugin(c.Request().Context(), pluginKey(name))
-	if err != nil {
-		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "plugin not found: " + name,
-		})
+	plugin, ok := c.Get(pluginContextKey).(*pluginv1alpha1.Plugin)
+	if !ok {
+		plugin, err = pp.kubeConnector.GetPlugin(c.Request().Context(), pluginKey(name))
+		if err != nil {
+			return c.JSON(http.StatusNotFound, map[string]string{
+				pluginErrorKey: "plugin not found: " + name,
+			})
+		}
 	}
-
 	if !plugin.Spec.Enabled {
 		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "plugin is disabled: " + name,
+			pluginErrorKey: "plugin is disabled: " + name,
 		})
 	}
-
 	if plugin.Spec.Backend == nil {
 		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "plugin has no backend configured: " + name,
+			pluginErrorKey: "plugin has no backend configured: " + name,
 		})
 	}
-
-	targetURL, credToken, err := pp.resolveBackendURL(plugin.Spec.Backend)
+	target, err := pluginBackendURL(plugin.Spec.Backend)
+	if errors.Is(err, errBackendCredentialsUnsupported) {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{
+			pluginErrorKey: err.Error(),
+		})
+	}
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
-			"error": "cannot resolve plugin backend: " + err.Error(),
+			pluginErrorKey: "cannot resolve plugin backend: " + err.Error(),
 		})
 	}
-
-	target, err := url.Parse(targetURL)
+	delegatedToken, err := pp.mintDelegatedToken(c, plugin)
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{
-			"error": "invalid plugin backend URL",
-		})
+		return err
+	}
+	return pp.doProxy(c, target, delegatedToken)
+}
+
+// canUsePlugin reports whether the caller, or one of its groups, holds
+// plugins:use on {cluster}/{name}.
+func (pp *pluginProxy) canUsePlugin(c echo.Context) (bool, error) {
+	token, err := common.ExtractToken(c.Request().Context())
+	if err != nil {
+		return false, errors.Join(errUnauthenticated, err)
+	}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return false, errUnauthenticated
+	}
+	// Plugin credentials are for API calls, never for reaching another
+	// plugin through the proxy (spec 005 §4.12).
+	kind, err := plugintoken.PrincipalType(claims)
+	if err != nil {
+		return false, errors.Join(errUnauthenticated, err)
+	}
+	if kind != "" {
+		return false, nil
+	}
+	user, err := rbac.GetUser(c.Request().Context())
+	if err != nil {
+		return false, errors.Join(errUnauthenticated, err)
 	}
 
-	// Strip the prefix /v1/clusters/:cluster/plugins/:name from the request
-	// path before proxying.
-	prefix := path.Join("/v1/clusters", c.Param("cluster"), "plugins", name)
+	d, err := pp.authorizer.Decide(c.Request().Context(), user, rbac.Request{
+		Resource: rbac.ResourcePlugins,
+		Action:   rbac.ActionUse,
+		Object:   rbac.ClusterObjectName(c.Param("cluster"), c.Param("name")),
+	})
+	if err != nil {
+		return false, fmt.Errorf("enforce error: %w", err)
+	}
+	return d.Allowed, nil
+}
+
+// doProxy reverse-proxies the request to the plugin's backend. The caller's
+// Authorization header and cookies never reach the backend: they are
+// credentials for Everest, not for the plugin, and an externalUrl backend sits
+// outside the cluster (spec 013 §4.8). Nor do the forwarding headers the
+// caller sent (Forwarded, X-Forwarded-*, X-Real-IP): the backend gets the
+// client address and scheme Everest resolved through its trusted proxies, not
+// ones the caller claims. The backend cannot set cookies either: its
+// responses are served from the Everest origin, where a cookie would reach
+// every Everest endpoint.
+//
+// The backend path is the part of the request path after the plugin's base,
+// exactly as the caller escaped it, joined to the backend URL's own path.
+//
+// The user's identity travels in X-Everest-User as the delegated user token,
+// when there is one; any X-Everest-User the caller sent is always dropped
+// (spec 003 §10.2).
+func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken string) error {
+	rawSub := "/" + c.Param("*")
+	sub, err := url.PathUnescape(rawSub)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid path")
+	}
+	clientIP := c.RealIP()
+	scheme := c.Scheme()
 	proxy := &httputil.ReverseProxy{
-		Director: func(req *http.Request) {
-			req.URL.Scheme = target.Scheme
-			req.URL.Host = target.Host
-			req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
-			if req.URL.Path == "" {
-				req.URL.Path = "/"
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			out := pr.Out
+			out.URL.Path = sub
+			out.URL.RawPath = rawSub
+			pr.SetURL(target)
+			for name := range out.Header {
+				if strings.HasPrefix(name, "X-Forwarded-") {
+					out.Header.Del(name)
+				}
 			}
-			req.Host = target.Host
-			// Forward external-backend credentials if present.
-			if credToken != "" {
-				req.Header.Set("Authorization", "Bearer "+credToken)
+			out.Header.Del("X-Real-IP")
+			out.Header.Del("Authorization")
+			out.Header.Del("Cookie")
+			out.Header.Del(delegatedUserHeader)
+			if delegatedToken != "" {
+				out.Header.Set(delegatedUserHeader, delegatedToken)
 			}
+			pr.SetXForwarded()
+			// SetXForwarded names the immediate peer and its scheme, which
+			// behind an ingress are the load balancer's. Echo resolves the
+			// client's through the trusted-proxy configuration instead.
+			out.Header.Set("X-Forwarded-For", clientIP)
+			out.Header.Set("X-Forwarded-Proto", scheme)
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del("Set-Cookie")
+			return nil
 		},
 	}
 
@@ -163,22 +309,64 @@ func (pp *pluginProxy) doProxy(c echo.Context) error {
 	return nil
 }
 
-// resolveBackendURL returns the base URL and optional bearer token for the plugin backend.
+// mintDelegatedToken mints the delegated user token for the authenticated
+// caller of c and the Plugin named by the route.
+func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1.Plugin) (string, error) {
+	token, err := common.ExtractToken(c.Request().Context())
+	if err != nil {
+		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
+	}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
+	}
+	delegated, err := pp.tokens.MintDelegated(claims, plugintoken.PluginRef{
+		Cluster: common.LocalClusterName,
+		Name:    plugin.Name,
+		UID:     string(plugin.UID),
+	})
+	if err != nil {
+		return "", fmt.Errorf("mint delegated user token: %w", err)
+	}
+	return delegated, nil
+}
+
+// pluginBackendURL returns the base URL of the plugin's backend.
 // Priority: ServiceRef > ExternalURL.
-func (pp *pluginProxy) resolveBackendURL(backend *pluginv1alpha1.PluginBackend) (string, string, error) {
-	if backend.ServiceRef != nil {
+func pluginBackendURL(backend *pluginv1alpha1.PluginBackend) (*url.URL, error) {
+	if backend.CredentialsSecretRef != nil {
+		return nil, errBackendCredentialsUnsupported
+	}
+
+	var raw string
+	switch {
+	case backend.ServiceRef != nil:
 		ref := backend.ServiceRef
 		if ref.Namespace == "" || ref.Name == "" || ref.Port == 0 {
-			return "", "", fmt.Errorf("serviceRef is missing namespace, name, or port")
+			return nil, errors.New("serviceRef is missing namespace, name, or port")
 		}
 		// Standard in-cluster DNS: <name>.<namespace>.svc.cluster.local
-		u := fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", ref.Name, ref.Namespace, ref.Port)
-		return u, "", nil
+		raw = fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", ref.Name, ref.Namespace, ref.Port)
+	case backend.ExternalURL != "":
+		raw = backend.ExternalURL
+	default:
+		return nil, errors.New("backend has neither serviceRef nor externalUrl")
 	}
-	if backend.ExternalURL != "" {
-		return backend.ExternalURL, "", nil
+
+	target, err := url.Parse(raw)
+	if err != nil {
+		return nil, errors.New("invalid backend URL")
 	}
-	return "", "", fmt.Errorf("backend has neither serviceRef nor externalUrl")
+	if target.Scheme != "http" && target.Scheme != "https" {
+		return nil, errors.New("backend URL scheme must be http or https")
+	}
+	if target.Host == "" {
+		return nil, errors.New("backend URL has no host")
+	}
+	if target.User != nil {
+		return nil, errors.New("backend URL must not carry user info")
+	}
+	return target, nil
 }
 
 func pluginKey(name string) ctrlclient.ObjectKey {
