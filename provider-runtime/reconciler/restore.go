@@ -88,29 +88,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 	}
 
 	if !restore.DeletionTimestamp.IsZero() {
-		if !controllerutil.ContainsFinalizer(restore, restoreRuntimeFinalizer) {
-			return reconcile.Result{}, nil
-		}
-		// Build a minimal context using the Restore's namespace. CleanupRestore
-		// only performs namespace-scoped Get/Delete and does not access Instance fields.
-		cleanupInst := &corev1alpha1.Instance{}
-		cleanupInst.Namespace = restore.Namespace
-		inCtx := newContext(ctx, r.client, cleanupInst, r.provider, r.providerName)
-		done, cerr := r.provider.CleanupRestore(inCtx, restore)
-		if cerr != nil {
-			if controller.IsWaitError(cerr) {
-				return reconcile.Result{RequeueAfter: controller.GetWaitDuration(cerr)}, nil
-			}
-			return reconcile.Result{}, cerr
-		}
-		if !done {
-			return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
-		}
-		controllerutil.RemoveFinalizer(restore, restoreRuntimeFinalizer)
-		if err := r.client.Update(ctx, restore); err != nil {
-			return reconcile.Result{}, err
-		}
-		return reconcile.Result{}, nil
+		return r.reconcileDeletion(ctx, restore)
 	}
 
 	instance, bc, ours, err := resolveRestoreOwnership(ctx, r.client, restore, r.providerName)
@@ -180,6 +158,43 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 	if restore.Status.State == backupv1alpha1.RestoreStateRunning ||
 		restore.Status.State == backupv1alpha1.RestoreStatePending {
 		return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
+	}
+	return reconcile.Result{}, nil
+}
+
+// reconcileDeletion runs the provider's cleanup of a Restore that is being
+// deleted and then removes the shared finalizer.
+func (r *restoreRuntimeReconciler) reconcileDeletion(ctx context.Context, restore *backupv1alpha1.Restore) (reconcile.Result, error) {
+	if !controllerutil.ContainsFinalizer(restore, restoreRuntimeFinalizer) {
+		return reconcile.Result{}, nil
+	}
+	// Every provider runtime watches every Restore and the finalizer is
+	// shared, so a runtime must leave the cleanup of a Restore that another
+	// provider executes to that provider. A Restore whose class cannot be
+	// resolved any more is still finalized here, or nothing would ever do it.
+	if _, bc, ours, err := resolveRestoreOwnership(ctx, r.client, restore, r.providerName); err != nil {
+		return reconcile.Result{}, err
+	} else if bc != nil && !ours {
+		return reconcile.Result{}, nil
+	}
+	// Build a minimal context using the Restore's namespace. CleanupRestore
+	// only performs namespace-scoped Get/Delete and does not access Instance fields.
+	cleanupInst := &corev1alpha1.Instance{}
+	cleanupInst.Namespace = restore.Namespace
+	inCtx := newContext(ctx, r.client, cleanupInst, r.provider, r.providerName)
+	done, cerr := r.provider.CleanupRestore(inCtx, restore)
+	if cerr != nil {
+		if controller.IsWaitError(cerr) {
+			return reconcile.Result{RequeueAfter: controller.GetWaitDuration(cerr)}, nil
+		}
+		return reconcile.Result{}, cerr
+	}
+	if !done {
+		return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
+	}
+	controllerutil.RemoveFinalizer(restore, restoreRuntimeFinalizer)
+	if err := r.client.Update(ctx, restore); err != nil {
+		return reconcile.Result{}, err
 	}
 	return reconcile.Result{}, nil
 }
