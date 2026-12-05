@@ -1879,71 +1879,75 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 			ProviderRef: apicommon.ObjectRef{Name: "mysql"},
 			Backup:      withStorages(scheduled("s1")),
 		}
-		for _, tc := range []struct {
-			desc     string
-			secret   *apicommon.SecretRef
-			source   *backupv1alpha1.DataSource
-			policy   []string
-			wantDeny bool
-		}{
-			{desc: "pinned storage needs no grant"},
-			{desc: "user secret still checked", secret: &apicommon.SecretRef{Name: "creds"}, wantDeny: true},
-			{desc: "readable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, read, prod/ns1/creds"}},
-			{desc: "data source still checked", source: fromBackup, wantDeny: true},
-			{desc: "data source without read-connection on the source", source: fromBackup, policy: []string{"p, role:deployer, backups, read, prod/ns1/source-db"}, wantDeny: true},
-			{desc: "readable data source", source: fromBackup, policy: []string{
-				"p, role:deployer, backups, read, prod/ns1/source-db",
-				"p, role:deployer, instances, read-connection, prod/ns1/source-db",
-			}},
-		} {
-			t.Run(tc.desc, func(t *testing.T) {
-				t.Parallel()
-				ctx := testUserContext(rbac.User{Subject: "alice"})
-				rules := append(
-					[]string{
-						"p, role:deployer, instances, create-from-preset, prod/ns1/*",
-						"p, role:deployer, cluster-instance-presets, read, prod/*",
-						"g, alice, role:deployer",
-					},
-					tc.policy...,
-				)
-				policy := newPolicy(rules...)
-				enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
-				require.NoError(t, err)
+		for _, action := range []string{rbac.ActionCreateFromPreset, rbac.ActionCreate} {
+			for _, tc := range []struct {
+				desc     string
+				secret   *apicommon.SecretRef
+				source   *backupv1alpha1.DataSource
+				policy   []string
+				wantDeny bool
+			}{
+				{desc: "pinned storage needs no grant"},
+				{desc: "user secret still checked", secret: &apicommon.SecretRef{Name: "creds"}, wantDeny: true},
+				{desc: "readable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, read, prod/ns1/creds"}},
+				{desc: "data source still checked", source: fromBackup, wantDeny: true},
+				{desc: "data source without read-connection on the source", source: fromBackup, policy: []string{"p, role:deployer, backups, read, prod/ns1/source-db"}, wantDeny: true},
+				{desc: "readable data source", source: fromBackup, policy: []string{
+					"p, role:deployer, backups, read, prod/ns1/source-db",
+					"p, role:deployer, instances, read-connection, prod/ns1/source-db",
+				}},
+			} {
+				t.Run(action+": "+tc.desc, func(t *testing.T) {
+					t.Parallel()
+					ctx := testUserContext(rbac.User{Subject: "alice"})
+					rules := append(
+						[]string{
+							"p, role:deployer, instances, " + action + ", prod/ns1/*",
+							// Granted so that, with create, the provider isn't what gets denied.
+							"p, role:deployer, providers, read, prod/*",
+							"p, role:deployer, cluster-instance-presets, read, prod/*",
+							"g, alice, role:deployer",
+						},
+						tc.policy...,
+					)
+					policy := newPolicy(rules...)
+					enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
+					require.NoError(t, err)
 
-				spec := *presetSpec.DeepCopy()
-				spec.UserSecretRef = tc.secret
-				spec.DataSource = tc.source
-				preset := &corev1alpha1.ClusterInstancePreset{Spec: corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: spec}}
-				next := &handlers.MockHandler{}
-				next.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(preset, nil)
-				next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
-				next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(
-					&backupv1alpha1.Backup{
-						ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
-						Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
-							Type:        backupv1alpha1.BackupOriginTypeInstance,
-							InstanceRef: &apicommon.ObjectRef{Name: "source-db"},
-						}},
-					},
-					nil,
-				)
-				h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+					spec := *presetSpec.DeepCopy()
+					spec.UserSecretRef = tc.secret
+					spec.DataSource = tc.source
+					preset := &corev1alpha1.ClusterInstancePreset{Spec: corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: spec}}
+					next := &handlers.MockHandler{}
+					next.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(preset, nil)
+					next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
+					next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(
+						&backupv1alpha1.Backup{
+							ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
+							Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
+								Type:        backupv1alpha1.BackupOriginTypeInstance,
+								InstanceRef: &apicommon.ObjectRef{Name: "source-db"},
+							}},
+						},
+						nil,
+					)
+					h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
-				instance := &corev1alpha1.Instance{
-					ObjectMeta: metav1.ObjectMeta{
-						Name: "db1", Namespace: "ns1",
-						Annotations: map[string]string{common.ClusterInstancePresetAnnotation: "standard"},
-					},
-					Spec: spec,
-				}
-				_, err = h.CreateInstance(ctx, "prod", instance)
-				if tc.wantDeny {
-					require.ErrorIs(t, err, ErrInsufficientPermissions)
-					return
-				}
-				require.NoError(t, err)
-			})
+					instance := &corev1alpha1.Instance{
+						ObjectMeta: metav1.ObjectMeta{
+							Name: "db1", Namespace: "ns1",
+							Annotations: map[string]string{common.ClusterInstancePresetAnnotation: "standard"},
+						},
+						Spec: spec,
+					}
+					_, err = h.CreateInstance(ctx, "prod", instance)
+					if tc.wantDeny {
+						require.ErrorIs(t, err, ErrInsufficientPermissions)
+						return
+					}
+					require.NoError(t, err)
+				})
+			}
 		}
 	})
 }

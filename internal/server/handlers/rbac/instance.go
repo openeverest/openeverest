@@ -98,11 +98,8 @@ func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instan
 }
 
 // createInstanceFromPreset creates an instance the caller may not create
-// with instances:create: it must be an exact copy of a preset.
-// instances:create-from-preset implies backups:create and restores:create on
-// the new instance for the schedules, PITR and data source the preset pins:
-// they are keyed on the instance, which does not exist when the preset is
-// written. createDenied is the denial of instances:create.
+// with instances:create: it must be an exact copy of a preset, and the caller
+// needs instances:create-from-preset. createDenied is the denial of instances:create.
 func (h *rbacHandler) createInstanceFromPreset(
 	ctx context.Context,
 	cluster string,
@@ -127,6 +124,9 @@ func (h *rbacHandler) createInstanceFromPreset(
 
 // authorizeFromPreset checks that the instance is an exact copy of a preset the
 // user can read. The caller has already checked create or create-from-preset.
+// Either one then implies backups:create and restores:create on the new
+// instance for the schedules, PITR and data source the preset pins: they are
+// keyed on the instance, which does not exist when the preset is written.
 // An instance that names no preset is denied.
 func (h *rbacHandler) authorizeFromPreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance) error {
 	var instancePreset, clusterInstancePreset string
@@ -348,7 +348,7 @@ func (h *rbacHandler) logMismatch(err error) error {
 // On update, current is the stored instance spec and only references the request adds or changes are checked,
 // so losing a grant on an untouched reference doesn't lock the caller out of editing unrelated fields.
 // requireBackupAndRestoreCreate also checks backups:create and restores:create on the instance.
-// Presets pass an empty name and false: there is no instance yet, and instances:create-from-preset implies both.
+// Presets pass an empty name and false: there is no instance yet, and creating from a preset implies both.
 // Every check runs, and the denial names all that fail.
 func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 	ctx context.Context,
