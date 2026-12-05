@@ -47,7 +47,7 @@ export const ScheduledBackupModal = () => {
   const providerType = instance.spec?.providerRef?.name;
   const { data: availableBackupClasses = [] } = useBackupClassesList(
     clusterName,
-    { provider: providerType, executionMode: 'ProviderManaged' }
+    { provider: providerType }
   );
 
   const backupClass = useMemo(

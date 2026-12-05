@@ -15,6 +15,7 @@
 import { Box, Button } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { resolveProviderDisplay } from 'components/provider-identity';
+import { usePrefetchPresets } from 'hooks/api/instance-presets';
 import type { ProviderPickerProps } from '../provider-picker.types';
 import { buttonSx, rowSx } from './provider-buttons.constants';
 
@@ -24,8 +25,9 @@ import { buttonSx, rowSx } from './provider-buttons.constants';
 export const ProviderButtons = ({
   providers,
   getProviderMeta,
-  showImport = false,
 }: ProviderPickerProps) => {
+  const prefetchPresets = usePrefetchPresets();
+
   return (
     <Box sx={rowSx}>
       {providers.map((provider) => {
@@ -39,7 +41,9 @@ export const ProviderButtons = ({
             data-testid={`provider-tile-${name}`}
             component={Link}
             to="/databases/new"
-            state={{ selectedDbProvider: provider, showImport }}
+            state={{ selectedDbProvider: provider }}
+            onMouseEnter={() => prefetchPresets(provider)}
+            onFocus={() => prefetchPresets(provider)}
             variant="outlined"
             sx={buttonSx}
           >

@@ -71,10 +71,7 @@ describe('backup class query keys', () => {
       'main',
     ]);
     expect(
-      getFilteredBackupClassesQueryKey('main', {
-        provider: 'pxc',
-        executionMode: 'ProviderManaged',
-      })
-    ).toEqual(['backup-classes', 'main', 'filters', 'pxc', 'ProviderManaged']);
+      getFilteredBackupClassesQueryKey('main', { provider: 'pxc' })
+    ).toEqual(['backup-classes', 'main', 'filters', 'pxc']);
   });
 });

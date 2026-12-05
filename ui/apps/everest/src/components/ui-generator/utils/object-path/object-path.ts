@@ -31,6 +31,9 @@ export const isEmptyFieldValue = (value: unknown): boolean =>
 export const isSameOrNestedPath = (a: string, b: string): boolean =>
   a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 
+export const joinPath = (base: string | undefined, path: string): string =>
+  base ? `${base}.${path}` : path;
+
 export const deepClone = <T>(value: T): T => {
   if (typeof structuredClone === 'function') {
     return structuredClone(value);
@@ -129,6 +132,19 @@ export const deleteByPathAndEmptyParents = (
     const parent = getByPath(obj, parentPath);
     if (!isPlainObject(parent) || Object.keys(parent).length > 0) return;
     deleteByPath(obj, parentPath);
+  }
+};
+
+// Like deleteByPathAndEmptyParents, but the first segment (e.g. `spec`) stays,
+// empty or not: CEL fails on an unknown variable, not on an absent field.
+export const deleteByPathBelowRoot = (
+  obj: Record<string, unknown>,
+  path: string
+): void => {
+  const [root, ...rest] = path.split('.');
+  const scope = obj[root];
+  if (isPlainObject(scope) && rest.length > 0) {
+    deleteByPathAndEmptyParents(scope, rest.join('.'));
   }
 };
 

@@ -29,6 +29,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/openeverest/openeverest/v2/pkg/cli"
 )
 
 // newUpdateServer serves the provider, the instance GET and the instance PATCH.
@@ -48,7 +51,7 @@ func newUpdateServerWithProvider(t *testing.T, providerHandler http.HandlerFunc,
 	mux.HandleFunc("/v1/clusters/main/namespaces/everest/instances/my-db", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			writeInstance(w, currentSpec)
+			writeInstanceResponse(w, currentSpec)
 		case http.MethodPatch:
 			if patchHandler == nil {
 				assert.Fail(t, "PATCH should not have been called")
@@ -62,7 +65,7 @@ func newUpdateServerWithProvider(t *testing.T, providerHandler http.HandlerFunc,
 	return httptest.NewServer(mux)
 }
 
-func writeInstance(w http.ResponseWriter, spec map[string]any) {
+func writeInstanceResponse(w http.ResponseWriter, spec map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{ //nolint:errchkjson
@@ -126,13 +129,36 @@ func TestUpdate_PatchCarriesOnlyTheNamedFields(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"components": map[string]any{"engine": map[string]any{"replicas": float64(5)}},
 		}, spec)
-		writeInstance(w, psmdbSpec())
+		writeInstanceResponse(w, psmdbSpec())
 	})
 	defer srv.Close()
 
 	opts := baseUpdateOpts()
 	opts.Set = []string{"components.engine.replicas=5"}
 	require.NoError(t, runUpdate(t, srv, opts))
+}
+
+func TestUpdate_DeniedPatchPrintsAPIWarnings(t *testing.T) {
+	t.Parallel()
+
+	srv := newUpdateServer(t, psmdbSpec(), func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Add("Warning", `299 - "backup class nightly not found"`)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"message":"Instance.core.openeverest.io \"my-db\" is invalid","reason":"Invalid"}`))
+	})
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, newTestConfig(srv.URL).Save(cfgPath))
+
+	opts := baseUpdateOpts()
+	opts.Set = []string{"components.engine.replicas=5"}
+	core, logs := observer.New(zap.WarnLevel)
+	err := NewUpdater(Config{}, zap.New(core).Sugar()).Run(context.Background(), opts, cfgPath)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is invalid")
+	assert.Equal(t, 1, logs.FilterMessage("backup class nightly not found").Len())
 }
 
 func TestUpdate_SetNullSendsJSONNull(t *testing.T) {
@@ -143,7 +169,7 @@ func TestUpdate_SetNullSendsJSONNull(t *testing.T) {
 		value, present := spec["version"]
 		assert.True(t, present, "null must be sent, not dropped: it is what removes the member")
 		assert.Nil(t, value)
-		writeInstance(w, psmdbSpec())
+		writeInstanceResponse(w, psmdbSpec())
 	})
 	defer srv.Close()
 
@@ -165,7 +191,7 @@ func TestUpdate_SetWinsOverValuesFile(t *testing.T) {
 		assert.InDelta(t, 7, engine["replicas"], 0, "--set must win over -f")
 		backup, _ := spec["backup"].(map[string]any)
 		assert.Equal(t, true, backup["enabled"], "-f fields not named by --set must still be sent")
-		writeInstance(w, psmdbSpec())
+		writeInstanceResponse(w, psmdbSpec())
 	})
 	defer srv.Close()
 
@@ -243,7 +269,7 @@ func TestUpdate_ProviderLookupFails_UpdateStillProceeds(t *testing.T) {
 			assert.Equal(t, map[string]any{
 				"components": map[string]any{"engine": map[string]any{"replicas": float64(5)}},
 			}, decodePatch(t, r))
-			writeInstance(w, psmdbSpec())
+			writeInstanceResponse(w, psmdbSpec())
 		},
 	)
 	defer srv.Close()
@@ -282,7 +308,7 @@ func TestUpdate_NoGetWhenNothingNeedsIt(t *testing.T) {
 		if !assert.Equal(t, http.MethodPatch, r.Method, "only the PATCH should be sent") {
 			return
 		}
-		writeInstance(w, psmdbSpec())
+		writeInstanceResponse(w, psmdbSpec())
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -299,9 +325,38 @@ func TestUpdate_DryRunDoesNotWrite(t *testing.T) {
 	defer srv.Close()
 
 	opts := baseUpdateOpts()
-	opts.DryRun = true
+	opts.DryRun = cli.DryRunClient
 	opts.Set = []string{"components.engine.replicas=5"}
 	require.NoError(t, runUpdate(t, srv, opts))
+}
+
+func TestUpdate_ServerDryRunSendsDryRunAll(t *testing.T) {
+	t.Parallel()
+
+	var patched atomic.Bool
+	srv := newUpdateServer(t, psmdbSpec(), func(w http.ResponseWriter, r *http.Request) {
+		patched.Store(true)
+		assert.Equal(t, "All", r.URL.Query().Get("dryRun"))
+		writeInstanceResponse(w, psmdbSpec())
+	})
+	defer srv.Close()
+
+	opts := baseUpdateOpts()
+	opts.DryRun = cli.DryRunServer
+	opts.Set = []string{"components.engine.replicas=5"}
+	require.NoError(t, runUpdate(t, srv, opts))
+	assert.True(t, patched.Load())
+}
+
+func TestUpdate_InvalidDryRunRejected(t *testing.T) {
+	t.Parallel()
+
+	opts := baseUpdateOpts()
+	opts.DryRun = "maybe"
+	opts.Set = []string{"components.engine.replicas=5"}
+	err := NewUpdater(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, filepath.Join(t.TempDir(), "config.yaml"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--dry-run")
 }
 
 // A path already at the value being set is labelled, not printed as "3 -> 3" and

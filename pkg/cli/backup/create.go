@@ -18,7 +18,6 @@ package backup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -28,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
@@ -99,7 +99,7 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 		if resp.StatusCode() == http.StatusConflict {
 			return fmt.Errorf("backup %q already exists in namespace %q", opts.Name, opts.Namespace)
 		}
-		if msg, ok := clienterr.Message(resp.JSONDefault); ok {
+		if msg, ok := clienterr.Message(clienterr.FromAPIError(resp.JSON422), resp.JSONDefault); ok {
 			return fmt.Errorf("server error: %s", msg)
 		}
 		return fmt.Errorf("unexpected response creating backup: %s", resp.Status())
@@ -115,13 +115,13 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 }
 
 // emitCreated reports a non-waiting create: a success line in pretty mode, or
-// the created backup in JSON mode (so `create --json` is parseable either way).
+// the created backup in JSON mode (so `create -o json` is parseable either way).
 func (cr *CreateRunner) emitCreated(created *client.Backup, name string) error {
 	if cr.config.Pretty {
 		_, _ = fmt.Fprint(os.Stdout, output.Success("Backup %q created", name))
 		return nil
 	}
-	return writeBackupJSON(created)
+	return writeBackup(created, cr.config.YAML)
 }
 
 // waitForBackup blocks until the backup reaches a terminal state, streaming
@@ -168,11 +168,11 @@ func (cr *CreateRunner) waitForBackup(
 		_, _ = fmt.Fprint(os.Stdout, output.Success("Backup %q completed", name))
 		return nil
 	}
-	return writeBackupJSON(final)
+	return writeBackup(final, cr.config.YAML)
 }
 
-func writeBackupJSON(b *client.Backup) error {
-	if err := json.NewEncoder(os.Stdout).Encode(b); err != nil {
+func writeBackup(b *client.Backup, asYAML bool) error {
+	if err := cli.Encode(os.Stdout, b, asYAML); err != nil {
 		return fmt.Errorf("failed to encode backup: %w", err)
 	}
 	return nil

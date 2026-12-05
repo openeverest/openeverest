@@ -56,10 +56,7 @@ export const Schedules = ({ backupStorages }: Props) => {
   const clusterName = useClusterName();
   const provider: string = watch(DbWizardFormFields.provider);
   const { data: backupClasses = [], isFetching: fetchingBackupClasses } =
-    useBackupClassesList(clusterName, {
-      provider,
-      executionMode: 'ProviderManaged',
-    });
+    useBackupClassesList(clusterName, { provider });
 
   const [openScheduleModal, setOpenScheduleModal] = useState(false);
   const [mode, setMode] = useState<ScheduleWizardMode>(WizardMode.New);

@@ -12,60 +12,124 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useClusterInstancePresets } from 'hooks/api/cluster-instance-presets';
+import { useInstancePresets } from 'hooks/api/instance-presets';
 import {
-  useInstancePresets,
-  useResolveInstancePreset,
-} from 'hooks/api/instance-presets';
-import { PresetSelectionContextType } from '../preset-selection-context';
-import { Messages } from '../preset-selection.messages';
+  PresetScope,
+  PresetSelection,
+  PresetStatus,
+} from '../preset-selection.types';
+import { mergePresets, parsePresetId } from '../preset-selection.utils';
 
-// Resolves the picked preset for the current namespace and exposes the list +
-// gating flags. The picked preset NAME lives in react-hook-form (PRESET_NAME_FIELD)
-// and is passed in; this hook only owns the async resolved spec.
+// The picked preset ID lives in react-hook-form (DbWizardFormFields.presetId)
+// and is passed in; the selected spec is taken from the already-fetched lists.
+// This only derives where the pick stands: acting on it (filling the form,
+// dropping a pick that no longer applies) is usePresetFormSync's job.
 export const usePresetSelection = (
   clusterName: string,
   provider: string | undefined,
-  namespace: string | undefined,
-  presetName: string
-): PresetSelectionContextType => {
-  const {
-    data: presets = [],
-    isLoading: isLoadingPresets,
-    isError,
-  } = useInstancePresets(clusterName, provider);
+  namespace: string,
+  presetId: string
+): PresetSelection => {
+  const clusterPresetsQuery = useClusterInstancePresets(clusterName, provider);
+  const namespacePresetsQuery = useInstancePresets(
+    clusterName,
+    namespace,
+    provider
+  );
 
-  // Re-resolves automatically when presetName or namespace changes (query key);
-  // react-query dedupes/cancels stale fetches.
-  const {
-    data: resolved,
-    isFetching: isResolving,
-    isError: hasResolveError,
-  } = useResolveInstancePreset(clusterName, presetName, namespace);
+  const presets = useMemo(
+    () =>
+      mergePresets(
+        clusterPresetsQuery.data,
+        namespacePresetsQuery.data,
+        namespace
+      ),
+    [clusterPresetsQuery.data, namespacePresetsQuery.data, namespace]
+  );
 
-  const resolvedPreset = resolved ?? null;
-  const resolveError = hasResolveError ? Messages.resolveError : null;
+  const selectedPreset = useMemo(
+    () => presets.find((preset) => preset.id === presetId) ?? null,
+    [presets, presetId]
+  );
 
-  return useMemo<PresetSelectionContextType>(
+  // The cards first appear once both lists have arrived, so the form is not
+  // pushed down twice. After that a namespace switch reloads only the
+  // namespace presets, and the cluster ones must stay on screen meanwhile.
+  const isLoadingAnyList =
+    clusterPresetsQuery.isLoading || namespacePresetsQuery.isLoading;
+  const [hasShownPresets, setHasShownPresets] = useState(false);
+  if (!hasShownPresets && !isLoadingAnyList) {
+    setHasShownPresets(true);
+  }
+  const isLoadingPresets = hasShownPresets
+    ? clusterPresetsQuery.isLoading
+    : isLoadingAnyList;
+
+  const pickedId = parsePresetId(presetId);
+  const pickedFromOtherNamespace =
+    pickedId?.scope === PresetScope.Namespace &&
+    pickedId.namespace !== namespace;
+  const isOwnerListFetching =
+    pickedId?.scope === PresetScope.Namespace
+      ? namespacePresetsQuery.isFetching
+      : clusterPresetsQuery.isFetching;
+
+  let status: PresetStatus = 'none';
+  if (selectedPreset) {
+    status = 'ready';
+  } else if (presetId) {
+    // A missing preset is gone only once the list it belongs to has settled;
+    // until then it may simply not have loaded yet.
+    status =
+      pickedFromOtherNamespace || !isOwnerListFetching
+        ? 'unavailable'
+        : 'loading';
+  }
+
+  const clusterListFailed = clusterPresetsQuery.isError;
+  const namespaceListFailed = namespacePresetsQuery.isError;
+  const refetchClusterList = clusterPresetsQuery.refetch;
+  const refetchNamespaceList = namespacePresetsQuery.refetch;
+  const retryFailedLists = useCallback(() => {
+    if (clusterListFailed) {
+      refetchClusterList();
+    }
+    if (namespaceListFailed) {
+      refetchNamespaceList();
+    }
+  }, [
+    clusterListFailed,
+    namespaceListFailed,
+    refetchClusterList,
+    refetchNamespaceList,
+  ]);
+  const isRetrying =
+    (clusterListFailed && clusterPresetsQuery.isFetching) ||
+    (namespaceListFailed && namespacePresetsQuery.isFetching);
+
+  return useMemo<PresetSelection>(
     () => ({
       presets,
       isLoadingPresets,
-      isError,
-      presetName,
-      resolvedPreset,
-      isResolving,
-      resolveError,
-      presetSelected: Boolean(presetName),
-      presetPending: Boolean(presetName) && (!resolvedPreset || isResolving),
+      isError: clusterListFailed || namespaceListFailed,
+      retryFailedLists,
+      isRetrying,
+      presetId,
+      selectedPreset,
+      status,
     }),
     [
       presets,
       isLoadingPresets,
-      isError,
-      presetName,
-      resolvedPreset,
-      isResolving,
-      resolveError,
+      clusterListFailed,
+      namespaceListFailed,
+      retryFailedLists,
+      isRetrying,
+      presetId,
+      selectedPreset,
+      status,
     ]
   );
 };

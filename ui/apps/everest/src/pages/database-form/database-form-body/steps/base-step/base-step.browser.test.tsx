@@ -20,10 +20,8 @@ import { TestWrapper } from 'utils/test';
 import { WizardMode } from 'shared-types/wizard.types';
 import { DbWizardFormFields } from 'consts';
 import { DatabaseFormProvider } from 'pages/database-form/database-form-context';
-import {
-  PresetSelectionContext,
-  PresetSelectionContextType,
-} from 'pages/database-form/preset-selection';
+import { PresetSelectionContext } from 'pages/database-form/preset-selection';
+import { noPresetsContext } from 'pages/database-form/preset-selection/__mocks__/preset-selection-context';
 import { BaseInfoStep } from './base-step';
 import { getDBWizardSchema } from 'pages/database-form/database-form-schema';
 import { page, userEvent } from 'vitest/browser';
@@ -53,7 +51,7 @@ vi.mock('../../../hooks/use-database-page-mode', () => ({
   useDatabasePageMode: vi.fn(() => WizardMode.New),
 }));
 
-const schema = getDBWizardSchema([], false);
+const schema = getDBWizardSchema([]);
 
 const defaultValues = {
   [DbWizardFormFields.provider]: 'psmdb',
@@ -71,18 +69,7 @@ const contextValue = {
   sectionsOrder: [],
   providerObject: undefined,
   hasBackupStep: false,
-};
-
-const presetSelectionValue: PresetSelectionContextType = {
-  presets: [],
-  isLoadingPresets: false,
-  isError: false,
-  presetName: '',
-  resolvedPreset: null,
-  isResolving: false,
-  resolveError: null,
-  presetSelected: false,
-  presetPending: false,
+  hasMonitoringStep: false,
 };
 
 const Wrapper = ({ children }: { children: React.ReactNode }) => {
@@ -95,7 +82,7 @@ const Wrapper = ({ children }: { children: React.ReactNode }) => {
   return (
     <TestWrapper>
       <DatabaseFormProvider value={contextValue}>
-        <PresetSelectionContext.Provider value={presetSelectionValue}>
+        <PresetSelectionContext.Provider value={noPresetsContext}>
           <FormProvider {...methods}>
             <form>{children}</form>
           </FormProvider>

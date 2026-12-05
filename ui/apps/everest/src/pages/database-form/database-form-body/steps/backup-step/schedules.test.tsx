@@ -23,30 +23,29 @@ import type {
   BackupClass,
   BackupClassFilters,
 } from 'shared-types/backups.types';
+import type { BackupStorageCRD } from 'shared-types/backupStorages.types';
 import { Schedules } from './schedules';
 
 const { mockUseBackupClassesList } = vi.hoisted(() => ({
   mockUseBackupClassesList: vi.fn(),
 }));
 
+const backupStorage: BackupStorageCRD = {
+  spec: {
+    authentication: { mode: 'static' },
+    backupStorageClassRef: { name: 's3' },
+    location: { objectStore: { bucket: 'bucket' } },
+  },
+};
+
 const backupClasses: BackupClass[] = [
   {
     metadata: { name: 'psmdb-class' },
-    spec: {
-      executionMode: 'ProviderManaged',
-      supportedProviders: ['psmdb'],
-    },
+    spec: { executionMode: 'ProviderManaged', backupStorageClasses: [] },
   },
   {
     metadata: { name: 'pxc-class' },
-    spec: {
-      executionMode: 'ProviderManaged',
-      supportedProviders: ['pxc'],
-    },
-  },
-  {
-    metadata: { name: 'pxc-job-class' },
-    spec: { executionMode: 'Job', supportedProviders: ['pxc'] },
+    spec: { executionMode: 'ProviderManaged', backupStorageClasses: [] },
   },
 ];
 const providerBackupClassesResponses = new Map([
@@ -148,17 +147,16 @@ const Harness = () => {
       >
         Select unknown
       </button>
-      <Schedules backupStorages={[{ spec: { type: 's3' } }]} />
+      <Schedules backupStorages={[backupStorage]} />
     </FormProvider>
   );
 };
 
-it('shows only provider-managed classes for the selected provider', async () => {
+it('shows only the classes for the selected provider', async () => {
   render(<Harness />);
 
   expect(mockUseBackupClassesList).toHaveBeenLastCalledWith('main', {
     provider: 'pxc',
-    executionMode: 'ProviderManaged',
   });
 
   await waitFor(() =>
@@ -170,9 +168,6 @@ it('shows only provider-managed classes for the selected provider', async () => 
   );
   expect(screen.getByTestId('available-classes')).not.toHaveTextContent(
     'psmdb-class'
-  );
-  expect(screen.getByTestId('available-classes')).not.toHaveTextContent(
-    'pxc-job-class'
   );
 
   fireEvent.click(screen.getByText('Close schedule'));

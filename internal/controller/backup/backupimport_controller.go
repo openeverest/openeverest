@@ -26,7 +26,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/v2/contract/referents"
 )
 
 // BackupImportReconciler reconciles BackupImport resources.
@@ -97,7 +97,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	// The class does not support import, record failure.
-	if err := controller.ValidateBackupImportSupported(bc); err != nil {
+	if err := referents.ValidateBackupImportSupported(bc); err != nil {
 		imp.Status.State = backupv1alpha1.BackupImportStateFailed
 		imp.Status.Message = err.Error()
 		imp.Status.LastObservedGeneration = imp.GetGeneration()
@@ -108,19 +108,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, nil
 	}
 
-	// ProviderManaged classes are reconciled by the provider-runtime.
-	// Let the provider's runtime take over.
-	if bc.Spec.ExecutionMode != backupv1alpha1.BackupExecutionModeJob {
-		return ctrl.Result{}, nil
-	}
-
-	// TODO: implement Job-based import.
-	imp.Status.State = backupv1alpha1.BackupImportStateFailed
-	imp.Status.Message = "Job execution mode is not yet supported for BackupImport"
-	imp.Status.LastObservedGeneration = imp.GetGeneration()
-	if err := r.Client.Status().Update(ctx, imp); err != nil {
-		return ctrl.Result{}, err
-	}
-
+	// The class exists and supports import: the provider that executes it
+	// takes over.
 	return ctrl.Result{}, nil
 }

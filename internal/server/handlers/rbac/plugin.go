@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -27,7 +28,7 @@ import (
 func (h *rbacHandler) ListPlugins(ctx context.Context, cluster string) (api.PluginDescriptorList, error) {
 	list, err := h.next.ListPlugins(ctx, cluster)
 	if err != nil {
-		return nil, fmt.Errorf("ListPlugins failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListPlugins failed: %w", err), api.PluginDescriptorList{}, cluster, rbac.ActionRead, rbac.ResourcePlugins)
 	}
 	filtered := make(api.PluginDescriptorList, 0, len(list))
 	for _, p := range list {
@@ -49,7 +50,7 @@ func (h *rbacHandler) ListPlugins(ctx context.Context, cluster string) (api.Plug
 func (h *rbacHandler) GetPluginContext(ctx context.Context, cluster string) (*api.PluginContext, error) {
 	result, err := h.next.GetPluginContext(ctx, cluster)
 	if err != nil {
-		return nil, err
+		return h.pluginContextError(ctx, err, cluster)
 	}
 	filtered := make([]string, 0, len(result.Namespaces))
 	for _, ns := range result.Namespaces {
@@ -63,4 +64,19 @@ func (h *rbacHandler) GetPluginContext(ctx context.Context, cluster string) (*ap
 	}
 	result.Namespaces = filtered
 	return result, nil
+}
+
+// pluginContextError answers a plugin context that failed with err. A cluster
+// that does not exist is told only to a caller who may read namespaces in it;
+// anyone else gets the context of a cluster with no namespace they can read.
+func (h *rbacHandler) pluginContextError(ctx context.Context, err error, cluster string) (*api.PluginContext, error) {
+	hidden, err := hideUnknownCluster(ctx, h, err, true, cluster, rbac.ActionRead, rbac.ResourceNamespaces)
+	if !hidden {
+		return nil, err
+	}
+	user, err := h.userGetter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return handlers.NewPluginContext(user, []string{}), nil
 }

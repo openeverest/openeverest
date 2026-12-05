@@ -18,44 +18,38 @@ package k8s
 
 import (
 	"context"
-	"slices"
 
 	"k8s.io/apimachinery/pkg/types"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
-// ListBackupClasses returns list of backup classes.
-func (h *k8sHandler) ListBackupClasses(ctx context.Context, _ string, params *api.ListBackupClassesParams) (*backupv1alpha1.BackupClassList, error) {
-	list, err := h.kubeConnector.ListBackupClasses(ctx)
-	if err != nil || params == nil || params.Provider == nil && params.ExecutionMode == nil {
+// ListBackupClasses returns the backup classes, only those that provider
+// executes when it is set.
+func (h *k8sHandler) ListBackupClasses(ctx context.Context, cluster, provider string) (*backupv1alpha1.BackupClassList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	list, err := kc.ListBackupClasses(ctx)
+	if err != nil || provider == "" {
 		return list, err
 	}
-
-	list.Items = filterBackupClasses(list.Items, params)
-	return list, nil
-}
-
-func filterBackupClasses(
-	backupClasses []backupv1alpha1.BackupClass,
-	params *api.ListBackupClassesParams,
-) []backupv1alpha1.BackupClass {
-	filtered := make([]backupv1alpha1.BackupClass, 0, len(backupClasses))
-	for _, backupClass := range backupClasses {
-		if params.ExecutionMode != nil && string(backupClass.Spec.ExecutionMode) != string(*params.ExecutionMode) {
-			continue
+	filtered := make([]backupv1alpha1.BackupClass, 0, len(list.Items))
+	for _, bc := range list.Items {
+		if bc.Spec.ExecutorProvider() == provider {
+			filtered = append(filtered, bc)
 		}
-		if params.Provider != nil && len(backupClass.Spec.SupportedProviders) > 0 &&
-			!slices.Contains(backupClass.Spec.SupportedProviders, *params.Provider) {
-			continue
-		}
-		filtered = append(filtered, backupClass)
 	}
-	return filtered
+	list.Items = filtered
+	return list, nil
 }
 
 // GetBackupClass returns backup class that matches the criteria.
 func (h *k8sHandler) GetBackupClass(ctx context.Context, cluster, name string) (*backupv1alpha1.BackupClass, error) {
-	return h.kubeConnector.GetBackupClass(ctx, types.NamespacedName{Name: name})
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.GetBackupClass(ctx, types.NamespacedName{Name: name})
 }
