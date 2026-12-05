@@ -16,7 +16,6 @@ package k8s
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -25,7 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -144,127 +142,80 @@ func TestK8s_PatchInstance(t *testing.T) {
 	})
 }
 
+// TestK8s_DeleteInstance pins the guard against changing the deletion policy
+// of an Instance whose deletion has started. Every Instance carries a
+// finalizer so the fake client keeps it after the delete and the stored
+// policy stays observable.
 func TestK8s_DeleteInstance(t *testing.T) {
 	t.Parallel()
 
-	scheme := kubernetes.CreateScheme()
-	ctx := context.Background()
+	tests := []struct {
+		name        string
+		terminating bool
+		requested   api.DeleteInstanceParamsDeletionPolicy
+		wantStatus  int
+		wantPolicy  corev1alpha1.InstanceDeletionPolicy
+	}{
+		{
+			name:       "live instance takes the requested policy before deletion",
+			requested:  api.DeleteInstanceParamsDeletionPolicyOrphan,
+			wantPolicy: corev1alpha1.InstanceDeletionPolicyOrphan,
+		},
+		{
+			name:        "terminating instance accepts its current policy again",
+			terminating: true,
+			requested:   api.DeleteInstanceParamsDeletionPolicyCascade,
+			wantPolicy:  corev1alpha1.InstanceDeletionPolicyCascade,
+		},
+		{
+			name:        "terminating instance refuses a different policy with 409",
+			terminating: true,
+			requested:   api.DeleteInstanceParamsDeletionPolicyOrphan,
+			wantStatus:  http.StatusConflict,
+			wantPolicy:  corev1alpha1.InstanceDeletionPolicyCascade,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	t.Run("live instance with policy change updates policy and deletes", func(t *testing.T) {
-		t.Parallel()
+			inst := &corev1alpha1.Instance{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "db1", Namespace: "ns1",
+					Finalizers: []string{"test-finalizer"},
+				},
+				Spec: corev1alpha1.InstanceSpec{DeletionPolicy: corev1alpha1.InstanceDeletionPolicyCascade},
+			}
+			if tt.terminating {
+				inst.DeletionTimestamp = new(metav1.Now())
+			}
+			fakeClient := fake.NewClientBuilder().
+				WithScheme(kubernetes.CreateScheme()).
+				WithObjects(inst).
+				Build()
+			h := &k8sHandler{
+				kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "ns1").WithKubernetesClient(fakeClient),
+				log:           zap.NewNop().Sugar(),
+			}
+			ctx := context.Background()
 
-		inst := &corev1alpha1.Instance{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "db-live",
-				Namespace: "ns1",
-			},
-			Spec: corev1alpha1.InstanceSpec{
-				DeletionPolicy: corev1alpha1.InstanceDeletionPolicyCascade,
-			},
-		}
+			err := h.DeleteInstance(ctx, ServedClusterName, "ns1", "db1",
+				&api.DeleteInstanceParams{DeletionPolicy: new(tt.requested)},
+			)
+			if tt.wantStatus != 0 {
+				var httpErr *echo.HTTPError
+				require.ErrorAs(t, err, &httpErr)
+				require.Equal(t, tt.wantStatus, httpErr.Code)
+				assert.Contains(t, httpErr.Message, `cannot change deletion policy to "Orphan"`)
+				assert.Contains(t, httpErr.Message, `already terminating with policy "Cascade"`)
+			} else {
+				require.NoError(t, err)
+			}
 
-		fakeClient := fake.NewClientBuilder().
-			WithScheme(scheme).
-			WithObjects(inst).
-			Build()
-
-		h := &k8sHandler{
-			kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "ns1").WithKubernetesClient(fakeClient),
-			log:           zap.NewNop().Sugar(),
-		}
-
-		policyOrphan := string(corev1alpha1.InstanceDeletionPolicyOrphan)
-		params := &api.DeleteInstanceParams{
-			DeletionPolicy: (*api.DeleteInstanceParamsDeletionPolicy)(&policyOrphan),
-		}
-
-		err := h.DeleteInstance(ctx, "main", "ns1", "db-live", params)
-		require.NoError(t, err)
-
-		// Verify the instance is deleted
-		_, err = h.kubeConnector.GetInstance(ctx, types.NamespacedName{Namespace: "ns1", Name: "db-live"})
-		require.Error(t, err)
-		assert.True(t, k8serrors.IsNotFound(err))
-	})
-
-	t.Run("terminating instance with same policy proceeds without error", func(t *testing.T) {
-		t.Parallel()
-
-		now := metav1.Now()
-		inst := &corev1alpha1.Instance{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "db-terminating-same",
-				Namespace:         "ns1",
-				DeletionTimestamp: &now,
-				Finalizers:        []string{"test-finalizer"},
-			},
-			Spec: corev1alpha1.InstanceSpec{
-				DeletionPolicy: corev1alpha1.InstanceDeletionPolicyCascade,
-			},
-		}
-
-		fakeClient := fake.NewClientBuilder().
-			WithScheme(scheme).
-			WithObjects(inst).
-			Build()
-
-		h := &k8sHandler{
-			kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "ns1").WithKubernetesClient(fakeClient),
-			log:           zap.NewNop().Sugar(),
-		}
-
-		policyCascade := string(corev1alpha1.InstanceDeletionPolicyCascade)
-		params := &api.DeleteInstanceParams{
-			DeletionPolicy: (*api.DeleteInstanceParamsDeletionPolicy)(&policyCascade),
-		}
-
-		err := h.DeleteInstance(ctx, "main", "ns1", "db-terminating-same", params)
-		require.NoError(t, err)
-	})
-
-	t.Run("terminating instance with conflicting policy returns HTTP 409 Conflict", func(t *testing.T) {
-		t.Parallel()
-
-		now := metav1.Now()
-		inst := &corev1alpha1.Instance{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "db-terminating-conflict",
-				Namespace:         "ns1",
-				DeletionTimestamp: &now,
-				Finalizers:        []string{"test-finalizer"},
-			},
-			Spec: corev1alpha1.InstanceSpec{
-				DeletionPolicy: corev1alpha1.InstanceDeletionPolicyCascade,
-			},
-		}
-
-		fakeClient := fake.NewClientBuilder().
-			WithScheme(scheme).
-			WithObjects(inst).
-			Build()
-
-		h := &k8sHandler{
-			kubeConnector: kubernetes.NewEmpty(zap.NewNop().Sugar(), "ns1").WithKubernetesClient(fakeClient),
-			log:           zap.NewNop().Sugar(),
-		}
-
-		policyOrphan := string(corev1alpha1.InstanceDeletionPolicyOrphan)
-		params := &api.DeleteInstanceParams{
-			DeletionPolicy: (*api.DeleteInstanceParamsDeletionPolicy)(&policyOrphan),
-		}
-
-		err := h.DeleteInstance(ctx, "main", "ns1", "db-terminating-conflict", params)
-		require.Error(t, err)
-
-		var httpErr *echo.HTTPError
-		require.True(t, errors.As(err, &httpErr), "expected *echo.HTTPError, got %T: %v", err, err)
-		assert.Equal(t, http.StatusConflict, httpErr.Code)
-		assert.Contains(t, httpErr.Message, "cannot change deletion policy to \"Orphan\"")
-		assert.Contains(t, httpErr.Message, "already terminating with policy \"Cascade\"")
-
-		// Verify the stored instance's deletionPolicy was NOT modified
-		fetched, getErr := h.kubeConnector.GetInstance(ctx, types.NamespacedName{Namespace: "ns1", Name: "db-terminating-conflict"})
-		require.NoError(t, getErr)
-		assert.Equal(t, corev1alpha1.InstanceDeletionPolicyCascade, fetched.Spec.DeletionPolicy)
-	})
+			stored, err := h.kubeConnector.GetInstance(ctx, types.NamespacedName{Namespace: "ns1", Name: "db1"})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPolicy, stored.Spec.DeletionPolicy)
+			assert.False(t, stored.GetDeletionTimestamp().IsZero(), "deletion must have started")
+		})
+	}
 }

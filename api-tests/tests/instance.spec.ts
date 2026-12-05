@@ -15,6 +15,8 @@
 import {test, expect} from '@fixtures'
 import {EVEREST_CI_NAMESPACE, TIMEOUTS} from '@root/constants';
 import {checkError} from '@tests/utils/api';
+import {CliHelper} from '@helpers/cliHelper';
+import Output from '@support/output';
 
 const PRESET_NAME = 'test-preset';
 const INSTANCE_NAME = 'test-instance-patch';
@@ -193,99 +195,114 @@ test.describe('Instance PATCH', () => {
       expect(response.status()).toBe(401);
     });
   });
-
-  test('deletionPolicy is mutable on a live instance', async ({request}) => {
-    const patchCascade = await request.patch(instanceURL, {
-      headers: {'Content-Type': MERGE_PATCH},
-      data: {spec: {deletionPolicy: 'Cascade'}},
-    });
-    await checkError(patchCascade);
-    expect((await patchCascade.json()).spec.deletionPolicy).toBe('Cascade');
-
-    const patchOrphan = await request.patch(instanceURL, {
-      headers: {'Content-Type': MERGE_PATCH},
-      data: {spec: {deletionPolicy: 'Orphan'}},
-    });
-    await checkError(patchOrphan);
-    expect((await patchOrphan.json()).spec.deletionPolicy).toBe('Orphan');
-
-    // Restore to Cascade
-    const restore = await request.patch(instanceURL, {
-      headers: {'Content-Type': MERGE_PATCH},
-      data: {spec: {deletionPolicy: 'Cascade'}},
-    });
-    await checkError(restore);
-    expect((await restore.json()).spec.deletionPolicy).toBe('Cascade');
-  });
 });
 
-test.describe('Instance deletionPolicy immutability on terminating instance', () => {
-  const TERM_INSTANCE_NAME = 'test-instance-term-policy';
-  const termInstanceURL = `/v1/clusters/${CLUSTER_NAME}/namespaces/${EVEREST_CI_NAMESPACE}/instances/${TERM_INSTANCE_NAME}`;
-  const FINALIZER = 'openeverest.io/test-protection';
+// Talks to the Kubernetes API with kubectl, the way an operator would, so the
+// ValidatingAdmissionPolicy answers rather than the Everest API. A test
+// finalizer holds the instance in Terminating while it is probed.
+test.describe('Instance deletionPolicy after deletion starts', () => {
+  const NAME = 'test-instance-deletion-policy',
+    URL = `/v1/clusters/${CLUSTER_NAME}/namespaces/${EVEREST_CI_NAMESPACE}/instances/${NAME}`,
+    KUBECTL_GET = `kubectl -n ${EVEREST_CI_NAMESPACE} get instance.core.openeverest.io ${NAME}`,
+    KUBECTL_PATCH = `kubectl -n ${EVEREST_CI_NAMESPACE} patch instance.core.openeverest.io ${NAME} --type=merge`,
+    FINALIZER = 'openeverest.io/test-protection',
 
-  test.describe.configure({mode: 'serial', timeout: TIMEOUTS.OneMinute});
+    finalizerState = (instanceJSON: string): {resourceVersion: string, finalizers: string[]} => {
+      const {metadata}: {metadata: {resourceVersion: string, finalizers?: string[]}} = JSON.parse(instanceJSON);
+
+      return {resourceVersion: metadata.resourceVersion, finalizers: metadata.finalizers ?? []};
+    },
+
+    // Reads the instance as JSON; undefined when it no longer exists, which
+    // cleanup has to tolerate after a failed setup or a finished deletion.
+    readFinalizers = async (cli: CliHelper): Promise<{resourceVersion: string, finalizers: string[]} | undefined> => {
+      const read = await cli.execute(`${KUBECTL_GET} --ignore-not-found -o json`);
+
+      await read.assertSuccess();
+
+      return read.stdout.trim() === '' ? undefined : finalizerState(read.stdout);
+    },
+
+    // Rewrites the finalizers in one write pinned to the resourceVersion they
+    // were read at, so finalizers the runtime holds are never dropped; a
+    // conflict with a concurrent writer is retried. Resolves to undefined when
+    // the instance is gone.
+    editFinalizers = async (cli: CliHelper, edit: (finalizers: string[]) => string[]): Promise<Output | undefined> => {
+      for (let attempt = 1; ; attempt++) {
+        const current = await readFinalizers(cli),
+          write = current && await cli.execute(`${KUBECTL_PATCH} -p '${JSON.stringify({
+            metadata: {resourceVersion: current.resourceVersion, finalizers: edit(current.finalizers)},
+          })}'`);
+
+        if (!write || write.code === 0 || attempt === 5 || !write.stderr.includes('Conflict')) {
+          return write;
+        }
+      }
+    };
+
+  test.describe.configure({timeout: TIMEOUTS.OneMinute});
 
   test.beforeAll(async ({request, cli}) => {
-    const resolveResponse = await request.get(
-      `/v1/clusters/${CLUSTER_NAME}/instance-presets/${PRESET_NAME}/resolve?namespace=${EVEREST_CI_NAMESPACE}`
-    );
-    await checkError(resolveResponse);
-    const preset = await resolveResponse.json();
+    const preset = await request.get(`/v1/clusters/${CLUSTER_NAME}/cluster-instance-presets/${PRESET_NAME}`);
 
-    const response = await request.post(
+    await checkError(preset);
+    await checkError(await request.post(
       `/v1/clusters/${CLUSTER_NAME}/namespaces/${EVEREST_CI_NAMESPACE}/instances`,
-      {
-        data: {
-          metadata: {name: TERM_INSTANCE_NAME},
-          spec: {...preset.spec, deletionPolicy: 'Cascade'},
-        },
-      }
-    );
-    await checkError(response);
-
-    // Add a persistent finalizer via kubectl so deletionTimestamp is set without immediate deletion
-    const addFinalizer = await cli.exec(
-      `kubectl patch instance.core.openeverest.io ${TERM_INSTANCE_NAME} -n ${EVEREST_CI_NAMESPACE} --type=merge -p '{"metadata":{"finalizers":["${FINALIZER}"]}}'`
-    );
-    await addFinalizer.assertSuccess();
-
-    // Trigger deletion (starts terminating phase, sets deletionTimestamp)
-    const deleteResp = await request.delete(`${termInstanceURL}?deletionPolicy=Cascade`);
-    expect([200, 204]).toContain(deleteResp.status());
+      {data: {metadata: {name: NAME}, spec: {...(await preset.json()).spec, deletionPolicy: 'Cascade'}}},
+    ));
+    expect((await editFinalizers(cli, (finalizers) => [...finalizers, FINALIZER]))?.code).toBe(0);
   });
 
-  test.afterAll(async ({cli}) => {
-    // Clean up finalizer so the resource can be fully deleted
-    await cli.exec(
-      `kubectl patch instance.core.openeverest.io ${TERM_INSTANCE_NAME} -n ${EVEREST_CI_NAMESPACE} --type=merge -p '{"metadata":{"finalizers":[]}}'`
-    );
+  // Runs whatever setup got through: the delete answers 404 for an instance
+  // that was never created or is already gone, and only the test's own
+  // finalizer is taken off, so the runtime still tears the instance down.
+  test.afterAll(async ({request, cli}) => {
+    const deleted = await request.delete(URL),
+      removed = await editFinalizers(cli, (finalizers) => finalizers.filter((f) => f !== FINALIZER));
+
+    // Soft, so an unexpected DELETE status is reported alongside a failed
+    // finalizer removal rather than hiding it.
+    expect.soft(deleted.ok() || deleted.status() === 404, `DELETE ${URL} answered ${deleted.status()}`).toBe(true);
+    expect(removed === undefined || removed.code === 0 || removed.stderr.includes('NotFound'), removed?.stderr).toBe(true);
   });
 
-  test('direct k8s patch of deletionPolicy after deletion begins is rejected by VAP with 422', async ({cli}) => {
-    const patchResult = await cli.execute(
-      `kubectl patch instance.core.openeverest.io ${TERM_INSTANCE_NAME} -n ${EVEREST_CI_NAMESPACE} --type=merge -p '{"spec":{"deletionPolicy":"Orphan"}}'`
-    );
-    expect(patchResult.code).not.toBe(0);
-    expect(patchResult.stderr).toContain('spec.deletionPolicy is immutable once deletion has started');
-  });
+  test('is frozen at the Kubernetes API and refused by the Everest API', async ({request, cli}) => {
+    await test.step('a live instance can switch policies', async () => {
+      await (await cli.exec(`${KUBECTL_PATCH} -p '{"spec":{"deletionPolicy":"Orphan"}}'`)).assertSuccess();
+      await (await cli.exec(`${KUBECTL_PATCH} -p '{"spec":{"deletionPolicy":"Cascade"}}'`)).assertSuccess();
+    });
 
-  test('non-deletionPolicy patch on terminating instance is allowed', async ({cli}) => {
-    const patchResult = await cli.exec(
-      `kubectl patch instance.core.openeverest.io ${TERM_INSTANCE_NAME} -n ${EVEREST_CI_NAMESPACE} --type=merge -p '{"metadata":{"annotations":{"test-key":"allowed"}}}'`
-    );
-    await patchResult.assertSuccess();
-  });
+    await test.step('start the deletion', async () => {
+      await checkError(await request.delete(`${URL}?deletionPolicy=Cascade`));
 
-  test('repeated DELETE with conflicting deletionPolicy returns HTTP 409 Conflict', async ({request}) => {
-    const response = await request.delete(`${termInstanceURL}?deletionPolicy=Orphan`);
-    expect(response.status()).toBe(409);
-    const body = await response.json();
-    expect(body.message).toContain('already terminating with policy "Cascade"');
-  });
+      const deletionTimestamp = await cli.execute(`${KUBECTL_GET} -o jsonpath='{.metadata.deletionTimestamp}'`);
 
-  test('repeated DELETE with same deletionPolicy succeeds', async ({request}) => {
-    const response = await request.delete(`${termInstanceURL}?deletionPolicy=Cascade`);
-    expect([200, 204]).toContain(response.status());
+      expect(deletionTimestamp.stdout).not.toBe('');
+    });
+
+    await test.step('the admission policy denies a direct patch with 422', async () => {
+      // -v=6 makes kubectl log the HTTP status of each request it sends.
+      const patch = await cli.exec(`${KUBECTL_PATCH} -p '{"spec":{"deletionPolicy":"Orphan"}}' -v=6`);
+
+      expect(patch.code).not.toBe(0);
+      expect(patch.stderr).toContain('422 Unprocessable Entity');
+      expect(patch.stderr).toContain(
+        "ValidatingAdmissionPolicy 'instance-deletion-policy-immutability' with binding 'instance-deletion-policy-immutability-binding' denied request",
+      );
+      expect(patch.stderr).toContain('spec.deletionPolicy is immutable once deletion has started');
+      expect((await cli.execute(`${KUBECTL_GET} -o jsonpath='{.spec.deletionPolicy}'`)).stdout).toBe('Cascade');
+    });
+
+    await test.step('other changes to a terminating instance are still admitted', async () => {
+      await (await cli.exec(`${KUBECTL_PATCH} -p '{"metadata":{"annotations":{"test-key":"allowed"}}}'`)).assertSuccess();
+    });
+
+    await test.step('the Everest API refuses a different policy with 409 and accepts the same one', async () => {
+      const conflicting = await request.delete(`${URL}?deletionPolicy=Orphan`);
+
+      expect(conflicting.status()).toBe(409);
+      expect((await conflicting.json()).message).toContain('already terminating with policy "Cascade"');
+      await checkError(await request.delete(`${URL}?deletionPolicy=Cascade`));
+    });
   });
 });
