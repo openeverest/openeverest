@@ -194,7 +194,7 @@ func installDryRun(
 	install.Replace = true
 	install.IncludeCRDs = true
 
-	parsedKubeVersion, err := chartutil.ParseKubeVersion("1.30.0")
+	parsedKubeVersion, err := chartutil.ParseKubeVersion("1.32.0")
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse kube version: %w", err)
 	}
