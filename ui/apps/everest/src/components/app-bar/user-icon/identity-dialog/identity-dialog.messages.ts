@@ -14,7 +14,6 @@
 
 export const Messages = {
   title: 'My identity',
-  viewIdentity: 'View identity',
   subject: 'Subject',
   signIn: 'Sign-in method',
   local: 'Local account',

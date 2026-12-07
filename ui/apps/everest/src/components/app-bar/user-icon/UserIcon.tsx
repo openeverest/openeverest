@@ -30,7 +30,6 @@ import { getAuthToken } from 'api/session-token';
 import { jwtDecode } from 'jwt-decode';
 import { Skeleton } from '@mui/material';
 import { IdentityDialog } from './identity-dialog/identity-dialog';
-import { Messages as IdentityMessages } from './identity-dialog/identity-dialog.messages';
 
 interface UserToken {
   preferred_username?: string;
@@ -101,13 +100,6 @@ const AppBarUserIcon = () => {
         >
           <Typography component="span" variant="helperText">
             {userToShow}
-          </Typography>
-          <Typography
-            component="span"
-            variant="helperText"
-            sx={{ color: 'text.secondary', ml: 1 }}
-          >
-            {IdentityMessages.viewIdentity}
           </Typography>
         </MenuItem>
         <Divider />
