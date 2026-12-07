@@ -94,30 +94,23 @@ const AppBarUserIcon = () => {
         onClose={handleClose}
       >
         <MenuItem
-          disableTouchRipple
-          sx={{
-            pointerEvents: 'none',
-            cursor: 'default',
-          }}
-        >
-          <Typography
-            variant="helperText"
-            sx={{
-              color: 'text.secondary',
-            }}
-          >
-            {userToShow}
-          </Typography>
-        </MenuItem>
-        <Divider />
-        <MenuItem
           onClick={() => {
             handleClose();
             setIdentityOpen(true);
           }}
         >
-          {IdentityMessages.title}
+          <Typography component="span" variant="helperText">
+            {userToShow}
+          </Typography>
+          <Typography
+            component="span"
+            variant="helperText"
+            sx={{ color: 'text.secondary', ml: 1 }}
+          >
+            {IdentityMessages.viewIdentity}
+          </Typography>
         </MenuItem>
+        <Divider />
         <MenuItem>
           <FormGroup>
             <FormControlLabel

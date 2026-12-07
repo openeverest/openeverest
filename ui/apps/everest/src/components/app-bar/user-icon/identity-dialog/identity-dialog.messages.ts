@@ -14,6 +14,7 @@
 
 export const Messages = {
   title: 'My identity',
+  viewIdentity: 'View identity',
   subject: 'Subject',
   signIn: 'Sign-in method',
   local: 'Local account',
@@ -27,9 +28,8 @@ export const Messages = {
   viaUser: (name: string) => `${name} — via your account`,
   viaGroup: (name: string, group?: string) =>
     group ? `${name} — via group ${group}` : `${name} — via a group`,
-  rules: 'Effective rules',
-  ruleHint: 'This count does not tell you which actions you can take.',
-  unknown: 'Unknown',
+  noAccessRules:
+    'No access rules apply to your account. Ask your administrator to grant access.',
   loading: 'Loading identity…',
   loadFailed: 'Your identity could not be loaded.',
   retry: 'Retry',

@@ -44,7 +44,9 @@ const mountMenu = () =>
 
 const openIdentity = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'user' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'My identity' }));
+  fireEvent.click(
+    await screen.findByRole('menuitem', { name: /demo.*View identity/ })
+  );
   return within(await screen.findByRole('dialog', { name: 'My identity' }));
 };
 
@@ -62,16 +64,24 @@ describe('My identity', () => {
     mountMenu();
     expect(getWhoAmI).not.toHaveBeenCalled();
     const first = await openIdentity();
-    expect(await first.findByText('0')).toBeVisible();
+    expect(
+      await first.findByText(
+        'No access rules apply to your account. Ask your administrator to grant access.'
+      )
+    ).toBeVisible();
     expect(
       first.queryByRole('button', { name: 'Refresh SSO identity' })
     ).not.toBeInTheDocument();
     fireEvent.click(first.getByRole('button', { name: 'close' }));
 
     const next = await openIdentity();
-    expect(await next.findByText('Unknown')).toBeVisible();
     expect(next.getByText('next-account')).toBeVisible();
-    expect(next.queryByText('0')).not.toBeInTheDocument();
+    expect(
+      next.queryByText(
+        'No access rules apply to your account. Ask your administrator to grant access.'
+      )
+    ).not.toBeInTheDocument();
+    expect(next.queryByText('Effective rules')).not.toBeInTheDocument();
     expect(next.queryByText('demo')).not.toBeInTheDocument();
   });
 
@@ -84,7 +94,11 @@ describe('My identity', () => {
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       'Your identity could not be loaded'
     );
-    expect(dialog.queryByText('0')).not.toBeInTheDocument();
+    expect(
+      dialog.queryByText(
+        'No access rules apply to your account. Ask your administrator to grant access.'
+      )
+    ).not.toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
     expect(await dialog.findByText('demo')).toBeVisible();
   });

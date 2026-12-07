@@ -103,9 +103,11 @@ export const IdentityDialog = ({ onClose }: IdentityDialogProps) => {
                 Messages.noRoles
               )}
             </LabeledContent>
-            <LabeledContent label={Messages.rules} caption={Messages.ruleHint}>
-              {identity.effectiveRules ?? Messages.unknown}
-            </LabeledContent>
+            {identity.effectiveRules === 0 && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                {Messages.noAccessRules}
+              </Alert>
+            )}
             {renew.isError && (
               <Alert severity="error">{Messages.refreshFailed}</Alert>
             )}
