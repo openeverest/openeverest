@@ -29,6 +29,8 @@ import { AuthContext } from 'contexts/auth';
 import { getAuthToken } from 'api/session-token';
 import { jwtDecode } from 'jwt-decode';
 import { Skeleton } from '@mui/material';
+import { IdentityDialog } from './identity-dialog/identity-dialog';
+import { Messages as IdentityMessages } from './identity-dialog/identity-dialog.messages';
 
 interface UserToken {
   preferred_username?: string;
@@ -39,6 +41,7 @@ interface UserToken {
 
 const AppBarUserIcon = () => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [identityOpen, setIdentityOpen] = useState(false);
   const { colorMode, toggleColorMode } = useContext(ColorModeContext);
   const { logout } = useContext(AuthContext);
 
@@ -107,6 +110,14 @@ const AppBarUserIcon = () => {
           </Typography>
         </MenuItem>
         <Divider />
+        <MenuItem
+          onClick={() => {
+            handleClose();
+            setIdentityOpen(true);
+          }}
+        >
+          {IdentityMessages.title}
+        </MenuItem>
         <MenuItem>
           <FormGroup>
             <FormControlLabel
@@ -126,6 +137,12 @@ const AppBarUserIcon = () => {
         </MenuItem>
         <MenuItem onClick={logout}>Log out</MenuItem>
       </Menu>
+      {identityOpen && (
+        <IdentityDialog
+          key={decoded.sub}
+          onClose={() => setIdentityOpen(false)}
+        />
+      )}
     </>
   );
 };

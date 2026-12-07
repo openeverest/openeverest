@@ -73,6 +73,10 @@ sequenceDiagram
    - _Theme + Localization + Snackbar_: MUI theme, i18n, toast notifications.
    - _React Query_: server-state cache, background refetching, optimistic updates.
    - _Auth Context_: JWT session, login/logout flow, token refresh.
+     Signed-in users can open **My identity** from the user menu. It reads
+     `/v1/whoami` on demand, even for an account with no grants. The SSO-only
+     re-check renews the session before reading its groups again. Roles and the
+     rule count describe the caller; neither is used to authorize UI actions.
    - _Drawer Context_: sidebar open/closed state.
    - _Plugin Provider_: loads plugin bundles, collects registered extensions, exposes them via `usePlugins()`.
    - _Upgrade Context_: detects available Everest upgrades and shows a banner.
