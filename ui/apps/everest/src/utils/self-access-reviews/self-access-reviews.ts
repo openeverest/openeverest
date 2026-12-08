@@ -156,7 +156,9 @@ export class SelfAccessReviewClient {
 
   subscribeSession = (callback: () => void) => {
     this.subscribers.add(callback);
-    return () => this.subscribers.delete(callback);
+    return () => {
+      this.subscribers.delete(callback);
+    };
   };
 
   review = (request: OperationReviewRequest) => {
@@ -330,7 +332,16 @@ export class SelfAccessReviewClient {
   };
 
   private applyRevision = (revision: string | undefined) => {
-    if (!revision || revision === this.revision) {
+    if (revision === undefined) {
+      if (this.revision !== undefined) {
+        this.cache.clear();
+        this.sessionVersion++;
+        this.subscribers.forEach((subscriber) => subscriber());
+      }
+      this.revision = undefined;
+      return;
+    }
+    if (revision === this.revision) {
       return;
     }
     if (this.revision !== undefined) {
