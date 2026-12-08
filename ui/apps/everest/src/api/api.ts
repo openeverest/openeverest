@@ -81,7 +81,10 @@ export const addApiErrorInterceptor = () => {
             return Promise.reject(error);
           }
 
-          if (error.response.status === 403) {
+          if (
+            error.response.status === 403 &&
+            !error.config?.url?.includes('/self-access-reviews')
+          ) {
             invalidateAuthorizationReviews();
           }
 

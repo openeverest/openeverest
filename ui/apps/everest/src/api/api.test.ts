@@ -180,4 +180,14 @@ describe('api interceptor', () => {
 
     expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
   });
+
+  it('does not loop when the review endpoint itself is forbidden', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'forbidden'))
+    );
+
+    await api.post('/self-access-reviews', { items: [] }).catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).not.toHaveBeenCalled();
+  });
 });
