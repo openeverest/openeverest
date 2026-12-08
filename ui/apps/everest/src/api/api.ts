@@ -18,6 +18,7 @@
 import axios, { AxiosError } from 'axios';
 import { enqueueSnackbar } from 'notistack';
 import { getAuthToken, renewSession } from './session-token';
+import { invalidateAuthorizationReviews } from './authorization-review-events';
 
 const BASE_URL = '/v1/';
 const DEFAULT_ERROR_MESSAGE = 'Something went wrong';
@@ -78,6 +79,10 @@ export const addApiErrorInterceptor = () => {
             });
             location.href = '/logout';
             return Promise.reject(error);
+          }
+
+          if (error.response.status === 403) {
+            invalidateAuthorizationReviews();
           }
 
           if (!notificationsDisabled) {

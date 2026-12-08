@@ -57,6 +57,7 @@ import {
   POST_LOGIN_REDIRECT_KEY,
 } from './auth.utils';
 import type { HttpApi } from '@generated/api-types';
+import { invalidateSelfAccessReviews } from 'utils/self-access-reviews/self-access-reviews';
 
 const LOGOUT_SYNC_CHANNEL = 'everest-auth-sync';
 const LOGOUT_SYNC_STORAGE_KEY = 'everest-auth-sync';
@@ -168,6 +169,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
   };
 
   const setLoggedInStatus = (username: string) => {
+    invalidateSelfAccessReviews();
     setAuthStatus('loggedIn');
     addApiErrorInterceptor();
     addApiAuthInterceptor();
@@ -178,6 +180,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
   // keep a deep-link saved by ProtectedRoute for post-login navigation.
   const setLogoutStatus = useCallback(
     async (clearRedirect = false) => {
+      invalidateSelfAccessReviews();
       setAuthStatus('loggedOut');
       clearAccessToken();
       localStorage.removeItem('everestToken');
@@ -217,6 +220,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         if (newLoggedUser?.id_token) {
           const everestToken = await exchangeSsoToken(newLoggedUser.id_token);
           localStorage.setItem('everestToken', everestToken);
+          invalidateSelfAccessReviews();
           return everestToken;
         }
         return null;
