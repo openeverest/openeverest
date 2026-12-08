@@ -229,7 +229,7 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 
 				next := &handlers.MockHandler{}
@@ -240,7 +240,7 @@ func TestRBAC_Backup(t *testing.T) {
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -359,14 +359,14 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -522,14 +522,14 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -616,14 +616,14 @@ func TestRBAC_Backup(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -650,9 +650,9 @@ func TestRBAC_Backup(t *testing.T) {
 		// below, so if the not-found collapse above were ever removed, this
 		// is the subject that would expose it by getting a different error.
 		ctx := context.WithValue(context.Background(), common.UserCtxKey, rbac.User{Subject: "bob"}) //nolint:staticcheck
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+		h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 
 		_, err = h.GetBackup(ctx, "prod", "ns1", "backup-1")
 		require.ErrorIs(t, err, ErrInsufficientPermissions)

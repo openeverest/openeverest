@@ -172,14 +172,14 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -236,14 +236,14 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -328,14 +328,14 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -439,14 +439,14 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockStoredBackupStorage()
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -581,14 +581,14 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockStoredBackupStorage()
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 
@@ -623,7 +623,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 		t.Parallel()
 
 		ctx := testUserContext(rbac.User{Subject: "bob"})
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		notFound := k8serrors.NewNotFound(backupv1alpha1.GroupVersion.WithResource("backupstorages").GroupResource(), "s3-primary")
 		next := &handlers.MockHandler{}
@@ -632,7 +632,7 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 		h := &rbacHandler{
 			next:       next,
 			log:        zap.NewNop().Sugar(),
-			enforcer:   enf,
+			authorizer: enf,
 			userGetter: testUserGetter,
 		}
 
@@ -676,14 +676,14 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
 				h := &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
 				}
 

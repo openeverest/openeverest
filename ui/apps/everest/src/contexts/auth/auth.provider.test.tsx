@@ -13,8 +13,16 @@
 // limitations under the License.
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, act } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  act,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import React from 'react';
+import { AuthContext } from 'contexts/auth';
+import { POST_LOGIN_REDIRECT_KEY } from './auth.utils';
 
 // Mock oidc-react
 const mockUserManager = {
@@ -88,6 +96,22 @@ vi.mock('jwt-decode', () => ({
 
 const { default: Provider } = await import('./auth.provider');
 
+const initialRedirect = '/settings/namespaces?probe=initial';
+
+const RedirectProbe = () => (
+  <AuthContext.Consumer>
+    {({ authStatus, redirectRoute, setRedirectRoute }) => (
+      <>
+        <div data-testid="auth-status">{authStatus}</div>
+        <div data-testid="redirect-route">{redirectRoute ?? ''}</div>
+        <button onClick={() => setRedirectRoute(initialRedirect)} type="button">
+          Set redirect
+        </button>
+      </>
+    )}
+  </AuthContext.Consumer>
+);
+
 describe('AuthProvider — proactive refresh timer', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -98,14 +122,13 @@ describe('AuthProvider — proactive refresh timer', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    window.history.replaceState({}, '', '/');
   });
 
-  function renderProvider() {
-    return render(
-      <Provider>
-        <div data-testid="child" />
-      </Provider>
-    );
+  function renderProvider(
+    children: React.ReactNode = <div data-testid="child" />
+  ) {
+    return render(<Provider>{children}</Provider>);
   }
 
   it('schedules refresh at (expiry - 60s), minimum 5s', async () => {
@@ -169,15 +192,20 @@ describe('AuthProvider — proactive refresh timer', () => {
   });
 
   it('calls logout when proactive refresh fails', async () => {
+    const currentRedirect = '/settings/general?probe=current';
+    window.history.replaceState({}, '', initialRedirect);
     mockRefreshSession.mockResolvedValue('access-token');
     mockGetAccessToken.mockReturnValue('access-token');
     mockGetAccessTokenExpiry.mockReturnValue(Date.now() + 65 * 1000);
 
-    renderProvider();
+    renderProvider(<RedirectProbe />);
 
     await act(async () => {
       await Promise.resolve();
     });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set redirect' }));
+    window.history.replaceState({}, '', currentRedirect);
 
     // Proactive refresh will fail
     mockRefreshSession.mockClear();
@@ -191,6 +219,9 @@ describe('AuthProvider — proactive refresh timer', () => {
     expect(mockEnqueueSnackbar).toHaveBeenCalledWith(
       'Your session has expired. Please sign in again.',
       { variant: 'info' }
+    );
+    expect(screen.getByTestId('redirect-route').textContent).toBe(
+      currentRedirect
     );
   });
 });
@@ -237,4 +268,149 @@ describe('AuthProvider — SSO renewal', () => {
       })
     );
   });
+});
+
+describe('AuthProvider — post-login redirect cleanup', () => {
+  const pendingRedirect = '/settings/namespaces?probe=sso';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    window.history.replaceState({}, '', '/');
+    mockGetAccessToken.mockReturnValue(null);
+    mockRefreshSession.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('preserves the pending redirect when bootstrap finds no session', async () => {
+    sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
+
+    render(
+      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+        <div />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(mockUserManager.removeUser).toHaveBeenCalledOnce()
+    );
+
+    expect(sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)).toBe(
+      pendingRedirect
+    );
+  });
+
+  it('clears the pending redirect on explicit logout', async () => {
+    render(
+      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+        <>
+          <RedirectProbe />
+          <AuthContext.Consumer>
+            {({ logout }) => (
+              <button onClick={() => void logout()}>Log out</button>
+            )}
+          </AuthContext.Consumer>
+        </>
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(mockUserManager.removeUser).toHaveBeenCalledOnce()
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Set redirect' }));
+    sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+
+    await waitFor(() =>
+      expect(sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)).toBeNull()
+    );
+    expect(screen.getByTestId('redirect-route').textContent).toBe('');
+  });
+});
+
+describe('AuthProvider — cross-tab logout redirect', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    mockGetAccessToken.mockReturnValue('access-token');
+    mockGetAccessTokenExpiry.mockReturnValue(null);
+    mockRefreshSession.mockResolvedValue(null);
+    vi.stubGlobal('BroadcastChannel', undefined);
+    window.history.replaceState({}, '', initialRedirect);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, '', '/');
+  });
+
+  const dispatchCrossTabLogout = () => {
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'everest-auth-sync',
+        newValue: JSON.stringify({
+          type: 'logout',
+          sender: 'another-tab',
+          ts: Date.now(),
+        }),
+      })
+    );
+  };
+
+  it('updates the destination to the current protected URL on cross-tab logout', async () => {
+    const currentRedirect = '/settings/general?probe=current';
+
+    render(
+      <Provider>
+        <RedirectProbe />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').textContent).toBe('loggedIn')
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Set redirect' }));
+    window.history.replaceState({}, '', currentRedirect);
+
+    await act(async () => {
+      dispatchCrossTabLogout();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('redirect-route').textContent).toBe(
+      currentRedirect
+    );
+  });
+
+  it.each(['/login', '/login-callback'])(
+    'does not capture %s on cross-tab logout',
+    async (loginPath) => {
+      render(
+        <Provider>
+          <RedirectProbe />
+        </Provider>
+      );
+
+      await waitFor(() =>
+        expect(screen.getByTestId('auth-status').textContent).toBe('loggedIn')
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Set redirect' }));
+      window.history.replaceState({}, '', loginPath);
+
+      await act(async () => {
+        dispatchCrossTabLogout();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('redirect-route').textContent).toBe(
+        initialRedirect
+      );
+    }
+  );
 });

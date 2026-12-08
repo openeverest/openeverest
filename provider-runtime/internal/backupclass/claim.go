@@ -154,7 +154,8 @@ func CapabilityDiff(a, b *backupv1alpha1.BackupClassSpec) ([]string, error) {
 // that compares equal for specs the API server stores alike: every field
 // except displayName, description and uiSchema, as JSON values, without the
 // fields that hold the default the BackupClass CRD gives them, and without
-// the typed objects and lists that hold nothing. A spec as written in a
+// the typed objects and lists that hold nothing, except volumeSnapshot, whose
+// presence is a capability. A spec as written in a
 // manifest and the same spec read back from the API server, which applied
 // the CRD's defaults and reordered schema keys, have the same capabilities.
 func Capabilities(spec *backupv1alpha1.BackupClassSpec) (map[string]any, error) {
@@ -173,6 +174,13 @@ func Capabilities(spec *backupv1alpha1.BackupClassSpec) (map[string]any, error) 
 		return nil, err
 	}
 	normalize(v, schema)
+	// volumeSnapshot is a capability by its presence alone: {} takes volume
+	// snapshots and absent does not, so it survives normalize even empty.
+	if spec.VolumeSnapshot != nil {
+		if _, ok := v["volumeSnapshot"]; !ok {
+			v["volumeSnapshot"] = make(map[string]any)
+		}
+	}
 	return v, nil
 }
 

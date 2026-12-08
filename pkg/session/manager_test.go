@@ -348,6 +348,81 @@ func TestIsBlocked(t *testing.T) {
 	}
 }
 
+func TestIsBlocked_DelegatedParent(t *testing.T) {
+	t.Parallel()
+
+	const parentExp = float64(1847058325)
+	delegated := func(parent bool) *jwt.Token {
+		claims := jwt.MapClaims{
+			"iat":                  float64(1847058000),
+			"exp":                  parentExp,
+			"jti":                  "delegated-jti",
+			"sub":                  "admin:login",
+			"iss":                  SessionManagerClaimsIssuer,
+			PrincipalTypeClaim:     PrincipalTypeDelegated,
+			"act":                  map[string]any{"sub": "plugin:main/audit", "plugin_uid": "uid"},
+			"aud":                  []any{"openeverest-api"},
+			"sealed_groups":        "",
+			"preferred_username":   "admin",
+			"unrelated_user_claim": "kept",
+		}
+		if parent {
+			claims[ParentJTIClaim] = "session-jti"
+			claims[ParentExpClaim] = parentExp
+		}
+		return &jwt.Token{Claims: claims}
+	}
+	users := `admin:
+  enabled: true
+  capabilities:
+  - login`
+
+	testCases := []struct {
+		name         string
+		token        *jwt.Token
+		revokeParent bool
+		want         bool
+	}{
+		{name: "parent active", token: delegated(true), want: false},
+		{name: "parent revoked", token: delegated(true), revokeParent: true, want: true},
+		{name: "parent missing", token: delegated(false), want: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			manager, err := mockManager(ctx, users, "")
+			require.NoError(t, err)
+			revoked := make(map[string]bool)
+			if tc.revokeParent {
+				revoked["session-jti"] = true
+			}
+			manager.Blocklist = parentBlocklist{blocked: revoked}
+
+			blocked, err := manager.IsBlocked(ctx, tc.token)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, blocked)
+		})
+	}
+}
+
+type parentBlocklist struct {
+	blocked map[string]bool
+}
+
+func (parentBlocklist) Block(context.Context, *jwt.Token) error {
+	return nil
+}
+
+func (b parentBlocklist) IsBlocked(_ context.Context, token *jwt.Token) (bool, error) {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return false, errors.New("invalid claims")
+	}
+	jti, _ := claims["jti"].(string)
+	return b.blocked[jti], nil
+}
+
 func mockManager(ctx context.Context, usersFile, blocklistContent string) (*Manager, error) {
 	l := zap.NewNop().Sugar()
 

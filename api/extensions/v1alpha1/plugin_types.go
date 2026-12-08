@@ -71,9 +71,9 @@ type PluginSpec struct {
 	// +kubebuilder:default=true
 	Enabled bool `json:"enabled,omitempty"`
 
-	// Permissions declares what OpenEverest API resources this plugin needs access to.
+	// Access declares what the plugin may do through the OpenEverest API.
 	// +optional
-	Permissions []PluginPermission `json:"permissions,omitempty"`
+	Access *PluginAccess `json:"access,omitempty"`
 
 	// CLI defines an optional CLI contribution. When set, `everestctl extension run`
 	// can exec a container from the specified image.
@@ -169,14 +169,36 @@ type PluginBackendServiceRef struct {
 	Port int32 `json:"port"`
 }
 
+// PluginAccess declares the plugin's OpenEverest API access.
+type PluginAccess struct {
+	// Delegated declares what the plugin backend may do with a delegated user
+	// token. A request is allowed only if these permissions and the user's
+	// RBAC policy both allow it.
+	// +optional
+	Delegated *PluginDelegatedAccess `json:"delegated,omitempty"`
+}
+
+// PluginDelegatedAccess declares a plugin's delegated user permissions.
+type PluginDelegatedAccess struct {
+	// Permissions are exact RBAC action and resource pairs.
+	// +listType=map
+	// +listMapKey=verb
+	// +listMapKey=resource
+	// +optional
+	Permissions []PluginPermission `json:"permissions,omitempty"`
+}
+
 // PluginPermission declares a single permission the plugin requires.
 type PluginPermission struct {
-	// Verb is the action (e.g. "read", "create", "update", "delete").
+	// Verb is the exact RBAC action.
 	// +required
+	// +kubebuilder:validation:Enum=read;create;update;delete;use;create-from-preset;read-connection;read-events
 	Verb string `json:"verb"`
 
 	// Resource is the OpenEverest API resource (e.g. "instances").
+	// Resource is the exact OpenEverest RBAC resource (e.g. "instances").
 	// +required
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Resource string `json:"resource"`
 }
 

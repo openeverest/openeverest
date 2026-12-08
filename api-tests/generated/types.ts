@@ -534,7 +534,9 @@ export interface paths {
          *     Every monitoring destination listed in `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403.
          *
          *     `instances:create` allows any instance. Without it, `instances:create-from-preset` allows an instance only as an exact copy of the preset named by its `openeverest.io/instance-preset` or `openeverest.io/cluster-instance-preset` annotation, which also requires `read` on the preset: the preset's `spec`, and no metadata besides `name`, `generateName`, `namespace` and that annotation.
-         *     Any other difference fails with 403 and reason `PresetMismatch`, with a cause naming every field that differs; a 403 for a missing permission has no reason.
+         *     Any other difference fails with 403, with a `PresetMismatch` cause naming every field that differs, provided the caller may read the preset.
+         *
+         *     Once the caller may create the instance, every reference and setting is checked, and a 403 has a cause for each grant missing, with the field that needs it.
          */
         post: operations["createInstance"];
         delete?: never;
@@ -1325,7 +1327,15 @@ export interface components {
             /** @description Every field that failed validation, on a 422. */
             causes?: components["schemas"]["APIErrorCause"][];
         };
-        /** @description One field that failed validation, or that the request may not set. */
+        /**
+         * @description One reason a request failed: a field that failed validation or that the request may not set, or a grant the request lacks.
+         *     On a 403, `reason` is one of:
+         *     - `MissingPermission`: the caller lacks a grant on the object the request acts on, or on it because of the body field at `field`, such as `backups:create` on an instance for the schedules it declares. `required` names the grant.
+         *     - `ReferenceNotPermitted`: the reference at `field` names an object the caller may not use. `required` names the grant, unless the object was read from another object rather than named by the request.
+         *     - `PresetMismatch`: the instance, created with `instances:create-from-preset`, differs from its preset at `field`.
+         *     - `NotFoundOrDenied`: the object, or the one the reference at `field` names, does not exist or the caller may not see it. The two are answered alike, and `required` is never set.
+         *     - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds.
+         */
         APIErrorCause: {
             /**
              * @description Machine-readable kind of failure.
@@ -1342,19 +1352,42 @@ export interface components {
              * @example spec.components[hidden].replicas
              */
             field?: string;
+            /**
+             * @description On a 403, the grants that would lift the cause, all of them.
+             *     It names only objects the request names, and never a role or a group.
+             */
+            required?: components["schemas"]["PermissionRequirement"][];
+        };
+        /** @description A grant of `action` on `resource` for an object, given by its parts. */
+        PermissionRequirement: {
+            /** @example backup-storages */
+            resource: string;
+            /** @example read */
+            action: string;
+            /** @example prod */
+            cluster: string;
+            /**
+             * @description The namespace of a namespaced object.
+             * @example dev
+             */
+            namespace?: string;
+            /**
+             * @description The object's name, or `*` for every object of the namespace. Objects keyed by their instance, such as backups, give the instance's name.
+             * @example s3-primary
+             */
+            name?: string;
         };
         /**
-         * @description A 403. One answering a missing permission has only a `message`.
-         *     One answering a request the caller's permission covers only within limits has a `reason` and a cause for every field outside them:
-         *     `PresetMismatch` when `instances:create-from-preset` creates an instance that is not an exact copy of its preset.
+         * @description A 403. One the RBAC policy answers has reason `Forbidden` and a cause for everything the request lacks, so a client can tell the user every grant to ask for, or every input to change, at once.
+         *     A 403 from an admission policy has only a `message`.
          */
         ForbiddenError: components["schemas"]["Error"] & {
             /**
-             * @description Machine-readable reason for the error; absent for a missing permission.
-             * @example PresetMismatch
+             * @description Machine-readable reason for the error; absent for a denial by an admission policy.
+             * @example Forbidden
              */
             reason?: string;
-            /** @description Every field outside what the permission allows. */
+            /** @description Everything the request lacks. */
             causes?: components["schemas"]["APIErrorCause"][];
         };
         /** @description A list of labelled Secrets (metadata only). */
@@ -1995,8 +2028,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -2043,6 +2076,69 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -2965,7 +3061,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -3341,8 +3438,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -3389,6 +3486,69 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -4311,7 +4471,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -5028,8 +5189,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -5076,6 +5237,69 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -5998,7 +6222,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -6283,6 +6508,20 @@ export interface components {
                          */
                         reason?: string;
                     }[];
+                    /**
+                     * @description VolumeSnapshot reports the volume snapshot configuration of
+                     *     spec.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /** @description Message explains Reason. */
+                        message?: string;
+                        /**
+                         * @description Reason is why the volume snapshot configuration is not applied to the
+                         *     engine as specified, empty when it is. The engine keeps its last
+                         *     configuration meanwhile.
+                         */
+                        reason?: string;
+                    };
                 };
                 /** @description Components reports how many pods each component has and how many are Ready. */
                 components?: {
@@ -6802,7 +7041,8 @@ export interface components {
                 };
                 /**
                  * @description Parameters is the backup-time structured configuration validated
-                 *     against the BackupClass's .spec.parametersSchema.
+                 *     against the BackupClass's .spec.parametersSchema. It is not used for
+                 *     volume snapshot backups.
                  */
                 parameters?: Record<string, never>;
                 /**
@@ -6817,12 +7057,22 @@ export interface components {
                  * @description StorageRef references a BackupStorage in the same namespace that
                  *     defines where the backup data is written. For ProviderManaged classes
                  *     the referenced storage must already be registered on the Instance via
-                 *     .spec.backup.storages so the engine can write to it.
+                 *     .spec.backup.storages so the engine can write to it. Exactly one of
+                 *     storageRef and volumeSnapshot is set; External backups always set
+                 *     storageRef.
                  */
-                storageRef: {
+                storageRef?: {
                     /** @description Name of the referenced object. */
                     name: string;
                 };
+                /**
+                 * @description VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                 *     VolumeSnapshots of the Instance's volumes rather than written to a
+                 *     BackupStorage. The BackupClass must support volume snapshots
+                 *     (spec.volumeSnapshot), and the snapshots are taken as configured in
+                 *     the Instance's spec.backup.volumeSnapshot.
+                 */
+                volumeSnapshot?: Record<string, never>;
             };
             /** @description BackupStatus defines the observed state of Backup. */
             status?: {
@@ -7186,9 +7436,10 @@ export interface components {
                  * @description BackupStorageClasses lists the BackupStorageClasses the class's executor
                  *     can write to, each with the authentication modes it supports. A
                  *     BackupStorage is usable with the class only when both its class and
-                 *     its authentication mode are listed.
+                 *     its authentication mode are listed. Optional for a class that takes
+                 *     only volume snapshots; a class needs this, volumeSnapshot, or both.
                  */
-                backupStorageClasses: {
+                backupStorageClasses?: {
                     /**
                      * @description AuthModes are the authentication modes of that class the executor
                      *     supports.
@@ -7359,6 +7610,24 @@ export interface components {
                  *     (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
                  */
                 uiSchema?: Record<string, never>;
+                /**
+                 * @description VolumeSnapshot, when set, means the class's executor can back up an
+                 *     Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+                 *     copied anywhere: the storage system keeps them next to the volumes. An
+                 *     Instance enables them under spec.backup.volumeSnapshot, and a Backup
+                 *     asks for one with spec.volumeSnapshot instead of spec.storageRef.
+                 */
+                volumeSnapshot?: {
+                    /**
+                     * @description ClassName is whether an Instance can choose the VolumeSnapshotClass
+                     *     with spec.backup.volumeSnapshot.className. None means the executor
+                     *     always uses the default VolumeSnapshotClass of each volume's CSI
+                     *     driver.
+                     * @default None
+                     * @enum {string}
+                     */
+                    className: "Supported" | "None";
+                };
             };
             /**
              * @description BackupClassStatus defines the observed state of BackupClass. It has two
@@ -8690,7 +8959,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Cluster not found */
@@ -8774,7 +9043,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Storage class not found */
@@ -8884,7 +9153,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Cluster instance preset not found */
@@ -8987,7 +9256,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -9059,7 +9328,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance preset not found */
@@ -9127,7 +9396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance preset not found */
@@ -9197,7 +9466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance preset not found */
@@ -9290,7 +9559,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Provider not found */
@@ -9513,7 +9782,7 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
-            /** @description A permission is missing, or the instance is not an exact copy of its preset (reason `PresetMismatch`) */
+            /** @description A permission is missing, or the instance is not an exact copy of its preset (causes with reason `PresetMismatch`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9592,7 +9861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9655,7 +9924,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9743,7 +10012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9817,7 +10086,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance not found */
@@ -9899,7 +10168,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Instance or connection details not found */
@@ -9953,7 +10222,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Error */
@@ -9998,7 +10267,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Error */
@@ -10076,7 +10345,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup class not found */
@@ -10183,7 +10452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -10255,7 +10524,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup not found */
@@ -10324,7 +10593,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup not found */
@@ -10433,7 +10702,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -10505,7 +10774,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup import not found */
@@ -10557,7 +10826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Conflict */
@@ -10614,7 +10883,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -10686,7 +10955,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Restore not found */
@@ -10747,7 +11016,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Restore not found */
@@ -10840,7 +11109,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage class not found */
@@ -10962,7 +11231,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -11043,7 +11312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage not found */
@@ -11114,7 +11383,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage not found */
@@ -11196,7 +11465,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Conflict */
@@ -11269,7 +11538,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Backup storage not found */
@@ -11383,7 +11652,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring class not found */
@@ -11494,7 +11763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -11566,7 +11835,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring destination not found */
@@ -11637,7 +11906,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring destination not found */
@@ -11710,7 +11979,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Monitoring destination not found */
@@ -11819,7 +12088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Error */
@@ -11915,7 +12184,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -11987,7 +12256,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description ConfigMap not found */
@@ -12039,7 +12308,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description ConfigMap not found */
@@ -12160,7 +12429,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Namespace not found */
@@ -12232,7 +12501,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Secret not found, or not labelled */
@@ -12287,7 +12556,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Secret not found, or not labelled */
@@ -12369,7 +12638,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ForbiddenError"];
                 };
             };
             /** @description Secret not found, or not labelled */

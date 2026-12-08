@@ -174,6 +174,24 @@ describe('renderComponent - string values are shown correctly in preview', () =>
     expect(screen.getByText('Memory: 10 Gi')).toBeInTheDocument();
   });
 
+  it('renders a typed quantity in the field unit, not as bytes', () => {
+    const memory: Component = {
+      uiType: FieldType.Quantity,
+      path: 'spec.resources.memory',
+      fieldParams: { label: 'Memory', unit: 'Gi' },
+    };
+
+    render(
+      <TestWrapper>
+        {renderComponent('memory', memory, {
+          spec: { resources: { memory: '4' } },
+        })}
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Memory: 4 Gi')).toBeInTheDocument();
+  });
+
   it('uses first path from multipath field for preview lookup', () => {
     const component: Component = {
       uiType: FieldType.Text,

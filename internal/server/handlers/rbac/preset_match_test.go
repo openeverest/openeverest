@@ -28,6 +28,7 @@ import (
 
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
@@ -240,9 +241,9 @@ func TestPresetMismatch(t *testing.T) {
 				`instances:create-from-preset allows only an exact copy of the preset; changes need instances:create`,
 			err.Error(),
 		)
-		wantCauses := []metav1.StatusCause{
-			{Type: metav1.CauseTypeForbidden, Message: `differs from InstancePreset "small"`, Field: "spec.version"},
-			{Type: metav1.CauseTypeForbidden, Message: "not allowed on an instance created from a preset", Field: "metadata.annotations[example.com/hook]"},
+		wantCauses := []handlers.Cause{
+			{Reason: handlers.ReasonPresetMismatch, Message: `differs from InstancePreset "small"`, Field: "spec.version"},
+			{Reason: handlers.ReasonPresetMismatch, Message: "not allowed on an instance created from a preset", Field: "metadata.annotations[example.com/hook]"},
 		}
 		assert.Equal(t, wantCauses, mismatch.Causes())
 	})

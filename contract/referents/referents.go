@@ -110,7 +110,32 @@ const (
 	// verdict core publishes on a BackupStorage for the BackupClass that
 	// would read or write it is Incompatible.
 	ErrBackupStorageIncompatible referenceError = "backup storage incompatible"
+
+	// ErrBackupTargetUnsupported is the sentinel returned by
+	// ValidateBackupTarget when a Backup asks for a BackupStorage or a volume
+	// snapshot and its class supports no such backup.
+	ErrBackupTargetUnsupported referenceError = "backup target not supported by the backup class"
 )
+
+// ValidateBackupTarget checks that the BackupClass bc supports where b is
+// kept: a BackupStorage when b names one in spec.storageRef, volume snapshots
+// when b sets spec.volumeSnapshot. A nil bc passes.
+func ValidateBackupTarget(b *backupv1alpha1.Backup, bc *backupv1alpha1.BackupClass) error {
+	if bc == nil {
+		return nil
+	}
+	if b.Spec.StorageRef.Name != "" && !bc.Spec.SupportsBackupStorage() {
+		return fmt.Errorf("%w: BackupClass %q writes to no BackupStorage, so spec.storageRef must be empty",
+			ErrBackupTargetUnsupported, bc.Name,
+		)
+	}
+	if b.Spec.VolumeSnapshot != nil && !bc.Spec.SupportsVolumeSnapshot() {
+		return fmt.Errorf("%w: BackupClass %q does not take volume snapshots, so spec.volumeSnapshot must be unset",
+			ErrBackupTargetUnsupported, bc.Name,
+		)
+	}
+	return nil
+}
 
 // RestoreStreamInstanceName returns the name of the Instance that owns the
 // backup stream a point-in-time Restore reads from: the Instance named by

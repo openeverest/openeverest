@@ -29,7 +29,7 @@ import (
 func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster, namespace string) (*backupv1alpha1.BackupImportList, error) {
 	list, err := h.next.ListBackupImports(ctx, cluster, namespace)
 	if err != nil {
-		return nil, err
+		return hideUnknownCluster(ctx, h, err, &backupv1alpha1.BackupImportList{}, cluster, rbac.ActionRead, rbac.ResourceBackupImports)
 	}
 	filtered := []backupv1alpha1.BackupImport{}
 	for _, bi := range list.Items {
@@ -48,15 +48,16 @@ func (h *rbacHandler) ListBackupImports(ctx context.Context, cluster, namespace 
 // Requires read on the backup import and read on its referenced backup storage.
 func (h *rbacHandler) GetBackupImport(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.BackupImport, error) {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceBackupImports, rbac.ActionRead, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionRead, object); err != nil {
 		return nil, err
 	}
 	bi, err := h.next.GetBackupImport(ctx, cluster, namespace, name)
 	if err != nil {
 		return nil, err
 	}
+	// The storage is read from the import, not from the request.
 	storage := rbac.ClusterNamespacedObjectName(cluster, namespace, bi.Spec.StorageRef.Name)
-	if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, storage); err != nil {
+	if err := h.requireFetched(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, storage); err != nil {
 		return nil, err
 	}
 	return bi, nil
@@ -68,11 +69,11 @@ func (h *rbacHandler) GetBackupImport(ctx context.Context, cluster, namespace, n
 func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, backupImport *backupv1alpha1.BackupImport) (*backupv1alpha1.BackupImport, error) {
 	namespace := backupImport.GetNamespace()
 	namespaceWide := rbac.ClusterNamespacedObjectName(cluster, namespace, "*")
-	if err := h.enforce(ctx, rbac.ResourceBackupImports, rbac.ActionCreate, namespaceWide); err != nil {
+	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionCreate, namespaceWide); err != nil {
 		return nil, err
 	}
 	storage := rbac.ClusterNamespacedObjectName(cluster, namespace, backupImport.Spec.StorageRef.Name)
-	if err := h.enforce(ctx, rbac.ResourceBackupStorages, rbac.ActionRead, storage); err != nil {
+	if err := h.requireRef(ctx, "spec.storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, storage); err != nil {
 		return nil, err
 	}
 	return h.next.CreateBackupImport(ctx, cluster, backupImport)
@@ -81,7 +82,7 @@ func (h *rbacHandler) CreateBackupImport(ctx context.Context, cluster string, ba
 // DeleteBackupImport deletes a backup import, gated by RBAC.
 func (h *rbacHandler) DeleteBackupImport(ctx context.Context, cluster, namespace, name string) error {
 	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.enforce(ctx, rbac.ResourceBackupImports, rbac.ActionDelete, object); err != nil {
+	if err := h.require(ctx, rbac.ResourceBackupImports, rbac.ActionDelete, object); err != nil {
 		return err
 	}
 	return h.next.DeleteBackupImport(ctx, cluster, namespace, name)

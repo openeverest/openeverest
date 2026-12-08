@@ -28,7 +28,7 @@ import (
 func (h *rbacHandler) ListStorageClasses(ctx context.Context, cluster string) (*storagev1.StorageClassList, error) {
 	list, err := h.next.ListStorageClasses(ctx, cluster)
 	if err != nil {
-		return nil, fmt.Errorf("ListStorageClasses failed: %w", err)
+		return hideUnknownCluster(ctx, h, fmt.Errorf("ListStorageClasses failed: %w", err), &storagev1.StorageClassList{}, cluster, rbac.ActionRead, rbac.ResourceStorageClasses)
 	}
 	filtered := make([]storagev1.StorageClass, 0, len(list.Items))
 	for _, class := range list.Items {
@@ -46,7 +46,7 @@ func (h *rbacHandler) ListStorageClasses(ctx context.Context, cluster string) (*
 
 // GetStorageClass returns a storage class, gated by RBAC.
 func (h *rbacHandler) GetStorageClass(ctx context.Context, cluster, name string) (*storagev1.StorageClass, error) {
-	if err := h.enforce(ctx, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
+	if err := h.require(ctx, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, name)); err != nil {
 		return nil, err
 	}
 	return h.next.GetStorageClass(ctx, cluster, name)
