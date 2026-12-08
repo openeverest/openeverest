@@ -1,0 +1,377 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { AxiosError } from 'axios';
+import { subscribeAuthorizationReviewInvalidation } from 'api/authorization-review-events';
+import { createSelfAccessReview } from 'api/self-access-reviews';
+import { getAuthToken } from 'api/session-token';
+import type {
+  SelfAccessReviewAnswer,
+  SelfAccessReviewItem,
+  SelfAccessReviewRequest,
+} from 'api/self-access-reviews';
+import type {
+  CachedSelfAccessReview,
+  OperationReviewRequest,
+  SelfAccessReviewClientOptions,
+} from './self-access-reviews.types';
+
+const DEFAULT_MAX_ITEMS = 256;
+const DEFAULT_MAX_EXPANDS = 4;
+const DEFAULT_RETRY_AFTER_MS = 1_000;
+
+interface PendingReview {
+  request: OperationReviewRequest;
+  resolve: (answer: SelfAccessReviewAnswer) => void;
+  reject: (error: unknown) => void;
+  promise: Promise<SelfAccessReviewAnswer>;
+}
+
+interface QueuedReview extends PendingReview {
+  key: string;
+  item: SelfAccessReviewItem;
+}
+
+const wait = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+export class SelfAccessReviewContractError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SelfAccessReviewContractError';
+  }
+}
+
+export class SelfAccessReviewSessionError extends Error {
+  constructor() {
+    super('The access review belonged to a previous session');
+    this.name = 'SelfAccessReviewSessionError';
+  }
+}
+
+const stableKey = (request: OperationReviewRequest) =>
+  JSON.stringify({
+    operation: request.operation,
+    params: Object.entries(request.params ?? {}).sort(([left], [right]) =>
+      left.localeCompare(right)
+    ),
+    expand: request.expand,
+  });
+
+const isAnswerAnError = (answer: SelfAccessReviewAnswer) =>
+  answer.decision === 'error';
+
+const validateAnswer = (
+  answer: SelfAccessReviewAnswer,
+  expectedIds: Set<string>
+) => {
+  if (!expectedIds.delete(answer.id)) {
+    throw new SelfAccessReviewContractError(
+      `Unexpected or duplicate access review answer "${answer.id}"`
+    );
+  }
+  const hasDecision = answer.decision !== undefined;
+  const hasScope = answer.scope !== undefined;
+  if (hasDecision === hasScope) {
+    throw new SelfAccessReviewContractError(
+      `Access review answer "${answer.id}" must contain exactly one of decision or scope`
+    );
+  }
+  if (
+    answer.decision !== undefined &&
+    !['allowed', 'denied', 'conditional', 'error'].includes(answer.decision)
+  ) {
+    throw new SelfAccessReviewContractError(
+      `Unknown access review decision for "${answer.id}"`
+    );
+  }
+  if (
+    answer.scope !== undefined &&
+    !['all', 'some', 'none'].includes(answer.scope)
+  ) {
+    throw new SelfAccessReviewContractError(
+      `Unknown access review scope for "${answer.id}"`
+    );
+  }
+};
+
+const retryAfterMilliseconds = (error: unknown): number | null => {
+  if (!(error instanceof AxiosError) || error.response?.status !== 429) {
+    return null;
+  }
+  const retryAfter = error.response.headers['retry-after'];
+  if (typeof retryAfter === 'number') {
+    return Math.max(0, retryAfter * 1_000);
+  }
+  if (typeof retryAfter !== 'string') {
+    return DEFAULT_RETRY_AFTER_MS;
+  }
+  const seconds = Number(retryAfter);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1_000);
+  }
+  const date = Date.parse(retryAfter);
+  return Number.isNaN(date)
+    ? DEFAULT_RETRY_AFTER_MS
+    : Math.max(0, date - Date.now());
+};
+
+export class SelfAccessReviewClient {
+  private readonly transport: SelfAccessReviewClientOptions['transport'];
+  private readonly getToken: SelfAccessReviewClientOptions['getToken'];
+  private readonly maxItems: number;
+  private readonly maxExpands: number;
+  private readonly wait: (milliseconds: number) => Promise<void>;
+  private readonly cache = new Map<string, CachedSelfAccessReview>();
+  private readonly queued = new Map<string, PendingReview>();
+  private readonly active = new Map<AbortController, QueuedReview[]>();
+  private readonly subscribers = new Set<() => void>();
+  private drainScheduled = false;
+  private draining = false;
+  private id = 0;
+  private revision: string | undefined;
+  private sessionToken: string | null | undefined;
+  private sessionVersion = 0;
+
+  constructor(options: SelfAccessReviewClientOptions) {
+    this.transport = options.transport;
+    this.getToken = options.getToken;
+    this.maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
+    this.maxExpands = options.maxExpands ?? DEFAULT_MAX_EXPANDS;
+    this.wait = options.wait ?? wait;
+  }
+
+  getSessionVersion = () => this.sessionVersion;
+
+  subscribeSession = (callback: () => void) => {
+    this.subscribers.add(callback);
+    return () => this.subscribers.delete(callback);
+  };
+
+  review = (request: OperationReviewRequest) => {
+    this.syncSession();
+    const key = stableKey(request);
+    const cached = this.cache.get(key);
+    if (cached) {
+      return Promise.resolve(cached.answer);
+    }
+    const queued = this.queued.get(key);
+    if (queued) {
+      return queued.promise;
+    }
+
+    let resolve: PendingReview['resolve'] = () => {};
+    let reject: PendingReview['reject'] = () => {};
+    const promise = new Promise<SelfAccessReviewAnswer>(
+      (resolvePromise, rejectPromise) => {
+        resolve = resolvePromise;
+        reject = rejectPromise;
+      }
+    );
+    this.queued.set(key, { request, resolve, reject, promise });
+    this.scheduleDrain();
+    return promise;
+  };
+
+  invalidate = () => {
+    this.rejectQueued();
+    this.abortActive();
+    this.cache.clear();
+    this.revision = undefined;
+    this.sessionToken = this.getToken();
+    this.sessionVersion++;
+    this.subscribers.forEach((subscriber) => subscriber());
+  };
+
+  private syncSession = () => {
+    const token = this.getToken();
+    if (this.sessionToken === undefined) {
+      this.sessionToken = token;
+      return;
+    }
+    if (this.sessionToken !== token) {
+      this.invalidate();
+    }
+  };
+
+  private scheduleDrain = () => {
+    if (this.drainScheduled || this.draining) {
+      return;
+    }
+    this.drainScheduled = true;
+    queueMicrotask(() => {
+      this.drainScheduled = false;
+      void this.drain();
+    });
+  };
+
+  private drain = async () => {
+    if (this.draining || this.queued.size === 0) {
+      return;
+    }
+    this.draining = true;
+    const queue = Array.from(this.queued, ([key, pending]) => ({
+      ...pending,
+      key,
+      item: {
+        id: `review-${++this.id}`,
+        operation: pending.request.operation,
+        params: pending.request.params,
+        expand: pending.request.expand,
+      },
+    }));
+    this.queued.clear();
+
+    try {
+      for (const batch of this.partition(queue)) {
+        await this.send(batch);
+        this.syncSession();
+      }
+    } finally {
+      this.draining = false;
+      if (this.queued.size > 0) {
+        this.scheduleDrain();
+      }
+    }
+  };
+
+  private partition = (queue: QueuedReview[]) => {
+    const batches: QueuedReview[][] = [];
+    let batch: QueuedReview[] = [];
+    let expands = 0;
+    for (const item of queue) {
+      const itemExpand = item.request.expand === undefined ? 0 : 1;
+      if (
+        batch.length > 0 &&
+        (batch.length >= this.maxItems ||
+          expands + itemExpand > this.maxExpands)
+      ) {
+        batches.push(batch);
+        batch = [];
+        expands = 0;
+      }
+      batch.push(item);
+      expands += itemExpand;
+    }
+    if (batch.length > 0) {
+      batches.push(batch);
+    }
+    return batches;
+  };
+
+  private send = async (batch: QueuedReview[]) => {
+    const controller = new AbortController();
+    const sessionVersion = this.sessionVersion;
+    this.active.set(controller, batch);
+    const request: SelfAccessReviewRequest = {
+      items: batch.map(({ item }) => item),
+    };
+    try {
+      const response = await this.sendWithRetry(request, controller.signal);
+      if (sessionVersion !== this.sessionVersion) {
+        throw new SelfAccessReviewSessionError();
+      }
+      this.applyRevision(response.revision);
+      const expected = new Set(batch.map(({ item }) => item.id));
+      const answers = new Map<string, SelfAccessReviewAnswer>();
+      response.items.forEach((answer) => {
+        validateAnswer(answer, expected);
+        answers.set(answer.id, answer);
+      });
+      if (expected.size > 0) {
+        throw new SelfAccessReviewContractError(
+          `Missing access review answer for ${Array.from(expected).join(', ')}`
+        );
+      }
+      batch.forEach(({ item, key, resolve }) => {
+        const answer = answers.get(item.id);
+        if (!answer) {
+          throw new SelfAccessReviewContractError(
+            `Missing access review answer for "${item.id}"`
+          );
+        }
+        if (!isAnswerAnError(answer)) {
+          this.cache.set(key, { answer, revision: response.revision });
+        }
+        resolve(answer);
+      });
+    } catch (error) {
+      batch.forEach(({ reject }) => reject(error));
+    } finally {
+      this.active.delete(controller);
+    }
+  };
+
+  private sendWithRetry = async (
+    request: SelfAccessReviewRequest,
+    signal: AbortSignal
+  ) => {
+    try {
+      return await this.transport(request, signal);
+    } catch (error) {
+      const retryAfter = retryAfterMilliseconds(error);
+      if (retryAfter === null || signal.aborted) {
+        throw error;
+      }
+      await this.wait(retryAfter);
+      return this.transport(request, signal);
+    }
+  };
+
+  private applyRevision = (revision: string | undefined) => {
+    if (!revision || revision === this.revision) {
+      return;
+    }
+    if (this.revision !== undefined) {
+      this.cache.clear();
+      this.sessionVersion++;
+      this.subscribers.forEach((subscriber) => subscriber());
+    }
+    this.revision = revision;
+  };
+
+  private abortActive = () => {
+    const error = new SelfAccessReviewSessionError();
+    this.active.forEach((batch, controller) => {
+      batch.forEach(({ reject }) => reject(error));
+      controller.abort();
+    });
+    this.active.clear();
+  };
+
+  private rejectQueued = () => {
+    const error = new SelfAccessReviewSessionError();
+    this.queued.forEach(({ reject }) => reject(error));
+    this.queued.clear();
+  };
+}
+
+export const selfAccessReviewClient = new SelfAccessReviewClient({
+  transport: createSelfAccessReview,
+  getToken: getAuthToken,
+});
+subscribeAuthorizationReviewInvalidation(selfAccessReviewClient.invalidate);
+
+export const reviewOperation = (
+  request: OperationReviewRequest
+): Promise<SelfAccessReviewAnswer> => selfAccessReviewClient.review(request);
+
+export const invalidateSelfAccessReviews = () =>
+  selfAccessReviewClient.invalidate();
+
+export const selfAccessReviewSessionVersion =
+  selfAccessReviewClient.getSessionVersion;
+
+export const subscribeSelfAccessReviewSession =
+  selfAccessReviewClient.subscribeSession;

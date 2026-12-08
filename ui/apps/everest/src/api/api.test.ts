@@ -26,6 +26,11 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: vi.fn(),
 }));
 
+const mockInvalidateAuthorizationReviews = vi.fn();
+vi.mock('./authorization-review-events', () => ({
+  invalidateAuthorizationReviews: () => mockInvalidateAuthorizationReviews(),
+}));
+
 import { renewSession } from './session-token';
 import { enqueueSnackbar } from 'notistack';
 
@@ -164,5 +169,15 @@ describe('api interceptor', () => {
 
       locationSpy.mockRestore();
     });
+  });
+
+  it('invalidates access-review cache after a real request is forbidden', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'forbidden'))
+    );
+
+    await api.get('/clusters/main/instances/orders').catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
   });
 });
