@@ -165,6 +165,24 @@ func (e BackupClassSpecExecutionMode) Valid() bool {
 	}
 }
 
+// Defines values for BackupClassSpecVolumeSnapshotClassName.
+const (
+	BackupClassSpecVolumeSnapshotClassNameNone      BackupClassSpecVolumeSnapshotClassName = "None"
+	BackupClassSpecVolumeSnapshotClassNameSupported BackupClassSpecVolumeSnapshotClassName = "Supported"
+)
+
+// Valid indicates whether the value is a known member of the BackupClassSpecVolumeSnapshotClassName enum.
+func (e BackupClassSpecVolumeSnapshotClassName) Valid() bool {
+	switch e {
+	case BackupClassSpecVolumeSnapshotClassNameNone:
+		return true
+	case BackupClassSpecVolumeSnapshotClassNameSupported:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BackupClassStatusConditionsStatus.
 const (
 	BackupClassStatusConditionsStatusFalse   BackupClassStatusConditionsStatus = "False"
@@ -306,6 +324,24 @@ func (e ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType) Valid() b
 	case ClusterInstancePresetSpecBackupStoragesSchedulesRetentionTypeCount:
 		return true
 	case ClusterInstancePresetSpecBackupStoragesSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType.
+const (
+	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
+	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType enum.
+func (e ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
+		return true
+	case ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
 		return true
 	default:
 		return false
@@ -519,6 +555,24 @@ func (e InstanceSpecBackupStoragesSchedulesRetentionType) Valid() bool {
 	case InstanceSpecBackupStoragesSchedulesRetentionTypeCount:
 		return true
 	case InstanceSpecBackupStoragesSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceSpecBackupVolumeSnapshotSchedulesRetentionType.
+const (
+	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
+	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecBackupVolumeSnapshotSchedulesRetentionType enum.
+func (e InstanceSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
+	switch e {
+	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
+		return true
+	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
 		return true
 	default:
 		return false
@@ -783,6 +837,24 @@ func (e InstancePresetSpecBackupStoragesSchedulesRetentionType) Valid() bool {
 	case InstancePresetSpecBackupStoragesSchedulesRetentionTypeCount:
 		return true
 	case InstancePresetSpecBackupStoragesSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType.
+const (
+	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
+	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType enum.
+func (e InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
+	switch e {
+	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
+		return true
+	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
 		return true
 	default:
 		return false
@@ -1379,7 +1451,8 @@ type Backup struct {
 		} `json:"origin"`
 
 		// Parameters Parameters is the backup-time structured configuration validated
-		// against the BackupClass's .spec.parametersSchema.
+		// against the BackupClass's .spec.parametersSchema. It is not used for
+		// volume snapshot backups.
 		Parameters *map[string]interface{} `json:"parameters,omitempty"`
 
 		// ScheduleName ScheduleName, when set, identifies the InstanceBackupSchedule that
@@ -1392,11 +1465,20 @@ type Backup struct {
 		// StorageRef StorageRef references a BackupStorage in the same namespace that
 		// defines where the backup data is written. For ProviderManaged classes
 		// the referenced storage must already be registered on the Instance via
-		// .spec.backup.storages so the engine can write to it.
-		StorageRef struct {
+		// .spec.backup.storages so the engine can write to it. Exactly one of
+		// storageRef and volumeSnapshot is set; External backups always set
+		// storageRef.
+		StorageRef *struct {
 			// Name Name of the referenced object.
 			Name string `json:"name"`
-		} `json:"storageRef"`
+		} `json:"storageRef,omitempty"`
+
+		// VolumeSnapshot VolumeSnapshot, when set, asks for the backup to be taken as CSI
+		// VolumeSnapshots of the Instance's volumes rather than written to a
+		// BackupStorage. The BackupClass must support volume snapshots
+		// (spec.volumeSnapshot), and the snapshots are taken as configured in
+		// the Instance's spec.backup.volumeSnapshot.
+		VolumeSnapshot *map[string]interface{} `json:"volumeSnapshot,omitempty"`
 	} `json:"spec"`
 
 	// Status BackupStatus defines the observed state of Backup.
@@ -1552,8 +1634,9 @@ type BackupClass struct {
 		// BackupStorageClasses BackupStorageClasses lists the BackupStorageClasses the class's executor
 		// can write to, each with the authentication modes it supports. A
 		// BackupStorage is usable with the class only when both its class and
-		// its authentication mode are listed.
-		BackupStorageClasses []struct {
+		// its authentication mode are listed. Optional for a class that takes
+		// only volume snapshots; a class needs this, volumeSnapshot, or both.
+		BackupStorageClasses *[]struct {
 			// AuthModes AuthModes are the authentication modes of that class the executor
 			// supports.
 			AuthModes []string `json:"authModes"`
@@ -1584,7 +1667,7 @@ type BackupClass struct {
 				// verification off, as spec.tls.insecureSkipVerify asks.
 				InsecureSkipVerify *BackupClassSpecBackupStorageClassesTlsInsecureSkipVerify `json:"insecureSkipVerify,omitempty"`
 			} `json:"tls,omitempty"`
-		} `json:"backupStorageClasses"`
+		} `json:"backupStorageClasses,omitempty"`
 
 		// Description Description is the description of the backup class.
 		Description *string `json:"description,omitempty"`
@@ -1686,6 +1769,19 @@ type BackupClass struct {
 		// recommended shape groups fields by the modal that renders them
 		// (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
 		UiSchema *map[string]interface{} `json:"uiSchema,omitempty"`
+
+		// VolumeSnapshot VolumeSnapshot, when set, means the class's executor can back up an
+		// Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+		// copied anywhere: the storage system keeps them next to the volumes. An
+		// Instance enables them under spec.backup.volumeSnapshot, and a Backup
+		// asks for one with spec.volumeSnapshot instead of spec.storageRef.
+		VolumeSnapshot *struct {
+			// ClassName ClassName is whether an Instance can choose the VolumeSnapshotClass
+			// with spec.backup.volumeSnapshot.className. None means the executor
+			// always uses the default VolumeSnapshotClass of each volume's CSI
+			// driver.
+			ClassName *BackupClassSpecVolumeSnapshotClassName `json:"className,omitempty"`
+		} `json:"volumeSnapshot,omitempty"`
 	} `json:"spec"`
 
 	// Status BackupClassStatus defines the observed state of BackupClass. It has two
@@ -1761,6 +1857,12 @@ type BackupClassSpecBackupStorageClassesTlsInsecureSkipVerify string
 // the only mode: the provider in providerManaged.providerRef executes
 // them.
 type BackupClassSpecExecutionMode string
+
+// BackupClassSpecVolumeSnapshotClassName ClassName is whether an Instance can choose the VolumeSnapshotClass
+// with spec.backup.volumeSnapshot.className. None means the executor
+// always uses the default VolumeSnapshotClass of each volume's CSI
+// driver.
+type BackupClassSpecVolumeSnapshotClassName string
 
 // BackupClassStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type BackupClassStatusConditionsStatus string
@@ -2268,8 +2370,8 @@ type ClusterInstancePreset struct {
 
 					// Name Name uniquely identifies the schedule. The provider uses it as the
 					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages on
-					// the Instance.
+					// on mirrored Backup CRs. Names must be unique across all storages and
+					// the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
 
 					// Parameters Parameters is schedule-specific structured configuration validated
@@ -2305,6 +2407,53 @@ type ClusterInstancePreset struct {
 					Name string `json:"name"`
 				} `json:"storageRef"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot enables volume snapshot backups, which keep the backup
+			// as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+			// to a BackupStorage. The BackupClass must support them
+			// (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+			// snapshot configuration as it was and reports why on BackupConfigured
+			// and status.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// ClassName ClassName is the VolumeSnapshotClass the snapshots are taken with.
+				// Empty means the default VolumeSnapshotClass of each volume's CSI
+				// driver. Setting it requires a BackupClass whose
+				// spec.volumeSnapshot.className is Supported.
+				ClassName *string `json:"className,omitempty"`
+
+				// Schedules Schedules registers recurring volume snapshot backups. Schedule names
+				// must be unique across these and the schedules of all storages.
+				Schedules *[]struct {
+					// Cron Cron is a standard 5-field cron expression. The provider may reject
+					// expressions the engine does not support.
+					Cron string `json:"cron"`
+
+					// Enabled Enabled toggles the schedule. A disabled schedule is removed from
+					// the engine without losing its definition on the Instance.
+					Enabled bool `json:"enabled"`
+
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
+					Name string `json:"name"`
+
+					// Retention Retention configures count-based or time-based backup retention for
+					// this schedule. Unset keeps all backups.
+					Retention *struct {
+						// Count Count is the number of recent backups to keep when Type is count.
+						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Omit Retention on the schedule to keep all backups.
+						Count *int32 `json:"count,omitempty"`
+
+						// Duration Duration is the recovery window when Type is time, in the form
+						// <positive-integer><unit> where unit is d (days), w (weeks), or m
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						Duration *string `json:"duration,omitempty"`
+
+						// Type Type selects count-based or time-based retention.
+						Type ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+					} `json:"retention,omitempty"`
+				} `json:"schedules,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components defines the component instances for this cluster.
@@ -3083,7 +3232,8 @@ type ClusterInstancePreset struct {
 		// must be in the same namespace, in Succeeded state, and its BackupClass
 		// must be executed by the Instance's provider. Instance must
 		// also have backup enabled and include a storage entry that matches the
-		// storage used by the source Backup so the provider can access the data.
+		// storage used by the source Backup so the provider can access the data,
+		// unless the source Backup is a volume snapshot.
 		DataSource *struct {
 			// Backup Backup identifies the backup to restore. Required when type=Backup.
 			Backup *struct {
@@ -3300,6 +3450,9 @@ type ClusterInstancePreset struct {
 
 // ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
 type ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType string
+
+// ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+type ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType string
 
 // ClusterInstancePresetSpecComponentsResourcesLimits0 defines model for .
 type ClusterInstancePresetSpecComponentsResourcesLimits0 = int
@@ -3619,8 +3772,8 @@ type Instance struct {
 
 					// Name Name uniquely identifies the schedule. The provider uses it as the
 					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages on
-					// the Instance.
+					// on mirrored Backup CRs. Names must be unique across all storages and
+					// the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
 
 					// Parameters Parameters is schedule-specific structured configuration validated
@@ -3656,6 +3809,53 @@ type Instance struct {
 					Name string `json:"name"`
 				} `json:"storageRef"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot enables volume snapshot backups, which keep the backup
+			// as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+			// to a BackupStorage. The BackupClass must support them
+			// (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+			// snapshot configuration as it was and reports why on BackupConfigured
+			// and status.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// ClassName ClassName is the VolumeSnapshotClass the snapshots are taken with.
+				// Empty means the default VolumeSnapshotClass of each volume's CSI
+				// driver. Setting it requires a BackupClass whose
+				// spec.volumeSnapshot.className is Supported.
+				ClassName *string `json:"className,omitempty"`
+
+				// Schedules Schedules registers recurring volume snapshot backups. Schedule names
+				// must be unique across these and the schedules of all storages.
+				Schedules *[]struct {
+					// Cron Cron is a standard 5-field cron expression. The provider may reject
+					// expressions the engine does not support.
+					Cron string `json:"cron"`
+
+					// Enabled Enabled toggles the schedule. A disabled schedule is removed from
+					// the engine without losing its definition on the Instance.
+					Enabled bool `json:"enabled"`
+
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
+					Name string `json:"name"`
+
+					// Retention Retention configures count-based or time-based backup retention for
+					// this schedule. Unset keeps all backups.
+					Retention *struct {
+						// Count Count is the number of recent backups to keep when Type is count.
+						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Omit Retention on the schedule to keep all backups.
+						Count *int32 `json:"count,omitempty"`
+
+						// Duration Duration is the recovery window when Type is time, in the form
+						// <positive-integer><unit> where unit is d (days), w (weeks), or m
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						Duration *string `json:"duration,omitempty"`
+
+						// Type Type selects count-based or time-based retention.
+						Type InstanceSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+					} `json:"retention,omitempty"`
+				} `json:"schedules,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components defines the component instances for this cluster.
@@ -4434,7 +4634,8 @@ type Instance struct {
 		// must be in the same namespace, in Succeeded state, and its BackupClass
 		// must be executed by the Instance's provider. Instance must
 		// also have backup enabled and include a storage entry that matches the
-		// storage used by the source Backup so the provider can access the data.
+		// storage used by the source Backup so the provider can access the data,
+		// unless the source Backup is a volume snapshot.
 		DataSource *struct {
 			// Backup Backup identifies the backup to restore. Required when type=Backup.
 			Backup *struct {
@@ -4663,6 +4864,18 @@ type Instance struct {
 				// configuration meanwhile.
 				Reason *string `json:"reason,omitempty"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot reports the volume snapshot configuration of
+			// spec.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// Message Message explains Reason.
+				Message *string `json:"message,omitempty"`
+
+				// Reason Reason is why the volume snapshot configuration is not applied to the
+				// engine as specified, empty when it is. The engine keeps its last
+				// configuration meanwhile.
+				Reason *string `json:"reason,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components reports how many pods each component has and how many are Ready.
@@ -4980,6 +5193,9 @@ type Instance struct {
 // InstanceSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
 type InstanceSpecBackupStoragesSchedulesRetentionType string
 
+// InstanceSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+type InstanceSpecBackupVolumeSnapshotSchedulesRetentionType string
+
 // InstanceSpecComponentsResourcesLimits0 defines model for .
 type InstanceSpecComponentsResourcesLimits0 = int
 
@@ -5235,8 +5451,8 @@ type InstancePreset struct {
 
 					// Name Name uniquely identifies the schedule. The provider uses it as the
 					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages on
-					// the Instance.
+					// on mirrored Backup CRs. Names must be unique across all storages and
+					// the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
 
 					// Parameters Parameters is schedule-specific structured configuration validated
@@ -5272,6 +5488,53 @@ type InstancePreset struct {
 					Name string `json:"name"`
 				} `json:"storageRef"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot enables volume snapshot backups, which keep the backup
+			// as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+			// to a BackupStorage. The BackupClass must support them
+			// (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+			// snapshot configuration as it was and reports why on BackupConfigured
+			// and status.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// ClassName ClassName is the VolumeSnapshotClass the snapshots are taken with.
+				// Empty means the default VolumeSnapshotClass of each volume's CSI
+				// driver. Setting it requires a BackupClass whose
+				// spec.volumeSnapshot.className is Supported.
+				ClassName *string `json:"className,omitempty"`
+
+				// Schedules Schedules registers recurring volume snapshot backups. Schedule names
+				// must be unique across these and the schedules of all storages.
+				Schedules *[]struct {
+					// Cron Cron is a standard 5-field cron expression. The provider may reject
+					// expressions the engine does not support.
+					Cron string `json:"cron"`
+
+					// Enabled Enabled toggles the schedule. A disabled schedule is removed from
+					// the engine without losing its definition on the Instance.
+					Enabled bool `json:"enabled"`
+
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
+					Name string `json:"name"`
+
+					// Retention Retention configures count-based or time-based backup retention for
+					// this schedule. Unset keeps all backups.
+					Retention *struct {
+						// Count Count is the number of recent backups to keep when Type is count.
+						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Omit Retention on the schedule to keep all backups.
+						Count *int32 `json:"count,omitempty"`
+
+						// Duration Duration is the recovery window when Type is time, in the form
+						// <positive-integer><unit> where unit is d (days), w (weeks), or m
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						Duration *string `json:"duration,omitempty"`
+
+						// Type Type selects count-based or time-based retention.
+						Type InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+					} `json:"retention,omitempty"`
+				} `json:"schedules,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components defines the component instances for this cluster.
@@ -6050,7 +6313,8 @@ type InstancePreset struct {
 		// must be in the same namespace, in Succeeded state, and its BackupClass
 		// must be executed by the Instance's provider. Instance must
 		// also have backup enabled and include a storage entry that matches the
-		// storage used by the source Backup so the provider can access the data.
+		// storage used by the source Backup so the provider can access the data,
+		// unless the source Backup is a volume snapshot.
 		DataSource *struct {
 			// Backup Backup identifies the backup to restore. Required when type=Backup.
 			Backup *struct {
@@ -6267,6 +6531,9 @@ type InstancePreset struct {
 
 // InstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
 type InstancePresetSpecBackupStoragesSchedulesRetentionType string
+
+// InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+type InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType string
 
 // InstancePresetSpecComponentsResourcesLimits0 defines model for .
 type InstancePresetSpecComponentsResourcesLimits0 = int
