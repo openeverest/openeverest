@@ -104,6 +104,27 @@ describe('SelfAccessReviewClient', () => {
     expect(customers).toEqual(allowed(ids[1]));
   });
 
+  it('shares an in-flight question that arrives after the batch was sent', async () => {
+    let finish: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const transport = vi.fn<SelfAccessReviewTransport>(
+      () =>
+        new Promise<SelfAccessReviewResponse>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const reviews = client(transport);
+
+    const first = reviews.review(request('orders'));
+    await Promise.resolve();
+    const second = reviews.review(request('orders'));
+    const body = transport.mock.calls[0][0];
+    finish?.(respond(body));
+
+    await Promise.all([first, second]);
+
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
   it('splits 257 questions into bounded sequential requests', async () => {
     const calls: SelfAccessReviewItem[][] = [];
     const transport = vi.fn<SelfAccessReviewTransport>((body) => {
@@ -178,6 +199,24 @@ describe('SelfAccessReviewClient', () => {
     }
   });
 
+  it('does not apply a revision from a malformed response', async () => {
+    let revision = 'revision-a';
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockResolvedValueOnce({ revision: 'revision-b', items: [] })
+      .mockImplementation((body) => Promise.resolve(respond(body, revision)));
+    const reviews = client(transport);
+
+    await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+      SelfAccessReviewContractError
+    );
+    await reviews.review(request('customers'));
+    revision = 'revision-a';
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
   it('retries 429 once after Retry-After and succeeds', async () => {
     const response: AxiosResponse = {
       data: { message: 'busy' },
@@ -210,6 +249,87 @@ describe('SelfAccessReviewClient', () => {
 
     expect(waits).toEqual([2_000]);
     expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a throttled request after the session was invalidated', async () => {
+    const response: AxiosResponse = {
+      data: { message: 'busy' },
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: new AxiosHeaders({ 'retry-after': '2' }),
+      config: { headers: new AxiosHeaders() },
+    };
+    const throttled = new AxiosError(
+      'busy',
+      undefined,
+      undefined,
+      undefined,
+      response
+    );
+    let releaseWait: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      releaseWait = resolve;
+    });
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockRejectedValueOnce(throttled);
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => 'token',
+      wait: async () => waiting,
+    });
+
+    const answer = reviews.review(request('orders'));
+    await Promise.resolve();
+    reviews.invalidate();
+    releaseWait?.();
+
+    await expect(answer).rejects.toBeInstanceOf(SelfAccessReviewSessionError);
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a new-session review without waiting for the old Retry-After', async () => {
+    const response: AxiosResponse = {
+      data: { message: 'busy' },
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: new AxiosHeaders({ 'retry-after': '30' }),
+      config: { headers: new AxiosHeaders() },
+    };
+    const throttled = new AxiosError(
+      'busy',
+      undefined,
+      undefined,
+      undefined,
+      response
+    );
+    let token = 'token-a';
+    let releaseWait: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      releaseWait = resolve;
+    });
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockRejectedValueOnce(throttled)
+      .mockImplementation((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => token,
+      wait: async () => waiting,
+    });
+
+    const oldAnswer = reviews.review(request('orders'));
+    await Promise.resolve();
+    token = 'token-b';
+    reviews.invalidate();
+    const newAnswer = reviews.review(request('customers'));
+
+    await expect(oldAnswer).rejects.toBeInstanceOf(
+      SelfAccessReviewSessionError
+    );
+    await expect(newAnswer).resolves.toMatchObject({ decision: 'allowed' });
+    expect(transport).toHaveBeenCalledTimes(2);
+    releaseWait?.();
   });
 
   it('drops the cache and rejects late answers when the session changes', async () => {
