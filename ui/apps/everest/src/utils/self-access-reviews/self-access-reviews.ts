@@ -135,6 +135,10 @@ export class SelfAccessReviewClient {
   private readonly wait: (milliseconds: number) => Promise<void>;
   private readonly cache = new Map<string, CachedSelfAccessReview>();
   private readonly queued = new Map<string, PendingReview>();
+  private readonly inFlight = new Map<
+    string,
+    Promise<SelfAccessReviewAnswer>
+  >();
   private readonly active = new Map<AbortController, QueuedReview[]>();
   private readonly subscribers = new Set<() => void>();
   private drainScheduled = false;
@@ -172,6 +176,10 @@ export class SelfAccessReviewClient {
     if (queued) {
       return queued.promise;
     }
+    const inFlight = this.inFlight.get(key);
+    if (inFlight) {
+      return inFlight;
+    }
 
     let resolve: PendingReview['resolve'] = () => {};
     let reject: PendingReview['reject'] = () => {};
@@ -189,6 +197,7 @@ export class SelfAccessReviewClient {
   invalidate = () => {
     this.rejectQueued();
     this.abortActive();
+    this.inFlight.clear();
     this.cache.clear();
     this.revision = undefined;
     this.sessionToken = this.getToken();
@@ -279,12 +288,12 @@ export class SelfAccessReviewClient {
     const request: SelfAccessReviewRequest = {
       items: batch.map(({ item }) => item),
     };
+    batch.forEach(({ key, promise }) => this.inFlight.set(key, promise));
     try {
       const response = await this.sendWithRetry(request, controller.signal);
       if (sessionVersion !== this.sessionVersion) {
         throw new SelfAccessReviewSessionError();
       }
-      this.applyRevision(response.revision);
       const expected = new Set(batch.map(({ item }) => item.id));
       const answers = new Map<string, SelfAccessReviewAnswer>();
       response.items.forEach((answer) => {
@@ -296,6 +305,7 @@ export class SelfAccessReviewClient {
           `Missing access review answer for ${Array.from(expected).join(', ')}`
         );
       }
+      this.applyRevision(response.revision);
       batch.forEach(({ item, key, resolve }) => {
         const answer = answers.get(item.id);
         if (!answer) {
@@ -312,6 +322,11 @@ export class SelfAccessReviewClient {
       batch.forEach(({ reject }) => reject(error));
     } finally {
       this.active.delete(controller);
+      batch.forEach(({ key, promise }) => {
+        if (this.inFlight.get(key) === promise) {
+          this.inFlight.delete(key);
+        }
+      });
     }
   };
 
@@ -326,9 +341,27 @@ export class SelfAccessReviewClient {
       if (retryAfter === null || signal.aborted) {
         throw error;
       }
-      await this.wait(retryAfter);
+      await this.waitForRetry(retryAfter, signal);
+      if (signal.aborted) {
+        throw new SelfAccessReviewSessionError();
+      }
       return this.transport(request, signal);
     }
+  };
+
+  private waitForRetry = async (milliseconds: number, signal: AbortSignal) => {
+    if (signal.aborted) {
+      throw new SelfAccessReviewSessionError();
+    }
+    await new Promise<void>((resolve, reject) => {
+      const handleAbort = () => reject(new SelfAccessReviewSessionError());
+      signal.addEventListener('abort', handleAbort, { once: true });
+      this.wait(milliseconds)
+        .then(resolve, reject)
+        .finally(() => {
+          signal.removeEventListener('abort', handleAbort);
+        });
+    });
   };
 
   private applyRevision = (revision: string | undefined) => {
