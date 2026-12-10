@@ -456,7 +456,11 @@ func TestReview(t *testing.T) {
 			name:      "a create the own checks deny falls back to a readable preset",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db2", "instancePreset", "standard", "sourceInstance", "db1"),
-			want:      itemError(reviewNotImplemented, ""),
+			want: conditional(
+				missing(dataSourceField, "restores", "create", "prod/dev/db2"),
+				missing(storagesField, "backups", "create", "prod/dev/db2"),
+				missing(volumeSnapshotField, "backups", "create", "prod/dev/db2"),
+			),
 		},
 		{
 			name:      "a create the own checks deny keeps their denial for an unreadable preset",
@@ -489,10 +493,10 @@ func TestReview(t *testing.T) {
 			want:      denied(refDenied(clusterPresetField, "cluster-instance-presets", "read", "prod/big")),
 		},
 		{
-			name:      "a copy of a readable preset needs the preset read",
+			name:      "a copy of a readable preset",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "presets", "name", "x", "instancePreset", "small"),
-			want:      itemError(reviewNotImplemented, ""),
+			want:      conditional(missing("", "instances", "create", "prod/presets/x")),
 		},
 
 		// Pseudo-operations.
@@ -558,6 +562,7 @@ func TestReview(t *testing.T) {
 		},
 	}
 	r := newReviewer(t, reviewPolicy, rbac.User{Subject: "alice"})
+	r.presets = newFakePresets()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
