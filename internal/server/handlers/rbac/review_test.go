@@ -104,7 +104,7 @@ func refDenied(field, resource, action, object string) handlers.Cause {
 func gotAnswer(t *testing.T, answer api.SelfAccessReviewAnswer) wantAnswer {
 	t.Helper()
 	require.NotNil(t, answer.Decision, "every bound item gets a decision")
-	got := wantAnswer{decision: *answer.Decision, reasons: handlerCauses(answer.Reasons), conditions: handlerCauses(answer.Conditions)}
+	got := wantAnswer{decision: *answer.Decision, reasons: handlerCauses(answer.Reasons), conditions: handlerCauses(causesOfConditions(answer.Conditions))}
 	if answer.Error != nil {
 		got.errReason = answer.Error.Reason
 		if answer.Error.Field != nil {
@@ -112,6 +112,18 @@ func gotAnswer(t *testing.T, answer api.SelfAccessReviewAnswer) wantAnswer {
 		}
 	}
 	return got
+}
+
+// causesOfConditions returns the causes of conditions.
+func causesOfConditions(conditions *[]api.SelfAccessReviewCondition) *[]api.APIErrorCause {
+	if conditions == nil {
+		return nil
+	}
+	out := make([]api.APIErrorCause, 0, len(*conditions))
+	for _, c := range *conditions {
+		out = append(out, api.APIErrorCause{Reason: c.Reason, Message: c.Message, Field: c.Field, Required: c.Required})
+	}
+	return &out
 }
 
 // handlerCauses returns causes as the handler builds them.

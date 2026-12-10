@@ -201,7 +201,7 @@ func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) re
 		res.answer.Reasons = apiCauses(ir.reasons)
 	case len(ir.conditions) > 0:
 		res.answer.Decision = decision(api.SelfAccessReviewAnswerDecisionConditional)
-		res.answer.Conditions = apiCauses(ir.conditions)
+		res.answer.Conditions = apiConditions(ir.conditions)
 	default:
 		res.answer.Decision = decision(api.SelfAccessReviewAnswerDecisionAllowed)
 	}
@@ -537,6 +537,15 @@ func policyError(err error) *api.SelfAccessReviewError {
 }
 
 // apiCauses returns causes as the API writes them.
+// apiConditions returns the conditions an answer lists.
+func apiConditions(causes []handlers.Cause) *[]api.SelfAccessReviewCondition {
+	out := make([]api.SelfAccessReviewCondition, 0, len(causes))
+	for _, c := range *apiCauses(causes) {
+		out = append(out, api.SelfAccessReviewCondition{Reason: c.Reason, Message: c.Message, Field: c.Field, Required: c.Required})
+	}
+	return &out
+}
+
 func apiCauses(causes []handlers.Cause) *[]api.APIErrorCause {
 	out := make([]api.APIErrorCause, 0, len(causes))
 	for _, c := range causes {
