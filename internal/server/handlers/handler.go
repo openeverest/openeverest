@@ -19,6 +19,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
@@ -65,6 +66,23 @@ type Handler interface {
 
 	GetUserPermissions(ctx context.Context) (*api.UserPermissions, error)
 	GetSettings(ctx context.Context) (*api.Settings, error)
+
+	SelfAccessHandler
+}
+
+// ErrNotImplemented is returned for an operation this version of the server
+// declares but does not perform yet. It is answered 501.
+var ErrNotImplemented = errors.New("not implemented")
+
+// SelfAccessHandler provides the operations that tell the caller about its
+// own access (spec 013 §4.10). Any authenticated caller may ask about
+// itself; they need no grant.
+type SelfAccessHandler interface {
+	// CreateSelfAccessReview answers, for each item, whether the caller
+	// may perform an API operation.
+	CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error)
+	// GetWhoAmI tells the caller who the server takes it to be.
+	GetWhoAmI(ctx context.Context) (*api.WhoAmI, error)
 }
 
 // EventHandler provides the lifecycle events (see pkg/events).

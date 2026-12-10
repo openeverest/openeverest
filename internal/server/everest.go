@@ -713,6 +713,11 @@ func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 				Code:    http.StatusNotFound,
 				Message: err.Error(),
 			}
+		case errors.Is(err, handlers.ErrNotImplemented):
+			err = &echo.HTTPError{
+				Code:    http.StatusNotImplemented,
+				Message: err.Error(),
+			}
 		default:
 			err = &echo.HTTPError{
 				Code:    http.StatusInternalServerError,

@@ -70,6 +70,12 @@ type Authorizer interface {
 	// ErrGrantsUnavailable.
 	Grants(ctx context.Context, user User) ([]Grant, error)
 
+	// Bindings lists the roles the policy binds to user and counts the
+	// rules that apply to it, for GET /whoami. It is never a decision
+	// input. An engine that cannot list them may answer
+	// ErrGrantsUnavailable.
+	Bindings(ctx context.Context, user User) (UserBindings, error)
+
 	// Revision returns a value that changes when, and only when, user's
 	// effective access changes (the Everest-Authz-Revision header, spec
 	// 013 §4.10).
@@ -163,6 +169,25 @@ type Grant struct {
 	Resource string
 	Action   string
 	Object   string
+}
+
+// UserBindings is what the policy binds to a user.
+type UserBindings struct {
+	// Roles are the roles the user holds, directly or through another
+	// role, once for each of its subject and groups that holds them.
+	Roles []RoleBinding
+	// Rules is the number of rules that apply to the user, as Grants
+	// lists them. It is nil when they do not decide what the user may do:
+	// while enforcement is disabled, every request is allowed.
+	Rules *int
+}
+
+// RoleBinding is a role a user holds.
+type RoleBinding struct {
+	Role string
+	// Group is the group that holds the role, or empty when the user's
+	// subject does.
+	Group string
 }
 
 // Explanation is a Decision with the rules behind it.

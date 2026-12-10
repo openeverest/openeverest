@@ -16,6 +16,7 @@ package rbac
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -197,6 +198,11 @@ func (a *PolicyAuthorizer) Grants(ctx context.Context, user User) ([]Grant, erro
 	return a.snapshot(ctx).grants(user)
 }
 
+// Bindings implements Authorizer.
+func (a *PolicyAuthorizer) Bindings(ctx context.Context, user User) (UserBindings, error) {
+	return a.snapshot(ctx).bindings(user)
+}
+
 // Revision implements Authorizer. It answers ErrRevisionUnavailable
 // unless the Authorizer was created WithRevisionKey. A revision is
 // computed once per snapshot and set of subjects the policy names, and
@@ -286,6 +292,61 @@ func (s *policySnapshot) grants(user User) ([]Grant, error) {
 	// A delegated token is refused anything its plugin did not declare,
 	// so report only what both allow.
 	return narrowRules(rules, user.ActorPermissions), nil
+}
+
+func (s *policySnapshot) bindings(user User) (UserBindings, error) {
+	var b UserBindings
+	seen := make(map[RoleBinding]struct{})
+	for i, sub := range user.subjects() {
+		roles := s.policy.heldRoles(sub)
+		group := ""
+		if i > 0 {
+			group = sub
+		}
+		for _, role := range roles {
+			rb := RoleBinding{Role: role, Group: group}
+			if _, ok := seen[rb]; ok {
+				continue
+			}
+			seen[rb] = struct{}{}
+			b.Roles = append(b.Roles, rb)
+		}
+	}
+	slices.SortFunc(b.Roles, func(x, y RoleBinding) int {
+		return cmp.Or(cmp.Compare(x.Group, y.Group), cmp.Compare(x.Role, y.Role))
+	})
+	if !s.enabled {
+		return b, nil
+	}
+	grants, err := s.grants(user)
+	if err != nil {
+		return UserBindings{}, err
+	}
+	rules := len(grants)
+	b.Rules = &rules
+	return b, nil
+}
+
+// heldRoles returns the roles member holds through g lines, directly and
+// transitively, at most maxRoleDepth steps away.
+func (p *policy) heldRoles(member string) []string {
+	seen := make(map[string]struct{})
+	frontier := slices.Clone(p.roles[member])
+	var out []string
+	for depth := 0; depth < maxRoleDepth && len(frontier) > 0; depth++ {
+		var next []string
+		for _, role := range frontier {
+			if _, ok := seen[role]; ok {
+				continue
+			}
+			seen[role] = struct{}{}
+			out = append(out, role)
+			next = append(next, p.roles[role]...)
+		}
+		frontier = next
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
