@@ -19,6 +19,7 @@ package config
 
 import (
 	"crypto/aes"
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -32,12 +33,13 @@ const (
 
 //nolint:gochecknoglobals
 var (
-	// TelemetryURL Everest telemetry endpoint. The variable is set for the release builds via ldflags
-	// to have the correct default telemetry url.
+	// TelemetryURL is the default telemetry endpoint. Only release and RC
+	// builds set it, through ldflags, so no other build sends telemetry
+	// unless TELEMETRY_URL is set.
 	TelemetryURL string
-	// TelemetryInterval Everest telemetry sending frequency. The variable is set for the release builds via ldflags
-	// to have the correct default telemetry interval.
-	TelemetryInterval string
+	// BuildChannel is "release", "rc" or "feature" for those builds, set
+	// through ldflags, and empty otherwise.
+	BuildChannel string
 )
 
 // EverestConfig stores the configuration for the application.
@@ -47,12 +49,16 @@ type EverestConfig struct {
 	HTTPPort   int  `envconfig:"HTTP_PORT"`
 	ListenPort int  `default:"8080" envconfig:"PORT"`
 	Verbose    bool `default:"false" envconfig:"VERBOSE"`
-	// TelemetryURL Everest telemetry endpoint.
+	// TelemetryURL is where the telemetry report is sent. It overrides the endpoint the build sets.
 	TelemetryURL string `envconfig:"TELEMETRY_URL"`
-	// TelemetryInterval Everest telemetry sending frequency.
+	// TelemetryInterval is how often the telemetry report is sent: 24h when empty, at least 1h.
 	TelemetryInterval string `envconfig:"TELEMETRY_INTERVAL"`
-	// DisableTelemetry disable Everest and the upstream operators telemetry
+	// TelemetryDryRun logs the telemetry report instead of sending it.
+	TelemetryDryRun bool `default:"false" envconfig:"TELEMETRY_DRY_RUN"`
+	// DisableTelemetry turns telemetry off.
 	DisableTelemetry bool `default:"false" envconfig:"DISABLE_TELEMETRY"`
+	// DoNotTrack is the cross-tool opt-out of telemetry (https://consoledonottrack.com).
+	DoNotTrack string `envconfig:"DO_NOT_TRACK"`
 	// APIRequestsRateLimit allowed amount of API requests per second
 	APIRequestsRateLimit int `default:"100" envconfig:"API_REQUESTS_RATE_LIMIT"`
 	// LoginRateLimit is the maximum number of login (password grant) requests per second per IP.
@@ -64,7 +70,7 @@ type EverestConfig struct {
 	// X-Forwarded-For and X-Forwarded-Proto headers are trusted. Proxies on loopback, link-local
 	// and private addresses, such as an in-cluster ingress controller, are always trusted.
 	TrustedProxies []string `envconfig:"TRUSTED_PROXIES"`
-	// AccessTokenTTL is the lifetime of access JWTs.
+	// AccessTokenTTL is the lifetime of access JWTs. It must be at least one second.
 	AccessTokenTTL time.Duration `default:"15m" envconfig:"ACCESS_TOKEN_TTL"`
 	// RefreshTokenTTL is the lifetime of refresh tokens.
 	// The window is sliding: every refresh token rotation grants a fresh TTL.
@@ -90,12 +96,15 @@ func ParseConfig() (*EverestConfig, error) {
 	if c.TelemetryURL == "" {
 		c.TelemetryURL = TelemetryURL
 	}
-	if c.TelemetryInterval == "" {
-		c.TelemetryInterval = TelemetryInterval
-	}
 
 	if c.TLSCertsPath != "" {
 		c.TLSCertsPath = filepath.Clean(c.TLSCertsPath)
+	}
+
+	// Access tokens carry their expiry in whole seconds, and a token that never
+	// expires could only be revoked by keeping it on the blocklist forever.
+	if c.AccessTokenTTL < time.Second {
+		return nil, fmt.Errorf("ACCESS_TOKEN_TTL must be at least 1s, got %s", c.AccessTokenTTL)
 	}
 
 	return c, nil

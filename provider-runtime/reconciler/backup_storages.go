@@ -33,14 +33,29 @@ func (r *ProviderReconciler) judgedBackupStorages(c *controller.Context, in *v1a
 	return c.BackupStorages()
 }
 
+// judgedVolumeSnapshot returns the verdict on the volume snapshot
+// configuration of an Instance with backups enabled, including a rejection
+// the provider staged during Sync, or nil when it sets none.
+func (r *ProviderReconciler) judgedVolumeSnapshot(c *controller.Context, in *v1alpha1.Instance) (*controller.ResolvedVolumeSnapshot, error) {
+	if !r.isBackupProvider() || in.Spec.Backup == nil || !in.Spec.Backup.Enabled {
+		return nil, nil //nolint:nilnil // no volume snapshot configuration to judge
+	}
+	return c.BackupVolumeSnapshot()
+}
+
 // setBackupConfigured reports BackupConfigured: True when every storage entry
-// is configured, otherwise False naming each entry that is not.
-func setBackupConfigured(p *pass, storages []controller.ResolvedBackupStorage) {
-	var failing []controller.ResolvedBackupStorage
+// and the volume snapshot configuration are configured, otherwise False
+// naming each one that is not.
+func setBackupConfigured(p *pass, storages []controller.ResolvedBackupStorage, vs *controller.ResolvedVolumeSnapshot) {
+	type issue struct{ Reason, Message string }
+	var failing []issue
 	for _, s := range storages {
 		if !s.Apply() {
-			failing = append(failing, s)
+			failing = append(failing, issue{s.Reason, s.Message})
 		}
+	}
+	if vs != nil && !vs.Apply() {
+		failing = append(failing, issue{vs.Reason, vs.Message})
 	}
 	switch len(failing) {
 	case 0:
@@ -65,8 +80,13 @@ func setBackupConfigured(p *pass, storages []controller.ResolvedBackupStorage) {
 // setBackupStatus writes status.backup.storages: one entry per judged
 // storage with its location, reason and message, and the PITR window the
 // provider reported for it. An entry that is not configured keeps the
-// location it was last configured with.
-func setBackupStatus(in *v1alpha1.Instance, storages []controller.ResolvedBackupStorage, reported []v1alpha1.InstanceBackupStorageStatus) {
+// location it was last configured with. It writes
+// status.backup.volumeSnapshot from the judged volume snapshot
+// configuration.
+func setBackupStatus(
+	in *v1alpha1.Instance, storages []controller.ResolvedBackupStorage, vs *controller.ResolvedVolumeSnapshot,
+	reported []v1alpha1.InstanceBackupStorageStatus,
+) {
 	previous := make(map[string]string)
 	if in.Status.Backup != nil {
 		for _, s := range in.Status.Backup.Storages {
@@ -95,9 +115,13 @@ func setBackupStatus(in *v1alpha1.Instance, storages []controller.ResolvedBackup
 		}
 		out = append(out, st)
 	}
-	if len(out) == 0 {
+	var vsStatus *v1alpha1.InstanceBackupVolumeSnapshotStatus
+	if vs != nil {
+		vsStatus = &v1alpha1.InstanceBackupVolumeSnapshotStatus{Reason: vs.Reason, Message: vs.Message}
+	}
+	if len(out) == 0 && vsStatus == nil {
 		in.Status.Backup = nil
 		return
 	}
-	in.Status.Backup = &v1alpha1.InstanceBackupStatus{Storages: out}
+	in.Status.Backup = &v1alpha1.InstanceBackupStatus{Storages: out, VolumeSnapshot: vsStatus}
 }

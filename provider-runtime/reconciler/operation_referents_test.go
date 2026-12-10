@@ -241,3 +241,64 @@ func TestBackupsForReferents(t *testing.T) {
 		names(r.backupsForSecret(t.Context(), testSecret("dev-keys"))),
 	)
 }
+
+func TestBackupReconcile_Target(t *testing.T) {
+	t.Parallel()
+
+	storageClass := func() *backupv1alpha1.BackupClass {
+		return testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+	}
+	snapshotClass := func() *backupv1alpha1.BackupClass {
+		bc := storageClass()
+		bc.Spec.BackupStorageClasses = nil
+		bc.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+		return bc
+	}
+	snapshot := func(b *backupv1alpha1.Backup) {
+		b.Spec.StorageRef.Name = ""
+		b.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
+	}
+	tests := []struct {
+		name        string
+		class       *backupv1alpha1.BackupClass
+		mutate      func(*backupv1alpha1.Backup)
+		wantMessage string
+	}{
+		{name: "class with volume snapshots syncs a volume snapshot backup", class: snapshotClass(), mutate: snapshot},
+		{
+			name: "class without storage fails a backup that names one", class: snapshotClass(),
+			wantMessage: `BackupClass "pbm" writes to no BackupStorage`,
+		},
+		{
+			name: "class without volume snapshots fails a volume snapshot backup", class: storageClass(), mutate: snapshot,
+			wantMessage: `BackupClass "pbm" does not take volume snapshots`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := testBackup("")
+			if tc.mutate != nil {
+				tc.mutate(b)
+			}
+			c := newOperationTestClient(tc.class, testOperationInstance(), b)
+			p := &countingBackupProvider{}
+			r := &backupRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+
+			key := client.ObjectKey{Namespace: "team-a", Name: "nightly"}
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+			require.NoError(t, err)
+
+			got := &backupv1alpha1.Backup{}
+			require.NoError(t, c.Get(t.Context(), key, got))
+			if tc.wantMessage == "" {
+				assert.Equal(t, 1, p.backups)
+				assert.Empty(t, got.Status.Path, "a volume snapshot backup has no path in a storage")
+				return
+			}
+			assert.Zero(t, p.backups, "the provider must not be called")
+			assert.Equal(t, backupv1alpha1.BackupStateFailed, got.Status.State)
+			assert.Contains(t, got.Status.Message, tc.wantMessage)
+		})
+	}
+}

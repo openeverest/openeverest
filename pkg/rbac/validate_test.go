@@ -92,7 +92,7 @@ func TestValidatePolicyInvalidForms(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := NewIOReaderEnforcer(strings.NewReader(tc.line))
+			_, _, err := newIOReaderEnforcer(strings.NewReader(tc.line))
 			require.ErrorIs(t, err, errPolicySyntax)
 			assert.ErrorContains(t, err, tc.wantErr)
 		})
@@ -136,7 +136,7 @@ func TestValidatePolicyDropsUnsatisfiable(t *testing.T) {
 		dropped[0].String(),
 	)
 
-	enf, err := NewEnforcerFromFilePath(path)
+	enf, _, err := newFileEnforcer(path)
 	require.NoError(t, err)
 	rules, err := enf.GetFilteredPolicy(0, "alice")
 	require.NoError(t, err)

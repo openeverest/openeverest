@@ -113,9 +113,9 @@ func TestRBAC_Restore(t *testing.T) {
 	newHandler := func(t *testing.T, policy string, next *handlers.MockHandler) *rbacHandler {
 		t.Helper()
 		k8sMock := newConfigMapMock(policy)
-		enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 		require.NoError(t, err)
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
 	}
 
 	t.Run("GetRestore", func(t *testing.T) {
