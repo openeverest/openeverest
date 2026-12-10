@@ -129,6 +129,7 @@ type conditionSpec struct {
 
 type alternativeSpec struct {
 	Action   string            `json:"action"`
+	Fallback bool              `json:"fallback"`
 	When     whenSpec          `json:"when"`
 	Requires []requirementSpec `json:"requires"`
 	Hooks    []string          `json:"hooks"`

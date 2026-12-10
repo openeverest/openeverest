@@ -32,7 +32,10 @@ import (
 //     unless Object needs a param read from the stored object;
 //  2. the Alternative, when the own grant is denied and its When holds:
 //     its Requires and Hooks then run instead of the operation's;
-//  3. Requires, then Hooks, whose denials are collected;
+//  3. Requires, then Hooks, whose denials are collected. When they deny
+//     and the Alternative is a Fallback whose When holds, its Requires and
+//     Hooks run too, and allow the operation if they pass; otherwise the
+//     denial is that of the operation's own checks;
 //  4. for a list, the own grant, ListFilter.Requires and ListFilter.Hooks
 //     on each item, which omit the items they deny.
 //
@@ -280,7 +283,12 @@ type Condition struct {
 // creating an exact copy of a preset. Its Requires and Hooks replace the
 // operation's.
 type Alternative struct {
-	Action   string
+	Action string
+	// Fallback is set when the own grant opens the alternative too: a
+	// request the own grant's checks deny is allowed if the alternative's
+	// pass, as an exact copy of a preset the caller can read needs no read
+	// on what the preset pins.
+	Fallback bool
 	When     When
 	Requires []Requirement
 	Hooks    []string

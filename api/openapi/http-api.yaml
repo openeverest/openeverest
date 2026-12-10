@@ -1435,6 +1435,7 @@ paths:
         hooks: [monitoringDestinationsReadable, instanceReferencesAuthorized]
         alternative:
           action: create-from-preset
+          fallback: true
           when: {anySet: [instancePreset, clusterInstancePreset]}
           requires:
             - grant: instance-presets:read:{cluster}/{namespace}/{instancePreset}

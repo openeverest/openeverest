@@ -103,6 +103,7 @@ type condition struct {
 
 type alternative struct {
 	Action   string
+	Fallback bool
 	When     when
 	Requires []requirement
 	Hooks    []string
@@ -544,7 +545,7 @@ func buildAlternative(a alternativeSpec, known []param) (*alternative, error) {
 	if err := checkAction(a.Action); err != nil {
 		return nil, err
 	}
-	alt := &alternative{Action: a.Action}
+	alt := &alternative{Action: a.Action, Fallback: a.Fallback}
 	var err error
 	if alt.When, err = buildWhen(a.When, known); err != nil {
 		return nil, err

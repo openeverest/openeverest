@@ -175,6 +175,9 @@ func writeOperation(b *bytes.Buffer, op operation) {
 func writeAlternative(b *bytes.Buffer, a *alternative) {
 	if a != nil {
 		fmt.Fprintf(b, "\t\tAlternative: &Alternative{\nAction: %s,\n", strconv.Quote(a.Action))
+		if a.Fallback {
+			b.WriteString("Fallback: true,\n")
+		}
 		if w := goWhen(a.When); w != "" {
 			fmt.Fprintf(b, "When: %s,\n", w)
 		}
