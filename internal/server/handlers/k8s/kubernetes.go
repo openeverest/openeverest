@@ -18,11 +18,13 @@ package k8s
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
@@ -54,4 +56,17 @@ func (h *k8sHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
 			Scopes:    config.Scopes,
 		},
 	}, nil
+}
+
+// CreateSelfAccessReview is not implemented yet: the answers come with
+// openeverest#3813, #3814 and #3815.
+func (h *k8sHandler) CreateSelfAccessReview(_ context.Context, _ *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
+	return nil, fmt.Errorf("%w: this version of the server does not answer self-access reviews yet (openeverest/openeverest#3813, #3814, #3815)", handlers.ErrNotImplemented)
+}
+
+// GetWhoAmI returns what the server knows of the caller beyond its token
+// and the policy, which the RBAC handler adds: nothing yet, as no access
+// help is configurable.
+func (h *k8sHandler) GetWhoAmI(_ context.Context) (*api.WhoAmI, error) {
+	return &api.WhoAmI{}, nil
 }

@@ -20,27 +20,21 @@ package rbac
 import (
 	"context"
 	"errors"
-	"io"
-	"io/fs"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
-	"github.com/casbin/casbin/v2"
-	"github.com/casbin/casbin/v2/model"
-	"github.com/casbin/casbin/v2/persist"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
-	"go.uber.org/zap"
+	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/openeverest/openeverest/v2/data"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	configmapadapter "github.com/openeverest/openeverest/v2/pkg/rbac/configmap-adapter"
-	readeradapter "github.com/openeverest/openeverest/v2/pkg/rbac/io-reader-adapter"
 	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
@@ -218,6 +212,10 @@ type User struct {
 	Subject string
 	Groups  []string
 	Kind    PrincipalKind
+	// Issuer is who vouches for the user's identity: the identity
+	// provider's issuer for a user who signed in with SSO, and
+	// session.SessionManagerClaimsIssuer for an OpenEverest account.
+	Issuer string
 	// Actor is set when the request carries a delegated user token: the
 	// plugin acting for Subject (spec 005 §4.12). Such a request is allowed
 	// only what Subject's policy and ActorPermissions both allow.
@@ -228,76 +226,51 @@ type User struct {
 	ActorPermissions []plugintoken.Permission
 }
 
-func getModel() (model.Model, error) {
-	modelData, err := fs.ReadFile(data.RBAC, "rbac/model.conf")
-	if err != nil {
-		return nil, errors.Join(err, errors.New("could not read casbin model"))
-	}
-	return model.NewModelFromString(string(modelData))
+// IsSSO reports whether the user signed in with SSO, rather than with an
+// OpenEverest account.
+func (u User) IsSSO() bool {
+	return u.Issuer != session.SessionManagerClaimsIssuer
 }
 
-// newEnforcer creates an enforcer for the adapter's policy and the admin
-// policy. It rejects an invalid policy, and drops the lines that can never
-// match, returning them.
-func newEnforcer(adapter persist.Adapter) (*casbin.Enforcer, []DroppedRule, error) {
-	model, err := getModel()
-	if err != nil {
-		return nil, nil, err
-	}
-	enf, err := casbin.NewEnforcer(model, adapter, false)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := loadAdminPolicy(enf); err != nil {
-		return nil, nil, errors.Join(err, errors.New("failed to load admin policy"))
-	}
-	dropped, err := validatePolicy(enf)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := dropRules(enf, dropped); err != nil {
-		return nil, nil, err
-	}
-	return enf, dropped, nil
-}
+// configMapTimeout bounds reading the RBAC ConfigMap for the CLI.
+const configMapTimeout = 10 * time.Second
 
-func newFileEnforcer(filePath string) (*casbin.Enforcer, []DroppedRule, error) {
-	f, err := os.Open(filePath) //nolint:gosec
-	if err != nil {
-		return nil, nil, err
-	}
-	defer f.Close() //nolint:errcheck
-	return newIOReaderEnforcer(f)
-}
-
-func newIOReaderEnforcer(r io.Reader) (*casbin.Enforcer, []DroppedRule, error) {
-	adapter, err := readeradapter.New(r)
-	if err != nil {
-		return nil, nil, err
-	}
-	return newEnforcer(adapter)
-}
-
-func newConfigMapEnforcer(
+// loadKubeOrFileSnapshot loads the policy in the file at filePath or, if
+// filePath is empty, the policy in the RBAC ConfigMap. A file may hold the
+// policy, or a ConfigMap whose policy.csv holds it; its policy is
+// enforced.
+func loadKubeOrFileSnapshot(
 	ctx context.Context,
-	kubeConnector kubernetes.KubernetesConnector,
-	l *zap.SugaredLogger,
-) (*casbin.Enforcer, []DroppedRule, error) {
-	cmReq := types.NamespacedName{
-		Namespace: kubeConnector.Namespace(),
-		Name:      common.EverestRBACConfigMapName,
+	k kubernetes.KubernetesConnector,
+	filePath string,
+) (*policySnapshot, []DroppedRule, error) {
+	if filePath != "" {
+		content, err := os.ReadFile(filePath) //nolint:gosec // the path is the CLI user's
+		if err != nil {
+			return nil, nil, err
+		}
+		return newSnapshotFromText(policyFromFile(content), true)
 	}
-	adapter := configmapadapter.New(l, kubeConnector, cmReq)
-	enforcer, dropped, err := newEnforcer(adapter)
+	ctx, cancel := context.WithTimeout(ctx, configMapTimeout)
+	defer cancel()
+	nn := types.NamespacedName{Namespace: k.Namespace(), Name: common.EverestRBACConfigMapName}
+	cm, err := k.GetConfigMap(ctx, nn)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to load RBAC policy configmap %s: %w", nn, err)
 	}
-	cm, err := adapter.ConfigMap(ctx)
-	if err != nil {
-		return nil, nil, errors.Join(err, errors.New("failed to get RBAC ConfigMap"))
+	return newSnapshot(cm)
+}
+
+// policyFromFile returns the policy in a policy file: the policy.csv of
+// the ConfigMap it holds, or else its whole content.
+func policyFromFile(content []byte) string {
+	cm := corev1.ConfigMap{}
+	if err := yaml.Unmarshal(content, &cm); err == nil {
+		if policy, ok := cm.Data["policy.csv"]; ok {
+			return policy
+		}
 	}
-	enforcer.EnableEnforce(IsEnabled(cm))
-	return enforcer, dropped, nil
+	return string(content)
 }
 
 // GetUser extracts the user from the JWT token in the context.
@@ -334,7 +307,10 @@ func GetUser(ctx context.Context) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	user := User{Subject: subject, Kind: PrincipalUser}
+	user := User{Subject: subject, Kind: PrincipalUser, Issuer: issuer}
+	if oidcIssuer, isSSO := claims[session.OIDCIssuerClaim].(string); isSSO && issuer == session.SessionManagerClaimsIssuer {
+		user.Issuer = oidcIssuer
+	}
 	switch kind {
 	case "":
 		user.Groups = getScopeValues(claims, []string{"groups"})
@@ -390,41 +366,6 @@ func getScopeValues(claims jwt.MapClaims, scopes []string) []string {
 	return groups
 }
 
-func loadAdminPolicy(enf casbin.IEnforcer) error {
-	resources := make(map[string]struct{})
-	for _, resource := range AllResources {
-		resources[resource] = struct{}{}
-	}
-
-	for resource := range resources {
-		action := ActionAll
-		if isReadOnlyResource(resource) {
-			action = ActionRead
-		}
-		switch {
-		case IsGlobalResource(resource):
-			if _, err := enf.AddPolicy(common.EverestAdminRole, resource, action, "*"); err != nil {
-				return err
-			}
-		case IsClusterScopedResource(resource):
-			if _, err := enf.AddPolicy(common.EverestAdminRole, resource, action, "*/*"); err != nil {
-				return err
-			}
-		case IsClusterNamespacedResource(resource):
-			// v2 cluster+namespace-scoped resources use cluster/namespace/name.
-			if _, err := enf.AddPolicy(common.EverestAdminRole, resource, action, "*/*/*"); err != nil {
-				return err
-			}
-		default:
-			// v1 namespaced resources use namespace/name.
-			if _, err := enf.AddPolicy(common.EverestAdminRole, resource, action, "*/*"); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // NewSkipper returns a new function that checks if a given request should be skipped
 // from RBAC checks.
 func NewSkipper(basePath string) (func(echo.Context) bool, error) {
@@ -447,11 +388,12 @@ func Can(ctx context.Context, filePath string, k kubernetes.KubernetesConnector,
 			object = ""
 		}
 	}
-	enforcer, _, err := newKubeOrFileEnforcer(ctx, k, filePath)
+	snapshot, _, err := loadKubeOrFileSnapshot(ctx, k, filePath)
 	if err != nil {
 		return false, err
 	}
-	return enforcer.Enforce(user, resource, action, object)
+	d, err := snapshot.decide(User{Subject: user}, Request{Resource: resource, Action: action, Object: object})
+	return d.Allowed, err
 }
 
 // IsEnabled returns true if enabled == 'true' in the given ConfigMap.

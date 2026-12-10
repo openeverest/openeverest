@@ -202,7 +202,11 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, errors.Join(err, errors.New("failed to create API token registry"))
 	}
 
-	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l)
+	revisionKey, err := sessMgr.DeriveKey(rbac.RevisionKeyInfo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive the authorization revision key: %w", err)
+	}
+	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l, rbac.WithRevisionKey(revisionKey))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
 	}
@@ -722,6 +726,11 @@ func everestErrorHandler(next echo.HTTPErrorHandler) echo.HTTPErrorHandler {
 		case errors.Is(err, k8shandler.ErrNotFound):
 			err = &echo.HTTPError{
 				Code:    http.StatusNotFound,
+				Message: err.Error(),
+			}
+		case errors.Is(err, handlers.ErrNotImplemented):
+			err = &echo.HTTPError{
+				Code:    http.StatusNotImplemented,
 				Message: err.Error(),
 			}
 		default:

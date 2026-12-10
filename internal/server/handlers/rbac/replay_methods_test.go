@@ -48,6 +48,25 @@ func (r *replayHandler) GetUserPermissions(ctx context.Context) (*api.UserPermis
 	return got, err
 }
 
+func (r *replayHandler) CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
+	c := r.call("createSelfAccessReview", "", params())
+	want := r.evaluate(ctx, c)
+	got, err := r.h.CreateSelfAccessReview(ctx, review)
+	r.compare(c, want, err)
+	return got, err
+}
+
+// GetWhoAmI is refused to a plugin acting for the user, as the table says
+// (delegated: false): a user's groups and roles are never shown to
+// plugins (spec 013 §4.8).
+func (r *replayHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
+	c := r.call("getWhoAmI", "", params())
+	want := r.evaluate(ctx, c)
+	got, err := r.h.GetWhoAmI(ctx)
+	r.compare(c, want, err)
+	return got, err
+}
+
 func (r *replayHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
 	c := r.call("getSettings", "", params())
 	want := r.evaluate(ctx, c)

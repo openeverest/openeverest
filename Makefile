@@ -69,7 +69,6 @@ gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-open
 		client/everest-client.gen.go \
 		client/crds.gen.go \
 		internal/server/handlers/mock_handler.go \
-		pkg/rbac/mocks/i_enforcer.go \
 		ui/api/crds.gen.types.ts \
 		ui/api/http-api.types.ts \
 		ui/api/index.ts || true
