@@ -163,7 +163,7 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			schedule: "daily",
 			objs: func() []client.Object {
 				return []client.Object{
-					class(), testSuspendedOperationInstance(), testBackupStorage("s3-prod", "s3-keys"), testSecret("s3-keys"),
+					class(), testSuspendedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
 				}
 			},
 			wantSynced: true,
@@ -173,7 +173,7 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			state: backupv1alpha1.BackupStateRunning,
 			objs: func() []client.Object {
 				return []client.Object{
-					class(), testSuspendedOperationInstance(), testBackupStorage("s3-prod", "s3-keys"), testSecret("s3-keys"),
+					class(), testSuspendedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
 				}
 			},
 			wantSynced: true,
