@@ -183,6 +183,16 @@ var replayPredicates = map[string]func(body, stored *corev1alpha1.InstanceSpec) 
 			return startsBackups(s, storages[s.StorageRef.Name], body.Backup.Enabled && !current.Enabled)
 		})
 	},
+	"startsVolumeSnapshotBackups": func(body, stored *corev1alpha1.InstanceSpec) bool {
+		if body.Backup == nil {
+			return false
+		}
+		current := &corev1alpha1.InstanceBackupSpec{}
+		if stored != nil && stored.Backup != nil {
+			current = stored.Backup
+		}
+		return volumeSnapshotBackupsChanged(body.Backup, current)
+	},
 	"setsDataSource": func(body, stored *corev1alpha1.InstanceSpec) bool {
 		if body.DataSource == nil {
 			return false

@@ -475,6 +475,21 @@ func TestRBAC_Backup(t *testing.T) {
 				),
 			},
 			{
+				// A volume snapshot writes to no storage.
+				desc:    "a backup without a storage needs no storage read",
+				cluster: "prod",
+				backup: func() *backupv1alpha1.Backup {
+					b := instanceBackupFixture()
+					b.Spec.StorageRef.Name = ""
+					return b
+				}(),
+				policy: newPolicy(
+					"p, role:test, backups, create, prod/ns1/instance-1",
+					"p, role:test, backup-classes, read, prod/pbm",
+					"g, bob, role:test",
+				),
+			},
+			{
 				desc:    "cannot read the target storage",
 				cluster: "prod",
 				backup:  instanceBackupFixture(),

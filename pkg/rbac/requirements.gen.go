@@ -30,7 +30,7 @@ var Operations = []Operation{
 			{Name: "storage", In: FromBody, From: []string{"spec", "storageRef", "name"}},
 		},
 		Requires: []Requirement{
-			{Resource: "backup-storages", Action: "read", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "storage"}}, Field: "spec.storageRef.name", Reference: true},
+			{Resource: "backup-storages", Action: "read", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "storage"}}, Field: "spec.storageRef.name", Reference: true, When: When{Set: []string{"storage"}}},
 		},
 		Hooks: []string{"backupClassReadable"},
 	},
@@ -118,6 +118,7 @@ var Operations = []Operation{
 		},
 		Conditional: []Condition{
 			{Field: "spec.backup.storages", When: "startsBackups", Resource: "backups", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "name"}}, EnforcedBy: "instanceReferencesAuthorized"},
+			{Field: "spec.backup.volumeSnapshot", When: "startsVolumeSnapshotBackups", Resource: "backups", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "name"}}, EnforcedBy: "instanceReferencesAuthorized"},
 			{Field: "spec.dataSource", When: "setsDataSource", Resource: "restores", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "name"}}, ImpliedBy: []string{"sourceInstance", "sourceBackup"}, EnforcedBy: "instanceReferencesAuthorized"},
 		},
 		Hooks: []string{"monitoringDestinationsReadable", "instanceReferencesAuthorized"},
@@ -1101,6 +1102,7 @@ var Operations = []Operation{
 		},
 		Conditional: []Condition{
 			{Field: "spec.backup.storages", When: "startsBackups", Resource: "backups", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "instance"}}, EnforcedBy: "instanceChangeAuthorized"},
+			{Field: "spec.backup.volumeSnapshot", When: "startsVolumeSnapshotBackups", Resource: "backups", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "instance"}}, EnforcedBy: "instanceChangeAuthorized"},
 			{Field: "spec.dataSource", When: "setsDataSource", Resource: "restores", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "instance"}}, EnforcedBy: "instanceChangeAuthorized"},
 		},
 		Hooks: []string{"instanceChangeAuthorized"},
@@ -1159,6 +1161,7 @@ var Operations = []Operation{
 		},
 		Conditional: []Condition{
 			{Field: "spec.backup.storages", When: "startsBackups", Resource: "backups", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "instance"}}, EnforcedBy: "instanceChangeAuthorized"},
+			{Field: "spec.backup.volumeSnapshot", When: "startsVolumeSnapshotBackups", Resource: "backups", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "instance"}}, EnforcedBy: "instanceChangeAuthorized"},
 			{Field: "spec.dataSource", When: "setsDataSource", Resource: "restores", Action: "create", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "instance"}}, EnforcedBy: "instanceChangeAuthorized"},
 		},
 		Hooks: []string{"instanceChangeAuthorized"},
@@ -1320,6 +1323,7 @@ var AuthzHooks = []string{
 	"presetReferencesAuthorized",
 	"setsDataSource",
 	"startsBackups",
+	"startsVolumeSnapshotBackups",
 	"storageClassReadable",
 	"userSecretReadable",
 }
