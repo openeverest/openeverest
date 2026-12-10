@@ -70,6 +70,7 @@ vi.mock('api/api', () => ({
 vi.mock('api/session-token', () => ({
   setAccessToken: vi.fn(),
   getAccessToken: vi.fn(() => null),
+  getAuthToken: vi.fn(() => null),
   getAccessTokenExpiry: vi.fn(() => null),
   clearAccessToken: vi.fn(),
   refreshSession: mockRefreshSession,
