@@ -520,10 +520,11 @@ func TestPatternCovers(t *testing.T) {
 	grow("", 4)
 	var patterns []string
 	for _, w := range words {
-		if len(w) <= 3 {
-			patterns = append(patterns, w)
+		if len(w) > 3 {
+			continue
 		}
-		for i := 0; i <= len(w) && len(w) <= 3; i++ {
+		patterns = append(patterns, w)
+		for i := 0; i <= len(w); i++ {
 			p := w[:i] + "*" + w[i:]
 			if validatePattern(p) == nil {
 				patterns = append(patterns, p)
