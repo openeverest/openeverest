@@ -92,7 +92,7 @@ func TestValidatePolicyInvalidForms(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, _, err := newIOReaderEnforcer(strings.NewReader(tc.line))
+			_, _, err := loadPolicy(tc.line)
 			require.ErrorIs(t, err, errPolicySyntax)
 			assert.ErrorContains(t, err, tc.wantErr)
 		})
@@ -136,11 +136,11 @@ func TestValidatePolicyDropsUnsatisfiable(t *testing.T) {
 		dropped[0].String(),
 	)
 
-	enf, _, err := newFileEnforcer(path)
+	snapshot, _, err := loadKubeOrFileSnapshot(t.Context(), nil, path)
 	require.NoError(t, err)
-	rules, err := enf.GetFilteredPolicy(0, "alice")
-	require.NoError(t, err)
-	assert.Equal(t, [][]string{{"alice", "instances", "read", "prod/ns/db"}}, rules)
+	assert.Equal(t, []Grant{{Holder: "alice", Resource: "instances", Action: "read", Object: "prod/ns/db"}},
+		snapshot.ruleSet(User{Subject: "alice"}).Rules(),
+	)
 }
 
 func TestCheckObjectArity(t *testing.T) {

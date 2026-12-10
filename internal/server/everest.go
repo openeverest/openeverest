@@ -202,7 +202,11 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, errors.Join(err, errors.New("failed to create API token registry"))
 	}
 
-	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l)
+	revisionKey, err := sessMgr.DeriveKey(rbac.RevisionKeyInfo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive the authorization revision key: %w", err)
+	}
+	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l, rbac.WithRevisionKey(revisionKey))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
 	}
@@ -325,12 +329,13 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	// After authentication and the blocklist, so the token is already verified.
 	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
 
+	// Every RBAC check of a request answers from the policy pinned here, and
+	// every response from here on carries the caller's revision in it.
+	pinPolicy := pinPolicySnapshot(e.authorizer, e.l)
+	apiGroup.Use(pinPolicy)
+
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
-
-	// Every RBAC check of a request answers from the policy pinned here.
-	pinPolicy := pinPolicySnapshot(e.authorizer) //nolint:contextcheck // the middleware uses the per-request context by design
-	apiGroup.Use(pinPolicy)
 
 	apiGroup.Use(e.checkOperatorUpgradeState)
 	apiGroup.Use(kubernetesWarnings)
