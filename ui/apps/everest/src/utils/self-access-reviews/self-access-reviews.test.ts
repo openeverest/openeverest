@@ -179,7 +179,7 @@ describe('SelfAccessReviewClient', () => {
   });
 
   it('rejects missing, duplicate, or ambiguous response IDs', async () => {
-    const variants: SelfAccessReviewAnswer[][] = [
+    const variants: SelfAccessReviewResponse['items'][] = [
       [],
       [
         { id: 'review-1', decision: 'allowed' },
