@@ -150,6 +150,9 @@ func writeOperation(b *bytes.Buffer, op operation) {
 	field("Method", op.Method)
 	field("Path", op.Path)
 	fmt.Fprintf(b, "\t\tAccess: %s,\n", op.Access)
+	if op.RefusesDelegated {
+		b.WriteString("\t\tRefusesDelegated: true,\n")
+	}
 	field("Resource", op.Resource)
 	field("Action", op.Action)
 	if len(op.Object) > 0 {
