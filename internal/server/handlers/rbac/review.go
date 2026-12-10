@@ -175,8 +175,36 @@ type itemReview struct {
 	object   rbac.ObjectTemplate
 
 	reasons    []handlers.Cause
-	conditions []handlers.Cause
+	conditions []condition
 	checked    []handlers.Requirement
+}
+
+// condition is an unmet condition of an item. scope is set when it is on
+// an object the item leaves unbound: none when no object of the scope
+// meets it, some when some may.
+type condition struct {
+	handlers.Cause
+
+	scope api.SelfAccessReviewConditionScope
+}
+
+// boundConditions returns causes as conditions on the objects the item
+// binds.
+func boundConditions(causes []handlers.Cause) []condition {
+	out := make([]condition, 0, len(causes))
+	for _, c := range causes {
+		out = append(out, condition{Cause: c})
+	}
+	return out
+}
+
+// conditionCauses returns the causes of conditions.
+func conditionCauses(conditions []condition) []handlers.Cause {
+	out := make([]handlers.Cause, 0, len(conditions))
+	for _, c := range conditions {
+		out = append(out, c.Cause)
+	}
+	return out
 }
 
 // review answers item.
@@ -190,7 +218,7 @@ func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) re
 	}
 	res := reviewResult{answer: api.SelfAccessReviewAnswer{Id: item.Id}}
 	if ir != nil {
-		res.checked, res.unmet = ir.checked, ir.conditions
+		res.checked, res.unmet = ir.checked, conditionCauses(ir.conditions)
 	}
 	switch {
 	case failure != nil:
@@ -356,7 +384,7 @@ func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative)
 		ir.reasons = own
 		return nil
 	}
-	ir.conditions = append(ir.conditions, own...)
+	ir.conditions = append(ir.conditions, boundConditions(own)...)
 	return ir.hooks(alt.Hooks)
 }
 
@@ -433,7 +461,10 @@ func (ir *itemReview) conditional(ctx context.Context) *api.SelfAccessReviewErro
 			}
 			if scope != rbac.ScopeAll {
 				object := strings.Join(wildcards(segments), "/")
-				ir.conditions = append(ir.conditions, causesOf(denialOf(ir.user, rbac.Decision{Reason: rbac.ReasonNoGrant}, g, handlers.NewRequirement(cond.Resource, cond.Action, object)))...)
+				causes := causesOf(denialOf(ir.user, rbac.Decision{Reason: rbac.ReasonNoGrant}, g, handlers.NewRequirement(cond.Resource, cond.Action, object)))
+				for _, c := range causes {
+					ir.conditions = append(ir.conditions, condition{Cause: c, scope: conditionScope(scope)})
+				}
 			}
 			continue
 		}
@@ -447,10 +478,19 @@ func (ir *itemReview) conditional(ctx context.Context) *api.SelfAccessReviewErro
 		case implied:
 			ir.deny(d, g, cond.Resource, cond.Action, object)
 		default:
-			ir.conditions = append(ir.conditions, causesOf(denialOf(ir.user, d, g, handlers.NewRequirement(cond.Resource, cond.Action, object)))...)
+			ir.conditions = append(ir.conditions, boundConditions(causesOf(denialOf(ir.user, d, g, handlers.NewRequirement(cond.Resource, cond.Action, object))))...)
 		}
 	}
 	return nil
+}
+
+// conditionScope returns the scope of a condition not every object of the
+// scope meets.
+func conditionScope(scope rbac.ScopeResult) api.SelfAccessReviewConditionScope {
+	if scope == rbac.ScopeNone {
+		return api.SelfAccessReviewConditionScopeNone
+	}
+	return api.SelfAccessReviewConditionScopeSome
 }
 
 // hooks answers for the hooks the table names on the item's path: those
@@ -537,11 +577,29 @@ func policyError(err error) *api.SelfAccessReviewError {
 }
 
 // apiCauses returns causes as the API writes them.
+// oneVerdict returns answer if it has exactly one of a decision and a
+// scope, as the contract promises a client, and an error answer otherwise.
+func oneVerdict(answer api.SelfAccessReviewAnswer) api.SelfAccessReviewAnswer {
+	if (answer.Decision == nil) != (answer.Scope == nil) {
+		return answer
+	}
+	return api.SelfAccessReviewAnswer{
+		Id:       answer.Id,
+		Decision: decision(api.SelfAccessReviewAnswerDecisionError),
+		Error:    &api.SelfAccessReviewError{Reason: reviewInternalError, Message: "the answer has no single verdict"},
+	}
+}
+
 // apiConditions returns the conditions an answer lists.
-func apiConditions(causes []handlers.Cause) *[]api.SelfAccessReviewCondition {
-	out := make([]api.SelfAccessReviewCondition, 0, len(causes))
-	for _, c := range *apiCauses(causes) {
-		out = append(out, api.SelfAccessReviewCondition{Reason: c.Reason, Message: c.Message, Field: c.Field, Required: c.Required})
+func apiConditions(conditions []condition) *[]api.SelfAccessReviewCondition {
+	causes := *apiCauses(conditionCauses(conditions))
+	out := make([]api.SelfAccessReviewCondition, 0, len(conditions))
+	for i, c := range causes {
+		cond := api.SelfAccessReviewCondition{Reason: c.Reason, Message: c.Message, Field: c.Field, Required: c.Required}
+		if scope := conditions[i].scope; scope != "" {
+			cond.Scope = &scope
+		}
+		out = append(out, cond)
 	}
 	return &out
 }
