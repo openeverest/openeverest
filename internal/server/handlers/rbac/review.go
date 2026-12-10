@@ -228,6 +228,9 @@ func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) re
 		res.answer.Error = failure
 	case scope != "":
 		res.answer.Scope = &scope
+		if len(ir.conditions) > 0 {
+			res.answer.Conditions = apiConditions(ir.conditions)
+		}
 	case len(ir.reasons) > 0:
 		res.answer.Decision = decision(api.SelfAccessReviewAnswerDecisionDenied)
 		res.answer.Reasons = apiCauses(ir.reasons)

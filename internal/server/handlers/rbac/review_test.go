@@ -115,8 +115,14 @@ func gotAnswer(t *testing.T, answer api.SelfAccessReviewAnswer) wantAnswer {
 	if answer.Scope != nil {
 		require.Nil(t, answer.Decision, "an answer has exactly one verdict")
 		assert.Nil(t, answer.Reasons)
-		assert.Nil(t, answer.Conditions)
-		return wantAnswer{scope: *answer.Scope}
+		if *answer.Scope == api.SelfAccessReviewAnswerScopeNone {
+			assert.Nil(t, answer.Conditions, "a none scope lists no conditions")
+		}
+		return wantAnswer{
+			scope:           *answer.Scope,
+			conditions:      handlerCauses(causesOfConditions(answer.Conditions)),
+			conditionScopes: conditionScopesOf(answer.Conditions),
+		}
 	}
 	require.NotNil(t, answer.Decision, "an answer has a scope or a decision")
 	got := wantAnswer{decision: *answer.Decision, reasons: handlerCauses(answer.Reasons), conditions: handlerCauses(causesOfConditions(answer.Conditions))}
@@ -128,6 +134,12 @@ func gotAnswer(t *testing.T, answer api.SelfAccessReviewAnswer) wantAnswer {
 		}
 	}
 	return got
+}
+
+// withScopes returns w with its conditions' scopes, "" for one with none.
+func (w wantAnswer) withScopes(scopes ...api.SelfAccessReviewConditionScope) wantAnswer {
+	w.conditionScopes = scopes
+	return w
 }
 
 // conditionScopesOf returns the scopes of conditions, or nil when none has

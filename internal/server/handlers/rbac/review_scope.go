@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -39,6 +40,11 @@ import (
 //   - none: no object in the scope can be allowed.
 //   - some: anything else, so ask per object. It does not mean that any
 //     object is allowed.
+//
+// An all or some answer lists the conditions not every object of the
+// scope meets, each with its own scope: none when no object meets it, so
+// a form never offers that part of the body, and some when it depends on
+// the params left out, which a bound item then answers (#3855).
 //
 // The checks are those a bound item of the scope would be decided on: the
 // own grant, the requirements, and the conditions a bound param implies,
@@ -58,8 +64,18 @@ import (
 // thus answers no more widely than all: it can hide an action but never
 // allow one.
 
-// scope answers an item that leaves out the keyed params in unbound.
+// scope answers an item that leaves out the keyed params in unbound, with
+// the conditions of an all or some answer.
 func (ir *itemReview) scope(ctx context.Context, unbound []string) (api.SelfAccessReviewAnswerScope, *api.SelfAccessReviewError) {
+	answer, failure := ir.scopeOf(ctx, unbound)
+	if failure != nil || answer == api.SelfAccessReviewAnswerScopeNone {
+		return answer, failure
+	}
+	return answer, ir.scopeConditions(ctx)
+}
+
+// scopeOf answers an item that leaves out the keyed params in unbound.
+func (ir *itemReview) scopeOf(ctx context.Context, unbound []string) (api.SelfAccessReviewAnswerScope, *api.SelfAccessReviewError) {
 	may, must := ir.scopeChecks(ir.op.Action, ir.requirements(), ir.op.Conditional, unbound)
 	answer, failure := ir.askScope(ctx, may)
 	if failure != nil {
@@ -85,6 +101,59 @@ func (ir *itemReview) scope(ctx context.Context, unbound []string) (api.SelfAcce
 	// object whose own grant is denied, or, for a Fallback, whose own
 	// checks deny it, so it must allow none either.
 	return ir.alternativeScope(ctx, unbound)
+}
+
+// scopeConditions lists the conditions of a scope answer that not every
+// object of the scope meets, each with its scope. One on an object the item
+// leaves unbound is met by a grant for the whole scope, and is otherwise
+// none or some as the policy's patterns say. One on an object the item
+// binds is the same for every object of the scope, so it is none when
+// denied. One a bound param implies is part of the scope already.
+func (ir *itemReview) scopeConditions(ctx context.Context) *api.SelfAccessReviewError {
+	for _, cond := range ir.op.Conditional {
+		if kind, ok := reviewHooks[cond.When]; !ok || kind != hookConditionPredicate {
+			return &api.SelfAccessReviewError{Reason: reviewInternalError, Message: fmt.Sprintf("condition %s of operation %s is not a predicate reviews know", cond.When, ir.op.ID)}
+		}
+		if slices.ContainsFunc(cond.ImpliedBy, func(name string) bool { return ir.params[name] != "" }) {
+			continue
+		}
+		unmet, failure := ir.scopeCondition(ctx, cond)
+		if failure != nil {
+			return failure
+		}
+		ir.conditions = append(ir.conditions, unmet...)
+	}
+	return nil
+}
+
+// scopeCondition returns cond as a scope answer lists it, or nothing when
+// every object of the scope meets it.
+func (ir *itemReview) scopeCondition(ctx context.Context, cond rbac.Condition) ([]condition, *api.SelfAccessReviewError) {
+	segments, bound := cond.Object.Segments(ir.params, nil)
+	scope, decided, object := rbac.ScopeNone, rbac.Decision{Reason: rbac.ReasonNoGrant}, strings.Join(segments, "/")
+	if bound {
+		d, failure := ir.check(ctx, cond.Resource, cond.Action, object)
+		if failure != nil || d.Allowed {
+			return nil, failure
+		}
+		decided = d
+	} else {
+		var err error
+		if scope, err = ir.authorizer.Scope(ctx, ir.user, rbac.ScopeRequest{Resource: cond.Resource, Action: cond.Action, Object: segments}); err != nil {
+			return nil, policyError(err)
+		}
+		if scope == rbac.ScopeAll {
+			return nil, nil
+		}
+		object = strings.Join(wildcards(segments), "/")
+	}
+	g := grant{reason: handlers.ReasonMissingPermission, field: cond.Field}
+	causes := causesOf(denialOf(ir.user, decided, g, handlers.NewRequirement(cond.Resource, cond.Action, object)))
+	out := make([]condition, 0, len(causes))
+	for _, c := range causes {
+		out = append(out, condition{Cause: c, scope: conditionScope(scope)})
+	}
+	return out, nil
 }
 
 // alternativeScope answers none when the operation's alternative allows

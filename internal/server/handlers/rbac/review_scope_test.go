@@ -63,6 +63,22 @@ var scopePolicy = newPolicy(
 	"g, alice, role:preset",
 )
 
+// scopedCondition is a condition a scope answer lists, with its scope.
+type scopedCondition struct {
+	cause handlers.Cause
+	scope api.SelfAccessReviewConditionScope
+}
+
+// with returns w listing conds.
+func (w wantAnswer) with(conds ...scopedCondition) wantAnswer {
+	scopes := make([]api.SelfAccessReviewConditionScope, 0, len(conds))
+	for _, c := range conds {
+		w.conditions = append(w.conditions, c.cause)
+		scopes = append(scopes, c.scope)
+	}
+	return w.withScopes(scopes...)
+}
+
 // TestReview_Scope checks the answers to items that leave a keyed param
 // unbound.
 func TestReview_Scope(t *testing.T) {
@@ -73,6 +89,16 @@ func TestReview_Scope(t *testing.T) {
 		some = scoped(api.SelfAccessReviewAnswerScopeSome)
 		none = scoped(api.SelfAccessReviewAnswerScopeNone)
 	)
+	const (
+		schedules       = "spec.backup.storages"
+		volumeSnapshots = "spec.backup.volumeSnapshot"
+		dataSource      = "spec.dataSource"
+	)
+	// unmet is a condition of a scope answer, with its scope.
+	unmet := func(scope api.SelfAccessReviewConditionScope, field, resource, action, object string) scopedCondition {
+		return scopedCondition{cause: missing(field, resource, action, object), scope: scope}
+	}
+	const noObject, someObjects = api.SelfAccessReviewConditionScopeNone, api.SelfAccessReviewConditionScopeSome
 	tests := []struct {
 		name      string
 		operation string
@@ -84,7 +110,11 @@ func TestReview_Scope(t *testing.T) {
 			name:      "the Create button: an instance of any name",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev"),
-			want:      all,
+			want: all.with(
+				unmet(noObject, schedules, "backups", "create", "prod/dev/*"),
+				unmet(noObject, volumeSnapshots, "backups", "create", "prod/dev/*"),
+				unmet(someObjects, dataSource, "restores", "create", "prod/dev/*"),
+			),
 		},
 		{
 			name:      "the Create button where nothing may be created",
@@ -96,7 +126,11 @@ func TestReview_Scope(t *testing.T) {
 			name:      "a namespace left out too",
 			operation: "createInstance",
 			params:    params("cluster", "prod"),
-			want:      some,
+			want: some.with(
+				unmet(noObject, schedules, "backups", "create", "prod/*/*"),
+				unmet(noObject, volumeSnapshots, "backups", "create", "prod/*/*"),
+				unmet(someObjects, dataSource, "restores", "create", "prod/*/*"),
+			),
 		},
 		{
 			name:      "every param left out",
@@ -107,7 +141,10 @@ func TestReview_Scope(t *testing.T) {
 			name:      "a clone's Create button: the restore its source implies is granted for some names",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "sourceInstance", "db1"),
-			want:      some,
+			want: some.with(
+				unmet(noObject, schedules, "backups", "create", "prod/dev/*"),
+				unmet(noObject, volumeSnapshots, "backups", "create", "prod/dev/*"),
+			),
 		},
 		{
 			name:      "a clone where nothing may be restored",
@@ -217,7 +254,11 @@ func TestReview_Scope(t *testing.T) {
 			name:      "a readable preset may allow some copies",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "presets", "instancePreset", "small"),
-			want:      some,
+			want: some.with(
+				unmet(noObject, schedules, "backups", "create", "prod/presets/*"),
+				unmet(noObject, volumeSnapshots, "backups", "create", "prod/presets/*"),
+				unmet(noObject, dataSource, "restores", "create", "prod/presets/*"),
+			),
 		},
 		{
 			name:      "a preset the caller may not read",
@@ -667,6 +708,43 @@ func checkReviewScopeCase(t *testing.T, sc reviewScopeCase, rnd *rand.Rand) (api
 			)
 		case api.SelfAccessReviewAnswerScopeSome:
 		}
+		if decision == api.SelfAccessReviewAnswerDecisionAllowed || decision == api.SelfAccessReviewAnswerDecisionConditional {
+			checkConditionScopes(t, sc, example, answer.Conditions, got.Conditions)
+		}
 	}
 	return scope, ownScope == rbac.ScopeNone, true
+}
+
+// checkConditionScopes checks the conditions of a scope answer against
+// those of an object of the scope the caller may act on: a condition no
+// object meets is one it lists, and a condition the scope does not list is
+// one it meets.
+func checkConditionScopes(t *testing.T, sc reviewScopeCase, example map[string]string, scoped, bound *[]api.SelfAccessReviewCondition) {
+	t.Helper()
+	key := func(c api.SelfAccessReviewCondition) string {
+		var resource, action string
+		if c.Required != nil && len(*c.Required) == 1 {
+			resource, action = (*c.Required)[0].Resource, (*c.Required)[0].Action
+		}
+		return deref(c.Field) + " " + resource + ":" + action
+	}
+	listed := make(map[string]api.SelfAccessReviewConditionScope)
+	if scoped != nil {
+		for _, c := range *scoped {
+			listed[key(c)] = deref(c.Scope)
+		}
+	}
+	unmet := make(map[string]bool)
+	if bound != nil {
+		for _, c := range *bound {
+			unmet[key(c)] = true
+			_, ok := listed[key(c)]
+			assert.True(t, ok, "%s\nexample %v does not meet %s, which the scope does not list", sc, example, key(c))
+		}
+	}
+	for k, scope := range listed {
+		if scope == api.SelfAccessReviewConditionScopeNone {
+			assert.True(t, unmet[k], "%s\nno object meets %s, but example %v does", sc, k, example)
+		}
+	}
 }
