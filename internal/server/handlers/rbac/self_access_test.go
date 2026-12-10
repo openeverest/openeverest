@@ -114,7 +114,7 @@ func TestRBAC_GetWhoAmI(t *testing.T) {
 			next.On("GetWhoAmI", mock.Anything).Return(&api.WhoAmI{}, nil)
 			h, ctx := newDenialHandler(t, policy, next, tt.user)
 			if tt.unlisted {
-				h.authorizer = unlistedBindings{Authorizer: h.authorizer}
+				h.h.authorizer = unlistedBindings{Authorizer: h.h.authorizer}
 			}
 
 			got, err := h.GetWhoAmI(ctx)

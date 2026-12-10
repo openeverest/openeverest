@@ -412,6 +412,7 @@ paths:
       operationId: getWhoAmI
       x-everest-authz:
         authenticated: true
+        delegated: false
       responses:
         '200':
           description: Successful operation
