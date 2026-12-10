@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,6 +67,9 @@ type wantAnswer struct {
 	scope      api.SelfAccessReviewAnswerScope
 	reasons    []handlers.Cause
 	conditions []handlers.Cause
+	// conditionScopes are the scopes of conditions, in order, when one has
+	// a scope.
+	conditionScopes []api.SelfAccessReviewConditionScope
 	// errReason and errField are the error's.
 	errReason, errField string
 }
@@ -109,13 +113,14 @@ func refDenied(field, resource, action, object string) handlers.Cause {
 func gotAnswer(t *testing.T, answer api.SelfAccessReviewAnswer) wantAnswer {
 	t.Helper()
 	if answer.Scope != nil {
-		require.Nil(t, answer.Decision, "an answer has a scope or a decision")
+		require.Nil(t, answer.Decision, "an answer has exactly one verdict")
 		assert.Nil(t, answer.Reasons)
 		assert.Nil(t, answer.Conditions)
 		return wantAnswer{scope: *answer.Scope}
 	}
 	require.NotNil(t, answer.Decision, "an answer has a scope or a decision")
-	got := wantAnswer{decision: *answer.Decision, reasons: handlerCauses(answer.Reasons), conditions: handlerCauses(answer.Conditions)}
+	got := wantAnswer{decision: *answer.Decision, reasons: handlerCauses(answer.Reasons), conditions: handlerCauses(causesOfConditions(answer.Conditions))}
+	got.conditionScopes = conditionScopesOf(answer.Conditions)
 	if answer.Error != nil {
 		got.errReason = answer.Error.Reason
 		if answer.Error.Field != nil {
@@ -123,6 +128,31 @@ func gotAnswer(t *testing.T, answer api.SelfAccessReviewAnswer) wantAnswer {
 		}
 	}
 	return got
+}
+
+// conditionScopesOf returns the scopes of conditions, or nil when none has
+// one.
+func conditionScopesOf(conditions *[]api.SelfAccessReviewCondition) []api.SelfAccessReviewConditionScope {
+	if conditions == nil || !slices.ContainsFunc(*conditions, func(c api.SelfAccessReviewCondition) bool { return c.Scope != nil }) {
+		return nil
+	}
+	out := make([]api.SelfAccessReviewConditionScope, 0, len(*conditions))
+	for _, c := range *conditions {
+		out = append(out, deref(c.Scope))
+	}
+	return out
+}
+
+// causesOfConditions returns the causes of conditions.
+func causesOfConditions(conditions *[]api.SelfAccessReviewCondition) *[]api.APIErrorCause {
+	if conditions == nil {
+		return nil
+	}
+	out := make([]api.APIErrorCause, 0, len(*conditions))
+	for _, c := range *conditions {
+		out = append(out, api.APIErrorCause{Reason: c.Reason, Message: c.Message, Field: c.Field, Required: c.Required})
+	}
+	return &out
 }
 
 // handlerCauses returns causes as the handler builds them.
@@ -155,11 +185,12 @@ func paramsRef(kv ...string) *map[string]string {
 	return &m
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return *s
+	return *p
 }
 
 func newReviewer(t *testing.T, policy string, user rbac.User) *reviewer {
@@ -702,4 +733,52 @@ func TestRBAC_CreateSelfAccessReview(t *testing.T) {
 		require.ErrorIs(t, err, refused)
 		assert.Nil(t, got)
 	})
+}
+
+// TestOneVerdict checks that an answer leaves the handler with exactly one
+// of a decision and a scope.
+func TestOneVerdict(t *testing.T) {
+	t.Parallel()
+
+	allowedDecision := decision(api.SelfAccessReviewAnswerDecisionAllowed)
+	scopeAll := api.SelfAccessReviewAnswerScopeAll
+	all := &scopeAll
+	tests := []struct {
+		name   string
+		answer api.SelfAccessReviewAnswer
+		want   api.SelfAccessReviewAnswer
+	}{
+		{
+			name:   "a decision",
+			answer: api.SelfAccessReviewAnswer{Id: "a", Decision: allowedDecision},
+			want:   api.SelfAccessReviewAnswer{Id: "a", Decision: allowedDecision},
+		},
+		{
+			name:   "a scope",
+			answer: api.SelfAccessReviewAnswer{Id: "a", Scope: all},
+			want:   api.SelfAccessReviewAnswer{Id: "a", Scope: all},
+		},
+		{
+			name:   "both",
+			answer: api.SelfAccessReviewAnswer{Id: "a", Decision: allowedDecision, Scope: all},
+			want: api.SelfAccessReviewAnswer{
+				Id: "a", Decision: decision(api.SelfAccessReviewAnswerDecisionError),
+				Error: &api.SelfAccessReviewError{Reason: reviewInternalError, Message: "the answer has no single verdict"},
+			},
+		},
+		{
+			name:   "neither",
+			answer: api.SelfAccessReviewAnswer{Id: "a"},
+			want: api.SelfAccessReviewAnswer{
+				Id: "a", Decision: decision(api.SelfAccessReviewAnswerDecisionError),
+				Error: &api.SelfAccessReviewError{Reason: reviewInternalError, Message: "the answer has no single verdict"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, oneVerdict(tt.answer))
+		})
+	}
 }
