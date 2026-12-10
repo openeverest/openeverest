@@ -22,8 +22,8 @@ spec:
   - expression: >-
       !object.metadata.?labels[?'openeverest.io/lifecycle-event'].hasValue() ||
       request.userInfo.username in [
-        "system:serviceaccount:{{ .Namespace }}:everest-admin",
-        "system:serviceaccount:{{ .Namespace }}:everest-controller-manager"
+        "system:serviceaccount:{{ .Namespace }}:{{ .APIServerServiceAccount }}",
+        "system:serviceaccount:{{ .Namespace }}:{{ .ControllerServiceAccount }}"
       ]
     message: only Everest services may write lifecycle events
     reason: Forbidden
@@ -64,7 +64,7 @@ spec:
        oldObject.?metadata.?annotations[?'openeverest.io/last-actor-type'].orValue('') &&
        object.metadata.?annotations[?'openeverest.io/last-actor-id'].orValue('') ==
        oldObject.?metadata.?annotations[?'openeverest.io/last-actor-id'].orValue('')) ||
-      request.userInfo.username == "system:serviceaccount:{{ .Namespace }}:everest-admin"
+      request.userInfo.username == "system:serviceaccount:{{ .Namespace }}:{{ .APIServerServiceAccount }}"
     message: only the Everest API may set or change actor annotations
     reason: Forbidden
 ---

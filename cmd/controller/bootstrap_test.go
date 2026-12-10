@@ -55,3 +55,20 @@ func TestControllerNamespace(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceAccountFromUsername(t *testing.T) {
+	t.Parallel()
+
+	name, err := serviceAccountFromUsername(
+		"system:serviceaccount:openeverest-system:openeverest-controller-manager",
+		"openeverest-system",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "openeverest-controller-manager", name)
+
+	_, err = serviceAccountFromUsername(
+		"system:serviceaccount:other:controller-manager",
+		"openeverest-system",
+	)
+	assert.Error(t, err)
+}

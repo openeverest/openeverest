@@ -15,12 +15,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	authenticationv1 "k8s.io/api/authentication/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -43,7 +45,12 @@ const (
 // and applies the built-in manifests. It needs the namespace the controller
 // runs in, which outside a cluster only POD_NAMESPACE gives: without it,
 // bootstrap is skipped.
-func setupBootstrap(mgr ctrl.Manager) error {
+func setupBootstrap(
+	mgr ctrl.Manager,
+	applyBuiltinManifests bool,
+	secretProtection bool,
+	apiServerServiceAccount string,
+) error {
 	namespace, err := controllerNamespace(serviceAccountNamespaceFile)
 	if err != nil {
 		setupLog.Info("Skipping bootstrap: set POD_NAMESPACE to the namespace OpenEverest runs in", "reason", err.Error())
@@ -55,12 +62,40 @@ func setupBootstrap(mgr ctrl.Manager) error {
 	if err != nil {
 		return fmt.Errorf("create the bootstrap client: %w", err)
 	}
+	controllerServiceAccount := ""
+	if applyBuiltinManifests {
+		controllerServiceAccount, err = authenticatedServiceAccount(context.Background(), c, namespace)
+		if err != nil {
+			return err
+		}
+	}
 	return mgr.Add(&bootstrap.Bootstrap{
-		Client:       c,
-		Namespace:    namespace,
-		Retry:        bootstrap.Retry{First: bootstrapFirstRetry, Most: bootstrapMostRetry},
-		ResyncPeriod: bootstrapResync,
+		Client:                   c,
+		Namespace:                namespace,
+		ControllerServiceAccount: controllerServiceAccount,
+		APIServerServiceAccount:  apiServerServiceAccount,
+		ApplyBuiltinManifests:    applyBuiltinManifests,
+		SecretProtection:         secretProtection,
+		Retry:                    bootstrap.Retry{First: bootstrapFirstRetry, Most: bootstrapMostRetry},
+		ResyncPeriod:             bootstrapResync,
 	})
+}
+
+func authenticatedServiceAccount(ctx context.Context, c client.Client, namespace string) (string, error) {
+	review := &authenticationv1.SelfSubjectReview{}
+	if err := c.Create(ctx, review); err != nil {
+		return "", fmt.Errorf("identify the controller ServiceAccount: %w", err)
+	}
+	return serviceAccountFromUsername(review.Status.UserInfo.Username, namespace)
+}
+
+func serviceAccountFromUsername(username, namespace string) (string, error) {
+	prefix := "system:serviceaccount:" + namespace + ":"
+	name, found := strings.CutPrefix(username, prefix)
+	if !found || name == "" {
+		return "", fmt.Errorf("authenticated identity %q is not a ServiceAccount in namespace %q", username, namespace)
+	}
+	return name, nil
 }
 
 // controllerNamespace returns POD_NAMESPACE if set, else the namespace in

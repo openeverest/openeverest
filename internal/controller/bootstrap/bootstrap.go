@@ -24,9 +24,11 @@ import (
 	"fmt"
 	"time"
 
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -37,6 +39,11 @@ import (
 // FieldOwner is the field manager the controller applies the built-in
 // manifests under.
 const FieldOwner = "openeverest-controller-bootstrap"
+
+const (
+	helmReleaseNameAnnotation = "meta.helm.sh/release-name"
+	secretProtectionBinding   = "secret-in-use.openeverest.io"
+)
 
 // defaultRBAC is the everest-rbac ConfigMap a fresh install starts with:
 // RBAC off, and the admin user given the admin role for when it is turned on.
@@ -65,18 +72,21 @@ type Bootstrap struct {
 	Client client.Client
 	// Namespace is where OpenEverest runs, and where the defaults go.
 	Namespace string
-	Retry     Retry
+	// ControllerServiceAccount is the ServiceAccount that runs this
+	// controller, discovered from the authenticated identity.
+	ControllerServiceAccount string
+	// APIServerServiceAccount is the ServiceAccount that runs the Everest API.
+	APIServerServiceAccount string
+	// ApplyBuiltinManifests controls objects that an installer may own itself.
+	ApplyBuiltinManifests bool
+	// SecretProtection controls the secret-in-use admission policy binding.
+	SecretProtection bool
+	Retry            Retry
 	// ResyncPeriod is how often the built-in manifests are applied again
 	// after the first success, so one deleted or changed by hand comes back.
 	// Zero applies them once.
 	ResyncPeriod time.Duration
 }
-
-// +kubebuilder:rbac:groups=core,resources=secrets;configmaps,verbs=get;create
-// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=create
-// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=patch,resourceNames=monitoringdestination-in-use.monitoring.openeverest.io;secret-in-use.openeverest.io;secret-reference.openeverest.io;lifecycle-event-authoring.openeverest.io;lifecycle-actor-authoring.openeverest.io
-// +kubebuilder:rbac:groups=backup.openeverest.io,resources=backupstorageclasses,verbs=create
-// +kubebuilder:rbac:groups=backup.openeverest.io,resources=backupstorageclasses,verbs=patch,resourceNames=s3
 
 // Start runs Run until it succeeds, then applies the built-in manifests
 // every ResyncPeriod, until ctx ends. It returns no error, so a failure does
@@ -98,7 +108,7 @@ func (b *Bootstrap) Start(ctx context.Context) error {
 		}
 		delay = min(2*delay, b.Retry.Most)
 	}
-	if b.ResyncPeriod <= 0 {
+	if !b.ApplyBuiltinManifests || b.ResyncPeriod <= 0 {
 		return nil
 	}
 	ticker := time.NewTicker(b.ResyncPeriod)
@@ -119,6 +129,9 @@ func (b *Bootstrap) Start(ctx context.Context) error {
 func (b *Bootstrap) Run(ctx context.Context) error {
 	if err := b.createMissingDefaults(ctx); err != nil {
 		return err
+	}
+	if !b.ApplyBuiltinManifests {
+		return nil
 	}
 	return b.applyBuiltinManifests(ctx)
 }
@@ -201,9 +214,27 @@ func (b *Bootstrap) configMap(name string, data map[string]string) *corev1.Confi
 }
 
 func (b *Bootstrap) applyBuiltinManifests(ctx context.Context) error {
-	objs, err := BuiltinManifests(b.Namespace)
+	objs, err := BuiltinManifests(ManifestOptions{
+		Namespace:                b.Namespace,
+		ControllerServiceAccount: b.ControllerServiceAccount,
+		APIServerServiceAccount:  b.APIServerServiceAccount,
+		SecretProtection:         b.SecretProtection,
+	})
 	if err != nil {
 		return err
+	}
+	helmManaged, err := b.hasHelmManagedManifest(ctx, objs)
+	if err != nil {
+		return err
+	}
+	if helmManaged {
+		logf.FromContext(ctx).V(1).Info("Skipped built-in manifests owned by Helm")
+		return nil
+	}
+	if !b.SecretProtection {
+		if err := b.deleteSecretProtectionBinding(ctx); err != nil {
+			return err
+		}
 	}
 	for _, u := range objs {
 		if err := b.Client.Apply(ctx, client.ApplyConfigurationFromUnstructured(u),
@@ -214,4 +245,47 @@ func (b *Bootstrap) applyBuiltinManifests(ctx context.Context) error {
 	}
 	logf.FromContext(ctx).V(1).Info("Applied the built-in manifests", "objects", len(objs))
 	return nil
+}
+
+func (b *Bootstrap) hasHelmManagedManifest(
+	ctx context.Context,
+	objs []*unstructured.Unstructured,
+) (bool, error) {
+	for _, obj := range objs {
+		managed, err := b.isHelmManaged(ctx, obj)
+		if err != nil {
+			return false, err
+		}
+		if managed {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (b *Bootstrap) isHelmManaged(
+	ctx context.Context,
+	obj *unstructured.Unstructured,
+) (bool, error) {
+	existing := &unstructured.Unstructured{}
+	existing.SetGroupVersionKind(obj.GroupVersionKind())
+	err := b.Client.Get(ctx, client.ObjectKeyFromObject(obj), existing)
+	if k8serrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get %s %s: %w", obj.GetKind(), obj.GetName(), err)
+	}
+	return existing.GetAnnotations()[helmReleaseNameAnnotation] != "", nil
+}
+
+func (b *Bootstrap) deleteSecretProtectionBinding(ctx context.Context) error {
+	binding := &admissionregistrationv1.ValidatingAdmissionPolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: secretProtectionBinding},
+	}
+	err := b.Client.Delete(ctx, binding)
+	if err == nil || k8serrors.IsNotFound(err) {
+		return nil
+	}
+	return fmt.Errorf("delete ValidatingAdmissionPolicyBinding %s: %w", secretProtectionBinding, err)
 }

@@ -18,7 +18,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -28,10 +27,12 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/managedfields"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
@@ -43,6 +44,11 @@ import (
 )
 
 const namespace = "everest-system"
+
+const (
+	controllerServiceAccount = "everest-controller-manager"
+	apiServerServiceAccount  = "everest-admin"
+)
 
 func newFakeClient(t *testing.T, objs ...client.Object) client.Client { //nolint:ireturn // the fake is used through the client interface
 	t.Helper()
@@ -61,7 +67,14 @@ func TestRunCreatesMissingDefaults(t *testing.T) {
 	ctx := t.Context()
 	c := newFakeClient(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace, UID: "ns-uid"}})
 
-	b := &bootstrap.Bootstrap{Client: c, Namespace: namespace}
+	b := &bootstrap.Bootstrap{
+		Client:                   c,
+		Namespace:                namespace,
+		ControllerServiceAccount: controllerServiceAccount,
+		APIServerServiceAccount:  apiServerServiceAccount,
+		ApplyBuiltinManifests:    true,
+		SecretProtection:         true,
+	}
 	require.NoError(t, b.Run(ctx))
 
 	jwt := &corev1.Secret{}
@@ -136,7 +149,14 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 	ctx := t.Context()
 	c := newFakeClient(t)
 
-	b := &bootstrap.Bootstrap{Client: c, Namespace: namespace}
+	b := &bootstrap.Bootstrap{
+		Client:                   c,
+		Namespace:                namespace,
+		ControllerServiceAccount: controllerServiceAccount,
+		APIServerServiceAccount:  apiServerServiceAccount,
+		ApplyBuiltinManifests:    true,
+		SecretProtection:         true,
+	}
 	require.NoError(t, b.Run(ctx))
 	// A later start, or a resync, applies the same objects again.
 	require.NoError(t, b.Run(ctx))
@@ -154,6 +174,12 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 	assert.Contains(t, actor.Spec.Validations[0].Expression, `"system:serviceaccount:everest-system:everest-admin"`,
 		"the policy names the API server of this namespace",
 	)
+	event, ok := names["lifecycle-event-authoring.openeverest.io"]
+	require.True(t, ok, "the lifecycle event policy is applied")
+	assert.Contains(t, event.Spec.Validations[0].Expression,
+		`"system:serviceaccount:everest-system:everest-controller-manager"`,
+		"the policy names the authenticated controller ServiceAccount",
+	)
 
 	bindings := &admissionregistrationv1.ValidatingAdmissionPolicyBindingList{}
 	require.NoError(t, c.List(ctx, bindings))
@@ -167,42 +193,139 @@ func TestRunAppliesBuiltinManifests(t *testing.T) {
 	assert.NotEmpty(t, s3.Annotations["openeverest.io/contract-version"], "the stamped manifest is applied")
 }
 
-// TestManagerRoleCoversBuiltinManifests keeps the kubebuilder markers on
-// Bootstrap in step with the manifests: the controller may patch only the
-// built-in objects it names, so a new policy or class without its name in
-// the markers would fail to apply on every install.
-func TestManagerRoleCoversBuiltinManifests(t *testing.T) {
+func TestRunHonorsDisabledSecretProtection(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "rbac", "role.yaml"))
-	require.NoError(t, err)
-	role := &rbacv1.ClusterRole{}
-	require.NoError(t, yaml.Unmarshal(raw, role))
-
-	allowed := func(group, resource, verb, name string) bool {
-		for _, r := range role.Rules {
-			if slices.Contains(r.APIGroups, group) && slices.Contains(r.Resources, resource) &&
-				slices.Contains(r.Verbs, verb) && (len(r.ResourceNames) == 0 || slices.Contains(r.ResourceNames, name)) {
-				return true
-			}
-		}
-		return false
+	ctx := t.Context()
+	binding := &admissionregistrationv1.ValidatingAdmissionPolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "secret-in-use.openeverest.io"},
 	}
+	c := newFakeClient(t, binding)
+
+	b := &bootstrap.Bootstrap{
+		Client:                   c,
+		Namespace:                namespace,
+		ControllerServiceAccount: controllerServiceAccount,
+		APIServerServiceAccount:  apiServerServiceAccount,
+		ApplyBuiltinManifests:    true,
+		SecretProtection:         false,
+	}
+	require.NoError(t, b.Run(ctx))
+
+	err := c.Get(ctx, client.ObjectKeyFromObject(binding), &admissionregistrationv1.ValidatingAdmissionPolicyBinding{})
+	assert.True(t, k8serrors.IsNotFound(err))
+	bindings := &admissionregistrationv1.ValidatingAdmissionPolicyBindingList{}
+	require.NoError(t, c.List(ctx, bindings))
+	assert.Len(t, bindings.Items, 4)
+}
+
+func TestRunCanLeaveBuiltinsToInstaller(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := newFakeClient(t)
+
+	b := &bootstrap.Bootstrap{
+		Client:                c,
+		Namespace:             namespace,
+		ApplyBuiltinManifests: false,
+	}
+	require.NoError(t, b.Run(ctx))
+
+	policies := &admissionregistrationv1.ValidatingAdmissionPolicyList{}
+	require.NoError(t, c.List(ctx, policies))
+	assert.Empty(t, policies.Items)
+	classes := &backupv1alpha1.BackupStorageClassList{}
+	require.NoError(t, c.List(ctx, classes))
+	assert.Empty(t, classes.Items)
+}
+
+func TestRunDoesNotApplyHelmOwnedObjects(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	policy := &admissionregistrationv1.ValidatingAdmissionPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "monitoringdestination-in-use.monitoring.openeverest.io",
+			Annotations: map[string]string{
+				"meta.helm.sh/release-name": "everest",
+			},
+		},
+		Spec: admissionregistrationv1.ValidatingAdmissionPolicySpec{
+			FailurePolicy: ptr.To(admissionregistrationv1.Fail),
+		},
+	}
+	c := newFakeClient(t, policy)
+
+	b := &bootstrap.Bootstrap{
+		Client:                   c,
+		Namespace:                namespace,
+		ControllerServiceAccount: controllerServiceAccount,
+		APIServerServiceAccount:  apiServerServiceAccount,
+		ApplyBuiltinManifests:    true,
+		SecretProtection:         true,
+	}
+	require.NoError(t, b.Run(ctx))
+
+	got := &admissionregistrationv1.ValidatingAdmissionPolicy{}
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(policy), got))
+	assert.Equal(t, policy.Spec, got.Spec)
+	classes := &backupv1alpha1.BackupStorageClassList{}
+	require.NoError(t, c.List(ctx, classes))
+	assert.Empty(t, classes.Items, "a Helm-owned install remains entirely installer-managed")
+}
+
+func TestRBACScopesBootstrapPermissions(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../../../config/rbac/role.yaml")
+	require.NoError(t, err)
+	managerRole := &rbacv1.ClusterRole{}
+	require.NoError(t, yaml.Unmarshal(raw, managerRole))
+	assert.False(t, ruleAllows(managerRole.Rules, "", "secrets", "create", ""))
+	assert.False(t, ruleAllows(managerRole.Rules, "", "configmaps", "create", ""))
+
+	raw, err = os.ReadFile("../../../config/rbac/bootstrap_role.yaml")
+	require.NoError(t, err)
+	bootstrapRole := &rbacv1.Role{}
+	require.NoError(t, yaml.Unmarshal(raw, bootstrapRole))
+	assert.True(t, ruleAllows(bootstrapRole.Rules, "", "secrets", "create", ""))
+	assert.True(t, ruleAllows(bootstrapRole.Rules, "", "configmaps", "create", ""))
+
+	raw, err = os.ReadFile("../../../config/rbac/builtin_manifests_role.yaml")
+	require.NoError(t, err)
+	builtinRole := &rbacv1.ClusterRole{}
+	require.NoError(t, yaml.Unmarshal(raw, builtinRole))
 	resources := map[string]string{
 		"ValidatingAdmissionPolicy":        "validatingadmissionpolicies",
 		"ValidatingAdmissionPolicyBinding": "validatingadmissionpolicybindings",
 		"BackupStorageClass":               "backupstorageclasses",
 	}
 
-	objs, err := bootstrap.BuiltinManifests(namespace)
+	objs, err := bootstrap.BuiltinManifests(bootstrap.ManifestOptions{
+		Namespace:                namespace,
+		ControllerServiceAccount: controllerServiceAccount,
+		APIServerServiceAccount:  apiServerServiceAccount,
+		SecretProtection:         true,
+	})
 	require.NoError(t, err)
 	for _, u := range objs {
 		resource, ok := resources[u.GetKind()]
 		require.True(t, ok, "add the resource of kind %s to this test", u.GetKind())
 		group := u.GroupVersionKind().Group
-		for _, verb := range []string{"create", "patch"} {
-			assert.True(t, allowed(group, resource, verb, u.GetName()),
-				"the manager role does not allow %s on %s %s: add it to the kubebuilder markers on Bootstrap", verb, resource, u.GetName(),
+		for _, verb := range []string{"create", "get", "patch"} {
+			assert.True(t, ruleAllows(builtinRole.Rules, group, resource, verb, u.GetName()),
+				"the built-in role does not allow %s on %s %s", verb, resource, u.GetName(),
 			)
 		}
 	}
+}
+
+func ruleAllows(rules []rbacv1.PolicyRule, group, resource, verb, name string) bool {
+	for _, rule := range rules {
+		if slices.Contains(rule.APIGroups, group) &&
+			slices.Contains(rule.Resources, resource) &&
+			slices.Contains(rule.Verbs, verb) &&
+			(len(rule.ResourceNames) == 0 || slices.Contains(rule.ResourceNames, name)) {
+			return true
+		}
+	}
+	return false
 }
