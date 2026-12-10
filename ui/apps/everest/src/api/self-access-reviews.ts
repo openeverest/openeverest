@@ -21,8 +21,17 @@ export type SelfAccessReviewResponse =
   HttpApi.components['schemas']['SelfAccessReview'];
 export type SelfAccessReviewItem =
   HttpApi.components['schemas']['SelfAccessReviewItem'];
-export type SelfAccessReviewAnswer =
+type GeneratedSelfAccessReviewAnswer =
   HttpApi.components['schemas']['SelfAccessReviewAnswer'];
+export type SelfAccessReviewAnswer =
+  | (Omit<GeneratedSelfAccessReviewAnswer, 'decision' | 'scope'> & {
+      decision: NonNullable<GeneratedSelfAccessReviewAnswer['decision']>;
+      scope?: never;
+    })
+  | (Omit<GeneratedSelfAccessReviewAnswer, 'decision' | 'scope'> & {
+      decision?: never;
+      scope: NonNullable<GeneratedSelfAccessReviewAnswer['scope']>;
+    });
 
 export const createSelfAccessReview = async (
   request: SelfAccessReviewRequest,

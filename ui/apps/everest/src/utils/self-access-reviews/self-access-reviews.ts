@@ -20,6 +20,7 @@ import type {
   SelfAccessReviewAnswer,
   SelfAccessReviewItem,
   SelfAccessReviewRequest,
+  SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
 import type {
   CachedSelfAccessReview,
@@ -72,10 +73,10 @@ const stableKey = (request: OperationReviewRequest) =>
 const isAnswerAnError = (answer: SelfAccessReviewAnswer) =>
   answer.decision === 'error';
 
-const validateAnswer = (
-  answer: SelfAccessReviewAnswer,
+function validateAnswer(
+  answer: SelfAccessReviewResponse['items'][number],
   expectedIds: Set<string>
-) => {
+): asserts answer is SelfAccessReviewAnswer {
   if (!expectedIds.delete(answer.id)) {
     throw new SelfAccessReviewContractError(
       `Unexpected or duplicate access review answer "${answer.id}"`
@@ -104,7 +105,7 @@ const validateAnswer = (
       `Unknown access review scope for "${answer.id}"`
     );
   }
-};
+}
 
 const retryAfterMilliseconds = (error: unknown): number | null => {
   if (!(error instanceof AxiosError) || error.response?.status !== 429) {
