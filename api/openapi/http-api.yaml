@@ -18,6 +18,11 @@ info:
     A request the RBAC policy denies is answered 403 with reason `Forbidden` and one cause for everything it lacks (see `ForbiddenError`).
     A cause names a missing grant by its `resource`, `action` and object, only for objects the request itself names; a request for an object that does not exist, or that the caller may not see, is answered alike, naming none.
 
+    # Authorization revision
+    Every authenticated response, errors included, carries an `Everest-Authz-Revision` header: an opaque value that changes when, and only when, the caller's effective access changes.
+    It is taken from the policy that answered the request. A client keeps the access decisions it cached until the value changes, and compares values only for equality.
+    Responses that plugin backends send through the plugin proxy never carry it.
+
     # Dry run
     Writes that accept the `dryRun=All` query parameter run every check a real write would, including admission webhooks, and answer as it would, without persisting anything.
     The response body is the object as it would be stored, and errors and `Warning` headers are those of the real write.
@@ -52,6 +57,60 @@ tags:
     description: Lifecycle events for auditing and integrations
 security:
   - BearerAuth: []
+# The authorization of what has no operation of its own: generated into the
+# requirements table with every operation's x-everest-authz (hack/gen-authz).
+x-everest-authz-pseudo-operations:
+  useSecret:
+    description: Use a Secret's contents through an object that names it, such as a backup storage's credentials.
+    params:
+      cluster: null
+      namespace: metadata.namespace
+      name: metadata.name
+    resource: secrets
+    action: use
+    object: '{cluster}/{namespace}/{name}'
+  usePlugin:
+    description: Call a plugin's backend through the plugin proxy.
+    params: [cluster, name]
+    resource: plugins
+    action: use
+    object: '{cluster}/{name}'
+  readEvents:
+    description: >-
+      Read the lifecycle events about an object of resource, named as its RBAC object is:
+      namespace is set only for a namespaced resource, and name is a backup's or a restore's instance.
+    params: [cluster, resource, namespace, name]
+    resource: '{resource}'
+    action: read-events
+    objectResolver: eventObject
+x-everest-authz-routes:
+  - name: pluginProxy
+    description: Proxies a request to a plugin's backend; only the cluster the server serves.
+    method: '*'
+    path: /v1/clusters/{cluster}/plugins/{name}
+    resource: plugins
+    action: use
+    object: '{cluster}/{name}'
+  - name: pluginProxyPath
+    description: >-
+      Proxies a request under a plugin's backend; only the cluster the server serves. A GET or HEAD
+      for one of the plugin's declared static assets needs nothing, since the UI loads them without a token.
+    method: '*'
+    path: /v1/clusters/{cluster}/plugins/{name}/*
+    resource: plugins
+    action: use
+    object: '{cluster}/{name}'
+    publicWhen: declaredPluginAsset
+  - name: uiIndex
+    description: Serves the UI.
+    method: GET
+    path: /*
+    public: true
+  - name: uiStatic
+    description: Serves the UI's static files.
+    method: GET
+    path: /static/*
+    public: true
 paths:
   '/auth/token':
     post:
@@ -81,6 +140,8 @@ paths:
         `HttpOnly` cookie instead of the response body. For the `refresh_token` grant the
         refresh token may then be omitted from the request body; it is read from the cookie.
       operationId: createAuthToken
+      x-everest-authz:
+        public: true
       responses:
         '200':
           description: Successful operation
@@ -140,6 +201,8 @@ paths:
         proof of session ownership. Callers with an expired (or absent) access token can
         still log out cleanly by presenting only their refresh token.
       operationId: revokeAuthToken
+      x-everest-authz:
+        public: true
       responses:
         '204':
           description: Successful operation
@@ -219,6 +282,8 @@ paths:
         }
         ```
       operationId: getUserPermissions
+      x-everest-authz:
+        authenticated: true
       responses:
         '200':
           description: Successful operation
@@ -289,6 +354,8 @@ paths:
 
         **Not implemented yet:** this version validates the request and answers 501.
       operationId: createSelfAccessReview
+      x-everest-authz:
+        authenticated: true
       parameters:
         - $ref: '#/components/parameters/DryRun'
       requestBody:
@@ -352,6 +419,9 @@ paths:
         `effectiveRules` counts the rules that apply to the caller, its own and those of its groups and roles, so zero means the caller holds nothing.
         It is `null` when the server can't count them, such as when RBAC is disabled and every request is allowed; a client then tells what the caller may do from `POST /self-access-reviews`.
       operationId: getWhoAmI
+      x-everest-authz:
+        authenticated: true
+        delegated: false
       responses:
         '200':
           description: Successful operation
@@ -385,6 +455,8 @@ paths:
       description: |
         This API returns the version of the Everest API server.
       operationId: versionInfo
+      x-everest-authz:
+        authenticated: true
       responses:
         '200':
           description: Successful operation
@@ -400,6 +472,8 @@ paths:
       summary: Settings
       description: This API returns the settings of the Everest installation.
       operationId: getSettings
+      x-everest-authz:
+        public: true
       responses:
         '200':
           description: Successful operation
@@ -415,6 +489,11 @@ paths:
       summary: List clusters
       description: List all clusters stored in Everest.
       operationId: listClusters
+      x-everest-authz:
+        object: '{name}'
+        list:
+          params:
+            name: name
       responses:
         '200':
           description: Successful operation
@@ -436,6 +515,8 @@ paths:
       summary: Get cluster
       description: Get a cluster by name.
       operationId: getCluster
+      x-everest-authz:
+        object: '{name}'
       parameters:
         - name: name
           in: path
@@ -478,6 +559,11 @@ paths:
         This API lists the Kubernetes storage classes (`storage.k8s.io/v1`) in the specified cluster, as stored in the cluster.
         Storage classes are managed by the cluster administrator and are read-only over this API.
       operationId: listStorageClasses
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          params:
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -507,6 +593,8 @@ paths:
       description: |
         This API gets the Kubernetes storage class specified by the `name` in the specified `cluster`.
       operationId: getStorageClass
+      x-everest-authz:
+        object: '{cluster}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -554,6 +642,12 @@ paths:
       description: |
         This API returns a list of namespaces managed by Everest.
       operationId: listNamespaces
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          items: .
+          params:
+            name: .
       parameters:
         - name: cluster
           in: path
@@ -578,6 +672,11 @@ paths:
         This API lists all cluster instance presets in the specified cluster.
         Optionally filter by provider.
       operationId: listClusterInstancePresets
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          params:
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -613,6 +712,8 @@ paths:
       description: |
         This API gets the cluster instance preset specified by the `name` in the specified `cluster`.
       operationId: getClusterInstancePreset
+      x-everest-authz:
+        object: '{cluster}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -661,6 +762,12 @@ paths:
         This API lists all instance presets in the specified namespace and cluster.
         Optionally filter by provider.
       operationId: listInstancePresets
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        list:
+          params:
+            namespace: metadata.namespace
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -700,6 +807,11 @@ paths:
       description: |
         This API creates a new instance preset in the specified namespace and cluster.
       operationId: createInstancePreset
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        params:
+          name: metadata.name
+        hooks: [presetReferencesAuthorized]
       parameters:
         - name: cluster
           in: path
@@ -777,6 +889,8 @@ paths:
       description: |
         This API gets the instance preset specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getInstancePreset
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -829,6 +943,9 @@ paths:
         This API updates the instance preset specified by the `name` in the specified `namespace` and `cluster`,
         replacing the entire resource with the new one.
       operationId: updateInstancePreset
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        hooks: [presetChangeAuthorized]
       parameters:
         - name: cluster
           in: path
@@ -910,6 +1027,8 @@ paths:
       description: |
         This API deletes the instance preset specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteInstancePreset
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -968,6 +1087,11 @@ paths:
       description: |
         This API lists all database providers in the specified cluster.
       operationId: listProviders
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          params:
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -997,6 +1121,8 @@ paths:
       description: |
         This API gets the database provider specified by the `provider` name in the specified `cluster`.
       operationId: getProvider
+      x-everest-authz:
+        object: '{cluster}/{provider}'
       parameters:
         - name: cluster
           in: path
@@ -1046,6 +1172,12 @@ paths:
         that the caller is permitted to see. The response drives the frontend plugin
         loader and the CLI plugin discovery.
       operationId: listPlugins
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          items: .
+          params:
+            name: name
       parameters:
         - name: cluster
           in: path
@@ -1077,6 +1209,17 @@ paths:
         access in the specified cluster. Plugins use it to scope their queries per
         tenant.
       operationId: getPluginContext
+      x-everest-authz:
+        authenticated: true
+        list:
+          items: namespaces
+          params:
+            name: .
+          requires:
+            - grant: namespaces:read:{cluster}/{name}
+          unknownCluster:
+            action: read
+            resources: [namespaces]
       parameters:
         - name: cluster
           in: path
@@ -1139,6 +1282,9 @@ paths:
         ends: stream again with a valid token and `since` set to the last cursor
         received.
 
+        A stream opens with the caller's `Everest-Authz-Revision` header, and sends an
+        `authz` event with the new `revision` when it changes.
+
         **Access.** The events about an object require `read-events` on the object's own
         resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
         `plugins` for `{cluster}/{name}`; InstalledExtensions use `installed-extensions`.
@@ -1146,6 +1292,13 @@ paths:
         global `platform-events`. These checks use the object the Event is about, not the
         namespace where Kubernetes stores the Event.
       operationId: listEvents
+      x-everest-authz:
+        authenticated: true
+        list:
+          hooks: [eventReadable]
+          unknownCluster:
+            action: read-events
+            resources: [backup-imports, backup-storages, backups, installed-extensions, instances, monitoring-destinations, namespaces, plugins, providers, restores]
       parameters:
         - name: cluster
           in: path
@@ -1208,8 +1361,9 @@ paths:
                   Server-Sent Events. Each lifecycle event is sent with `id` set to its
                   cursor, `event` set to its `type` and `data` set to the
                   `LifecycleEvent` JSON. `bookmark` events carry only a newer cursor in
-                  `id`. An `error` event carries a JSON object with the HTTP status `code`
-                  and a `message`; the stream ends after it.
+                  `id`. An `authz` event carries a JSON object with the caller's new
+                  authorization `revision`. An `error` event carries a JSON object with
+                  the HTTP status `code` and a `message`; the stream ends after it.
         '400':
           description: Bad request
           content:
@@ -1231,6 +1385,12 @@ paths:
       description: |
         This API lists all database instances in the specified namespace and cluster.
       operationId: listInstances
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        list:
+          params:
+            namespace: metadata.namespace
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -1270,6 +1430,56 @@ paths:
 
         Once the caller may create the instance, every reference and setting is checked, and a 403 has a cause for each grant missing, with the field that needs it.
       operationId: createInstance
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        params:
+          name: metadata.name
+          instancePreset: metadata.annotations[openeverest.io/instance-preset]
+          clusterInstancePreset: metadata.annotations[openeverest.io/cluster-instance-preset]
+          sourceBackup: spec.dataSource.backup.backupRef.name
+          sourceInstance: spec.dataSource.pointInTime.source.instanceRef.name
+        requires:
+          - grant: backups:read:{cluster}/{namespace}/{sourceInstance}
+            field: spec.dataSource
+            reference: true
+            when: {set: [sourceInstance]}
+            enforcedBy: instanceReferencesAuthorized
+          - grant: instances:read-connection:{cluster}/{namespace}/{sourceInstance}
+            field: spec.dataSource
+            reference: true
+            when: {differ: [sourceInstance, name]}
+            enforcedBy: instanceReferencesAuthorized
+        conditional:
+          - field: spec.backup.storages
+            when: startsBackups
+            grant: backups:create:{cluster}/{namespace}/{name}
+            enforcedBy: instanceReferencesAuthorized
+          - field: spec.backup.volumeSnapshot
+            when: startsVolumeSnapshotBackups
+            grant: backups:create:{cluster}/{namespace}/{name}
+            enforcedBy: instanceReferencesAuthorized
+          - field: spec.dataSource
+            when: setsDataSource
+            grant: restores:create:{cluster}/{namespace}/{name}
+            impliedBy: [sourceInstance, sourceBackup]
+            enforcedBy: instanceReferencesAuthorized
+        hooks: [monitoringDestinationsReadable, instanceReferencesAuthorized]
+        alternative:
+          action: create-from-preset
+          fallback: true
+          when: {anySet: [instancePreset, clusterInstancePreset]}
+          requires:
+            - grant: instance-presets:read:{cluster}/{namespace}/{instancePreset}
+              field: metadata.annotations[openeverest.io/instance-preset]
+              reference: true
+              when: {set: [instancePreset]}
+              enforcedBy: copiesPreset
+            - grant: cluster-instance-presets:read:{cluster}/{clusterInstancePreset}
+              field: metadata.annotations[openeverest.io/cluster-instance-preset]
+              reference: true
+              when: {set: [clusterInstancePreset], unset: [instancePreset]}
+              enforcedBy: copiesPreset
+          hooks: [monitoringDestinationsReadable, userSecretReadable, copiesPreset]
       parameters:
         - name: cluster
           in: path
@@ -1356,6 +1566,8 @@ paths:
       description: |
         This API gets the database instance specified by the `instance` name in the specified `namespace` and `cluster`.
       operationId: getInstance
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
           in: path
@@ -1409,6 +1621,22 @@ paths:
         To change only specific fields, use PATCH instead.
         Every monitoring destination added to `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
       operationId: updateInstance
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        conditional:
+          - field: spec.backup.storages
+            when: startsBackups
+            grant: backups:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
+          - field: spec.backup.volumeSnapshot
+            when: startsVolumeSnapshotBackups
+            grant: backups:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
+          - field: spec.dataSource
+            when: setsDataSource
+            grant: restores:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
+        hooks: [instanceChangeAuthorized]
       parameters:
         - name: cluster
           in: path
@@ -1493,6 +1721,22 @@ paths:
         rejected rather than ignored. Include `metadata.resourceVersion` to make the patch conditional, which fails with 409 if the instance has changed.
         A patch setting `spec.monitoring.destinations` replaces the whole list, and every monitoring destination it adds requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
       operationId: patchInstance
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        conditional:
+          - field: spec.backup.storages
+            when: startsBackups
+            grant: backups:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
+          - field: spec.backup.volumeSnapshot
+            when: startsVolumeSnapshotBackups
+            grant: backups:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
+          - field: spec.dataSource
+            when: setsDataSource
+            grant: restores:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
+        hooks: [instanceChangeAuthorized]
       parameters:
         - name: cluster
           in: path
@@ -1582,6 +1826,8 @@ paths:
       description: |
         This API deletes the database instance specified by the `instance` name in the specified `namespace` and `cluster`.
       operationId: deleteInstance
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
           in: path
@@ -1662,6 +1908,9 @@ paths:
         password, and a pre-built connection URI. These details are populated by the provider once the instance
         is running and ready.
       operationId: getInstanceConnection
+      x-everest-authz:
+        action: read-connection
+        object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
           in: path
@@ -1716,6 +1965,8 @@ paths:
         This API lists all backups for the instance specified by the `instance` name
         in the specified `namespace` and `cluster`.
       operationId: listInstanceBackups
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
           in: path
@@ -1764,6 +2015,8 @@ paths:
         This API lists all restores performed for the instance specified by the `instance` name
         in the specified `namespace` and `cluster`.
       operationId: listInstanceRestores
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
       parameters:
         - name: cluster
           in: path
@@ -1812,6 +2065,11 @@ paths:
         This API lists all backup classes in the specified cluster.
         Optionally filter by provider: only the classes that provider executes (`spec.providerManaged.providerRef`) are returned.
       operationId: listBackupClasses
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          params:
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -1847,6 +2105,8 @@ paths:
       description: |
         This API gets the backup class specified by the `backupClass` name in the specified `cluster`.
       operationId: getBackupClass
+      x-everest-authz:
+        object: '{cluster}/{backupClass}'
       parameters:
         - name: cluster
           in: path
@@ -1895,6 +2155,16 @@ paths:
         This API lists all backups in the specified namespace and cluster.
         Optionally filter by backup class, backup storage and backup origin.
       operationId: listBackups
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        list:
+          params:
+            namespace: metadata.namespace
+            instance: {from: spec.origin.instanceRef.name, absent: '*'}
+            storage: spec.storageRef.name
+          requires:
+            - grant: backup-storages:read:{cluster}/{namespace}/{storage}
+              when: {unset: [instance]}
       parameters:
         - name: cluster
           in: path
@@ -1955,6 +2225,18 @@ paths:
       description: |
         This API creates a new backup in the specified namespace and cluster.
       operationId: createBackup
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        params:
+          name: metadata.name
+          instance: {from: spec.origin.instanceRef.name, absent: '*'}
+          storage: spec.storageRef.name
+        requires:
+          - grant: backup-storages:read:{cluster}/{namespace}/{storage}
+            field: spec.storageRef.name
+            reference: true
+            when: {set: [storage]}
+        hooks: [backupClassReadable]
       parameters:
         - name: cluster
           in: path
@@ -2026,6 +2308,14 @@ paths:
       description: |
         This API gets the backup specified by the `backup` name in the specified `namespace` and `cluster`.
       operationId: getBackup
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        params:
+          instance: {from: spec.origin.instanceRef.name, absent: '*'}
+          storage: spec.storageRef.name
+        requires:
+          - grant: backup-storages:read:{cluster}/{namespace}/{storage}
+            when: {unset: [instance]}
       parameters:
         - name: cluster
           in: path
@@ -2077,6 +2367,11 @@ paths:
       description: |
         This API deletes the backup specified by the `backup` name in the specified `namespace` and `cluster`.
       operationId: deleteBackup
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        params:
+          instance: {from: spec.origin.instanceRef.name, absent: '*'}
+          storage: spec.storageRef.name
       parameters:
         - name: cluster
           in: path
@@ -2154,6 +2449,15 @@ paths:
       description: |
         This API lists all backup imports in the specified namespace and cluster.
       operationId: listBackupImports
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        list:
+          params:
+            namespace: metadata.namespace
+            name: metadata.name
+            storage: spec.storageRef.name
+          requires:
+            - grant: backup-storages:read:{cluster}/{namespace}/{storage}
       parameters:
         - name: cluster
           in: path
@@ -2189,6 +2493,15 @@ paths:
         A backup import discovers restorable backups in the referenced backup storage
         and materializes them as Backup CRs.
       operationId: createBackupImport
+      x-everest-authz:
+        object: '{cluster}/{namespace}/*'
+        params:
+          name: metadata.name
+          storage: spec.storageRef.name
+        requires:
+          - grant: backup-storages:read:{cluster}/{namespace}/{storage}
+            field: spec.storageRef.name
+            reference: true
       parameters:
         - name: cluster
           in: path
@@ -2266,6 +2579,12 @@ paths:
       description: |
         This API gets the backup import specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getBackupImport
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        params:
+          storage: spec.storageRef.name
+        requires:
+          - grant: backup-storages:read:{cluster}/{namespace}/{storage}
       parameters:
         - name: cluster
           in: path
@@ -2317,6 +2636,8 @@ paths:
       description: |
         This API deletes the backup import specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteBackupImport
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -2369,6 +2690,25 @@ paths:
       description: |
         This API creates a new restore in the specified namespace and cluster.
       operationId: createRestore
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        params:
+          name: metadata.name
+          instance: {from: spec.instanceRef.name, required: true}
+          sourceBackup: spec.dataSource.backup.backupRef.name
+          sourceInstance: spec.dataSource.pointInTime.source.instanceRef.name
+        requires:
+          - grant: backups:read:{cluster}/{namespace}/{sourceInstance}
+            field: spec.dataSource
+            reference: true
+            when: {set: [sourceInstance]}
+            enforcedBy: dataSourceReadable
+          - grant: instances:read-connection:{cluster}/{namespace}/{sourceInstance}
+            field: spec.dataSource
+            reference: true
+            when: {differ: [sourceInstance, instance]}
+            enforcedBy: dataSourceReadable
+        hooks: [dataSourceReadable]
       parameters:
         - name: cluster
           in: path
@@ -2440,6 +2780,10 @@ paths:
       description: |
         This API gets the restore specified by the `restore` name in the specified `namespace` and `cluster`.
       operationId: getRestore
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        params:
+          instance: spec.instanceRef.name
       parameters:
         - name: cluster
           in: path
@@ -2491,6 +2835,10 @@ paths:
       description: |
         This API deletes the restore specified by the `restore` name in the specified `namespace` and `cluster`.
       operationId: deleteRestore
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        params:
+          instance: spec.instanceRef.name
       parameters:
         - name: cluster
           in: path
@@ -2556,6 +2904,11 @@ paths:
         This API lists the backup storage classes, the object storage technologies a backup storage can use, in the specified cluster.
         Backup storage classes are installed with OpenEverest or an extension and are read-only over this API.
       operationId: listBackupStorageClasses
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          params:
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -2585,6 +2938,8 @@ paths:
       description: |
         This API gets the backup storage class specified by the `name` in the specified `cluster`.
       operationId: getBackupStorageClass
+      x-everest-authz:
+        object: '{cluster}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -2634,6 +2989,11 @@ paths:
         Credentials are never part of the payload: create the Secret through the secrets API, labelled `openeverest.io/backup-storage-class: <class>` and `openeverest.io/definition: <mode>`, and reference it in `spec.authentication.credentialsSecretRef`. A CA bundle created through the secrets API is labelled `openeverest.io/definition: ca-bundle` and referenced in `spec.tls.ca.secretKeyRef`.
         Creating a backup storage requires `read` on its backup storage class and `use` (`secrets:use`) on every Secret it references, since the storage hands their contents to whatever it is attached to; `read` on a Secret is not enough.
       operationId: createBackupStorage
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        params:
+          name: metadata.name
+        hooks: [storageClassReadable, credentialsUsable]
       parameters:
         - name: cluster
           in: path
@@ -2727,6 +3087,12 @@ paths:
         When several are set, a storage must match all of them. Like any list, the result holds only the storages
         the caller may read.
       operationId: listBackupStorages
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        list:
+          params:
+            namespace: metadata.namespace
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -2788,6 +3154,8 @@ paths:
       description: |
         This API gets the backup storage specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getBackupStorage
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -2843,6 +3211,9 @@ paths:
         Credentials are never part of the payload: update the Secret named by `spec.authentication.credentialsSecretRef` with `PATCH .../secrets/{name}` instead.
         A patch that changes `spec` requires `use` (`secrets:use`) on every Secret the patched backup storage references, including those it already referenced, since changing parameters such as `endpointURL` sends their contents elsewhere. A patch of labels or annotations only needs no `use`.
       operationId: patchBackupStorage
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        hooks: [credentialsUsableOnChange]
       parameters:
         - name: cluster
           in: path
@@ -2933,6 +3304,9 @@ paths:
         This API updates the backup storage specified by the `name` in the specified `namespace` and `cluster`.
         It requires `read` on the backup storage class and, when the update changes `spec`, `use` (`secrets:use`) on every Secret the updated backup storage references, including those it already referenced. An update of labels or annotations only needs no `use`.
       operationId: updateBackupStorage
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        hooks: [storageClassReadable, credentialsUsableOnChange]
       parameters:
         - name: cluster
           in: path
@@ -3014,6 +3388,8 @@ paths:
       description: |
         This API deletes the backup storage specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteBackupStorage
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -3074,6 +3450,11 @@ paths:
         Monitoring classes are installed with their extension and are read-only over this API.
         Optionally filter by provider: only the classes whose `status.providers` entry for that provider carries a `mode` and was computed for the class's current generation (`classGeneration`) are returned, so the result is what an Instance of that provider can use.
       operationId: listMonitoringClasses
+      x-everest-authz:
+        object: '{cluster}/{name}'
+        list:
+          params:
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -3109,6 +3490,8 @@ paths:
       description: |
         This API gets the monitoring class specified by the `name` in the specified `cluster`.
       operationId: getMonitoringClass
+      x-everest-authz:
+        object: '{cluster}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -3159,6 +3542,11 @@ paths:
         Credentials are never part of the payload: create the Secret through the secrets API, labelled `openeverest.io/monitoring-class: <class>` and `openeverest.io/definition: <mode>`, and reference it in `spec.authentication.credentialsSecretRef`, together with the `spec.authentication.mode` of the monitoring class it holds the keys of. A CA bundle is referenced in `spec.tls.ca.secretKeyRef`. Referencing a Secret requires `use` on it (`secrets:use`), since the destination sends its contents to, or trusts them for, the endpoint it names; `read` is not enough.
         `spec.classRef` requires `read` on the monitoring class it names.
       operationId: createMonitoringDestination
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        params:
+          name: metadata.name
+        hooks: [monitoringClassReadable, credentialsUsable]
       parameters:
         - name: cluster
           in: path
@@ -3244,6 +3632,12 @@ paths:
         When both are set, a destination must match both. Like any list, the result holds only the destinations
         the caller may read.
       operationId: listMonitoringDestinations
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        list:
+          params:
+            namespace: metadata.namespace
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -3293,6 +3687,8 @@ paths:
       description: |
         This API gets the monitoring destination specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getMonitoringDestination
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -3347,6 +3743,9 @@ paths:
         `spec.classRef` is immutable and requires `read` on the monitoring class it names. Credentials are never part of the payload: update the Secret named by `spec.authentication.credentialsSecretRef` instead, with `PATCH .../secrets/{name}`.
         An update that changes `spec` requires `use` (`secrets:use`) on every Secret the updated destination references, as credentials or as `spec.tls.ca.secretKeyRef`, including those it already referenced: pointing a destination at another endpoint while keeping its Secret sends the Secret's contents there. `read` is not enough. An update of labels or annotations only needs no `use`.
       operationId: updateMonitoringDestination
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        hooks: [monitoringClassReadable, credentialsUsableOnChange]
       parameters:
         - name: cluster
           in: path
@@ -3434,6 +3833,8 @@ paths:
         A deletion that is let through leaves the destination listed with `metadata.deletionTimestamp` set until no Instance lists it any more, those being deleted included; `status.attachedInstances` then counts them.
         Deleting a destination that is already being deleted answers `204` again.
       operationId: deleteMonitoringDestination
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -3494,6 +3895,14 @@ paths:
         A binding records that one Instance sends monitoring data to one monitoring destination; it is created from `Instance.spec.monitoring.destinations` and is read-only over this API.
         Only the bindings of Instances the caller may read are returned. Optionally filter by destination name.
       operationId: listMonitoringBindings
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        list:
+          params:
+            namespace: metadata.namespace
+            instance: spec.instanceRef.name
+          requires:
+            - grant: instances:read:{cluster}/{namespace}/{instance}
       parameters:
         - name: cluster
           in: path
@@ -3544,6 +3953,12 @@ paths:
       description: |
         This API gets the monitoring binding specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getMonitoringBinding
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{instance}'
+        params:
+          instance: spec.instanceRef.name
+        requires:
+          - grant: instances:read:{cluster}/{namespace}/{instance}
       parameters:
         - name: cluster
           in: path
@@ -3592,6 +4007,10 @@ paths:
         This API creates a new ConfigMap in the specified namespace and cluster.
         The ConfigMap is labeled as managed by OpenEverest.
       operationId: createConfigMap
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        params:
+          name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -3668,6 +4087,11 @@ paths:
         This API lists all OpenEverest-managed ConfigMaps in the specified namespace and cluster.
         Optionally filter by provider and definition.
       operationId: listConfigMaps
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        list:
+          params:
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -3715,6 +4139,8 @@ paths:
       description: |
         This API gets OpenEverest-managed ConfigMap specified by the `name` in the specified `namespace` and `cluster`.
       operationId: getConfigMap
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -3766,6 +4192,8 @@ paths:
       description: |
         This API deletes the OpenEverest-managed ConfigMap specified by the `name` in the specified `namespace` and `cluster`.
       operationId: deleteConfigMap
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -3839,6 +4267,10 @@ paths:
         The name follows the Kubernetes rules for Secret names. Client-supplied owner references, finalizers and usage counts (`monitoring.openeverest.io/attached-destinations`, `backup.openeverest.io/attached-storages`) are dropped: core alone counts the objects that use a Secret. Secrets of type `kubernetes.io/service-account-token` or `bootstrap.kubernetes.io/token` are refused.
         The response is the created Secret as `GET .../secrets/{name}` returns it, never with its data.
       operationId: createSecret
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        params:
+          name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -3917,6 +4349,12 @@ paths:
         Each Secret is returned as `GET .../secrets/{name}` returns it, never with its data.
         Optionally filter by the labels that name the Secret's definition.
       operationId: listSecrets
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
+        list:
+          params:
+            namespace: metadata.namespace
+            name: metadata.name
       parameters:
         - name: cluster
           in: path
@@ -3978,6 +4416,8 @@ paths:
         The response never carries the Secret's data. It holds `type`, `immutable` and these members of `metadata`: `name`, `namespace`, `uid`, `resourceVersion`, `creationTimestamp`, `deletionTimestamp`, `labels`, `ownerReferences` (without `blockOwnerDeletion`), and the annotations whose key is in the `openeverest.io` domain or one of its subdomains.
         Any other metadata, such as `managedFields` and annotations written by kubectl or other tools, is left out because it can hold or reveal the data.
       operationId: getSecret
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -4034,6 +4474,8 @@ paths:
         Only the data changes. `type`, `immutable` and `metadata.labels`, when sent, must match the stored Secret, and the rest of `metadata` is ignored, so a Secret returned by `GET` can be sent back as a patch and changes nothing.
         A member a Secret does not have is rejected rather than ignored. A Secret marked `immutable` can't be patched. The response is the patched Secret as `GET .../secrets/{name}` returns it, never with its data.
       operationId: patchSecret
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path
@@ -4128,6 +4570,8 @@ paths:
         An object being deleted does not count, so a Secret can be deleted right after the objects that use it. Core counts their deletion within moments; until it has, the answer is still `409`, so a client deleting both retries briefly.
         A deletion that is let through while an object still uses the Secret, one being deleted for instance, leaves the Secret listed with `metadata.deletionTimestamp` set until none does; the counts then include objects being deleted. Deleting a Secret that is already being deleted answers `204` again.
       operationId: deleteSecret
+      x-everest-authz:
+        object: '{cluster}/{namespace}/{name}'
       parameters:
         - name: cluster
           in: path

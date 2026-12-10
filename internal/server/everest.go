@@ -204,7 +204,11 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, errors.Join(err, errors.New("failed to create API token registry"))
 	}
 
-	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l)
+	revisionKey, err := sessMgr.DeriveKey(rbac.RevisionKeyInfo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive the authorization revision key: %w", err)
+	}
+	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l, rbac.WithRevisionKey(revisionKey))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
 	}
@@ -299,39 +303,23 @@ func (t *Template) Render(w io.Writer, name string, data any, _ echo.Context) er
 
 // initHTTPServer configures http server for the current EverestServer instance.
 func (e *EverestServer) initHTTPServer(ctx context.Context) error {
+	delegatedTokens, err := plugintoken.NewService()
+	if err != nil {
+		return err
+	}
 	e.echo.Server.ReadHeaderTimeout = httpReadHeaderTimeout
 	e.echo.Server.ReadTimeout = httpReadTimeout
 	e.echo.Server.IdleTimeout = httpIdleTimeout
+	return e.registerRoutes(delegatedTokens) //nolint:contextcheck // the middlewares use the per-request context by design
+}
 
-	// Serve the index.html file.
-	indexFS := echo.MustSubFS(public.Index, "dist")
-	e.echo.Renderer = &Template{
-		templates: template.Must(template.ParseFS(indexFS, "index.html")),
+// registerRoutes registers every route the server serves, with its
+// middlewares. Each must be in the requirements table
+// (TestEveryRouteIsInTheRequirementsTable).
+func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) error {
+	if err := e.registerUIRoutes(); err != nil {
+		return err
 	}
-	e.echo.GET(
-		"/*", func(c echo.Context) error {
-			// Embed the CSP nonce into the template. This nonce was auto-generated
-			// for this request and stored in the context by the secure middleware.
-			// See the securityHeaders middleware for more information.
-			return c.Render(
-				http.StatusOK, "index.html",
-				map[string]any{
-					"CSPNonce": secure.CSPNonce(c.Request().Context()),
-					// Published so the UI can enforce a plugin's
-					// spec.compatibleHostVersions at load time.
-					"EverestVersion": version.Version,
-				},
-			)
-		}, e.securityHeaders(),
-	)
-
-	// Serve static files.
-	fsys, err := fs.Sub(public.Static, "dist")
-	if err != nil {
-		return errors.Join(err, errors.New("error reading filesystem"))
-	}
-	staticFilesHandler := http.FileServer(http.FS(fsys))
-	e.echo.GET("/static/*", echo.WrapHandler(staticFilesHandler), e.securityHeaders())
 
 	// Middlewares
 	e.echo.Use(e.requestLoggerMiddleware())
@@ -365,26 +353,23 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	}
 	apiGroup.Use(blocklistMW)
 
-	delegatedTokens, err := plugintoken.NewService()
-	if err != nil {
-		return err
-	}
 	// After authentication and the blocklist, so the token is already verified.
 	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
+
+	// Every RBAC check of a request answers from the policy pinned here, and
+	// every response from here on carries the caller's revision in it.
+	pinPolicy := pinPolicySnapshot(e.authorizer, e.l)
+	apiGroup.Use(pinPolicy)
 
 	// After the delegated token is admitted, so the caller is known. Reviews and authorization dry runs
 	// share the per-caller limit.
 	operations := newOperationIndex(swagger, basePath)
 	apiGroup.Use(countDenials(e.metrics, operations))
 	reviewLimiter := inflight.New(e.config.ReviewRequestsInFlightPerUser)
-	apiGroup.Use(limitInFlightPerCaller(reviewLimiter, operations, []string{reviewOperation}, e.metrics)) //nolint:contextcheck // the middleware uses the per-request context by design
+	apiGroup.Use(limitInFlightPerCaller(reviewLimiter, operations, []string{reviewOperation}, e.metrics))
 
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
-
-	// Every RBAC check of a request answers from the policy pinned here.
-	pinPolicy := pinPolicySnapshot(e.authorizer) //nolint:contextcheck // the middleware uses the per-request context by design
-	apiGroup.Use(pinPolicy)
 
 	apiGroup.Use(e.checkOperatorUpgradeState)
 	apiGroup.Use(kubernetesWarnings)
@@ -394,6 +379,41 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: delegatedTokens}
 	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW, pinPolicy) //nolint:contextcheck // the handlers use the per-request context by design
 
+	return nil
+}
+
+// registerUIRoutes registers the routes serving the UI: its index and its
+// static files.
+func (e *EverestServer) registerUIRoutes() error {
+	// Serve the index.html file.
+	indexFS := echo.MustSubFS(public.Index, "dist")
+	e.echo.Renderer = &Template{
+		templates: template.Must(template.ParseFS(indexFS, "index.html")),
+	}
+	e.echo.GET(
+		"/*", func(c echo.Context) error {
+			// Embed the CSP nonce into the template. This nonce was auto-generated
+			// for this request and stored in the context by the secure middleware.
+			// See the securityHeaders middleware for more information.
+			return c.Render(
+				http.StatusOK, "index.html",
+				map[string]any{
+					"CSPNonce": secure.CSPNonce(c.Request().Context()),
+					// Published so the UI can enforce a plugin's
+					// spec.compatibleHostVersions at load time.
+					"EverestVersion": version.Version,
+				},
+			)
+		}, e.securityHeaders(),
+	)
+
+	// Serve static files.
+	fsys, err := fs.Sub(public.Static, "dist")
+	if err != nil {
+		return errors.Join(err, errors.New("error reading filesystem"))
+	}
+	staticFilesHandler := http.FileServer(http.FS(fsys))
+	e.echo.GET("/static/*", echo.WrapHandler(staticFilesHandler), e.securityHeaders())
 	return nil
 }
 

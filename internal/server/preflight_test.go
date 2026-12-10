@@ -167,10 +167,10 @@ func newPreflightFixture(t *testing.T, limit int) *preflightFixture {
 	g := f.echo.Group("/v1",
 		validator,
 		authenticateTestUser,
+		pinPolicySnapshot(authorizer, zap.NewNop().Sugar()),
 		countDenials(f.metrics, index),
 		limitInFlightPerCaller(inflight.New(limit), index, []string{reviewOperation}, f.metrics),
 		dryRun(swagger, "/v1"),
-		pinPolicySnapshot(authorizer),
 	)
 	api.RegisterHandlers(g, s)
 	return f

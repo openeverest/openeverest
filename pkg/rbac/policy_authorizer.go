@@ -15,6 +15,7 @@
 package rbac
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -23,8 +24,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/casbin/casbin/v2"
-	"github.com/casbin/casbin/v2/util"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -32,29 +31,65 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes/informer"
-	readeradapter "github.com/openeverest/openeverest/v2/pkg/rbac/io-reader-adapter"
 )
 
 // PolicyAuthorizer is the Authorizer for the policy in the RBAC ConfigMap.
 type PolicyAuthorizer struct {
 	current atomic.Pointer[policySnapshot]
 	log     *zap.SugaredLogger
+	// revisionKey keys the HMAC of revisions. It is set when the
+	// Authorizer is created and never changed.
+	revisionKey []byte
 }
 
 var _ Authorizer = (*PolicyAuthorizer)(nil)
 
+// AuthorizerOption configures a PolicyAuthorizer.
+type AuthorizerOption func(*PolicyAuthorizer)
+
+// WithRevisionKey sets the key the Authorizer computes revisions with, of
+// at least 32 bytes. Without one, Revision answers ErrRevisionUnavailable.
+//
+// The API server derives it from the session signing key with HKDF and
+// RevisionKeyInfo, so replicas that share the signing key compute the
+// same revisions, and a user cannot compute one. The key is fixed for the
+// Authorizer's life: the signing key is read when the server starts, so a
+// rotated signing key is used once the server restarts, and then every
+// revision changes once. Rotating it signs every user out anyway.
+func WithRevisionKey(key []byte) AuthorizerOption {
+	return func(a *PolicyAuthorizer) {
+		a.revisionKey = bytes.Clone(key)
+	}
+}
+
 // policySnapshot is one loaded policy: its rules, the admin rules, and
 // whether enforcement is enabled. It is complete before it is published
-// and never changed after, so it can answer concurrently without locks.
+// and never changed after, so it can answer concurrently without locks;
+// only its cache of resolved rule sets fills as users are seen. A new
+// snapshot starts with an empty cache, so no rule set outlives the policy
+// it was resolved from.
 type policySnapshot struct {
-	enforcer *casbin.Enforcer
-	enabled  bool
+	policy  *policy
+	enabled bool
+	cache   *ruleSetCache
 }
 
 // NewAuthorizer returns an Authorizer for the policy the RBAC ConfigMap
 // holds now. It does not follow changes to the ConfigMap;
 // NewAuthorizerWithRefresh does.
-func NewAuthorizer(ctx context.Context, kubeConnector kubernetes.KubernetesConnector, l *zap.SugaredLogger) (*PolicyAuthorizer, error) {
+func NewAuthorizer(
+	ctx context.Context,
+	kubeConnector kubernetes.KubernetesConnector,
+	l *zap.SugaredLogger,
+	opts ...AuthorizerOption,
+) (*PolicyAuthorizer, error) {
+	a := &PolicyAuthorizer{log: l}
+	for _, opt := range opts {
+		opt(a)
+	}
+	if a.revisionKey != nil && len(a.revisionKey) < minRevisionKeyLength {
+		return nil, fmt.Errorf("the revision key has %d bytes, fewer than %d", len(a.revisionKey), minRevisionKeyLength)
+	}
 	cm, err := kubeConnector.GetConfigMap(ctx, types.NamespacedName{
 		Namespace: kubeConnector.Namespace(),
 		Name:      common.EverestRBACConfigMapName,
@@ -67,7 +102,6 @@ func NewAuthorizer(ctx context.Context, kubeConnector kubernetes.KubernetesConne
 		return nil, err
 	}
 	logDroppedRules(l, dropped)
-	a := &PolicyAuthorizer{log: l}
 	a.current.Store(snapshot)
 	return a, nil
 }
@@ -75,8 +109,13 @@ func NewAuthorizer(ctx context.Context, kubeConnector kubernetes.KubernetesConne
 // NewAuthorizerWithRefresh returns an Authorizer for the policy in the
 // RBAC ConfigMap that reloads the policy whenever the ConfigMap changes,
 // until ctx is done.
-func NewAuthorizerWithRefresh(ctx context.Context, kubeConnector kubernetes.KubernetesConnector, l *zap.SugaredLogger) (*PolicyAuthorizer, error) {
-	a, err := NewAuthorizer(ctx, kubeConnector, l)
+func NewAuthorizerWithRefresh(
+	ctx context.Context,
+	kubeConnector kubernetes.KubernetesConnector,
+	l *zap.SugaredLogger,
+	opts ...AuthorizerOption,
+) (*PolicyAuthorizer, error) {
+	a, err := NewAuthorizer(ctx, kubeConnector, l, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,13 +152,16 @@ func newSnapshot(cm *corev1.ConfigMap) (*policySnapshot, []DroppedRule, error) {
 	if !ok {
 		return nil, nil, errors.New("policy.csv not found in ConfigMap")
 	}
-	adapter := &readeradapter.Adapter{}
-	adapter.SetContent(policy)
-	enforcer, dropped, err := newEnforcer(adapter)
+	return newSnapshotFromText(policy, IsEnabled(cm))
+}
+
+// newSnapshotFromText builds a snapshot of a policy's text.
+func newSnapshotFromText(text string, enabled bool) (*policySnapshot, []DroppedRule, error) {
+	p, dropped, err := loadPolicy(text)
 	if err != nil {
 		return nil, nil, err
 	}
-	return &policySnapshot{enforcer: enforcer, enabled: IsEnabled(cm)}, dropped, nil
+	return &policySnapshot{policy: p, enabled: enabled, cache: newRuleSetCache(ruleSetCacheGeneration)}, dropped, nil
 }
 
 type pinKey struct{}
@@ -161,10 +203,16 @@ func (a *PolicyAuthorizer) Bindings(ctx context.Context, user User) (UserBinding
 	return a.snapshot(ctx).bindings(user)
 }
 
-// Revision implements Authorizer. It always answers ErrRevisionUnavailable
-// for now (openeverest#3808).
-func (a *PolicyAuthorizer) Revision(_ context.Context, _ User) (Revision, error) {
-	return "", ErrRevisionUnavailable
+// Revision implements Authorizer. It answers ErrRevisionUnavailable
+// unless the Authorizer was created WithRevisionKey. A revision is
+// computed once per snapshot and set of subjects the policy names, and
+// per principal kind and acting plugin's permissions; revision.go says
+// what goes into it.
+func (a *PolicyAuthorizer) Revision(ctx context.Context, user User) (Revision, error) {
+	if a.revisionKey == nil {
+		return "", ErrRevisionUnavailable
+	}
+	return a.snapshot(ctx).revision(a.revisionKey, user), nil
 }
 
 // reload swaps in a snapshot of the policy in cm. If the policy is
@@ -198,78 +246,59 @@ func (s *policySnapshot) decide(user User, req Request) (Decision, error) {
 	if !s.enabled {
 		return Decision{Allowed: true, Reason: ReasonEnforcementDisabled}, nil
 	}
-	for _, sub := range user.subjects() {
-		ok, err := s.enforcer.Enforce(sub, req.Resource, req.Action, req.Object)
-		if err != nil {
-			return Decision{}, fmt.Errorf("enforce %s: %w", req, err)
-		}
-		if ok {
-			return Decision{Allowed: true, Reason: ReasonGranted}, nil
-		}
+	if s.ruleSet(user).allows(req.Resource, req.Action, req.Object) {
+		return Decision{Allowed: true, Reason: ReasonGranted}, nil
 	}
 	return Decision{Reason: ReasonNoGrant}, nil
 }
 
-// rules returns the rules the user's subject and groups hold, directly or
-// through roles, each once, without narrowing them for a delegated token.
-func (s *policySnapshot) rules(user User) ([]Grant, error) {
-	var out []Grant
-	seen := make(map[Grant]struct{})
-	for _, sub := range user.subjects() {
-		perms, err := s.enforcer.GetImplicitPermissionsForUser(sub)
-		if err != nil {
-			return nil, fmt.Errorf("resolve the rules of %s: %w", sub, err)
-		}
-		for _, perm := range perms {
-			if len(perm) != policyLineTerms {
-				return nil, fmt.Errorf("rule %v has %d values, want %d", perm, len(perm), policyLineTerms)
-			}
-			g := Grant{
-				Holder:   perm[termSubject],
-				Resource: perm[termResource],
-				Action:   perm[termAction],
-				Object:   perm[termObject],
-			}
-			if _, ok := seen[g]; ok {
-				continue
-			}
-			seen[g] = struct{}{}
-			out = append(out, g)
+// ruleSet returns the rules the user's subject and groups hold, directly
+// or through roles, each once, without narrowing them for a delegated
+// token. It resolves them once per snapshot and set of subjects that the
+// policy names: the order of the groups, repeated groups and names the
+// policy does not have do not matter, and neither does whether a name is
+// the subject or a group, as the policy does not tell them apart. Users
+// whose access comes only from the same groups share one rule set.
+func (s *policySnapshot) ruleSet(user User) *ruleSet {
+	// Every check comes here, so a hit must not allocate: the subjects and
+	// the key are built on the stack unless they are unusually large.
+	var subjectsBuf [16]string
+	subjects := subjectsBuf[:0]
+	if s.policy.names(user.Subject) {
+		subjects = append(subjects, user.Subject)
+	}
+	for _, g := range user.Groups {
+		if s.policy.names(g) {
+			subjects = append(subjects, g)
 		}
 	}
-	return out, nil
+	slices.Sort(subjects)
+	subjects = slices.Compact(subjects)
+	var keyBuf [256]byte
+	key := appendSubjectsKey(keyBuf[:0], subjects)
+	if rs, ok := s.cache.get(key); ok {
+		return rs
+	}
+	rs := s.policy.resolve(subjects)
+	s.cache.put(string(key), rs)
+	return rs
 }
 
 func (s *policySnapshot) grants(user User) ([]Grant, error) {
-	rules, err := s.rules(user)
-	if err != nil || user.Kind != PrincipalDelegated {
-		return rules, err
+	rules := s.ruleSet(user).Rules()
+	if user.Kind != PrincipalDelegated {
+		return slices.Clone(rules), nil
 	}
 	// A delegated token is refused anything its plugin did not declare,
 	// so report only what both allow.
-	var out []Grant
-	seen := make(map[Grant]struct{})
-	for _, r := range rules {
-		for _, ra := range ActorNarrow(user.ActorPermissions, r.Resource, r.Action) {
-			g := Grant{Holder: r.Holder, Resource: ra[0], Action: ra[1], Object: r.Object}
-			if _, ok := seen[g]; ok {
-				continue
-			}
-			seen[g] = struct{}{}
-			out = append(out, g)
-		}
-	}
-	return out, nil
+	return narrowRules(rules, user.ActorPermissions), nil
 }
 
 func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	var b UserBindings
 	seen := make(map[RoleBinding]struct{})
 	for i, sub := range user.subjects() {
-		roles, err := s.enforcer.GetImplicitRolesForUser(sub)
-		if err != nil {
-			return UserBindings{}, fmt.Errorf("resolve the roles of %s: %w", sub, err)
-		}
+		roles := s.policy.heldRoles(sub)
 		group := ""
 		if i > 0 {
 			group = sub
@@ -293,8 +322,31 @@ func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	if err != nil {
 		return UserBindings{}, err
 	}
-	b.Rules = new(len(grants))
+	rules := len(grants)
+	b.Rules = &rules
 	return b, nil
+}
+
+// heldRoles returns the roles member holds through g lines, directly and
+// transitively, at most maxRoleDepth steps away.
+func (p *policy) heldRoles(member string) []string {
+	seen := make(map[string]struct{})
+	frontier := slices.Clone(p.roles[member])
+	var out []string
+	for depth := 0; depth < maxRoleDepth && len(frontier) > 0; depth++ {
+		var next []string
+		for _, role := range frontier {
+			if _, ok := seen[role]; ok {
+				continue
+			}
+			seen[role] = struct{}{}
+			out = append(out, role)
+			next = append(next, p.roles[role]...)
+		}
+		frontier = next
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
@@ -306,15 +358,7 @@ func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
 	if d.Reason != ReasonGranted {
 		return exp, nil
 	}
-	rules, err := s.rules(user)
-	if err != nil {
-		return Explanation{}, err
-	}
-	for _, r := range rules {
-		if globMatch(req.Resource, r.Resource) && globMatch(req.Action, r.Action) && globMatch(req.Object, r.Object) {
-			exp.MatchedBy = append(exp.MatchedBy, r)
-		}
-	}
+	exp.MatchedBy = s.ruleSet(user).matching(req.Resource, req.Action, req.Object)
 	return exp, nil
 }
 
@@ -332,12 +376,8 @@ func (s *policySnapshot) scope(user User, req ScopeRequest) (ScopeResult, error)
 	if !s.enabled {
 		return ScopeAll, nil
 	}
-	rules, err := s.rules(user)
-	if err != nil {
-		return "", err
-	}
-	for _, r := range rules {
-		if globMatch(req.Resource, r.Resource) && globMatch(req.Action, r.Action) && objectCanMatch(r.Object, req.Object, arity) {
+	for r := range s.ruleSet(user).candidates(req.Resource, req.Action) {
+		if objectCanMatch(r.Object, req.Object, arity) {
 			return ScopeSome, nil
 		}
 	}
@@ -362,11 +402,4 @@ func objectCanMatch(pattern string, scope []string, arity int) bool {
 		}
 	}
 	return true
-}
-
-// globMatch matches value against pattern as the policy model's globMatch
-// does.
-func globMatch(value, pattern string) bool {
-	ok, err := util.GlobMatch(value, pattern)
-	return err == nil && ok
 }

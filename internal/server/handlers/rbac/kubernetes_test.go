@@ -159,12 +159,12 @@ func TestRBAC_Kubernetes(t *testing.T) {
 				require.NoError(t, err)
 				next := data()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				perms, err := h.GetUserPermissions(ctx)
 				require.NoError(t, err)
