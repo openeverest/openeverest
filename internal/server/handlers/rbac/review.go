@@ -32,8 +32,9 @@ import (
 // generated from x-everest-authz) and asks the same Authorizer the
 // handler asks, so a review and the request it stands for decide alike.
 //
-// A review answers from the item's params alone and reads nothing: the
-// reviewer has no handler to fetch through. Owner and source params are
+// A review answers from the item's params alone and reads nothing but the
+// presets its items name (review_preset.go): the reviewer has no handler
+// to fetch through, only a preset lister. Owner and source params are
 // taken as given, and the checks they select run, including read-connection
 // on the source of a clone or a restore (openeverest#3476). The real request
 // still reads the stored object and checks its real owner, so a wrong
@@ -49,9 +50,8 @@ import (
 //   - error, for an item that could not be answered.
 //
 // Items that leave a keyed param unbound ask about a scope
-// (openeverest#3814), and items that need a preset read
-// (openeverest#3815) are not answered yet: both get an error the client
-// may ask again about later.
+// (openeverest#3814), which is not answered yet: they get an error the
+// client may ask again about later.
 
 // The reasons of a review item's error.
 const (
@@ -65,6 +65,10 @@ const (
 	// reviewInternalError is an item the policy could not be evaluated
 	// for.
 	reviewInternalError = "InternalError"
+	// reviewUnavailable is an item whose answer depends on an object that
+	// could not be read, such as a preset on a cluster that can't be
+	// reached.
+	reviewUnavailable = "Unavailable"
 )
 
 // reviewHookKind says what a review does with a hook the requirements
@@ -78,12 +82,16 @@ const (
 	// changes it checks are settled by conditional and by the request
 	// itself. What it derives from params the table also declares, as
 	// requirements or conditions with EnforcedBy set, which a review runs.
+	// On the preset path the body is the preset's exact copy, so a review
+	// runs them on the copy once the preset is read (review_preset.go).
 	hookOnBody reviewHookKind = iota
 	// hookConditionPredicate tells whether a body triggers a condition.
 	// A review has no body, so an unmet condition is listed instead.
 	hookConditionPredicate
-	// hookPresetMatch checks a body copies the preset it names, which
-	// needs the preset read (openeverest#3815).
+	// hookPresetMatch checks a body copies the preset it names. A review
+	// asks about the exact copy, so it reads the preset and runs the
+	// checks of the copy once every item has been decided this far
+	// (review_preset.go).
 	hookPresetMatch
 	// hookObjectResolver builds a pseudo-operation's object from its
 	// params.
@@ -152,6 +160,8 @@ func eventObject(params map[string]string) (string, rbac.ObjectTemplate, *api.Se
 type reviewer struct {
 	authorizer rbac.Authorizer
 	user       rbac.User
+	// presets reads the presets items name: the one read a review makes.
+	presets presetLister
 }
 
 // reviewResult is the answer to an item and the grants decided for it.
@@ -177,6 +187,21 @@ type itemReview struct {
 	reasons    []handlers.Cause
 	conditions []condition
 	checked    []handlers.Requirement
+
+	// own is the decision of the operation's own grant.
+	own rbac.Decision
+	// preset is the preset the item asks to copy, once only the read of it
+	// is left to decide (review_preset.go).
+	preset *presetCopy
+	// fallback is the answer of the own checks, which stands if the
+	// alternative they fall back to denies too.
+	fallback *ownAnswer
+}
+
+// ownAnswer is what the own checks of an item found.
+type ownAnswer struct {
+	reasons    []handlers.Cause
+	conditions []condition
 }
 
 // condition is an unmet condition of an item. scope is set when it is on
@@ -209,6 +234,27 @@ func conditionCauses(conditions []condition) []handlers.Cause {
 
 // review answers item.
 func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) reviewResult {
+	return r.reviewAll(ctx, []api.SelfAccessReviewItem{item})[0]
+}
+
+// reviewAll answers items in order. The presets they ask to copy are read
+// together, once every item has been decided up to that read.
+func (r *reviewer) reviewAll(ctx context.Context, items []api.SelfAccessReviewItem) []reviewResult {
+	reviews := make([]*itemReview, len(items))
+	failures := make([]*api.SelfAccessReviewError, len(items))
+	for i, item := range items {
+		reviews[i], failures[i] = r.decideItem(ctx, item)
+	}
+	r.decideCopies(ctx, reviews, failures)
+	results := make([]reviewResult, 0, len(items))
+	for i, item := range items {
+		results = append(results, answer(item, reviews[i], failures[i]))
+	}
+	return results
+}
+
+// decideItem decides item as far as its params allow.
+func (r *reviewer) decideItem(ctx context.Context, item api.SelfAccessReviewItem) (*itemReview, *api.SelfAccessReviewError) {
 	ir, failure := r.prepare(item)
 	switch {
 	case failure != nil:
@@ -222,6 +268,11 @@ func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) re
 			}
 		}
 	}
+	return ir, failure
+}
+
+// answer is the answer to item, decided as ir and failure say.
+func answer(item api.SelfAccessReviewItem, ir *itemReview, failure *api.SelfAccessReviewError) reviewResult {
 	res := reviewResult{answer: api.SelfAccessReviewAnswer{Id: item.Id}}
 	if ir != nil {
 		res.checked, res.unmet = ir.checked, conditionCauses(ir.conditions)
@@ -367,8 +418,8 @@ func (ir *itemReview) requirements() []rbac.Requirement {
 
 // decide decides a bound item in the order enforcement does: the own grant,
 // or the alternative when that is denied and applies; then requirements;
-// then conditions; then, when they deny, the alternative if the own grant
-// opens it too. Denials after the own grant are collected, so the item
+// then conditions; then, unless they allow it outright, the alternative if
+// the own grant opens it too. Denials after the own grant are collected, so the item
 // names everything it lacks, like the 403 of the request.
 func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	object, _ := ir.object.Render(ir.params, nil)
@@ -376,6 +427,7 @@ func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	if err != nil {
 		return err
 	}
+	ir.own = d
 	if !d.Allowed {
 		if alt := ir.op.Alternative; alt != nil && alt.When.Holds(ir.params) {
 			return ir.decideAlternative(ctx, alt, object)
@@ -392,40 +444,58 @@ func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	if err := ir.hooks(ir.op.Hooks); err != nil {
 		return err
 	}
-	if alt := ir.op.Alternative; alt != nil && alt.Fallback && len(ir.reasons) > 0 && alt.When.Holds(ir.params) {
+	if alt := ir.op.Alternative; alt != nil && alt.Fallback && alt.When.Holds(ir.params) && (len(ir.reasons) > 0 || len(ir.conditions) > 0) {
 		return ir.decideFallback(ctx, alt)
 	}
 	return nil
 }
 
-// decideFallback decides an item the own grant's checks deny by the
-// alternative the own grant opens too: a caller with instances:create may
-// create an exact copy of a preset it can read, whatever the preset pins.
-// As in enforcement, the item is denied as the own checks deny it when the
-// alternative's deny it too. Otherwise the alternative allows it, and what
-// the own checks deny becomes a condition, which a body the alternative
-// does not allow, such as an edited copy, needs. Whether the alternative
-// allows it depends on the preset, which is not read yet
-// (openeverest#3815).
+// decideFallback decides an item the own grant's checks do not allow
+// outright by the alternative the own grant opens too: a caller with
+// instances:create may create an exact copy of a preset it can read,
+// whatever the preset pins. Unmet conditions count, as the copy may meet
+// them. As in enforcement, the own answer stands when the alternative
+// denies too. Otherwise the alternative allows the item, and what the own
+// checks found becomes the conditions of a body it does not allow, such as
+// an edited copy. A preset is read with the other items' first
+// (review_preset.go).
 func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative) *api.SelfAccessReviewError {
-	own := ir.reasons
-	ir.reasons = nil
+	ir.fallback = &ownAnswer{reasons: ir.reasons, conditions: ir.conditions}
+	ir.reasons, ir.conditions = nil, nil
 	if err := ir.require(ctx, alt.Requires); err != nil {
 		return err
 	}
 	if len(ir.reasons) > 0 {
-		ir.reasons = own
+		ir.denyFallback()
 		return nil
 	}
-	ir.conditions = append(ir.conditions, boundConditions(own)...)
-	return ir.hooks(alt.Hooks)
+	if err := ir.hooks(alt.Hooks); err != nil {
+		return err
+	}
+	if ir.preset == nil {
+		ir.allowFallback()
+	}
+	return nil
+}
+
+// allowFallback answers an item the alternative allows after its own
+// checks did not: what they found is what a body the alternative does not
+// allow needs.
+func (ir *itemReview) allowFallback() {
+	ir.conditions = append(boundConditions(ir.fallback.reasons), ir.fallback.conditions...)
+}
+
+// denyFallback answers an item the alternative denies too, as its own
+// checks did, as enforcement tells only their denial.
+func (ir *itemReview) denyFallback() {
+	ir.reasons, ir.conditions = ir.fallback.reasons, ir.fallback.conditions
 }
 
 // decideAlternative decides an item whose own grant is denied by the
 // operation's alternative: instances:create-from-preset for an exact copy
 // of the preset the item names. The preset must be readable. Whether the
 // caller may create a copy of it, with everything it pins, depends on the
-// preset, which is not read yet (openeverest#3815).
+// preset, which is read with the other items' (review_preset.go).
 func (ir *itemReview) decideAlternative(ctx context.Context, alt *rbac.Alternative, object string) *api.SelfAccessReviewError {
 	d, err := ir.check(ctx, ir.resource, alt.Action, object)
 	if err != nil {
@@ -527,8 +597,8 @@ func conditionScope(scope rbac.ScopeResult) api.SelfAccessReviewConditionScope {
 }
 
 // hooks answers for the hooks the table names on the item's path: those
-// on the body are not a review's to run, and a preset match is not
-// answered yet.
+// on the body are not a review's to run, and a preset match leaves the
+// item to be decided once its preset is read.
 func (ir *itemReview) hooks(names []string) *api.SelfAccessReviewError {
 	for _, name := range names {
 		kind, ok := reviewHooks[name]
@@ -537,13 +607,7 @@ func (ir *itemReview) hooks(names []string) *api.SelfAccessReviewError {
 			return &api.SelfAccessReviewError{Reason: reviewInternalError, Message: fmt.Sprintf("operation %s names hook %s, which reviews do not know", ir.op.ID, name)}
 		case kind == hookOnBody:
 		case kind == hookPresetMatch:
-			// TODO(openeverest#3815): read the presets the items of a
-			// request name, in one list call, and check the caller may
-			// create what each pins.
-			return &api.SelfAccessReviewError{
-				Reason:  reviewNotImplemented,
-				Message: "whether the caller may create an exact copy of a preset is not answered yet (openeverest/openeverest#3815)",
-			}
+			ir.preset = ir.presetCopy()
 		default:
 			return &api.SelfAccessReviewError{Reason: reviewInternalError, Message: fmt.Sprintf("operation %s names hook %s, which reviews do not run", ir.op.ID, name)}
 		}
