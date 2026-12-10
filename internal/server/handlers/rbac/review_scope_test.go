@@ -26,7 +26,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -682,12 +681,13 @@ func checkReviewScopeCase(t *testing.T, sc reviewScopeCase, rnd *rand.Rand) (api
 		items = append(items, api.SelfAccessReviewItem{Id: fmt.Sprintf("example-%d", i), Operation: sc.op.ID, Params: &example})
 	}
 
-	next := &handlers.MockHandler{}
-	next.On("CreateSelfAccessReview", mock.Anything, mock.Anything).Return(&api.SelfAccessReview{}, nil)
-	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: authorizer, userGetter: testUserGetter}
-	res, err := h.CreateSelfAccessReview(ctx, &api.SelfAccessReviewRequest{Items: items})
-	require.NoError(t, err)
-	require.Len(t, res.Items, len(items))
+	// The examples of a list are its rows, which only the list response
+	// shows a client: r answers them, to check the scope.
+	r.rows = true
+	res := &api.SelfAccessReview{Items: make([]api.SelfAccessReviewAnswer, 0, len(items))}
+	for _, item := range items {
+		res.Items = append(res.Items, oneVerdict(r.review(ctx, item).answer))
+	}
 
 	answer := res.Items[0]
 	require.NotNil(t, answer.Scope, "%s: %+v", sc, answer.Error)

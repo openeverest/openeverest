@@ -135,6 +135,11 @@ func (r *replayHandler) evaluate(ctx context.Context, c *replayCall) (v verdict)
 		}
 	}()
 	sh := r.shadow()
+	if c.op.RefusesDelegated {
+		if user, err := sh.userGetter(ctx); err == nil && user.Kind == rbac.PrincipalDelegated {
+			return verdict{err: refusedToDelegated("call " + c.op.ID)}
+		}
+	}
 	if c.op.List != nil {
 		return evaluateList(ctx, sh, c)
 	}

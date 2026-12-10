@@ -292,10 +292,10 @@ func TestReview(t *testing.T) {
 			want:      denied(missing("", "instances", "read", "prod/staging/db1")),
 		},
 		{
-			name:      "a list item",
+			name:      "a list row is the list response's to show",
 			operation: "listInstances",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db2"),
-			want:      allowed(),
+			want:      itemError(reviewInvalidRequest, "params.name"),
 		},
 		{
 			name:      "a list without an item asks about a scope",
@@ -609,6 +609,15 @@ func TestReview_DelegatedToken(t *testing.T) {
 				Required: []handlers.Requirement{handlers.NewRequirement("backups", "delete", "prod/dev/db1")},
 			}),
 		},
+		{
+			// No grant lifts it, so the answer names none.
+			name:      "refused to delegated tokens whatever the user holds",
+			operation: "getWhoAmI",
+			want: denied(handlers.Cause{
+				Reason:  handlers.ReasonPluginTokenDenied,
+				Message: "a plugin acting for the user may not call getWhoAmI",
+			}),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -669,7 +678,8 @@ func TestReviewKnowsEveryHook(t *testing.T) {
 
 // TestReviewAnswersEveryOperation checks that every operation and
 // pseudo-operation of the table, asked with every param it takes bound,
-// gets a decision, never an error of the table itself.
+// gets a decision, never an error of the table itself. A list asked about
+// one row is refused: the list response decides which rows are visible.
 func TestReviewAnswersEveryOperation(t *testing.T) {
 	t.Parallel()
 
@@ -694,6 +704,12 @@ func TestReviewAnswersEveryOperation(t *testing.T) {
 			}
 			got := r.review(t.Context(), api.SelfAccessReviewItem{Id: op.ID, Operation: op.ID, Params: &bound})
 			require.NotNil(t, got.answer.Decision)
+			if op.List != nil && slices.ContainsFunc(op.List.Params, func(p rbac.Param) bool { _, own := op.Param(p.Name); return !own }) {
+				assert.Equal(t, api.SelfAccessReviewAnswerDecisionError, *got.answer.Decision)
+				require.NotNil(t, got.answer.Error)
+				assert.Equal(t, reviewInvalidRequest, got.answer.Error.Reason, got.answer.Error.Message)
+				return
+			}
 			assert.Equal(t, api.SelfAccessReviewAnswerDecisionAllowed, *got.answer.Decision, "%+v", got.answer.Error)
 		})
 	}

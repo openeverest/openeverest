@@ -152,6 +152,9 @@ func eventObject(params map[string]string) (string, rbac.ObjectTemplate, *api.Se
 type reviewer struct {
 	authorizer rbac.Authorizer
 	user       rbac.User
+	// rows answers items about a list's rows, which a client may not ask
+	// (listRow): for tests that check a list's scope against its rows.
+	rows bool
 }
 
 // reviewResult is the answer to an item and the grants decided for it.
@@ -211,7 +214,14 @@ func conditionCauses(conditions []condition) []handlers.Cause {
 func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) reviewResult {
 	ir, failure := r.prepare(item)
 	var scope api.SelfAccessReviewAnswerScope
-	if failure == nil && ir.op.Access == rbac.AccessGranted {
+	switch {
+	case failure != nil:
+	case ir.refusedToDelegated():
+	default:
+		failure = ir.listRow()
+		if failure != nil || ir.op.Access != rbac.AccessGranted {
+			break
+		}
 		if unbound := ir.unbound(); len(unbound) > 0 {
 			scope, failure = ir.scope(ctx, unbound)
 		} else {
@@ -328,6 +338,33 @@ func (ir *itemReview) unbound() []string {
 		}
 	}
 	return keyed
+}
+
+// refusedToDelegated denies, and reports, an item about an operation the
+// caller's delegated token may not call whatever the user holds, as the
+// request is refused.
+func (ir *itemReview) refusedToDelegated() bool {
+	if !ir.op.RefusesDelegated || ir.user.Kind != rbac.PrincipalDelegated {
+		return false
+	}
+	ir.reasons = append(ir.reasons, causesOf(refusedToDelegated("call "+ir.op.ID))...)
+	return true
+}
+
+// listRow returns the error of an item about a list that binds a param of
+// its rows, so asks whether one row is visible: the list response decides
+// that, and a review asks only whether the list may show anything, with
+// the rows' params left out.
+func (ir *itemReview) listRow() *api.SelfAccessReviewError {
+	if ir.op.List == nil || ir.rows {
+		return nil
+	}
+	for _, p := range ir.op.List.Params {
+		if _, own := ir.op.Param(p.Name); !own && ir.params[p.Name] != "" {
+			return invalidItem("params."+p.Name, fmt.Sprintf("%s lists the items the caller may see: ask without a row's params whether it may show any", ir.op.ID))
+		}
+	}
+	return nil
 }
 
 // unboundIn returns the first param of object the item leaves unbound.
