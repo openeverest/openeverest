@@ -649,11 +649,12 @@ var Operations = []Operation{
 		Access: AccessAuthenticated,
 	},
 	{
-		ID:     "getWhoAmI",
-		Kind:   KindOperation,
-		Method: "GET",
-		Path:   "/whoami",
-		Access: AccessAuthenticated,
+		ID:               "getWhoAmI",
+		Kind:             KindOperation,
+		Method:           "GET",
+		Path:             "/whoami",
+		Access:           AccessAuthenticated,
+		RefusesDelegated: true,
 	},
 	{
 		ID:       "listBackupClasses",
