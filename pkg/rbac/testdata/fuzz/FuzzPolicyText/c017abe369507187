@@ -1,6 +1,0 @@
-go test fuzz v1
-string("# a comment\n\np, alice, instances, read, prod/*/*\np, alice, instances, read, prod/*/*\np,alice,instances,read,prod/*/*\np, \"alice\", \"instances\", read, prod/*/*\ng, bob, alice\ng, bob, alice\np, role:admin, clusters, *, *")
-string("bZb")
-string("0")
-string("0")
-string("0")

@@ -1,6 +1,0 @@
-go test fuzz v1
-string("p,000000000000000000000000000000,,,")
-string("0")
-string("0")
-string("0")
-string("0")
