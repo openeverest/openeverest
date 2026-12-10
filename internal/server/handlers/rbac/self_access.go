@@ -20,6 +20,7 @@ import (
 	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -38,6 +39,12 @@ func (h *rbacHandler) CreateSelfAccessReview(ctx context.Context, review *api.Se
 	res, err := h.next.CreateSelfAccessReview(ctx, review)
 	if err != nil {
 		return nil, err
+	}
+	// An authorization dry run asks only whether the caller may review,
+	// which any authenticated caller may: the chain stopped it with no
+	// answer to fill in.
+	if handlers.IsAuthorizationDryRun(ctx) {
+		return res, nil
 	}
 	r := &reviewer{authorizer: h.authorizer, user: user}
 	res.Items = make([]api.SelfAccessReviewAnswer, 0, len(review.Items))
