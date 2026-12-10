@@ -56,15 +56,17 @@ type Authorizer interface {
 	// whole scope, with property tests for none and all.
 	Scope(ctx context.Context, user User, req ScopeRequest) (ScopeResult, error)
 
-	// Explain answers like Decide, and lists the rules that allow req.
-	// It is the "why" behind a decision, for access reviews and denials.
+	// Explain answers like Decide, and lists the rules that allow req,
+	// in the order of Grants. It is the "why" behind a decision, for
+	// access reviews and denials.
 	Explain(ctx context.Context, user User, req Request) (Explanation, error)
 
 	// Grants lists the rules user holds, resolved through its groups and
-	// roles, each once. For a delegated user token, a rule is narrowed to
-	// the resource and action pairs its acting plugin declared that the
-	// rule's patterns match. It is what GET /permissions shows, never a
-	// decision input: an engine that cannot list its rules may answer
+	// roles, each once, ordered by resource, action, object and holder.
+	// For a delegated user token, a rule is narrowed to the resource and
+	// action pairs its acting plugin declared that the rule's patterns
+	// match. It is what GET /permissions shows, never a decision input:
+	// an engine that cannot list its rules may answer
 	// ErrGrantsUnavailable.
 	Grants(ctx context.Context, user User) ([]Grant, error)
 

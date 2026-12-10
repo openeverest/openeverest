@@ -32,3 +32,6 @@ go.work
 api_tests/node_modules/*
 
 public/dist/
+
+# Inputs `go test -fuzz` writes. Keep a regression input as a named test case.
+**/testdata/fuzz/
