@@ -71,14 +71,25 @@ func (h *rbacHandler) ensureDataSourceReadable(ctx context.Context, cluster, nam
 		}
 	}
 	if pitr := dataSource.PointInTime; pitr != nil {
-		const source = dataSourceField + ".pointInTime.source"
-		storageObject := rbac.ClusterNamespacedObjectName(cluster, namespace, pitr.Source.StorageRef.Name)
-		if err := denied.add(h.requireRef(ctx, source+".storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, storageObject)); err != nil {
+		if err := denied.add(h.ensurePointInTimeReadable(ctx, cluster, namespace, target, *pitr)); err != nil {
 			return err
 		}
-		if err := denied.add(h.ensureStreamReadable(ctx, cluster, namespace, target, pitr.Source.InstanceRef)); err != nil {
-			return err
-		}
+	}
+	return denied.err()
+}
+
+// ensurePointInTimeReadable checks the caller may read the storage and the
+// stream a PITR data source recovers from. It reads nothing, so reviews of
+// a preset copy run it too.
+func (h *rbacHandler) ensurePointInTimeReadable(ctx context.Context, cluster, namespace, target string, pitr backupv1alpha1.DataSourcePointInTime) error {
+	const source = dataSourceField + ".pointInTime.source"
+	var denied denials
+	storageObject := rbac.ClusterNamespacedObjectName(cluster, namespace, pitr.Source.StorageRef.Name)
+	if err := denied.add(h.requireRef(ctx, source+".storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, storageObject)); err != nil {
+		return err
+	}
+	if err := denied.add(h.ensureStreamReadable(ctx, cluster, namespace, target, pitr.Source.InstanceRef)); err != nil {
+		return err
 	}
 	return denied.err()
 }
