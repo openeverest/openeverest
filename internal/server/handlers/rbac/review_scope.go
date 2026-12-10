@@ -63,12 +63,19 @@ import (
 // answer is all: only a grant on every owner matches `*`. A missing owner
 // thus answers no more widely than all: it can hide an action but never
 // allow one.
+//
+// A scope reads no preset. An item that names one asks about exact copies
+// of it, which need whatever the preset's spec references, such as
+// secrets:use on a Secret it names, on top of the grants a scope checks.
+// So such an item is never all, only some or none, and lists no
+// conditions: the bound item, with a name, answers the copy's
+// (openeverest#3891).
 
 // scope answers an item that leaves out the keyed params in unbound, with
 // the conditions of an all or some answer.
 func (ir *itemReview) scope(ctx context.Context, unbound []string) (api.SelfAccessReviewAnswerScope, *api.SelfAccessReviewError) {
 	answer, failure := ir.scopeOf(ctx, unbound)
-	if failure != nil || answer == api.SelfAccessReviewAnswerScopeNone {
+	if failure != nil || answer == api.SelfAccessReviewAnswerScopeNone || ir.namesPreset() {
 		return answer, failure
 	}
 	return answer, ir.scopeConditions(ctx)
@@ -86,6 +93,9 @@ func (ir *itemReview) scopeOf(ctx context.Context, unbound []string) (api.SelfAc
 		// hooks are the ones a bound item runs.
 		if failure := ir.hooks(ir.op.Hooks); failure != nil {
 			return "", failure
+		}
+		if ir.namesPreset() {
+			return api.SelfAccessReviewAnswerScopeSome, nil
 		}
 		return api.SelfAccessReviewAnswerScopeAll, nil
 	}

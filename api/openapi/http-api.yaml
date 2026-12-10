@@ -328,6 +328,7 @@ paths:
         An item that names a preset asks whether the caller may create an exact copy of it, with everything it pins. The server reads a request's presets after checking read on each, with one list per preset kind and cluster however many items name them, so a preset the caller can't read is `denied` like one that does not exist. A copy the caller may create only from the preset is `conditional`: editing any part of it needs `instances:create`, listed as a condition with no `field`.
         `instances:create` opens the preset path too. A caller holding it is answered from its own grants when they allow the copy outright, and the preset is not read. Otherwise the copy is `conditional` when the preset path allows it, with what an edit needs from the caller's own grants as conditions, and is answered as a create of the copy when the preset path denies it too.
         A copy that seeds from a backup, of a cluster preset or checked as a create, is answered only given the instance the backup was taken from, as `sourceInstance`; without one, such as for a backup of an External storage, it is answered `decision: error` with reason `NotImplemented` at `params.sourceInstance`, and a client dry-runs the instance instead.
+        An item that names a preset and leaves a keyed param out, such as before a name is typed, is answered from grants alone: the preset is not read. It is `none` when no copy can be allowed, and `some` otherwise, never `all`, because what a copy needs depends on the preset's spec. It lists no `conditions`: the bound item, with a `name`, answers the copy's decision and conditions.
         An item about a list asks whether the list may show anything, never whether one row is visible, which the list response decides: an item binding a row's params, such as `listInstances` with `name`, is answered `decision: error` with reason `InvalidRequest`.
         An operation refused to a plugin's delegated token whatever the user holds, such as `getWhoAmI`, is `denied` with `PluginTokenDenied` and no `required`.
         An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
@@ -4657,6 +4658,7 @@ components:
 
             The parts of the body a `conditional` decision lists are not part of the scope: under `all`, an object may still be `conditional`.
             An owner left out also stands for an object without one, such as an External backup: such an object is allowed only on `all`.
+            An item that names a preset is never `all` and lists no `conditions`: a scope reads no preset, so it can't tell what a copy needs. `none` still holds.
           enum:
             - all
             - some

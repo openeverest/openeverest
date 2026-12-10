@@ -250,14 +250,22 @@ func TestReview_Scope(t *testing.T) {
 			want:      none,
 		},
 		{
-			name:      "a readable preset may allow some copies",
+			name:      "a readable preset may allow some copies, and the bound item lists what a copy needs",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "presets", "instancePreset", "small"),
-			want: some.with(
-				unmet(noObject, schedules, "backups", "create", "prod/presets/*"),
-				unmet(noObject, volumeSnapshots, "backups", "create", "prod/presets/*"),
-				unmet(noObject, dataSource, "restores", "create", "prod/presets/*"),
-			),
+			want:      some,
+		},
+		{
+			name:      "a preset copy is never all: the preset's spec may need more than the scope checks",
+			operation: "createInstance",
+			params:    params("cluster", "prod", "namespace", "dev", "instancePreset", "small"),
+			want:      some,
+		},
+		{
+			name:      "a cluster preset copy is never all either",
+			operation: "createInstance",
+			params:    params("cluster", "prod", "namespace", "dev", "clusterInstancePreset", "standard"),
+			want:      some,
 		},
 		{
 			name:      "a preset the caller may not read",
@@ -692,6 +700,13 @@ func checkReviewScopeCase(t *testing.T, sc reviewScopeCase, rnd *rand.Rand) (api
 	answer := res.Items[0]
 	require.NotNil(t, answer.Scope, "%s: %+v", sc, answer.Error)
 	scope := *answer.Scope
+	// A scope reads no preset, so an item that names one is never all and
+	// leaves the copy's conditions to the bound item.
+	presetItem := ir.namesPreset()
+	if presetItem {
+		assert.NotEqual(t, api.SelfAccessReviewAnswerScopeAll, scope, "%s\nan item that names a preset is all", sc)
+		assert.Nil(t, answer.Conditions, "%s\nan item that names a preset lists conditions", sc)
+	}
 	for i, got := range res.Items[1:] {
 		example := *items[i+1].Params
 		if !assert.NotNil(t, got.Decision, "%s\nexample %v binds every keyed param", sc, example) {
@@ -708,7 +723,7 @@ func checkReviewScopeCase(t *testing.T, sc reviewScopeCase, rnd *rand.Rand) (api
 			)
 		case api.SelfAccessReviewAnswerScopeSome:
 		}
-		if decision == api.SelfAccessReviewAnswerDecisionAllowed || decision == api.SelfAccessReviewAnswerDecisionConditional {
+		if !presetItem && (decision == api.SelfAccessReviewAnswerDecisionAllowed || decision == api.SelfAccessReviewAnswerDecisionConditional) {
 			checkConditionScopes(t, sc, example, answer.Conditions, got.Conditions)
 		}
 	}
