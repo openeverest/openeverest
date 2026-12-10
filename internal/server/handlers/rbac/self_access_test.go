@@ -152,7 +152,7 @@ func TestRBAC_GetWhoAmIRefusesDelegatedTokens(t *testing.T) {
 func TestRBAC_CreateSelfAccessReviewNeedsNoGrant(t *testing.T) {
 	t.Parallel()
 
-	review := &api.SelfAccessReviewRequest{Items: []api.SelfAccessReviewItem{{Id: "a", Operation: "listInstances"}}}
+	review := &api.SelfAccessReviewRequest{Items: []api.SelfAccessReviewItem{{Id: "a", Operation: "getUserPermissions"}}}
 	next := &handlers.MockHandler{}
 	next.On("CreateSelfAccessReview", mock.Anything, review).Return(&api.SelfAccessReview{}, nil)
 	authorizer, err := rbac.NewAuthorizer(t.Context(), newConfigMapMock(newPolicy()), zap.NewNop().Sugar())
@@ -161,5 +161,8 @@ func TestRBAC_CreateSelfAccessReviewNeedsNoGrant(t *testing.T) {
 
 	got, err := h.CreateSelfAccessReview(testUserContext(rbac.User{Subject: "mallory"}), review)
 	require.NoError(t, err)
-	assert.Equal(t, &api.SelfAccessReview{}, got)
+	want := &api.SelfAccessReview{Items: []api.SelfAccessReviewAnswer{
+		{Id: "a", Decision: decision(api.SelfAccessReviewAnswerDecisionAllowed)},
+	}}
+	assert.Equal(t, want, got)
 }
