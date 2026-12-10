@@ -49,9 +49,8 @@ import (
 //     listed with its field and grant; a met one is not;
 //   - error, for an item that could not be answered.
 //
-// Items that leave a keyed param unbound ask about a scope
-// (openeverest#3814), which is not answered yet: they get an error the
-// client may ask again about later.
+// An item that leaves a keyed param unbound asks about a scope instead,
+// and gets all, some or none (review_scope.go).
 
 // The reasons of a review item's error.
 const (
@@ -60,7 +59,8 @@ const (
 	// answer.
 	reviewInvalidRequest = "InvalidRequest"
 	// reviewNotImplemented is an item this version of the server can't
-	// answer yet, such as a scope question.
+	// answer yet, such as a preset copy that seeds from a backup without
+	// naming the instance it was taken from.
 	reviewNotImplemented = "NotImplemented"
 	// reviewInternalError is an item the policy could not be evaluated
 	// for.
@@ -162,6 +162,9 @@ type reviewer struct {
 	user       rbac.User
 	// presets reads the presets items name: the one read a review makes.
 	presets presetLister
+	// rows answers items about a list's rows, which a client may not ask
+	// (listRow): for tests that check a list's scope against its rows.
+	rows bool
 }
 
 // reviewResult is the answer to an item and the grants decided for it.
@@ -196,6 +199,9 @@ type itemReview struct {
 	// fallback is the answer of the own checks, which stands if the
 	// alternative they fall back to denies too.
 	fallback *ownAnswer
+	// scopeAnswer is the answer of an item that leaves a keyed param
+	// unbound (review_scope.go).
+	scopeAnswer api.SelfAccessReviewAnswerScope
 }
 
 // ownAnswer is what the own checks of an item found.
@@ -261,11 +267,13 @@ func (r *reviewer) decideItem(ctx context.Context, item api.SelfAccessReviewItem
 	case ir.refusedToDelegated():
 	default:
 		failure = ir.listRow()
-		if failure == nil && ir.op.Access == rbac.AccessGranted {
-			failure = ir.unbound()
-			if failure == nil {
-				failure = ir.decide(ctx)
-			}
+		if failure != nil || ir.op.Access != rbac.AccessGranted {
+			break
+		}
+		if unbound := ir.unbound(); len(unbound) > 0 {
+			ir.scopeAnswer, failure = ir.scope(ctx, unbound)
+		} else {
+			failure = ir.decide(ctx)
 		}
 	}
 	return ir, failure
@@ -281,6 +289,11 @@ func answer(item api.SelfAccessReviewItem, ir *itemReview, failure *api.SelfAcce
 	case failure != nil:
 		res.answer.Decision = decision(api.SelfAccessReviewAnswerDecisionError)
 		res.answer.Error = failure
+	case ir.scopeAnswer != "":
+		res.answer.Scope = &ir.scopeAnswer
+		if len(ir.conditions) > 0 {
+			res.answer.Conditions = apiConditions(ir.conditions)
+		}
 	case len(ir.reasons) > 0:
 		res.answer.Decision = decision(api.SelfAccessReviewAnswerDecisionDenied)
 		res.answer.Reasons = apiCauses(ir.reasons)
@@ -345,29 +358,39 @@ func operationParam(op *rbac.Operation, name string) (rbac.Param, bool) {
 	return rbac.Param{}, false
 }
 
-// unbound returns the error of an item that leaves a param its checks are
-// keyed on unbound: one of its own object's, or one a requirement that
-// applies reads from the stored object, as an owner. A requirement on a
-// body reference the item does not name is not keyed: pickers filtered by
-// read offer those.
-func (ir *itemReview) unbound() *api.SelfAccessReviewError {
-	if name, ok := ir.unboundIn(ir.object); ok {
-		return scopeNotImplemented(name)
+// unbound returns the params the item leaves unbound that its checks are
+// keyed on: its own object's, and those a requirement that may apply reads
+// from the stored object, as an owner. A requirement on a body reference
+// the item does not name is not keyed: pickers filtered by read offer
+// those. An item that binds every param it is keyed on gets nothing.
+func (ir *itemReview) unbound() []string {
+	var keyed []string
+	addUnbound := func(object rbac.ObjectTemplate, ownObject bool) bool {
+		added := false
+		for _, name := range object.Params() {
+			if ir.params[name] != "" || slices.Contains(keyed, name) {
+				continue
+			}
+			if p, known := operationParam(ir.op, name); !ownObject && known && p.In == rbac.FromBody {
+				continue
+			}
+			keyed = append(keyed, name)
+			added = true
+		}
+		return added
 	}
-	for _, req := range ir.requirements() {
-		if !req.When.Holds(ir.params) {
-			continue
+	addUnbound(ir.object, true)
+	// A requirement's When may hold only once an unbound param is keyed,
+	// and its object may then key another.
+	for changed := true; changed; {
+		changed = false
+		for _, req := range ir.requirements() {
+			if may, _ := ir.whenRange(req.When, keyed); may && addUnbound(req.Object, false) {
+				changed = true
+			}
 		}
-		name, ok := ir.unboundIn(req.Object)
-		if !ok {
-			continue
-		}
-		if p, known := operationParam(ir.op, name); known && p.In == rbac.FromBody {
-			continue
-		}
-		return scopeNotImplemented(name)
 	}
-	return nil
+	return keyed
 }
 
 // refusedToDelegated denies, and reports, an item about an operation the
@@ -386,7 +409,7 @@ func (ir *itemReview) refusedToDelegated() bool {
 // that, and a review asks only whether the list may show anything, with
 // the rows' params left out.
 func (ir *itemReview) listRow() *api.SelfAccessReviewError {
-	if ir.op.List == nil {
+	if ir.op.List == nil || ir.rows {
 		return nil
 	}
 	for _, p := range ir.op.List.Params {
@@ -655,18 +678,6 @@ func decision(d api.SelfAccessReviewAnswerDecision) *api.SelfAccessReviewAnswerD
 
 func invalidItem(field, message string) *api.SelfAccessReviewError {
 	return &api.SelfAccessReviewError{Reason: reviewInvalidRequest, Message: message, Field: new(field)}
-}
-
-// scopeNotImplemented is the answer to an item that leaves the keyed param
-// name unbound.
-//
-// TODO(openeverest#3814): answer all, some or none.
-func scopeNotImplemented(name string) *api.SelfAccessReviewError {
-	return &api.SelfAccessReviewError{
-		Reason:  reviewNotImplemented,
-		Message: fmt.Sprintf("%s is unbound, and scope answers are not implemented yet (openeverest/openeverest#3814)", name),
-		Field:   new("params." + name),
-	}
 }
 
 func policyError(err error) *api.SelfAccessReviewError {
