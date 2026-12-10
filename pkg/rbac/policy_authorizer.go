@@ -298,10 +298,7 @@ func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	var b UserBindings
 	seen := make(map[RoleBinding]struct{})
 	for i, sub := range user.subjects() {
-		roles, err := s.enforcer.GetImplicitRolesForUser(sub)
-		if err != nil {
-			return UserBindings{}, fmt.Errorf("resolve the roles of %s: %w", sub, err)
-		}
+		roles := s.policy.heldRoles(sub)
 		group := ""
 		if i > 0 {
 			group = sub
@@ -325,8 +322,31 @@ func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	if err != nil {
 		return UserBindings{}, err
 	}
-	b.Rules = new(len(grants))
+	rules := len(grants)
+	b.Rules = &rules
 	return b, nil
+}
+
+// heldRoles returns the roles member holds through g lines, directly and
+// transitively, at most maxRoleDepth steps away.
+func (p *policy) heldRoles(member string) []string {
+	seen := make(map[string]struct{})
+	frontier := slices.Clone(p.roles[member])
+	var out []string
+	for depth := 0; depth < maxRoleDepth && len(frontier) > 0; depth++ {
+		var next []string
+		for _, role := range frontier {
+			if _, ok := seen[role]; ok {
+				continue
+			}
+			seen[role] = struct{}{}
+			out = append(out, role)
+			next = append(next, p.roles[role]...)
+		}
+		frontier = next
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
