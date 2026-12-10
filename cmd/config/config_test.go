@@ -51,3 +51,52 @@ func TestParseConfigAccessTokenTTL(t *testing.T) {
 		})
 	}
 }
+
+func TestParseConfigReviewRequestsInFlightPerUser(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    int
+		wantErr bool
+	}{
+		{value: "", want: 8},
+		{value: "1", want: 1},
+		{value: "32", want: 32},
+		{value: "0", wantErr: true},
+		{value: "-1", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Setenv("NAMESPACE", "everest-system")
+			if tt.value != "" {
+				t.Setenv("REVIEW_REQUESTS_IN_FLIGHT_PER_USER", tt.value)
+			}
+			c, err := ParseConfig()
+			if tt.wantErr {
+				require.ErrorContains(t, err, "REVIEW_REQUESTS_IN_FLIGHT_PER_USER must be at least 1")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, c.ReviewRequestsInFlightPerUser)
+		})
+	}
+}
+
+func TestParseConfigMetricsBindAddress(t *testing.T) {
+	tests := []struct {
+		value       string
+		wantEnabled bool
+	}{
+		{value: "", wantEnabled: false},
+		{value: "0", wantEnabled: false},
+		{value: ":8082", wantEnabled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Setenv("NAMESPACE", "everest-system")
+			t.Setenv("METRICS_BIND_ADDRESS", tt.value)
+			c, err := ParseConfig()
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantEnabled, c.MetricsEnabled())
+		})
+	}
+}
