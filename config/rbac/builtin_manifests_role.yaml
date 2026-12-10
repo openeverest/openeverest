@@ -1,0 +1,49 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: builtin-manifests-role
+rules:
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
+  verbs:
+  - create
+  - get
+- apiGroups:
+  - admissionregistration.k8s.io
+  resourceNames:
+  - lifecycle-actor-authoring.openeverest.io
+  - lifecycle-event-authoring.openeverest.io
+  - monitoringdestination-in-use.monitoring.openeverest.io
+  - secret-in-use.openeverest.io
+  - secret-reference.openeverest.io
+  resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
+  verbs:
+  - patch
+- apiGroups:
+  - admissionregistration.k8s.io
+  resourceNames:
+  - secret-in-use.openeverest.io
+  resources:
+  - validatingadmissionpolicybindings
+  verbs:
+  - delete
+- apiGroups:
+  - backup.openeverest.io
+  resources:
+  - backupstorageclasses
+  verbs:
+  - create
+  - get
+- apiGroups:
+  - backup.openeverest.io
+  resourceNames:
+  - s3
+  resources:
+  - backupstorageclasses
+  verbs:
+  - patch

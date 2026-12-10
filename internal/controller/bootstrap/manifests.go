@@ -34,22 +34,31 @@ import (
 //go:embed lifecycle_policies.yaml.tmpl
 var lifecyclePoliciesTemplate string
 
+// ManifestOptions identifies the installation-specific identities and
+// optional features used to render the built-in policies.
+type ManifestOptions struct {
+	Namespace                string
+	ControllerServiceAccount string
+	APIServerServiceAccount  string
+	SecretProtection         bool
+}
+
 // BuiltinManifests returns the cluster-scoped objects this version of
-// OpenEverest defines, for an OpenEverest running in namespace: the
-// admission policies of config/policy, those on lifecycle provenance, and
-// the BackupStorageClasses of config/backupstorageclasses. Each policy comes
-// before its binding.
-func BuiltinManifests(namespace string) ([]*unstructured.Unstructured, error) {
+// OpenEverest defines.
+func BuiltinManifests(opts ManifestOptions) ([]*unstructured.Unstructured, error) {
 	policies, err := kustomizeResources(policy.Manifests)
 	if err != nil {
 		return nil, fmt.Errorf("config/policy: %w", err)
+	}
+	if !opts.SecretProtection {
+		policies = withoutObject(policies, "ValidatingAdmissionPolicyBinding", "secret-in-use.openeverest.io")
 	}
 	lifecyclePolicies, err := template.New("lifecycle").Parse(lifecyclePoliciesTemplate)
 	if err != nil {
 		return nil, fmt.Errorf("parse the lifecycle policies: %w", err)
 	}
 	var lifecycle bytes.Buffer
-	if err := lifecyclePolicies.Execute(&lifecycle, struct{ Namespace string }{namespace}); err != nil {
+	if err := lifecyclePolicies.Execute(&lifecycle, opts); err != nil {
 		return nil, fmt.Errorf("render the lifecycle policies: %w", err)
 	}
 	lifecycleObjs, err := decodeAll(lifecycle.Bytes())
@@ -61,6 +70,20 @@ func BuiltinManifests(namespace string) ([]*unstructured.Unstructured, error) {
 		return nil, fmt.Errorf("config/backupstorageclasses: %w", err)
 	}
 	return append(append(policies, lifecycleObjs...), classes...), nil
+}
+
+func withoutObject(
+	objs []*unstructured.Unstructured,
+	kind string,
+	name string,
+) []*unstructured.Unstructured {
+	filtered := make([]*unstructured.Unstructured, 0, len(objs))
+	for _, obj := range objs {
+		if obj.GetKind() != kind || obj.GetName() != name {
+			filtered = append(filtered, obj)
+		}
+	}
+	return filtered
 }
 
 // kustomizeResources decodes the files the kustomization.yaml of fsys lists,
