@@ -401,7 +401,11 @@ func TestReview(t *testing.T) {
 			name:      "a create the own checks deny falls back to a readable preset",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db2", "instancePreset", "standard", "sourceInstance", "db1"),
-			want:      itemError(reviewNotImplemented, ""),
+			want: conditional(
+				missing(dataSourceField, "restores", "create", "prod/dev/db2"),
+				missing(storagesField, "backups", "create", "prod/dev/db2"),
+				missing(volumeSnapshotField, "backups", "create", "prod/dev/db2"),
+			),
 		},
 		{
 			name:      "a create the own checks deny keeps their denial for an unreadable preset",

@@ -39,7 +39,8 @@ import (
 // presetReviewPolicy is the policy the preset tests ask about: alice may
 // create instances in prod/presets only from a preset, and may read some
 // of the presets there, every preset of prod/team and every cluster preset
-// of prod. She may create any instance in prod/dev.
+// of prod. She may create any instance in prod/dev, and read its standard
+// and monitored presets.
 //
 //nolint:gochecknoglobals // a constant policy
 var presetReviewPolicy = newPolicy(
@@ -58,6 +59,8 @@ var presetReviewPolicy = newPolicy(
 	"p, role:preset, instances, create-from-preset, elsewhere/presets/*",
 	"p, role:preset, instance-presets, read, elsewhere/presets/*",
 	"p, role:dev, instances, create, prod/dev/*",
+	"p, role:dev, instance-presets, read, prod/dev/standard",
+	"p, role:dev, instance-presets, read, prod/dev/monitored",
 	"g, alice, role:preset",
 	"g, alice, role:dev",
 )
@@ -120,6 +123,8 @@ func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, pro
 //     secret she may not read, and large is one she may not read at all;
 //   - in prod/team, gone pins nothing to check, and has the name of a
 //     preset prod/presets does not have;
+//   - in prod/dev, standard pins nothing to check, and monitored sends to
+//     destinations alice may not read;
 //   - in prod, the cluster preset standard pins nothing to check, pitr
 //     recovers an instance's stream alice may not read, and restored
 //     seeds from a backup.
@@ -165,6 +170,8 @@ func newFakePresets() *fakePresets {
 			instancePreset("presets", "seeded", seeded),
 			instancePreset("presets", "large", mysql),
 			instancePreset("team", "gone", mysql),
+			instancePreset("dev", "standard", mysql),
+			instancePreset("dev", "monitored", monitored),
 		},
 		clusterPresets: []corev1alpha1.ClusterInstancePreset{
 			clusterPreset("standard", mysql),
@@ -230,10 +237,43 @@ func TestReview_PresetCopy(t *testing.T) {
 			want:   denied(missing("", "instances", "create-from-preset", "prod/staging/x")),
 		},
 		{
-			name:   "a caller who may create anyway is answered without a read",
+			name:   "a copy the create checks deny falls back to the preset",
+			params: params("cluster", "prod", "namespace", "dev", "name", "x", "instancePreset", "standard", "sourceInstance", "db1"),
+			want: conditional(
+				refDenied(dataSourceField, "backups", "read", "prod/dev/db1"),
+				refDenied(dataSourceField, "instances", "read-connection", "prod/dev/db1"),
+				missing(dataSourceField, "restores", "create", "prod/dev/x"),
+				missing("spec.backup.storages", "backups", "create", "prod/dev/x"),
+				missing("spec.backup.volumeSnapshot", "backups", "create", "prod/dev/x"),
+			),
+			wantLists: [2]int32{1, 0},
+		},
+		{
+			// As the handler tells, the copy is denied by the create checks.
+			name:   "a copy the create checks and the preset deny is denied as the create checks deny it",
+			params: params("cluster", "prod", "namespace", "dev", "name", "x", "instancePreset", "monitored"),
+			want: denied(
+				refDenied("spec.monitoring.destinations[0].destinationRef.name", "monitoring-destinations", "read", "prod/dev/pmm"),
+				refDenied("spec.monitoring.destinations[1].destinationRef.name", "monitoring-destinations", "read", "prod/dev/grafana"),
+				refDenied("spec.providerRef.name", "providers", "read", "prod/mysql"),
+			),
+			wantLists: [2]int32{1, 0},
+		},
+		{
+			name:   "a copy the create checks deny keeps their denial for an unreadable preset",
+			params: params("cluster", "prod", "namespace", "dev", "name", "x", "instancePreset", "small", "sourceInstance", "db1"),
+			want: denied(
+				refDenied(dataSourceField, "backups", "read", "prod/dev/db1"),
+				refDenied(dataSourceField, "instances", "read-connection", "prod/dev/db1"),
+				missing(dataSourceField, "restores", "create", "prod/dev/x"),
+			),
+		},
+		{
+			name:   "a caller with create is answered from the create checks without a read of a preset it can't read",
 			params: params("cluster", "prod", "namespace", "dev", "name", "x", "instancePreset", "small"),
 			want: conditional(
 				missing("spec.backup.storages", "backups", "create", "prod/dev/x"),
+				missing("spec.backup.volumeSnapshot", "backups", "create", "prod/dev/x"),
 				missing(dataSourceField, "restores", "create", "prod/dev/x"),
 			),
 		},
@@ -422,7 +462,8 @@ func TestReview_PresetReadFails(t *testing.T) {
 }
 
 // TestReviewCopiesEveryPresetHook checks that a review of a preset copy
-// runs a check for every hook on an operation's preset path.
+// runs a check for every hook on an operation's preset path and, when the
+// own grant falls back to it, on its own path.
 func TestReviewCopiesEveryPresetHook(t *testing.T) {
 	t.Parallel()
 
@@ -432,6 +473,12 @@ func TestReviewCopiesEveryPresetHook(t *testing.T) {
 		}
 		for _, name := range op.Alternative.Hooks {
 			assert.Contains(t, copyChecks, name, "operation %s's preset path names hook %s, which a review of a copy does not run", op.ID, name)
+		}
+		if !op.Alternative.Fallback {
+			continue
+		}
+		for _, name := range op.Hooks {
+			assert.Contains(t, copyChecks, name, "operation %s falls back to its preset path from hook %s, which a review of a copy does not run", op.ID, name)
 		}
 	}
 }

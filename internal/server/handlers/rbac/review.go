@@ -193,6 +193,14 @@ type itemReview struct {
 	// preset is the preset the item asks to copy, once only the read of it
 	// is left to decide (review_preset.go).
 	preset *presetCopy
+	// fallback is the answer of the own checks, which stands if the
+	// alternative they fall back to denies too.
+	fallback *ownAnswer
+}
+
+// ownAnswer is what the own checks of an item found.
+type ownAnswer struct {
+	reasons, conditions []handlers.Cause
 }
 
 // review answers item.
@@ -348,8 +356,8 @@ func (ir *itemReview) requirements() []rbac.Requirement {
 
 // decide decides a bound item in the order enforcement does: the own grant,
 // or the alternative when that is denied and applies; then requirements;
-// then conditions; then, when they deny, the alternative if the own grant
-// opens it too. Denials after the own grant are collected, so the item
+// then conditions; then, unless they allow it outright, the alternative if
+// the own grant opens it too. Denials after the own grant are collected, so the item
 // names everything it lacks, like the 403 of the request.
 func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	object, _ := ir.object.Render(ir.params, nil)
@@ -374,33 +382,51 @@ func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	if err := ir.hooks(ir.op.Hooks); err != nil {
 		return err
 	}
-	if alt := ir.op.Alternative; alt != nil && alt.Fallback && len(ir.reasons) > 0 && alt.When.Holds(ir.params) {
+	if alt := ir.op.Alternative; alt != nil && alt.Fallback && alt.When.Holds(ir.params) && (len(ir.reasons) > 0 || len(ir.conditions) > 0) {
 		return ir.decideFallback(ctx, alt)
 	}
 	return nil
 }
 
-// decideFallback decides an item the own grant's checks deny by the
-// alternative the own grant opens too: a caller with instances:create may
-// create an exact copy of a preset it can read, whatever the preset pins.
-// As in enforcement, the item is denied as the own checks deny it when the
-// alternative's deny it too. Otherwise the alternative allows it, and what
-// the own checks deny becomes a condition, which a body the alternative
-// does not allow, such as an edited copy, needs. Whether the alternative
-// allows it depends on the preset, which is not read yet
-// (openeverest#3815).
+// decideFallback decides an item the own grant's checks do not allow
+// outright by the alternative the own grant opens too: a caller with
+// instances:create may create an exact copy of a preset it can read,
+// whatever the preset pins. Unmet conditions count, as the copy may meet
+// them. As in enforcement, the own answer stands when the alternative
+// denies too. Otherwise the alternative allows the item, and what the own
+// checks found becomes the conditions of a body it does not allow, such as
+// an edited copy. A preset is read with the other items' first
+// (review_preset.go).
 func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative) *api.SelfAccessReviewError {
-	own := ir.reasons
-	ir.reasons = nil
+	ir.fallback = &ownAnswer{reasons: ir.reasons, conditions: ir.conditions}
+	ir.reasons, ir.conditions = nil, nil
 	if err := ir.require(ctx, alt.Requires); err != nil {
 		return err
 	}
 	if len(ir.reasons) > 0 {
-		ir.reasons = own
+		ir.denyFallback()
 		return nil
 	}
-	ir.conditions = append(ir.conditions, own...)
-	return ir.hooks(alt.Hooks)
+	if err := ir.hooks(alt.Hooks); err != nil {
+		return err
+	}
+	if ir.preset == nil {
+		ir.allowFallback()
+	}
+	return nil
+}
+
+// allowFallback answers an item the alternative allows after its own
+// checks did not: what they found is what a body the alternative does not
+// allow needs.
+func (ir *itemReview) allowFallback() {
+	ir.conditions = append(slices.Clone(ir.fallback.reasons), ir.fallback.conditions...)
+}
+
+// denyFallback answers an item the alternative denies too, as its own
+// checks did, as enforcement tells only their denial.
+func (ir *itemReview) denyFallback() {
+	ir.reasons, ir.conditions = ir.fallback.reasons, ir.fallback.conditions
 }
 
 // decideAlternative decides an item whose own grant is denied by the

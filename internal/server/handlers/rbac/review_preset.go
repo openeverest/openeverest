@@ -31,10 +31,15 @@ import (
 
 // A preset card asks whether the caller may create an exact copy of a
 // preset, with everything it pins: createInstance with instancePreset or
-// clusterInstancePreset (spec 013 §4.10). A caller who may create the
-// instance anyway is answered from the table like any other create. For
-// one who may only create from the preset, the answer depends on what the
-// preset pins, so the review reads it: the one read a review makes.
+// clusterInstancePreset (spec 013 §4.10). A caller whose instances:create
+// allows the instance outright is answered from the table like any other
+// create. For one who may only create from the preset, or whose create
+// checks deny or list conditions the copy may meet, the answer depends on
+// what the preset pins, so the review reads it: the one read a review
+// makes. instances:create opens the preset path too (openeverest#3563):
+// a copy it allows is conditional, with what the create checks found as
+// the conditions of an edit, and a copy it denies is answered as the
+// create checks answered it, as the handler tells only their denial.
 //
 // Every item is first decided up to that read: instances:create-from-preset
 // on the new instance, then read on the preset. The presets left to read
@@ -226,10 +231,10 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1
 	}
 	spec, found := specs[p.presetKey]
 	if !found {
-		ir.reasons = append(ir.reasons, causesOf(withField(notFoundOrDenied(), p.field()))...)
+		ir.denyCopy(causesOf(withField(notFoundOrDenied(), p.field())))
 		return nil
 	}
-	if failure := ir.copyNeedsSource(p, spec); failure != nil {
+	if failure := ir.copyNeedsSource(p, spec, p.scope.kind == clusterInstancePresetKind); failure != nil {
 		return failure
 	}
 
@@ -241,19 +246,32 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1
 		},
 		Spec: spec,
 	}
-	h := ir.checker()
-	var denied denials
-	for _, name := range ir.op.Alternative.Hooks {
-		check, ok := copyChecks[name]
-		if !ok {
-			return &api.SelfAccessReviewError{Reason: reviewInternalError, Message: fmt.Sprintf("operation %s names hook %s, which reviews of a preset copy do not run", ir.op.ID, name)}
+	presetDenied, presetCauses, failure := ir.checkCopy(ctx, ir.op.Alternative.Hooks, copied)
+	switch {
+	case failure != nil:
+		return failure
+	case !presetDenied && ir.fallback != nil:
+		ir.allowFallback()
+		return nil
+	case presetDenied && ir.fallback == nil:
+		ir.reasons = append(ir.reasons, presetCauses...)
+		return nil
+	case presetDenied:
+		// Denied as the copy, rather than the item's params, fails the
+		// create checks, which is what the handler tells. They check the
+		// source of a data source of either kind of preset.
+		if failure := ir.copyNeedsSource(p, spec, true); failure != nil {
+			return failure
 		}
-		if err := denied.add(check(ctx, h, ir, copied)); err != nil {
-			return policyError(err)
+		ownDenied, ownCauses, failure := ir.checkCopy(ctx, ir.op.Hooks, copied)
+		switch {
+		case failure != nil:
+			return failure
+		case !ownDenied:
+			ir.allowFallback()
+		default:
+			ir.reasons = append(ir.reasons, ownCauses...)
 		}
-	}
-	if err := denied.err(); err != nil {
-		ir.reasons = append(ir.reasons, causesOf(err)...)
 		return nil
 	}
 
@@ -265,16 +283,45 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1
 	return nil
 }
 
-// copyNeedsSource returns the error of an item whose copy of a cluster
-// preset seeds from a backup without naming, as sourceInstance, the
-// instance the backup was taken from. The handler reads it from the
+// checkCopy runs, on copied, the RBAC handler's own check of each hook,
+// and returns whether they deny it, with the causes of the denial.
+func (ir *itemReview) checkCopy(ctx context.Context, hooks []string, copied *corev1alpha1.Instance) (bool, []handlers.Cause, *api.SelfAccessReviewError) {
+	h := ir.checker()
+	var denied denials
+	for _, name := range hooks {
+		check, ok := copyChecks[name]
+		if !ok {
+			return false, nil, &api.SelfAccessReviewError{Reason: reviewInternalError, Message: fmt.Sprintf("operation %s names hook %s, which reviews of a preset copy do not run", ir.op.ID, name)}
+		}
+		if err := denied.add(check(ctx, h, ir, copied)); err != nil {
+			return false, nil, policyError(err)
+		}
+	}
+	err := denied.err()
+	return err != nil, causesOf(err), nil
+}
+
+// denyCopy denies the item's copy for causes or, when the item fell back to
+// the preset, as its own checks did.
+func (ir *itemReview) denyCopy(causes []handlers.Cause) {
+	if ir.fallback != nil {
+		ir.denyFallback()
+		return
+	}
+	ir.reasons = append(ir.reasons, causes...)
+}
+
+// copyNeedsSource returns the error of an item whose copy seeds from a
+// backup without naming, as sourceInstance, the instance the backup was
+// taken from, when checksSource says the checks to run read it: those of a
+// cluster preset, or the create checks. The handler reads it from the
 // backup; a review reads nothing but presets, so it takes the source as
 // the item gives it, like the source of any clone. Without one, as for a
 // backup of an External storage, which has no instance, the review can't
 // answer yet, and the client dry-runs the instance instead.
-func (ir *itemReview) copyNeedsSource(p *presetCopy, spec corev1alpha1.InstanceSpec) *api.SelfAccessReviewError {
+func (ir *itemReview) copyNeedsSource(p *presetCopy, spec corev1alpha1.InstanceSpec, checksSource bool) *api.SelfAccessReviewError {
 	ds := spec.DataSource
-	if p.scope.kind != clusterInstancePresetKind || ds == nil || ds.Backup == nil || ir.params["sourceInstance"] != "" {
+	if !checksSource || ds == nil || ds.Backup == nil || ir.params["sourceInstance"] != "" {
 		return nil
 	}
 	return &api.SelfAccessReviewError{
@@ -298,6 +345,10 @@ var copyChecks = map[string]copyCheck{
 	"monitoringDestinationsReadable": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error {
 		return h.enforceReadMonitoringDestinations(ctx, ir.params["cluster"], copied.GetNamespace(), copied.Spec.Monitoring, nil)
 	},
+	// The create checks, which a copy falls back from.
+	"instanceReferencesAuthorized": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error {
+		return h.ensureCopiedReferencesAuthorized(ctx, ir.params["cluster"], copied, ir.params["sourceInstance"])
+	},
 	"userSecretReadable": func(ctx context.Context, h *rbacHandler, ir *itemReview, copied *corev1alpha1.Instance) error {
 		return h.ensureUserSecretReadable(ctx, ir.params["cluster"], copied.GetNamespace(), nil, copied.Spec)
 	},
@@ -309,6 +360,30 @@ var copyChecks = map[string]copyCheck{
 		}
 		return h.ensureCopiedDataSourceReadable(ctx, ir.params["cluster"], copied, ir.params["sourceInstance"])
 	},
+}
+
+// ensureCopiedReferencesAuthorized checks copied as
+// ensureInstanceReferencesAuthorized does on the create path, without
+// reading the backup its data source names: origin is the instance the
+// backup was taken from.
+func (h *rbacHandler) ensureCopiedReferencesAuthorized(ctx context.Context, cluster string, copied *corev1alpha1.Instance, origin string) error {
+	namespace, name := copied.GetNamespace(), copied.GetName()
+	withoutSource := *copied.Spec.DeepCopy()
+	withoutSource.DataSource = nil
+	var denied denials
+	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, namespace, name, nil, withoutSource, true)); err != nil {
+		return err
+	}
+	if copied.Spec.DataSource != nil {
+		object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
+		if err := denied.add(h.requireAt(ctx, dataSourceField, rbac.ResourceRestores, rbac.ActionCreate, object)); err != nil {
+			return err
+		}
+		if err := denied.add(h.ensureCopiedDataSourceReadable(ctx, cluster, copied, origin)); err != nil {
+			return err
+		}
+	}
+	return denied.err()
 }
 
 // ensureCopiedDataSourceReadable checks the data source of copied as
