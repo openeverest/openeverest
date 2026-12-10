@@ -15,9 +15,7 @@
 // Package inflight limits how many requests each caller has in flight.
 package inflight
 
-import (
-	"sync"
-)
+import "sync"
 
 // Limiter counts the requests in flight per key and refuses one above the
 // limit. Unlike a rate limiter it never refuses a caller whose earlier
