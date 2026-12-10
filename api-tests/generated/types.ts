@@ -1400,6 +1400,7 @@ export interface components {
             reasons?: components["schemas"]["APIErrorCause"][];
             /**
              * @description On `conditional`, and on an `all` or `some` scope, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
+             *     `field` is a path of the core API at the granularity the server decides on, such as `spec.backup.storages` for every storage entry, and never holds an index: a client resolves it against the form of the provider it renders, such as its `uiSchema`.
              *     A condition already met for the whole scope is not listed.
              */
             conditions?: components["schemas"]["SelfAccessReviewCondition"][];
@@ -1420,7 +1421,7 @@ export interface components {
         SelfAccessReviewError: {
             /**
              * @description `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
-             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, or `InternalError` when the policy could not be evaluated.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, or `InternalError` when the policy could not be evaluated. It is never a denial: a client renders what the item asks about as unknown, and asks again.
              * @example InvalidRequest
              */
             reason: string;
