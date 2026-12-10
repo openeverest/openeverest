@@ -15,20 +15,30 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
+	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
+	"github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // reviewBody returns a review request with n items, the first expanded of
@@ -45,14 +55,54 @@ func reviewBody(n, expanded int) string {
 	return `{"items": [` + strings.Join(items, ",") + `]}`
 }
 
-// TestCreateSelfAccessReview checks the contract this version keeps for a
-// review: a malformed request is answered 400, and any other 501, until the
-// answers are implemented (openeverest#3813).
-func TestCreateSelfAccessReview(t *testing.T) {
-	t.Parallel()
-
+// newReviewServer returns an echo server that answers reviews through the
+// OpenAPI validator and the handler chain, RBAC included, for alice, who
+// holds policy.
+func newReviewServer(t *testing.T, policy string) *echo.Echo {
+	t.Helper()
 	swagger, err := api.GetSpec()
 	require.NoError(t, err)
+
+	log := zap.NewNop().Sugar()
+	kc := kubernetes.NewEmpty(log, "test-ns").WithKubernetesClient(fakeclient.NewClientBuilder().
+		WithScheme(kubernetes.CreateScheme()).
+		WithObjects(&corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: common.EverestRBACConfigMapName},
+			Data:       map[string]string{"enabled": "true", "policy.csv": policy},
+		}).
+		Build(),
+	)
+	authorizer, err := rbac.NewAuthorizer(t.Context(), kc, log)
+	require.NoError(t, err)
+
+	s := &EverestServer{l: log, handler: newHandlerChain(rbachandler.New(log, authorizer), valhandler.New(log, nil), k8shandler.New(log, nil, ""))}
+	e := echo.New()
+	e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
+	signedIn := func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			token := &jwt.Token{Claims: jwt.MapClaims{"sub": "alice", "iss": "test"}}
+			ctx := context.WithValue(c.Request().Context(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
+			c.SetRequest(c.Request().WithContext(ctx))
+			return next(c)
+		}
+	}
+	e.Group("/v1", signedIn, requestValidator(swagger)).POST("/self-access-reviews", s.CreateSelfAccessReview)
+	return e
+}
+
+func postReview(t *testing.T, e *echo.Echo, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/self-access-reviews", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	return rec
+}
+
+// TestCreateSelfAccessReview checks that a malformed review request is
+// answered 400, and any other 200 with every item answered.
+func TestCreateSelfAccessReview(t *testing.T) {
+	t.Parallel()
 
 	tests := []struct {
 		name     string
@@ -60,17 +110,19 @@ func TestCreateSelfAccessReview(t *testing.T) {
 		wantCode int
 		// wantError is part of the message of the error.
 		wantError string
+		wantItems int
 	}{
 		{
 			name:      "within the caps",
 			body:      reviewBody(256, 4),
-			wantCode:  http.StatusNotImplemented,
-			wantError: "does not answer self-access reviews yet",
+			wantCode:  http.StatusOK,
+			wantItems: 256,
 		},
 		{
-			name:     "an unknown operation is not malformed",
-			body:     `{"items": [{"id": "a", "operation": "noSuchOperation", "params": {"anything": "x"}, "expand": "galaxy"}]}`,
-			wantCode: http.StatusNotImplemented,
+			name:      "an unknown operation is not malformed",
+			body:      `{"items": [{"id": "a", "operation": "noSuchOperation", "params": {"anything": "x"}, "expand": "galaxy"}]}`,
+			wantCode:  http.StatusOK,
+			wantItems: 1,
 		},
 		{
 			name:     "more than 256 items",
@@ -104,19 +156,53 @@ func TestCreateSelfAccessReview(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			log := zap.NewNop().Sugar()
-			s := &EverestServer{l: log, handler: newHandlerChain(valhandler.New(log, nil), k8shandler.New(log, nil, ""))}
-			e := echo.New()
-			e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
-			e.Group("/v1", requestValidator(swagger)).POST("/self-access-reviews", s.CreateSelfAccessReview)
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/self-access-reviews", strings.NewReader(tt.body))
-			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-			rec := httptest.NewRecorder()
-			e.ServeHTTP(rec, req)
-
+			rec := postReview(t, newReviewServer(t, ""), tt.body)
 			assert.Equal(t, tt.wantCode, rec.Code, rec.Body.String())
 			assert.Contains(t, rec.Body.String(), tt.wantError)
+			if tt.wantCode != http.StatusOK {
+				return
+			}
+			var got api.SelfAccessReview
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Len(t, got.Items, tt.wantItems)
 		})
 	}
+}
+
+// TestCreateSelfAccessReview_Answers checks the answers a request gets
+// through the whole chain, as JSON.
+func TestCreateSelfAccessReview_Answers(t *testing.T) {
+	t.Parallel()
+
+	policy := `p, role:dev, instances, create, prod/dev/*
+p, role:dev, backups, delete, prod/dev/db1
+g, alice, role:dev`
+	body := `{"items": [
+		{"id": "create", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev"}},
+		{"id": "form", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev", "name": "db1"}},
+		{"id": "row", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-1", "instance": "db2"}},
+		{"id": "mine", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-2", "instance": "db1"}},
+		{"id": "plugin", "operation": "noSuchOperation", "params": {"cluster": "prod"}}
+	]}`
+	rec := postReview(t, newReviewServer(t, policy), body)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	want := `{"items": [
+		{"id": "create", "decision": "error", "error": {"reason": "NotImplemented", "field": "params.name",
+			"message": "name is unbound, and scope answers are not implemented yet (openeverest/openeverest#3814)"}},
+		{"id": "form", "decision": "conditional", "conditions": [
+			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/db1", "field": "spec.backup.storages",
+				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]},
+			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/db1", "field": "spec.backup.volumeSnapshot",
+				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]},
+			{"reason": "MissingPermission", "message": "missing restores:create:prod/dev/db1", "field": "spec.dataSource",
+				"required": [{"resource": "restores", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]}
+		]},
+		{"id": "row", "decision": "denied", "reasons": [
+			{"reason": "MissingPermission", "message": "missing backups:delete:prod/dev/db2",
+				"required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db2"}]}
+		]},
+		{"id": "mine", "decision": "allowed"},
+		{"id": "plugin", "decision": "error", "error": {"reason": "InvalidRequest", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
+	]}`
+	assert.JSONEq(t, want, rec.Body.String())
 }
