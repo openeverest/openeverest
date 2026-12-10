@@ -115,6 +115,7 @@ var reviewHooks = map[string]reviewHookKind{
 	"presetReferencesAuthorized":     hookOnBody,
 	"setsDataSource":                 hookConditionPredicate,
 	"startsBackups":                  hookConditionPredicate,
+	"startsVolumeSnapshotBackups":    hookConditionPredicate,
 	"storageClassReadable":           hookOnBody,
 	"userSecretReadable":             hookOnBody,
 }
@@ -305,7 +306,8 @@ func (ir *itemReview) requirements() []rbac.Requirement {
 
 // decide decides a bound item in the order enforcement does: the own grant,
 // or the alternative when that is denied and applies; then requirements;
-// then conditions. Denials after the own grant are collected, so the item
+// then conditions; then, when they deny, the alternative if the own grant
+// opens it too. Denials after the own grant are collected, so the item
 // names everything it lacks, like the 403 of the request.
 func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	object, _ := ir.object.Render(ir.params, nil)
@@ -326,7 +328,36 @@ func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	if err := ir.conditional(ctx); err != nil {
 		return err
 	}
-	return ir.hooks(ir.op.Hooks)
+	if err := ir.hooks(ir.op.Hooks); err != nil {
+		return err
+	}
+	if alt := ir.op.Alternative; alt != nil && alt.Fallback && len(ir.reasons) > 0 && alt.When.Holds(ir.params) {
+		return ir.decideFallback(ctx, alt)
+	}
+	return nil
+}
+
+// decideFallback decides an item the own grant's checks deny by the
+// alternative the own grant opens too: a caller with instances:create may
+// create an exact copy of a preset it can read, whatever the preset pins.
+// As in enforcement, the item is denied as the own checks deny it when the
+// alternative's deny it too. Otherwise the alternative allows it, and what
+// the own checks deny becomes a condition, which a body the alternative
+// does not allow, such as an edited copy, needs. Whether the alternative
+// allows it depends on the preset, which is not read yet
+// (openeverest#3815).
+func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative) *api.SelfAccessReviewError {
+	own := ir.reasons
+	ir.reasons = nil
+	if err := ir.require(ctx, alt.Requires); err != nil {
+		return err
+	}
+	if len(ir.reasons) > 0 {
+		ir.reasons = own
+		return nil
+	}
+	ir.conditions = append(ir.conditions, own...)
+	return ir.hooks(alt.Hooks)
 }
 
 // decideAlternative decides an item whose own grant is denied by the

@@ -192,6 +192,8 @@ g, alice, role:dev`
 		{"id": "form", "decision": "conditional", "conditions": [
 			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/db1", "field": "spec.backup.storages",
 				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]},
+			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/db1", "field": "spec.backup.volumeSnapshot",
+				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]},
 			{"reason": "MissingPermission", "message": "missing restores:create:prod/dev/db1", "field": "spec.dataSource",
 				"required": [{"resource": "restores", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]}
 		]},

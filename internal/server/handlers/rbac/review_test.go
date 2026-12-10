@@ -32,8 +32,9 @@ import (
 )
 
 // reviewPolicy is the policy the review tests ask about: alice may work
-// with the db1 instance of prod/dev, create any instance there, and create
-// instances in prod/presets only from the small preset.
+// with the db1 instance of prod/dev, create any instance there, read the
+// standard preset there, and create instances in prod/presets only from
+// the small preset.
 //
 //nolint:gochecknoglobals // a constant policy
 var reviewPolicy = newPolicy(
@@ -52,6 +53,7 @@ var reviewPolicy = newPolicy(
 	"p, role:dev, backup-imports, read, prod/dev/*",
 	"p, role:dev, secrets, use, prod/dev/creds",
 	"p, role:dev, plugins, use, prod/audit",
+	"p, role:dev, instance-presets, read, prod/dev/standard",
 	"p, role:preset, instances, create-from-preset, prod/presets/*",
 	"p, role:preset, instance-presets, read, prod/presets/small",
 	"g, alice, role:dev",
@@ -162,10 +164,11 @@ func TestReview(t *testing.T) {
 	t.Parallel()
 
 	const (
-		presetField        = "metadata.annotations[openeverest.io/instance-preset]"
-		clusterPresetField = "metadata.annotations[openeverest.io/cluster-instance-preset]"
-		storagesField      = "spec.backup.storages"
-		dataSourceField    = "spec.dataSource"
+		presetField         = "metadata.annotations[openeverest.io/instance-preset]"
+		clusterPresetField  = "metadata.annotations[openeverest.io/cluster-instance-preset]"
+		storagesField       = "spec.backup.storages"
+		volumeSnapshotField = "spec.backup.volumeSnapshot"
+		dataSourceField     = "spec.dataSource"
 	)
 	tests := []struct {
 		name      string
@@ -361,6 +364,7 @@ func TestReview(t *testing.T) {
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db5"),
 			want: conditional(
 				missing(storagesField, "backups", "create", "prod/dev/db5"),
+				missing(volumeSnapshotField, "backups", "create", "prod/dev/db5"),
 				missing(dataSourceField, "restores", "create", "prod/dev/db5"),
 			),
 		},
@@ -368,7 +372,10 @@ func TestReview(t *testing.T) {
 			name:      "a clone lists only the condition its source does not imply",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db3", "sourceInstance", "db1", "sourceBackup", "nightly"),
-			want:      conditional(missing(storagesField, "backups", "create", "prod/dev/db3")),
+			want: conditional(
+				missing(storagesField, "backups", "create", "prod/dev/db3"),
+				missing(volumeSnapshotField, "backups", "create", "prod/dev/db3"),
+			),
 		},
 		{
 			name:      "an update with every condition met",
@@ -389,6 +396,18 @@ func TestReview(t *testing.T) {
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db1", "instancePreset", "large"),
 			want:      allowed(),
+		},
+		{
+			name:      "a create the own checks deny falls back to a readable preset",
+			operation: "createInstance",
+			params:    params("cluster", "prod", "namespace", "dev", "name", "db2", "instancePreset", "standard", "sourceInstance", "db1"),
+			want:      itemError(reviewNotImplemented, ""),
+		},
+		{
+			name:      "a create the own checks deny keeps their denial for an unreadable preset",
+			operation: "createInstance",
+			params:    params("cluster", "prod", "namespace", "dev", "name", "db2", "instancePreset", "large", "sourceInstance", "db1"),
+			want:      denied(missing(dataSourceField, "restores", "create", "prod/dev/db2")),
 		},
 		{
 			name:      "a create without create-from-preset",
