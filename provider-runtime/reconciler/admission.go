@@ -135,7 +135,8 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 // check runs the validation pipeline on in and checks it against the
 // BackupClass it names, reading the class's compatibility with the provider
 // from its status.providers: Incompatible is an error, a missing class or
-// one that is Pending a warning.
+// one that is Pending a warning, as is a volume snapshot configuration the
+// class does not support.
 func (a *instanceAdmission) check(
 	ctx context.Context, in, old *v1alpha1.Instance, provider *v1alpha1.Provider,
 ) (field.ErrorList, []string, error) {
@@ -163,6 +164,11 @@ func (a *instanceAdmission) check(
 		warnings = append(warnings, fmt.Sprintf("backup class %s is pending for provider %s, which holds the instance until it is compatible: %s",
 			name, a.provider.Name(), backupclass.VerdictDetail(v),
 		))
+	}
+	// Like a storage entry, a volume snapshot configuration the class does
+	// not support is held rather than rejected, so only a warning here.
+	if reason, message := backupclass.VolumeSnapshotIssue(in, class); reason != "" {
+		warnings = append(warnings, fmt.Sprintf("spec.backup.volumeSnapshot is not applied: %s", message))
 	}
 	errs = append(errs, backupclass.LimitErrors(in, class)...)
 	return append(errs, backupclass.PITRErrors(in, class)...), warnings, nil

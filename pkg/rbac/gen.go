@@ -16,4 +16,4 @@
 
 package rbac
 
-//go:generate go run -C ../.. hack/gen-rbac-resources/main.go
+//go:generate go run -C ../.. ./hack/gen-authz

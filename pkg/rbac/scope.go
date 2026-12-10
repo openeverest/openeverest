@@ -80,9 +80,9 @@ func scopeParams(arity int) []string {
 	case arityGlobal:
 		return []string{"name"}
 	case arityClusterScoped:
-		return []string{"cluster", "name"}
+		return []string{"cluster", "name"} //nolint:goconst // the params of a template, as the table names them
 	default:
-		return []string{"cluster", "namespace", "name"}
+		return []string{"cluster", "namespace", "name"} //nolint:goconst // the params of a template, as the table names them
 	}
 }
 
@@ -108,7 +108,7 @@ func operationOf(req ScopeRequest) (OperationRequest, error) {
 		}
 	}
 	return OperationRequest{
-		Requirements: []Requirement{{Resource: req.Resource, Action: req.Action, Object: strings.Join(template, "/")}},
+		Requirements: []OperationCheck{{Resource: req.Resource, Action: req.Action, Object: strings.Join(template, "/")}},
 		Params:       bound,
 	}, nil
 }

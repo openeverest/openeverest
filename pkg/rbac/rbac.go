@@ -212,6 +212,10 @@ type User struct {
 	Subject string
 	Groups  []string
 	Kind    PrincipalKind
+	// Issuer is who vouches for the user's identity: the identity
+	// provider's issuer for a user who signed in with SSO, and
+	// session.SessionManagerClaimsIssuer for an OpenEverest account.
+	Issuer string
 	// Actor is set when the request carries a delegated user token: the
 	// plugin acting for Subject (spec 005 §4.12). Such a request is allowed
 	// only what Subject's policy and ActorPermissions both allow.
@@ -220,6 +224,12 @@ type User struct {
 	ActorUID string
 	// ActorPermissions are the acting plugin's current delegated permissions.
 	ActorPermissions []plugintoken.Permission
+}
+
+// IsSSO reports whether the user signed in with SSO, rather than with an
+// OpenEverest account.
+func (u User) IsSSO() bool {
+	return u.Issuer != session.SessionManagerClaimsIssuer
 }
 
 // configMapTimeout bounds reading the RBAC ConfigMap for the CLI.
@@ -297,7 +307,10 @@ func GetUser(ctx context.Context) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	user := User{Subject: subject, Kind: PrincipalUser}
+	user := User{Subject: subject, Kind: PrincipalUser, Issuer: issuer}
+	if oidcIssuer, isSSO := claims[session.OIDCIssuerClaim].(string); isSSO && issuer == session.SessionManagerClaimsIssuer {
+		user.Issuer = oidcIssuer
+	}
 	switch kind {
 	case "":
 		user.Groups = getScopeValues(claims, []string{"groups"})

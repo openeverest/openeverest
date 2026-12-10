@@ -26,7 +26,7 @@ import {
 import { getValueByPath } from 'components/ui-generator/ui-component/utils/get-value-by-path';
 import { maskPasswordValue } from 'components/ui-generator/utils/display-value';
 import { getMapFieldDisplayRows } from 'components/ui-generator/utils/map-field';
-import { formatQuantity } from 'components/ui-generator/utils/quantity';
+import { formatFormQuantity } from 'components/ui-generator/utils/quantity';
 import {
   getToggleableMeta,
   isToggleableOn,
@@ -153,7 +153,7 @@ export const renderComponent = (
     displayValue = JSON.stringify(value);
   } else if (leafComponent.uiType === FieldType.Quantity) {
     displayValue =
-      formatQuantity(
+      formatFormQuantity(
         value,
         leafComponent.fieldParams.unit,
         leafComponent.fieldParams.unitLabel

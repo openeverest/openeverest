@@ -39,7 +39,7 @@ func TestScopeOperation(t *testing.T) {
 	)
 	createFrom := func(params map[string]string) OperationRequest {
 		return OperationRequest{
-			Requirements: []Requirement{
+			Requirements: []OperationCheck{
 				{Resource: ResourceInstances, Action: ActionCreate, Object: instance},
 				{Resource: ResourceInstances, Action: ActionRead, Object: source},
 			},
@@ -48,7 +48,7 @@ func TestScopeOperation(t *testing.T) {
 	}
 	sameName := func(params map[string]string) OperationRequest {
 		return OperationRequest{
-			Requirements: []Requirement{
+			Requirements: []OperationCheck{
 				{Resource: ResourceInstances, Action: ActionCreate, Object: instance},
 				{Resource: ResourceBackups, Action: ActionCreate, Object: instance},
 			},
@@ -155,7 +155,7 @@ func TestScopeOperation(t *testing.T) {
 			desc:   "a value in a template",
 			policy: []string{"p, alice, namespaces, read, prod/dev", "p, alice, instances, create, prod/dev/*"},
 			req: OperationRequest{
-				Requirements: []Requirement{
+				Requirements: []OperationCheck{
 					{Resource: ResourceNamespaces, Action: ActionRead, Object: "{cluster}/dev"},
 					{Resource: ResourceInstances, Action: ActionCreate, Object: "{cluster}/dev/{name}"},
 				},
@@ -167,7 +167,7 @@ func TestScopeOperation(t *testing.T) {
 			desc:   "a value in a template that no rule matches",
 			policy: []string{"p, alice, namespaces, read, prod/ops", "p, alice, instances, create, prod/dev/*"},
 			req: OperationRequest{
-				Requirements: []Requirement{
+				Requirements: []OperationCheck{
 					{Resource: ResourceNamespaces, Action: ActionRead, Object: "{cluster}/dev"},
 					{Resource: ResourceInstances, Action: ActionCreate, Object: "{cluster}/dev/{name}"},
 				},
@@ -178,7 +178,7 @@ func TestScopeOperation(t *testing.T) {
 			desc:   "a parameter named twice in one template",
 			policy: []string{"p, alice, instances, read, prod/a-*/*-b"},
 			req: OperationRequest{
-				Requirements: []Requirement{{Resource: ResourceInstances, Action: ActionRead, Object: "prod/{x}/{x}"}},
+				Requirements: []OperationCheck{{Resource: ResourceInstances, Action: ActionRead, Object: "prod/{x}/{x}"}},
 			},
 			want: ScopeSome,
 		},
@@ -186,7 +186,7 @@ func TestScopeOperation(t *testing.T) {
 			desc:   "a parameter named twice in one template, on patterns no value matches together",
 			policy: []string{"p, alice, instances, read, prod/a-*/b-*"},
 			req: OperationRequest{
-				Requirements: []Requirement{{Resource: ResourceInstances, Action: ActionRead, Object: "prod/{x}/{x}"}},
+				Requirements: []OperationCheck{{Resource: ResourceInstances, Action: ActionRead, Object: "prod/{x}/{x}"}},
 			},
 			want: ScopeNone,
 		},
@@ -242,23 +242,23 @@ func TestScopeOperation(t *testing.T) {
 		}{
 			{req: OperationRequest{}, want: "at least one requirement"},
 			{
-				req:  OperationRequest{Requirements: []Requirement{{Resource: "database-clusters", Action: ActionRead, Object: "{name}"}}},
+				req:  OperationRequest{Requirements: []OperationCheck{{Resource: "database-clusters", Action: ActionRead, Object: "{name}"}}},
 				want: "no scope tier",
 			},
 			{
-				req:  OperationRequest{Requirements: []Requirement{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}/{name}"}}},
+				req:  OperationRequest{Requirements: []OperationCheck{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}/{name}"}}},
 				want: "has 2 segments",
 			},
 			{
-				req:  OperationRequest{Requirements: []Requirement{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}//{name}"}}},
+				req:  OperationRequest{Requirements: []OperationCheck{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}//{name}"}}},
 				want: "neither a parameter nor a value",
 			},
 			{
-				req:  OperationRequest{Requirements: []Requirement{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}/dev-*/{name}"}}},
+				req:  OperationRequest{Requirements: []OperationCheck{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}/dev-*/{name}"}}},
 				want: "neither a parameter nor a value",
 			},
 			{
-				req:  OperationRequest{Requirements: []Requirement{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}/{1ns}/{name}"}}},
+				req:  OperationRequest{Requirements: []OperationCheck{{Resource: ResourceInstances, Action: ActionRead, Object: "{cluster}/{1ns}/{name}"}}},
 				want: "neither a parameter nor a value",
 			},
 			{
@@ -392,7 +392,7 @@ func everyRequirementAlone(tb testing.TB, sc scopeCase) ScopeResult {
 				params[param] = sc.req.Params[param]
 			}
 		}
-		got, err := snapshot.scopeOperation(sc.user, OperationRequest{Requirements: []Requirement{r}, Params: params})
+		got, err := snapshot.scopeOperation(sc.user, OperationRequest{Requirements: []OperationCheck{r}, Params: params})
 		require.NoError(tb, err)
 		if got == ScopeNone {
 			return ScopeNone
@@ -484,7 +484,7 @@ func genScopeCase(c chooser) scopeCase {
 				named[strings.Trim(template[i], "{}")] = struct{}{}
 			}
 		}
-		sc.req.Requirements = append(sc.req.Requirements, Requirement{
+		sc.req.Requirements = append(sc.req.Requirements, OperationCheck{
 			Resource: resource, Action: choose(c, scopeActions), Object: strings.Join(template, "/"),
 		})
 	}
