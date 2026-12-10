@@ -238,7 +238,7 @@ g, alice, role:preset`
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	want := `{"items": [
 		{"id": "card", "decision": "conditional", "conditions": [
-			{"reason": "MissingPermission", "message": "missing instances:create:main/presets/db1", "field": "spec",
+			{"reason": "MissingPermission", "message": "missing instances:create:main/presets/db1",
 				"required": [{"resource": "instances", "action": "create", "cluster": "main", "namespace": "presets", "name": "db1"}]}
 		]},
 		{"id": "gone", "decision": "denied", "reasons": [

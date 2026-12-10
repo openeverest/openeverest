@@ -18,6 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -36,8 +38,8 @@ import (
 
 // presetReviewPolicy is the policy the preset tests ask about: alice may
 // create instances in prod/presets only from a preset, and may read some
-// of the presets there and every cluster preset of prod. She may create
-// any instance in prod/dev.
+// of the presets there, every preset of prod/team and every cluster preset
+// of prod. She may create any instance in prod/dev.
 //
 //nolint:gochecknoglobals // a constant policy
 var presetReviewPolicy = newPolicy(
@@ -51,6 +53,8 @@ var presetReviewPolicy = newPolicy(
 	"p, role:preset, backup-storages, read, prod/presets/s3",
 	"p, role:preset, backups, read, prod/presets/db1",
 	"p, role:preset, instances, read-connection, prod/presets/db1",
+	"p, role:preset, instances, create-from-preset, prod/team/*",
+	"p, role:preset, instance-presets, read, prod/team/*",
 	"p, role:preset, instances, create-from-preset, elsewhere/presets/*",
 	"p, role:preset, instance-presets, read, elsewhere/presets/*",
 	"p, role:dev, instances, create, prod/dev/*",
@@ -67,10 +71,18 @@ type fakePresets struct {
 	err error
 
 	instanceLists, clusterLists atomic.Int32
+
+	mu sync.Mutex
+	// listed are the cluster/namespace of every list of instance presets,
+	// with an empty namespace for a list of every namespace.
+	listed []string
 }
 
 func (f *fakePresets) ListInstancePresets(_ context.Context, cluster, namespace, provider string) (*corev1alpha1.InstancePresetList, error) {
 	f.instanceLists.Add(1)
+	f.mu.Lock()
+	f.listed = append(f.listed, cluster+"/"+namespace)
+	f.mu.Unlock()
 	switch {
 	case f.err != nil:
 		return nil, f.err
@@ -81,7 +93,7 @@ func (f *fakePresets) ListInstancePresets(_ context.Context, cluster, namespace,
 	}
 	list := &corev1alpha1.InstancePresetList{}
 	for _, p := range f.instancePresets {
-		if p.GetNamespace() == namespace {
+		if namespace == "" || p.GetNamespace() == namespace {
 			list.Items = append(list.Items, p)
 		}
 	}
@@ -106,6 +118,8 @@ func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, pro
 //   - in prod/presets, small pins nothing to check, monitored sends to a
 //     destination alice may read and one she may not, seeded seeds from a
 //     secret she may not read, and large is one she may not read at all;
+//   - in prod/team, gone pins nothing to check, and has the name of a
+//     preset prod/presets does not have;
 //   - in prod, the cluster preset standard pins nothing to check, pitr
 //     recovers an instance's stream alice may not read, and restored
 //     seeds from a backup.
@@ -132,9 +146,9 @@ func newFakePresets() *fakePresets {
 		Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "nightly"}},
 	}
 
-	instancePreset := func(name string, spec corev1alpha1.InstanceSpec) corev1alpha1.InstancePreset {
+	instancePreset := func(namespace, name string, spec corev1alpha1.InstanceSpec) corev1alpha1.InstancePreset {
 		return corev1alpha1.InstancePreset{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "presets"},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 			Spec:       corev1alpha1.InstancePresetSpec{InstanceSpec: spec},
 		}
 	}
@@ -146,10 +160,11 @@ func newFakePresets() *fakePresets {
 	}
 	return &fakePresets{
 		instancePresets: []corev1alpha1.InstancePreset{
-			instancePreset("small", mysql),
-			instancePreset("monitored", monitored),
-			instancePreset("seeded", seeded),
-			instancePreset("large", mysql),
+			instancePreset("presets", "small", mysql),
+			instancePreset("presets", "monitored", monitored),
+			instancePreset("presets", "seeded", seeded),
+			instancePreset("presets", "large", mysql),
+			instancePreset("team", "gone", mysql),
 		},
 		clusterPresets: []corev1alpha1.ClusterInstancePreset{
 			clusterPreset("standard", mysql),
@@ -174,10 +189,10 @@ func TestReview_PresetCopy(t *testing.T) {
 		presetField        = "metadata.annotations[openeverest.io/instance-preset]"
 		clusterPresetField = "metadata.annotations[openeverest.io/cluster-instance-preset]"
 	)
-	// editNeedsCreate is the condition of an exact copy of x: an edit needs
-	// instances:create.
+	// editNeedsCreate is the condition of an exact copy of x: an edit, to
+	// any part of it, needs instances:create.
 	editNeedsCreate := func(object string) wantAnswer {
-		return conditional(missing("spec", "instances", "create", object))
+		return conditional(missing("", "instances", "create", object))
 	}
 	tests := []struct {
 		name   string
@@ -266,9 +281,9 @@ func TestReview_PresetCopy(t *testing.T) {
 			wantLists: [2]int32{0, 1},
 		},
 		{
-			name:      "a cluster preset seeding from a backup needs the backup's source",
+			name:      "a cluster preset seeding from a backup is not answered without the backup's source",
 			params:    params("cluster", "prod", "namespace", "presets", "name", "x", "clusterInstancePreset", "restored"),
-			want:      itemError(reviewInvalidRequest, "params.sourceInstance"),
+			want:      itemError(reviewNotImplemented, "params.sourceInstance"),
 			wantLists: [2]int32{0, 1},
 		},
 		{
@@ -299,7 +314,7 @@ func TestReview_PresetCopy(t *testing.T) {
 }
 
 // TestReview_PresetsReadOnce checks that a request reads its presets with
-// one list per preset kind and scope, whatever the number of items, and
+// one list per preset kind and cluster, whatever the number of items, and
 // reads none it does not need.
 func TestReview_PresetsReadOnce(t *testing.T) {
 	t.Parallel()
@@ -328,7 +343,7 @@ func TestReview_PresetsReadOnce(t *testing.T) {
 		results := r.reviewAll(t.Context(), items)
 
 		require.Len(t, results, len(items))
-		assert.Equal(t, int32(1), presets.instanceLists.Load(), "one list of instance presets")
+		assert.Equal(t, []string{"prod/presets"}, presets.listed, "one list of instance presets, in their namespace")
 		assert.Equal(t, int32(1), presets.clusterLists.Load(), "one list of cluster presets")
 		for i, res := range results {
 			assert.Equal(t, items[i].Id, res.answer.Id, "answers keep the order of the items")
@@ -338,6 +353,34 @@ func TestReview_PresetsReadOnce(t *testing.T) {
 		assert.Equal(t, api.SelfAccessReviewAnswerDecisionDenied, *results[2].answer.Decision, "gone")
 		assert.Equal(t, api.SelfAccessReviewAnswerDecisionDenied, *results[3].answer.Decision, "large")
 		assert.Equal(t, api.SelfAccessReviewAnswerDecisionConditional, *results[100].answer.Decision, "standard")
+	})
+
+	t.Run("many namespaces", func(t *testing.T) {
+		t.Parallel()
+
+		inNamespace := func(id, cluster, namespace, preset string) api.SelfAccessReviewItem {
+			return api.SelfAccessReviewItem{
+				Id:        id,
+				Operation: "createInstance",
+				Params:    paramsRef("cluster", cluster, "namespace", namespace, "name", "x", "instancePreset", preset),
+			}
+		}
+		presets := newFakePresets()
+		r := newReviewer(t, presetReviewPolicy, rbac.User{Subject: "alice"})
+		r.presets = presets
+		results := r.reviewAll(t.Context(), []api.SelfAccessReviewItem{
+			inNamespace("presets", "prod", "presets", "small"),
+			inNamespace("team", "prod", "team", "gone"),
+			inNamespace("not-in-presets", "prod", "presets", "gone"),
+			inNamespace("elsewhere", "elsewhere", "presets", "small"),
+		})
+
+		require.Len(t, results, 4)
+		assert.ElementsMatch(t, []string{"prod/", "elsewhere/presets"}, presets.listed, "every namespace of prod in one list")
+		assert.Equal(t, conditional(missing("", "instances", "create", "prod/presets/x")), gotAnswer(t, results[0].answer))
+		assert.Equal(t, conditional(missing("", "instances", "create", "prod/team/x")), gotAnswer(t, results[1].answer))
+		assert.Equal(t, denied(notFound("metadata.annotations[openeverest.io/instance-preset]")), gotAnswer(t, results[2].answer), "a preset of another namespace")
+		assert.Equal(t, denied(notFound("metadata.annotations[openeverest.io/instance-preset]")), gotAnswer(t, results[3].answer))
 	})
 
 	t.Run("no preset to read", func(t *testing.T) {
@@ -419,7 +462,7 @@ func TestRBAC_CreateSelfAccessReview_Presets(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got.Items, len(items))
 	for _, answer := range got.Items {
-		assert.Equal(t, conditional(missing("spec", "instances", "create", "prod/presets/db"+answer.Id)), gotAnswer(t, answer))
+		assert.Equal(t, conditional(missing("", "instances", "create", "prod/presets/db"+answer.Id)), gotAnswer(t, answer))
 	}
 	next.AssertExpectations(t)
 	next.AssertNumberOfCalls(t, "ListInstancePresets", 1)
@@ -465,7 +508,7 @@ func TestRBAC_CreateInstance_PresetDestinations(t *testing.T) {
 				"p, role:preset, instance-presets, read, prod/presets/monitored",
 				"p, role:preset, monitoring-destinations, read, prod/presets/*",
 			},
-			wantReview: conditional(missing("spec", "instances", "create", "prod/presets/x")),
+			wantReview: conditional(missing("", "instances", "create", "prod/presets/x")),
 		},
 		{
 			name: "create-from-preset without read on a destination",
@@ -525,6 +568,94 @@ func TestRBAC_CreateInstance_PresetDestinations(t *testing.T) {
 				Params:    paramsRef("cluster", "prod", "namespace", "presets", "name", "x", "instancePreset", "monitored"),
 			})
 			assert.Equal(t, tt.wantReview, gotAnswer(t, got.answer))
+		})
+	}
+}
+
+// TestRBAC_CreateInstance_PresetEdit checks that the condition of a
+// review's answer to a preset copy holds for the handler: an exact copy is
+// created with instances:create-from-preset, and an edit to any part of
+// it, even a label outside spec, needs the instances:create the condition
+// names. An edit is then checked like any create, so the references the
+// preset vouched for need read too.
+func TestRBAC_CreateInstance_PresetEdit(t *testing.T) {
+	t.Parallel()
+
+	presets := newFakePresets()
+	small := presets.instancePresets[0]
+	require.Equal(t, "small", small.GetName())
+	exactCopy := &corev1alpha1.Instance{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "x",
+			Namespace:   "presets",
+			Annotations: map[string]string{"openeverest.io/instance-preset": "small"},
+		},
+		Spec: small.Spec.InstanceSpec,
+	}
+	labelled := exactCopy.DeepCopy()
+	labelled.SetLabels(map[string]string{"team": "a"})
+	fromPreset := []string{
+		"p, role:preset, instances, create-from-preset, prod/presets/*",
+		"p, role:preset, instance-presets, read, prod/presets/small",
+	}
+	condition := missing("", "instances", "create", "prod/presets/x")
+
+	r := newReviewer(t, newPolicy(slices.Concat(fromPreset, []string{"g, alice, role:preset"})...), rbac.User{Subject: "alice"})
+	r.presets = presets
+	got := r.review(t.Context(), api.SelfAccessReviewItem{
+		Id:        "item",
+		Operation: "createInstance",
+		Params:    paramsRef("cluster", "prod", "namespace", "presets", "name", "x", "instancePreset", "small"),
+	})
+	require.Equal(t, conditional(condition), gotAnswer(t, got.answer))
+
+	tests := []struct {
+		name     string
+		rules    []string
+		instance *corev1alpha1.Instance
+		// wantCauses are the causes of the handler's 403, nil if it
+		// creates the instance.
+		wantCauses []handlers.Cause
+	}{
+		{
+			name:     "an exact copy with create-from-preset",
+			rules:    fromPreset,
+			instance: exactCopy,
+		},
+		{
+			name:     "a label with create-from-preset",
+			rules:    fromPreset,
+			instance: labelled,
+			wantCauses: []handlers.Cause{{
+				Reason:  handlers.ReasonPresetMismatch,
+				Message: "not allowed on an instance created from a preset",
+				Field:   "metadata.labels[team]",
+			}},
+		},
+		{
+			name: "a label with the grant the condition names",
+			rules: slices.Concat(fromPreset, []string{
+				"p, role:preset, instances, create, prod/presets/*",
+				"p, role:preset, providers, read, prod/mysql",
+			}),
+			instance: labelled,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			next := &handlers.MockHandler{}
+			next.On("GetInstancePreset", mock.Anything, "prod", "presets", "small").Return(&small, nil)
+			next.On("CreateInstance", mock.Anything, "prod", mock.Anything).Return(tt.instance, nil)
+			h, ctx := newDenialHandler(t, newPolicy(append(tt.rules, "g, alice, role:preset")...), next, rbac.User{Subject: "alice"})
+
+			_, err := h.CreateInstance(ctx, "prod", tt.instance.DeepCopy())
+			if tt.wantCauses == nil {
+				require.NoError(t, err)
+				return
+			}
+			assert.Equal(t, tt.wantCauses, denialCauses(t, err))
 		})
 	}
 }

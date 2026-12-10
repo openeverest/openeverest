@@ -437,7 +437,7 @@ func TestReview(t *testing.T) {
 			name:      "a copy of a readable preset",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "presets", "name", "x", "instancePreset", "small"),
-			want:      conditional(missing("spec", "instances", "create", "prod/presets/x")),
+			want:      conditional(missing("", "instances", "create", "prod/presets/x")),
 		},
 
 		// Pseudo-operations.

@@ -38,9 +38,10 @@ import (
 //
 // Every item is first decided up to that read: instances:create-from-preset
 // on the new instance, then read on the preset. The presets left to read
-// are then listed once per preset kind and scope (a cluster, and a
-// namespace for instance presets), whatever the number of items, and each
-// copy is checked with the RBAC handler's own checks of the preset path:
+// are then listed once per preset kind and cluster, whatever the number of
+// items: instance presets in their namespace when the items name one, and
+// in every namespace when they name more. Each copy is then checked with
+// the RBAC handler's own checks of the preset path:
 //
 //   - every monitoring destination the copy sends to needs read. The
 //     handler checks it against the caller on both paths, unlike the other
@@ -61,10 +62,11 @@ import (
 // answer never tells whether a preset the caller can't read exists. A
 // read that fails is an error the client may ask again about.
 //
-// An exact copy that is allowed is answered conditional: editing it needs
-// instances:create, which the caller lacks, and the condition names that
-// grant on spec. A form that lets the user edit the preset anyway
-// dry-runs the edited instance (dryRun=Authorization, openeverest#3818).
+// An exact copy that is allowed is answered conditional: editing it, any
+// part of it, needs instances:create, which the caller lacks, so the
+// condition names that grant and no field. A form that lets the user edit
+// the preset anyway dry-runs the edited instance (dryRun=Authorization,
+// openeverest#3818).
 
 // errNoPresetLister is the read error of a reviewer given no lister.
 var errNoPresetLister = errors.New("this reviewer reads no presets")
@@ -86,14 +88,20 @@ const (
 type presetScope struct {
 	kind    string
 	cluster string
+}
+
+// presetKey names a preset within its scope.
+type presetKey struct {
 	// namespace is empty for cluster instance presets.
 	namespace string
+	name      string
 }
 
 // presetCopy is the preset an item asks to create an exact copy of.
 type presetCopy struct {
+	presetKey
+
 	scope presetScope
-	name  string
 	// annotation is the key of the annotation that names the preset.
 	annotation string
 }
@@ -110,16 +118,23 @@ func (ir *itemReview) presetCopy() *presetCopy {
 	cluster := ir.params["cluster"]
 	if name := ir.params["instancePreset"]; name != "" {
 		return &presetCopy{
-			scope:      presetScope{kind: instancePresetKind, cluster: cluster, namespace: ir.params["namespace"]},
-			name:       name,
+			scope:      presetScope{kind: instancePresetKind, cluster: cluster},
+			presetKey:  presetKey{namespace: ir.params["namespace"], name: name},
 			annotation: common.InstancePresetAnnotation,
 		}
 	}
 	return &presetCopy{
 		scope:      presetScope{kind: clusterInstancePresetKind, cluster: cluster},
-		name:       ir.params["clusterInstancePreset"],
+		presetKey:  presetKey{name: ir.params["clusterInstancePreset"]},
 		annotation: common.ClusterInstancePresetAnnotation,
 	}
+}
+
+// presetList is the items waiting on one list of presets.
+type presetList struct {
+	items []int
+	// namespaces are those the instance presets of items are in.
+	namespaces map[string]struct{}
 }
 
 // decideCopies reads the presets that items left to decide ask to copy,
@@ -127,46 +142,54 @@ func (ir *itemReview) presetCopy() *presetCopy {
 // item's error; the error of an item that can't be decided is set.
 func (r *reviewer) decideCopies(ctx context.Context, reviews []*itemReview, failures []*api.SelfAccessReviewError) {
 	var scopes []presetScope
-	waiting := make(map[presetScope][]int)
+	waiting := make(map[presetScope]*presetList)
 	for i, ir := range reviews {
 		if failures[i] != nil || ir == nil || ir.preset == nil {
 			continue
 		}
 		scope := ir.preset.scope
-		if _, listed := waiting[scope]; !listed {
+		list, listed := waiting[scope]
+		if !listed {
 			scopes = append(scopes, scope)
+			list = &presetList{namespaces: make(map[string]struct{})}
+			waiting[scope] = list
 		}
-		waiting[scope] = append(waiting[scope], i)
+		list.items = append(list.items, i)
+		list.namespaces[ir.preset.namespace] = struct{}{}
 	}
 	for _, scope := range scopes {
-		specs, err := r.listPresets(ctx, scope)
-		for _, i := range waiting[scope] {
+		list := waiting[scope]
+		specs, err := r.listPresets(ctx, scope, list.namespaces)
+		for _, i := range list.items {
 			failures[i] = reviews[i].decideCopy(ctx, specs, err)
 		}
 	}
 }
 
-// listPresets returns the spec of every preset in scope, by name. A cluster
-// that does not exist has none.
-func (r *reviewer) listPresets(ctx context.Context, scope presetScope) (map[string]corev1alpha1.InstanceSpec, error) {
+// listPresets returns the spec of every preset in scope that may be in one
+// of namespaces. It lists instance presets in the namespace when there is
+// one, and in every namespace otherwise: read on each preset was checked
+// before, so one list serves a review however many namespaces it names. A
+// cluster that does not exist has none.
+func (r *reviewer) listPresets(ctx context.Context, scope presetScope, namespaces map[string]struct{}) (map[presetKey]corev1alpha1.InstanceSpec, error) {
 	if r.presets == nil {
 		return nil, errNoPresetLister
 	}
-	specs := make(map[string]corev1alpha1.InstanceSpec)
+	specs := make(map[presetKey]corev1alpha1.InstanceSpec)
 	var err error
 	switch scope.kind {
 	case instancePresetKind:
 		var list *corev1alpha1.InstancePresetList
-		if list, err = r.presets.ListInstancePresets(ctx, scope.cluster, scope.namespace, ""); err == nil {
+		if list, err = r.presets.ListInstancePresets(ctx, scope.cluster, onlyNamespace(namespaces), ""); err == nil {
 			for _, p := range list.Items {
-				specs[p.GetName()] = p.Spec.InstanceSpec
+				specs[presetKey{namespace: p.GetNamespace(), name: p.GetName()}] = p.Spec.InstanceSpec
 			}
 		}
 	case clusterInstancePresetKind:
 		var list *corev1alpha1.ClusterInstancePresetList
 		if list, err = r.presets.ListClusterInstancePresets(ctx, scope.cluster, ""); err == nil {
 			for _, p := range list.Items {
-				specs[p.GetName()] = p.Spec.InstanceSpec
+				specs[presetKey{name: p.GetName()}] = p.Spec.InstanceSpec
 			}
 		}
 	}
@@ -176,9 +199,21 @@ func (r *reviewer) listPresets(ctx context.Context, scope presetScope) (map[stri
 	return specs, err
 }
 
+// onlyNamespace returns the one namespace of namespaces, or, when there are
+// more, the empty namespace a list of every namespace takes.
+func onlyNamespace(namespaces map[string]struct{}) string {
+	if len(namespaces) != 1 {
+		return ""
+	}
+	for namespace := range namespaces {
+		return namespace
+	}
+	return ""
+}
+
 // decideCopy decides the item once its preset has been read: specs are the
 // presets of its scope, or readErr why they could not be read.
-func (ir *itemReview) decideCopy(ctx context.Context, specs map[string]corev1alpha1.InstanceSpec, readErr error) *api.SelfAccessReviewError {
+func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1alpha1.InstanceSpec, readErr error) *api.SelfAccessReviewError {
 	p := ir.preset
 	switch {
 	case errors.Is(readErr, errNoPresetLister):
@@ -189,7 +224,7 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[string]corev1alp
 			Message: fmt.Sprintf("%s %q could not be read: %v", p.scope.kind, p.name, readErr),
 		}
 	}
-	spec, found := specs[p.name]
+	spec, found := specs[p.presetKey]
 	if !found {
 		ir.reasons = append(ir.reasons, causesOf(withField(notFoundOrDenied(), p.field()))...)
 		return nil
@@ -222,9 +257,10 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[string]corev1alp
 		return nil
 	}
 
-	// Allowed as an exact copy only: an edit needs the own grant.
+	// Allowed as an exact copy only: an edit, to any part of it, needs the
+	// own grant, so the condition names no field.
 	object, _ := ir.object.Render(ir.params, nil)
-	edit := grant{reason: handlers.ReasonMissingPermission, field: "spec"}
+	edit := grant{reason: handlers.ReasonMissingPermission}
 	ir.conditions = append(ir.conditions, causesOf(denialOf(ir.user, ir.own, edit, handlers.NewRequirement(ir.resource, ir.op.Action, object)))...)
 	return nil
 }
@@ -233,16 +269,22 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[string]corev1alp
 // preset seeds from a backup without naming, as sourceInstance, the
 // instance the backup was taken from. The handler reads it from the
 // backup; a review reads nothing but presets, so it takes the source as
-// the item gives it, like the source of any clone.
+// the item gives it, like the source of any clone. Without one, as for a
+// backup of an External storage, which has no instance, the review can't
+// answer yet, and the client dry-runs the instance instead.
 func (ir *itemReview) copyNeedsSource(p *presetCopy, spec corev1alpha1.InstanceSpec) *api.SelfAccessReviewError {
 	ds := spec.DataSource
 	if p.scope.kind != clusterInstancePresetKind || ds == nil || ds.Backup == nil || ir.params["sourceInstance"] != "" {
 		return nil
 	}
-	return invalidItem("params.sourceInstance", fmt.Sprintf(
-		"%s %q seeds from backup %q: name the instance it was taken from as sourceInstance",
-		p.scope.kind, p.name, ds.Backup.BackupRef.Name,
-	))
+	return &api.SelfAccessReviewError{
+		Reason: reviewNotImplemented,
+		Message: fmt.Sprintf(
+			"%s %q seeds from backup %q, which this version answers only given the instance the backup was taken from, as sourceInstance: dry-run the instance instead (dryRun=Authorization)",
+			p.scope.kind, p.name, ds.Backup.BackupRef.Name,
+		),
+		Field: new("params.sourceInstance"),
+	}
 }
 
 // copyCheck runs, for a hook on the preset path, the RBAC handler's own

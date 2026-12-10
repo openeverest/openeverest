@@ -157,6 +157,7 @@ func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespa
 	}
 	item := *preset.DeepCopy()
 	item.SetName(name)
+	item.SetNamespace(namespace)
 	return &corev1alpha1.InstancePresetList{Items: []corev1alpha1.InstancePreset{item}}, nil
 }
 
