@@ -47,6 +47,11 @@ interface QueuedReview extends PendingReview {
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
+const abortError = (signal: AbortSignal) =>
+  signal.reason instanceof Error
+    ? signal.reason
+    : new SelfAccessReviewSessionError();
+
 export class SelfAccessReviewContractError extends Error {
   constructor(message: string) {
     super(message);
@@ -58,6 +63,13 @@ export class SelfAccessReviewSessionError extends Error {
   constructor() {
     super('The access review belonged to a previous session');
     this.name = 'SelfAccessReviewSessionError';
+  }
+}
+
+export class SelfAccessReviewInvalidationError extends Error {
+  constructor() {
+    super('The access review was invalidated before it completed');
+    this.name = 'SelfAccessReviewInvalidationError';
   }
 }
 
@@ -105,6 +117,34 @@ function validateAnswer(
       `Unknown access review scope for "${answer.id}"`
     );
   }
+  if (
+    answer.decision === 'allowed' &&
+    (answer.reasons || answer.conditions || answer.error)
+  ) {
+    throw new SelfAccessReviewContractError(
+      `Allowed access review answer "${answer.id}" must not contain denial details`
+    );
+  }
+  if (answer.decision === 'denied' && !answer.reasons?.length) {
+    throw new SelfAccessReviewContractError(
+      `Denied access review answer "${answer.id}" must contain reasons`
+    );
+  }
+  if (answer.decision === 'conditional' && !answer.conditions?.length) {
+    throw new SelfAccessReviewContractError(
+      `Conditional access review answer "${answer.id}" must contain conditions`
+    );
+  }
+  if (answer.decision === 'error' && !answer.error) {
+    throw new SelfAccessReviewContractError(
+      `Error access review answer "${answer.id}" must contain an error`
+    );
+  }
+  if (answer.scope !== undefined && (answer.reasons || answer.error)) {
+    throw new SelfAccessReviewContractError(
+      `Scope access review answer "${answer.id}" must not contain decision details`
+    );
+  }
 }
 
 const retryAfterMilliseconds = (error: unknown): number | null => {
@@ -141,13 +181,16 @@ export class SelfAccessReviewClient {
     Promise<SelfAccessReviewAnswer>
   >();
   private readonly active = new Map<AbortController, QueuedReview[]>();
-  private readonly subscribers = new Set<() => void>();
+  private readonly sessionSubscribers = new Set<() => void>();
+  private readonly cacheSubscribers = new Set<() => void>();
   private drainScheduled = false;
   private draining = false;
   private id = 0;
   private revision: string | undefined;
   private sessionToken: string | null | undefined;
   private sessionVersion = 0;
+  private cacheVersion = 0;
+  private lifecycleVersion = 0;
 
   constructor(options: SelfAccessReviewClientOptions) {
     this.transport = options.transport;
@@ -159,10 +202,19 @@ export class SelfAccessReviewClient {
 
   getSessionVersion = () => this.sessionVersion;
 
+  getCacheVersion = () => this.cacheVersion;
+
   subscribeSession = (callback: () => void) => {
-    this.subscribers.add(callback);
+    this.sessionSubscribers.add(callback);
     return () => {
-      this.subscribers.delete(callback);
+      this.sessionSubscribers.delete(callback);
+    };
+  };
+
+  subscribeCache = (callback: () => void) => {
+    this.cacheSubscribers.add(callback);
+    return () => {
+      this.cacheSubscribers.delete(callback);
     };
   };
 
@@ -196,14 +248,29 @@ export class SelfAccessReviewClient {
   };
 
   invalidate = () => {
-    this.rejectQueued();
-    this.abortActive();
-    this.inFlight.clear();
-    this.cache.clear();
+    this.invalidateWork(new SelfAccessReviewSessionError());
     this.revision = undefined;
     this.sessionToken = this.getToken();
+    this.lifecycleVersion++;
     this.sessionVersion++;
-    this.subscribers.forEach((subscriber) => subscriber());
+    this.cacheVersion++;
+    this.sessionSubscribers.forEach((subscriber) => subscriber());
+    this.cacheSubscribers.forEach((subscriber) => subscriber());
+  };
+
+  invalidateCache = () => {
+    this.invalidateWork(new SelfAccessReviewInvalidationError());
+    this.revision = undefined;
+    this.lifecycleVersion++;
+    this.cacheVersion++;
+    this.cacheSubscribers.forEach((subscriber) => subscriber());
+  };
+
+  private invalidateWork = (error: Error) => {
+    this.rejectQueued(error);
+    this.abortActive(error);
+    this.inFlight.clear();
+    this.cache.clear();
   };
 
   private syncSession = () => {
@@ -233,6 +300,7 @@ export class SelfAccessReviewClient {
       return;
     }
     this.draining = true;
+    const drainLifecycleVersion = this.lifecycleVersion;
     const queue = Array.from(this.queued, ([key, pending]) => ({
       ...pending,
       key,
@@ -246,9 +314,18 @@ export class SelfAccessReviewClient {
     this.queued.clear();
 
     try {
-      for (const batch of this.partition(queue)) {
+      const batches = this.partition(queue);
+      for (const [index, batch] of batches.entries()) {
+        if (drainLifecycleVersion !== this.lifecycleVersion) {
+          this.rejectBatches(batches.slice(index));
+          break;
+        }
         await this.send(batch);
         this.syncSession();
+        if (drainLifecycleVersion !== this.lifecycleVersion) {
+          this.rejectBatches(batches.slice(index + 1));
+          break;
+        }
       }
     } finally {
       this.draining = false;
@@ -256,6 +333,11 @@ export class SelfAccessReviewClient {
         this.scheduleDrain();
       }
     }
+  };
+
+  private rejectBatches = (batches: QueuedReview[][]) => {
+    const error = new SelfAccessReviewInvalidationError();
+    batches.flat().forEach(({ reject }) => reject(error));
   };
 
   private partition = (queue: QueuedReview[]) => {
@@ -336,7 +418,7 @@ export class SelfAccessReviewClient {
     signal: AbortSignal
   ) => {
     try {
-      return await this.transport(request, signal);
+      return await this.sendTransport(request, signal);
     } catch (error) {
       const retryAfter = retryAfterMilliseconds(error);
       if (retryAfter === null || signal.aborted) {
@@ -344,18 +426,36 @@ export class SelfAccessReviewClient {
       }
       await this.waitForRetry(retryAfter, signal);
       if (signal.aborted) {
-        throw new SelfAccessReviewSessionError();
+        throw abortError(signal);
       }
-      return this.transport(request, signal);
+      return this.sendTransport(request, signal);
     }
+  };
+
+  private sendTransport = async (
+    request: SelfAccessReviewRequest,
+    signal: AbortSignal
+  ) => {
+    if (signal.aborted) {
+      throw abortError(signal);
+    }
+    return new Promise<SelfAccessReviewResponse>((resolve, reject) => {
+      const handleAbort = () => reject(abortError(signal));
+      signal.addEventListener('abort', handleAbort, { once: true });
+      this.transport(request, signal)
+        .then(resolve, reject)
+        .finally(() => {
+          signal.removeEventListener('abort', handleAbort);
+        });
+    });
   };
 
   private waitForRetry = async (milliseconds: number, signal: AbortSignal) => {
     if (signal.aborted) {
-      throw new SelfAccessReviewSessionError();
+      throw abortError(signal);
     }
     await new Promise<void>((resolve, reject) => {
-      const handleAbort = () => reject(new SelfAccessReviewSessionError());
+      const handleAbort = () => reject(abortError(signal));
       signal.addEventListener('abort', handleAbort, { once: true });
       this.wait(milliseconds)
         .then(resolve, reject)
@@ -369,8 +469,9 @@ export class SelfAccessReviewClient {
     if (revision === undefined) {
       if (this.revision !== undefined) {
         this.cache.clear();
-        this.sessionVersion++;
-        this.subscribers.forEach((subscriber) => subscriber());
+        this.lifecycleVersion++;
+        this.cacheVersion++;
+        this.cacheSubscribers.forEach((subscriber) => subscriber());
       }
       this.revision = undefined;
       return;
@@ -380,23 +481,22 @@ export class SelfAccessReviewClient {
     }
     if (this.revision !== undefined) {
       this.cache.clear();
-      this.sessionVersion++;
-      this.subscribers.forEach((subscriber) => subscriber());
+      this.lifecycleVersion++;
+      this.cacheVersion++;
+      this.cacheSubscribers.forEach((subscriber) => subscriber());
     }
     this.revision = revision;
   };
 
-  private abortActive = () => {
-    const error = new SelfAccessReviewSessionError();
+  private abortActive = (error: Error) => {
     this.active.forEach((batch, controller) => {
       batch.forEach(({ reject }) => reject(error));
-      controller.abort();
+      controller.abort(error);
     });
     this.active.clear();
   };
 
-  private rejectQueued = () => {
-    const error = new SelfAccessReviewSessionError();
+  private rejectQueued = (error: Error) => {
     this.queued.forEach(({ reject }) => reject(error));
     this.queued.clear();
   };
@@ -406,7 +506,9 @@ export const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
   getToken: getAuthToken,
 });
-subscribeAuthorizationReviewInvalidation(selfAccessReviewClient.invalidate);
+subscribeAuthorizationReviewInvalidation(
+  selfAccessReviewClient.invalidateCache
+);
 
 export const reviewOperation = (
   request: OperationReviewRequest
@@ -418,5 +520,11 @@ export const invalidateSelfAccessReviews = () =>
 export const selfAccessReviewSessionVersion =
   selfAccessReviewClient.getSessionVersion;
 
+export const selfAccessReviewCacheVersion =
+  selfAccessReviewClient.getCacheVersion;
+
 export const subscribeSelfAccessReviewSession =
   selfAccessReviewClient.subscribeSession;
+
+export const subscribeSelfAccessReviewCache =
+  selfAccessReviewClient.subscribeCache;

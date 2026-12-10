@@ -16,6 +16,7 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from 'api/api';
+import { invalidateAuthorizationReviews } from 'api/authorization-review-events';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import { invalidateSelfAccessReviews } from 'utils/self-access-reviews/self-access-reviews';
 import { useSelfAccessReview } from './useSelfAccessReview';
@@ -70,6 +71,79 @@ describe('useSelfAccessReview', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
   });
 
+  it('keeps the previous answer while access is revalidated', async () => {
+    let finishRefresh: ((value: unknown) => void) | undefined;
+    vi.mocked(api.post)
+      .mockImplementationOnce((_, body) => {
+        if (!isReviewRequest(body)) {
+          throw new Error('Expected a self-access review request');
+        }
+        return Promise.resolve({
+          data: {
+            revision: 'revision-a',
+            items: [{ id: body.items[0].id, scope: 'all' }],
+          },
+        });
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRefresh = resolve;
+          })
+      );
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.data?.scope).toBe('all'));
+    act(() => invalidateAuthorizationReviews());
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(result.current.data?.scope).toBe('all');
+    expect(result.current.isPlaceholderData).toBe(true);
+
+    const refreshBody = vi.mocked(api.post).mock.calls[1][1];
+    if (!isReviewRequest(refreshBody)) {
+      throw new Error('Expected a self-access review request');
+    }
+    await act(async () => {
+      finishRefresh?.({
+        data: {
+          revision: 'revision-b',
+          items: [{ id: refreshBody.items[0].id, scope: 'none' }],
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.data?.scope).toBe('none'));
+  });
+
+  it('does not keep another session answer during a session reset', async () => {
+    vi.mocked(api.post)
+      .mockImplementationOnce((_, body) => {
+        if (!isReviewRequest(body)) {
+          throw new Error('Expected a self-access review request');
+        }
+        return Promise.resolve({
+          data: {
+            revision: 'revision-a',
+            items: [{ id: body.items[0].id, scope: 'all' }],
+          },
+        });
+      })
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.data?.scope).toBe('all'));
+    act(() => invalidateSelfAccessReviews());
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(result.current.data).toBeUndefined();
+  });
+
   it('does not reuse data while a new namespace is pending', async () => {
     vi.mocked(api.post).mockImplementation((_, body) => {
       if (!isReviewRequest(body)) {
@@ -82,7 +156,12 @@ describe('useSelfAccessReview', () => {
           items: [
             {
               id: item.id,
-              decision: item.params?.namespace === 'dev' ? 'allowed' : 'denied',
+              ...(item.params?.namespace === 'dev'
+                ? { decision: 'allowed' }
+                : {
+                    decision: 'denied',
+                    reasons: [{ reason: 'MissingPermission' }],
+                  }),
             },
           ],
         },
