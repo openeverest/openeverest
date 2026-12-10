@@ -112,6 +112,23 @@ func TestBuildRefuses(t *testing.T) {
 			wantErr: "must declare name",
 		},
 		{
+			name: "delegated set to its default",
+			pathItem: `    get:
+      operationId: getThing
+      x-everest-authz: {authenticated: true, delegated: true}
+      responses: {"200": {description: ok}}`,
+			wantErr: "delegated: true is the default",
+		},
+		{
+			name: "public operation refusing delegated tokens",
+			pathItem: `    get:
+      operationId: getThing
+      security: []
+      x-everest-authz: {public: true, delegated: false}
+      responses: {"200": {description: ok}}`,
+			wantErr: "a public operation takes no token",
+		},
+		{
 			name: "unknown action",
 			pathItem: `    get:
       operationId: getThing
@@ -207,6 +224,27 @@ func TestBuildDefaults(t *testing.T) {
 		{Name: "preset", In: fromStored, From: []string{"metadata", "annotations", "openeverest.io/instance-preset"}},
 	}
 	assert.Equal(t, wantGet, get.Params)
+	assert.False(t, get.RefusesDelegated, "a delegated token is allowed by default")
+}
+
+func TestBuildRefusesDelegated(t *testing.T) {
+	t.Parallel()
+
+	built, err := build(specWith(t, `    get:
+      operationId: getThing
+      x-everest-authz: {authenticated: true, delegated: false}
+      responses: {"200": {description: ok}}`))
+	require.NoError(t, err)
+	require.Len(t, built.Operations, 1)
+	assert.True(t, built.Operations[0].RefusesDelegated)
+	assert.Contains(t, string(emitRequirementsOrFail(t, built)), "RefusesDelegated: true,")
+}
+
+func emitRequirementsOrFail(t *testing.T, built *table) []byte {
+	t.Helper()
+	out, err := emitRequirements(built)
+	require.NoError(t, err)
+	return out
 }
 
 func TestParsePath(t *testing.T) {
