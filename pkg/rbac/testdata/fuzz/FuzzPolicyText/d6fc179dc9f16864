@@ -1,0 +1,6 @@
+go test fuzz v1
+string("p, alice, clusters, read,1*\np,10, instances, read,bprd/a/*\np,2C, instances, read,a2/x/7")
+string("8")
+string("clusters")
+string("r\xc477\xc51")
+string("zbAx")

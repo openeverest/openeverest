@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("78XY +81Z")
