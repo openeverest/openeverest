@@ -33,13 +33,10 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/golang-jwt/jwt/v5"
 	echojwt "github.com/labstack/echo-jwt/v4"
 	"github.com/labstack/echo/v4"
 	echomiddleware "github.com/labstack/echo/v4/middleware"
-	middleware "github.com/oapi-codegen/echo-middleware"
 	"github.com/unrolled/secure"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
@@ -55,6 +52,7 @@ import (
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers/preflight"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
 	"github.com/openeverest/openeverest/v2/internal/server/inflight"
@@ -363,7 +361,8 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	pinPolicy := pinPolicySnapshot(e.authorizer, e.l)
 	apiGroup.Use(pinPolicy)
 
-	// After the delegated token is admitted, so the caller is known.
+	// After the delegated token is admitted, so the caller is known. Reviews and authorization dry runs
+	// share the per-caller limit.
 	operations := newOperationIndex(swagger, basePath)
 	apiGroup.Use(countDenials(e.metrics, operations))
 	reviewLimiter := inflight.New(e.config.ReviewRequestsInFlightPerUser)
@@ -466,7 +465,9 @@ func (e *EverestServer) setupHandlers(
 	valH := valhandler.New(log, kubeConnector)
 	rbacH := rbachandler.New(log, e.authorizer)
 	// RBAC runs first: the validation handler dials request-supplied endpoints with request-supplied credentials.
-	e.setHandlers(rbacH, valH, k8sH)
+	// The preflight handler right after it ends an authorization dry run (dryRun=Authorization) once RBAC
+	// has authorized the write, so nothing after it runs.
+	e.setHandlers(rbacH, preflight.New(), valH, k8sH)
 	return nil
 }
 
@@ -642,20 +643,6 @@ func (e *EverestServer) getBodyFromContext(ctx echo.Context, into any) error {
 func newGrantRateLimiter(limit int) *RateLimiterMemoryStore {
 	return NewRateLimiterMemoryStoreWithConfig(RateLimiterMemoryStoreConfig{
 		Rate: rate.Limit(limit),
-	})
-}
-
-// requestValidator checks requests against the OpenAPI schema. It also sets the
-// schema defaults of omitted parameters on the request.
-func requestValidator(swagger *openapi3.T) echo.MiddlewareFunc {
-	return middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{
-		SilenceServersWarning: true,
-		ErrorHandler:          validationErrorHandler,
-		// This field is required if a security scheme is specified.
-		// However, the actual authentication is handled by the JWT middleware, so we can use a noop function here.
-		Options: openapi3filter.Options{
-			AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
-		},
 	})
 }
 

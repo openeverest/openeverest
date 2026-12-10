@@ -90,7 +90,9 @@ func newReviewServer(t *testing.T, policy string, objects ...ctrlclient.Object) 
 			return next(c)
 		}
 	}
-	e.Group("/v1", signedIn, requestValidator(swagger)).POST("/self-access-reviews", s.CreateSelfAccessReview)
+	e.Group("/v1", signedIn, requestValidator(swagger)).POST("/self-access-reviews", func(c echo.Context) error {
+		return s.CreateSelfAccessReview(c, api.CreateSelfAccessReviewParams{})
+	})
 	return e
 }
 

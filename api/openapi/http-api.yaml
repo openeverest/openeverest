@@ -360,6 +360,8 @@ paths:
       operationId: createSelfAccessReview
       x-everest-authz:
         authenticated: true
+      parameters:
+        - $ref: '#/components/parameters/DryRun'
       requestBody:
         description: The items to review
         required: true
@@ -374,6 +376,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SelfAccessReview'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Malformed request
           content:
@@ -387,7 +391,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Too many of the caller's review requests are in flight
+          description: Too many of the caller's review requests and authorization dry runs are in flight
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -819,6 +823,7 @@ paths:
           description: The namespace where the instance preset will be created
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       requestBody:
         description: The instance preset object to be created
         required: true
@@ -833,6 +838,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/InstancePreset'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -869,6 +876,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/instance-presets/{name}':
     x-everest-resource-name: instance-presets
     get:
@@ -954,6 +963,7 @@ paths:
           description: The name of the instance preset
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       requestBody:
         description: The instance preset object to be updated
         required: true
@@ -968,6 +978,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/InstancePreset'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -1004,6 +1016,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
     delete:
       tags:
         - Preset
@@ -1032,6 +1046,7 @@ paths:
           description: The name of the instance preset
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       responses:
         '204':
           description: Instance preset deleted successfully
@@ -1059,6 +1074,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/providers':
     x-everest-resource-name: providers
     get:
@@ -1501,6 +1518,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/Instance'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '403':
           description: A permission is missing, or the instance is not an exact copy of its preset (causes with reason `PresetMismatch`)
           content:
@@ -1534,6 +1553,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/instances/{instance}':
     x-everest-resource-name: instances
     get:
@@ -1651,6 +1672,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/Instance'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '403':
           description: Forbidden
           content:
@@ -1684,6 +1707,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
     patch:
       tags:
         - Instance
@@ -1749,6 +1774,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/Instance'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '403':
           description: Forbidden
           content:
@@ -1788,6 +1815,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
     delete:
       tags:
         - Instance
@@ -1829,6 +1858,7 @@ paths:
             enum:
               - Cascade
               - Orphan
+        - $ref: '#/components/parameters/DryRun'
       responses:
         '200':
           description: Instance deleted successfully
@@ -1862,6 +1892,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/instances/{instance}/connection':
     x-everest-resource-name: instances
     get:
@@ -2216,6 +2248,7 @@ paths:
           description: The namespace where the backup will be created
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       requestBody:
         description: The backup object to be created
         required: true
@@ -2230,6 +2263,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/Backup'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '403':
           description: Forbidden
           content:
@@ -2260,6 +2295,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/backups/{backup}':
     x-everest-resource-name: backups
     get:
@@ -2370,6 +2407,7 @@ paths:
             enum:
               - Delete
               - Retain
+        - $ref: '#/components/parameters/DryRun'
       responses:
         '200':
           description: Backup deleted successfully
@@ -2403,6 +2441,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/backup-imports':
     x-everest-resource-name: backup-imports
     get:
@@ -2478,6 +2518,7 @@ paths:
           description: The namespace where the backup import will be created
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       requestBody:
         description: The backup import object to be created
         required: true
@@ -2492,6 +2533,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/BackupImport'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -2528,6 +2571,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/backup-imports/{name}':
     x-everest-resource-name: backup-imports
     get:
@@ -2615,6 +2660,7 @@ paths:
           description: The name of the backup import
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       responses:
         '204':
           description: Backup import deleted successfully
@@ -2636,6 +2682,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/restores':
     x-everest-resource-name: restores
     post:
@@ -2677,6 +2725,7 @@ paths:
           description: The namespace where the restore will be created
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       requestBody:
         description: The restore object to be created
         required: true
@@ -2691,6 +2740,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/Restore'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '403':
           description: Forbidden
           content:
@@ -2721,6 +2772,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/restores/{restore}':
     x-everest-resource-name: restores
     get:
@@ -2808,6 +2861,7 @@ paths:
           description: The name of the restore
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       responses:
         '200':
           description: Restore deleted successfully
@@ -2841,6 +2895,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/backup-storage-classes':
     x-everest-resource-name: backup-storage-classes
     get:
@@ -2962,6 +3018,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/BackupStorage'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -2992,6 +3050,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIError'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
         '500':
           description: Internal server error
           content:
@@ -3184,6 +3244,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/BackupStorage'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -3226,6 +3288,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
       requestBody:
         description: |
           A partial BackupStorage document. `status` and the `ownerReferences`, `finalizers`, `name` and `namespace` members of `metadata` are rejected.
@@ -3273,6 +3337,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/BackupStorage'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -3309,6 +3375,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
       requestBody:
         description: The backup storage object to be updated
         required: true
@@ -3372,6 +3440,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/monitoring-classes':
     x-everest-resource-name: monitoring-classes
     get:
@@ -3501,6 +3571,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/MonitoringDestination'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -3537,6 +3609,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
       requestBody:
         description: The monitoring destination object to be created
         required: true
@@ -3702,6 +3776,8 @@ paths:
             application/json:
               schema:
                 $ref: 'crds.gen.yaml#/components/schemas/MonitoringDestination'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -3738,6 +3814,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
       requestBody:
         description: The monitoring destination object to be updated
         required: true
@@ -3807,6 +3885,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
   '/clusters/{cluster}/namespaces/{namespace}/monitoring-bindings':
     x-everest-resource-name: monitoring-bindings
     get:
@@ -3950,6 +4030,7 @@ paths:
           description: The namespace where the configmap will be created
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       requestBody:
         description: The configmap object to be created
         required: true
@@ -3964,6 +4045,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConfigMap'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -3994,6 +4077,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIError'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
         '500':
           description: Internal server error
           content:
@@ -4134,6 +4219,7 @@ paths:
           description: The name of the configmap
           schema:
             type: string
+        - $ref: '#/components/parameters/DryRun'
       responses:
         '204':
           description: ConfigMap deleted successfully
@@ -4155,6 +4241,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIError'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
         '500':
           description: Internal server error
           content:
@@ -4217,6 +4305,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Secret'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -4247,6 +4337,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIError'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
         '500':
           description: Internal server error
           content:
@@ -4426,6 +4518,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Secret'
+        '204':
+          $ref: '#/components/responses/AuthorizedDryRun'
         '400':
           description: Unsuccessful operation
           content:
@@ -4462,6 +4556,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIError'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
         '500':
           description: Internal server error
           content:
@@ -4523,6 +4619,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIError'
+        '429':
+          $ref: '#/components/responses/TooManyInFlight'
         '500':
           description: Internal server error
           content:
@@ -4540,13 +4638,33 @@ components:
       in: query
       required: false
       description: |
-        `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+        `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
 
-        `Authorization` will run only the authorization checks, collecting every cause of a 403, so a form can ask whether a partial body would be authorized.
-        This version does not implement it yet and rejects it with 400.
+        `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+        The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+        Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+        Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+        Reads the checks need, such as the stored object an update changes, are made as usual.
+        A write that would be authorized is answered `204` with no body.
+        These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+        To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+
+        The two values can't be combined.
       schema:
         type: string
         enum: [All, Authorization]
+  responses:
+    AuthorizedDryRun:
+      description: With `dryRun=Authorization`, the write would be authorized. Nothing was written.
+    TooManyInFlight:
+      description: With `dryRun=Authorization`, too many of the caller's self-access reviews and authorization dry runs are in flight
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   headers:
     Warning:
       description: |
