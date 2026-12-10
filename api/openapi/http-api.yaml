@@ -1427,6 +1427,10 @@ paths:
             when: startsBackups
             grant: backups:create:{cluster}/{namespace}/{name}
             enforcedBy: instanceReferencesAuthorized
+          - field: spec.backup.volumeSnapshot
+            when: startsVolumeSnapshotBackups
+            grant: backups:create:{cluster}/{namespace}/{name}
+            enforcedBy: instanceReferencesAuthorized
           - field: spec.dataSource
             when: setsDataSource
             grant: restores:create:{cluster}/{namespace}/{name}
@@ -1593,6 +1597,10 @@ paths:
             when: startsBackups
             grant: backups:create:{cluster}/{namespace}/{instance}
             enforcedBy: instanceChangeAuthorized
+          - field: spec.backup.volumeSnapshot
+            when: startsVolumeSnapshotBackups
+            grant: backups:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
           - field: spec.dataSource
             when: setsDataSource
             grant: restores:create:{cluster}/{namespace}/{instance}
@@ -1683,6 +1691,10 @@ paths:
         conditional:
           - field: spec.backup.storages
             when: startsBackups
+            grant: backups:create:{cluster}/{namespace}/{instance}
+            enforcedBy: instanceChangeAuthorized
+          - field: spec.backup.volumeSnapshot
+            when: startsVolumeSnapshotBackups
             grant: backups:create:{cluster}/{namespace}/{instance}
             enforcedBy: instanceChangeAuthorized
           - field: spec.dataSource
@@ -2181,6 +2193,7 @@ paths:
           - grant: backup-storages:read:{cluster}/{namespace}/{storage}
             field: spec.storageRef.name
             reference: true
+            when: {set: [storage]}
         hooks: [backupClassReadable]
       parameters:
         - name: cluster
