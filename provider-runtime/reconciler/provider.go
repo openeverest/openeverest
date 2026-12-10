@@ -739,8 +739,15 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 		return false, err
 	}
 	p.backupStorages = backupStorages
+	volumeSnapshot, err := r.judgedVolumeSnapshot(syncCtx, in)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "Judging the volume snapshot configuration failed")
+
+		return false, err
+	}
+	p.volumeSnapshot = volumeSnapshot
 	if r.isBackupProvider() {
-		setBackupConfigured(p, backupStorages)
+		setBackupConfigured(p, backupStorages, volumeSnapshot)
 	}
 
 	// Flush the actions Context.RequestMaintenance held during Sync. The
@@ -824,7 +831,7 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 		}
 	}
 	if reports || r.isBackupProvider() {
-		setBackupStatus(in, p.backupStorages, reported)
+		setBackupStatus(in, p.backupStorages, p.volumeSnapshot, reported)
 	}
 
 	// Freeze the effective bundle name in status so it remains stable across
