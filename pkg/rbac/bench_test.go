@@ -264,3 +264,32 @@ func BenchmarkCasbinVsEvaluator(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkRevision computes the revision of a user holding 10, 500 and
+// 5,000 rules: "cold" from the rule set, as the first request of a user
+// after a policy change does, "warm" from the cache, as every other
+// request does.
+func BenchmarkRevision(b *testing.B) {
+	a := benchAuthorizer(b, teamPolicy(500))
+	a.revisionKey = make([]byte, minRevisionKeyLength)
+	for _, n := range []int{1, 50, 500} {
+		user := User{Subject: "alice", Groups: groups(n)}
+		rules := a.current.Load().ruleSet(user).Rules()
+		name := fmt.Sprintf("rules=%d", len(rules))
+		b.Run(name+"/cold", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				computeRevision(a.revisionKey, true, PrincipalUser, nil, rules)
+			}
+		})
+		b.Run(name+"/warm", func(b *testing.B) {
+			ctx := a.Pin(b.Context())
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := a.Revision(ctx, user); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
