@@ -212,7 +212,7 @@ func newBackupStorageDeletePoll(
 			return 0, "", nil, err
 		}
 		statusText := resp.Status()
-		if msg, ok := clienterr.Message(resp.JSONDefault); ok {
+		if msg, ok := clienterr.Message(resp.JSON403, resp.JSONDefault); ok {
 			statusText = msg
 		}
 		return resp.StatusCode(), statusText, resp.JSON200, nil
