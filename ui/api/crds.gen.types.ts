@@ -6451,6 +6451,44 @@ export interface components {
                             verb: "read" | "create" | "update" | "delete" | "use" | "create-from-preset" | "read-connection" | "read-events";
                         }[];
                     };
+                    /**
+                     * @description Workload declares the plugin's own autonomous identity, for an
+                     *     in-cluster daemon that calls the API with no user behind it. Without
+                     *     it, the plugin has no identity of its own. A workload request is
+                     *     allowed only what these permissions declare within a fixed read-only
+                     *     ceiling, whatever the RBAC policy holds. The two declarations never
+                     *     grant each other's access.
+                     */
+                    workload?: {
+                        /**
+                         * @description Permissions are exact RBAC action and resource pairs. Only read and
+                         *     read-events on resources that hold no credentials are ever allowed,
+                         *     and read on platform-events also needs an explicit policy grant to
+                         *     the plugin.
+                         */
+                        permissions?: {
+                            /** @description Resource is the exact OpenEverest RBAC resource (e.g. "instances"). */
+                            resource: string;
+                            /**
+                             * @description Verb is the exact RBAC action.
+                             * @enum {string}
+                             */
+                            verb: "read" | "create" | "update" | "delete" | "use" | "create-from-preset" | "read-connection" | "read-events";
+                        }[];
+                        /**
+                         * @description ServiceAccountRef names the Kubernetes ServiceAccount the plugin's
+                         *     daemon runs as. Its pod-bound, projected tokens are exchanged for
+                         *     API tokens of this plugin. It is independent of the backend: a daemon
+                         *     need not expose a Service. A ServiceAccount may identify at most one
+                         *     enabled Plugin.
+                         */
+                        serviceAccountRef: {
+                            /** @description Name of the ServiceAccount. */
+                            name: string;
+                            /** @description Namespace of the ServiceAccount. */
+                            namespace: string;
+                        };
+                    };
                 };
                 /** @description Backend defines the optional backend contribution of the plugin. */
                 backend?: {

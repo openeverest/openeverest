@@ -41,7 +41,9 @@ type Authorizer interface {
 	// Decide answers whether user may perform req: whether a rule held
 	// by the user's subject, one of its groups, or a role either holds
 	// allows it. A delegated user token is also limited to what its
-	// acting plugin declared (spec 005 §4.12).
+	// acting plugin declared (spec 005 §4.12). A plugin workload is
+	// decided by the workload ceiling instead (spec 003 §10.4), with
+	// enforcement enabled or not.
 	Decide(ctx context.Context, user User, req Request) (Decision, error)
 
 	// Scope answers, from the policy alone, whether user may perform an
@@ -63,7 +65,8 @@ type Authorizer interface {
 	// Grants lists the rules user holds, resolved through its groups and
 	// roles, each once. For a delegated user token, a rule is narrowed to
 	// the resource and action pairs its acting plugin declared that the
-	// rule's patterns match. It is what GET /permissions shows, never a
+	// rule's patterns match. For a plugin workload, it lists what the
+	// workload ceiling allows. It is what GET /permissions shows, never a
 	// decision input: an engine that cannot list its rules may answer
 	// ErrGrantsUnavailable.
 	Grants(ctx context.Context, user User) ([]Grant, error)

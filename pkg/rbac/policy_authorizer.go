@@ -183,6 +183,9 @@ func (a *PolicyAuthorizer) snapshot(ctx context.Context) *policySnapshot {
 }
 
 func (s *policySnapshot) decide(user User, req Request) (Decision, error) {
+	if user.Kind == PrincipalWorkload {
+		return s.decideWorkload(user, req)
+	}
 	// A plugin acting for the user with a delegated token may do only
 	// what it declared, on top of what the user's own policy allows.
 	if user.Kind == PrincipalDelegated && !ActorAllows(user.ActorPermissions, req.Resource, req.Action) {
@@ -234,6 +237,9 @@ func (s *policySnapshot) rules(user User) ([]Grant, error) {
 }
 
 func (s *policySnapshot) grants(user User) ([]Grant, error) {
+	if user.Kind == PrincipalWorkload {
+		return s.grantsWorkload(user)
+	}
 	rules, err := s.rules(user)
 	if err != nil || user.Kind != PrincipalDelegated {
 		return rules, err
@@ -256,6 +262,9 @@ func (s *policySnapshot) grants(user User) ([]Grant, error) {
 }
 
 func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
+	if user.Kind == PrincipalWorkload {
+		return s.explainWorkload(user, req)
+	}
 	d, err := s.decide(user, req)
 	if err != nil {
 		return Explanation{}, err
@@ -283,6 +292,9 @@ func (s *policySnapshot) scope(user User, req ScopeRequest) (ScopeResult, error)
 	}
 	if len(req.Object) > arity {
 		return "", fmt.Errorf("scope %v has %d segments, but '%s' objects have %d", req.Object, len(req.Object), req.Resource, arity)
+	}
+	if user.Kind == PrincipalWorkload {
+		return s.scopeWorkload(user, req)
 	}
 	if user.Kind == PrincipalDelegated && !ActorAllows(user.ActorPermissions, req.Resource, req.Action) {
 		return ScopeNone, nil

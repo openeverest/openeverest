@@ -1158,6 +1158,42 @@ func (e PluginSpecAccessDelegatedPermissionsVerb) Valid() bool {
 	}
 }
 
+// Defines values for PluginSpecAccessWorkloadPermissionsVerb.
+const (
+	PluginSpecAccessWorkloadPermissionsVerbCreate           PluginSpecAccessWorkloadPermissionsVerb = "create"
+	PluginSpecAccessWorkloadPermissionsVerbCreateFromPreset PluginSpecAccessWorkloadPermissionsVerb = "create-from-preset"
+	PluginSpecAccessWorkloadPermissionsVerbDelete           PluginSpecAccessWorkloadPermissionsVerb = "delete"
+	PluginSpecAccessWorkloadPermissionsVerbRead             PluginSpecAccessWorkloadPermissionsVerb = "read"
+	PluginSpecAccessWorkloadPermissionsVerbReadConnection   PluginSpecAccessWorkloadPermissionsVerb = "read-connection"
+	PluginSpecAccessWorkloadPermissionsVerbReadEvents       PluginSpecAccessWorkloadPermissionsVerb = "read-events"
+	PluginSpecAccessWorkloadPermissionsVerbUpdate           PluginSpecAccessWorkloadPermissionsVerb = "update"
+	PluginSpecAccessWorkloadPermissionsVerbUse              PluginSpecAccessWorkloadPermissionsVerb = "use"
+)
+
+// Valid indicates whether the value is a known member of the PluginSpecAccessWorkloadPermissionsVerb enum.
+func (e PluginSpecAccessWorkloadPermissionsVerb) Valid() bool {
+	switch e {
+	case PluginSpecAccessWorkloadPermissionsVerbCreate:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbCreateFromPreset:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbDelete:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbRead:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbReadConnection:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbReadEvents:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbUpdate:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbUse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginStatusConditionsStatus.
 const (
 	PluginStatusConditionsStatusFalse   PluginStatusConditionsStatus = "False"
@@ -7148,6 +7184,39 @@ type Plugin struct {
 					Verb PluginSpecAccessDelegatedPermissionsVerb `json:"verb"`
 				} `json:"permissions,omitempty"`
 			} `json:"delegated,omitempty"`
+
+			// Workload Workload declares the plugin's own autonomous identity, for an
+			// in-cluster daemon that calls the API with no user behind it. Without
+			// it, the plugin has no identity of its own. A workload request is
+			// allowed only what these permissions declare within a fixed read-only
+			// ceiling, whatever the RBAC policy holds. The two declarations never
+			// grant each other's access.
+			Workload *struct {
+				// Permissions Permissions are exact RBAC action and resource pairs. Only read and
+				// read-events on resources that hold no credentials are ever allowed,
+				// and read on platform-events also needs an explicit policy grant to
+				// the plugin.
+				Permissions *[]struct {
+					// Resource Resource is the exact OpenEverest RBAC resource (e.g. "instances").
+					Resource string `json:"resource"`
+
+					// Verb Verb is the exact RBAC action.
+					Verb PluginSpecAccessWorkloadPermissionsVerb `json:"verb"`
+				} `json:"permissions,omitempty"`
+
+				// ServiceAccountRef ServiceAccountRef names the Kubernetes ServiceAccount the plugin's
+				// daemon runs as. Its pod-bound, projected tokens are exchanged for
+				// API tokens of this plugin. It is independent of the backend: a daemon
+				// need not expose a Service. A ServiceAccount may identify at most one
+				// enabled Plugin.
+				ServiceAccountRef struct {
+					// Name Name of the ServiceAccount.
+					Name string `json:"name"`
+
+					// Namespace Namespace of the ServiceAccount.
+					Namespace string `json:"namespace"`
+				} `json:"serviceAccountRef"`
+			} `json:"workload,omitempty"`
 		} `json:"access,omitempty"`
 
 		// Backend Backend defines the optional backend contribution of the plugin.
@@ -7300,6 +7369,9 @@ type Plugin struct {
 
 // PluginSpecAccessDelegatedPermissionsVerb Verb is the exact RBAC action.
 type PluginSpecAccessDelegatedPermissionsVerb string
+
+// PluginSpecAccessWorkloadPermissionsVerb Verb is the exact RBAC action.
+type PluginSpecAccessWorkloadPermissionsVerb string
 
 // PluginStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type PluginStatusConditionsStatus string
