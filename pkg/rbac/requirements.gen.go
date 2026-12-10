@@ -194,6 +194,13 @@ var Operations = []Operation{
 		},
 	},
 	{
+		ID:     "createSelfAccessReview",
+		Kind:   KindOperation,
+		Method: "POST",
+		Path:   "/self-access-reviews",
+		Access: AccessAuthenticated,
+	},
+	{
 		ID:       "deleteBackup",
 		Kind:     KindOperation,
 		Method:   "DELETE",
@@ -639,6 +646,13 @@ var Operations = []Operation{
 		Kind:   KindOperation,
 		Method: "GET",
 		Path:   "/permissions",
+		Access: AccessAuthenticated,
+	},
+	{
+		ID:     "getWhoAmI",
+		Kind:   KindOperation,
+		Method: "GET",
+		Path:   "/whoami",
 		Access: AccessAuthenticated,
 	},
 	{
