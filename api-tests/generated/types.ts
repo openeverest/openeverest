@@ -8971,15 +8971,16 @@ export interface components {
     };
     parameters: {
         /**
-         * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+         * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
          *
-         *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+         *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
          *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
          *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
          *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
          *     Reads the checks need, such as the stored object an update changes, are made as usual.
          *     A write that would be authorized is answered `204` with no body.
          *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+         *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
          *
          *     The two values can't be combined.
          */
@@ -9156,15 +9157,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -9631,15 +9633,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -9786,15 +9789,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -9889,15 +9893,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -10208,15 +10213,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -10366,15 +10372,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -10469,15 +10476,16 @@ export interface operations {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -10555,15 +10563,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -10943,15 +10952,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -11096,15 +11106,16 @@ export interface operations {
                  */
                 deletionPolicy?: "Delete" | "Retain";
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -11216,15 +11227,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -11371,15 +11383,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -11439,15 +11452,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -11585,15 +11599,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -11808,15 +11823,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -11972,15 +11988,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -12075,15 +12092,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -12152,15 +12170,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -12395,15 +12414,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -12550,15 +12570,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -12653,15 +12674,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -12860,15 +12882,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -13015,15 +13038,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -13135,15 +13159,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -13290,15 +13315,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
@@ -13367,15 +13393,16 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything.
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
                  *
-                 *     `Authorization` answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
                  *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
                  *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
                  *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
                  *     Reads the checks need, such as the stored object an update changes, are made as usual.
                  *     A write that would be authorized is answered `204` with no body.
                  *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
                  *
                  *     The two values can't be combined.
                  */
