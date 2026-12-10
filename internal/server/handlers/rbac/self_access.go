@@ -20,7 +20,6 @@ import (
 	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -73,10 +72,7 @@ func (h *rbacHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
 	}
 	if user.Kind == rbac.PrincipalDelegated {
 		h.log.Warnf("Delegated token refused who the user is: [%s via %s]", user.Subject, user.Actor)
-		return nil, NewDeniedError(handlers.Cause{
-			Reason:  handlers.ReasonPluginTokenDenied,
-			Message: "a plugin acting for the user may not read who the user is",
-		})
+		return nil, refusedToDelegated("call getWhoAmI")
 	}
 
 	res, err := h.next.GetWhoAmI(ctx)

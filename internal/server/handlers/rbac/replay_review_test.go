@@ -135,6 +135,10 @@ func (r *replayHandler) compareReview(c *replayCall, err error) {
 func sameGrant(want handlers.Cause) func(handlers.Cause) bool {
 	return func(c handlers.Cause) bool {
 		if c.Reason == handlers.ReasonPluginTokenDenied || want.Reason == handlers.ReasonPluginTokenDenied {
+			if len(c.Required) == 0 && len(want.Required) == 0 {
+				// Refused whatever the user holds: no grant to compare.
+				return c.Reason == want.Reason
+			}
 			return c.Reason == want.Reason && len(c.Required) == 1 && len(want.Required) == 1 &&
 				c.Required[0].Resource == want.Required[0].Resource && c.Required[0].Action == want.Required[0].Action
 		}

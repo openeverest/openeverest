@@ -167,6 +167,8 @@ export interface paths {
          *     An item that names a preset asks whether the caller may create an exact copy of it, with everything it pins. The server reads a request's presets after checking read on each, with one list per preset kind and cluster however many items name them, so a preset the caller can't read is `denied` like one that does not exist. A copy the caller may create only from the preset is `conditional`: editing any part of it needs `instances:create`, listed as a condition with no `field`.
          *     `instances:create` opens the preset path too. A caller holding it is answered from its own grants when they allow the copy outright, and the preset is not read. Otherwise the copy is `conditional` when the preset path allows it, with what an edit needs from the caller's own grants as conditions, and is answered as a create of the copy when the preset path denies it too.
          *     A copy that seeds from a backup, of a cluster preset or checked as a create, is answered only given the instance the backup was taken from, as `sourceInstance`; without one, such as for a backup of an External storage, it is answered `decision: error` with reason `NotImplemented` at `params.sourceInstance`, and a client dry-runs the instance instead.
+         *     An item about a list asks whether the list may show anything, never whether one row is visible, which the list response decides: an item binding a row's params, such as `listInstances` with `name`, is answered `decision: error` with reason `InvalidRequest`.
+         *     An operation refused to a plugin's delegated token whatever the user holds, such as `getWhoAmI`, is `denied` with `PluginTokenDenied` and no `required`.
          *     An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
          *     Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
          *
@@ -1404,6 +1406,7 @@ export interface components {
             /**
              * @description On `conditional`, and on an `all` or `some` scope, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
              *     A condition with no `field` is on the body as a whole, such as editing a preset copy at all.
+             *     `field` is a path of the core API at the granularity the server decides on, such as `spec.backup.storages` for every storage entry, and never holds an index: a client resolves it against the form of the provider it renders, such as its `uiSchema`.
              *     A condition already met for the whole scope is not listed.
              */
             conditions?: components["schemas"]["SelfAccessReviewCondition"][];
@@ -1424,7 +1427,7 @@ export interface components {
         SelfAccessReviewError: {
             /**
              * @description `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
-             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, `Unavailable` when an object the answer depends on, such as a preset, could not be read, or `InternalError` when the policy could not be evaluated.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, `Unavailable` when an object the answer depends on, such as a preset, could not be read, or `InternalError` when the policy could not be evaluated. It is never a denial: a client renders what the item asks about as unknown, and asks again.
              * @example InvalidRequest
              */
             reason: string;
