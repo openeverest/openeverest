@@ -18,6 +18,11 @@ info:
     A request the RBAC policy denies is answered 403 with reason `Forbidden` and one cause for everything it lacks (see `ForbiddenError`).
     A cause names a missing grant by its `resource`, `action` and object, only for objects the request itself names; a request for an object that does not exist, or that the caller may not see, is answered alike, naming none.
 
+    # Authorization revision
+    Every authenticated response, errors included, carries an `Everest-Authz-Revision` header: an opaque value that changes when, and only when, the caller's effective access changes.
+    It is taken from the policy that answered the request. A client keeps the access decisions it cached until the value changes, and compares values only for equality.
+    Responses that plugin backends send through the plugin proxy never carry it.
+
     # Dry run
     Writes that accept the `dryRun=All` query parameter run every check a real write would, including admission webhooks, and answer as it would, without persisting anything.
     The response body is the object as it would be stored, and errors and `Warning` headers are those of the real write.
@@ -1260,6 +1265,9 @@ paths:
         ends: stream again with a valid token and `since` set to the last cursor
         received.
 
+        A stream opens with the caller's `Everest-Authz-Revision` header, and sends an
+        `authz` event with the new `revision` when it changes.
+
         **Access.** The events about an object require `read-events` on the object's own
         resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
         `plugins` for `{cluster}/{name}`; InstalledExtensions use `installed-extensions`.
@@ -1336,8 +1344,9 @@ paths:
                   Server-Sent Events. Each lifecycle event is sent with `id` set to its
                   cursor, `event` set to its `type` and `data` set to the
                   `LifecycleEvent` JSON. `bookmark` events carry only a newer cursor in
-                  `id`. An `error` event carries a JSON object with the HTTP status `code`
-                  and a `message`; the stream ends after it.
+                  `id`. An `authz` event carries a JSON object with the caller's new
+                  authorization `revision`. An `error` event carries a JSON object with
+                  the HTTP status `code` and a `message`; the stream ends after it.
         '400':
           description: Bad request
           content:

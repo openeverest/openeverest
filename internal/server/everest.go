@@ -329,12 +329,13 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	// After authentication and the blocklist, so the token is already verified.
 	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
 
+	// Every RBAC check of a request answers from the policy pinned here, and
+	// every response from here on carries the caller's revision in it.
+	pinPolicy := pinPolicySnapshot(e.authorizer, e.l)
+	apiGroup.Use(pinPolicy)
+
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
-
-	// Every RBAC check of a request answers from the policy pinned here.
-	pinPolicy := pinPolicySnapshot(e.authorizer) //nolint:contextcheck // the middleware uses the per-request context by design
-	apiGroup.Use(pinPolicy)
 
 	apiGroup.Use(e.checkOperatorUpgradeState)
 	apiGroup.Use(kubernetesWarnings)
