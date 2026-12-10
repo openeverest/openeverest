@@ -30,6 +30,7 @@ import { getAuthToken } from 'api/session-token';
 import { jwtDecode } from 'jwt-decode';
 import { Skeleton } from '@mui/material';
 import { IdentityDialog } from './identity-dialog/identity-dialog';
+import { Messages } from './identity-dialog/identity-dialog.messages';
 
 interface UserToken {
   preferred_username?: string;
@@ -93,6 +94,7 @@ const AppBarUserIcon = () => {
         onClose={handleClose}
       >
         <MenuItem
+          aria-label={Messages.viewIdentity(userToShow)}
           onClick={() => {
             handleClose();
             setIdentityOpen(true);

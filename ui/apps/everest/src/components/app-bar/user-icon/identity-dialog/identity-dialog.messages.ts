@@ -24,16 +24,23 @@ export const Messages = {
   noGroups: 'No groups reported',
   roles: 'Roles and sources',
   noRoles: 'No roles reported',
+  rolesUnavailable: 'Role information is currently unavailable.',
   viaUser: (name: string) => `${name} — via your account`,
   viaGroup: (name: string, group?: string) =>
     group ? `${name} — via group ${group}` : `${name} — via a group`,
   noAccessRules:
     'No access rules apply to your account. Ask your administrator to grant access.',
+  accessHelp: 'Learn how to request access',
+  offline:
+    'You appear to be offline. Identity details will load after your connection is restored.',
   loading: 'Loading identity…',
   loadFailed: 'Your identity could not be loaded.',
   retry: 'Retry',
   recheck: 'Refresh SSO identity',
   refreshing: 'Refreshing identity…',
+  reloadFailed:
+    'Your identity could not be refreshed. The last successful result is shown below.',
   refreshFailed:
     'Your SSO session could not be refreshed. The identity shown is from your last check.',
+  viewIdentity: (subject: string) => `View identity for ${subject}`,
 };

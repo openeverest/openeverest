@@ -18,6 +18,7 @@ import {
   Button,
   DialogActions,
   DialogContent,
+  Link,
   Typography,
 } from '@mui/material';
 import { Dialog, DialogTitle, LabeledContent } from '@percona/ui-lib';
@@ -30,7 +31,13 @@ interface IdentityDialogProps {
 
 export const IdentityDialog = ({ onClose }: IdentityDialogProps) => {
   const { query, renew } = useMyIdentity();
-  const identity = query.isSuccess ? query.data : undefined;
+  const identity = query.data;
+  const isOffline = query.fetchStatus === 'paused';
+  const rolesUnavailable = identity?.effectiveRules === null;
+  const accessHelpUrl =
+    identity?.accessHelp && /^https?:\/\//.test(identity.accessHelp)
+      ? identity?.accessHelp
+      : undefined;
 
   return (
     <Dialog
@@ -44,7 +51,9 @@ export const IdentityDialog = ({ onClose }: IdentityDialogProps) => {
         {Messages.title}
       </DialogTitle>
       <DialogContent sx={{ overflowWrap: 'anywhere' }}>
-        {query.isError ? (
+        {isOffline && !identity ? (
+          <Alert severity="warning">{Messages.offline}</Alert>
+        ) : query.isError && !identity ? (
           <Alert
             severity="error"
             action={
@@ -63,33 +72,59 @@ export const IdentityDialog = ({ onClose }: IdentityDialogProps) => {
           <Typography role="status">{Messages.loading}</Typography>
         ) : (
           <>
+            {isOffline && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                {Messages.offline}
+              </Alert>
+            )}
+            {query.isError && (
+              <Alert
+                severity="warning"
+                action={
+                  <Button
+                    color="inherit"
+                    disabled={query.isFetching}
+                    onClick={() => query.refetch()}
+                  >
+                    {Messages.retry}
+                  </Button>
+                }
+                sx={{ mb: 2 }}
+              >
+                {Messages.reloadFailed}
+              </Alert>
+            )}
             <LabeledContent label={Messages.subject}>
               {identity.subject}
             </LabeledContent>
             <LabeledContent label={Messages.signIn}>
               {identity.kind === 'sso' ? Messages.sso : Messages.local}
             </LabeledContent>
-            <LabeledContent label={Messages.issuer}>
-              {identity.issuer}
-            </LabeledContent>
-            <LabeledContent
-              label={Messages.groups}
-              caption={
-                identity.kind === 'sso' ? Messages.groupSource : undefined
-              }
-            >
-              {identity.groups.length ? (
-                <Box component="ul" sx={{ my: 0, pl: 3 }}>
-                  {identity.groups.map((group, index) => (
-                    <li key={`${index}:${group}`}>{group}</li>
-                  ))}
-                </Box>
-              ) : (
-                Messages.noGroups
-              )}
-            </LabeledContent>
+            {identity.kind === 'sso' && (
+              <>
+                <LabeledContent label={Messages.issuer}>
+                  {identity.issuer}
+                </LabeledContent>
+                <LabeledContent
+                  label={Messages.groups}
+                  caption={Messages.groupSource}
+                >
+                  {identity.groups.length ? (
+                    <Box component="ul" sx={{ my: 0, pl: 3 }}>
+                      {identity.groups.map((group, index) => (
+                        <li key={`${index}:${group}`}>{group}</li>
+                      ))}
+                    </Box>
+                  ) : (
+                    Messages.noGroups
+                  )}
+                </LabeledContent>
+              </>
+            )}
             <LabeledContent label={Messages.roles}>
-              {identity.roles.length ? (
+              {rolesUnavailable ? (
+                Messages.rolesUnavailable
+              ) : identity.roles.length ? (
                 <Box component="ul" sx={{ my: 0, pl: 3 }}>
                   {identity.roles.map(({ name, via, group }) => (
                     <li key={JSON.stringify([name, via, group])}>
@@ -106,6 +141,19 @@ export const IdentityDialog = ({ onClose }: IdentityDialogProps) => {
             {identity.effectiveRules === 0 && (
               <Alert severity="info" sx={{ mt: 2 }}>
                 {Messages.noAccessRules}
+                {accessHelpUrl && (
+                  <>
+                    {' '}
+                    <Link
+                      color="inherit"
+                      href={accessHelpUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {Messages.accessHelp}
+                    </Link>
+                  </>
+                )}
               </Alert>
             )}
             {renew.isError && (

@@ -44,7 +44,11 @@ const mountMenu = () =>
 
 const openIdentity = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'user' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'demo' }));
+  fireEvent.click(
+    await screen.findByRole('menuitem', {
+      name: 'View identity for demo',
+    })
+  );
   return within(await screen.findByRole('dialog', { name: 'My identity' }));
 };
 

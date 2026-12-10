@@ -75,8 +75,11 @@ sequenceDiagram
    - _Auth Context_: JWT session, login/logout flow, token refresh.
      Signed-in users can open **My identity** from the user menu. It reads
      `/v1/whoami` on demand, even for an account with no grants. The SSO-only
-     re-check renews the session before reading its groups again. Roles and the
-     rule count describe the caller; neither is used to authorize UI actions.
+     re-check renews the session before reading its groups again. The dialog
+     distinguishes confirmed zero access, unavailable role inventory, offline
+     requests, and failed refreshes from a last successful identity. Local
+     accounts omit SSO-only issuer and group details. Identity diagnostics are
+     never used to authorize UI actions.
    - _Drawer Context_: sidebar open/closed state.
    - _Plugin Provider_: loads plugin bundles, collects registered extensions, exposes them via `usePlugins()`.
    - _Upgrade Context_: detects available Everest upgrades and shows a banner.
