@@ -159,13 +159,15 @@ export interface paths {
          *
          *     The answer depends on which params the item binds:
          *     - An item that binds every param its check is keyed on gets a `decision`: `allowed`; `denied`, with `reasons`; `conditional`, allowed except that parts of the body need more, listed in `conditions`; or `error`, with `error`.
-         *     - An item that leaves one of them out asks about every object in that position and gets a `scope`: `all`, every object is allowed by a single grant; `none`, no object can be allowed; or `some`, anything else, so ask per object. Only `all` and `none` are guarantees.
+         *     - An item that leaves one of them out asks about every object in that position and gets a `scope`: `all`, every object is allowed, each check the operation makes for the item's params being covered for the whole scope by a grant; `none`, no object can be allowed; or `some`, anything else, so ask per object. Only `all` and `none` are guarantees. An `all` or `some` answer lists in `conditions` the parts of the body not every object of the scope may set, each with its own `scope`: `none` when no object may, and `some` when it depends on the params left out, which a bound item then answers.
+         *
+         *     Every answer has exactly one of `decision` and `scope`: an item that can't be answered, whether or not it binds every param, is `decision: error`.
          *
          *     The server answers from the params alone and reads nothing, except the presets an item names: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
          *     An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
          *     Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
          *
-         *     *Example:*
+         *     *Example:* a caller with `instances:create` on `prod/dev/*`, `backups:create` on `prod/dev/team-*` and no `restores:create`:
          *     ```
          *     POST /v1/self-access-reviews
          *     {"items": [
@@ -175,11 +177,19 @@ export interface paths {
          *     ```
          *     ```
          *     {"items": [
-         *       {"id": "create", "scope": "all"},
+         *       {"id": "create", "scope": "all", "conditions": [
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.storages", "scope": "some",
+         *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.volumeSnapshot", "scope": "some",
+         *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.dataSource", "scope": "none",
+         *           "required": [{"resource": "restores", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]}
+         *       ]},
          *       {"id": "row", "decision": "denied", "reasons": [{"reason": "MissingPermission", "message": "...",
          *         "required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db1"}]}]}
          *     ]}
          *     ```
+         *     A create form shows Create, never offers a data source, and offers backup schedules once a name is chosen that a bound item, such as `{"name": "team-a"}`, answers they need no more for.
          *
          *     **Not implemented yet:** this version validates the request and answers 501.
          */
@@ -1366,7 +1376,7 @@ export interface components {
             revision?: string;
             items: components["schemas"]["SelfAccessReviewAnswer"][];
         };
-        /** @description The answer to one item. It has either a `decision`, for an item that binds every param its check is keyed on, or a `scope`, for one that leaves one out. */
+        /** @description The answer to one item. It has exactly one of `decision`, for an item that binds every param its check is keyed on, and `scope`, for one that leaves one out. An item of either kind that can't be answered is `decision: error`. */
         SelfAccessReviewAnswer: {
             /** @description The `id` of the item. */
             id: string;
@@ -1379,7 +1389,7 @@ export interface components {
              */
             decision?: "allowed" | "denied" | "conditional" | "error";
             /**
-             * @description - `all`: every object in the scope is allowed, by a single grant covering every requirement of the operation.
+             * @description - `all`: every object in the scope is allowed: each check the operation makes for the item's params is covered, for the whole scope, by a grant. It says nothing of the body, so a bound item of an `all` scope may still be `conditional`.
              *     - `none`: no object in the scope can be allowed.
              *     - `some`: anything else; ask per object. It does not mean that any object is allowed.
              * @enum {string}
@@ -1388,11 +1398,22 @@ export interface components {
             /** @description On `denied`, what the caller lacks, as the causes of the 403 the request would get. */
             reasons?: components["schemas"]["APIErrorCause"][];
             /**
-             * @description On `conditional`, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
+             * @description On `conditional`, and on an `all` or `some` scope, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
              *     A condition already met for the whole scope is not listed.
              */
-            conditions?: components["schemas"]["APIErrorCause"][];
+            conditions?: components["schemas"]["SelfAccessReviewCondition"][];
             error?: components["schemas"]["SelfAccessReviewError"];
+        };
+        /** @description A part of the body that needs more than the item is allowed. */
+        SelfAccessReviewCondition: components["schemas"]["APIErrorCause"] & {
+            /**
+             * @description Set when the condition is on an object the item leaves unbound, so it can differ between the objects of the scope:
+             *     - `none`: no object of the scope meets it, so no body may set the part;
+             *     - `some`: some objects may meet it; a bound item says for one.
+             *     A condition that every object meets is not listed.
+             * @enum {string}
+             */
+            scope?: "some" | "none";
         };
         /** @description Why an item could not be answered. */
         SelfAccessReviewError: {
