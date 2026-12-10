@@ -15,6 +15,7 @@
 package rbac
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -35,9 +36,30 @@ import (
 type PolicyAuthorizer struct {
 	current atomic.Pointer[policySnapshot]
 	log     *zap.SugaredLogger
+	// revisionKey keys the HMAC of revisions. It is set when the
+	// Authorizer is created and never changed.
+	revisionKey []byte
 }
 
 var _ Authorizer = (*PolicyAuthorizer)(nil)
+
+// AuthorizerOption configures a PolicyAuthorizer.
+type AuthorizerOption func(*PolicyAuthorizer)
+
+// WithRevisionKey sets the key the Authorizer computes revisions with, of
+// at least 32 bytes. Without one, Revision answers ErrRevisionUnavailable.
+//
+// The API server derives it from the session signing key with HKDF and
+// RevisionKeyInfo, so replicas that share the signing key compute the
+// same revisions, and a user cannot compute one. The key is fixed for the
+// Authorizer's life: the signing key is read when the server starts, so a
+// rotated signing key is used once the server restarts, and then every
+// revision changes once. Rotating it signs every user out anyway.
+func WithRevisionKey(key []byte) AuthorizerOption {
+	return func(a *PolicyAuthorizer) {
+		a.revisionKey = bytes.Clone(key)
+	}
+}
 
 // policySnapshot is one loaded policy: its rules, the admin rules, and
 // whether enforcement is enabled. It is complete before it is published
@@ -54,7 +76,19 @@ type policySnapshot struct {
 // NewAuthorizer returns an Authorizer for the policy the RBAC ConfigMap
 // holds now. It does not follow changes to the ConfigMap;
 // NewAuthorizerWithRefresh does.
-func NewAuthorizer(ctx context.Context, kubeConnector kubernetes.KubernetesConnector, l *zap.SugaredLogger) (*PolicyAuthorizer, error) {
+func NewAuthorizer(
+	ctx context.Context,
+	kubeConnector kubernetes.KubernetesConnector,
+	l *zap.SugaredLogger,
+	opts ...AuthorizerOption,
+) (*PolicyAuthorizer, error) {
+	a := &PolicyAuthorizer{log: l}
+	for _, opt := range opts {
+		opt(a)
+	}
+	if a.revisionKey != nil && len(a.revisionKey) < minRevisionKeyLength {
+		return nil, fmt.Errorf("the revision key has %d bytes, fewer than %d", len(a.revisionKey), minRevisionKeyLength)
+	}
 	cm, err := kubeConnector.GetConfigMap(ctx, types.NamespacedName{
 		Namespace: kubeConnector.Namespace(),
 		Name:      common.EverestRBACConfigMapName,
@@ -67,7 +101,6 @@ func NewAuthorizer(ctx context.Context, kubeConnector kubernetes.KubernetesConne
 		return nil, err
 	}
 	logDroppedRules(l, dropped)
-	a := &PolicyAuthorizer{log: l}
 	a.current.Store(snapshot)
 	return a, nil
 }
@@ -75,8 +108,13 @@ func NewAuthorizer(ctx context.Context, kubeConnector kubernetes.KubernetesConne
 // NewAuthorizerWithRefresh returns an Authorizer for the policy in the
 // RBAC ConfigMap that reloads the policy whenever the ConfigMap changes,
 // until ctx is done.
-func NewAuthorizerWithRefresh(ctx context.Context, kubeConnector kubernetes.KubernetesConnector, l *zap.SugaredLogger) (*PolicyAuthorizer, error) {
-	a, err := NewAuthorizer(ctx, kubeConnector, l)
+func NewAuthorizerWithRefresh(
+	ctx context.Context,
+	kubeConnector kubernetes.KubernetesConnector,
+	l *zap.SugaredLogger,
+	opts ...AuthorizerOption,
+) (*PolicyAuthorizer, error) {
+	a, err := NewAuthorizer(ctx, kubeConnector, l, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,10 +207,16 @@ func (a *PolicyAuthorizer) Bindings(ctx context.Context, user User) (UserBinding
 	return a.snapshot(ctx).bindings(user)
 }
 
-// Revision implements Authorizer. It always answers ErrRevisionUnavailable
-// for now (openeverest#3808).
-func (a *PolicyAuthorizer) Revision(_ context.Context, _ User) (Revision, error) {
-	return "", ErrRevisionUnavailable
+// Revision implements Authorizer. It answers ErrRevisionUnavailable
+// unless the Authorizer was created WithRevisionKey. A revision is
+// computed once per snapshot and set of subjects the policy names, and
+// per principal kind and acting plugin's permissions; revision.go says
+// what goes into it.
+func (a *PolicyAuthorizer) Revision(ctx context.Context, user User) (Revision, error) {
+	if a.revisionKey == nil {
+		return "", ErrRevisionUnavailable
+	}
+	return a.snapshot(ctx).revision(a.revisionKey, user), nil
 }
 
 // reload swaps in a snapshot of the policy in cm. If the policy is
@@ -251,27 +295,14 @@ func (s *policySnapshot) grants(user User) ([]Grant, error) {
 	}
 	// A delegated token is refused anything its plugin did not declare,
 	// so report only what both allow.
-	var out []Grant
-	seen := make(map[Grant]struct{})
-	for _, r := range rules {
-		for _, ra := range ActorNarrow(user.ActorPermissions, r.Resource, r.Action) {
-			g := Grant{Holder: r.Holder, Resource: ra[0], Action: ra[1], Object: r.Object}
-			if _, ok := seen[g]; ok {
-				continue
-			}
-			seen[g] = struct{}{}
-			out = append(out, g)
-		}
-	}
-	slices.SortFunc(out, compareGrants)
-	return out, nil
+	return narrowRules(rules, user.ActorPermissions), nil
 }
 
 func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	var b UserBindings
 	seen := make(map[RoleBinding]struct{})
 	for i, sub := range user.subjects() {
-		roles := s.policy.rolesOf(sub)
+		roles := s.policy.heldRoles(sub)
 		group := ""
 		if i > 0 {
 			group = sub
@@ -295,8 +326,31 @@ func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	if err != nil {
 		return UserBindings{}, err
 	}
-	b.Rules = new(len(grants))
+	rules := len(grants)
+	b.Rules = &rules
 	return b, nil
+}
+
+// heldRoles returns the roles member holds through g lines, directly and
+// transitively, at most maxRoleDepth steps away.
+func (p *policy) heldRoles(member string) []string {
+	seen := make(map[string]struct{})
+	frontier := slices.Clone(p.roles[member])
+	var out []string
+	for depth := 0; depth < maxRoleDepth && len(frontier) > 0; depth++ {
+		var next []string
+		for _, role := range frontier {
+			if _, ok := seen[role]; ok {
+				continue
+			}
+			seen[role] = struct{}{}
+			out = append(out, role)
+			next = append(next, p.roles[role]...)
+		}
+		frontier = next
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {

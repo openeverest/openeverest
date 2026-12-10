@@ -588,6 +588,9 @@ export interface paths {
          *     ends: stream again with a valid token and `since` set to the last cursor
          *     received.
          *
+         *     A stream opens with the caller's `Everest-Authz-Revision` header, and sends an
+         *     `authz` event with the new `revision` when it changes.
+         *
          *     **Access.** The events about an object require `read-events` on the object's own
          *     resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
          *     `plugins` for `{cluster}/{name}`; InstalledExtensions use `installed-extensions`.

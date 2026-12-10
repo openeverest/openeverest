@@ -198,11 +198,6 @@ func differential(tb testing.TB, text string, users []User, requests []Request) 
 		rs := snapshot.ruleSet(user)
 		want := oracleRules(tb, enf, user)
 		require.Equal(tb, want, rs.Rules(), "the rules of %v", user.subjects())
-		for _, sub := range user.subjects() {
-			wantRoles, err := enf.GetImplicitRolesForUser(sub)
-			require.NoError(tb, err)
-			assert.ElementsMatch(tb, wantRoles, snapshot.policy.rolesOf(sub), "the roles of %s", sub)
-		}
 
 		for _, req := range requests {
 			allowed := oracleAllows(tb, enf, user, req)

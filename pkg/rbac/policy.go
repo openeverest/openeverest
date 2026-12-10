@@ -256,12 +256,6 @@ func (p *policy) holders(subjects []string) []string {
 	return out
 }
 
-// rolesOf returns the roles subject holds: every role it reaches through
-// at most maxRoleDepth g lines, without subject itself.
-func (p *policy) rolesOf(subject string) []string {
-	return p.holders([]string{subject})[1:]
-}
-
 // resolve returns the rules that subjects hold, directly or through
 // roles, indexed.
 func (p *policy) resolve(subjects []string) *ruleSet {
