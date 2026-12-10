@@ -22,6 +22,7 @@ import (
 	"go/types"
 	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -149,4 +150,17 @@ func TestEmitGatesRefuses(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+	t.Run("an operation refusing delegated tokens", func(t *testing.T) {
+		t.Parallel()
+
+		refusing := *tbl
+		refusing.Operations = slices.Clone(tbl.Operations)
+		for i := range refusing.Operations {
+			if refusing.Operations[i].ID == "getSettings" {
+				refusing.Operations[i].RefusesDelegated = true
+			}
+		}
+		_, err := emitGates(&refusing, handler, handWritten)
+		require.ErrorContains(t, err, "getSettings: refusing delegated tokens needs a hand-written method")
+	})
 }

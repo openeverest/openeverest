@@ -592,6 +592,9 @@ func (x *gate) emit() error {
 
 func (x *gate) emitBody() error {
 	op := x.op
+	if op.RefusesDelegated {
+		return errors.New("refusing delegated tokens needs a hand-written method")
+	}
 	switch {
 	case op.ObjectResolver != "", op.PublicWhen != "":
 		return errors.New("an object resolver or publicWhen needs a hand-written method")
