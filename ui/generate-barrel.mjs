@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Scans ui/api/*.types.ts and writes ui/api/index.ts, exporting each file
-// under its own namespace to avoid symbol collisions across OpenAPI specs.
+// Scans ui/api/*.types.ts and ui/api/*.gen.ts and writes ui/api/index.ts,
+// exporting each file under its own namespace to avoid symbol collisions
+// across OpenAPI specs.
 // Called automatically by generate-openapi-types / generate-openapi-type targets.
 
 import { readdirSync, writeFileSync } from 'fs';
@@ -10,18 +11,18 @@ import { fileURLToPath } from 'url';
 const apiUiDir = join(dirname(fileURLToPath(import.meta.url)), 'api');
 
 const files = readdirSync(apiUiDir)
-  .filter((f) => f.endsWith('.types.ts'))
+  .filter((f) => f.endsWith('.types.ts') || f.endsWith('.gen.ts'))
   .sort();
 
 if (files.length === 0) {
-  console.error('No *.types.ts files found in ui/api/. Run make generate-openapi-types first.');
+  console.error('No *.types.ts or *.gen.ts files found in ui/api/. Run make generate-openapi-types first.');
   process.exit(1);
 }
 
 const toNamespace = (filename) =>
-  // crds.gen.types.ts -> CrdsGen  |  http-api.types.ts -> HttpApi
+  // crds.gen.types.ts -> CrdsGen  |  http-api.types.ts -> HttpApi  |  authz.gen.ts -> AuthzGen
   filename
-    .replace('.types.ts', '')
+    .replace(/(\.types)?\.ts$/, '')
     .split(/[^a-zA-Z0-9]+/)
     .filter(Boolean)
     .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
