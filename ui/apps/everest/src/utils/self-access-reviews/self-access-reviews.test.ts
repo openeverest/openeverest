@@ -23,6 +23,7 @@ import type {
 import {
   SelfAccessReviewClient,
   SelfAccessReviewContractError,
+  SelfAccessReviewInvalidationError,
   SelfAccessReviewSessionError,
 } from './self-access-reviews';
 import type {
@@ -142,6 +143,39 @@ describe('SelfAccessReviewClient', () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
+  it('does not send remaining chunks after cache invalidation', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>(
+      () =>
+        new Promise<SelfAccessReviewResponse>(() => {
+          // Held active to invalidate the logical batch between chunks.
+        })
+    );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => 'token',
+      maxItems: 1,
+      wait: async () => {},
+    });
+
+    const answers = [
+      reviews.review(request('orders')),
+      reviews.review(request('customers')),
+    ];
+    await Promise.resolve();
+    reviews.invalidateCache();
+
+    const results = await Promise.allSettled(answers);
+    expect(results.every(({ status }) => status === 'rejected')).toBe(true);
+    expect(
+      results.every(
+        (result) =>
+          result.status === 'rejected' &&
+          result.reason instanceof SelfAccessReviewInvalidationError
+      )
+    ).toBe(true);
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
   it('splits five expand items at the request limit', async () => {
     const calls: SelfAccessReviewItem[][] = [];
     const transport = vi.fn<SelfAccessReviewTransport>((body) => {
@@ -191,6 +225,38 @@ describe('SelfAccessReviewClient', () => {
     for (const answers of variants) {
       const transport = vi.fn<SelfAccessReviewTransport>(() =>
         Promise.resolve({ revision: 'revision-a', items: answers })
+      );
+      const reviews = client(transport);
+      await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+        SelfAccessReviewContractError
+      );
+    }
+  });
+
+  it('rejects incomplete decision payloads', async () => {
+    const variants: SelfAccessReviewResponse['items'][] = [
+      [{ id: 'review-1', decision: 'denied' }],
+      [{ id: 'review-1', decision: 'conditional' }],
+      [{ id: 'review-1', decision: 'error' }],
+      [
+        {
+          id: 'review-1',
+          decision: 'allowed',
+          reasons: [{ reason: 'MissingPermission' }],
+        },
+      ],
+      [
+        {
+          id: 'review-1',
+          scope: 'all',
+          error: { reason: 'Unavailable', message: 'try later' },
+        },
+      ],
+    ];
+
+    for (const items of variants) {
+      const transport = vi.fn<SelfAccessReviewTransport>(() =>
+        Promise.resolve({ revision: 'revision-a', items })
       );
       const reviews = client(transport);
       await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(

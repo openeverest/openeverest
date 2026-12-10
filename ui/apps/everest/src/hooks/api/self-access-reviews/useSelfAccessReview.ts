@@ -13,10 +13,12 @@
 // limitations under the License.
 
 import { useQuery } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   reviewOperation,
+  selfAccessReviewCacheVersion,
   selfAccessReviewSessionVersion,
+  subscribeSelfAccessReviewCache,
   subscribeSelfAccessReviewSession,
 } from 'utils/self-access-reviews/self-access-reviews';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
@@ -30,13 +32,36 @@ export const useSelfAccessReview = (
     selfAccessReviewSessionVersion,
     selfAccessReviewSessionVersion
   );
+  const cacheVersion = useSyncExternalStore(
+    subscribeSelfAccessReviewCache,
+    selfAccessReviewCacheVersion,
+    selfAccessReviewCacheVersion
+  );
   const params = Object.entries(request.params ?? {}).sort(([left], [right]) =>
     left.localeCompare(right)
   );
+  const requestKey = JSON.stringify([
+    request.operation,
+    params,
+    request.expand,
+  ]);
+  const previousReview = useRef({
+    cacheVersion,
+    requestKey,
+    sessionVersion,
+  });
+  const preservePreviousAnswer =
+    previousReview.current.sessionVersion === sessionVersion &&
+    previousReview.current.requestKey === requestKey &&
+    previousReview.current.cacheVersion !== cacheVersion;
+  useEffect(() => {
+    previousReview.current = { cacheVersion, requestKey, sessionVersion };
+  }, [cacheVersion, requestKey, sessionVersion]);
   return useQuery({
     queryKey: [
       'self-access-reviews',
       sessionVersion,
+      cacheVersion,
       request.operation,
       params,
       request.expand,
@@ -45,5 +70,8 @@ export const useSelfAccessReview = (
     enabled,
     retry: false,
     staleTime: Infinity,
+    placeholderData: preservePreviousAnswer
+      ? (previousData) => previousData
+      : undefined,
   });
 };
