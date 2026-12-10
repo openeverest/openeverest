@@ -416,7 +416,7 @@ func TestStreamEventsAuthzRevision(t *testing.T) {
 		frames     []string
 	}{
 		"sent at open and before the first event after it changes": {
-			authorizer: &revisionAuthorizer{},
+			authorizer: &revisionAuthorizer{asked: make(chan struct{}, 8)},
 			header:     "alice@0",
 			frames:     []string{": connected", "id: 41", authzAlice1, "id: 42", "id: 43"},
 		},
@@ -438,6 +438,14 @@ func TestStreamEventsAuthzRevision(t *testing.T) {
 			ctx, cancel := context.WithCancel(withToken(t.Context(), expiresAt(time.Now().Add(time.Hour))))
 			c, rec := newEventsRequest(ctx, t)
 			done := startPinnedStream(t, srv, c, source, "40", 41)
+			// The stream has received event 41 but may not have checked the
+			// revision for it yet: reload only once it has, at open and
+			// before event 41, so the change shows before event 42.
+			if tc.authorizer.asked != nil {
+				for range 2 {
+					<-tc.authorizer.asked
+				}
+			}
 			tc.authorizer.reload()
 			addEvent(source, 42)
 			addEvent(source, 43)
@@ -457,7 +465,7 @@ func TestStreamEventsAuthzRevision(t *testing.T) {
 		next := &handlers.MockHandler{}
 		next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
 		checked := make(checkSignalingBlocklist, 1)
-		authorizer := &revisionAuthorizer{}
+		authorizer := &revisionAuthorizer{asked: make(chan struct{}, 8)}
 		srv := &EverestServer{
 			handler: next, clock: fakeClock, tokenBlocklist: checked,
 			authorizer: authorizer, l: zap.NewNop().Sugar(),
@@ -465,6 +473,11 @@ func TestStreamEventsAuthzRevision(t *testing.T) {
 
 		c, rec := newEventsRequest(withToken(t.Context(), expiresAt(start.Add(eventStreamKeepAlive+time.Second))), t)
 		done := startPinnedStream(t, srv, c, source, "40", 41)
+		// Reload only once the stream has checked the revision for event 41,
+		// so the change shows on the keepalive.
+		for range 2 {
+			<-authorizer.asked
+		}
 		authorizer.reload()
 		fakeClock.Step(eventStreamKeepAlive)
 		select {

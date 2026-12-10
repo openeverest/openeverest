@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync/atomic"
 
 	"go.uber.org/zap"
@@ -186,6 +185,11 @@ func (a *PolicyAuthorizer) Decide(ctx context.Context, user User, req Request) (
 // Scope implements Authorizer.
 func (a *PolicyAuthorizer) Scope(ctx context.Context, user User, req ScopeRequest) (ScopeResult, error) {
 	return a.snapshot(ctx).scope(user, req)
+}
+
+// ScopeOperation implements Authorizer.
+func (a *PolicyAuthorizer) ScopeOperation(ctx context.Context, user User, req OperationRequest) (ScopeResult, error) {
+	return a.snapshot(ctx).scopeOperation(user, req)
 }
 
 // Explain implements Authorizer.
@@ -363,43 +367,29 @@ func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
 }
 
 func (s *policySnapshot) scope(user User, req ScopeRequest) (ScopeResult, error) {
-	arity, ok := objectArity(req.Resource)
-	if !ok {
-		return "", fmt.Errorf("resource '%s' has no scope tier", req.Resource)
+	op, err := operationOf(req)
+	if err != nil {
+		return "", err
 	}
-	if len(req.Object) > arity {
-		return "", fmt.Errorf("scope %v has %d segments, but '%s' objects have %d", req.Object, len(req.Object), req.Resource, arity)
+	return s.scopeOperation(user, op)
+}
+
+// scopeOperation answers like decide does for each requirement of req,
+// for every value of its unbound parameters at once.
+func (s *policySnapshot) scopeOperation(user User, req OperationRequest) (ScopeResult, error) {
+	reqs, err := bindOperation(req)
+	if err != nil {
+		return "", err
 	}
-	if user.Kind == PrincipalDelegated && !ActorAllows(user.ActorPermissions, req.Resource, req.Action) {
-		return ScopeNone, nil
+	if user.Kind == PrincipalDelegated {
+		for _, r := range reqs {
+			if !ActorAllows(user.ActorPermissions, r.resource, r.action) {
+				return ScopeNone, nil
+			}
+		}
 	}
 	if !s.enabled {
 		return ScopeAll, nil
 	}
-	for r := range s.ruleSet(user).candidates(req.Resource, req.Action) {
-		if objectCanMatch(r.Object, req.Object, arity) {
-			return ScopeSome, nil
-		}
-	}
-	return ScopeNone, nil
-}
-
-// objectCanMatch reports whether the object pattern can match an object in
-// the scope: one with arity segments, whose bound segments are those of
-// scope. It may answer true for a pattern that matches nothing in the
-// scope, never false for one that matches something: a bound segment must
-// match the pattern's segment, and an unbound one is taken to, since the
-// policy keeps no segment that no name matches. A pattern with another
-// number of segments matches nothing, because `*` never crosses `/`.
-func objectCanMatch(pattern string, scope []string, arity int) bool {
-	segments := strings.Split(pattern, "/")
-	if len(segments) != arity {
-		return false
-	}
-	for i, value := range scope {
-		if value != Unbound && !globMatch(value, segments[i]) {
-			return false
-		}
-	}
-	return true
+	return answerScope(s.ruleSet(user), reqs), nil
 }

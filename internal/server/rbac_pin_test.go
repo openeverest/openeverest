@@ -75,6 +75,10 @@ type revisionAuthorizer struct {
 	policy atomic.Int64
 	// err, when set, is what Revision answers.
 	err error
+	// asked, when set, is signalled once Revision has read the policy it
+	// answers from, so a test can change the policy only after a check.
+	// A signal its buffer has no room for is dropped.
+	asked chan struct{}
 }
 
 func (a *revisionAuthorizer) Pin(ctx context.Context) context.Context {
@@ -88,6 +92,12 @@ func (a *revisionAuthorizer) Revision(ctx context.Context, user rbac.User) (rbac
 	policy, ok := ctx.Value(pinnedPolicyKey{}).(int64)
 	if !ok {
 		policy = a.policy.Load()
+	}
+	if a.asked != nil {
+		select {
+		case a.asked <- struct{}{}:
+		default:
+		}
 	}
 	return rbac.Revision(fmt.Sprintf("%s@%d", user.Subject, policy)), nil
 }

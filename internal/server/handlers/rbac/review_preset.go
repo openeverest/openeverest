@@ -117,6 +117,12 @@ func (p *presetCopy) field() string {
 	return fmt.Sprintf("metadata.annotations[%s]", p.annotation)
 }
 
+// namesPreset reports whether the item asks about an exact copy of a
+// preset.
+func (ir *itemReview) namesPreset() bool {
+	return ir.params["instancePreset"] != "" || ir.params["clusterInstancePreset"] != ""
+}
+
 // presetCopy returns the preset the item names: instancePreset or, without
 // one, clusterInstancePreset, the one the handler checks.
 func (ir *itemReview) presetCopy() *presetCopy {

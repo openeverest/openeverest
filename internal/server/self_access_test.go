@@ -180,21 +180,35 @@ func TestCreateSelfAccessReview(t *testing.T) {
 func TestCreateSelfAccessReview_Answers(t *testing.T) {
 	t.Parallel()
 
+	// The create items are the example of the endpoint's description.
 	policy := `p, role:dev, instances, create, prod/dev/*
+p, role:dev, backups, create, prod/dev/team-*
 p, role:dev, backups, delete, prod/dev/db1
 g, alice, role:dev`
 	body := `{"items": [
 		{"id": "create", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev"}},
+		{"id": "named", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev", "name": "team-a"}},
 		{"id": "form", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev", "name": "db1"}},
 		{"id": "row", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-1", "instance": "db2"}},
 		{"id": "mine", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-2", "instance": "db1"}},
+		{"id": "external", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "imported", "storage": "s3"}},
 		{"id": "plugin", "operation": "noSuchOperation", "params": {"cluster": "prod"}}
 	]}`
 	rec := postReview(t, newReviewServer(t, policy), body)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	want := `{"items": [
-		{"id": "create", "decision": "error", "error": {"reason": "NotImplemented", "field": "params.name",
-			"message": "name is unbound, and scope answers are not implemented yet (openeverest/openeverest#3814)"}},
+		{"id": "create", "scope": "all", "conditions": [
+			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/*", "field": "spec.backup.storages", "scope": "some",
+				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/*", "field": "spec.backup.volumeSnapshot", "scope": "some",
+				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+			{"reason": "MissingPermission", "message": "missing restores:create:prod/dev/*", "field": "spec.dataSource", "scope": "none",
+				"required": [{"resource": "restores", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]}
+		]},
+		{"id": "named", "decision": "conditional", "conditions": [
+			{"reason": "MissingPermission", "message": "missing restores:create:prod/dev/team-a", "field": "spec.dataSource",
+				"required": [{"resource": "restores", "action": "create", "cluster": "prod", "namespace": "dev", "name": "team-a"}]}
+		]},
 		{"id": "form", "decision": "conditional", "conditions": [
 			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/db1", "field": "spec.backup.storages",
 				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db1"}]},
@@ -208,6 +222,7 @@ g, alice, role:dev`
 				"required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db2"}]}
 		]},
 		{"id": "mine", "decision": "allowed"},
+		{"id": "external", "scope": "some"},
 		{"id": "plugin", "decision": "error", "error": {"reason": "InvalidRequest", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
 	]}`
 	assert.JSONEq(t, want, rec.Body.String())
