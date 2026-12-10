@@ -82,12 +82,15 @@ func (ir *itemReview) scope(ctx context.Context, unbound []string) (api.SelfAcce
 		return api.SelfAccessReviewAnswerScopeSome, nil
 	}
 	// The own path allows no object. The alternative is taken for an
-	// object whose own grant is denied, so it must allow none either.
+	// object whose own grant is denied, or, for a Fallback, whose own
+	// checks deny it, so it must allow none either.
 	return ir.alternativeScope(ctx, unbound)
 }
 
 // alternativeScope answers none when the operation's alternative allows
-// no object of the scope either, and some otherwise.
+// no object of the scope either, and some otherwise. A Fallback is entered
+// with the own grant as well as with the alternative's action, so it
+// allows none only when neither does.
 func (ir *itemReview) alternativeScope(ctx context.Context, unbound []string) (api.SelfAccessReviewAnswerScope, *api.SelfAccessReviewError) {
 	alt := ir.op.Alternative
 	if alt == nil {
@@ -98,6 +101,10 @@ func (ir *itemReview) alternativeScope(ctx context.Context, unbound []string) (a
 	}
 	_, altMust := ir.scopeChecks(alt.Action, alt.Requires, nil, unbound)
 	answer, failure := ir.askScope(ctx, altMust)
+	if failure == nil && answer == rbac.ScopeNone && alt.Fallback {
+		_, fallbackMust := ir.scopeChecks(ir.op.Action, alt.Requires, nil, unbound)
+		answer, failure = ir.askScope(ctx, fallbackMust)
+	}
 	switch {
 	case failure != nil:
 		return "", failure
