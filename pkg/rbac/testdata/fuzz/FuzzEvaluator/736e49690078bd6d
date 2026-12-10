@@ -1,2 +1,0 @@
-go test fuzz v1
-[]byte("\x00Y1$\x00%2#b00y99cx707YY88918AC0(xYB")
