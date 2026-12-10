@@ -44,6 +44,9 @@ const (
 //
 // +kubebuilder:validation:XValidation:rule="self.executionMode != 'ProviderManaged' || has(self.providerManaged)",message="spec.providerManaged is required when executionMode is ProviderManaged"
 // +kubebuilder:validation:XValidation:rule="!has(self.providerManaged) || self.executionMode == 'ProviderManaged'",message="spec.providerManaged is only allowed when executionMode is ProviderManaged"
+// +kubebuilder:validation:XValidation:rule="(has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0) || has(self.volumeSnapshot)",message="spec.backupStorageClasses or spec.volumeSnapshot is required: a class keeps its backups in a BackupStorage, as volume snapshots, or both"
+// +kubebuilder:validation:XValidation:rule="!has(self.supportsImport) || !self.supportsImport || (has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0)",message="spec.supportsImport requires spec.backupStorageClasses: backups are imported from a BackupStorage"
+// +kubebuilder:validation:XValidation:rule="!has(self.providerManaged) || !has(self.providerManaged.supportsPITR) || !self.providerManaged.supportsPITR || (has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0)",message="spec.providerManaged.supportsPITR requires spec.backupStorageClasses: PITR is configured on spec.backup.storages[] of an Instance"
 type BackupClassSpec struct {
 	// DisplayName is a human-readable name for the backup class.
 	DisplayName string `json:"displayName,omitempty"`
@@ -52,13 +55,20 @@ type BackupClassSpec struct {
 	// BackupStorageClasses lists the BackupStorageClasses the class's executor
 	// can write to, each with the authentication modes it supports. A
 	// BackupStorage is usable with the class only when both its class and
-	// its authentication mode are listed.
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MinItems=1
+	// its authentication mode are listed. Optional for a class that takes
+	// only volume snapshots; a class needs this, volumeSnapshot, or both.
 	// +kubebuilder:validation:MaxItems=16
 	// +listType=map
 	// +listMapKey=name
-	BackupStorageClasses []BackupStorageClassSupport `json:"backupStorageClasses"`
+	// +optional
+	BackupStorageClasses []BackupStorageClassSupport `json:"backupStorageClasses,omitempty"`
+	// VolumeSnapshot, when set, means the class's executor can back up an
+	// Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+	// copied anywhere: the storage system keeps them next to the volumes. An
+	// Instance enables them under spec.backup.volumeSnapshot, and a Backup
+	// asks for one with spec.volumeSnapshot instead of spec.storageRef.
+	// +optional
+	VolumeSnapshot *BackupClassVolumeSnapshot `json:"volumeSnapshot,omitempty"`
 	// ExecutionMode selects who executes the class's backup and restore
 	// operations, and discriminates the execution union: the member named
 	// after the mode is required, any other is forbidden. ProviderManaged is
@@ -167,6 +177,44 @@ func (s *BackupClassSpec) ExecutorProvider() string {
 	}
 	return ""
 }
+
+// SupportsBackupStorage reports whether the class's backups can be written to
+// a BackupStorage.
+func (s *BackupClassSpec) SupportsBackupStorage() bool {
+	return len(s.BackupStorageClasses) > 0
+}
+
+// SupportsVolumeSnapshot reports whether the class's backups can be taken as
+// volume snapshots.
+func (s *BackupClassSpec) SupportsVolumeSnapshot() bool {
+	return s.VolumeSnapshot != nil
+}
+
+// BackupClassVolumeSnapshot is what the executor of a BackupClass supports of
+// volume snapshot backups.
+type BackupClassVolumeSnapshot struct {
+	// ClassName is whether an Instance can choose the VolumeSnapshotClass
+	// with spec.backup.volumeSnapshot.className. None means the executor
+	// always uses the default VolumeSnapshotClass of each volume's CSI
+	// driver.
+	// +kubebuilder:default=None
+	// +optional
+	ClassName VolumeSnapshotOptionSupport `json:"className,omitempty"`
+}
+
+// VolumeSnapshotOptionSupport is whether an executor honours a setting of an
+// Instance's spec.backup.volumeSnapshot.
+//
+// +kubebuilder:validation:Enum=Supported;None
+type VolumeSnapshotOptionSupport string
+
+// Volume snapshot option support levels.
+const (
+	// VolumeSnapshotOptionSupported means the executor honours the setting.
+	VolumeSnapshotOptionSupported = VolumeSnapshotOptionSupport("Supported")
+	// VolumeSnapshotOptionNone means the executor cannot honour the setting.
+	VolumeSnapshotOptionNone = VolumeSnapshotOptionSupport("None")
+)
 
 // BackupStorageClassSupport is a BackupStorageClass a BackupClass can write
 // to.

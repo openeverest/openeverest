@@ -56,29 +56,38 @@ type Authorizer interface {
 	// whole scope, with property tests for none and all.
 	Scope(ctx context.Context, user User, req ScopeRequest) (ScopeResult, error)
 
-	// Explain answers like Decide, and lists the rules that allow req.
-	// It is the "why" behind a decision, for access reviews and denials.
+	// Explain answers like Decide, and lists the rules that allow req,
+	// in the order of Grants. It is the "why" behind a decision, for
+	// access reviews and denials.
 	Explain(ctx context.Context, user User, req Request) (Explanation, error)
 
 	// Grants lists the rules user holds, resolved through its groups and
-	// roles, each once. For a delegated user token, a rule is narrowed to
-	// the resource and action pairs its acting plugin declared that the
-	// rule's patterns match. It is what GET /permissions shows, never a
-	// decision input: an engine that cannot list its rules may answer
+	// roles, each once, ordered by resource, action, object and holder.
+	// For a delegated user token, a rule is narrowed to the resource and
+	// action pairs its acting plugin declared that the rule's patterns
+	// match. It is what GET /permissions shows, never a decision input:
+	// an engine that cannot list its rules may answer
 	// ErrGrantsUnavailable.
 	Grants(ctx context.Context, user User) ([]Grant, error)
+
+	// Bindings lists the roles the policy binds to user and counts the
+	// rules that apply to it, for GET /whoami. It is never a decision
+	// input. An engine that cannot list them may answer
+	// ErrGrantsUnavailable.
+	Bindings(ctx context.Context, user User) (UserBindings, error)
 
 	// Revision returns a value that changes when, and only when, user's
 	// effective access changes (the Everest-Authz-Revision header, spec
 	// 013 §4.10).
 	//
-	// TODO(openeverest#3808): compute it. Until then it answers
-	// ErrRevisionUnavailable. The value must be opaque; derived from the
-	// vocabulary version, the evaluator version, the subject kind and the
-	// user's resolved rules after any narrowing; taken from the snapshot
-	// ctx pins; identical across replicas that loaded the same policy (an
-	// HMAC keyed from the session signing key); and must not let one user
-	// observe another's policy edits.
+	// The value is opaque. It is derived from the vocabulary version, the
+	// evaluator version, the subject kind and the user's resolved rules
+	// after any narrowing, and from nothing about other users, so no user
+	// observes another's policy edits through it. It is taken from the
+	// snapshot ctx pins, and is identical across replicas that loaded the
+	// same policy: an HMAC keyed from the session signing key. Rotating
+	// that key changes every value once. An Authorizer without a key
+	// answers ErrRevisionUnavailable.
 	Revision(ctx context.Context, user User) (Revision, error)
 }
 
@@ -162,6 +171,25 @@ type Grant struct {
 	Object   string
 }
 
+// UserBindings is what the policy binds to a user.
+type UserBindings struct {
+	// Roles are the roles the user holds, directly or through another
+	// role, once for each of its subject and groups that holds them.
+	Roles []RoleBinding
+	// Rules is the number of rules that apply to the user, as Grants
+	// lists them. It is nil when they do not decide what the user may do:
+	// while enforcement is disabled, every request is allowed.
+	Rules *int
+}
+
+// RoleBinding is a role a user holds.
+type RoleBinding struct {
+	Role string
+	// Group is the group that holds the role, or empty when the user's
+	// subject does.
+	Group string
+}
+
 // Explanation is a Decision with the rules behind it.
 type Explanation struct {
 	Decision
@@ -176,8 +204,8 @@ type Explanation struct {
 type Revision string
 
 var (
-	// ErrRevisionUnavailable is returned by an Authorizer that does not
-	// compute revisions yet.
+	// ErrRevisionUnavailable is returned by an Authorizer that has no key
+	// to compute revisions with.
 	ErrRevisionUnavailable = errors.New("authorization revisions are not available")
 	// ErrGrantsUnavailable is returned by an Authorizer that cannot list
 	// the rules a user holds.

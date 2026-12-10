@@ -84,18 +84,22 @@ func (h *rbacHandler) CreateInstance(ctx context.Context, cluster string, instan
 	if err := denied.add(h.ensureInstanceReferencesAuthorized(ctx, cluster, instance.GetNamespace(), instance.GetName(), nil, instance.Spec, true)); err != nil {
 		return nil, err
 	}
-	if err := denied.err(); err != nil {
-		return nil, err
+	if refsDenied := denied.err(); refsDenied != nil {
+		// A reference is denied, but create also opens the preset path: an exact
+		// copy of a preset the user can read needs no read on what the preset pins.
+		if err := h.authorizeFromPreset(ctx, cluster, instance); err != nil {
+			if errors.Is(err, ErrInsufficientPermissions) {
+				return nil, refsDenied
+			}
+			return nil, err
+		}
 	}
 	return h.next.CreateInstance(ctx, cluster, instance)
 }
 
 // createInstanceFromPreset creates an instance the caller may not create
-// with instances:create: it must be an exact copy of a preset.
-// instances:create-from-preset implies backups:create and restores:create on
-// the new instance for the schedules, PITR and data source the preset pins:
-// they are keyed on the instance, which does not exist when the preset is
-// written. createDenied is the denial of instances:create.
+// with instances:create: it must be an exact copy of a preset, and the caller
+// needs instances:create-from-preset. createDenied is the denial of instances:create.
 func (h *rbacHandler) createInstanceFromPreset(
 	ctx context.Context,
 	cluster string,
@@ -103,36 +107,50 @@ func (h *rbacHandler) createInstanceFromPreset(
 	object string,
 	createDenied error,
 ) (*corev1alpha1.Instance, error) {
-	var instancePreset, clusterInstancePreset string
-	if annotations := instance.GetAnnotations(); annotations != nil {
-		instancePreset = annotations[common.InstancePresetAnnotation]
-		clusterInstancePreset = annotations[common.ClusterInstancePresetAnnotation]
-	}
 	// Without a preset, create-from-preset allows nothing.
-	if instancePreset == "" && clusterInstancePreset == "" {
+	annotations := instance.GetAnnotations()
+	if annotations[common.InstancePresetAnnotation] == "" && annotations[common.ClusterInstancePresetAnnotation] == "" {
 		return nil, createDenied
 	}
 	if err := h.require(ctx, rbac.ResourceInstances, rbac.ActionCreateFromPreset, object); err != nil {
 		return nil, err
 	}
 
+	if err := h.authorizeFromPreset(ctx, cluster, instance); err != nil {
+		return nil, err
+	}
+	return h.next.CreateInstance(ctx, cluster, instance)
+}
+
+// authorizeFromPreset checks that the instance is an exact copy of a preset the
+// user can read. The caller has already checked create or create-from-preset.
+// Either one then implies backups:create and restores:create on the new
+// instance for the schedules, PITR and data source the preset pins: they are
+// keyed on the instance, which does not exist when the preset is written.
+// An instance that names no preset is denied.
+func (h *rbacHandler) authorizeFromPreset(ctx context.Context, cluster string, instance *corev1alpha1.Instance) error {
+	var instancePreset, clusterInstancePreset string
+	if annotations := instance.GetAnnotations(); annotations != nil {
+		instancePreset = annotations[common.InstancePresetAnnotation]
+		clusterInstancePreset = annotations[common.ClusterInstancePresetAnnotation]
+	}
+	if instancePreset == "" && clusterInstancePreset == "" {
+		return ErrInsufficientPermissions
+	}
+
 	var denied denials
 	if err := denied.add(h.enforceReadMonitoringDestinations(ctx, cluster, instance.GetNamespace(), instance.Spec.Monitoring, nil)); err != nil {
-		return nil, err
+		return err
 	}
 	// The preset vouches for the references it pins, but not for the user
 	// secret: whose credentials to seed is the requester's own choice.
 	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, instance.GetNamespace(), nil, instance.Spec)); err != nil {
-		return nil, err
+		return err
 	}
-
 	if err := denied.add(h.ensureCopiesPreset(ctx, cluster, instance, instancePreset, clusterInstancePreset)); err != nil {
-		return nil, err
+		return err
 	}
-	if err := denied.err(); err != nil {
-		return nil, err
-	}
-	return h.next.CreateInstance(ctx, cluster, instance)
+	return denied.err()
 }
 
 // ensureCopiesPreset checks the instance is an exact copy of the preset it
@@ -330,7 +348,7 @@ func (h *rbacHandler) logMismatch(err error) error {
 // On update, current is the stored instance spec and only references the request adds or changes are checked,
 // so losing a grant on an untouched reference doesn't lock the caller out of editing unrelated fields.
 // requireBackupAndRestoreCreate also checks backups:create and restores:create on the instance.
-// Presets pass an empty name and false: there is no instance yet, and instances:create-from-preset implies both.
+// Presets pass an empty name and false: there is no instance yet, and creating from a preset implies both.
 // Every check runs, and the denial names all that fail.
 func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 	ctx context.Context,
@@ -427,6 +445,10 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 			startsBackupsAt = fmt.Sprintf("spec.backup.storages[%d]", i)
 		}
 	}
+	// Volume snapshot schedules sit outside any storage entry.
+	if startsBackupsAt == "" && volumeSnapshotBackupsChanged(backup, current) {
+		startsBackupsAt = "spec.backup.volumeSnapshot"
+	}
 	if requireBackupCreate && startsBackupsAt != "" {
 		object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
 		if err := denied.add(h.requireAt(ctx, startsBackupsAt, rbac.ResourceBackups, rbac.ActionCreate, object)); err != nil {
@@ -434,6 +456,19 @@ func (h *rbacHandler) ensureInstanceBackupAuthorized(
 		}
 	}
 	return denied.err()
+}
+
+func volumeSnapshotBackupsChanged(backup, current *corev1alpha1.InstanceBackupSpec) bool {
+	schedules := volumeSnapshotSchedules(backup)
+	return len(schedules) > 0 &&
+		((backup.Enabled && !current.Enabled) || !reflect.DeepEqual(schedules, volumeSnapshotSchedules(current)))
+}
+
+func volumeSnapshotSchedules(backup *corev1alpha1.InstanceBackupSpec) []corev1alpha1.InstanceVolumeSnapshotSchedule {
+	if backup.VolumeSnapshot == nil {
+		return nil
+	}
+	return backup.VolumeSnapshot.Schedules
 }
 
 // startsBackups reports whether storage adds, changes or switches on a
