@@ -6569,6 +6569,13 @@ export interface components {
                 };
                 /** @description Icon is a URL to the plugin's icon image. */
                 icon?: string;
+                /** @description Permissions declares what OpenEverest API resources this plugin needs access to. */
+                permissions?: {
+                    /** @description Resource is the OpenEverest API resource (e.g. "instances"). */
+                    resource: string;
+                    /** @description Verb is the action (e.g. "read", "create", "update", "delete"). */
+                    verb: string;
+                }[];
                 /** @description Vendor is the name of the plugin author or organisation. */
                 vendor?: string;
                 /** @description Version is the SemVer version of the plugin. */

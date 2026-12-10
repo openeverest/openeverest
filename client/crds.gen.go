@@ -7259,6 +7259,15 @@ type Plugin struct {
 		// Icon Icon is a URL to the plugin's icon image.
 		Icon *string `json:"icon,omitempty"`
 
+		// Permissions Permissions declares what OpenEverest API resources this plugin needs access to.
+		Permissions *[]struct {
+			// Resource Resource is the OpenEverest API resource (e.g. "instances").
+			Resource string `json:"resource"`
+
+			// Verb Verb is the action (e.g. "read", "create", "update", "delete").
+			Verb string `json:"verb"`
+		} `json:"permissions,omitempty"`
+
 		// Vendor Vendor is the name of the plugin author or organisation.
 		Vendor *string `json:"vendor,omitempty"`
 

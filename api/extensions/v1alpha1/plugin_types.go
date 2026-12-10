@@ -195,6 +195,7 @@ type PluginPermission struct {
 	// +kubebuilder:validation:Enum=read;create;update;delete;use;create-from-preset;read-connection;read-events
 	Verb string `json:"verb"`
 
+	// Resource is the OpenEverest API resource (e.g. "instances").
 	// Resource is the exact OpenEverest RBAC resource (e.g. "instances").
 	// +required
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
