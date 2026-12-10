@@ -149,6 +149,31 @@ func (p *MyProvider) Status(c *controller.Context) (controller.Status, error) { 
 func (p *MyProvider) Cleanup(c *controller.Context) error { ... }
 ```
 
+## Leader election
+
+Providers that run more than one replica should enable leader election when
+constructing their reconciler:
+
+```go
+r, err := reconciler.New(ctx, provider, reconciler.WithLeaderElection())
+```
+
+The runtime derives the Lease name from the provider name as
+`<provider-name>.provider.openeverest.io`, so providers deployed in the same
+namespace do not contend for leadership. Leadership is released when the
+manager stops, allowing a replacement pod to take over promptly during a
+rolling update.
+
+Leader election is opt-in for compatibility. A provider that enables it must
+grant its service account these permissions in its own namespace, through a
+namespaced `Role` and `RoleBinding` rather than a `ClusterRole`:
+
+- `get`, `create`, and `update` on `leases` in `coordination.k8s.io`;
+- `create` and `patch` on `events` in the core API group. controller-runtime
+  records leader-election events and logs RBAC errors without them.
+
+Validation, health, and readiness remain available on standby replicas.
+
 ## Starting on a compatible OpenEverest
 
 `reconciler.Start` holds a new build of the provider until the installed
