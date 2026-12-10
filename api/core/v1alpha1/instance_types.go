@@ -957,6 +957,12 @@ const (
 	// converging on its spec and no named operation is running.
 	ReasonApplyingChanges = "ApplyingChanges"
 
+	// ReasonSuspending indicates the Instance is stopping its compute.
+	ReasonSuspending = "Suspending"
+
+	// ReasonResuming indicates a suspended Instance is starting its compute.
+	ReasonResuming = "Resuming"
+
 	// ReasonDeleting indicates the Instance is being deleted.
 	ReasonDeleting = "Deleting"
 
@@ -1108,8 +1114,9 @@ const (
 	// clear and re-set it.
 	ReasonRetriesExhausted = "RetriesExhausted"
 
-	// ReasonSuspended indicates disruptive actions are held because the
-	// Instance is suspended; they are evaluated again once it resumes.
+	// ReasonSuspended indicates the Instance converged on its requested
+	// suspended state. It also indicates disruptive actions are held while it
+	// is suspended.
 	ReasonSuspended = "Suspended"
 )
 
