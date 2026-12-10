@@ -44,24 +44,7 @@ export const OnDemandBackupFieldsWrapper = () => {
     [backupClasses, selectedClassName]
   );
 
-  const instanceClassRef = instance.spec?.backup?.classRef?.name;
-  const instanceClass = backupClasses.find(
-    (bc) => bc.metadata?.name === instanceClassRef
-  );
-  const instanceUsesProviderManaged =
-    instanceClass?.spec?.executionMode === 'ProviderManaged';
-
-  const availableClasses = backupClasses.filter((bc) => {
-    // If the instance already uses a ProviderManaged class,
-    // only allow that same PM class or any Job class.
-    if (
-      instanceUsesProviderManaged &&
-      bc.spec?.executionMode === 'ProviderManaged'
-    ) {
-      return bc.metadata?.name === instanceClassRef;
-    }
-    return true;
-  });
+  const availableClasses = backupClasses;
 
   const maxStorages = selectedClass?.spec?.providerManaged?.limits?.maxStorages;
   const maxSchedulesPerStorage =

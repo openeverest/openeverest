@@ -32,9 +32,9 @@ export type BackupListFilter = NonNullable<
   HttpApi.operations['listBackups']['parameters']['query']
 >;
 
-export interface BackupClassFilters {
-  provider?: string;
-}
+export type BackupClassFilters = NonNullable<
+  HttpApi.operations['listBackupClasses']['parameters']['query']
+>;
 
 export type InstanceSchedule = NonNullable<
   NonNullable<
