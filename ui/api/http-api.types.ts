@@ -164,6 +164,8 @@ export interface paths {
          *     Every answer has exactly one of `decision` and `scope`: an item that can't be answered, whether or not it binds every param, is `decision: error`.
          *
          *     The server answers from the params alone and reads nothing, except the presets an item names: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
+         *     An item about a list asks whether the list may show anything, never whether one row is visible, which the list response decides: an item binding a row's params, such as `listInstances` with `name`, is answered `decision: error` with reason `InvalidRequest`.
+         *     An operation refused to a plugin's delegated token whatever the user holds, such as `getWhoAmI`, is `denied` with `PluginTokenDenied` and no `required`.
          *     An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
          *     Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
          *
@@ -191,7 +193,8 @@ export interface paths {
          *     ```
          *     A create form shows Create, never offers a data source, and offers backup schedules once a name is chosen that a bound item, such as `{"name": "team-a"}`, answers they need no more for.
          *
-         *     **Not implemented yet:** this version validates the request and answers 501.
+         *     **Partly implemented:** this version decides items that bind every param their check is keyed on.
+         *     An item that leaves one unbound (openeverest#3814), or that asks about an exact copy of a preset the caller may create from (openeverest#3815), is answered `decision: error` with reason `NotImplemented`, which a later version answers.
          */
         post: operations["createSelfAccessReview"];
         delete?: never;
@@ -1423,7 +1426,7 @@ export interface components {
         SelfAccessReviewError: {
             /**
              * @description `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
-             *     Any other reason is a failure to answer, which may succeed if asked again. It is never a denial: a client renders what the item asks about as unknown, and asks again.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, or `InternalError` when the policy could not be evaluated. It is never a denial: a client renders what the item asks about as unknown, and asks again.
              * @example InvalidRequest
              */
             reason: string;
@@ -9171,15 +9174,6 @@ export interface operations {
             };
             /** @description Internal server error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description This version of the server does not answer reviews yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

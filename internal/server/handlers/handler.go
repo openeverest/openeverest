@@ -19,7 +19,6 @@ package handlers
 
 import (
 	"context"
-	"errors"
 
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
@@ -69,10 +68,6 @@ type Handler interface {
 
 	SelfAccessHandler
 }
-
-// ErrNotImplemented is returned for an operation this version of the server
-// declares but does not perform yet. It is answered 501.
-var ErrNotImplemented = errors.New("not implemented")
 
 // SelfAccessHandler provides the operations that tell the caller about its
 // own access (spec 013 §4.10). Any authenticated caller may ask about
