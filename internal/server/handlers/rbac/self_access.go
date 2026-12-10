@@ -45,7 +45,7 @@ func (h *rbacHandler) CreateSelfAccessReview(ctx context.Context, review *api.Se
 	r := &reviewer{authorizer: h.authorizer, user: user, presets: h.next}
 	res.Items = make([]api.SelfAccessReviewAnswer, 0, len(review.Items))
 	for i, result := range r.reviewAll(ctx, review.Items) {
-		answer := result.answer
+		answer := oneVerdict(result.answer)
 		if answer.Error != nil && (answer.Error.Reason == reviewInternalError || answer.Error.Reason == reviewUnavailable) {
 			h.log.Errorf("Failed to answer review item %q of %s: %s", review.Items[i].Id, user.Subject, answer.Error.Message)
 		}

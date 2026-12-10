@@ -279,7 +279,7 @@ func (ir *itemReview) decideCopy(ctx context.Context, specs map[presetKey]corev1
 	// own grant, so the condition names no field.
 	object, _ := ir.object.Render(ir.params, nil)
 	edit := grant{reason: handlers.ReasonMissingPermission}
-	ir.conditions = append(ir.conditions, causesOf(denialOf(ir.user, ir.own, edit, handlers.NewRequirement(ir.resource, ir.op.Action, object)))...)
+	ir.conditions = append(ir.conditions, boundConditions(causesOf(denialOf(ir.user, ir.own, edit, handlers.NewRequirement(ir.resource, ir.op.Action, object))))...)
 	return nil
 }
 
