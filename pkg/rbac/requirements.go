@@ -331,6 +331,10 @@ type Operation struct {
 	Method string
 	Path   string
 	Access Access
+	// RefusesDelegated is set for an operation a plugin's delegated token
+	// may not call, whatever the user holds, such as getWhoAmI, which shows
+	// the user's groups and roles. It is refused before anything else.
+	RefusesDelegated bool
 	// Resource and Action are the operation's own grant, on Object.
 	Resource string
 	Action   string

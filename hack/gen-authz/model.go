@@ -123,6 +123,7 @@ type operation struct {
 	ID, Kind         string
 	Method, Path     string
 	Access           string
+	RefusesDelegated bool
 	Resource, Action string
 	Object           []segment
 	ObjectResolver   string
@@ -462,6 +463,15 @@ func buildEntry(id, kind, method, path, declaredIn string, params []param, spec 
 // buildAccess sets op's access, and its resource and action when it needs
 // a grant.
 func buildAccess(op *operation, spec authzSpec) error {
+	if d := spec.Delegated; d != nil {
+		switch {
+		case *d:
+			return errors.New("delegated: true is the default; leave it out")
+		case spec.Public:
+			return errors.New("a public operation takes no token to refuse")
+		}
+		op.RefusesDelegated = true
+	}
 	switch {
 	case spec.Public && spec.Authenticated:
 		return errors.New("public and authenticated are exclusive")
