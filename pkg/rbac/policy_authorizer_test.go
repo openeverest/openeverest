@@ -36,7 +36,7 @@ import (
 
 // newTestAuthorizer returns an Authorizer for policy, with enforcement
 // enabled, read from a fake RBAC ConfigMap.
-func newTestAuthorizer(t *testing.T, policy string) *PolicyAuthorizer {
+func newTestAuthorizer(t *testing.T, policy string, opts ...AuthorizerOption) *PolicyAuthorizer {
 	t.Helper()
 	cm := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
@@ -53,7 +53,7 @@ func newTestAuthorizer(t *testing.T, policy string) *PolicyAuthorizer {
 		WithObjects(cm).
 		Build()
 	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(client)
-	a, err := NewAuthorizer(t.Context(), k, zap.NewNop().Sugar())
+	a, err := NewAuthorizer(t.Context(), k, zap.NewNop().Sugar(), opts...)
 	require.NoError(t, err)
 	return a
 }
@@ -420,8 +420,8 @@ func TestPolicyAuthorizerExplain(t *testing.T) {
 	assert.Equal(t, Explanation{
 		Decision: Decision{Allowed: true, Reason: ReasonGranted},
 		MatchedBy: []Grant{
-			{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 			{Holder: "dba", Resource: ResourceInstances, Action: "*", Object: "prod/*/*"},
+			{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 		},
 	}, got,
 	)
@@ -449,9 +449,9 @@ func TestPolicyAuthorizerGrants(t *testing.T) {
 	got, err := a.Grants(t.Context(), User{Subject: "alice", Groups: []string{"dba"}})
 	require.NoError(t, err)
 	assert.Equal(t, []Grant{
-		{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
 		{Holder: "role:dev", Resource: ResourceBackups, Action: "*", Object: "prod/dev/*"},
-	}, got, "a rule held through the subject and a group is listed once",
+		{Holder: "role:dev", Resource: ResourceInstances, Action: ActionRead, Object: "prod/dev/*"},
+	}, got, "a rule held through the subject and a group is listed once, in canonical order",
 	)
 
 	got, err = a.Grants(t.Context(), delegated("alice",
@@ -541,7 +541,7 @@ func TestPolicyAuthorizerBindingsWithEnforcementDisabled(t *testing.T) {
 	assert.Nil(t, got.Rules, "rules do not decide anything while enforcement is disabled")
 }
 
-func TestPolicyAuthorizerRevisionIsUnavailable(t *testing.T) {
+func TestPolicyAuthorizerRevisionIsUnavailableWithoutAKey(t *testing.T) {
 	t.Parallel()
 	a := newTestAuthorizer(t, "")
 	_, err := a.Revision(t.Context(), User{Subject: "alice"})

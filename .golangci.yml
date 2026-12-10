@@ -44,16 +44,17 @@ linters:
           deny:
             - pkg: github.com/openeverest/openeverest/v2/provider-runtime
               desc: core must not import provider-runtime; move what both sides run to github.com/openeverest/openeverest/v2/contract/...
-        # The policy engine is internal to pkg/rbac (spec 013 §4.11):
-        # everything else checks access through rbac.Authorizer, so the
-        # engine can be replaced without touching its callers.
+        # pkg/rbac evaluates policies with its own evaluator (spec 013
+        # §4.11, openeverest#3806); everything else checks access through
+        # rbac.Authorizer. Casbin is kept only in tests, as the oracle the
+        # evaluator is checked against.
         casbin:
           files:
             - $all
-            - '!**/pkg/rbac/**'
+            - '!$test'
           deny:
             - pkg: github.com/casbin
-              desc: use rbac.Authorizer; only pkg/rbac may use the policy engine
+              desc: use rbac.Authorizer; Casbin is only the evaluator's test oracle
     errcheck:
       exclude-functions:
         - fmt.Fprint

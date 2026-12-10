@@ -56,15 +56,17 @@ type Authorizer interface {
 	// whole scope, with property tests for none and all.
 	Scope(ctx context.Context, user User, req ScopeRequest) (ScopeResult, error)
 
-	// Explain answers like Decide, and lists the rules that allow req.
-	// It is the "why" behind a decision, for access reviews and denials.
+	// Explain answers like Decide, and lists the rules that allow req,
+	// in the order of Grants. It is the "why" behind a decision, for
+	// access reviews and denials.
 	Explain(ctx context.Context, user User, req Request) (Explanation, error)
 
 	// Grants lists the rules user holds, resolved through its groups and
-	// roles, each once. For a delegated user token, a rule is narrowed to
-	// the resource and action pairs its acting plugin declared that the
-	// rule's patterns match. It is what GET /permissions shows, never a
-	// decision input: an engine that cannot list its rules may answer
+	// roles, each once, ordered by resource, action, object and holder.
+	// For a delegated user token, a rule is narrowed to the resource and
+	// action pairs its acting plugin declared that the rule's patterns
+	// match. It is what GET /permissions shows, never a decision input:
+	// an engine that cannot list its rules may answer
 	// ErrGrantsUnavailable.
 	Grants(ctx context.Context, user User) ([]Grant, error)
 
@@ -78,13 +80,14 @@ type Authorizer interface {
 	// effective access changes (the Everest-Authz-Revision header, spec
 	// 013 §4.10).
 	//
-	// TODO(openeverest#3808): compute it. Until then it answers
-	// ErrRevisionUnavailable. The value must be opaque; derived from the
-	// vocabulary version, the evaluator version, the subject kind and the
-	// user's resolved rules after any narrowing; taken from the snapshot
-	// ctx pins; identical across replicas that loaded the same policy (an
-	// HMAC keyed from the session signing key); and must not let one user
-	// observe another's policy edits.
+	// The value is opaque. It is derived from the vocabulary version, the
+	// evaluator version, the subject kind and the user's resolved rules
+	// after any narrowing, and from nothing about other users, so no user
+	// observes another's policy edits through it. It is taken from the
+	// snapshot ctx pins, and is identical across replicas that loaded the
+	// same policy: an HMAC keyed from the session signing key. Rotating
+	// that key changes every value once. An Authorizer without a key
+	// answers ErrRevisionUnavailable.
 	Revision(ctx context.Context, user User) (Revision, error)
 }
 
@@ -201,8 +204,8 @@ type Explanation struct {
 type Revision string
 
 var (
-	// ErrRevisionUnavailable is returned by an Authorizer that does not
-	// compute revisions yet.
+	// ErrRevisionUnavailable is returned by an Authorizer that has no key
+	// to compute revisions with.
 	ErrRevisionUnavailable = errors.New("authorization revisions are not available")
 	// ErrGrantsUnavailable is returned by an Authorizer that cannot list
 	// the rules a user holds.

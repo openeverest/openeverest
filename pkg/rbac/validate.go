@@ -22,7 +22,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/casbin/casbin/v2"
 	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -43,7 +42,7 @@ const (
 
 // DroppedRule is a policy line that is valid but can never match, because a
 // segment of its object is a pattern no DNS-1123 name matches. Such a line
-// grants nothing, so it is dropped from the enforcer rather than rejecting
+// grants nothing, so it is dropped from the policy rather than rejecting
 // the policy, and reported.
 type DroppedRule struct {
 	// Rule is the p line without its leading "p": subject, resource, action
@@ -57,14 +56,11 @@ func (d DroppedRule) String() string {
 	return fmt.Sprintf("'p, %s': %s", strings.Join(d.Rule, ", "), d.Reason)
 }
 
-// validatePolicy rejects a policy with an invalid p line and returns the
-// lines that are valid but can never match, which the caller drops.
-func validatePolicy(enforcer *casbin.Enforcer) ([]DroppedRule, error) {
+// validatePolicy rejects a policy with an invalid p line, given its p
+// lines and the roles its g lines assign, and returns the lines that are
+// valid but can never match, which the caller drops.
+func validatePolicy(policy [][]string, roles []string) ([]DroppedRule, error) {
 	// check basic policy syntax.
-	policy, err := enforcer.GetPolicy()
-	if err != nil {
-		return nil, err
-	}
 	for _, policy := range policy {
 		if err := validateTerms(policy); err != nil {
 			return nil, errors.Join(errPolicySyntax, err)
@@ -72,10 +68,6 @@ func validatePolicy(enforcer *casbin.Enforcer) ([]DroppedRule, error) {
 	}
 
 	// ensure that non-existent roles are not used.
-	roles, err := enforcer.GetAllRoles()
-	if err != nil {
-		return nil, err
-	}
 	if err := checkRoles(roles, policy); err != nil {
 		return nil, errors.Join(errPolicySyntax, err)
 	}
@@ -98,17 +90,6 @@ func validatePolicy(enforcer *casbin.Enforcer) ([]DroppedRule, error) {
 	return unsatisfiableRules(policy), nil
 }
 
-// dropRules removes the dropped rules from the enforcer.
-func dropRules(enforcer casbin.IEnforcer, dropped []DroppedRule) error {
-	for _, d := range dropped {
-		// RemovePolicies needs a batch adapter, which ours are not.
-		if _, err := enforcer.RemovePolicy(d.Rule); err != nil {
-			return fmt.Errorf("drop %s: %w", d, err)
-		}
-	}
-	return nil
-}
-
 func logDroppedRules(l *zap.SugaredLogger, dropped []DroppedRule) {
 	for _, d := range dropped {
 		l.Warnf("Ignoring RBAC policy line %s", d)
@@ -118,13 +99,13 @@ func logDroppedRules(l *zap.SugaredLogger, dropped []DroppedRule) {
 // ValidatePolicy validates a policy from either Kubernetes or local file.
 //
 // It returns an error if the policy is invalid, and otherwise the lines that
-// can never match: the enforcer drops them, so they grant nothing.
+// can never match: they are dropped, so they grant nothing.
 func ValidatePolicy(
 	ctx context.Context,
 	k kubernetes.KubernetesConnector,
 	filepath string,
 ) ([]DroppedRule, error) {
-	_, dropped, err := newKubeOrFileEnforcer(ctx, k, filepath)
+	_, dropped, err := loadKubeOrFileSnapshot(ctx, k, filepath)
 	if errors.Is(err, errPolicySyntax) {
 		return nil, err
 	}
@@ -184,7 +165,7 @@ func checkRoles(roles []string, policies [][]string) error {
 }
 
 // checkObjectArity rejects a line whose object has a segment count other
-// than its resource's tier: casbin's globMatch never lets `*` cross `/`, so
+// than its resource's tier: globMatch never lets `*` cross `/`, so
 // such a line would silently never match (spec 013 §4.1). The `*` resource
 // spans every tier, so its object may have the segment count of any tier.
 func checkObjectArity(policies [][]string) error {
@@ -326,9 +307,10 @@ func validateTerms(terms []string) error {
 }
 
 // validatePattern enforces the only glob form policies may use, a single `*`
-// matching within one `/`-separated segment (spec 013 §4.1, §4.6). Casbin's
-// globMatch is doublestar.Match, whose other forms would defeat arity
-// checks: `**` crosses `/`, so one line would grant objects of every arity.
+// matching within one `/`-separated segment (spec 013 §4.1, §4.6). The
+// policy model's globMatch is doublestar.Match, whose other forms would
+// defeat arity checks: `**` crosses `/`, so one line would grant objects of
+// every arity. The evaluator implements only the form validation admits.
 func validatePattern(term string) error {
 	if strings.ContainsAny(term, `?[]{}\`) {
 		return errors.New("'?', '[...]', '{...}' and '\\' are not supported: the only wildcard is a single '*' per segment")
@@ -344,23 +326,4 @@ func validatePattern(term string) error {
 		}
 	}
 	return nil
-}
-
-//nolint:nonamedreturns
-func newKubeOrFileEnforcer(
-	ctx context.Context,
-	kubeClient kubernetes.KubernetesConnector,
-	filePath string,
-) (e *casbin.Enforcer, dropped []DroppedRule, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("cannot create enforcer: %v", r)
-			e = nil
-			dropped = nil
-		}
-	}()
-	if filePath != "" {
-		return newFileEnforcer(filePath)
-	}
-	return newConfigMapEnforcer(ctx, kubeClient, zap.NewNop().Sugar())
 }
