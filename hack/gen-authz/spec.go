@@ -30,6 +30,7 @@ import (
 type authzSpec struct {
 	Public         bool              `json:"public"`
 	Authenticated  bool              `json:"authenticated"`
+	Delegated      *bool             `json:"delegated"`
 	Resource       string            `json:"resource"`
 	Action         string            `json:"action"`
 	Object         string            `json:"object"`
