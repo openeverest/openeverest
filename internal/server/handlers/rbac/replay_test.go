@@ -172,10 +172,21 @@ func evaluateOne(ctx context.Context, sh *rbacHandler, c *replayCall) error {
 	if err := evaluateOwnGrant(ctx, sh, c); err != nil {
 		return err
 	}
-	if op.Alternative != nil && usesAlternative(ctx, sh, c) {
-		return evaluateChecks(ctx, sh, c, op.Alternative.Requires, op.Alternative.Hooks, fetch)
+	alt := op.Alternative
+	if alt != nil && usesAlternative(ctx, sh, c) {
+		return evaluateChecks(ctx, sh, c, alt.Requires, alt.Hooks, fetch)
 	}
-	return evaluateChecks(ctx, sh, c, op.Requires, op.Hooks, fetch)
+	ownErr := evaluateChecks(ctx, sh, c, op.Requires, op.Hooks, fetch)
+	if ownErr == nil || alt == nil || !alt.Fallback || !alt.When.Holds(c.params) || !errors.Is(ownErr, ErrInsufficientPermissions) {
+		return ownErr
+	}
+	// The own grant opens the alternative too: it allows what the own
+	// checks deny, and the alternative's denial is not told.
+	err := evaluateChecks(ctx, sh, c, alt.Requires, alt.Hooks, fetch)
+	if errors.Is(err, ErrInsufficientPermissions) {
+		return ownErr
+	}
+	return err
 }
 
 // evaluateStoredGrant checks an own grant keyed on the stored object: a

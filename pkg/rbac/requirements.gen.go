@@ -103,8 +103,9 @@ var Operations = []Operation{
 			{Name: "sourceInstance", In: FromBody, From: []string{"spec", "dataSource", "pointInTime", "source", "instanceRef", "name"}},
 		},
 		Alternative: &Alternative{
-			Action: "create-from-preset",
-			When:   When{AnySet: []string{"instancePreset", "clusterInstancePreset"}},
+			Action:   "create-from-preset",
+			Fallback: true,
+			When:     When{AnySet: []string{"instancePreset", "clusterInstancePreset"}},
 			Requires: []Requirement{
 				{Resource: "instance-presets", Action: "read", Object: ObjectTemplate{{Param: "cluster"}, {Param: "namespace"}, {Param: "instancePreset"}}, Field: "metadata.annotations[openeverest.io/instance-preset]", Reference: true, When: When{Set: []string{"instancePreset"}}, EnforcedBy: "copiesPreset"},
 				{Resource: "cluster-instance-presets", Action: "read", Object: ObjectTemplate{{Param: "cluster"}, {Param: "clusterInstancePreset"}}, Field: "metadata.annotations[openeverest.io/cluster-instance-preset]", Reference: true, When: When{Set: []string{"clusterInstancePreset"}, Unset: []string{"instancePreset"}}, EnforcedBy: "copiesPreset"},
