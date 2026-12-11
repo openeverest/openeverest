@@ -70,6 +70,7 @@ export const useSelfAccessReview = (
     enabled,
     retry: false,
     staleTime: Infinity,
+    gcTime: 0,
     placeholderData: preservePreviousAnswer
       ? (previousData) => previousData
       : undefined,

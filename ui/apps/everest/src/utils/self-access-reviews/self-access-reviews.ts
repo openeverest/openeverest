@@ -403,7 +403,7 @@ export class SelfAccessReviewClient {
             `Missing access review answer for "${item.id}"`
           );
         }
-        if (!isAnswerAnError(answer)) {
+        if (!isAnswerAnError(answer) && response.revision !== undefined) {
           this.cache.set(key, { answer, revision: response.revision });
         }
         resolve(answer);

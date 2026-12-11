@@ -187,4 +187,37 @@ describe('useSelfAccessReview', () => {
     expect(result.current.data).toBeUndefined();
     await waitFor(() => expect(result.current.data?.decision).toBe('denied'));
   });
+
+  it('refetches a revisionless answer after the last observer unmounts', async () => {
+    vi.mocked(api.post).mockImplementation((_, body) => {
+      if (!isReviewRequest(body)) {
+        throw new Error('Expected a self-access review request');
+      }
+      return Promise.resolve({
+        data: {
+          items: [{ id: body.items[0].id, decision: 'allowed' }],
+        },
+      });
+    });
+    const queryClient = new QueryClient();
+    const first = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() =>
+      expect(first.result.current.data?.decision).toBe('allowed')
+    );
+    first.unmount();
+    await waitFor(() =>
+      expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
+    );
+
+    const second = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+    await waitFor(() =>
+      expect(second.result.current.data?.decision).toBe('allowed')
+    );
+    expect(api.post).toHaveBeenCalledTimes(2);
+  });
 });
