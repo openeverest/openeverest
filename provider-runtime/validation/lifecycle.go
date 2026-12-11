@@ -27,39 +27,39 @@ import (
 )
 
 const (
-	suspendField = "suspend"
+	lifecycleField = "lifecycle"
 	// teardownField only governs what deleting the Instance does, so it may
-	// change while the Instance is suspended, e.g. in the update that
+	// change while the Instance is stopped, e.g. in the update that
 	// precedes a delete.
 	teardownField = "deletionPolicy"
 )
 
-// checkSuspend rejects a suspend request the Provider does not declare
-// support for and, on an update, any spec change other than spec.suspend and
-// the teardown field while the Instance is suspended or in the update that
-// suspends or resumes it. A provider renders the suspended Instance as it
-// was, so a change made then could only take effect, unverified, on resume.
-func checkSuspend(in, old *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.ErrorList {
+// checkLifecycle rejects a stop request the Provider does not declare support
+// for and, on an update, any spec change other than spec.lifecycle and the
+// teardown field while the Instance is stopped or in the update that stops or
+// starts it. A provider renders the stopped Instance as it was, so a change
+// made then could only take effect, unverified, on start.
+func checkLifecycle(in, old *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.ErrorList {
 	specPath := field.NewPath("spec")
-	if in.SuspendRequested() && spec.Suspend == nil {
-		detail := fmt.Sprintf("provider %s does not support suspending instances", in.Spec.ProviderRef.Name)
-		return field.ErrorList{field.Forbidden(specPath.Child(suspendField, "suspended"), detail)}
+	if in.StopRequested() && (spec.Lifecycle == nil || spec.Lifecycle.Stop == nil) {
+		detail := fmt.Sprintf("provider %s does not support stopping instances", in.Spec.ProviderRef.Name)
+		return field.ErrorList{field.Forbidden(specPath.Child(lifecycleField, "runPolicy"), detail)}
 	}
-	if old == nil || (!old.SuspendRequested() && !in.SuspendRequested()) {
+	if old == nil || (!old.StopRequested() && !in.StopRequested()) {
 		return nil
 	}
 
-	detail := "cannot change while the instance is suspended; resume it first"
+	detail := "cannot change while the instance is stopped; start it first"
 	switch {
-	case !old.SuspendRequested():
-		detail = "cannot change in the update that suspends the instance"
-	case !in.SuspendRequested():
-		detail = "cannot change in the update that resumes the instance"
+	case !old.StopRequested():
+		detail = "cannot change in the update that stops the instance"
+	case !in.StopRequested():
+		detail = "cannot change in the update that starts the instance"
 	}
 
 	changed, err := changedSpecFields(&old.Spec, &in.Spec)
 	if err != nil {
-		if equality.Semantic.DeepEqual(withoutSuspend(&old.Spec), withoutSuspend(&in.Spec)) {
+		if equality.Semantic.DeepEqual(withoutLifecycle(&old.Spec), withoutLifecycle(&in.Spec)) {
 			return nil
 		}
 		return field.ErrorList{field.Forbidden(specPath, detail)}
@@ -72,7 +72,7 @@ func checkSuspend(in, old *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field
 }
 
 // changedSpecFields returns the sorted top-level spec fields, other than
-// spec.suspend and the teardown field, whose values differ between old and
+// spec.lifecycle and the teardown field, whose values differ between old and
 // updated.
 func changedSpecFields(old, updated *v1alpha1.InstanceSpec) ([]string, error) {
 	before, err := runtime.DefaultUnstructuredConverter.ToUnstructured(old)
@@ -91,7 +91,7 @@ func changedSpecFields(old, updated *v1alpha1.InstanceSpec) ([]string, error) {
 	for name := range maps.Keys(after) {
 		names[name] = struct{}{}
 	}
-	delete(names, suspendField)
+	delete(names, lifecycleField)
 	delete(names, teardownField)
 
 	var changed []string
@@ -103,9 +103,9 @@ func changedSpecFields(old, updated *v1alpha1.InstanceSpec) ([]string, error) {
 	return changed, nil
 }
 
-func withoutSuspend(spec *v1alpha1.InstanceSpec) *v1alpha1.InstanceSpec {
+func withoutLifecycle(spec *v1alpha1.InstanceSpec) *v1alpha1.InstanceSpec {
 	out := spec.DeepCopy()
-	out.Suspend = nil
+	out.Lifecycle = nil
 	out.DeletionPolicy = ""
 	return out
 }

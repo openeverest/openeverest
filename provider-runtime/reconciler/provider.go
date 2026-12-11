@@ -729,9 +729,9 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 
 	// A pass that merely held a tripped action succeeds trivially; resetting
 	// then would un-trip the breaker and restart the failure bursts. Neither
-	// does a pass of a suspended Instance, which holds every action before
+	// does a pass of a stopped Instance, which holds every action before
 	// the breaker is consulted, prove that an approved action now works.
-	if !syncCtx.MaintenanceBreakerHeld() && !in.SuspendRequested() {
+	if !syncCtx.MaintenanceBreakerHeld() && !in.StopRequested() {
 		r.breaker.reset(client.ObjectKeyFromObject(in))
 	}
 	backupStorages, err := r.judgedBackupStorages(syncCtx, in)
@@ -812,7 +812,7 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 		logger.Error(err, "Status computation failed")
 		return err
 	}
-	status = suspendAwareStatus(in, status)
+	status = stopAwareStatus(in, status)
 	p.reported(ctx, status)
 	labelled := syncCtx.LabelledComponents()
 	p.state.labelled = sets.New(labelled...)
@@ -1245,9 +1245,9 @@ func flushPendingMaintenance(syncCtx *controller.Context, in *v1alpha1.Instance)
 		reason := v1alpha1.ReasonAwaitingApproval
 		message := fmt.Sprintf("%d action(s) require approval to proceed", len(pending))
 		switch {
-		case syncCtx.MaintenanceSuspendHeld():
-			reason = v1alpha1.ReasonSuspended
-			message = fmt.Sprintf("%d action(s) held while the instance is suspended; they are evaluated again once it resumes", len(pending))
+		case syncCtx.MaintenanceStopHeld():
+			reason = v1alpha1.ReasonStopped
+			message = fmt.Sprintf("%d action(s) held while the instance is stopped; they are evaluated again once it starts", len(pending))
 		case syncCtx.MaintenanceBreakerHeld():
 			reason = v1alpha1.ReasonRetriesExhausted
 			message = fmt.Sprintf(

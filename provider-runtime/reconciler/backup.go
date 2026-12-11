@@ -71,7 +71,7 @@ func setupBackupReconciler(mgr ctrl.Manager, bp controller.BackupProvider, provi
 		).
 		Watches(&corev1alpha1.Instance{},
 			handler.EnqueueRequestsFromMapFunc(r.backupsForInstance),
-			builder.WithPredicates(predicate.Or(existenceChanged(), suspendChanged())),
+			builder.WithPredicates(predicate.Or(existenceChanged(), lifecycleChanged())),
 		).
 		Watches(&backupv1alpha1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.backupsForStorage),
@@ -178,11 +178,11 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 		return reconcile.Result{Requeue: true}, nil
 	}
 
-	// A Backup that has not started waits while its Instance is suspended
-	// and continues once it resumes. A scheduled Backup mirrors an operator
+	// A Backup that has not started waits while its Instance is stopped
+	// and continues once it starts. A scheduled Backup mirrors an operator
 	// backup that already exists, so it is still synced for the provider to
 	// adopt.
-	if err := controller.ValidateInstanceNotSuspended(instance); err != nil &&
+	if err := referents.ValidateInstanceNotStopped(instance); err != nil &&
 		backup.Spec.ScheduleName == "" && backupNotStarted(backup) {
 		logger.Info("Holding backup", "reason", err.Error())
 		backup.Status.State = backupv1alpha1.BackupStatePending
@@ -221,7 +221,7 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 		}
 	}
 
-	// A wait message the runtime set, e.g. while the Instance was suspended,
+	// A wait message the runtime set, e.g. while the Instance was stopped,
 	// is stale once the provider takes over.
 	if backupNotStarted(backup) {
 		backup.Status.Message = ""

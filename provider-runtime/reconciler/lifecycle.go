@@ -26,38 +26,38 @@ import (
 )
 
 const (
-	suspendingMessage = "Waiting for the instance to stop"
-	resumingMessage   = "Waiting for the instance to start"
+	stoppingMessage = "Waiting for the instance to stop"
+	startingMessage = "Waiting for the instance to start"
 )
 
-// suspendAwareStatus reconciles the provider's report with spec.suspend, so a
-// provider only has to report Suspended once the operator has stopped the
+// stopAwareStatus reconciles the provider's report with spec.lifecycle, so a
+// provider only has to report Stopped once the operator has stopped the
 // engine.
-func suspendAwareStatus(in *v1alpha1.Instance, reported controller.Status) controller.Status {
-	if in.SuspendRequested() {
-		if reported.Reason == v1alpha1.ReasonSuspended {
+func stopAwareStatus(in *v1alpha1.Instance, reported controller.Status) controller.Status {
+	if in.StopRequested() {
+		if reported.Reason == v1alpha1.ReasonStopped {
 			return reported
 		}
 		reported.Converged = false
-		reported.Reason = v1alpha1.ReasonSuspending
+		reported.Reason = v1alpha1.ReasonStopping
 		if reported.Message == "" {
-			reported.Message = suspendingMessage
+			reported.Message = stoppingMessage
 		}
 		return reported
 	}
 
 	ready := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionReady)
-	wasSuspended := ready != nil && ready.Reason == v1alpha1.ReasonSuspended
-	if wasSuspended && (reported.Reason == v1alpha1.ReasonSuspended || !reported.Converged) {
+	wasStopped := ready != nil && ready.Reason == v1alpha1.ReasonStopped
+	if wasStopped && (reported.Reason == v1alpha1.ReasonStopped || !reported.Converged) {
 		reported.Converged = false
-		reported.Reason = v1alpha1.ReasonResuming
+		reported.Reason = v1alpha1.ReasonStarting
 		if reported.Message == "" || reported.Available == controller.Unavailable {
-			reported.Message = resumingMessage
+			reported.Message = startingMessage
 		}
 		return reported
 	}
 
-	if reported.Reason == v1alpha1.ReasonSuspended {
+	if reported.Reason == v1alpha1.ReasonStopped {
 		reported.Converged = false
 		reported.Reason = ""
 		reported.Problems = append(slices.Clip(reported.Problems), controller.Problem{
@@ -70,9 +70,9 @@ func suspendAwareStatus(in *v1alpha1.Instance, reported controller.Status) contr
 	return reported
 }
 
-// suspendChanged passes Instance updates that suspend or resume it, so the
-// Backups and Restores held while it is suspended continue once it resumes.
-func suspendChanged() predicate.Funcs {
+// lifecycleChanged passes Instance updates that stop or start it, so the
+// Backups and Restores held while it is stopped continue once it starts.
+func lifecycleChanged() predicate.Funcs {
 	return predicate.Funcs{
 		CreateFunc:  func(event.CreateEvent) bool { return false },
 		DeleteFunc:  func(event.DeleteEvent) bool { return false },
@@ -80,7 +80,7 @@ func suspendChanged() predicate.Funcs {
 		UpdateFunc: func(e event.UpdateEvent) bool {
 			old, oldOK := e.ObjectOld.(*v1alpha1.Instance)
 			updated, updatedOK := e.ObjectNew.(*v1alpha1.Instance)
-			return oldOK && updatedOK && old.SuspendRequested() != updated.SuspendRequested()
+			return oldOK && updatedOK && old.StopRequested() != updated.StopRequested()
 		},
 	}
 }

@@ -83,9 +83,9 @@ type Context struct {
 	// pass because its retries were exhausted.
 	maintenanceBreakerHeld bool
 
-	// maintenanceSuspendHeld reports that at least one action was held this
-	// pass because the Instance is suspended.
-	maintenanceSuspendHeld bool
+	// maintenanceStopHeld reports that at least one action was held this
+	// pass because the Instance is stopped.
+	maintenanceStopHeld bool
 
 	// maintenanceRequested reports that the provider invoked
 	// RequestMaintenance at least once this pass, so the staged pending set
@@ -816,26 +816,49 @@ func Initializing(message string) Status { return Progressing(message) }
 // Deprecated: use Progressing, with WithOperation when the update has a name.
 func Updating(message string) Status { return Progressing(message) }
 
-// Suspending reports that the provider is stopping the engine.
-func Suspending(message string) Status {
-	return Status{Reason: v1alpha1.ReasonSuspending, Message: message}
+// Suspending is Progressing.
+//
+// Deprecated: use Progressing.
+func Suspending(message string) Status { return Progressing(message) }
+
+// Suspended reports an engine that stopped outside OpenEverest.
+//
+// Deprecated: use Progressing with a problem, or Stopped for a requested stop.
+func Suspended() Status {
+	return Progressing("the engine is stopped").
+		WithUnavailable("Stopped", "the engine is stopped").
+		WithProblem("StoppedOutsideOpenEverest", "the engine was stopped outside OpenEverest")
 }
 
-// Suspended reports an engine that has stopped as requested.
-func Suspended() Status {
+// Resuming is Progressing.
+//
+// Deprecated: use Progressing.
+func Resuming(message string) Status { return Progressing(message) }
+
+// =============================================================================
+// LIFECYCLE STATUS HELPERS
+// =============================================================================
+
+// Stopping reports that the provider is stopping the engine.
+func Stopping(message string) Status {
+	return Status{Reason: v1alpha1.ReasonStopping, Message: message}
+}
+
+// Stopped reports an engine that has stopped as requested.
+func Stopped() Status {
 	return Status{
 		Converged:        true,
-		Reason:           v1alpha1.ReasonSuspended,
+		Reason:           v1alpha1.ReasonStopped,
 		Message:          "the engine is stopped",
 		Available:        Unavailable,
-		AvailableReason:  v1alpha1.ReasonSuspended,
+		AvailableReason:  v1alpha1.ReasonStopped,
 		AvailableMessage: "the engine is stopped",
 	}
 }
 
-// Resuming reports that the provider is starting the engine.
-func Resuming(message string) Status {
-	return Status{Reason: v1alpha1.ReasonResuming, Message: message}
+// Starting reports that the provider is starting the engine.
+func Starting(message string) Status {
+	return Status{Reason: v1alpha1.ReasonStarting, Message: message}
 }
 
 // =============================================================================

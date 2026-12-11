@@ -170,24 +170,24 @@ func TestDeprecatedStatusHelpers(t *testing.T) {
 	}
 }
 
-func TestSuspendStatusHelpers(t *testing.T) {
+func TestStopStatusHelpers(t *testing.T) {
 	t.Parallel()
 
-	suspending := Suspending("stopping")
-	assert.False(t, suspending.Converged)
-	assert.Equal(t, v1alpha1.ReasonSuspending, suspending.Reason)
-	assert.Equal(t, "stopping", suspending.Message)
+	stopping := Stopping("stopping")
+	assert.False(t, stopping.Converged)
+	assert.Equal(t, v1alpha1.ReasonStopping, stopping.Reason)
+	assert.Equal(t, "stopping", stopping.Message)
 
-	suspended := Suspended()
-	assert.True(t, suspended.Converged)
-	assert.Equal(t, v1alpha1.ReasonSuspended, suspended.Reason)
-	assert.Equal(t, Unavailable, suspended.Available)
-	assert.Empty(t, suspended.Problems)
+	stopped := Stopped()
+	assert.True(t, stopped.Converged)
+	assert.Equal(t, v1alpha1.ReasonStopped, stopped.Reason)
+	assert.Equal(t, Unavailable, stopped.Available)
+	assert.Empty(t, stopped.Problems)
 
-	resuming := Resuming("starting")
-	assert.False(t, resuming.Converged)
-	assert.Equal(t, v1alpha1.ReasonResuming, resuming.Reason)
-	assert.Equal(t, "starting", resuming.Message)
+	starting := Starting("starting")
+	assert.False(t, starting.Converged)
+	assert.Equal(t, v1alpha1.ReasonStarting, starting.Reason)
+	assert.Equal(t, "starting", starting.Message)
 }
 
 func TestContext_PodLabels(t *testing.T) {

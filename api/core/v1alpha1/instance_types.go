@@ -113,10 +113,11 @@ type InstanceSpec struct {
 	// +optional
 	Maintenance *MaintenanceSpec `json:"maintenance,omitempty"`
 
-	// Suspend stops the Instance's compute while keeping its data. It is
-	// accepted only when the referenced Provider declares .spec.suspend.
+	// Lifecycle controls whether the Instance runs. Stopping it keeps its
+	// data. It is accepted only when the referenced Provider declares
+	// .spec.lifecycle.stop.
 	// +optional
-	Suspend *SuspendSpec `json:"suspend,omitempty"`
+	Lifecycle *InstanceLifecycleSpec `json:"lifecycle,omitempty"`
 
 	// UserSecretRef optionally seeds the engine's initial (bootstrap)
 	// credentials from a Secret in the same namespace, for providers whose
@@ -208,18 +209,33 @@ type MaintenanceSpec struct {
 	Approved string `json:"approved,omitempty"`
 }
 
-// SuspendSpec controls whether an Instance runs.
-type SuspendSpec struct {
-	// Suspended asks the provider to stop the Instance's compute through the
-	// operator's own mechanism (e.g. spec.pause, hibernation). Volumes and
-	// data are kept, and setting it back to false resumes the Instance.
+// InstanceLifecycleRunPolicy is the desired operating state of an Instance.
+//
+// +kubebuilder:validation:Enum=Running;Stopped
+type InstanceLifecycleRunPolicy string
+
+const (
+	// InstanceLifecycleRunPolicyRunning asks the provider to run the Instance.
+	InstanceLifecycleRunPolicyRunning InstanceLifecycleRunPolicy = "Running"
+
+	// InstanceLifecycleRunPolicyStopped asks the provider to stop the
+	// Instance's compute while keeping its data.
+	InstanceLifecycleRunPolicyStopped InstanceLifecycleRunPolicy = "Stopped"
+)
+
+// InstanceLifecycleSpec controls the lifecycle of an Instance.
+type InstanceLifecycleSpec struct {
+	// RunPolicy controls whether the Instance is running. Omitted means
+	// Running. Stopped asks the provider to stop the Instance through the
+	// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+	// volumes and data.
 	//
-	// While the Instance is suspended, and on the update that suspends or
-	// resumes it, no other spec field may change except deletionPolicy.
+	// While the Instance is stopped, and on the update that stops or starts
+	// it, no other spec field may change except deletionPolicy.
 	// Disruptive maintenance is held, scheduled backups do not run, and
-	// Backups and Restores that have not started wait until it resumes.
+	// Backups and Restores that have not started wait until it starts.
 	// +optional
-	Suspended bool `json:"suspended,omitempty"`
+	RunPolicy InstanceLifecycleRunPolicy `json:"runPolicy,omitempty"`
 }
 
 // PendingMaintenanceAction is one disruptive action currently held awaiting
@@ -539,10 +555,10 @@ func (in *Instance) GetComponentsOfType(t string) map[string]ComponentSpec {
 	return result
 }
 
-// SuspendRequested reports whether spec.suspend asks for the Instance to be
-// suspended.
-func (in *Instance) SuspendRequested() bool {
-	return in.Spec.Suspend != nil && in.Spec.Suspend.Suspended
+// StopRequested reports whether spec.lifecycle asks for the Instance to stop.
+func (in *Instance) StopRequested() bool {
+	return in.Spec.Lifecycle != nil &&
+		in.Spec.Lifecycle.RunPolicy == InstanceLifecycleRunPolicyStopped
 }
 
 // GetTopologyType returns the topology type, or empty string if not specified.
@@ -957,11 +973,11 @@ const (
 	// converging on its spec and no named operation is running.
 	ReasonApplyingChanges = "ApplyingChanges"
 
-	// ReasonSuspending indicates the Instance is stopping its compute.
-	ReasonSuspending = "Suspending"
+	// ReasonStopping indicates the Instance is stopping its compute.
+	ReasonStopping = "Stopping"
 
-	// ReasonResuming indicates a suspended Instance is starting its compute.
-	ReasonResuming = "Resuming"
+	// ReasonStarting indicates a stopped Instance is starting its compute.
+	ReasonStarting = "Starting"
 
 	// ReasonDeleting indicates the Instance is being deleted.
 	ReasonDeleting = "Deleting"
@@ -1114,10 +1130,9 @@ const (
 	// clear and re-set it.
 	ReasonRetriesExhausted = "RetriesExhausted"
 
-	// ReasonSuspended indicates the Instance converged on its requested
-	// suspended state. It also indicates disruptive actions are held while it
-	// is suspended.
-	ReasonSuspended = "Suspended"
+	// ReasonStopped indicates the Instance converged on its requested stopped
+	// state. It also indicates disruptive actions are held while it is stopped.
+	ReasonStopped = "Stopped"
 )
 
 // Reasons for the BackupConfigured condition set by the provider-runtime before

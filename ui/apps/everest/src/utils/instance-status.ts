@@ -133,7 +133,8 @@ const getTone = (
   if (unattended) {
     return unattended.status === 'True' ? 'attention' : 'unknown';
   }
-  if (isInstanceConditionTrue(instance, InstanceConditionType.Suspended)) {
+  const ready = getInstanceCondition(instance, InstanceConditionType.Ready);
+  if (ready?.status === 'True' && ready.reason === 'Stopped') {
     return 'stopped';
   }
   if (stale) {

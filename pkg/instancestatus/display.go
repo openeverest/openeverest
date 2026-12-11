@@ -66,10 +66,6 @@ const (
 	AvailableUnknown Availability = "Unknown"
 )
 
-// conditionSuspended is True while compute is at zero because the spec asks
-// for it.
-const conditionSuspended = "Suspended"
-
 // sentenceSeparator joins the parts of a details sentence.
 const sentenceSeparator = " · "
 
@@ -128,9 +124,9 @@ type Display struct {
 
 // Describe reads an Instance's status as of now.
 //
-// The tone comes from the statuses of the summary conditions and never from
-// a reason, so a reason this code has never seen still gets the right tone,
-// and its label is derived from its spelling.
+// The tone comes from the statuses of the summary conditions. The stopped
+// state is the one exception: it is a converged Ready state whose reason says
+// the Instance intentionally has no available compute.
 //
 // Nothing is inferred from how long the status has not changed: when nobody
 // attends to an Instance, core says so with the Unattended condition. The
@@ -166,7 +162,7 @@ func (in Input) tone() Tone {
 		return ToneAttention
 	case unattended != nil:
 		return ToneUnknown
-	case in.isTrue(conditionSuspended):
+	case in.isStopped():
 		return ToneStopped
 	case in.stale():
 		// The remaining conditions describe an older spec. A stall on it
@@ -257,11 +253,18 @@ func (in Input) decidingCondition(tone Tone) string {
 	case ToneOK:
 		return corev1alpha1.ConditionReady
 	case ToneStopped:
-		return conditionSuspended
+		return corev1alpha1.ConditionReady
 	case ToneDeleting, ToneUnknown:
 		return ""
 	}
 	return ""
+}
+
+func (in Input) isStopped() bool {
+	ready := in.condition(corev1alpha1.ConditionReady)
+	return ready != nil &&
+		ready.Status == metav1.ConditionTrue &&
+		ready.Reason == corev1alpha1.ReasonStopped
 }
 
 // sentence joins availability and the status word.

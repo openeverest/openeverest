@@ -106,7 +106,7 @@ func TestPrepareForSyncDoesNotMutateTheInput(t *testing.T) {
 	assert.Empty(t, in.Spec.Components["engine"].Version)
 }
 
-func TestPrepareForSyncDisablesSchedulesWhileSuspended(t *testing.T) {
+func TestPrepareForSyncDisablesSchedulesWhileStopped(t *testing.T) {
 	t.Parallel()
 
 	in := instanceWith(nil)
@@ -125,11 +125,11 @@ func TestPrepareForSyncDisablesSchedulesWhileSuspended(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, running.Spec.Backup.Storages[0].Schedules[0].Enabled)
 
-	in.Spec.Suspend = &v1alpha1.SuspendSpec{Suspended: true}
-	suspended, _, err := instanceprep.PrepareForSync(&v1alpha1.ProviderSpec{}, in)
+	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+	stopped, _, err := instanceprep.PrepareForSync(&v1alpha1.ProviderSpec{}, in)
 	require.NoError(t, err)
 
-	storage := suspended.Spec.Backup.Storages[0]
+	storage := stopped.Spec.Backup.Storages[0]
 	assert.False(t, storage.Schedules[0].Enabled)
 	assert.Equal(t, "0 0 * * *", storage.Schedules[0].Cron)
 	assert.False(t, storage.Schedules[1].Enabled)

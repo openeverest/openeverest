@@ -35,15 +35,15 @@ type Validator interface {
 }
 
 // Run checks in.Instance against the parameter schemas, the supportedFields,
-// the catalog and the suspend support that in.Provider declares, and against
-// in.Old for the changes a suspended Instance forbids, then calls v.Validate
+// the catalog and the stop support that in.Provider declares, and against
+// in.Old for the changes a stopped Instance forbids, then calls v.Validate
 // only if those found no errors, so Validate can rely on them.
 func Run(ctx context.Context, v Validator, in controller.ValidationInput) controller.ValidationResult {
 	spec := &in.Provider.Spec
 	errs := checkSchemas(ctx, in.Instance, spec)
 	catalogErrs, warnings := checkCatalog(in.Instance, spec)
 	errs = append(errs, catalogErrs...)
-	errs = append(errs, checkSuspend(in.Instance, in.Old, spec)...)
+	errs = append(errs, checkLifecycle(in.Instance, in.Old, spec)...)
 	warnings = append(warnings, checkMonitoring(in.Instance, spec)...)
 	if len(errs) > 0 {
 		return controller.ValidationResult{Errors: errs, Warnings: warnings}

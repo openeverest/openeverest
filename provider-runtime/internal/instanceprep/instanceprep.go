@@ -43,15 +43,15 @@ func PrepareForSync(
 	if err != nil {
 		return nil, "", err
 	}
-	return withSchedulesPausedWhileSuspended(prepared), bundleName, nil
+	return withSchedulesDisabledWhileStopped(prepared), bundleName, nil
 }
 
-// withSchedulesPausedWhileSuspended disables the backup schedules of a
-// suspended Instance, so the operator takes no scheduled backup of an engine
+// withSchedulesDisabledWhileStopped disables the backup schedules of a
+// stopped Instance, so the operator takes no scheduled backup of an engine
 // that is not running. The schedules, storages and PITR are otherwise kept as
-// they were, and the user's enabled flags apply again once it resumes.
-func withSchedulesPausedWhileSuspended(in *v1alpha1.Instance) *v1alpha1.Instance {
-	if !in.SuspendRequested() || in.Spec.Backup == nil ||
+// they were, and the user's enabled flags apply again once it starts.
+func withSchedulesDisabledWhileStopped(in *v1alpha1.Instance) *v1alpha1.Instance {
+	if !in.StopRequested() || in.Spec.Backup == nil ||
 		!slices.ContainsFunc(in.Spec.Backup.Storages, hasEnabledSchedule) {
 		return in
 	}
