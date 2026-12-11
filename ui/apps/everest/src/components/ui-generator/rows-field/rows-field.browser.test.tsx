@@ -24,22 +24,35 @@ import { FieldType, TopologyUISchemas } from '../ui-generator.types';
 import { getDefaultValues } from '../utils/default-values';
 import { buildZodSchema } from '../utils/schema-builder';
 
+const LOWERCASE = { pattern: '^[a-z]+$', message: 'Lowercase only' };
+
+// A section for each field, so a test draws one of them.
 const uiSchema: TopologyUISchemas = {
   replicaSet: {
     sections: {
-      advanced: {
+      map: {
         components: {
           annotations: {
             uiType: FieldType.Map,
             path: 'spec.annotations',
             fieldParams: { label: 'Annotations', defaultValue: { team: 'db' } },
             itemTemplate: keyValueRow({
-              key: {
-                validation: {
-                  regex: { pattern: '^[a-z]+$', message: 'Lowercase only' },
-                },
-              },
+              key: { validation: { regex: LOWERCASE } },
             }),
+          },
+        },
+      },
+      list: {
+        components: {
+          roles: {
+            uiType: FieldType.List,
+            path: 'spec.roles',
+            fieldParams: { label: 'Roles', defaultValue: ['admin'] },
+            itemTemplate: {
+              uiType: FieldType.Text,
+              fieldParams: {},
+              validation: { regex: LOWERCASE },
+            },
           },
         },
       },
@@ -61,26 +74,34 @@ const middleOf = (element: HTMLElement) => {
   return (top + bottom) / 2;
 };
 
-describe('MapField layout', () => {
-  it('keeps the Remove button level with the inputs when an error shows under one', async () => {
-    render(
-      <TestWrapper>
-        <Form>
-          <UIGenerator
-            sections={uiSchema.replicaSet.sections}
-            sectionKey="advanced"
-          />
-        </Form>
-      </TestWrapper>
-    );
-    const key = screen.getByRole('textbox', { name: 'Key 1' });
-    const remove = screen.getByRole('button', { name: 'Remove 1' });
+describe('RowsField layout', () => {
+  it.each([
+    ['map', 'Key 1'],
+    ['list', 'Value 1'],
+  ])(
+    "keeps a %s row's Remove button level with its inputs when an error shows under one",
+    async (sectionKey, inputName) => {
+      render(
+        <TestWrapper>
+          <Form>
+            <UIGenerator
+              sections={uiSchema.replicaSet.sections}
+              sectionKey={sectionKey}
+            />
+          </Form>
+        </TestWrapper>
+      );
+      const input = screen.getByRole('textbox', { name: inputName });
+      const remove = screen.getByRole('button', { name: 'Remove 1' });
 
-    await userEvent.fill(key, 'Team');
-    await waitFor(() =>
-      expect(screen.getByText('Lowercase only')).toBeInTheDocument()
-    );
+      await userEvent.fill(input, 'Team');
+      await waitFor(() =>
+        expect(screen.getByText(LOWERCASE.message)).toBeInTheDocument()
+      );
 
-    expect(Math.abs(middleOf(remove) - middleOf(key))).toBeLessThanOrEqual(1);
-  });
+      expect(Math.abs(middleOf(remove) - middleOf(input))).toBeLessThanOrEqual(
+        1
+      );
+    }
+  );
 });

@@ -12,14 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-const FIELD_NAMES: Partial<Record<string, string>> = {
-  key: 'Key',
-  value: 'Value',
-};
-
 export const Messages = {
-  add: 'Add',
-  remove: (row: number) => `Remove ${row}`,
-  // A row field without a label is named after what it holds in the row.
-  fieldName: (key: string) => FIELD_NAMES[key] ?? key,
+  valueRequired: 'Enter a value',
+  duplicateValue: (value: string) => `${value} is added more than once`,
 };
