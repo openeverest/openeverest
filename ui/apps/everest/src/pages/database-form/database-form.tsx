@@ -21,6 +21,7 @@ import { Stack } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   FormProvider,
+  Path,
   SubmitHandler,
   useForm,
   useWatch,
@@ -86,6 +87,7 @@ import {
   usePresetSelection,
   buildPresetCreateArgs,
 } from './preset-selection';
+import { buildDatabaseFormAuthorizationError } from './authorization-error.utils';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -182,6 +184,7 @@ const parseBackupFormData = (
 export const DatabasePage = () => {
   const latestDataRef = useRef<UnknownRecord | null>(null);
   const [formSubmitted, setFormSubmitted] = useState(false);
+  const [authorizationErrors, setAuthorizationErrors] = useState<string[]>([]);
 
   const { mutate: createInstance, isPending: isCreating } =
     useCreateDbInstance();
@@ -407,6 +410,34 @@ export const DatabasePage = () => {
     nav.goTo(stepId);
   };
 
+  const handleAuthorizationError = (error: unknown) => {
+    const mapped = buildDatabaseFormAuthorizationError(
+      error,
+      Object.keys(engine.fieldToStepMap)
+    );
+    if (!mapped) {
+      return;
+    }
+
+    clearErrors();
+    setAuthorizationErrors(mapped.messages);
+    mapped.fieldErrors.forEach(({ field, message }) => {
+      const isRenderedField = (
+        candidate: string
+      ): candidate is Path<DbWizardType> => candidate in engine.fieldToStepMap;
+      if (isRenderedField(field)) {
+        methods.setError(field, { type: 'server', message });
+      }
+    });
+
+    const errorStepIds = mapped.fieldErrors
+      .map(({ field }) => engine.fieldToStepMap[field])
+      .filter((stepId): stepId is string => Boolean(stepId));
+    if (errorStepIds[0]) {
+      nav.goTo(errorStepIds[0]);
+    }
+  };
+
   // Error step routing
   const validStepIds = useMemo(
     () => new Set(engine.steps.map((s) => s.id)),
@@ -473,6 +504,8 @@ export const DatabasePage = () => {
   );
 
   const onSubmit: SubmitHandler<DbWizardType> = (data) => {
+    clearErrors();
+    setAuthorizationErrors([]);
     // Preset mode: create straight from the selected preset spec (one-click),
     // bypassing the wizard's field-by-field spec build. Never fall through to a
     // manual create while a preset is picked but its spec is not yet loaded.
@@ -489,6 +522,7 @@ export const DatabasePage = () => {
           k8sNamespace: data.k8sNamespace ?? '',
         }),
         {
+          onError: handleAuthorizationError,
           onSuccess: () => {
             queryClient.invalidateQueries({
               queryKey: [DB_INSTANCES_QUERY_KEY],
@@ -553,6 +587,7 @@ export const DatabasePage = () => {
       createInstance(
         { formValue: postProcessedData },
         {
+          onError: handleAuthorizationError,
           onSuccess: () => {
             // Submit plugin configs for each plugin that provided config.
             const instanceName = data.dbName || '';
@@ -585,6 +620,7 @@ export const DatabasePage = () => {
       createInstance(
         { formValue: postProcessedData },
         {
+          onError: handleAuthorizationError,
           onSuccess: () => {
             setFormSubmitted(true);
           },
@@ -635,6 +671,7 @@ export const DatabasePage = () => {
               activeStep={nav.activeStepIndex}
               isSubmitting={isCreating}
               hasErrors={stepsWithErrors.length > 0}
+              authorizationErrors={authorizationErrors}
               presetSelected={presetSelected}
               presetPending={
                 presetSelected && presetSelection.status !== 'ready'

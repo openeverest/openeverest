@@ -22,6 +22,9 @@ export const Messages = {
   createDatabase: 'Create',
   editDatabase: 'Edit database',
   cancel: 'Cancel',
+  authorization: {
+    title: 'The instance could not be created with your current access.',
+  },
   dialog: {
     title: 'Are you sure you want to cancel?',
     content:

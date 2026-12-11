@@ -17,7 +17,9 @@ import { TextInput } from '@percona/ui-lib';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { z } from 'zod';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { FormDialog } from './form-dialog';
+import { AuthorizationFormError } from './authorization-form-error';
 
 enum DataFields {
   name = 'name',
@@ -30,6 +32,8 @@ const defaultValues = {
 const schema = z.object({
   [DataFields.name]: z.string().nonempty(),
 });
+const nameFieldPaths = [DataFields.name];
+const noFieldPaths: [] = [];
 
 type DataType = z.infer<typeof schema>;
 
@@ -161,5 +165,113 @@ describe('FormDialog', () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(parentSubmit).not.toHaveBeenCalled();
+  });
+
+  it('routes structured 403 causes to form fields', async () => {
+    const error = new AxiosError('Forbidden', '403', undefined, undefined, {
+      data: {
+        reason: 'Forbidden',
+        causes: [
+          {
+            reason: 'MissingPermission',
+            field: 'name',
+            message: 'You cannot save this name.',
+          },
+        ],
+      },
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+
+    const renderDialog = (error?: unknown) => (
+      <FormDialog
+        isOpen
+        closeModal={vi.fn()}
+        headerMessage="Edit"
+        onSubmit={vi.fn()}
+        schema={schema}
+        defaultValues={defaultValues}
+      >
+        {(methods) => (
+          <>
+            <AuthorizationFormError
+              methods={methods}
+              error={error}
+              fieldPaths={nameFieldPaths}
+            />
+            <TextInput name={DataFields.name} label="Name" isRequired />
+          </>
+        )}
+      </FormDialog>
+    );
+    const { rerender } = render(renderDialog());
+
+    rerender(renderDialog(error));
+
+    expect(await screen.findByText('You cannot save this name.')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+    );
+  });
+
+  it('shows an unmapped 403 at dialog level', async () => {
+    const error = new AxiosError('Forbidden', '403', undefined, undefined, {
+      data: {
+        reason: 'Forbidden',
+        causes: [
+          {
+            reason: 'MissingPermission',
+            required: [
+              {
+                resource: 'instances',
+                action: 'update',
+                cluster: 'main',
+                namespace: 'dev',
+                name: 'orders',
+              },
+            ],
+          },
+        ],
+      },
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+
+    render(
+      <FormDialog
+        isOpen
+        closeModal={vi.fn()}
+        headerMessage="Edit"
+        onSubmit={vi.fn()}
+        schema={schema}
+        defaultValues={defaultValues}
+      >
+        {(methods) => (
+          <>
+            <AuthorizationFormError
+              methods={methods}
+              error={error}
+              fieldPaths={noFieldPaths}
+            />
+            <TextInput name={DataFields.name} label="Name" isRequired />
+          </>
+        )}
+      </FormDialog>
+    );
+
+    expect(
+      await screen.findByText(
+        'The changes could not be saved with your current access.'
+      )
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'You need update on instances main/dev/orders to submit this value.'
+      )
+    ).toBeVisible();
   });
 });

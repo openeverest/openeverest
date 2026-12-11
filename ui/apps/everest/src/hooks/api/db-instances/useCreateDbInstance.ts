@@ -119,7 +119,10 @@ export const useCreateDbInstance = (
         dbName,
         namespace,
         buildCreateInstanceSpec(formValue),
-        annotations
+        annotations,
+        {
+          disableNotifications: (error) => error.response?.status === 403,
+        }
       );
     },
     ...options,

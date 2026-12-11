@@ -121,6 +121,13 @@ at least for `Retry-After`.
 - A failed review does not trigger the no-access page.
 - Review errors stay advisory; structured `403` responses explain failed
   operations after the backend enforcement point.
+- Structured `403` causes with a matching form path become field errors. The
+  remaining causes are rendered once at form or dialog level.
+- A partially malformed structured response keeps valid causes and adds a
+  generic warning instead of silently presenting incomplete access details.
+- A form that owns a structured `403` suppresses the global duplicate toast;
+  unrelated mutations keep the standard error notification.
+- Field errors focus and scroll to the first affected control.
 - Form conditions are applied as field overrides, outside UI Generator render
   internals.
 

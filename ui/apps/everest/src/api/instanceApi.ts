@@ -27,7 +27,8 @@ export const createDbInstanceFn = async (
   instanceName: string,
   namespace: string,
   data: CreateDbInstancePayload['spec'],
-  annotations?: Record<string, string>
+  annotations?: Record<string, string>,
+  config?: AxiosRequestConfig
 ) => {
   const payload: CreateDbInstancePayload = {
     apiVersion: 'core.openeverest.io/v1alpha1',
@@ -44,7 +45,8 @@ export const createDbInstanceFn = async (
   };
   const response = await api.post(
     `clusters/${clusterName}/namespaces/${namespace}/instances`,
-    payload
+    payload,
+    config
   );
 
   return response.data;

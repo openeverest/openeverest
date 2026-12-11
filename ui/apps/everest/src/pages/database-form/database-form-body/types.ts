@@ -19,6 +19,7 @@ export type DatabaseFormBodyProps = {
   activeStep: number;
   isSubmitting: boolean;
   hasErrors: boolean;
+  authorizationErrors?: string[];
   presetSelected?: boolean;
   presetPending?: boolean;
   onCancel: () => void;
