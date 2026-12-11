@@ -42,5 +42,5 @@ export interface SelfAccessReviewClientOptions {
 
 export interface CachedSelfAccessReview {
   answer: SelfAccessReviewAnswer;
-  revision?: string;
+  revision: string;
 }

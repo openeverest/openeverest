@@ -212,6 +212,20 @@ describe('SelfAccessReviewClient', () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
+  it('does not cache an answer without an authorization revision', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve({
+        items: body.items.map(({ id }) => allowed(id)),
+      })
+    );
+    const reviews = client(transport);
+
+    await reviews.review(request('orders'));
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects missing, duplicate, or ambiguous response IDs', async () => {
     const variants: SelfAccessReviewResponse['items'][] = [
       [],
