@@ -27,6 +27,7 @@ import {
   // Components,
   DatabasePage,
   DatabaseImportPage,
+  IdentityPage,
   DbDetails,
   DbClusterView,
   // LoadBalancerConfigDetails,
@@ -73,6 +74,10 @@ const router = createBrowserRouter([
       </ProtectedRoute>
     ),
     children: [
+      {
+        path: 'account/identity',
+        element: withSuspense(<IdentityPage />),
+      },
       {
         path: 'databases',
         element: withSuspense(<DbClusterView />),

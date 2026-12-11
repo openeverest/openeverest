@@ -18,6 +18,12 @@ export const Login = lazy(() =>
   import('pages/login').then((module) => ({ default: module.Login }))
 );
 
+export const IdentityPage = lazy(() =>
+  import('pages/account/identity/identity-page').then((module) => ({
+    default: module.IdentityPage,
+  }))
+);
+
 export const DbClusterView = lazy(() =>
   import('pages/databases/DbClusterView').then((module) => ({
     default: module.DbClusterView,
