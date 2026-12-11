@@ -27,7 +27,6 @@ export const InstanceConditionType = {
   Ready: 'Ready',
   Stalled: 'Stalled',
   NeedsAttention: 'NeedsAttention',
-  Suspended: 'Suspended',
   // Written by core, never by a provider, while nobody attends to the
   // Instance's current spec.
   Unattended: 'Unattended',

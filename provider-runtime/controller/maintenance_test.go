@@ -168,17 +168,17 @@ func TestRequestMaintenance_ApprovedTokensDeduplicated(t *testing.T) {
 	assert.Equal(t, []string{"upgrade-to-0.3"}, c.GetApprovedMaintenance())
 }
 
-func TestRequestMaintenance_HeldWhileSuspended(t *testing.T) {
+func TestRequestMaintenance_HeldWhileStopped(t *testing.T) {
 	t.Parallel()
 
 	c := maintenanceContext(t, &v1alpha1.MaintenanceSpec{
 		AutoApproveUpTo: v1alpha1.MaintenanceDowntime,
 		Approved:        "rotate-certs",
 	})
-	c.in.Spec.Suspend = &v1alpha1.SuspendSpec{Suspended: true}
+	c.in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
 
 	assert.True(t, c.RequestMaintenance("refresh-labels", "update labels", MaintenanceNonDisruptive))
-	assert.False(t, c.MaintenanceSuspendHeld(), "a non-disruptive action is never held")
+	assert.False(t, c.MaintenanceStopHeld(), "a non-disruptive action is never held")
 
 	assert.False(t, c.RequestMaintenance("upgrade-to-0.3", "converge", MaintenanceRollingRestart),
 		"held despite the tolerance",
@@ -186,7 +186,7 @@ func TestRequestMaintenance_HeldWhileSuspended(t *testing.T) {
 	assert.False(t, c.RequestMaintenance("rotate-certs", "rotate certificates", MaintenanceDowntime),
 		"held despite the approval",
 	)
-	assert.True(t, c.MaintenanceSuspendHeld())
+	assert.True(t, c.MaintenanceStopHeld())
 	assert.Empty(t, c.GetApprovedMaintenance())
 	require.Len(t, c.GetPendingMaintenance(), 2)
 }

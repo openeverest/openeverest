@@ -3402,6 +3402,26 @@ export interface components {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data.
+                     *
+                     *     While the Instance is stopped, and on the update that stops or starts
+                     *     it, no other spec field may change except deletionPolicy.
+                     *     Disruptive maintenance is held, scheduled backups do not run, and
+                     *     Backups and Restores that have not started wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -3500,23 +3520,6 @@ export interface components {
                 providerRef: {
                     /** @description Name of the referenced object. */
                     name: string;
-                };
-                /**
-                 * @description Suspend stops the Instance's compute while keeping its data. It is
-                 *     accepted only when the referenced Provider declares .spec.suspend.
-                 */
-                suspend?: {
-                    /**
-                     * @description Suspended asks the provider to stop the Instance's compute through the
-                     *     operator's own mechanism (e.g. spec.pause, hibernation). Volumes and
-                     *     data are kept, and setting it back to false resumes the Instance.
-                     *
-                     *     While the Instance is suspended, and on the update that suspends or
-                     *     resumes it, no other spec field may change except deletionPolicy.
-                     *     Disruptive maintenance is held, scheduled backups do not run, and
-                     *     Backups and Restores that have not started wait until it resumes.
-                     */
-                    suspended?: boolean;
                 };
                 /** @description Topology defines the deployment topology and its configuration. */
                 topology?: {
@@ -4829,6 +4832,26 @@ export interface components {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data.
+                     *
+                     *     While the Instance is stopped, and on the update that stops or starts
+                     *     it, no other spec field may change except deletionPolicy.
+                     *     Disruptive maintenance is held, scheduled backups do not run, and
+                     *     Backups and Restores that have not started wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -4927,23 +4950,6 @@ export interface components {
                 providerRef: {
                     /** @description Name of the referenced object. */
                     name: string;
-                };
-                /**
-                 * @description Suspend stops the Instance's compute while keeping its data. It is
-                 *     accepted only when the referenced Provider declares .spec.suspend.
-                 */
-                suspend?: {
-                    /**
-                     * @description Suspended asks the provider to stop the Instance's compute through the
-                     *     operator's own mechanism (e.g. spec.pause, hibernation). Volumes and
-                     *     data are kept, and setting it back to false resumes the Instance.
-                     *
-                     *     While the Instance is suspended, and on the update that suspends or
-                     *     resumes it, no other spec field may change except deletionPolicy.
-                     *     Disruptive maintenance is held, scheduled backups do not run, and
-                     *     Backups and Restores that have not started wait until it resumes.
-                     */
-                    suspended?: boolean;
                 };
                 /** @description Topology defines the deployment topology and its configuration. */
                 topology?: {
@@ -5126,6 +5132,18 @@ export interface components {
                  */
                 defaultVersion?: string;
                 /**
+                 * @description Lifecycle declares the lifecycle operations supported by the provider.
+                 *     Unset means the provider cannot stop Instances, and Instances asking
+                 *     to stop are rejected.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description Stop declares that the provider can stop and start Instances through
+                     *     Instance.spec.lifecycle.runPolicy.
+                     */
+                    stop?: Record<string, never>;
+                };
+                /**
                  * @description Monitoring is the provider's monitoring contract: the operator-native
                  *     integrations it renders itself and what each component type exposes.
                  */
@@ -5258,12 +5276,6 @@ export interface components {
                         uiSchema?: Record<string, never>;
                     };
                 };
-                /**
-                 * @description Suspend declares that the provider can suspend Instances through
-                 *     Instance.spec.suspend. Unset means it cannot, and Instances asking to
-                 *     be suspended are rejected.
-                 */
-                suspend?: Record<string, never>;
                 topologies?: {
                     [key: string]: {
                         components?: {
@@ -6603,6 +6615,26 @@ export interface components {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data.
+                     *
+                     *     While the Instance is stopped, and on the update that stops or starts
+                     *     it, no other spec field may change except deletionPolicy.
+                     *     Disruptive maintenance is held, scheduled backups do not run, and
+                     *     Backups and Restores that have not started wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -6701,23 +6733,6 @@ export interface components {
                 providerRef: {
                     /** @description Name of the referenced object. */
                     name: string;
-                };
-                /**
-                 * @description Suspend stops the Instance's compute while keeping its data. It is
-                 *     accepted only when the referenced Provider declares .spec.suspend.
-                 */
-                suspend?: {
-                    /**
-                     * @description Suspended asks the provider to stop the Instance's compute through the
-                     *     operator's own mechanism (e.g. spec.pause, hibernation). Volumes and
-                     *     data are kept, and setting it back to false resumes the Instance.
-                     *
-                     *     While the Instance is suspended, and on the update that suspends or
-                     *     resumes it, no other spec field may change except deletionPolicy.
-                     *     Disruptive maintenance is held, scheduled backups do not run, and
-                     *     Backups and Restores that have not started wait until it resumes.
-                     */
-                    suspended?: boolean;
                 };
                 /** @description Topology defines the deployment topology and its configuration. */
                 topology?: {

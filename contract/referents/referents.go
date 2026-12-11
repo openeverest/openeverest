@@ -116,16 +116,16 @@ const (
 	// snapshot and its class supports no such backup.
 	ErrBackupTargetUnsupported referenceError = "backup target not supported by the backup class"
 
-	// ErrInstanceSuspended is returned when a Backup or Restore targets an
+	// ErrInstanceStopped is returned when a Backup or Restore targets an
 	// Instance that has requested suspension.
-	ErrInstanceSuspended referenceError = "instance is suspended"
+	ErrInstanceStopped referenceError = "instance is stopped"
 )
 
-// ValidateInstanceNotSuspended rejects an operation against an Instance whose
-// spec asks for its engine to be suspended.
-func ValidateInstanceNotSuspended(in *corev1alpha1.Instance) error {
-	if in.SuspendRequested() {
-		return fmt.Errorf("%w: '%s'", ErrInstanceSuspended, in.GetName())
+// ValidateInstanceNotStopped rejects an operation against an Instance whose
+// spec asks for its engine to be stopped.
+func ValidateInstanceNotStopped(in *corev1alpha1.Instance) error {
+	if in.StopRequested() {
+		return fmt.Errorf("%w: '%s'", ErrInstanceStopped, in.GetName())
 	}
 	return nil
 }

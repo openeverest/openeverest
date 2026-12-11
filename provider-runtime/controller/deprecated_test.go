@@ -44,7 +44,7 @@ func TestDeprecatedSentinelsMatchTheirReplacements(t *testing.T) {
 		{ErrBackupImportUnsupported, referents.ErrBackupImportUnsupported},
 		{ErrBackupClassIncompatible, referents.ErrBackupClassIncompatible},
 		{ErrBackupStorageIncompatible, referents.ErrBackupStorageIncompatible},
-		{ErrInstanceSuspended, referents.ErrInstanceSuspended},
+		{ErrInstanceStopped, referents.ErrInstanceStopped},
 	} {
 		t.Run(tc.replacement.Error(), func(t *testing.T) {
 			t.Parallel()

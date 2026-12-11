@@ -23,8 +23,8 @@ import (
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
 
-func suspended(in *v1alpha1.Instance) {
-	in.Spec.Suspend = &v1alpha1.SuspendSpec{Suspended: true}
+func stopped(in *v1alpha1.Instance) {
+	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
 }
 
 func scaled(in *v1alpha1.Instance) {
@@ -33,7 +33,7 @@ func scaled(in *v1alpha1.Instance) {
 	in.Spec.Components["engine"] = engine
 }
 
-func TestRunSuspend(t *testing.T) {
+func TestRunStop(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -44,38 +44,38 @@ func TestRunSuspend(t *testing.T) {
 		want        []string
 	}{
 		{
-			name:     "suspend on create",
-			instance: replicaSet(suspended),
+			name:     "stop on create",
+			instance: replicaSet(stopped),
 		},
 		{
-			name:        "a provider without suspend support",
+			name:        "a provider without stop support",
 			unsupported: true,
-			instance:    replicaSet(suspended),
+			instance:    replicaSet(stopped),
 			want: []string{
-				"spec.suspend.suspended: Forbidden: provider psmdb does not support suspending instances",
+				"spec.lifecycle.runPolicy: Forbidden: provider psmdb does not support stopping instances",
 			},
 		},
 		{
-			name:        "suspended false needs no support",
+			name:        "stopped false needs no support",
 			unsupported: true,
 			instance: replicaSet(func(in *v1alpha1.Instance) {
-				in.Spec.Suspend = &v1alpha1.SuspendSpec{}
+				in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{}
 			}),
 		},
 		{
-			name:     "suspend alone",
+			name:     "stop alone",
 			old:      replicaSet(nil),
-			instance: replicaSet(suspended),
+			instance: replicaSet(stopped),
 		},
 		{
-			name:     "resume alone",
-			old:      replicaSet(suspended),
+			name:     "start alone",
+			old:      replicaSet(stopped),
 			instance: replicaSet(nil),
 		},
 		{
-			name:     "metadata changes while suspended",
-			old:      replicaSet(suspended),
-			instance: replicaSet(func(in *v1alpha1.Instance) { suspended(in); in.Labels = map[string]string{"team": "a"} }),
+			name:     "metadata changes while stopped",
+			old:      replicaSet(stopped),
+			instance: replicaSet(func(in *v1alpha1.Instance) { stopped(in); in.Labels = map[string]string{"team": "a"} }),
 		},
 		{
 			name:     "changes while running",
@@ -83,41 +83,41 @@ func TestRunSuspend(t *testing.T) {
 			instance: replicaSet(scaled),
 		},
 		{
-			name: "changes while suspended",
-			old:  replicaSet(suspended),
+			name: "changes while stopped",
+			old:  replicaSet(stopped),
 			instance: replicaSet(func(in *v1alpha1.Instance) {
-				suspended(in)
+				stopped(in)
 				scaled(in)
 				in.Spec.Maintenance = &v1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
 			}),
 			want: []string{
-				"spec.components: Forbidden: cannot change while the instance is suspended; resume it first",
-				"spec.maintenance: Forbidden: cannot change while the instance is suspended; resume it first",
+				"spec.components: Forbidden: cannot change while the instance is stopped; start it first",
+				"spec.maintenance: Forbidden: cannot change while the instance is stopped; start it first",
 			},
 		},
 		{
-			name:     "changes in the update that suspends",
+			name:     "changes in the update that stops",
 			old:      replicaSet(nil),
-			instance: replicaSet(func(in *v1alpha1.Instance) { suspended(in); scaled(in) }),
+			instance: replicaSet(func(in *v1alpha1.Instance) { stopped(in); scaled(in) }),
 			want: []string{
-				"spec.components: Forbidden: cannot change in the update that suspends the instance",
+				"spec.components: Forbidden: cannot change in the update that stops the instance",
 			},
 		},
 		{
-			name: "changes in the update that resumes",
-			old:  replicaSet(suspended),
+			name: "changes in the update that starts",
+			old:  replicaSet(stopped),
 			instance: replicaSet(func(in *v1alpha1.Instance) {
 				in.Spec.Version = "7.0"
 			}),
 			want: []string{
-				"spec.version: Forbidden: cannot change in the update that resumes the instance",
+				"spec.version: Forbidden: cannot change in the update that starts the instance",
 			},
 		},
 		{
-			name: "deletion policy before deleting a suspended instance",
-			old:  replicaSet(suspended),
+			name: "deletion policy before deleting a stopped instance",
+			old:  replicaSet(stopped),
 			instance: replicaSet(func(in *v1alpha1.Instance) {
-				suspended(in)
+				stopped(in)
 				in.Spec.DeletionPolicy = v1alpha1.InstanceDeletionPolicyOrphan
 			}),
 		},
@@ -127,9 +127,9 @@ func TestRunSuspend(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			provider := testProvider(t)
-			provider.Spec.Suspend = &v1alpha1.ProviderSuspend{}
+			provider.Spec.Lifecycle = &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}}
 			if tc.unsupported {
-				provider.Spec.Suspend = nil
+				provider.Spec.Lifecycle = nil
 			}
 			for _, in := range []*v1alpha1.Instance{tc.old, tc.instance} {
 				if in != nil {

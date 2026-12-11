@@ -172,8 +172,8 @@ func TestBackup(t *testing.T) {
 	t.Parallel()
 
 	db := instance("mongo", provider, nil)
-	suspendedDB := db.DeepCopy()
-	suspendedDB.Spec.Suspend = &corev1alpha1.SuspendSpec{Suspended: true}
+	stoppedDB := db.DeepCopy()
+	stoppedDB.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
 	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
 	aws := storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")
 	onDB := &common.ObjectRef{Name: db.Name}
@@ -196,12 +196,12 @@ func TestBackup(t *testing.T) {
 			objects: []client.Object{db, pbm, aws},
 		},
 		{
-			name:    "suspended instance",
+			name:    "stopped instance",
 			backup:  backup("b", "pbm", "aws", onDB),
-			objects: []client.Object{suspendedDB, pbm, aws},
+			objects: []client.Object{stoppedDB, pbm, aws},
 			want: outcome{
-				denied: referents.ErrInstanceSuspended,
-				reason: "instance is suspended: 'mongo'",
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
 			},
 		},
 		{
@@ -345,8 +345,8 @@ func TestRestore(t *testing.T) {
 	}
 	// The target writes with physical; the source Backup was written with pbm.
 	target := instance("mongo", provider, archiving("physical", "aws"))
-	suspendedTarget := target.DeepCopy()
-	suspendedTarget.Spec.Suspend = &corev1alpha1.SuspendSpec{Suspended: true}
+	stoppedTarget := target.DeepCopy()
+	stoppedTarget.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
 	succeeded := func(b *backupv1alpha1.Backup, state backupv1alpha1.BackupState) *backupv1alpha1.Backup {
 		b.Status.State = state
 		return b
@@ -391,12 +391,12 @@ func TestRestore(t *testing.T) {
 			objects: []client.Object{target, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
 		},
 		{
-			name:    "target instance is suspended",
+			name:    "target instance is stopped",
 			restore: fromBackup("old"),
-			objects: []client.Object{suspendedTarget, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
+			objects: []client.Object{stoppedTarget, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
 			want: outcome{
-				denied: referents.ErrInstanceSuspended,
-				reason: "instance is suspended: 'mongo'",
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
 			},
 		},
 		{

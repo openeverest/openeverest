@@ -132,6 +132,18 @@ spec:
                   DefaultVersion names the bundle in Versions used when an Instance
                   omits Spec.Version.
                 type: string
+              lifecycle:
+                description: |-
+                  Lifecycle declares the lifecycle operations supported by the provider.
+                  Unset means the provider cannot stop Instances, and Instances asking
+                  to stop are rejected.
+                properties:
+                  stop:
+                    description: |-
+                      Stop declares that the provider can stop and start Instances through
+                      Instance.spec.lifecycle.runPolicy.
+                    type: object
+                type: object
               monitoring:
                 description: |-
                   Monitoring is the provider's monitoring contract: the operator-native
@@ -288,12 +300,6 @@ spec:
                       x-kubernetes-preserve-unknown-fields: true
                   type: object
                 description: Secrets defines Secret types this provider supports.
-                type: object
-              suspend:
-                description: |-
-                  Suspend declares that the provider can suspend Instances through
-                  Instance.spec.suspend. Unset means it cannot, and Instances asking to
-                  be suspended are rejected.
                 type: object
               topologies:
                 additionalProperties:

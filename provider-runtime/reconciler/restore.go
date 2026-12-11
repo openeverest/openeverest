@@ -66,7 +66,7 @@ func setupRestoreReconciler(mgr ctrl.Manager, bp controller.BackupProvider, prov
 		).
 		Watches(&corev1alpha1.Instance{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForInstance),
-			builder.WithPredicates(predicate.Or(existenceChanged(), suspendChanged())),
+			builder.WithPredicates(predicate.Or(existenceChanged(), lifecycleChanged())),
 		).
 		Watches(&backupv1alpha1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForStorage),
@@ -148,9 +148,9 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		return reconcile.Result{Requeue: true}, nil
 	}
 
-	// A Restore that has not started waits while its Instance is suspended
-	// and continues once it resumes.
-	if err := controller.ValidateInstanceNotSuspended(instance); err != nil && restoreNotStarted(restore) {
+	// A Restore that has not started waits while its Instance is stopped
+	// and continues once it starts.
+	if err := referents.ValidateInstanceNotStopped(instance); err != nil && restoreNotStarted(restore) {
 		logger.Info("Holding restore", "reason", err.Error())
 		restore.Status.State = backupv1alpha1.RestoreStatePending
 		restore.Status.Message = err.Error()
@@ -170,7 +170,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		}
 	}
 
-	// A wait message the runtime set, e.g. while the Instance was suspended,
+	// A wait message the runtime set, e.g. while the Instance was stopped,
 	// is stale once the provider takes over.
 	if restoreNotStarted(restore) {
 		restore.Status.Message = ""

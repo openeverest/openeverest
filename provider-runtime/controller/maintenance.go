@@ -75,15 +75,15 @@ func severityRank(s MaintenanceSeverity) int {
 // crash-looping provider cannot repeatedly disrupt the database. Clearing
 // and re-setting spec.maintenance.approved re-arms the retries.
 //
-// While the Instance is suspended every action above NonDisruptive is held,
-// whatever the tolerance or approval, so resuming restarts the engine exactly
-// as it was suspended. The actions are evaluated again once it resumes.
+// While the Instance is stopped every action above NonDisruptive is held,
+// whatever the tolerance or approval, so starting restarts the engine exactly
+// as it was stopped. The actions are evaluated again once it starts.
 func (c *Context) RequestMaintenance(token, description string, severity MaintenanceSeverity) bool {
 	c.maintenanceRequested = true
 	disruptive := severityRank(severity) > severityRank(MaintenanceNonDisruptive)
 	switch {
-	case disruptive && c.in.SuspendRequested():
-		c.maintenanceSuspendHeld = true
+	case disruptive && c.in.StopRequested():
+		c.maintenanceStopHeld = true
 	case c.maintenanceApproved(token, severity):
 		if _, blocked := c.blockedMaintenance[token]; !blocked {
 			if disruptive && !slices.Contains(c.approvedMaintenance, token) {
@@ -151,11 +151,11 @@ func (c *Context) MaintenanceBreakerHeld() bool {
 	return c.maintenanceBreakerHeld
 }
 
-// MaintenanceSuspendHeld reports whether at least one action was held this
-// pass because the Instance is suspended (used internally by the reconciler
+// MaintenanceStopHeld reports whether at least one action was held this
+// pass because the Instance is stopped (used internally by the reconciler
 // to pick the MaintenancePending condition reason).
-func (c *Context) MaintenanceSuspendHeld() bool {
-	return c.maintenanceSuspendHeld
+func (c *Context) MaintenanceStopHeld() bool {
+	return c.maintenanceStopHeld
 }
 
 // MaintenanceRequested reports whether the provider invoked

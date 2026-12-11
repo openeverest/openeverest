@@ -228,9 +228,8 @@ func TestDescribe(t *testing.T) {
 				ObservedGeneration: 2,
 				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
 				Conditions: []metav1.Condition{
-					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, "Suspended", time.Hour),
-					cond(corev1alpha1.ConditionReady, metav1.ConditionTrue, "Suspended", time.Hour),
-					cond(conditionSuspended, metav1.ConditionTrue, "Suspended", time.Hour),
+					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, "Stopped", time.Hour),
+					cond(corev1alpha1.ConditionReady, metav1.ConditionTrue, "Stopped", time.Hour),
 					unattended(metav1.ConditionTrue, corev1alpha1.ReasonProviderNotFound, time.Minute),
 				},
 			},
@@ -298,9 +297,8 @@ func TestDescribe(t *testing.T) {
 				ObservedGeneration: 2,
 				Phase:              string(corev1alpha1.InstancePhaseProvisioned),
 				Conditions: []metav1.Condition{
-					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, "Suspended", time.Hour),
-					cond(corev1alpha1.ConditionReady, metav1.ConditionTrue, "Suspended", time.Hour),
-					cond(conditionSuspended, metav1.ConditionTrue, "Suspended", time.Hour),
+					cond(corev1alpha1.ConditionAvailable, metav1.ConditionFalse, "Stopped", time.Hour),
+					cond(corev1alpha1.ConditionReady, metav1.ConditionTrue, "Stopped", time.Hour),
 				},
 			},
 			wantTone:     ToneStopped,

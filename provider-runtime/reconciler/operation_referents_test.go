@@ -72,9 +72,9 @@ func testOperationInstance() *v1alpha1.Instance {
 	}
 }
 
-func testSuspendedOperationInstance() *v1alpha1.Instance {
+func testStoppedOperationInstance() *v1alpha1.Instance {
 	in := testOperationInstance()
-	in.Spec.Suspend = &v1alpha1.SuspendSpec{Suspended: true}
+	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
 	return in
 }
 
@@ -146,34 +146,34 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			wantMessage: "backup storage s3-prod is not accepted: CredentialsNotFound: ",
 		},
 		{
-			name:        "suspended instance holds a backup that has not started",
-			objs:        func() []client.Object { return []client.Object{class(), testSuspendedOperationInstance()} },
+			name:        "stopped instance holds a backup that has not started",
+			objs:        func() []client.Object { return []client.Object{class(), testStoppedOperationInstance()} },
 			wantState:   backupv1alpha1.BackupStatePending,
-			wantMessage: "instance is suspended: 'orders'",
+			wantMessage: "instance is stopped: 'orders'",
 		},
 		{
-			name:        "suspended instance holds a backup retrying an error",
+			name:        "stopped instance holds a backup retrying an error",
 			state:       backupv1alpha1.BackupStateError,
-			objs:        func() []client.Object { return []client.Object{class(), testSuspendedOperationInstance()} },
+			objs:        func() []client.Object { return []client.Object{class(), testStoppedOperationInstance()} },
 			wantState:   backupv1alpha1.BackupStatePending,
-			wantMessage: "instance is suspended: 'orders'",
+			wantMessage: "instance is stopped: 'orders'",
 		},
 		{
-			name:     "a scheduled backup is adopted while its instance is suspended",
+			name:     "a scheduled backup is adopted while its instance is stopped",
 			schedule: "daily",
 			objs: func() []client.Object {
 				return []client.Object{
-					class(), testSuspendedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
+					class(), testStoppedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
 				}
 			},
 			wantSynced: true,
 		},
 		{
-			name:  "a running backup is left to finish after its instance is suspended",
+			name:  "a running backup is left to finish after its instance is stopped",
 			state: backupv1alpha1.BackupStateRunning,
 			objs: func() []client.Object {
 				return []client.Object{
-					class(), testSuspendedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
+					class(), testStoppedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
 				}
 			},
 			wantSynced: true,
@@ -252,7 +252,7 @@ func TestRestoreReconcile_WaitsForInstance(t *testing.T) {
 	assert.Equal(t, "rollback", reqs[0].Name)
 }
 
-func TestRestoreReconcile_SuspendedInstance(t *testing.T) {
+func TestRestoreReconcile_StoppedInstance(t *testing.T) {
 	t.Parallel()
 
 	source := testBackup(backupv1alpha1.BackupStateSucceeded)
@@ -269,7 +269,7 @@ func TestRestoreReconcile_SuspendedInstance(t *testing.T) {
 	}
 	c := newOperationTestClient(
 		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), source, restore,
-		testSuspendedOperationInstance(),
+		testStoppedOperationInstance(),
 	)
 	p := &countingBackupProvider{}
 	r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
@@ -283,17 +283,17 @@ func TestRestoreReconcile_SuspendedInstance(t *testing.T) {
 	got := &backupv1alpha1.Restore{}
 	require.NoError(t, c.Get(t.Context(), key, got))
 	assert.Equal(t, backupv1alpha1.RestoreStatePending, got.Status.State)
-	assert.Equal(t, "instance is suspended: 'orders'", got.Status.Message)
-	assert.Zero(t, p.restores, "the provider must not be called while the instance is suspended")
+	assert.Equal(t, "instance is stopped: 'orders'", got.Status.Message)
+	assert.Zero(t, p.restores, "the provider must not be called while the instance is stopped")
 
-	resumed := &v1alpha1.Instance{}
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "orders"}, resumed))
-	resumed.Spec.Suspend = nil
-	require.NoError(t, c.Update(t.Context(), resumed))
+	startd := &v1alpha1.Instance{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "orders"}, startd))
+	startd.Spec.Lifecycle = nil
+	require.NoError(t, c.Update(t.Context(), startd))
 	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	assert.Equal(t, 1, p.restores, "a held restore continues once the instance resumes")
+	assert.Equal(t, 1, p.restores, "a held restore continues once the instance starts")
 	require.NoError(t, c.Get(t.Context(), key, got))
 	assert.Empty(t, got.Status.Message, "the hold message is cleared once the provider takes over")
 }

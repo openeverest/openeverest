@@ -28,12 +28,12 @@ import (
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
 
-func TestSuspendAwareStatus(t *testing.T) {
+func TestStopAwareStatus(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name       string
-		suspend    bool
+		stop       bool
 		wasStopped bool
 		reported   controller.Status
 		wantReason string
@@ -46,62 +46,62 @@ func TestSuspendAwareStatus(t *testing.T) {
 			wantMsg:  "scaling",
 		},
 		{
-			name:       "suspend requested, operator not stopped yet",
-			suspend:    true,
+			name:       "stop requested, operator not stopped yet",
+			stop:       true,
 			reported:   controller.Ready(),
-			wantReason: v1alpha1.ReasonSuspending,
-			wantMsg:    suspendingMessage,
+			wantReason: v1alpha1.ReasonStopping,
+			wantMsg:    stoppingMessage,
 		},
 		{
-			name:       "provider's own suspending message is kept",
-			suspend:    true,
+			name:       "provider's own stopping message is kept",
+			stop:       true,
 			reported:   controller.Progressing("2 of 3 pods stopped"),
-			wantReason: v1alpha1.ReasonSuspending,
+			wantReason: v1alpha1.ReasonStopping,
 			wantMsg:    "2 of 3 pods stopped",
 		},
 		{
-			name:       "suspended",
-			suspend:    true,
-			reported:   controller.Suspended(),
-			wantReason: v1alpha1.ReasonSuspended,
+			name:       "stopped",
+			stop:       true,
+			reported:   controller.Stopped(),
+			wantReason: v1alpha1.ReasonStopped,
 			wantMsg:    "the engine is stopped",
 			converged:  true,
 		},
 		{
-			name:       "failure while suspending is reported",
-			suspend:    true,
+			name:       "failure while stopping is reported",
+			stop:       true,
 			reported:   controller.Failed("operator error"),
-			wantReason: v1alpha1.ReasonSuspending,
+			wantReason: v1alpha1.ReasonStopping,
 			wantMsg:    "operator error",
 		},
 		{
-			name:       "resume requested, operator still stopped",
+			name:       "start requested, operator still stopped",
 			wasStopped: true,
-			reported:   controller.Suspended(),
-			wantReason: v1alpha1.ReasonResuming,
-			wantMsg:    resumingMessage,
+			reported:   controller.Stopped(),
+			wantReason: v1alpha1.ReasonStarting,
+			wantMsg:    startingMessage,
 		},
 		{
 			name:       "starting after a suspension",
 			wasStopped: true,
 			reported:   controller.Progressing("1 of 3 pods ready"),
-			wantReason: v1alpha1.ReasonResuming,
+			wantReason: v1alpha1.ReasonStarting,
 			wantMsg:    "1 of 3 pods ready",
 		},
 		{
-			name:       "resumed",
+			name:       "startd",
 			wasStopped: true,
 			reported:   controller.Ready(),
 			converged:  true,
 		},
 		{
-			name:     "start-up of a new instance is not resuming",
+			name:     "start-up of a new instance is not starting",
 			reported: controller.Progressing("initializing"),
 			wantMsg:  "initializing",
 		},
 		{
 			name:     "stopped outside OpenEverest is a problem",
-			reported: controller.Suspended(),
+			reported: controller.Stopped(),
 			wantMsg:  "the engine is stopped",
 		},
 	}
@@ -110,18 +110,18 @@ func TestSuspendAwareStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			in := &v1alpha1.Instance{}
-			if tc.suspend {
-				in.Spec.Suspend = &v1alpha1.SuspendSpec{Suspended: true}
+			if tc.stop {
+				in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
 			}
 			if tc.wasStopped {
 				in.Status.Conditions = []metav1.Condition{{
 					Type:   v1alpha1.ConditionReady,
 					Status: metav1.ConditionTrue,
-					Reason: v1alpha1.ReasonSuspended,
+					Reason: v1alpha1.ReasonStopped,
 				}}
 			}
 
-			status := suspendAwareStatus(in, tc.reported)
+			status := stopAwareStatus(in, tc.reported)
 
 			assert.Equal(t, tc.wantReason, status.Reason)
 			assert.Equal(t, tc.wantMsg, status.Message)
@@ -143,16 +143,16 @@ func (p *maintenanceRequestingProvider) Sync(c *controller.Context) error {
 	return nil
 }
 
-func TestReconcile_SuspendKeepsExhaustedRetries(t *testing.T) {
+func TestReconcile_StopKeepsExhaustedRetries(t *testing.T) {
 	t.Parallel()
-	p := &maintenanceRequestingProvider{readyTestProvider{status: controller.Suspended()}}
+	p := &maintenanceRequestingProvider{readyTestProvider{status: controller.Stopped()}}
 	provider := &v1alpha1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
-		Spec:       v1alpha1.ProviderSpec{Suspend: &v1alpha1.ProviderSuspend{}},
+		Spec:       v1alpha1.ProviderSpec{Lifecycle: &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}}},
 	}
 	in := readyTestInstance(func(in *v1alpha1.Instance) {
 		in.Spec.Maintenance = &v1alpha1.MaintenanceSpec{Approved: "upgrade-to-0.3"}
-		in.Spec.Suspend = &v1alpha1.SuspendSpec{Suspended: true}
+		in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
 	})
 	r := newReadyTestReconciler(p, provider, in)
 	nn := client.ObjectKeyFromObject(in)
@@ -166,24 +166,24 @@ func TestReconcile_SuspendKeepsExhaustedRetries(t *testing.T) {
 	ready := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady)
 	require.NotNil(t, ready)
 	assert.Equal(t, metav1.ConditionTrue, ready.Status)
-	assert.Equal(t, v1alpha1.ReasonSuspended, ready.Reason)
+	assert.Equal(t, v1alpha1.ReasonStopped, ready.Reason)
 	assert.Equal(t, []string{"upgrade-to-0.3"}, r.breaker.blockedTokens(nn, "upgrade-to-0.3"),
-		"a suspended pass must not re-arm the retries of an exhausted action",
+		"a stopped pass must not re-arm the retries of an exhausted action",
 	)
 }
 
-func TestSuspendChanged(t *testing.T) {
+func TestStopChanged(t *testing.T) {
 	t.Parallel()
 
 	running := readyTestInstance(nil)
-	suspended := readyTestInstance(func(in *v1alpha1.Instance) {
-		in.Spec.Suspend = &v1alpha1.SuspendSpec{Suspended: true}
+	stopped := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
 	})
-	relabelled := suspended.DeepCopy()
+	relabelled := stopped.DeepCopy()
 	relabelled.Labels["team"] = "a"
-	p := suspendChanged()
+	p := lifecycleChanged()
 
-	assert.True(t, p.Update(event.UpdateEvent{ObjectOld: running, ObjectNew: suspended}), "suspend")
-	assert.True(t, p.Update(event.UpdateEvent{ObjectOld: suspended, ObjectNew: running}), "resume")
-	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: suspended, ObjectNew: relabelled}), "other changes")
+	assert.True(t, p.Update(event.UpdateEvent{ObjectOld: running, ObjectNew: stopped}), "stop")
+	assert.True(t, p.Update(event.UpdateEvent{ObjectOld: stopped, ObjectNew: running}), "start")
+	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: stopped, ObjectNew: relabelled}), "other changes")
 }

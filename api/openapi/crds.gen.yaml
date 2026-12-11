@@ -3374,6 +3374,28 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data.
+
+                    While the Instance is stopped, and on the update that stops or starts
+                    it, no other spec field may change except deletionPolicy.
+                    Disruptive maintenance is held, scheduled backups do not run, and
+                    Backups and Restores that have not started wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -3517,23 +3539,6 @@ components:
               - name
               type: object
               x-kubernetes-map-type: atomic
-            suspend:
-              description: |-
-                Suspend stops the Instance's compute while keeping its data. It is
-                accepted only when the referenced Provider declares .spec.suspend.
-              properties:
-                suspended:
-                  description: |-
-                    Suspended asks the provider to stop the Instance's compute through the
-                    operator's own mechanism (e.g. spec.pause, hibernation). Volumes and
-                    data are kept, and setting it back to false resumes the Instance.
-
-                    While the Instance is suspended, and on the update that suspends or
-                    resumes it, no other spec field may change except deletionPolicy.
-                    Disruptive maintenance is held, scheduled backups do not run, and
-                    Backups and Restores that have not started wait until it resumes.
-                  type: boolean
-              type: object
             topology:
               description: Topology defines the deployment topology and its configuration.
               properties:
@@ -5712,6 +5717,28 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data.
+
+                    While the Instance is stopped, and on the update that stops or starts
+                    it, no other spec field may change except deletionPolicy.
+                    Disruptive maintenance is held, scheduled backups do not run, and
+                    Backups and Restores that have not started wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -5855,23 +5882,6 @@ components:
               - name
               type: object
               x-kubernetes-map-type: atomic
-            suspend:
-              description: |-
-                Suspend stops the Instance's compute while keeping its data. It is
-                accepted only when the referenced Provider declares .spec.suspend.
-              properties:
-                suspended:
-                  description: |-
-                    Suspended asks the provider to stop the Instance's compute through the
-                    operator's own mechanism (e.g. spec.pause, hibernation). Volumes and
-                    data are kept, and setting it back to false resumes the Instance.
-
-                    While the Instance is suspended, and on the update that suspends or
-                    resumes it, no other spec field may change except deletionPolicy.
-                    Disruptive maintenance is held, scheduled backups do not run, and
-                    Backups and Restores that have not started wait until it resumes.
-                  type: boolean
-              type: object
             topology:
               description: Topology defines the deployment topology and its configuration.
               properties:
@@ -8500,6 +8510,28 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data.
+
+                    While the Instance is stopped, and on the update that stops or starts
+                    it, no other spec field may change except deletionPolicy.
+                    Disruptive maintenance is held, scheduled backups do not run, and
+                    Backups and Restores that have not started wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -8643,23 +8675,6 @@ components:
               - name
               type: object
               x-kubernetes-map-type: atomic
-            suspend:
-              description: |-
-                Suspend stops the Instance's compute while keeping its data. It is
-                accepted only when the referenced Provider declares .spec.suspend.
-              properties:
-                suspended:
-                  description: |-
-                    Suspended asks the provider to stop the Instance's compute through the
-                    operator's own mechanism (e.g. spec.pause, hibernation). Volumes and
-                    data are kept, and setting it back to false resumes the Instance.
-
-                    While the Instance is suspended, and on the update that suspends or
-                    resumes it, no other spec field may change except deletionPolicy.
-                    Disruptive maintenance is held, scheduled backups do not run, and
-                    Backups and Restores that have not started wait until it resumes.
-                  type: boolean
-              type: object
             topology:
               description: Topology defines the deployment topology and its configuration.
               properties:
@@ -10228,6 +10243,18 @@ components:
                 DefaultVersion names the bundle in Versions used when an Instance
                 omits Spec.Version.
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle declares the lifecycle operations supported by the provider.
+                Unset means the provider cannot stop Instances, and Instances asking
+                to stop are rejected.
+              properties:
+                stop:
+                  description: |-
+                    Stop declares that the provider can stop and start Instances through
+                    Instance.spec.lifecycle.runPolicy.
+                  type: object
+              type: object
             monitoring:
               description: |-
                 Monitoring is the provider's monitoring contract: the operator-native
@@ -10384,12 +10411,6 @@ components:
                     x-kubernetes-preserve-unknown-fields: true
                 type: object
               description: Secrets defines Secret types this provider supports.
-              type: object
-            suspend:
-              description: |-
-                Suspend declares that the provider can suspend Instances through
-                Instance.spec.suspend. Unset means it cannot, and Instances asking to
-                be suspended are rejected.
               type: object
             topologies:
               additionalProperties:
