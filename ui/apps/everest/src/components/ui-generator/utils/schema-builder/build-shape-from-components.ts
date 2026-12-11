@@ -18,6 +18,8 @@ import {
   ComponentGroup,
   FieldType,
   FormMode,
+  isComponentGroup,
+  isHiddenContainer,
   isMapComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
@@ -61,14 +63,20 @@ export const buildShapeFromComponents = (
     const generatedName = basePath ? `${basePath}.${key}` : key;
     const fieldId = generateFieldId(item, generatedName);
 
-    // Handle groups recursively
-    if (item.uiType === 'group' && 'components' in item) {
+    // Groups (and mode-hidden containers) carry nested components — never treat
+    // them as leaf fields. A hidden container drops its subtree from validation;
+    // values still passthrough via form defaults + zod `.passthrough()`.
+    if (isHiddenContainer(item)) {
+      return;
+    }
+
+    if (isComponentGroup(item)) {
       const toggleable = getToggleableMeta(item);
       if (toggleable) {
         schemaShape[TOGGLEABLE_SWITCHES_KEY] = toggleableSwitchesSchema;
       }
       const groupResult = buildShapeFromComponents(
-        (item as ComponentGroup).components,
+        item.components,
         generatedName,
         formMode,
         toggleable?.switchName ?? activeSwitch

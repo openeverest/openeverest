@@ -40,6 +40,18 @@ export type FieldParamsModeOverrides = Partial<
   Record<FormMode, FieldParamsModeOverride>
 >;
 
+// Group-level per-FormMode overrides. Unlike field `modes` (which hide via
+// `uiType: hidden`), groups use explicit `hidden` / `disabled` flags.
+export type GroupModeOverrides = Partial<
+  Record<
+    FormMode,
+    {
+      hidden?: boolean;
+      disabled?: boolean;
+    }
+  >
+>;
+
 export type OpenAPIObjectProperties = {
   label?: string;
 };
@@ -328,6 +340,8 @@ export type WidgetComponent = ComponentCommonFields & {
   validation?: CommonValidation;
   // No widget type reads schema params yet; add per-widget params here when one does.
   fieldParams?: never;
+  // Set by the group-level modes cascade (widgets have no fieldParams.disabled).
+  _disabled?: boolean;
   // API paths a marker widget writes, resolved by preprocess from the provider.
   _widgetTargets?: WidgetTarget[];
   // A pure marker widget (e.g. podSchedulingPolicy) binds no value.
@@ -335,8 +349,22 @@ export type WidgetComponent = ComponentCommonFields & {
 
 export type Component = FieldComponent | MapComponent | WidgetComponent;
 
-export const isWidgetComponent = (item: Component): item is WidgetComponent =>
-  item.uiType === WIDGET_UI_TYPE;
+export const isWidgetComponent = (
+  item: Component | ComponentGroup
+): item is WidgetComponent => item.uiType === WIDGET_UI_TYPE;
+
+// A mode-hidden group keeps its children but carries `uiType: 'hidden'`, so a
+// container check on `'group'` alone would mistake it for a leaf field.
+export const isComponentGroup = (
+  item: Component | ComponentGroup
+): item is ComponentGroup =>
+  (item.uiType === 'group' || item.uiType === 'hidden') && 'components' in item;
+
+// Deliberately not a type guard: a `false` result must not narrow a hidden
+// container out of `ComponentGroup` for the `isComponentGroup` check after it.
+// Distinct from a hidden leaf field, which has no children to drop.
+export const isHiddenContainer = (item: Component | ComponentGroup): boolean =>
+  item.uiType === 'hidden' && isComponentGroup(item);
 
 const isMapRowField = (item: unknown, role: MapRowRole): boolean =>
   typeof item === 'object' &&
@@ -392,6 +420,8 @@ export type WidgetRendererProps = {
   // later migrate to plain schema fields without reworking name/path handling.
   name: string;
   item: WidgetComponent;
+  // True when a parent group's modes (or cascade) locked this widget read-only.
+  disabled?: boolean;
 };
 export type WidgetRenderer = ComponentType<WidgetRendererProps>;
 export type WidgetRegistry = Partial<Record<WidgetType, WidgetRenderer>>;
@@ -405,6 +435,9 @@ export type ComponentGroup = {
   groupParams?: Record<string, unknown>;
   components: { [key: string]: Component | ComponentGroup };
   componentsOrder?: string[];
+  modes?: GroupModeOverrides;
+  // Set by the group-level modes cascade.
+  _disabled?: boolean;
   _toggleable?: ToggleableMeta;
 };
 
@@ -420,6 +453,8 @@ export interface GroupWrapperProps {
   children: ReactNode;
   label?: string;
   description?: string;
+  // True when group-level modes (or a parent group) disabled this group.
+  disabled?: boolean;
   // Set only for an active toggleable group.
   toggleable?: ToggleableMeta;
 }

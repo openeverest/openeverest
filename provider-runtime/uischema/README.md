@@ -2,7 +2,7 @@
 
 `Validate(Input{UISchema: ...})` checks a provider UI schema (`Provider.spec.uiSchema`: topology name → `{sections: {<key>: {components: ...}}}`) and returns the map fields and toggleable groups the UI will not render as the author declared them, the CEL rules that fail while such a group is switched off, and the parts of a schema the UI ignores. `provider-sdk generate` rejects a schema with any issue.
 
-The UI applies the same rules at runtime, in `preprocessSchema` (`ui/apps/everest/src/components/ui-generator/utils/preprocess/`): first `stripEngineKeys` (`utils/preprocess/strip-engine-keys.ts`), then `resolveMapFields` (`utils/map-field/`), then `resolveToggleable` (`utils/toggleable/toggleable.ts`), with `lintMapFields` (`utils/map-field/lint-map-fields.ts`) and `findUnguardedCelReferences` as dev-time warnings. Every file in [testdata/](testdata) is a shared set of cases both implementations are tested against: `validate_test.go` here and `utils/preprocess/preprocess-shared-cases.test.ts` in the UI. CI runs both suites when a file there changes.
+The UI applies the same rules at runtime, in `preprocessSchema` (`ui/apps/everest/src/components/ui-generator/utils/preprocess/`): first `stripEngineKeys` (`utils/preprocess/strip-engine-keys.ts`), then `resolveMapFields` (`utils/map-field/`), then `resolveToggleable` (`utils/toggleable/toggleable.ts`), with `lintMapFields` (`utils/map-field/lint-map-fields.ts`), `lintGroupModes` (`utils/group-modes/lint-group-modes.ts`) and `findUnguardedCelReferences` as dev-time warnings. Every file in [testdata/](testdata) is a shared set of cases both implementations are tested against: `validate_test.go` here and `utils/preprocess/preprocess-shared-cases.test.ts` in the UI. CI runs both suites when a file there changes.
 
 ## Definitions
 
@@ -92,7 +92,24 @@ They run on every map field `m` the UI renders (no [map rule](#map-rules) matche
 
 ## Reserved key rule: `reserved-key`
 
-A key starting with `_` on any item under `components` (a field, a container or an item without `uiType`), at any depth, or on a map field's `itemTemplate` and the items under its `components`, is reserved: the UI derives such keys itself (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_renderOverrides`) and drops any a schema sets before reading it. One issue per item that sets at least one; `Field` is the item's key path, a group's included. An item template's key path is its map's followed by `itemTemplate`, e.g. `advanced.labels.itemTemplate.key`.
+A key starting with `_` on any item under `components` (a field, a container or an item without `uiType`), at any depth, or on a map field's `itemTemplate` and the items under its `components`, is reserved: the UI derives such keys itself (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_disabled`, `_renderOverrides`) and drops any a schema sets before reading it. One issue per item that sets at least one; `Field` is the item's key path, a group's included. An item template's key path is its map's followed by `itemTemplate`, e.g. `advanced.labels.itemTemplate.key`.
+
+## Group modes rules
+
+`applyModeOverrides` reads two flags from a group's `modes`, `modes.<formMode>.hidden` and `modes.<formMode>.disabled`, for the form's own mode only, and tests each with a truthy check. Anything else a schema writes in `modes` is read by nothing and passes silently, so each of these rules reports one such mistake. They run on every group: an item with `uiType ∈ {group, hidden}` that has a `components` key, and the `itemTemplate` of any item (the row of a map is a group the mode overrides reach into). A field's own `modes` (`modes.<mode>.uiType`, `fieldParams.modes`) is not a group's and is not checked.
+
+Each rule gives one issue per group, whatever the number of offenders; `Field` is the key path of the group, e.g. `advanced.monitoring`, or `advanced.labels.itemTemplate` for a map's row. Issues of one group are in this order:
+
+| Rule | Condition |
+|------|-----------|
+| `group-modes-not-a-map` | `modes` is present and is not a map, or a mode entry is present and is not a map (`restore: true` for `restore: {hidden: true}`; an empty `edit:` is `null`). A mode entry that is not a map has no flags, so the flag rules skip it; its mode name is still checked by `group-modes-unknown-mode` |
+| `group-modes-unknown-mode` | a key of `modes` is not a form mode: `new`, `edit`, `restore` or `import` (`restor` is a typo) |
+| `group-modes-unknown-flag` | a mode entry has a key other than `hidden` and `disabled` (`readOnly`, say) |
+| `group-modes-invalid-flag` | `hidden` or `disabled` is present in a mode entry and is not a boolean. `"false"` is truthy, so it hides (or disables) the group; `null` and `0` are falsy, so they silently do nothing |
+
+**Effect.** None of these changes the rendering: the UI skips a mode it never visits, a flag it never reads and a value that is not a map, and treats a non-boolean as its truthiness.
+
+**Why.** The mistake is invisible: the group renders, just not as the author meant, and nothing in the UI says so.
 
 ## CEL rule: `toggleable-cel-unguarded`
 
@@ -117,17 +134,17 @@ Notes:
 
 ## Output
 
-- One `Issue{Rule, Topology, Group, Field, Message}` per map field that matched a map rule or a map option rule and per item with a reserved key (`Group` is empty, `Field` is the key path), per group that matched a group rule (`Field` is empty), and per (field, group) pair for `toggleable-cel-unguarded` (`Field` is the key path of the field carrying the CEL rule).
+- One `Issue{Rule, Topology, Group, Field, Message}` per map field that matched a map rule or a map option rule and per item with a reserved key (`Group` is empty, `Field` is the key path), per group and group modes rule (`Group` is empty, `Field` is the key path of the group), per group that matched a group rule (`Field` is empty), and per (field, group) pair for `toggleable-cel-unguarded` (`Field` is the key path of the field carrying the CEL rule).
 - Issues with the same topology, group and field keep the order the rules are listed in here.
 - Issues are sorted by topology, then group key path, then field key path.
 - `Message` is informational. Tests compare only `rule`, `topology`, `group` and `field`.
 
 ## Adding a case
 
-Add an entry to `cases` in the file of the rule's family, e.g. `testdata/map.yaml`, `testdata/map-options.yaml`, `testdata/reserved.yaml` or `testdata/toggleable.yaml`:
+Add an entry to `cases` in the file of the rule's family, e.g. `testdata/map.yaml`, `testdata/map-options.yaml`, `testdata/reserved.yaml`, `testdata/group-modes.yaml` or `testdata/toggleable.yaml`:
 
 - `name`: a sentence describing the case;
 - `uiSchema`: the input schema;
 - `issues`: the expected list of `{rule, topology}` plus `group` for a group rule, `field` for a map rule, and both for `toggleable-cel-unguarded`, in the order above. Use `[]` when the schema is valid.
 
-Both suites run every file in `testdata/`. A new rule family needs its UI outcome in `toUiOutcome` of `preprocess-shared-cases.test.ts`: for most rules the UI only shows what a rule does to the schema, not which rule it was. The map option and reserved key rules are the exception: the UI reports them by name (`lintMapFields`, `stripEngineKeys`), so they are compared by name.
+Both suites run every file in `testdata/`. A new rule family needs its UI outcome in `toUiOutcome` of `preprocess-shared-cases.test.ts`: for most rules the UI only shows what a rule does to the schema, not which rule it was. The map option, reserved key and group modes rules are the exception: the UI reports them by name (`lintMapFields`, `stripEngineKeys`, `lintGroupModes`), so they are compared by name.

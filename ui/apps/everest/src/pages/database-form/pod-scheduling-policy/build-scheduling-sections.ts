@@ -20,9 +20,11 @@ import {
 } from 'components/ui-generator/ui-generator.types';
 
 // One section per resolved target, each holding a single affinity widget bound
-// to that component's schedulingPolicy.affinity path.
+// to that component's schedulingPolicy.affinity path. These sections skip
+// applyModeOverrides, so a locked marker stamps `_disabled` on its widgets here.
 export const buildAffinitySections = (
-  targets: WidgetTarget[]
+  targets: WidgetTarget[],
+  disabled = false
 ): Record<string, Section> =>
   Object.fromEntries(
     targets.map(({ key, path }) => [
@@ -33,6 +35,7 @@ export const buildAffinitySections = (
             uiType: WIDGET_UI_TYPE,
             widgetType: WidgetType.Affinity,
             path,
+            ...(disabled && { _disabled: true }),
           },
         },
       },

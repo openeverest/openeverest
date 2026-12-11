@@ -15,6 +15,8 @@
 import {
   Component,
   ComponentGroup,
+  isComponentGroup,
+  isHiddenContainer,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { generateFieldId } from '../component-renderer/generate-field-id';
@@ -41,7 +43,13 @@ export const buildDefaultsFromComponents = (
     const generatedName = basePath ? `${basePath}.${key}` : key;
     const fieldId = generateFieldId(item, generatedName);
 
-    if (item.uiType === 'group' && 'components' in item) {
+    // Mode-hidden containers are omitted from create defaults (restore/edit use
+    // extractInstanceValues, which still walks them for passthrough).
+    if (isHiddenContainer(item)) {
+      return;
+    }
+
+    if (isComponentGroup(item)) {
       const toggleable = getToggleableMeta(item);
       // Schema defaults are not user intent: a new toggleable section starts off.
       if (toggleable && !buildOnlySchemaDefaults) {
@@ -49,7 +57,7 @@ export const buildDefaultsFromComponents = (
       }
       // Recursively process nested components
       const nestedDefaults = buildDefaultsFromComponents(
-        (item as ComponentGroup).components,
+        item.components,
         generatedName,
         buildOnlySchemaDefaults
       );
