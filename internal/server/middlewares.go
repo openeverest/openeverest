@@ -18,6 +18,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -139,8 +140,12 @@ func kubernetesWarnings(next echo.HandlerFunc) echo.HandlerFunc {
 
 var pathParam = regexp.MustCompile(`\{([^}]+)\}`)
 
-// dryRun runs the operations whose spec declares the dryRun query parameter with a dry-run context,
-// and rejects the parameter on any other operation, which would otherwise persist the write.
+// dryRun runs the operations whose spec declares the dryRun query parameter
+// with a dry-run context, and rejects the parameter on any other operation,
+// which would otherwise persist the write. dryRun=All runs the write without
+// persisting it. dryRun=Authorization, which requestValidator has already
+// marked, only authorizes it (see preflight.go); it can't be combined with
+// All, since the two answer different questions.
 func dryRun(swagger *openapi3.T, basePath string) echo.MiddlewareFunc {
 	supported := make(map[string]bool)
 	for path, item := range swagger.Paths.Map() {
@@ -160,6 +165,30 @@ func dryRun(swagger *openapi3.T, basePath string) echo.MiddlewareFunc {
 				return c.JSON(http.StatusBadRequest, api.Error{
 					Message: new("dryRun is not supported by this endpoint"),
 				})
+			}
+			var all, authorization bool
+			for _, value := range c.QueryParams()["dryRun"] {
+				switch api.DryRun(value) {
+				case api.DryRunAll:
+					all = true
+				case api.DryRunAuthorization:
+					authorization = true
+				default:
+					return c.JSON(http.StatusBadRequest, api.Error{
+						Message: new(fmt.Sprintf("unsupported dryRun value %q, only All and Authorization are supported", value)),
+					})
+				}
+			}
+			if all && authorization {
+				return c.JSON(http.StatusBadRequest, api.Error{
+					Message: new("the dryRun values All and Authorization can't be combined"),
+				})
+			}
+			if authorization {
+				// Marked by requestValidator already; marked again so this
+				// middleware alone never lets the write through.
+				withAuthorizationDryRun(c)
+				return answerAuthorized(c, next)
 			}
 			c.SetRequest(c.Request().WithContext(kubernetes.WithDryRun(c.Request().Context())))
 			return next(c)
