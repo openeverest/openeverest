@@ -1,0 +1,532 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { AxiosError, AxiosHeaders } from 'axios';
+import type { AxiosResponse } from 'axios';
+import type {
+  SelfAccessReviewAnswer,
+  SelfAccessReviewItem,
+  SelfAccessReviewRequest,
+  SelfAccessReviewResponse,
+} from 'api/self-access-reviews';
+import {
+  SelfAccessReviewClient,
+  SelfAccessReviewContractError,
+  SelfAccessReviewSessionError,
+} from './self-access-reviews';
+import type {
+  OperationReviewRequest,
+  SelfAccessReviewTransport,
+} from './self-access-reviews.types';
+
+const allowed = (id: string): SelfAccessReviewAnswer => ({
+  id,
+  decision: 'allowed',
+});
+
+const respond = (
+  request: SelfAccessReviewRequest,
+  revision = 'revision-a'
+): SelfAccessReviewResponse => ({
+  revision,
+  items: request.items.map(({ id }) => allowed(id)),
+});
+
+const client = (
+  transport: SelfAccessReviewTransport,
+  getToken: () => string | null = () => 'token'
+) =>
+  new SelfAccessReviewClient({
+    transport,
+    getToken,
+    wait: async () => {},
+  });
+
+const request = (name: string, expand?: string): OperationReviewRequest => ({
+  operation: 'getInstance',
+  params: { cluster: 'main', namespace: 'dev', instance: name },
+  expand,
+});
+
+describe('SelfAccessReviewClient', () => {
+  it('deduplicates equal questions from one render and caches the answer', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve(respond(body))
+    );
+    const reviews = client(transport);
+
+    const [first, second, third] = await Promise.all([
+      reviews.review(request('orders')),
+      reviews.review({
+        operation: 'getInstance',
+        params: { instance: 'orders', namespace: 'dev', cluster: 'main' },
+      }),
+      reviews.review(request('orders')),
+    ]);
+
+    expect(first).toEqual(second);
+    expect(second).toEqual(third);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0][0].items).toHaveLength(1);
+
+    await reviews.review(request('orders'));
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('batches different questions, then matches reordered answers by id', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve({
+        revision: 'revision-a',
+        items: body.items.map(({ id }) => allowed(id)).reverse(),
+      })
+    );
+    const reviews = client(transport);
+
+    const [orders, customers] = await Promise.all([
+      reviews.review(request('orders')),
+      reviews.review(request('customers')),
+    ]);
+
+    expect(transport).toHaveBeenCalledTimes(1);
+    const ids = transport.mock.calls[0][0].items.map(({ id }) => id);
+    expect(orders).toEqual(allowed(ids[0]));
+    expect(customers).toEqual(allowed(ids[1]));
+  });
+
+  it('shares an in-flight question that arrives after the batch was sent', async () => {
+    let finish: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const transport = vi.fn<SelfAccessReviewTransport>(
+      () =>
+        new Promise<SelfAccessReviewResponse>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const reviews = client(transport);
+
+    const first = reviews.review(request('orders'));
+    await Promise.resolve();
+    const second = reviews.review(request('orders'));
+    const body = transport.mock.calls[0][0];
+    finish?.(respond(body));
+
+    await Promise.all([first, second]);
+
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('splits 257 questions into bounded sequential requests', async () => {
+    const calls: SelfAccessReviewItem[][] = [];
+    const transport = vi.fn<SelfAccessReviewTransport>((body) => {
+      calls.push(body.items);
+      return Promise.resolve(respond(body));
+    });
+    const reviews = client(transport);
+
+    const results = Array.from({ length: 257 }, (_, index) =>
+      reviews.review(request(`instance-${index}`))
+    );
+    await Promise.all(results);
+
+    expect(calls.map(({ length }) => length)).toEqual([256, 1]);
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechecks the complete logical batch after cache invalidation', async () => {
+    let finishFirst: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<SelfAccessReviewResponse>((resolve) => {
+            finishFirst = resolve;
+          })
+      )
+      .mockImplementation((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => 'token',
+      maxItems: 1,
+      wait: async () => {},
+    });
+
+    const answers = [
+      reviews.review(request('orders')),
+      reviews.review(request('customers')),
+    ];
+    await Promise.resolve();
+    const firstBody = transport.mock.calls[0][0];
+    reviews.invalidateCache();
+    finishFirst?.(respond(firstBody));
+
+    await expect(Promise.all(answers)).resolves.toHaveLength(2);
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('splits five expand items at the request limit', async () => {
+    const calls: SelfAccessReviewItem[][] = [];
+    const transport = vi.fn<SelfAccessReviewTransport>((body) => {
+      calls.push(body.items);
+      return Promise.resolve(respond(body));
+    });
+    const reviews = client(transport);
+
+    await Promise.all(
+      Array.from({ length: 5 }, (_, index) =>
+        reviews.review(request(`instance-${index}`, 'namespace'))
+      )
+    );
+
+    expect(calls.map(({ length }) => length)).toEqual([4, 1]);
+  });
+
+  it('does not cache an item-level error', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve({
+        revision: 'revision-a',
+        items: body.items.map(({ id }) => ({
+          id,
+          decision: 'error',
+          error: { reason: 'Unavailable', message: 'try later' },
+        })),
+      })
+    );
+    const reviews = client(transport);
+
+    await reviews.review(request('orders'));
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache an answer without an authorization revision', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve({
+        items: body.items.map(({ id }) => allowed(id)),
+      })
+    );
+    const reviews = client(transport);
+
+    await reviews.review(request('orders'));
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects missing, duplicate, or ambiguous response IDs', async () => {
+    const variants: SelfAccessReviewResponse['items'][] = [
+      [],
+      [
+        { id: 'review-1', decision: 'allowed' },
+        { id: 'review-1', decision: 'allowed' },
+      ],
+      [{ id: 'review-1', decision: 'allowed', scope: 'all' }],
+    ];
+
+    for (const answers of variants) {
+      const transport = vi.fn<SelfAccessReviewTransport>(() =>
+        Promise.resolve({ revision: 'revision-a', items: answers })
+      );
+      const reviews = client(transport);
+      await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+        SelfAccessReviewContractError
+      );
+    }
+  });
+
+  it('rejects incomplete decision payloads', async () => {
+    const variants: SelfAccessReviewResponse['items'][] = [
+      [{ id: 'review-1', decision: 'denied' }],
+      [{ id: 'review-1', decision: 'conditional' }],
+      [{ id: 'review-1', decision: 'error' }],
+      [
+        {
+          id: 'review-1',
+          decision: 'allowed',
+          reasons: [{ reason: 'MissingPermission' }],
+        },
+      ],
+      [
+        {
+          id: 'review-1',
+          scope: 'all',
+          error: { reason: 'Unavailable', message: 'try later' },
+        },
+      ],
+    ];
+
+    for (const items of variants) {
+      const transport = vi.fn<SelfAccessReviewTransport>(() =>
+        Promise.resolve({ revision: 'revision-a', items })
+      );
+      const reviews = client(transport);
+      await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+        SelfAccessReviewContractError
+      );
+    }
+  });
+
+  it('does not apply a revision from a malformed response', async () => {
+    let revision = 'revision-a';
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockResolvedValueOnce({ revision: 'revision-b', items: [] })
+      .mockImplementation((body) => Promise.resolve(respond(body, revision)));
+    const reviews = client(transport);
+
+    await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+      SelfAccessReviewContractError
+    );
+    await reviews.review(request('customers'));
+    revision = 'revision-a';
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries 429 once after Retry-After and succeeds', async () => {
+    const response: AxiosResponse = {
+      data: { message: 'busy' },
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: new AxiosHeaders({ 'retry-after': '2' }),
+      config: { headers: new AxiosHeaders() },
+    };
+    const throttled = new AxiosError(
+      'busy',
+      undefined,
+      undefined,
+      undefined,
+      response
+    );
+    const waits: number[] = [];
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockRejectedValueOnce(throttled)
+      .mockImplementationOnce((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => 'token',
+      wait: async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+    });
+
+    await reviews.review(request('orders'));
+
+    expect(waits).toEqual([2_000]);
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a throttled request after the session was invalidated', async () => {
+    const response: AxiosResponse = {
+      data: { message: 'busy' },
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: new AxiosHeaders({ 'retry-after': '2' }),
+      config: { headers: new AxiosHeaders() },
+    };
+    const throttled = new AxiosError(
+      'busy',
+      undefined,
+      undefined,
+      undefined,
+      response
+    );
+    let releaseWait: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      releaseWait = resolve;
+    });
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockRejectedValueOnce(throttled);
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => 'token',
+      wait: async () => waiting,
+    });
+
+    const answer = reviews.review(request('orders'));
+    await Promise.resolve();
+    reviews.invalidate();
+    releaseWait?.();
+
+    await expect(answer).rejects.toBeInstanceOf(SelfAccessReviewSessionError);
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a new-session review without waiting for the old Retry-After', async () => {
+    const response: AxiosResponse = {
+      data: { message: 'busy' },
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: new AxiosHeaders({ 'retry-after': '30' }),
+      config: { headers: new AxiosHeaders() },
+    };
+    const throttled = new AxiosError(
+      'busy',
+      undefined,
+      undefined,
+      undefined,
+      response
+    );
+    let token = 'token-a';
+    let releaseWait: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      releaseWait = resolve;
+    });
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockRejectedValueOnce(throttled)
+      .mockImplementation((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => token,
+      wait: async () => waiting,
+    });
+
+    const oldAnswer = reviews.review(request('orders'));
+    await Promise.resolve();
+    token = 'token-b';
+    reviews.invalidate();
+    const newAnswer = reviews.review(request('customers'));
+
+    await expect(oldAnswer).rejects.toBeInstanceOf(
+      SelfAccessReviewSessionError
+    );
+    await expect(newAnswer).resolves.toMatchObject({ decision: 'allowed' });
+    expect(transport).toHaveBeenCalledTimes(2);
+    releaseWait?.();
+  });
+
+  it('drops the cache and rejects late answers when the session changes', async () => {
+    let token = 'token-a';
+    let finish: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const transport = vi.fn<SelfAccessReviewTransport>(
+      () =>
+        new Promise<SelfAccessReviewResponse>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => token,
+      wait: async () => {},
+    });
+    const oldAnswer = reviews.review(request('orders'));
+    await Promise.resolve();
+    const body = transport.mock.calls[0][0];
+
+    token = 'token-b';
+    reviews.invalidate();
+    finish?.(respond(body));
+
+    await expect(oldAnswer).rejects.toBeInstanceOf(
+      SelfAccessReviewSessionError
+    );
+  });
+
+  it('invalidates older cache entries when the revision changes', async () => {
+    let revision = 'revision-a';
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve(respond(body, revision))
+    );
+    const reviews = client(transport);
+
+    await reviews.review(request('orders'));
+    revision = 'revision-b';
+    await reviews.review(request('customers'));
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(4);
+  });
+
+  it('invalidates cache when another response reports a newer revision', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve(respond(body))
+    );
+    const reviews = client(transport);
+
+    await reviews.review(request('orders'));
+    reviews.observeRevision('revision-b');
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('discards an A response after revision B was observed', async () => {
+    let finishFirst: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const waits: number[] = [];
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<SelfAccessReviewResponse>((resolve) => {
+            finishFirst = resolve;
+          })
+      )
+      .mockImplementationOnce((body) =>
+        Promise.resolve(respond(body, 'revision-b'))
+      )
+      .mockImplementation((body) =>
+        Promise.resolve(respond(body, 'revision-b'))
+      );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => 'token',
+      wait: async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+    });
+    reviews.observeRevision('revision-a');
+
+    const answer = reviews.review(request('orders'));
+    await Promise.resolve();
+    const firstBody = transport.mock.calls[0][0];
+    reviews.observeRevision('revision-b');
+    finishFirst?.(respond(firstBody, 'revision-a'));
+
+    await expect(answer).resolves.toMatchObject({ decision: 'allowed' });
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(waits).toEqual([1_000, 2_000]);
+  });
+
+  it('coalesces A to B to A into one trailing logical batch', async () => {
+    let finishFirst: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<SelfAccessReviewResponse>((resolve) => {
+            finishFirst = resolve;
+          })
+      )
+      .mockImplementation((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getToken: () => 'token',
+      wait: async () => {},
+    });
+    reviews.observeRevision('revision-a');
+
+    const answer = reviews.review(request('orders'));
+    await Promise.resolve();
+    const firstBody = transport.mock.calls[0][0];
+    reviews.observeRevision('revision-b');
+    reviews.observeRevision('revision-a');
+    finishFirst?.(respond(firstBody, 'revision-a'));
+
+    await expect(answer).resolves.toMatchObject({ decision: 'allowed' });
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+});

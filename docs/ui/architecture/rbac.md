@@ -1,0 +1,130 @@
+# RBAC in the Everest UI
+
+This document describes how the Everest host UI makes authorization decisions.
+The backend remains the enforcement point; UI reviews only decide what to show
+and which actions to offer.
+
+## Core rules
+
+```mermaid
+flowchart LR
+  C[UI consumer] -->|operation + params| R[Review client]
+  R -->|batched questions| A[POST /self-access-reviews]
+  A -->|decision, scope or condition| R
+  R --> C
+  C -->|user action| API[Resource API]
+  API -->|authorizes again| C
+```
+
+1. The UI asks about an **operation**, not a raw policy tuple.
+2. The backend answers with the same authorization table that enforces requests.
+3. Identity, SSO groups, roles and `/whoami` are diagnostics only. They never
+   authorize a control.
+4. A `denied` control is hidden. A failed review is not permission denial.
+5. The real write is always authorized again by the backend.
+
+## Terms
+
+| Term         | Meaning                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| Identity     | The authenticated subject and its diagnostic sign-in metadata.                                               |
+| Operation    | A generated operation ID such as `createInstance` or `deleteBackup`.                                         |
+| Review item  | One operation plus the parameters that identify its scope or object.                                         |
+| Decision     | `allowed`, `denied`, `conditional` or `error` for a fully bound item.                                        |
+| Scope        | `all`, `some` or `none` when a keyed parameter is intentionally left out.                                    |
+| Condition    | A field-scoped grant still required by a partially allowed form operation.                                   |
+| Revision     | An opaque value identifying the effective authorization snapshot. It supports equality checks, not ordering. |
+| Review batch | The questions collected by one scheduler run.                                                                |
+| HTTP chunk   | One API request inside a review batch, bounded to 256 items and 4 `expand` items.                            |
+
+## Review lifecycle
+
+The review client owns deduplication, batching, cache invalidation and retries.
+Consumers do not call `/self-access-reviews` directly.
+
+```mermaid
+flowchart LR
+  Q[Page and row questions] --> D[Deduplicate and queue]
+  D --> L[One logical review batch]
+  L --> H1[HTTP chunk 1]
+  L --> H2[HTTP chunk 2]
+  H1 --> V[Validate the whole logical result]
+  H2 --> V
+  V --> P{Still current?}
+  P -- yes --> C[Publish and cache]
+  P -- no --> R[One trailing recheck]
+```
+
+A cache entry is reusable while its revision remains current. An answer with no
+revision can be used by the current subscriber, but is not persisted: without
+a freshness marker the client cannot prove that it is still valid.
+
+## Triggering a recheck
+
+The scheduler supports revision changes, `403`, browser focus and reconnect.
+While a logical batch is active, these signals set one `dirty` flag. They do not
+start parallel review requests.
+
+```mermaid
+sequenceDiagram
+  participant UI
+  participant Scheduler
+  participant API
+
+  UI->>Scheduler: start review R1
+  Scheduler->>API: execute logical batch R1
+  UI->>Scheduler: revision change / 403 / focus / reconnect
+  Scheduler->>Scheduler: dirty = true
+  UI->>Scheduler: more signals
+  Scheduler->>Scheduler: dirty remains true
+  API-->>Scheduler: R1 completes
+  Scheduler->>Scheduler: discard any stale R1 result
+  Scheduler->>API: one coalesced trailing review R2
+```
+
+### Why the scheduler discards an in-flight result
+
+Suppose R1 is computed from revision A, then another response reports revision B.
+When R1 returns A, the UI already knows about B, so R1 is not published or
+cached. R2 checks the authorization state again.
+
+Revisions are opaque: the client can test equality, but it cannot decide from
+the strings that B is newer than A.
+
+### A -> B -> A
+
+If the observed revision changes from A to B and then back to A, R1's A result
+technically matches the latest observed revision. The scheduler still runs one
+trailing R2 because the `dirty` flag records the intervening change. Treating
+the opaque sequence as ordering would be incorrect and would reintroduce races
+across converging replicas.
+
+Repeated signals are coalesced into one R2. If convergence remains unstable,
+trailing checks use bounded backoff from 1 to 30 seconds. A `429` always waits
+at least for `Retry-After`.
+
+## Leaving a page or ending a session
+
+- Navigating away does not cancel a shared HTTP request immediately. A returned
+  revision-aware result may still serve another subscriber.
+- If a logical batch is already active, it completes its coalesced lifecycle
+  check. The page does not create a second page-owned request when it unmounts.
+- Logout or a token/subject change is different: active work is aborted, old
+  promises are rejected, and all session cache is cleared. Answers from the
+  previous subject are never reused.
+
+## UI behavior
+
+- Scope questions are asked before per-object questions when `scope: some`.
+- Pending controls are never enabled.
+- Denied controls are hidden.
+- A failed review does not trigger the no-access page.
+- Review errors stay advisory; structured `403` responses explain failed
+  operations after the backend enforcement point.
+- Form conditions are applied as field overrides, outside UI Generator render
+  internals.
+
+## Metadata
+
+- Owner: UI
+- Last updated: 2026-12-12

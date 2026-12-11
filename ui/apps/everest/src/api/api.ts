@@ -15,14 +15,19 @@
 // Copyright (c) 2024 Percona LLC
 // Licensed under the Apache License, Version 2.0
 
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, type AxiosResponse } from 'axios';
 import { enqueueSnackbar } from 'notistack';
 import { getAuthToken, renewSession } from './session-token';
+import {
+  invalidateAuthorizationReviews,
+  updateAuthorizationReviewRevision,
+} from './authorization-review-events';
 
 const BASE_URL = '/v1/';
 const DEFAULT_ERROR_MESSAGE = 'Something went wrong';
 const MISSING_MALFORMED_JWT_MESSAGE = 'missing or malformed jwt';
 const MAX_ERROR_MESSAGE_LENGTH = 120;
+const AUTHORIZATION_REVISION_HEADER = 'everest-authz-revision';
 let errorInterceptor: number | null = null;
 let authInterceptor: number | null = null;
 
@@ -34,8 +39,17 @@ export const api = axios.create({
 export const addApiErrorInterceptor = () => {
   if (errorInterceptor === null) {
     errorInterceptor = api.interceptors.response.use(
-      (response) => response,
+      (response) => {
+        updateAuthorizationRevision(response.headers, response.config.url);
+        return response;
+      },
       async (error: AxiosError<{ message?: string }>) => {
+        if (error.response) {
+          updateAuthorizationRevision(
+            error.response.headers,
+            error.config?.url
+          );
+        }
         if (
           error.response &&
           error.response.status >= 400 &&
@@ -80,6 +94,13 @@ export const addApiErrorInterceptor = () => {
             return Promise.reject(error);
           }
 
+          if (
+            error.response.status === 403 &&
+            !error.config?.url?.includes('/self-access-reviews')
+          ) {
+            invalidateAuthorizationReviews();
+          }
+
           if (!notificationsDisabled) {
             message = message.trim();
             if (message.length > MAX_ERROR_MESSAGE_LENGTH) {
@@ -95,6 +116,19 @@ export const addApiErrorInterceptor = () => {
         return Promise.reject(error);
       }
     );
+  }
+};
+
+const updateAuthorizationRevision = (
+  headers: AxiosResponse['headers'],
+  url?: string
+) => {
+  if (url?.includes('/self-access-reviews')) {
+    return;
+  }
+  const revision = headers[AUTHORIZATION_REVISION_HEADER];
+  if (typeof revision === 'string' && revision.length > 0) {
+    updateAuthorizationReviewRevision(revision);
   }
 };
 

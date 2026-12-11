@@ -84,6 +84,11 @@ vi.mock('utils/rbac', () => ({
   stopAuthorizerFetchLoop: vi.fn(),
 }));
 
+const mockInvalidateSelfAccessReviews = vi.fn();
+vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
+  invalidateSelfAccessReviews: () => mockInvalidateSelfAccessReviews(),
+}));
+
 // Mock consts
 vi.mock('consts', () => ({
   EVEREST_JWT_ISSUER: 'everest',
@@ -267,6 +272,7 @@ describe('AuthProvider — SSO renewal', () => {
         subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
       })
     );
+    expect(mockInvalidateSelfAccessReviews).toHaveBeenCalled();
   });
 });
 

@@ -26,6 +26,14 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: vi.fn(),
 }));
 
+const mockInvalidateAuthorizationReviews = vi.fn();
+const mockUpdateAuthorizationReviewRevision = vi.fn();
+vi.mock('./authorization-review-events', () => ({
+  invalidateAuthorizationReviews: () => mockInvalidateAuthorizationReviews(),
+  updateAuthorizationReviewRevision: (revision: string) =>
+    mockUpdateAuthorizationReviewRevision(revision),
+}));
+
 import { renewSession } from './session-token';
 import { enqueueSnackbar } from 'notistack';
 
@@ -164,5 +172,59 @@ describe('api interceptor', () => {
 
       locationSpy.mockRestore();
     });
+  });
+
+  it('invalidates access-review cache after a real request is forbidden', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'forbidden'))
+    );
+
+    await api.get('/clusters/main/instances/orders').catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes authorization revisions from successful responses', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.resolve({
+        data: {},
+        status: 200,
+        statusText: 'OK',
+        headers: { 'everest-authz-revision': 'revision-2' },
+        config,
+      })
+    );
+
+    await api.get('/clusters/main/namespaces/default/instances');
+
+    expect(mockUpdateAuthorizationReviewRevision).toHaveBeenCalledWith(
+      'revision-2'
+    );
+  });
+
+  it('leaves review response revisions to the review client', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.resolve({
+        data: {},
+        status: 200,
+        statusText: 'OK',
+        headers: { 'everest-authz-revision': 'revision-a' },
+        config,
+      })
+    );
+
+    await api.post('/self-access-reviews', { items: [] });
+
+    expect(mockUpdateAuthorizationReviewRevision).not.toHaveBeenCalled();
+  });
+
+  it('does not loop when the review endpoint itself is forbidden', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'forbidden'))
+    );
+
+    await api.post('/self-access-reviews', { items: [] }).catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).not.toHaveBeenCalled();
   });
 });
