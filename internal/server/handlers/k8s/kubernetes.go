@@ -55,3 +55,17 @@ func (h *k8sHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
 		},
 	}, nil
 }
+
+// CreateSelfAccessReview reads nothing: a review answers from its items'
+// params alone, and the RBAC handler, which holds the policy, answers each
+// item once the rest of the chain has accepted the request.
+func (h *k8sHandler) CreateSelfAccessReview(_ context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
+	return &api.SelfAccessReview{Items: make([]api.SelfAccessReviewAnswer, 0, len(review.Items))}, nil
+}
+
+// GetWhoAmI returns what the server knows of the caller beyond its token
+// and the policy, which the RBAC handler adds: nothing yet, as no access
+// help is configurable.
+func (h *k8sHandler) GetWhoAmI(_ context.Context) (*api.WhoAmI, error) {
+	return &api.WhoAmI{}, nil
+}

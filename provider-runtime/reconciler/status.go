@@ -203,6 +203,9 @@ type pass struct {
 	// backupStorages are the Instance's backup storage entries with the
 	// verdicts that decide whether each can be configured.
 	backupStorages []controller.ResolvedBackupStorage
+	// volumeSnapshot is the Instance's volume snapshot configuration with
+	// its verdict, nil when it sets none.
+	volumeSnapshot *controller.ResolvedVolumeSnapshot
 	podsObserved   bool
 	// version is the version bundle the provider was handed.
 	version string

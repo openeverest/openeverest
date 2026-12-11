@@ -17,7 +17,6 @@ package rbac
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
@@ -25,58 +24,10 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
-// GetRestore returns a specific restore by namespace and name, gated by RBAC
-// on the instance it targets. A restore not found and a restore the caller
-// isn't authorized for are answered alike, so a name cannot be probed for
-// existence.
-func (h *rbacHandler) GetRestore(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Restore, error) {
-	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceRestores, rbac.ActionRead); err != nil {
-		return nil, err
-	}
-	restore, err := h.next.GetRestore(ctx, cluster, namespace, name)
-	if err != nil {
-		return nil, h.fetchError(ctx, fmt.Errorf("GetRestore failed: %w", err), cluster, rbac.ActionRead, rbac.ResourceRestores)
-	}
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, restore.Spec.InstanceRef.Name)
-	if err := h.requireFetched(ctx, rbac.ResourceRestores, rbac.ActionRead, object); err != nil {
-		return nil, err
-	}
-	return restore, nil
-}
-
-// CreateRestore creates a new restore, gated by RBAC on the instance it targets.
-// InstanceRef is a value, not a pointer, so a request body with no instanceRef decodes to an empty name.
-// Fail closed on that rather than build an object like "cluster/ns/" that a namespace-wide wildcard grant
-// would match despite naming no real instance.
-func (h *rbacHandler) CreateRestore(ctx context.Context, cluster string, restore *backupv1alpha1.Restore) (*backupv1alpha1.Restore, error) {
-	if restore.Spec.InstanceRef.Name == "" {
-		return nil, noInstanceNamed("spec.instanceRef.name")
-	}
-	object := rbac.ClusterNamespacedObjectName(cluster, restore.GetNamespace(), restore.Spec.InstanceRef.Name)
-	if err := h.require(ctx, rbac.ResourceRestores, rbac.ActionCreate, object); err != nil {
-		return nil, err
-	}
-	if err := h.ensureDataSourceReadable(ctx, cluster, restore.GetNamespace(), restore.Spec.InstanceRef.Name, restore.Spec.DataSource); err != nil {
-		return nil, err
-	}
-	return h.next.CreateRestore(ctx, cluster, restore)
-}
-
-// DeleteRestore deletes a restore by namespace and name, gated by RBAC on the
-// instance it targets. Same not-found/denied collapsing as GetRestore.
-func (h *rbacHandler) DeleteRestore(ctx context.Context, cluster, namespace, name string) error {
-	if err := h.requireDeclared(ctx, cluster, namespace, rbac.ResourceRestores, rbac.ActionDelete); err != nil {
-		return err
-	}
-	restore, err := h.next.GetRestore(ctx, cluster, namespace, name)
-	if err != nil {
-		return h.fetchError(ctx, fmt.Errorf("GetRestore failed: %w", err), cluster, rbac.ActionDelete, rbac.ResourceRestores)
-	}
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, restore.Spec.InstanceRef.Name)
-	if err := h.requireFetched(ctx, rbac.ResourceRestores, rbac.ActionDelete, object); err != nil {
-		return err
-	}
-	return h.next.DeleteRestore(ctx, cluster, namespace, name)
+// dataSourceReadable is the hook of createRestore: the caller must read
+// what the restore's data source names, see ensureDataSourceReadable.
+func (h *rbacHandler) dataSourceReadable(ctx context.Context, cluster, namespace string, restore *backupv1alpha1.Restore) error {
+	return h.ensureDataSourceReadable(ctx, cluster, namespace, restore.Spec.InstanceRef.Name, restore.Spec.DataSource)
 }
 
 // dataSourceField is the path of the data source in the restores and
@@ -120,14 +71,25 @@ func (h *rbacHandler) ensureDataSourceReadable(ctx context.Context, cluster, nam
 		}
 	}
 	if pitr := dataSource.PointInTime; pitr != nil {
-		const source = dataSourceField + ".pointInTime.source"
-		storageObject := rbac.ClusterNamespacedObjectName(cluster, namespace, pitr.Source.StorageRef.Name)
-		if err := denied.add(h.requireRef(ctx, source+".storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, storageObject)); err != nil {
+		if err := denied.add(h.ensurePointInTimeReadable(ctx, cluster, namespace, target, *pitr)); err != nil {
 			return err
 		}
-		if err := denied.add(h.ensureStreamReadable(ctx, cluster, namespace, target, pitr.Source.InstanceRef)); err != nil {
-			return err
-		}
+	}
+	return denied.err()
+}
+
+// ensurePointInTimeReadable checks the caller may read the storage and the
+// stream a PITR data source recovers from. It reads nothing, so reviews of
+// a preset copy run it too.
+func (h *rbacHandler) ensurePointInTimeReadable(ctx context.Context, cluster, namespace, target string, pitr backupv1alpha1.DataSourcePointInTime) error {
+	const source = dataSourceField + ".pointInTime.source"
+	var denied denials
+	storageObject := rbac.ClusterNamespacedObjectName(cluster, namespace, pitr.Source.StorageRef.Name)
+	if err := denied.add(h.requireRef(ctx, source+".storageRef.name", rbac.ResourceBackupStorages, rbac.ActionRead, storageObject)); err != nil {
+		return err
+	}
+	if err := denied.add(h.ensureStreamReadable(ctx, cluster, namespace, target, pitr.Source.InstanceRef)); err != nil {
+		return err
 	}
 	return denied.err()
 }

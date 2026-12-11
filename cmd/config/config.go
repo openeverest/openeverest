@@ -33,12 +33,13 @@ const (
 
 //nolint:gochecknoglobals
 var (
-	// TelemetryURL Everest telemetry endpoint. The variable is set for the release builds via ldflags
-	// to have the correct default telemetry url.
+	// TelemetryURL is the default telemetry endpoint. Only release and RC
+	// builds set it, through ldflags, so no other build sends telemetry
+	// unless TELEMETRY_URL is set.
 	TelemetryURL string
-	// TelemetryInterval Everest telemetry sending frequency. The variable is set for the release builds via ldflags
-	// to have the correct default telemetry interval.
-	TelemetryInterval string
+	// BuildChannel is "release", "rc" or "feature" for those builds, set
+	// through ldflags, and empty otherwise.
+	BuildChannel string
 )
 
 // EverestConfig stores the configuration for the application.
@@ -48,12 +49,16 @@ type EverestConfig struct {
 	HTTPPort   int  `envconfig:"HTTP_PORT"`
 	ListenPort int  `default:"8080" envconfig:"PORT"`
 	Verbose    bool `default:"false" envconfig:"VERBOSE"`
-	// TelemetryURL Everest telemetry endpoint.
+	// TelemetryURL is where the telemetry report is sent. It overrides the endpoint the build sets.
 	TelemetryURL string `envconfig:"TELEMETRY_URL"`
-	// TelemetryInterval Everest telemetry sending frequency.
+	// TelemetryInterval is how often the telemetry report is sent: 24h when empty, at least 1h.
 	TelemetryInterval string `envconfig:"TELEMETRY_INTERVAL"`
-	// DisableTelemetry disable Everest and the upstream operators telemetry
+	// TelemetryDryRun logs the telemetry report instead of sending it.
+	TelemetryDryRun bool `default:"false" envconfig:"TELEMETRY_DRY_RUN"`
+	// DisableTelemetry turns telemetry off.
 	DisableTelemetry bool `default:"false" envconfig:"DISABLE_TELEMETRY"`
+	// DoNotTrack is the cross-tool opt-out of telemetry (https://consoledonottrack.com).
+	DoNotTrack string `envconfig:"DO_NOT_TRACK"`
 	// APIRequestsRateLimit allowed amount of API requests per second
 	APIRequestsRateLimit int `default:"100" envconfig:"API_REQUESTS_RATE_LIMIT"`
 	// LoginRateLimit is the maximum number of login (password grant) requests per second per IP.
@@ -61,6 +66,14 @@ type EverestConfig struct {
 	// SSOTokenExchangeRateLimit is the maximum number of SSO token exchange requests per second per IP.
 	// It is looser than LoginRateLimit: every open tab renews its SSO session, and users behind one NAT share an IP.
 	SSOTokenExchangeRateLimit int `default:"10" envconfig:"SSO_TOKEN_EXCHANGE_RATE_LIMIT"`
+	// ReviewRequestsInFlightPerUser is the most self-access review requests a user may have in flight
+	// at once; above it the API answers 429 with Retry-After. Normal use of the UI never reaches it.
+	// A plugin calling with a delegated token of the user has a limit of its own.
+	ReviewRequestsInFlightPerUser int `default:"8" envconfig:"REVIEW_REQUESTS_IN_FLIGHT_PER_USER"`
+	// MetricsBindAddress is the address the Prometheus metrics endpoint, /metrics, listens on in
+	// plain HTTP, such as :8082. It is separate from the API's listener so the metrics are not
+	// exposed wherever the API is. "0" or empty disables it.
+	MetricsBindAddress string `default:"0" envconfig:"METRICS_BIND_ADDRESS"`
 	// TrustedProxies lists, comma separated, the CIDRs of proxies with public addresses whose
 	// X-Forwarded-For and X-Forwarded-Proto headers are trusted. Proxies on loopback, link-local
 	// and private addresses, such as an in-cluster ingress controller, are always trusted.
@@ -91,9 +104,6 @@ func ParseConfig() (*EverestConfig, error) {
 	if c.TelemetryURL == "" {
 		c.TelemetryURL = TelemetryURL
 	}
-	if c.TelemetryInterval == "" {
-		c.TelemetryInterval = TelemetryInterval
-	}
 
 	if c.TLSCertsPath != "" {
 		c.TLSCertsPath = filepath.Clean(c.TLSCertsPath)
@@ -105,5 +115,14 @@ func ParseConfig() (*EverestConfig, error) {
 		return nil, fmt.Errorf("ACCESS_TOKEN_TTL must be at least 1s, got %s", c.AccessTokenTTL)
 	}
 
+	if c.ReviewRequestsInFlightPerUser < 1 {
+		return nil, fmt.Errorf("REVIEW_REQUESTS_IN_FLIGHT_PER_USER must be at least 1, got %d", c.ReviewRequestsInFlightPerUser)
+	}
+
 	return c, nil
+}
+
+// MetricsEnabled reports whether the metrics endpoint is served.
+func (c *EverestConfig) MetricsEnabled() bool {
+	return c.MetricsBindAddress != "" && c.MetricsBindAddress != "0"
 }
