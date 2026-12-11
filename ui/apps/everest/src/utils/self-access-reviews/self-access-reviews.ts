@@ -13,7 +13,10 @@
 // limitations under the License.
 
 import { AxiosError } from 'axios';
-import { subscribeAuthorizationReviewInvalidation } from 'api/authorization-review-events';
+import {
+  subscribeAuthorizationReviewInvalidation,
+  subscribeAuthorizationReviewRevision,
+} from 'api/authorization-review-events';
 import { createSelfAccessReview } from 'api/self-access-reviews';
 import { getAuthToken } from 'api/session-token';
 import type {
@@ -216,6 +219,10 @@ export class SelfAccessReviewClient {
     return () => {
       this.cacheSubscribers.delete(callback);
     };
+  };
+
+  observeRevision = (revision: string) => {
+    this.applyRevision(revision);
   };
 
   review = (request: OperationReviewRequest) => {
@@ -509,6 +516,7 @@ export const selfAccessReviewClient = new SelfAccessReviewClient({
 subscribeAuthorizationReviewInvalidation(
   selfAccessReviewClient.invalidateCache
 );
+subscribeAuthorizationReviewRevision(selfAccessReviewClient.observeRevision);
 
 export const reviewOperation = (
   request: OperationReviewRequest

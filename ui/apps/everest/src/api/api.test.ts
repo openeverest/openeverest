@@ -27,8 +27,11 @@ vi.mock('notistack', () => ({
 }));
 
 const mockInvalidateAuthorizationReviews = vi.fn();
+const mockUpdateAuthorizationReviewRevision = vi.fn();
 vi.mock('./authorization-review-events', () => ({
   invalidateAuthorizationReviews: () => mockInvalidateAuthorizationReviews(),
+  updateAuthorizationReviewRevision: (revision: string) =>
+    mockUpdateAuthorizationReviewRevision(revision),
 }));
 
 import { renewSession } from './session-token';
@@ -179,6 +182,24 @@ describe('api interceptor', () => {
     await api.get('/clusters/main/instances/orders').catch(() => {});
 
     expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes authorization revisions from successful responses', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.resolve({
+        data: {},
+        status: 200,
+        statusText: 'OK',
+        headers: { 'everest-authz-revision': 'revision-2' },
+        config,
+      })
+    );
+
+    await api.get('/clusters/main/namespaces/default/instances');
+
+    expect(mockUpdateAuthorizationReviewRevision).toHaveBeenCalledWith(
+      'revision-2'
+    );
   });
 
   it('does not loop when the review endpoint itself is forbidden', async () => {
