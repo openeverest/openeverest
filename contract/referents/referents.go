@@ -19,7 +19,8 @@
 // Core's admission webhook rejects an operation whose referents break these
 // rules, and the provider runtime checks them again before it acts, for the
 // paths that bypass admission. Both run this one implementation, so they
-// cannot disagree on which operations are valid. Every error here satisfies
+// cannot disagree on which operations are valid. ValidatePITRWindow is the
+// exception: only admission runs it. Every error here satisfies
 // errors.Is(err, ErrInvalidReference), by which the API server answers with
 // a client error instead of a server error.
 package referents
@@ -27,6 +28,7 @@ package referents
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -95,6 +97,11 @@ const (
 	// when a Restore requests date-based point-in-time recovery without
 	// specifying spec.dataSource.backup.pitr.date.
 	ErrRestorePITRDateRequired referenceError = "point-in-time recovery date is required"
+
+	// ErrRestorePITROutsideWindow is the sentinel returned by ValidatePITRWindow
+	// when the recovery point is outside the window the Instance publishes, or
+	// the Instance reports that no window is available.
+	ErrRestorePITROutsideWindow referenceError = "point-in-time recovery target is outside the restorable window"
 
 	// ErrBackupImportUnsupported is the sentinel returned when a BackupImport
 	// references a BackupClass whose owning provider cannot discover and import
@@ -258,4 +265,63 @@ func ValidatePITRStorage(
 		"%w: storage %q is not a PITR-enabled storage of instance %q (PITR-enabled: %v)",
 		ErrRestorePITRUnsupported, want, instance.Name, enabled,
 	)
+}
+
+// ValidatePITRWindow checks the recovery point against the restorable window
+// the Instance that owns the stream publishes for the named storage. A storage
+// with no published window passes: reporting one is optional for providers.
+//
+// Call it only when a Restore is created. The window moves, so checking a
+// Restore again later could fail one that was valid when it started.
+func ValidatePITRWindow(
+	pitr *backupv1alpha1.DataSourcePointInTime,
+	instance *corev1alpha1.Instance,
+) error {
+	if pitr == nil || instance == nil || instance.Status.Backup == nil {
+		return nil
+	}
+	for _, s := range instance.Status.Backup.Storages {
+		if s.Name == pitr.Source.StorageRef.Name && s.PITR != nil {
+			if err := checkPITRWindow(pitr, s.PITR); err != nil {
+				return fmt.Errorf("%w (instance %q, storage %q)", err, instance.Name, s.Name)
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// checkPITRWindow compares the recovery point with a published window. Both
+// bounds are restorable. An unset bound is not checked: only what the provider
+// published can prove that a date is out of reach.
+func checkPITRWindow(
+	pitr *backupv1alpha1.DataSourcePointInTime,
+	window *corev1alpha1.InstanceBackupStoragePITRStatus,
+) error {
+	if window.State == corev1alpha1.PITRStateUnavailable {
+		// Reason and Message are optional.
+		detail := string(window.State)
+		if window.Reason != "" {
+			detail += " (" + window.Reason + ")"
+		}
+		if window.Message != "" {
+			detail += ": " + window.Message
+		}
+		return fmt.Errorf("%w: the window is %s", ErrRestorePITROutsideWindow, detail)
+	}
+	if pitr.RecoveryTarget != backupv1alpha1.RecoveryTargetDate || pitr.Date == nil {
+		return nil
+	}
+	if earliest := window.EarliestRestorableTime; earliest != nil && pitr.Date.Before(earliest) {
+		return fmt.Errorf("%w: date %s is before the earliest restorable time %s",
+			ErrRestorePITROutsideWindow, pitr.Date.UTC().Format(time.RFC3339Nano), earliest.UTC().Format(time.RFC3339Nano),
+		)
+	}
+	if latest := window.LatestRestorableTime; latest != nil && pitr.Date.After(latest.Time) {
+		return fmt.Errorf("%w: date %s is after the latest restorable time %s; "+
+			"the window moves forward each time the transaction logs are uploaded, so a recent time may be accepted later",
+			ErrRestorePITROutsideWindow, pitr.Date.UTC().Format(time.RFC3339Nano), latest.UTC().Format(time.RFC3339Nano),
+		)
+	}
+	return nil
 }
