@@ -40,12 +40,15 @@ export const addApiErrorInterceptor = () => {
   if (errorInterceptor === null) {
     errorInterceptor = api.interceptors.response.use(
       (response) => {
-        updateAuthorizationRevision(response.headers);
+        updateAuthorizationRevision(response.headers, response.config.url);
         return response;
       },
       async (error: AxiosError<{ message?: string }>) => {
         if (error.response) {
-          updateAuthorizationRevision(error.response.headers);
+          updateAuthorizationRevision(
+            error.response.headers,
+            error.config?.url
+          );
         }
         if (
           error.response &&
@@ -116,7 +119,13 @@ export const addApiErrorInterceptor = () => {
   }
 };
 
-const updateAuthorizationRevision = (headers: AxiosResponse['headers']) => {
+const updateAuthorizationRevision = (
+  headers: AxiosResponse['headers'],
+  url?: string
+) => {
+  if (url?.includes('/self-access-reviews')) {
+    return;
+  }
   const revision = headers[AUTHORIZATION_REVISION_HEADER];
   if (typeof revision === 'string' && revision.length > 0) {
     updateAuthorizationReviewRevision(revision);

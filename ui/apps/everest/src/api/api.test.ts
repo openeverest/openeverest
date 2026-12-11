@@ -202,6 +202,22 @@ describe('api interceptor', () => {
     );
   });
 
+  it('leaves review response revisions to the review client', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.resolve({
+        data: {},
+        status: 200,
+        statusText: 'OK',
+        headers: { 'everest-authz-revision': 'revision-a' },
+        config,
+      })
+    );
+
+    await api.post('/self-access-reviews', { items: [] });
+
+    expect(mockUpdateAuthorizationReviewRevision).not.toHaveBeenCalled();
+  });
+
   it('does not loop when the review endpoint itself is forbidden', async () => {
     adapterMock.mockImplementation((config: AdapterConfig) =>
       Promise.reject(buildAxiosError(config, 403, 'forbidden'))

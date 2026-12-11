@@ -34,6 +34,8 @@ import type {
 const DEFAULT_MAX_ITEMS = 256;
 const DEFAULT_MAX_EXPANDS = 4;
 const DEFAULT_RETRY_AFTER_MS = 1_000;
+const RECHECK_BACKOFF_MAX_MS = 30_000;
+const RECHECK_BACKOFF_MS = 1_000;
 
 interface PendingReview {
   request: OperationReviewRequest;
@@ -45,6 +47,12 @@ interface PendingReview {
 interface QueuedReview extends PendingReview {
   key: string;
   item: SelfAccessReviewItem;
+}
+
+interface SentReviewBatch {
+  batch: QueuedReview[];
+  response: SelfAccessReviewResponse;
+  answers: Map<string, SelfAccessReviewAnswer>;
 }
 
 const wait = (milliseconds: number) =>
@@ -66,13 +74,6 @@ export class SelfAccessReviewSessionError extends Error {
   constructor() {
     super('The access review belonged to a previous session');
     this.name = 'SelfAccessReviewSessionError';
-  }
-}
-
-export class SelfAccessReviewInvalidationError extends Error {
-  constructor() {
-    super('The access review was invalidated before it completed');
-    this.name = 'SelfAccessReviewInvalidationError';
   }
 }
 
@@ -194,6 +195,7 @@ export class SelfAccessReviewClient {
   private sessionVersion = 0;
   private cacheVersion = 0;
   private lifecycleVersion = 0;
+  private dirty = false;
 
   constructor(options: SelfAccessReviewClientOptions) {
     this.transport = options.transport;
@@ -257,6 +259,7 @@ export class SelfAccessReviewClient {
   invalidate = () => {
     this.invalidateWork(new SelfAccessReviewSessionError());
     this.revision = undefined;
+    this.dirty = false;
     this.sessionToken = this.getToken();
     this.lifecycleVersion++;
     this.sessionVersion++;
@@ -266,11 +269,7 @@ export class SelfAccessReviewClient {
   };
 
   invalidateCache = () => {
-    this.invalidateWork(new SelfAccessReviewInvalidationError());
-    this.revision = undefined;
-    this.lifecycleVersion++;
-    this.cacheVersion++;
-    this.cacheSubscribers.forEach((subscriber) => subscriber());
+    this.markCacheDirty();
   };
 
   private invalidateWork = (error: Error) => {
@@ -307,7 +306,8 @@ export class SelfAccessReviewClient {
       return;
     }
     this.draining = true;
-    const drainLifecycleVersion = this.lifecycleVersion;
+    const sessionVersion = this.sessionVersion;
+    this.dirty = false;
     const queue = Array.from(this.queued, ([key, pending]) => ({
       ...pending,
       key,
@@ -319,32 +319,29 @@ export class SelfAccessReviewClient {
       },
     }));
     this.queued.clear();
+    queue.forEach(({ key, promise }) => this.inFlight.set(key, promise));
 
     try {
       const batches = this.partition(queue);
-      for (const [index, batch] of batches.entries()) {
-        if (drainLifecycleVersion !== this.lifecycleVersion) {
-          this.rejectBatches(batches.slice(index));
-          break;
-        }
-        await this.send(batch);
-        this.syncSession();
-        if (drainLifecycleVersion !== this.lifecycleVersion) {
-          this.rejectBatches(batches.slice(index + 1));
-          break;
-        }
+      const results = await this.sendLogicalBatch(batches, sessionVersion);
+      this.syncSession();
+      if (sessionVersion !== this.sessionVersion) {
+        throw new SelfAccessReviewSessionError();
       }
+      this.applyResults(results);
+    } catch (error) {
+      queue.forEach(({ reject }) => reject(error));
     } finally {
+      queue.forEach(({ key, promise }) => {
+        if (this.inFlight.get(key) === promise) {
+          this.inFlight.delete(key);
+        }
+      });
       this.draining = false;
       if (this.queued.size > 0) {
         this.scheduleDrain();
       }
     }
-  };
-
-  private rejectBatches = (batches: QueuedReview[][]) => {
-    const error = new SelfAccessReviewInvalidationError();
-    batches.flat().forEach(({ reject }) => reject(error));
   };
 
   private partition = (queue: QueuedReview[]) => {
@@ -371,31 +368,104 @@ export class SelfAccessReviewClient {
     return batches;
   };
 
-  private send = async (batch: QueuedReview[]) => {
+  private sendLogicalBatch = async (
+    batches: QueuedReview[][],
+    sessionVersion: number
+  ): Promise<SentReviewBatch[]> => {
     const controller = new AbortController();
-    const sessionVersion = this.sessionVersion;
-    this.active.set(controller, batch);
+    this.active.set(controller, batches.flat());
+    try {
+      let recheckAttempt = 0;
+      for (;;) {
+        const startedLifecycleVersion = this.lifecycleVersion;
+        this.dirty = false;
+        const results: SentReviewBatch[] = [];
+        let requiresRecheck = false;
+        for (const batch of batches) {
+          const result = await this.sendBatch(
+            batch,
+            sessionVersion,
+            controller.signal
+          );
+          results.push(result);
+          if (result.response.revision !== undefined) {
+            if (this.revision === undefined) {
+              this.revision = result.response.revision;
+            } else if (result.response.revision !== this.revision) {
+              this.applyRevision(result.response.revision);
+            }
+          }
+          if (startedLifecycleVersion !== this.lifecycleVersion || this.dirty) {
+            requiresRecheck = true;
+            break;
+          }
+        }
+        if (!requiresRecheck) {
+          const definedRevisions = new Set(
+            results.flatMap(({ response }) =>
+              response.revision === undefined ? [] : [response.revision]
+            )
+          );
+          if (definedRevisions.size < 2) {
+            this.dirty = false;
+            return results;
+          }
+        }
+        this.dirty = true;
+        await this.waitForRetry(
+          Math.min(
+            RECHECK_BACKOFF_MS * 2 ** recheckAttempt,
+            RECHECK_BACKOFF_MAX_MS
+          ),
+          controller.signal
+        );
+        recheckAttempt++;
+      }
+    } finally {
+      this.active.delete(controller);
+    }
+  };
+
+  private sendBatch = async (
+    batch: QueuedReview[],
+    sessionVersion: number,
+    signal: AbortSignal
+  ): Promise<SentReviewBatch> => {
     const request: SelfAccessReviewRequest = {
       items: batch.map(({ item }) => item),
     };
-    batch.forEach(({ key, promise }) => this.inFlight.set(key, promise));
-    try {
-      const response = await this.sendWithRetry(request, controller.signal);
-      if (sessionVersion !== this.sessionVersion) {
-        throw new SelfAccessReviewSessionError();
-      }
-      const expected = new Set(batch.map(({ item }) => item.id));
-      const answers = new Map<string, SelfAccessReviewAnswer>();
-      response.items.forEach((answer) => {
-        validateAnswer(answer, expected);
-        answers.set(answer.id, answer);
-      });
-      if (expected.size > 0) {
-        throw new SelfAccessReviewContractError(
-          `Missing access review answer for ${Array.from(expected).join(', ')}`
-        );
-      }
-      this.applyRevision(response.revision);
+    const response = await this.sendWithRetry(request, signal);
+    if (sessionVersion !== this.sessionVersion) {
+      throw new SelfAccessReviewSessionError();
+    }
+    const expected = new Set(batch.map(({ item }) => item.id));
+    const answers = new Map<string, SelfAccessReviewAnswer>();
+    response.items.forEach((answer) => {
+      validateAnswer(answer, expected);
+      answers.set(answer.id, answer);
+    });
+    if (expected.size > 0) {
+      throw new SelfAccessReviewContractError(
+        `Missing access review answer for ${Array.from(expected).join(', ')}`
+      );
+    }
+    return { answers, batch, response };
+  };
+
+  private applyResults = (results: SentReviewBatch[]) => {
+    const revisions = results.map(({ response }) => response.revision);
+    const revision =
+      revisions.length > 0 && revisions.every((value) => value !== undefined)
+        ? revisions[0]
+        : undefined;
+    if (revision !== undefined && revision !== this.revision) {
+      this.revision = revision;
+      this.cache.clear();
+      this.lifecycleVersion++;
+      this.cacheVersion++;
+      this.cacheSubscribers.forEach((subscriber) => subscriber());
+    }
+    results.forEach(({ answers, batch, response }) => {
       batch.forEach(({ item, key, resolve }) => {
         const answer = answers.get(item.id);
         if (!answer) {
@@ -408,16 +478,7 @@ export class SelfAccessReviewClient {
         }
         resolve(answer);
       });
-    } catch (error) {
-      batch.forEach(({ reject }) => reject(error));
-    } finally {
-      this.active.delete(controller);
-      batch.forEach(({ key, promise }) => {
-        if (this.inFlight.get(key) === promise) {
-          this.inFlight.delete(key);
-        }
-      });
-    }
+    });
   };
 
   private sendWithRetry = async (
@@ -474,25 +535,21 @@ export class SelfAccessReviewClient {
 
   private applyRevision = (revision: string | undefined) => {
     if (revision === undefined) {
-      if (this.revision !== undefined) {
-        this.cache.clear();
-        this.lifecycleVersion++;
-        this.cacheVersion++;
-        this.cacheSubscribers.forEach((subscriber) => subscriber());
-      }
-      this.revision = undefined;
       return;
     }
     if (revision === this.revision) {
       return;
     }
-    if (this.revision !== undefined) {
-      this.cache.clear();
-      this.lifecycleVersion++;
-      this.cacheVersion++;
-      this.cacheSubscribers.forEach((subscriber) => subscriber());
-    }
     this.revision = revision;
+    this.markCacheDirty();
+  };
+
+  private markCacheDirty = () => {
+    this.cache.clear();
+    this.lifecycleVersion++;
+    this.dirty = this.active.size > 0;
+    this.cacheVersion++;
+    this.cacheSubscribers.forEach((subscriber) => subscriber());
   };
 
   private abortActive = (error: Error) => {
@@ -517,6 +574,10 @@ subscribeAuthorizationReviewInvalidation(
   selfAccessReviewClient.invalidateCache
 );
 subscribeAuthorizationReviewRevision(selfAccessReviewClient.observeRevision);
+if (typeof window !== 'undefined') {
+  window.addEventListener('focus', selfAccessReviewClient.invalidateCache);
+  window.addEventListener('online', selfAccessReviewClient.invalidateCache);
+}
 
 export const reviewOperation = (
   request: OperationReviewRequest

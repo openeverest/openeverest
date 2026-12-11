@@ -91,7 +91,18 @@ describe('useSelfAccessReview', () => {
           new Promise((resolve) => {
             finishRefresh = resolve;
           })
-      );
+      )
+      .mockImplementation((_, body) => {
+        if (!isReviewRequest(body)) {
+          throw new Error('Expected a self-access review request');
+        }
+        return Promise.resolve({
+          data: {
+            revision: 'revision-b',
+            items: [{ id: body.items[0].id, scope: 'none' }],
+          },
+        });
+      });
     const queryClient = new QueryClient();
     const { result } = renderHook(() => useSelfAccessReview(request), {
       wrapper: wrapperFor(queryClient),
@@ -116,7 +127,12 @@ describe('useSelfAccessReview', () => {
         },
       });
     });
-    await waitFor(() => expect(result.current.data?.scope).toBe('none'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3), {
+      timeout: 3_000,
+    });
+    await waitFor(() => expect(result.current.data?.scope).toBe('none'), {
+      timeout: 3_000,
+    });
   });
 
   it('does not keep another session answer during a session reset', async () => {
