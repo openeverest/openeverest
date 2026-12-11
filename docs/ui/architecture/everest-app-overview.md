@@ -73,6 +73,15 @@ sequenceDiagram
    - _Theme + Localization + Snackbar_: MUI theme, i18n, toast notifications.
    - _React Query_: server-state cache, background refetching, optimistic updates.
    - _Auth Context_: JWT session, login/logout flow, token refresh.
+     Signed-in users can open the **Identity and access** page from the user menu to
+     diagnose the identity, groups and roles OpenEverest uses for access. It
+     reads `/v1/whoami` on demand, even for an account with no grants. The
+     SSO-only re-check renews the session before reading its groups again. The
+     dialog distinguishes confirmed zero access, unavailable role inventory,
+     offline requests, and failed refreshes from a last successful identity.
+     Local      accounts omit SSO-only issuer and group details. Technical diagnostics such
+     as the authorization subject and role provenance are collapsed by default. Identity
+     diagnostics are never used to authorize UI actions.
    - _Drawer Context_: sidebar open/closed state.
    - _Plugin Provider_: loads plugin bundles, collects registered extensions, exposes them via `usePlugins()`.
    - _Upgrade Context_: detects available Everest upgrades and shows a banner.
