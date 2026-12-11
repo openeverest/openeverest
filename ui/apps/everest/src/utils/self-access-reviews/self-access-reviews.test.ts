@@ -56,7 +56,7 @@ const client = (
 
 const request = (name: string, expand?: string): OperationReviewRequest => ({
   operation: 'getInstance',
-  params: { cluster: 'main', namespace: 'dev', name },
+  params: { cluster: 'main', namespace: 'dev', instance: name },
   expand,
 });
 
@@ -71,7 +71,7 @@ describe('SelfAccessReviewClient', () => {
       reviews.review(request('orders')),
       reviews.review({
         operation: 'getInstance',
-        params: { name: 'orders', namespace: 'dev', cluster: 'main' },
+        params: { instance: 'orders', namespace: 'dev', cluster: 'main' },
       }),
       reviews.review(request('orders')),
     ]);
@@ -438,5 +438,18 @@ describe('SelfAccessReviewClient', () => {
     await reviews.review(request('orders'));
 
     expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('invalidates cache when another response reports a newer revision', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve(respond(body))
+    );
+    const reviews = client(transport);
+
+    await reviews.review(request('orders'));
+    reviews.observeRevision('revision-b');
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 });

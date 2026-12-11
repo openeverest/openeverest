@@ -12,17 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { AuthzGen } from '@generated/api-types';
 import type {
   SelfAccessReviewAnswer,
   SelfAccessReviewRequest,
   SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
 
-export interface OperationReviewRequest {
-  operation: string;
-  params?: Record<string, string>;
-  expand?: string;
-}
+export type OperationReviewRequest = {
+  [O in AuthzGen.ReviewOperation]: {
+    operation: O;
+    params?: AuthzGen.ReviewParams[O];
+    expand?: string;
+  };
+}[AuthzGen.ReviewOperation];
 
 export type SelfAccessReviewTransport = (
   request: SelfAccessReviewRequest,

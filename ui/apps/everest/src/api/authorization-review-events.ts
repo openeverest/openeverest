@@ -13,6 +13,7 @@
 // limitations under the License.
 
 const subscribers = new Set<() => void>();
+const revisionSubscribers = new Set<(revision: string) => void>();
 
 export const subscribeAuthorizationReviewInvalidation = (
   callback: () => void
@@ -23,4 +24,15 @@ export const subscribeAuthorizationReviewInvalidation = (
 
 export const invalidateAuthorizationReviews = () => {
   subscribers.forEach((subscriber) => subscriber());
+};
+
+export const subscribeAuthorizationReviewRevision = (
+  callback: (revision: string) => void
+) => {
+  revisionSubscribers.add(callback);
+  return () => revisionSubscribers.delete(callback);
+};
+
+export const updateAuthorizationReviewRevision = (revision: string) => {
+  revisionSubscribers.forEach((subscriber) => subscriber(revision));
 };

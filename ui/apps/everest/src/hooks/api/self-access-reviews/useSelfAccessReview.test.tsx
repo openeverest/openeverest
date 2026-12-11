@@ -19,11 +19,12 @@ import { api } from 'api/api';
 import { invalidateAuthorizationReviews } from 'api/authorization-review-events';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import { invalidateSelfAccessReviews } from 'utils/self-access-reviews/self-access-reviews';
+import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import { useSelfAccessReview } from './useSelfAccessReview';
 
 vi.mock('api/api', () => ({ api: { post: vi.fn() } }));
 
-const request = {
+const request: OperationReviewRequest = {
   operation: 'createInstance',
   params: { cluster: 'main', namespace: 'dev' },
 };
