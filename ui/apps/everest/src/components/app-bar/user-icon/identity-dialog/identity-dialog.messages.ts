@@ -13,7 +13,9 @@
 // limitations under the License.
 
 export const Messages = {
-  title: 'My identity',
+  title: 'Identity and access',
+  purpose:
+    'OpenEverest uses this identity, its groups and roles to evaluate your access. Share these details with your administrator when access looks wrong.',
   subject: 'Subject',
   signIn: 'Sign-in method',
   local: 'Local account',
@@ -23,6 +25,8 @@ export const Messages = {
   groupSource: 'Groups come from your current sign-in session.',
   noGroups: 'No groups reported',
   roles: 'Roles and sources',
+  roleSource:
+    'Roles explain access bindings; they are not a complete list of permissions.',
   noRoles: 'No roles reported',
   rolesUnavailable: 'Role information is currently unavailable.',
   viaUser: (name: string) => `${name} — via your account`,
@@ -42,5 +46,6 @@ export const Messages = {
     'Your identity could not be refreshed. The last successful result is shown below.',
   refreshFailed:
     'Your SSO session could not be refreshed. The identity shown is from your last check.',
-  viewIdentity: (subject: string) => `View identity for ${subject}`,
+  viewIdentity: (subject: string) =>
+    `View identity and access details for ${subject}`,
 };

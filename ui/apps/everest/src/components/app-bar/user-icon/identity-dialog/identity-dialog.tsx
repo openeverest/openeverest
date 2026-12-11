@@ -51,6 +51,9 @@ export const IdentityDialog = ({ onClose }: IdentityDialogProps) => {
         {Messages.title}
       </DialogTitle>
       <DialogContent sx={{ overflowWrap: 'anywhere' }}>
+        <Typography color="text.secondary" sx={{ mb: 2 }}>
+          {Messages.purpose}
+        </Typography>
         {isOffline && !identity ? (
           <Alert severity="warning">{Messages.offline}</Alert>
         ) : query.isError && !identity ? (
@@ -121,7 +124,10 @@ export const IdentityDialog = ({ onClose }: IdentityDialogProps) => {
                 </LabeledContent>
               </>
             )}
-            <LabeledContent label={Messages.roles}>
+            <LabeledContent
+              label={Messages.roles}
+              caption={Messages.roleSource}
+            >
               {rolesUnavailable ? (
                 Messages.rolesUnavailable
               ) : identity.roles.length ? (

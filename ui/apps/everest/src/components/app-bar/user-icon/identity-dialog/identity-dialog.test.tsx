@@ -46,10 +46,12 @@ const openIdentity = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'user' }));
   fireEvent.click(
     await screen.findByRole('menuitem', {
-      name: 'View identity for demo',
+      name: 'View identity and access details for demo',
     })
   );
-  return within(await screen.findByRole('dialog', { name: 'My identity' }));
+  return within(
+    await screen.findByRole('dialog', { name: 'Identity and access' })
+  );
 };
 
 describe('My identity', () => {
