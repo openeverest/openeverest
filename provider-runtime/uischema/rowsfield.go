@@ -55,6 +55,7 @@ type rowsKind struct {
 // rowsRules are the rules of one kind, named after its uiType.
 type rowsRules struct {
 	unsupported         Rule
+	missingPath         Rule
 	multiPath           Rule
 	overlap             Rule
 	ignoredOption       Rule
@@ -79,6 +80,7 @@ func rowsKindOf(field map[string]any) (rowsKind, bool) {
 			uiType: uiTypeMap,
 			rules: rowsRules{
 				unsupported:         RuleMapUnsupported,
+				missingPath:         RuleMapMissingPath,
 				multiPath:           RuleMapMultiPath,
 				overlap:             RuleMapOverlap,
 				ignoredOption:       RuleMapIgnoredOption,
@@ -108,6 +110,7 @@ func rowsKindOf(field map[string]any) (rowsKind, bool) {
 			uiType: uiTypeList,
 			rules: rowsRules{
 				unsupported:         RuleListUnsupported,
+				missingPath:         RuleListMissingPath,
 				multiPath:           RuleListMultiPath,
 				overlap:             RuleListOverlap,
 				ignoredOption:       RuleListIgnoredOption,

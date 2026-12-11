@@ -231,6 +231,33 @@ cases:
     issues:
       - { rule: map-multi-path, topology: replicaSet, field: advanced.podLabels }
 
+  - name: a map with no API path is not rendered
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              labels:
+                uiType: map
+                fieldParams: { label: Labels }
+                itemTemplate: *keyValueRow
+    issues:
+      - { rule: map-missing-path, topology: replicaSet, field: advanced.labels }
+
+  - name: an id is not an API path for a map
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              labels:
+                uiType: map
+                id: labels
+                fieldParams: { label: Labels }
+                itemTemplate: *keyValueRow
+    issues:
+      - { rule: map-missing-path, topology: replicaSet, field: advanced.labels }
+
   - name: a field writing inside the map overlaps it
     uiSchema:
       replicaSet:

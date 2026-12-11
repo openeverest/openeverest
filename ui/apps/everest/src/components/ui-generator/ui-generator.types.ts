@@ -224,6 +224,8 @@ type PathOrId =
   | { path: string | string[]; id?: never }
   | { id: string; path?: never };
 
+type WholeValuePath = { path: string; id?: never };
+
 export type CelExpression = {
   celExpr: string;
   message?: string;
@@ -337,12 +339,16 @@ type FieldComponent = {
 export const ROW_ROLES = ['key', 'value'] as const;
 export type RowRole = (typeof ROW_ROLES)[number];
 
-export type MapComponent = FieldComponentOf<FieldType.Map> & {
-  // One row: a group of a text field at `key` and a text field at `value`.
-  itemTemplate: ComponentGroup;
-  // The row as the form draws it, prepared by preprocess.
-  _row?: ComponentGroup;
-};
+export type MapComponent = Omit<
+  FieldComponentOf<FieldType.Map>,
+  keyof PathOrId
+> &
+  WholeValuePath & {
+    // One row: a group of a text field at `key` and a text field at `value`.
+    itemTemplate: ComponentGroup;
+    // The row as the form draws it, prepared by preprocess.
+    _row?: ComponentGroup;
+  };
 
 type ScalarItem<
   K extends FieldType.Text | FieldType.Number | FieldType.Select,
@@ -361,11 +367,15 @@ export type ListItemTemplate =
       fieldParams: { options: SelectOptionsItem[]; multiple?: false };
     });
 
-export type ListComponent = FieldComponentOf<FieldType.List> & {
-  itemTemplate: ListItemTemplate;
-  // The row as the form draws it, prepared by preprocess.
-  _row?: ComponentGroup;
-};
+export type ListComponent = Omit<
+  FieldComponentOf<FieldType.List>,
+  keyof PathOrId
+> &
+  WholeValuePath & {
+    itemTemplate: ListItemTemplate;
+    // The row as the form draws it, prepared by preprocess.
+    _row?: ComponentGroup;
+  };
 
 // A field the form edits as rows the user adds and removes.
 export type RowsComponent = MapComponent | ListComponent;

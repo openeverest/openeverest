@@ -31,8 +31,9 @@ They run first, together with the [list rules](#list-rules), on every field `m` 
 | # | Rule | Condition |
 |---|------|-----------|
 | 1 | `map-unsupported` | `m.itemTemplate` is not a key/value row: an item with `uiType = group`, with `groupType = line` or no `groupType` key, whose `components` hold exactly two items, one with `uiType = text` and `path = key` and one with `uiType = text` and `path = value`, neither having a `components` key |
-| 2 | `map-multi-path` | `paths(m)` has more than one path |
-| 3 | `map-overlap` | another field `f` (any field but `m` that rules 1–2 of the map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(m)` |
+| 2 | `map-missing-path` | `paths(m)` has no path |
+| 3 | `map-multi-path` | `paths(m)` has more than one path |
+| 4 | `map-overlap` | another field `f` (any field but `m` that the unsupported/missing/multi-path map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(m)` |
 | — | *(rendered)* | none of the above |
 
 **Effect.** The UI drops every map field that matched a rule, like an unknown `uiType`: it is neither rendered nor sent, and an edit keeps its saved value.
@@ -51,8 +52,9 @@ They run with the map rules, on every field `l` with `uiType = list`:
 | # | Rule | Condition |
 |---|------|-----------|
 | 1 | `list-unsupported` | `l.itemTemplate` is not one `text`, `number`, or static single `select` input without `components`, `path` or `id`. A select must declare non-empty `options` with string labels and non-empty string values, no `optionsPath` / `optionsPathConfig`, and no `multiple: true`. |
-| 2 | `list-multi-path` | `paths(l)` has more than one path |
-| 3 | `list-overlap` | another field `f` (any field but `l` that rules 1–2 of the map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(l)` |
+| 2 | `list-missing-path` | `paths(l)` has no path |
+| 3 | `list-multi-path` | `paths(l)` has more than one path |
+| 4 | `list-overlap` | another field `f` (any field but `l` that the unsupported/missing/multi-path map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(l)` |
 | — | *(rendered)* | none of the above |
 
 **Effect.** The UI drops every list field that matched a rule, like an unknown `uiType`: it is neither rendered nor sent, and an edit keeps its saved value.

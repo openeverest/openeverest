@@ -53,6 +53,8 @@ const describeIgnoredRowsField = ({
   switch (reason) {
     case 'overlap':
       return `overlaps the path "${overlappingPath}" of another field, while a ${kind.uiType} must own its value alone`;
+    case 'missing-path':
+      return 'has no API path to write, while a rows field needs exactly one';
     case 'multi-path':
       return 'has several paths, while an edit reads only the first one';
     default:

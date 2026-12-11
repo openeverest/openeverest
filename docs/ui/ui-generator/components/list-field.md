@@ -315,11 +315,11 @@ additionalNames:
 - **Screen readers**: a row's input is named by the item's label, or `Value`, and the row number,
   e.g. `Value 2`.
 - **Not rendered**: a list whose `itemTemplate` isn't [the item above](#the-item), a list with
-  several paths (an edit reads only the first), or one whose path another field also writes,
+  no path, several paths (an edit reads only the first), or one whose path another field also writes,
   writes inside or sits in (the list writes its whole value). Preprocessing drops that list: it
   is not shown or sent, and an edit keeps the saved value. `provider-sdk generate` rejects
-  such a schema (rules `list-unsupported`, `list-multi-path` and `list-overlap`).
+  such a schema (rules `list-unsupported`, `list-missing-path`, `list-multi-path` and `list-overlap`).
 
 Where the field works is listed in [Known Limitations](../known-limitations.md#maps-and-lists).
 
-Last updated: 2026-12-03
+Last updated: 2026-12-11

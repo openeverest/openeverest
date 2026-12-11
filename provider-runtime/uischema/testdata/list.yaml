@@ -213,6 +213,33 @@ cases:
     issues:
       - { rule: list-multi-path, topology: replicaSet, field: advanced.args }
 
+  - name: a list with no API path is not rendered
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              args:
+                uiType: list
+                fieldParams: { label: Arguments }
+                itemTemplate: *textItem
+    issues:
+      - { rule: list-missing-path, topology: replicaSet, field: advanced.args }
+
+  - name: an id is not an API path for a list
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              args:
+                uiType: list
+                id: arguments
+                fieldParams: { label: Arguments }
+                itemTemplate: *textItem
+    issues:
+      - { rule: list-missing-path, topology: replicaSet, field: advanced.args }
+
   - name: a field writing inside the list overlaps it
     uiSchema:
       replicaSet:

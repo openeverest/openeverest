@@ -114,8 +114,8 @@ flowchart TD
   both can be set per mode in the map's `fieldParams.modes`. The map's own `disabled` disables
   everything. The mark never leaves the form: the codec reads a row's `key` and `value` only.
 - **Other shapes are ignored**: preprocess drops a map whose item template it doesn't implement,
-  with several paths, or that doesn't own its path; the Go validator
-  reports `map-unsupported` / `map-multi-path` / `map-overlap`.
+  with no or several paths, or that doesn't own its path; the Go validator
+  reports `map-unsupported` / `map-missing-path` / `map-multi-path` / `map-overlap`.
 
 ## Level 2 — List (repeatable leaf, Tech Preview)
 
@@ -148,7 +148,7 @@ flowchart TD
   named `list-…`: `list-ignored-option` (also `required` on the item, which has nothing to
   check) / `list-invalid-default` (a default of the wrong array or item type) /
   `list-invalid-limits` / `list-unsatisfiable-limits`, and `list-unsupported` /
-  `list-multi-path` / `list-overlap`. A map and a
+  `list-missing-path` / `list-multi-path` / `list-overlap`. A map and a
   list on overlapping paths are both dropped, each by its own rule.
 
 ## Level 2 — Widget (host-rendered leaf)
@@ -390,4 +390,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-03
+- Last updated: 2026-12-11

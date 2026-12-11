@@ -25,7 +25,11 @@ import { getWidgetTargetPaths } from '../widget-targets';
 import { findRowsFieldKind } from './rows-field-kinds';
 import type { RowsFieldKind } from './rows-field.types';
 
-export type IgnoredRowsFieldReason = 'unsupported' | 'multi-path' | 'overlap';
+export type IgnoredRowsFieldReason =
+  | 'unsupported'
+  | 'missing-path'
+  | 'multi-path'
+  | 'overlap';
 
 export interface IgnoredRowsField {
   // Section key followed by group keys and the field key, e.g. `advanced.labels`.
@@ -57,6 +61,7 @@ const getIgnoredReason = (
   component: Component
 ): IgnoredRowsFieldReason | undefined => {
   if (!isRowsComponent(component)) return 'unsupported';
+  if (getComponentTargetPaths(component).length === 0) return 'missing-path';
   // An edit reads one path, so the others would drift from it.
   if (getComponentTargetPaths(component).length > 1) return 'multi-path';
   return undefined;

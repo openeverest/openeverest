@@ -483,8 +483,8 @@ podMonitorLabels:
   paths (an edit reads only the first), or one whose path another field also writes, writes inside
   or sits in (the map writes its whole value). Preprocessing drops that map: it is not shown,
   not sent, and an edit keeps the saved value. `provider-sdk generate` rejects such a schema (rules
-  `map-unsupported`, `map-multi-path` and `map-overlap`).
+  `map-unsupported`, `map-missing-path`, `map-multi-path` and `map-overlap`).
 
 Where the field works is listed in [Known Limitations](../known-limitations.md#maps-and-lists).
 
-Last updated: 2026-12-03
+Last updated: 2026-12-11

@@ -30,7 +30,8 @@ flowchart TD
     would take a schema-set one for the engine's, e.g. a widget's `_widgetTargets`, which no
     resolver overwrites when the widget has none.
   - **`withNormalizedPathMeta`** → `_normalized.sourcePath` / `targetPaths` (parses `path` — a string
-    or an array for multi-path). This is the only place paths are parsed.
+    or an array for multi-path). Map and list fields require one string path.
+    This is the only place paths are parsed.
   - **`resolveSelectOptions`** — `optionsPath` → static `options[]` (reads the array from the Provider
     by path, maps `labelPath` / `valuePath`). The `defaultValue` is then the schema's own
     `defaultValue`, else (create only) the option named by `optionsPathConfig.defaultValuePath`
@@ -41,7 +42,7 @@ flowchart TD
     `DataSourceField` and prefetched by `DataSourcePrefetcher`.
   - **`resolveRowsFields`** (`utils/rows-field/resolve-rows-fields.ts`) — runs first, over the
     whole topology, and drops (dev warning) a `map` or a `list` field whose item template
-    `isRowsComponent` doesn't accept, one with several paths (an edit reads only the first), or one
+    `isRowsComponent` doesn't accept, one with no path or several paths (an edit reads only the first), or one
     whose path another field writes, sits in or writes inside: such a field writes its whole
     value. A dropped field is not rendered, validated or sent, and an edit keeps its saved
     value. The toggleable rules below don't see it. See
@@ -574,4 +575,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-03
+- Last updated: 2026-12-11

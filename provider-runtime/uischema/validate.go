@@ -38,6 +38,7 @@ type Rule string
 // Rules checked by Validate; see README.md for their exact conditions.
 const (
 	RuleMapUnsupported          Rule = "map-unsupported"
+	RuleMapMissingPath          Rule = "map-missing-path"
 	RuleMapMultiPath            Rule = "map-multi-path"
 	RuleMapOverlap              Rule = "map-overlap"
 	RuleMapIgnoredOption        Rule = "map-ignored-option"
@@ -45,6 +46,7 @@ const (
 	RuleMapInvalidLimits        Rule = "map-invalid-limits"
 	RuleMapUnsatisfiableLimits  Rule = "map-unsatisfiable-limits"
 	RuleListUnsupported         Rule = "list-unsupported"
+	RuleListMissingPath         Rule = "list-missing-path"
 	RuleListMultiPath           Rule = "list-multi-path"
 	RuleListOverlap             Rule = "list-overlap"
 	RuleListIgnoredOption       Rule = "list-ignored-option"
@@ -223,6 +225,9 @@ func rowsDropRule(f field) (Rule, string) {
 	}
 	if !kind.isSupported(f.item["itemTemplate"]) {
 		return kind.rules.unsupported, "has an itemTemplate other than " + kind.supportedItemTemplate
+	}
+	if len(f.paths) == 0 {
+		return kind.rules.missingPath, "has no API path, while a " + kind.uiType + " field needs exactly one"
 	}
 	if len(f.paths) > 1 {
 		return kind.rules.multiPath, fmt.Sprintf("has %d paths, while an edit reads only the first one, so the others would drift from it", len(f.paths))
