@@ -65,7 +65,11 @@ const LabeledContent = ({
         </Typography>
         {horizontalStackChildrenSlot}
       </Stack>
-      {caption && <Typography variant="body2">{caption}</Typography>}
+      {caption && (
+        <Typography variant="caption" color="text.secondary">
+          {caption}
+        </Typography>
+      )}
       {verticalStackChildrenSlot}
     </Stack>
   );

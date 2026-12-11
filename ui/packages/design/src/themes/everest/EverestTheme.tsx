@@ -52,6 +52,9 @@ const everestThemeOptions = (mode: PaletteMode): ThemeOptions => {
     components: {
       MuiCssBaseline: {
         styleOverrides: (theme) => ({
+          html: {
+            scrollbarGutter: 'stable',
+          },
           a: {
             color: 'inherit',
             ...theme.typography.body2,

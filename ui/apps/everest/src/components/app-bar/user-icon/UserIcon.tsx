@@ -29,8 +29,7 @@ import { AuthContext } from 'contexts/auth';
 import { getAuthToken } from 'api/session-token';
 import { jwtDecode } from 'jwt-decode';
 import { Skeleton } from '@mui/material';
-import { IdentityDialog } from './identity-dialog/identity-dialog';
-import { Messages } from './identity-dialog/identity-dialog.messages';
+import { useNavigate } from 'react-router-dom';
 
 interface UserToken {
   preferred_username?: string;
@@ -41,9 +40,9 @@ interface UserToken {
 
 const AppBarUserIcon = () => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
-  const [identityOpen, setIdentityOpen] = useState(false);
   const { colorMode, toggleColorMode } = useContext(ColorModeContext);
   const { logout } = useContext(AuthContext);
+  const navigate = useNavigate();
 
   const handleMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -94,10 +93,10 @@ const AppBarUserIcon = () => {
         onClose={handleClose}
       >
         <MenuItem
-          aria-label={Messages.viewIdentity(userToShow)}
+          aria-label={`View identity and access details for ${userToShow}`}
           onClick={() => {
             handleClose();
-            setIdentityOpen(true);
+            navigate('/account/identity');
           }}
         >
           <Typography component="span" variant="helperText">
@@ -124,12 +123,6 @@ const AppBarUserIcon = () => {
         </MenuItem>
         <MenuItem onClick={logout}>Log out</MenuItem>
       </Menu>
-      {identityOpen && (
-        <IdentityDialog
-          key={decoded.sub}
-          onClose={() => setIdentityOpen(false)}
-        />
-      )}
     </>
   );
 };

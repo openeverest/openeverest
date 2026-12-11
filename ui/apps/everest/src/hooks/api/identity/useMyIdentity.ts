@@ -17,6 +17,11 @@ import { useId } from 'react';
 import { getWhoAmI } from 'api/whoami';
 import { renewSession } from 'api/session-token';
 
+const MINIMUM_REFRESH_FEEDBACK_MS = 400;
+
+const wait = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
 export const useMyIdentity = () => {
   const client = useQueryClient();
   // Never reuse another opening's snapshot, even if its request is still in flight.
@@ -30,7 +35,12 @@ export const useMyIdentity = () => {
   });
   const renew = useMutation({
     mutationFn: async () => {
-      if (!(await renewSession())) {
+      const startedAt = Date.now();
+      const renewedToken = await renewSession();
+      await wait(
+        Math.max(0, MINIMUM_REFRESH_FEEDBACK_MS - (Date.now() - startedAt))
+      );
+      if (!renewedToken) {
         throw new Error('SSO session renewal failed');
       }
     },
