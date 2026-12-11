@@ -2245,6 +2245,26 @@ export interface components {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data.
+                     *
+                     *     While the Instance is stopped, and on the update that stops or starts
+                     *     it, no other spec field may change except deletionPolicy.
+                     *     Disruptive maintenance is held, scheduled backups do not run, and
+                     *     Backups and Restores that have not started wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -3793,6 +3813,26 @@ export interface components {
                  * @enum {string}
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
+                /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data.
+                     *
+                     *     While the Instance is stopped, and on the update that stops or starts
+                     *     it, no other spec field may change except deletionPolicy.
+                     *     Disruptive maintenance is held, scheduled backups do not run, and
+                     *     Backups and Restores that have not started wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
                 /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
@@ -5631,6 +5671,26 @@ export interface components {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data.
+                     *
+                     *     While the Instance is stopped, and on the update that stops or starts
+                     *     it, no other spec field may change except deletionPolicy.
+                     *     Disruptive maintenance is held, scheduled backups do not run, and
+                     *     Backups and Restores that have not started wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -6714,6 +6774,18 @@ export interface components {
                  *     omits Spec.Version.
                  */
                 defaultVersion?: string;
+                /**
+                 * @description Lifecycle declares the lifecycle operations supported by the provider.
+                 *     Unset means the provider cannot stop Instances, and Instances asking
+                 *     to stop are rejected.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description Stop declares that the provider can stop and start Instances through
+                     *     Instance.spec.lifecycle.runPolicy.
+                     */
+                    stop?: Record<string, never>;
+                };
                 /**
                  * @description Monitoring is the provider's monitoring contract: the operator-native
                  *     integrations it renders itself and what each component type exposes.

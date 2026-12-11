@@ -67,7 +67,24 @@ type ProviderSpec struct {
 	// integrations it renders itself and what each component type exposes.
 	// +optional
 	Monitoring *ProviderMonitoring `json:"monitoring,omitempty"`
+
+	// Lifecycle declares the lifecycle operations supported by the provider.
+	// Unset means the provider cannot stop Instances, and Instances asking
+	// to stop are rejected.
+	// +optional
+	Lifecycle *ProviderLifecycle `json:"lifecycle,omitempty"`
 }
+
+// ProviderLifecycle describes the lifecycle operations a provider supports.
+type ProviderLifecycle struct {
+	// Stop declares that the provider can stop and start Instances through
+	// Instance.spec.lifecycle.runPolicy.
+	// +optional
+	Stop *ProviderLifecycleStop `json:"stop,omitempty"`
+}
+
+// ProviderLifecycleStop declares support for stopping Instances.
+type ProviderLifecycleStop struct{}
 
 // Release identifies a provider release and its upgrade-path constraints.
 type Release struct {

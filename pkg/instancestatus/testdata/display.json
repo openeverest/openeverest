@@ -9,7 +9,7 @@
   ],
   "labels": {
     "Ready": "Ready",
-    "Suspended": "Stopped",
+    "Stopped": "Stopped",
     "Creating": "Creating",
     "ApplyingChanges": "Applying changes",
     "Deleting": "Deleting",
@@ -1607,7 +1607,7 @@
             {
               "type": "Available",
               "status": "False",
-              "reason": "Suspended",
+              "reason": "Stopped",
               "message": "Compute is scaled to zero",
               "observedGeneration": 2,
               "lastTransitionTime": "2026-03-01T07:00:00Z"
@@ -1615,15 +1615,15 @@
             {
               "type": "Ready",
               "status": "True",
-              "reason": "Suspended",
+              "reason": "Stopped",
               "message": "The instance is stopped",
               "observedGeneration": 2,
               "lastTransitionTime": "2026-03-01T07:00:00Z"
             },
             {
-              "type": "Suspended",
+              "type": "Stopped",
               "status": "True",
-              "reason": "Suspended",
+              "reason": "Stopped",
               "message": "Compute is scaled to zero",
               "observedGeneration": 2,
               "lastTransitionTime": "2026-03-01T07:00:00Z"
@@ -1657,7 +1657,7 @@
       },
       "want": {
         "tone": "stopped",
-        "reason": "Suspended",
+        "reason": "Stopped",
         "label": "Stopped",
         "available": "No",
         "sentence": "Stopped",

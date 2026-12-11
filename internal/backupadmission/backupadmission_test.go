@@ -172,6 +172,8 @@ func TestBackup(t *testing.T) {
 	t.Parallel()
 
 	db := instance("mongo", provider, nil)
+	stoppedDB := db.DeepCopy()
+	stoppedDB.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
 	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
 	aws := storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")
 	onDB := &common.ObjectRef{Name: db.Name}
@@ -192,6 +194,15 @@ func TestBackup(t *testing.T) {
 			name:    "compatible",
 			backup:  backup("b", "pbm", "aws", onDB),
 			objects: []client.Object{db, pbm, aws},
+		},
+		{
+			name:    "stopped instance",
+			backup:  backup("b", "pbm", "aws", onDB),
+			objects: []client.Object{stoppedDB, pbm, aws},
+			want: outcome{
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
+			},
 		},
 		{
 			name:    "class pending",
@@ -334,6 +345,8 @@ func TestRestore(t *testing.T) {
 	}
 	// The target writes with physical; the source Backup was written with pbm.
 	target := instance("mongo", provider, archiving("physical", "aws"))
+	stoppedTarget := target.DeepCopy()
+	stoppedTarget.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
 	succeeded := func(b *backupv1alpha1.Backup, state backupv1alpha1.BackupState) *backupv1alpha1.Backup {
 		b.Status.State = state
 		return b
@@ -376,6 +389,15 @@ func TestRestore(t *testing.T) {
 			name:    "the class the source backup was written with",
 			restore: fromBackup("old"),
 			objects: []client.Object{target, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
+		},
+		{
+			name:    "target instance is stopped",
+			restore: fromBackup("old"),
+			objects: []client.Object{stoppedTarget, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
+			want: outcome{
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
+			},
 		},
 		{
 			name:    "source backup's class incompatible",

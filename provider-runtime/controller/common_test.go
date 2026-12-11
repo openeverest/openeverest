@@ -162,20 +162,32 @@ func TestDeprecatedStatusHelpers(t *testing.T) {
 		"Provisioning": Provisioning,
 		"Initializing": Initializing,
 		"Updating":     Updating,
-		"Suspending":   Suspending,
-		"Resuming":     Resuming,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, Progressing("waiting"), helper("waiting"))
 		})
 	}
+}
 
-	suspended := Suspended()
-	assert.False(t, suspended.Converged)
-	assert.Equal(t, Unavailable, suspended.Available)
-	require.Len(t, suspended.Problems, 1)
-	assert.False(t, suspended.Problems[0].Terminal)
+func TestStopStatusHelpers(t *testing.T) {
+	t.Parallel()
+
+	stopping := Stopping("stopping")
+	assert.False(t, stopping.Converged)
+	assert.Equal(t, v1alpha1.ReasonStopping, stopping.Reason)
+	assert.Equal(t, "stopping", stopping.Message)
+
+	stopped := Stopped()
+	assert.True(t, stopped.Converged)
+	assert.Equal(t, v1alpha1.ReasonStopped, stopped.Reason)
+	assert.Equal(t, Unavailable, stopped.Available)
+	assert.Empty(t, stopped.Problems)
+
+	starting := Starting("starting")
+	assert.False(t, starting.Converged)
+	assert.Equal(t, v1alpha1.ReasonStarting, starting.Reason)
+	assert.Equal(t, "starting", starting.Message)
 }
 
 func TestContext_PodLabels(t *testing.T) {

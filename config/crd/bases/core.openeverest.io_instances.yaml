@@ -1840,6 +1840,28 @@ spec:
                 - Cascade
                 - Orphan
                 type: string
+              lifecycle:
+                description: |-
+                  Lifecycle controls whether the Instance runs. Stopping it keeps its
+                  data. It is accepted only when the referenced Provider declares
+                  .spec.lifecycle.stop.
+                properties:
+                  runPolicy:
+                    description: |-
+                      RunPolicy controls whether the Instance is running. Omitted means
+                      Running. Stopped asks the provider to stop the Instance through the
+                      operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                      volumes and data.
+
+                      While the Instance is stopped, and on the update that stops or starts
+                      it, no other spec field may change except deletionPolicy.
+                      Disruptive maintenance is held, scheduled backups do not run, and
+                      Backups and Restores that have not started wait until it starts.
+                    enum:
+                    - Running
+                    - Stopped
+                    type: string
+                type: object
               maintenance:
                 description: |-
                   Maintenance governs how disruptive actions raised against this

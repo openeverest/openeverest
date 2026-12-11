@@ -115,9 +115,9 @@ func missingSecretStatus() string {
 func stoppedStatus() string {
 	return statusJSON(
 		"Provisioned",
-		conditionJSON("Available", "False", "Suspended", "Compute is scaled to zero"),
-		conditionJSON("Ready", "True", "Suspended", "The instance is stopped"),
-		conditionJSON("Suspended", "True", "Suspended", "Compute is scaled to zero"),
+		conditionJSON("Available", "False", "Stopped", "Compute is scaled to zero"),
+		conditionJSON("Ready", "True", "Stopped", "The instance is stopped"),
+		conditionJSON("Stopped", "True", "Stopped", "Compute is scaled to zero"),
 	)
 }
 

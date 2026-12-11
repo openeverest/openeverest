@@ -402,6 +402,24 @@ func (e ClusterInstancePresetSpecDeletionPolicy) Valid() bool {
 	}
 }
 
+// Defines values for ClusterInstancePresetSpecLifecycleRunPolicy.
+const (
+	ClusterInstancePresetSpecLifecycleRunPolicyRunning ClusterInstancePresetSpecLifecycleRunPolicy = "Running"
+	ClusterInstancePresetSpecLifecycleRunPolicyStopped ClusterInstancePresetSpecLifecycleRunPolicy = "Stopped"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecLifecycleRunPolicy enum.
+func (e ClusterInstancePresetSpecLifecycleRunPolicy) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecLifecycleRunPolicyRunning:
+		return true
+	case ClusterInstancePresetSpecLifecycleRunPolicyStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClusterInstancePresetSpecMaintenanceAutoApproveUpTo.
 const (
 	ClusterInstancePresetSpecMaintenanceAutoApproveUpToDowntime       ClusterInstancePresetSpecMaintenanceAutoApproveUpTo = "Downtime"
@@ -627,6 +645,24 @@ func (e InstanceSpecDeletionPolicy) Valid() bool {
 	case InstanceSpecDeletionPolicyCascade:
 		return true
 	case InstanceSpecDeletionPolicyOrphan:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceSpecLifecycleRunPolicy.
+const (
+	InstanceSpecLifecycleRunPolicyRunning InstanceSpecLifecycleRunPolicy = "Running"
+	InstanceSpecLifecycleRunPolicyStopped InstanceSpecLifecycleRunPolicy = "Stopped"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecLifecycleRunPolicy enum.
+func (e InstanceSpecLifecycleRunPolicy) Valid() bool {
+	switch e {
+	case InstanceSpecLifecycleRunPolicyRunning:
+		return true
+	case InstanceSpecLifecycleRunPolicyStopped:
 		return true
 	default:
 		return false
@@ -909,6 +945,24 @@ func (e InstancePresetSpecDeletionPolicy) Valid() bool {
 	case InstancePresetSpecDeletionPolicyCascade:
 		return true
 	case InstancePresetSpecDeletionPolicyOrphan:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePresetSpecLifecycleRunPolicy.
+const (
+	InstancePresetSpecLifecycleRunPolicyRunning InstancePresetSpecLifecycleRunPolicy = "Running"
+	InstancePresetSpecLifecycleRunPolicyStopped InstancePresetSpecLifecycleRunPolicy = "Stopped"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecLifecycleRunPolicy enum.
+func (e InstancePresetSpecLifecycleRunPolicy) Valid() bool {
+	switch e {
+	case InstancePresetSpecLifecycleRunPolicyRunning:
+		return true
+	case InstancePresetSpecLifecycleRunPolicyStopped:
 		return true
 	default:
 		return false
@@ -3305,6 +3359,22 @@ type ClusterInstancePreset struct {
 		// itself.
 		DeletionPolicy *ClusterInstancePresetSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
+		// Lifecycle Lifecycle controls whether the Instance runs. Stopping it keeps its
+		// data. It is accepted only when the referenced Provider declares
+		// .spec.lifecycle.stop.
+		Lifecycle *struct {
+			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
+			// Running. Stopped asks the provider to stop the Instance through the
+			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+			// volumes and data.
+			//
+			// While the Instance is stopped, and on the update that stops or starts
+			// it, no other spec field may change except deletionPolicy.
+			// Disruptive maintenance is held, scheduled backups do not run, and
+			// Backups and Restores that have not started wait until it starts.
+			RunPolicy *ClusterInstancePresetSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
+		} `json:"lifecycle,omitempty"`
+
 		// Maintenance Maintenance governs how disruptive actions raised against this
 		// Instance (e.g. the convergence step after a provider upgrade) are
 		// authorized. It does NOT govern the deliberate engine-version upgrade
@@ -3516,6 +3586,17 @@ type ClusterInstancePresetSpecDataSourceType string
 // has been set is rejected so the cascade path cannot race with
 // itself.
 type ClusterInstancePresetSpecDeletionPolicy string
+
+// ClusterInstancePresetSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
+// Running. Stopped asks the provider to stop the Instance through the
+// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+// volumes and data.
+//
+// While the Instance is stopped, and on the update that stops or starts
+// it, no other spec field may change except deletionPolicy.
+// Disruptive maintenance is held, scheduled backups do not run, and
+// Backups and Restores that have not started wait until it starts.
+type ClusterInstancePresetSpecLifecycleRunPolicy string
 
 // ClusterInstancePresetSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
 // below this impact applies automatically, anything above it is held on
@@ -4707,6 +4788,22 @@ type Instance struct {
 		// itself.
 		DeletionPolicy *InstanceSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
+		// Lifecycle Lifecycle controls whether the Instance runs. Stopping it keeps its
+		// data. It is accepted only when the referenced Provider declares
+		// .spec.lifecycle.stop.
+		Lifecycle *struct {
+			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
+			// Running. Stopped asks the provider to stop the Instance through the
+			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+			// volumes and data.
+			//
+			// While the Instance is stopped, and on the update that stops or starts
+			// it, no other spec field may change except deletionPolicy.
+			// Disruptive maintenance is held, scheduled backups do not run, and
+			// Backups and Restores that have not started wait until it starts.
+			RunPolicy *InstanceSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
+		} `json:"lifecycle,omitempty"`
+
 		// Maintenance Maintenance governs how disruptive actions raised against this
 		// Instance (e.g. the convergence step after a provider upgrade) are
 		// authorized. It does NOT govern the deliberate engine-version upgrade
@@ -5258,6 +5355,17 @@ type InstanceSpecDataSourceType string
 // has been set is rejected so the cascade path cannot race with
 // itself.
 type InstanceSpecDeletionPolicy string
+
+// InstanceSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
+// Running. Stopped asks the provider to stop the Instance through the
+// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+// volumes and data.
+//
+// While the Instance is stopped, and on the update that stops or starts
+// it, no other spec field may change except deletionPolicy.
+// Disruptive maintenance is held, scheduled backups do not run, and
+// Backups and Restores that have not started wait until it starts.
+type InstanceSpecLifecycleRunPolicy string
 
 // InstanceSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
 // below this impact applies automatically, anything above it is held on
@@ -6386,6 +6494,22 @@ type InstancePreset struct {
 		// itself.
 		DeletionPolicy *InstancePresetSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
+		// Lifecycle Lifecycle controls whether the Instance runs. Stopping it keeps its
+		// data. It is accepted only when the referenced Provider declares
+		// .spec.lifecycle.stop.
+		Lifecycle *struct {
+			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
+			// Running. Stopped asks the provider to stop the Instance through the
+			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+			// volumes and data.
+			//
+			// While the Instance is stopped, and on the update that stops or starts
+			// it, no other spec field may change except deletionPolicy.
+			// Disruptive maintenance is held, scheduled backups do not run, and
+			// Backups and Restores that have not started wait until it starts.
+			RunPolicy *InstancePresetSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
+		} `json:"lifecycle,omitempty"`
+
 		// Maintenance Maintenance governs how disruptive actions raised against this
 		// Instance (e.g. the convergence step after a provider upgrade) are
 		// authorized. It does NOT govern the deliberate engine-version upgrade
@@ -6597,6 +6721,17 @@ type InstancePresetSpecDataSourceType string
 // has been set is rejected so the cascade path cannot race with
 // itself.
 type InstancePresetSpecDeletionPolicy string
+
+// InstancePresetSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
+// Running. Stopped asks the provider to stop the Instance through the
+// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+// volumes and data.
+//
+// While the Instance is stopped, and on the update that stops or starts
+// it, no other spec field may change except deletionPolicy.
+// Disruptive maintenance is held, scheduled backups do not run, and
+// Backups and Restores that have not started wait until it starts.
+type InstancePresetSpecLifecycleRunPolicy string
 
 // InstancePresetSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
 // below this impact applies automatically, anything above it is held on
@@ -7390,6 +7525,15 @@ type Provider struct {
 		// DefaultVersion DefaultVersion names the bundle in Versions used when an Instance
 		// omits Spec.Version.
 		DefaultVersion *string `json:"defaultVersion,omitempty"`
+
+		// Lifecycle Lifecycle declares the lifecycle operations supported by the provider.
+		// Unset means the provider cannot stop Instances, and Instances asking
+		// to stop are rejected.
+		Lifecycle *struct {
+			// Stop Stop declares that the provider can stop and start Instances through
+			// Instance.spec.lifecycle.runPolicy.
+			Stop *map[string]interface{} `json:"stop,omitempty"`
+		} `json:"lifecycle,omitempty"`
 
 		// Monitoring Monitoring is the provider's monitoring contract: the operator-native
 		// integrations it renders itself and what each component type exposes.

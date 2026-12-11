@@ -120,8 +120,13 @@ func testProviderCR() *v1alpha1.Provider {
 		Spec: v1alpha1.ProviderSpec{
 			Components: map[string]v1alpha1.Component{"engine": {Type: "db"}},
 			Versions:   []v1alpha1.VersionBundle{{Name: "7.0"}, {Name: "8.0"}},
+			Lifecycle:  &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}},
 		},
 	}
+}
+
+func withStopped(in *v1alpha1.Instance) {
+	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
 }
 
 func causeFields(resp admission.Response) []string {
@@ -205,6 +210,20 @@ func TestInstanceAdmission(t *testing.T) {
 			old:        admissionInstance(nil),
 			wantCauses: []string{"spec.version"},
 			wantCalls:  2,
+		},
+		{
+			name:        "update stops alone",
+			in:          admissionInstance(withStopped),
+			old:         admissionInstance(nil),
+			wantAllowed: true,
+			wantCalls:   1,
+		},
+		{
+			name:       "update changes a stopped Instance",
+			in:         admissionInstance(func(in *v1alpha1.Instance) { withStopped(in); withReplicas(5)(in) }),
+			old:        admissionInstance(withStopped),
+			wantCauses: []string{"spec.components"},
+			wantCalls:  1,
 		},
 	}
 
