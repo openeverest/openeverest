@@ -197,7 +197,7 @@ func sameGrant(want handlers.Cause) func(handlers.Cause) bool {
 // client gives it as a param (sourceInstance).
 func withholds(want handlers.Cause) func(handlers.Cause) bool {
 	return func(c handlers.Cause) bool {
-		if len(c.Required) != 0 || len(want.Required) != 1 || want.Field == "" || !strings.HasPrefix(c.Field, want.Field) {
+		if len(c.Required) > 0 || len(want.Required) != 1 || want.Field == "" || !strings.HasPrefix(c.Field, want.Field) {
 			return false
 		}
 		grant := want.Required[0].Resource + ":" + want.Required[0].Action
