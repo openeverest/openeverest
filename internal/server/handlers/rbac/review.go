@@ -270,6 +270,9 @@ func (r *reviewer) decideItem(ctx context.Context, item api.SelfAccessReviewItem
 		if failure != nil || ir.op.Access != rbac.AccessGranted {
 			break
 		}
+		if failure = ir.backupSourceUnnamed(); failure != nil {
+			break
+		}
 		if unbound := ir.unbound(); len(unbound) > 0 {
 			ir.scopeAnswer, failure = ir.scope(ctx, unbound)
 		} else {
@@ -420,6 +423,33 @@ func (ir *itemReview) listRow() *api.SelfAccessReviewError {
 	return nil
 }
 
+// backupSourceUnnamed returns the error of an item that seeds from a
+// backup, as sourceBackup, without naming the instance the backup was
+// taken from, as sourceInstance. The request reads the backup to find that
+// instance and checks the caller may read its backups; a review reads no
+// backups, so without it the check would go unanswered, and an answer
+// would claim what the request may deny. A client names the instance from
+// the backup it renders; for a backup with none, such as one of an
+// External storage, it dry-runs the request instead (dryRun=Authorization).
+// A preset copy whose preset seeds from a backup is answered the same way,
+// once the preset is read (copyNeedsSource).
+func (ir *itemReview) backupSourceUnnamed() *api.SelfAccessReviewError {
+	if ir.params["sourceBackup"] == "" || ir.params["sourceInstance"] != "" {
+		return nil
+	}
+	if _, ok := operationParam(ir.op, "sourceInstance"); !ok {
+		return nil
+	}
+	return &api.SelfAccessReviewError{
+		Reason: reviewNotImplemented,
+		Message: fmt.Sprintf(
+			"backup %q is answered only given the instance it was taken from, as sourceInstance: name it, or dry-run the request instead (dryRun=Authorization)",
+			ir.params["sourceBackup"],
+		),
+		Field: new("params.sourceInstance"),
+	}
+}
+
 // unboundIn returns the first param of object the item leaves unbound.
 func (ir *itemReview) unboundIn(object rbac.ObjectTemplate) (string, bool) {
 	for _, name := range object.Params() {
@@ -441,9 +471,9 @@ func (ir *itemReview) requirements() []rbac.Requirement {
 
 // decide decides a bound item in the order enforcement does: the own grant,
 // or the alternative when that is denied and applies; then requirements;
-// then conditions; then, unless they allow it outright, the alternative if
-// the own grant opens it too. Denials after the own grant are collected, so the item
-// names everything it lacks, like the 403 of the request.
+// then conditions; then the alternative, if the own grant opens it too.
+// Denials after the own grant are collected, so the item names everything
+// it lacks, like the 403 of the request.
 func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	object, _ := ir.object.Render(ir.params, nil)
 	d, err := ir.check(ctx, ir.resource, ir.op.Action, object)
@@ -467,21 +497,25 @@ func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	if err := ir.hooks(ir.op.Hooks); err != nil {
 		return err
 	}
-	if alt := ir.op.Alternative; alt != nil && alt.Fallback && alt.When.Holds(ir.params) && (len(ir.reasons) > 0 || len(ir.conditions) > 0) {
+	if alt := ir.op.Alternative; alt != nil && alt.Fallback && alt.When.Holds(ir.params) {
 		return ir.decideFallback(ctx, alt)
 	}
 	return nil
 }
 
-// decideFallback decides an item the own grant's checks do not allow
-// outright by the alternative the own grant opens too: a caller with
+// decideFallback decides an item that names a preset, which the own grant
+// allows, by the alternative the own grant opens too: a caller with
 // instances:create may create an exact copy of a preset it can read,
-// whatever the preset pins. Unmet conditions count, as the copy may meet
-// them. As in enforcement, the own answer stands when the alternative
-// denies too. Otherwise the alternative allows the item, and what the own
-// checks found becomes the conditions of a body it does not allow, such as
-// an edited copy. A preset is read with the other items' first
-// (review_preset.go).
+// whatever the preset pins (openeverest#3563). The item asks about the
+// exact copy, so the own checks the table leaves to the body are run on it
+// too, even when the table's allow it outright (openeverest#3890). As in
+// enforcement, the own answer stands when the alternative denies too.
+// Otherwise the alternative allows the item, and what the own checks found
+// becomes the conditions of a body it does not allow, such as an edited
+// copy. A preset is read with the other items' first (review_preset.go).
+//
+// A preset the caller may not read is one it can't copy: the item is
+// denied, whatever the own grant allows, as it is on the alternative.
 func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative) *api.SelfAccessReviewError {
 	ir.fallback = &ownAnswer{reasons: ir.reasons, conditions: ir.conditions}
 	ir.reasons, ir.conditions = nil, nil
@@ -489,7 +523,7 @@ func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative)
 		return err
 	}
 	if len(ir.reasons) > 0 {
-		ir.denyFallback()
+		ir.denyCopy(ir.reasons)
 		return nil
 	}
 	if err := ir.hooks(alt.Hooks); err != nil {

@@ -40,7 +40,8 @@ import (
 // create instances in prod/presets only from a preset, and may read some
 // of the presets there, every preset of prod/team and every cluster preset
 // of prod. She may create any instance in prod/dev, and read its standard
-// and monitored presets.
+// and monitored presets. In prod/full she may create instances, backups
+// and restores, and read every preset.
 //
 //nolint:gochecknoglobals // a constant policy
 var presetReviewPolicy = newPolicy(
@@ -61,6 +62,10 @@ var presetReviewPolicy = newPolicy(
 	"p, role:dev, instances, create, prod/dev/*",
 	"p, role:dev, instance-presets, read, prod/dev/standard",
 	"p, role:dev, instance-presets, read, prod/dev/monitored",
+	"p, role:dev, instances, create, prod/full/*",
+	"p, role:dev, backups, create, prod/full/*",
+	"p, role:dev, restores, create, prod/full/*",
+	"p, role:dev, instance-presets, read, prod/full/*",
 	"g, alice, role:preset",
 	"g, alice, role:dev",
 )
@@ -72,6 +77,9 @@ type fakePresets struct {
 	clusterPresets  []corev1alpha1.ClusterInstancePreset
 	// err fails every list.
 	err error
+	// anyCluster serves the presets on every cluster, rather than on prod
+	// only.
+	anyCluster bool
 
 	instanceLists, clusterLists atomic.Int32
 
@@ -89,7 +97,7 @@ func (f *fakePresets) ListInstancePresets(_ context.Context, cluster, namespace,
 	switch {
 	case f.err != nil:
 		return nil, f.err
-	case cluster != "prod":
+	case cluster != "prod" && !f.anyCluster:
 		return nil, handlers.NewClusterNotFound(cluster)
 	case provider != "":
 		return nil, fmt.Errorf("a review lists every preset, not those of provider %s", provider)
@@ -108,7 +116,7 @@ func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, pro
 	switch {
 	case f.err != nil:
 		return nil, f.err
-	case cluster != "prod":
+	case cluster != "prod" && !f.anyCluster:
 		return nil, handlers.NewClusterNotFound(cluster)
 	case provider != "":
 		return nil, fmt.Errorf("a review lists every preset, not those of provider %s", provider)
@@ -125,6 +133,8 @@ func (f *fakePresets) ListClusterInstancePresets(_ context.Context, cluster, pro
 //     preset prod/presets does not have;
 //   - in prod/dev, standard pins nothing to check, and monitored sends to
 //     destinations alice may not read;
+//   - in prod/full, standard pins nothing to check, and seeded seeds from a
+//     secret alice may not read;
 //   - in prod, the cluster preset standard pins nothing to check, pitr
 //     recovers an instance's stream alice may not read, and restored
 //     seeds from a backup.
@@ -172,6 +182,8 @@ func newFakePresets() *fakePresets {
 			instancePreset("team", "gone", mysql),
 			instancePreset("dev", "standard", mysql),
 			instancePreset("dev", "monitored", monitored),
+			instancePreset("full", "standard", mysql),
+			instancePreset("full", "seeded", seeded),
 		},
 		clusterPresets: []corev1alpha1.ClusterInstancePreset{
 			clusterPreset("standard", mysql),
@@ -260,22 +272,38 @@ func TestReview_PresetCopy(t *testing.T) {
 			wantLists: [2]int32{1, 0},
 		},
 		{
-			name:   "a copy the create checks deny keeps their denial for an unreadable preset",
+			name:   "a copy the create checks deny is denied for an unreadable preset, which it names",
 			params: params("cluster", "prod", "namespace", "dev", "name", "x", "instancePreset", "small", "sourceInstance", "db1"),
 			want: denied(
 				refDenied(dataSourceField, "backups", "read", "prod/dev/db1"),
 				refDenied(dataSourceField, "instances", "read-connection", "prod/dev/db1"),
 				missing(dataSourceField, "restores", "create", "prod/dev/x"),
+				refDenied(presetField, "instance-presets", "read", "prod/dev/small"),
 			),
 		},
 		{
-			name:   "a caller with create is answered from the create checks without a read of a preset it can't read",
+			name:   "a caller with create may not copy a preset it can't read",
 			params: params("cluster", "prod", "namespace", "dev", "name", "x", "instancePreset", "small"),
-			want: conditional(
-				missing("spec.backup.storages", "backups", "create", "prod/dev/x"),
-				missing("spec.backup.volumeSnapshot", "backups", "create", "prod/dev/x"),
-				missing(dataSourceField, "restores", "create", "prod/dev/x"),
+			want:   denied(refDenied(presetField, "instance-presets", "read", "prod/dev/small")),
+		},
+		{
+			name:      "a caller with create reads the preset it copies",
+			params:    params("cluster", "prod", "namespace", "full", "name", "x", "instancePreset", "standard"),
+			want:      allowed(),
+			wantLists: [2]int32{1, 0},
+		},
+		{
+			// openeverest#3890: the create checks allow the instance
+			// outright, but not the copy, which seeds from a secret the
+			// caller may not read; nor does the preset path. The copy is
+			// denied as the create checks deny it, provider included.
+			name:   "a caller with create is denied a copy its create checks deny",
+			params: params("cluster", "prod", "namespace", "full", "name", "x", "instancePreset", "seeded"),
+			want: denied(
+				refDenied("spec.providerRef.name", "providers", "read", "prod/mysql"),
+				refDenied("spec.userSecretRef.name", "secrets", "read", "prod/full/admin"),
 			),
+			wantLists: [2]int32{1, 0},
 		},
 
 		// What a copy pins.

@@ -389,6 +389,24 @@ func TestReview(t *testing.T) {
 			want:      scoped(api.SelfAccessReviewAnswerScopeSome),
 		},
 		{
+			name:      "a restore from a backup that names no source instance is not answered",
+			operation: "createRestore",
+			params:    params("cluster", "prod", "namespace", "dev", "instance", "db1", "sourceBackup", "nightly"),
+			want:      itemError(reviewNotImplemented, "params.sourceInstance"),
+		},
+		{
+			name:      "a scope seeding from a backup that names no source instance is not answered",
+			operation: "createRestore",
+			params:    params("cluster", "prod", "namespace", "dev", "sourceBackup", "nightly"),
+			want:      itemError(reviewNotImplemented, "params.sourceInstance"),
+		},
+		{
+			name:      "a clone from a backup that names no source instance is not answered",
+			operation: "createInstance",
+			params:    params("cluster", "prod", "namespace", "dev", "name", "db5", "sourceBackup", "nightly"),
+			want:      itemError(reviewNotImplemented, "params.sourceInstance"),
+		},
+		{
 			name:      "a clone needs the data source it implies",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db5", "sourceInstance", "db1"),
@@ -447,10 +465,10 @@ func TestReview(t *testing.T) {
 
 		// Presets.
 		{
-			name:      "a create the caller may make anyway ignores the preset",
+			name:      "a create of a copy of a preset the caller may not read is denied",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db1", "instancePreset", "large"),
-			want:      allowed(),
+			want:      denied(refDenied(presetField, "instance-presets", "read", "prod/dev/large")),
 		},
 		{
 			name:      "a create the own checks deny falls back to a readable preset",
@@ -463,10 +481,13 @@ func TestReview(t *testing.T) {
 			),
 		},
 		{
-			name:      "a create the own checks deny keeps their denial for an unreadable preset",
+			name:      "a create the own checks deny names their denial and the unreadable preset",
 			operation: "createInstance",
 			params:    params("cluster", "prod", "namespace", "dev", "name", "db2", "instancePreset", "large", "sourceInstance", "db1"),
-			want:      denied(missing(dataSourceField, "restores", "create", "prod/dev/db2")),
+			want: denied(
+				missing(dataSourceField, "restores", "create", "prod/dev/db2"),
+				refDenied(presetField, "instance-presets", "read", "prod/dev/large"),
+			),
 		},
 		{
 			name:      "a create without create-from-preset",
