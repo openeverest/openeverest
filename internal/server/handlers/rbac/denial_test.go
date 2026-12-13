@@ -76,6 +76,9 @@ func referencingInstance() *corev1alpha1.Instance {
 		Spec: corev1alpha1.InstanceSpec{
 			ProviderRef:   apicommon.ObjectRef{Name: "psmdb"},
 			UserSecretRef: &apicommon.SecretRef{Name: "db1-users"},
+			Components: map[string]corev1alpha1.ComponentSpec{
+				"engine": {Type: "mongod", Storage: &corev1alpha1.Storage{StorageClass: new("gp3")}},
+			},
 			Backup: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
 				ClassRef: apicommon.ObjectRef{Name: "pbm"},
@@ -126,6 +129,12 @@ func TestCreateInstance_NamesEveryMissingGrant(t *testing.T) {
 			Message:  "missing providers:read:prod/psmdb",
 			Field:    "spec.providerRef.name",
 			Required: requirement(rbac.ResourceProviders, rbac.ActionRead, "prod/psmdb"),
+		},
+		{
+			Reason:   handlers.ReasonReferenceNotPermitted,
+			Message:  "missing storage-classes:read:prod/gp3",
+			Field:    "spec.components[engine].storage.storageClass",
+			Required: requirement(rbac.ResourceStorageClasses, rbac.ActionRead, "prod/gp3"),
 		},
 		{
 			Reason:   handlers.ReasonReferenceNotPermitted,
