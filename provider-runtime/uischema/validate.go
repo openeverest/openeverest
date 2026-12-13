@@ -44,6 +44,7 @@ const (
 	RuleMapInvalidDefault      Rule = "map-invalid-default"
 	RuleMapInvalidLimits       Rule = "map-invalid-limits"
 	RuleReservedKey            Rule = "reserved-key"
+	RuleStaticStepCollision    Rule = "static-step-collision"
 	RuleToggleableUnsafeKey    Rule = "toggleable-unsafe-key"
 	RuleToggleableNoFields     Rule = "toggleable-no-fields"
 	RuleToggleableNested       Rule = "toggleable-nested"
@@ -106,6 +107,7 @@ func Validate(in Input) []Issue {
 		issues = append(issues, lintFields(topology, sections, droppedMaps)...)
 		issues = append(issues, validateToggleables(topology, sections, droppedMaps)...)
 		issues = append(issues, validateReservedKeys(topology, sections)...)
+		issues = append(issues, validateStaticStepCollisions(topology, sections)...)
 	}
 	slices.SortStableFunc(issues, func(a, b Issue) int {
 		return cmp.Or(

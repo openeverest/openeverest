@@ -1,0 +1,30 @@
+# Shared contract for section keys that are a built-in step's id.
+# Go: provider-runtime/uischema (Validate) reports `issues`.
+# UI: mergeStepOrder shows the built-in step instead of such a section.
+cases:
+  - name: a section may not reuse a built-in step's id
+    uiSchema:
+      replicaSet:
+        sections:
+          backups:
+            components:
+              retention:
+                uiType: number
+                path: spec.backup.retention
+                fieldParams: { label: Retention }
+                validation: { required: true }
+          pod-scheduling:
+            components: {}
+    issues:
+      - { rule: static-step-collision, topology: replicaSet, field: backups }
+      - { rule: static-step-collision, topology: replicaSet, field: pod-scheduling }
+
+  - name: any other key is the schema's own
+    uiSchema:
+      replicaSet:
+        sections:
+          base:
+            components: {}
+          backup-options:
+            components: {}
+    issues: []

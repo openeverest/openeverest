@@ -26,6 +26,7 @@ import { walkLeafComponents } from '../schema-walker';
 import { getToggleableMeta } from '../toggleable/toggleable';
 import { findUnguardedCelReferences } from '../toggleable/find-unguarded-cel-references';
 import { lintMapFields } from '../map-field';
+import { RESERVED_STATIC_STEP_IDS } from 'pages/database-form/database-form-body/steps/constants';
 import { preprocessSchema } from './preprocess-schema';
 import { stripEngineKeys } from './strip-engine-keys';
 
@@ -60,6 +61,7 @@ const cases: SharedCase[] = Object.entries(sharedCaseFiles).flatMap(
 );
 
 const CEL_RULE = 'toggleable-cel-unguarded';
+const STATIC_STEP_RULE = 'static-step-collision';
 // Rules the UI renders past, ignoring part of the schema; it reports them by
 // name as dev-time warnings.
 const LINT_RULES = new Set([
@@ -69,9 +71,12 @@ const LINT_RULES = new Set([
   'reserved-key',
 ]);
 
+const reservedStepIds = new Set<string>(RESERVED_STATIC_STEP_IDS);
+
 // The UI only shows the outcome of a rule, not which rule it was.
 const toUiOutcome = ({ rule, topology, group, field }: SharedIssue): string => {
   if (LINT_RULES.has(rule)) return `lint ${rule} ${topology}:${field}`;
+  if (rule === STATIC_STEP_RULE) return `reserved section ${topology}:${field}`;
   if (rule === CEL_RULE) return `cel ${topology}:${group}:${field}`;
   if (rule.startsWith('toggleable-')) return `bordered ${topology}:${group}`;
   if (rule.startsWith('map-')) return `dropped ${topology}:${field}`;
@@ -146,6 +151,9 @@ describe('uiSchema rules shared with the Go validator', () => {
       lintMapFields(processedSections).forEach(({ rule, keyPath }) =>
         outcomes.push(`lint ${rule} ${topology}:${keyPath}`)
       );
+      Object.keys(sections)
+        .filter((key) => reservedStepIds.has(key))
+        .forEach((key) => outcomes.push(`reserved section ${topology}:${key}`));
       const rendered = new Set(collectFieldKeys(processedSections));
       collectFieldKeys(sections, ({ uiType }) => uiType === FieldType.Map)
         .filter((key) => !rendered.has(key))

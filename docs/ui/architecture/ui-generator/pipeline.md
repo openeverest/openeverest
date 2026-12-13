@@ -65,7 +65,7 @@ flowchart TD
     warns (dev-time) when a CEL rule outside a working toggleable reads one of its paths without
     `has()` on that exact path: while the group is off the path is absent and the rule fails.
   - The Go validator `provider-runtime/uischema` applies the same map, toggleable, lint and
-    reserved-key rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
+    reserved-key and static-step-collision rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
     `provider-runtime/uischema/testdata/` is a case set both are tested against
     (`utils/preprocess/preprocess-shared-cases.test.ts` here), so a rule changes on both sides.
 - **`applyModeOverrides(sections, formMode)`** (`apply-mode-overrides.ts`) — applies `modes` overrides
@@ -488,4 +488,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-11-27
+- Last updated: 2026-12-13
