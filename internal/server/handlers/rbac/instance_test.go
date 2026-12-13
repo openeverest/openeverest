@@ -1932,6 +1932,12 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 			}{
 				{desc: "pinned storage and storage class need no grant"},
 				{desc: "user secret still checked", secret: &apicommon.SecretRef{Name: "creds"}, wantDeny: true},
+				// openeverest#3890: with every grant but the secret's, the
+				// create checks allow the instance outright but not the copy.
+				{desc: "user secret still checked with every other grant", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{
+					"p, role:deployer, backups, create, prod/ns1/*",
+					"p, role:deployer, restores, create, prod/ns1/*",
+				}, wantDeny: true},
 				{desc: "readable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, read, prod/ns1/creds"}},
 				{desc: "data source still checked", source: fromBackup, wantDeny: true},
 				{desc: "data source without read-connection on the source", source: fromBackup, policy: []string{"p, role:deployer, backups, read, prod/ns1/source-db"}, wantDeny: true},
