@@ -100,7 +100,7 @@ func newAPIMetrics() *apiMetrics {
 				Help: "How long review requests and authorization dry runs (dryRun=Authorization) took, from when the " +
 					"per-user in-flight limit let them through until they were answered, by OpenAPI operation. " +
 					"A request answered 429 is counted by openeverest_rbac_reviews_throttled_total instead.",
-				Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5},
+				Buckets: []float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
 			},
 			[]string{"operation"},
 		),
