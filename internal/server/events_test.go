@@ -42,6 +42,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/events"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func kubeEvent(name, rv, kind, reason string, at time.Time) eventsv1.Event {
@@ -170,7 +171,7 @@ func TestStreamEvents(t *testing.T) {
 	source := watch.NewFake()
 	next := &handlers.MockHandler{}
 	next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
-	srv := &EverestServer{handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{}}
+	srv := &EverestServer{handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{}, authorizer: noRevisions()}
 
 	go func() {
 		created := kubeEvent("db1.created", "41", "Instance", "Created", time.Now())
@@ -263,7 +264,7 @@ func TestStreamEventsEnd(t *testing.T) {
 			source := watch.NewFake()
 			next := &handlers.MockHandler{}
 			next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
-			srv := &EverestServer{handler: next, clock: fakeClock, tokenBlocklist: tc.blocklist, l: zap.NewNop().Sugar()}
+			srv := &EverestServer{handler: next, clock: fakeClock, tokenBlocklist: tc.blocklist, l: zap.NewNop().Sugar(), authorizer: noRevisions()}
 
 			c, rec := newEventsRequest(withToken(t.Context(), tc.claims), t)
 			done := startStream(t, srv, c, source, "40", 41)
@@ -294,7 +295,7 @@ func TestStreamEventsEnd(t *testing.T) {
 				ctx = withToken(ctx, claims)
 			}
 			next := &handlers.MockHandler{}
-			srv := &EverestServer{handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{}}
+			srv := &EverestServer{handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{}, authorizer: noRevisions()}
 			c, rec := newEventsRequest(ctx, t)
 			require.NoError(t, srv.ListEvents(c, "main", api.ListEventsParams{Watch: new(true)}))
 			assert.Equal(t, http.StatusUnauthorized, rec.Code)
@@ -314,7 +315,7 @@ func TestStreamEventsResumeAfterExpiry(t *testing.T) {
 	next := &handlers.MockHandler{}
 	next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(first, nil).Once()
 	next.On("WatchEvents", mock.Anything, "main", []string(nil), "41").Return(second, nil).Once()
-	srv := &EverestServer{handler: next, clock: fakeClock, tokenBlocklist: fakeTokenBlocklist{}}
+	srv := &EverestServer{handler: next, clock: fakeClock, tokenBlocklist: fakeTokenBlocklist{}, authorizer: noRevisions()}
 
 	c, rec := newEventsRequest(withToken(t.Context(), expiresAt(start.Add(time.Minute))), t)
 	done := startStream(t, srv, c, first, "40", 41)
@@ -364,4 +365,146 @@ func TestListEventsRequestValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// noRevisions returns an Authorizer that does not compute revisions.
+func noRevisions() *revisionAuthorizer {
+	return &revisionAuthorizer{err: rbac.ErrRevisionUnavailable}
+}
+
+// checkSignalingBlocklist is a tokenBlocklist that never blocks a token and
+// signals every check, which an event stream makes on every keepalive.
+type checkSignalingBlocklist chan struct{}
+
+func (b checkSignalingBlocklist) IsBlocked(context.Context, *jwt.Token) (bool, error) {
+	select {
+	case b <- struct{}{}:
+	default:
+	}
+	return false, nil
+}
+
+// startPinnedStream is startStream behind the middleware that pins the
+// policy and sets the revision header, as the API serves a stream.
+func startPinnedStream(t *testing.T, srv *EverestServer, c echo.Context, source *watch.FakeWatcher, since string, cursor int) <-chan error {
+	t.Helper()
+	done := make(chan error, 1)
+	handler := pinPolicySnapshot(srv.authorizer, srv.l)(func(c echo.Context) error {
+		return srv.ListEvents(c, "main", api.ListEventsParams{Watch: new(true), Since: new(since)})
+	})
+	go func() {
+		done <- handler(c)
+	}()
+	ev := kubeEvent("db1.created", strconv.Itoa(cursor), "Instance", "Created", time.Now())
+	source.Add(&ev) // returns once the stream has received it
+	return done
+}
+
+func addEvent(source *watch.FakeWatcher, cursor int) {
+	ev := kubeEvent("db1.created", strconv.Itoa(cursor), "Instance", "Created", time.Now())
+	source.Add(&ev)
+}
+
+func TestStreamEventsAuthzRevision(t *testing.T) {
+	t.Parallel()
+
+	const authzAlice1 = `event: authz` + "\n" + `data: {"revision":"alice@1"}`
+
+	for name, tc := range map[string]struct {
+		authorizer *revisionAuthorizer
+		header     string
+		frames     []string
+	}{
+		"sent at open and before the first event after it changes": {
+			authorizer: &revisionAuthorizer{asked: make(chan struct{}, 8)},
+			header:     "alice@0",
+			frames:     []string{": connected", "id: 41", authzAlice1, "id: 42", "id: 43"},
+		},
+		"never sent while revisions are unavailable": {
+			authorizer: noRevisions(),
+			frames:     []string{": connected", "id: 41", "id: 42", "id: 43"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			source := watch.NewFake()
+			next := &handlers.MockHandler{}
+			next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
+			srv := &EverestServer{
+				handler: next, clock: clock.RealClock{}, tokenBlocklist: fakeTokenBlocklist{},
+				authorizer: tc.authorizer, l: zap.NewNop().Sugar(),
+			}
+
+			ctx, cancel := context.WithCancel(withToken(t.Context(), expiresAt(time.Now().Add(time.Hour))))
+			c, rec := newEventsRequest(ctx, t)
+			done := startPinnedStream(t, srv, c, source, "40", 41)
+			// The stream has received event 41 but may not have checked the
+			// revision for it yet: reload only once it has, at open and
+			// before event 41, so the change shows before event 42.
+			if tc.authorizer.asked != nil {
+				for range 2 {
+					<-tc.authorizer.asked
+				}
+			}
+			tc.authorizer.reload()
+			addEvent(source, 42)
+			addEvent(source, 43)
+			cancel()
+			waitForStreamEnd(t, done)
+
+			assert.Equal(t, tc.header, rec.Header().Get(authzRevisionHeader))
+			assert.Equal(t, tc.frames, frameHeads(rec.Body.String()))
+		})
+	}
+
+	t.Run("sent on a keepalive after it changes", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
+		fakeClock := clocktesting.NewFakeClock(start)
+		source := watch.NewFake()
+		next := &handlers.MockHandler{}
+		next.On("WatchEvents", mock.Anything, "main", []string(nil), "40").Return(source, nil)
+		checked := make(checkSignalingBlocklist, 1)
+		authorizer := &revisionAuthorizer{asked: make(chan struct{}, 8)}
+		srv := &EverestServer{
+			handler: next, clock: fakeClock, tokenBlocklist: checked,
+			authorizer: authorizer, l: zap.NewNop().Sugar(),
+		}
+
+		c, rec := newEventsRequest(withToken(t.Context(), expiresAt(start.Add(eventStreamKeepAlive+time.Second))), t)
+		done := startPinnedStream(t, srv, c, source, "40", 41)
+		// Reload only once the stream has checked the revision for event 41,
+		// so the change shows on the keepalive.
+		for range 2 {
+			<-authorizer.asked
+		}
+		authorizer.reload()
+		fakeClock.Step(eventStreamKeepAlive)
+		select {
+		case <-checked: // the stream is handling the keepalive
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "the stream did not keep alive")
+		}
+		fakeClock.Step(time.Second) // the token expires
+		waitForStreamEnd(t, done)
+
+		assert.Equal(t, "alice@0", rec.Header().Get(authzRevisionHeader))
+		assert.Equal(t,
+			[]string{": connected", "id: 41", authzAlice1, ": keepalive", "event: error"},
+			frameHeads(rec.Body.String()),
+		)
+	})
+}
+
+// frameHeads returns the frames of a stream, each cut at its first line
+// unless it is an authz event, which is kept whole.
+func frameHeads(body string) []string {
+	var heads []string
+	for frame := range strings.SplitSeq(strings.TrimSpace(body), "\n\n") {
+		if !strings.HasPrefix(frame, "event: "+authzEventType+"\n") {
+			frame, _, _ = strings.Cut(frame, "\n")
+		}
+		heads = append(heads, frame)
+	}
+	return heads
 }

@@ -24,7 +24,6 @@ import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleFormData } from 'components/schedule-form-dialog/schedule-form/schedule-form-schema';
 import { getSchedulesPayload } from 'components/schedule-form-dialog/schedule-form/schedule-form.utils';
 import { Instance } from 'shared-types/api.types';
-import { backupClassSupportsProvider } from 'utils/backup-classes';
 import { flattenSchedules, scheduleToApi } from 'utils/backup-schedules';
 import {
   applySchedulesToStorages,
@@ -44,18 +43,11 @@ export const ScheduledBackupModal = () => {
 
   const clusterName = useClusterName();
   const { instanceName = '' } = useParams();
-  const { data: backupClasses = [] } = useBackupClassesList(clusterName);
   const classRef = instance.spec?.backup?.classRef?.name;
   const providerType = instance.spec?.providerRef?.name;
-
-  const availableBackupClasses = useMemo(
-    () =>
-      backupClasses.filter((bc) => {
-        // Schedules always require ProviderManaged execution mode.
-        if (bc.spec?.executionMode !== 'ProviderManaged') return false;
-        return !providerType || backupClassSupportsProvider(bc, providerType);
-      }),
-    [backupClasses, providerType]
+  const { data: availableBackupClasses = [] } = useBackupClassesList(
+    clusterName,
+    { provider: providerType }
   );
 
   const backupClass = useMemo(

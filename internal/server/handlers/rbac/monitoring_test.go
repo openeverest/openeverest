@@ -43,11 +43,11 @@ func TestRBAC_MonitoringBindings(t *testing.T) {
 			Spec:       monitoringv1alpha1.MonitoringBindingSpec{InstanceRef: common.ObjectRef{Name: instance}},
 		}
 	}
-	newHandler := func(t *testing.T, policy string, next handlers.Handler) *rbacHandler {
+	newHandler := func(t *testing.T, policy string, next handlers.Handler) *replayHandler {
 		t.Helper()
 		enf, err := rbac.NewAuthorizer(testUserContext(rbac.User{Subject: "bob"}), newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+		return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 	}
 
 	t.Run("ListMonitoringBindings", func(t *testing.T) {
@@ -225,12 +225,12 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 		h.On("DeleteMonitoringDestination", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 		return h
 	}
-	newHandler := func(t *testing.T, policy string) (*rbacHandler, *handlers.MockHandler) {
+	newHandler := func(t *testing.T, policy string) (*replayHandler, *handlers.MockHandler) {
 		t.Helper()
 		enf, err := rbac.NewAuthorizer(testUserContext(rbac.User{Subject: "bob"}), newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		next := mockDestinations()
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}, next
+		return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}), next
 	}
 	ctx := testUserContext(rbac.User{Subject: "bob"})
 
@@ -583,7 +583,7 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 				next := &handlers.MockHandler{}
 				next.On("GetMonitoringDestination", mock.Anything, "prod", "ns1", "pmm-prod").Return(stored(), nil)
 				next.On("UpdateMonitoringDestination", mock.Anything, "prod", "ns1", "pmm-prod", mock.Anything).Return(stored(), nil)
-				h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+				h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 				body := stored()
 				body.ResourceVersion = ""
@@ -629,7 +629,7 @@ func TestRBAC_MonitoringDestinations(t *testing.T) {
 		notFound := k8serrors.NewNotFound(schema.GroupResource{Group: "monitoring.openeverest.io", Resource: "monitoringdestinations"}, "pmm-prod")
 		next := &handlers.MockHandler{}
 		next.On("GetMonitoringDestination", mock.Anything, "prod", "ns1", "pmm-prod").Return(nil, notFound)
-		h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+		h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 		_, err = h.UpdateMonitoringDestination(ctx, "prod", "ns1", "pmm-prod", destination("ns1", "pmm-prod"))
 		require.True(t, k8serrors.IsNotFound(err), "got %v", err)
@@ -784,7 +784,7 @@ func TestRBAC_MonitoringClasses(t *testing.T) {
 			ctx := testUserContext(rbac.User{Subject: "bob"})
 			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+			h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 			list, err := h.ListMonitoringClasses(ctx, "prod", "")
 			require.NoError(t, err)

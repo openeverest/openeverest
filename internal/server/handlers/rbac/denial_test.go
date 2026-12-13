@@ -38,12 +38,12 @@ import (
 
 // newDenialHandler returns the RBAC handler for policy in front of next, and
 // a context carrying user.
-func newDenialHandler(t *testing.T, policy string, next handlers.Handler, user rbac.User) (*rbacHandler, context.Context) {
+func newDenialHandler(t *testing.T, policy string, next handlers.Handler, user rbac.User) (*replayHandler, context.Context) {
 	t.Helper()
 	ctx := testUserContext(user)
 	authorizer, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
 	require.NoError(t, err)
-	return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: authorizer, userGetter: testUserGetter}, ctx
+	return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: authorizer, userGetter: testUserGetter}), ctx
 }
 
 // denialCauses returns the causes of the denial err.
@@ -371,12 +371,12 @@ func TestPluginTokenDenied(t *testing.T) {
 	}
 	testCases := []struct {
 		desc string
-		call func(ctx context.Context, h *rbacHandler) error
+		call func(ctx context.Context, h *replayHandler) error
 		want handlers.Cause
 	}{
 		{
 			desc: "enforced before fetch",
-			call: func(ctx context.Context, h *rbacHandler) error {
+			call: func(ctx context.Context, h *replayHandler) error {
 				return h.DeleteInstance(ctx, "prod", "ns1", "db1", nil)
 			},
 			want: handlers.Cause{
@@ -387,7 +387,7 @@ func TestPluginTokenDenied(t *testing.T) {
 		},
 		{
 			desc: "fetched before enforcing",
-			call: func(ctx context.Context, h *rbacHandler) error {
+			call: func(ctx context.Context, h *replayHandler) error {
 				return h.DeleteBackup(ctx, "prod", "ns1", "nightly", nil)
 			},
 			want: handlers.Cause{

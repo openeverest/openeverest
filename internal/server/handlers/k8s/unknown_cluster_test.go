@@ -43,6 +43,9 @@ var withoutCluster = map[string]bool{
 	"GetCluster":         true,
 	"GetUserPermissions": true,
 	"GetSettings":        true,
+	"GetWhoAmI":          true,
+	// Reviews name clusters in their items, answered in place.
+	"CreateSelfAccessReview": true,
 }
 
 // TestUnknownClusterIsNotFound calls every method of the handler that takes a

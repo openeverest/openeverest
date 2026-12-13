@@ -33,13 +33,10 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/golang-jwt/jwt/v5"
 	echojwt "github.com/labstack/echo-jwt/v4"
 	"github.com/labstack/echo/v4"
 	echomiddleware "github.com/labstack/echo/v4/middleware"
-	middleware "github.com/oapi-codegen/echo-middleware"
 	"github.com/unrolled/secure"
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
@@ -55,8 +52,10 @@ import (
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers/preflight"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
+	"github.com/openeverest/openeverest/v2/internal/server/inflight"
 	"github.com/openeverest/openeverest/v2/internal/tokenregistry"
 	"github.com/openeverest/openeverest/v2/pkg/accounts"
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -102,6 +101,9 @@ type EverestServer struct {
 	tokenBlocklist tokenBlocklist
 	// clock times the event streams, so tests can step it.
 	clock clock.WithTicker
+	// metrics are served by metricsServer, which is nil when disabled.
+	metrics       *apiMetrics
+	metricsServer *http.Server
 }
 
 var errFailedToReadRequestBody = errors.New("failed to read request body")
@@ -202,7 +204,11 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, errors.Join(err, errors.New("failed to create API token registry"))
 	}
 
-	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l)
+	revisionKey, err := sessMgr.DeriveKey(rbac.RevisionKeyInfo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive the authorization revision key: %w", err)
+	}
+	authorizer, err := rbac.NewAuthorizerWithRefresh(ctx, kubeConnector, l, rbac.WithRevisionKey(revisionKey))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
 	}
@@ -223,6 +229,14 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		authorizer:       authorizer,
 		oidcProvider:     oidcProvider,
 		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
+		metrics:          newAPIMetrics(),
+	}
+	if c.MetricsEnabled() {
+		e.metricsServer = &http.Server{
+			Addr:              c.MetricsBindAddress,
+			Handler:           e.metrics.handler(),
+			ReadHeaderTimeout: httpReadHeaderTimeout,
+		}
 	}
 	e.echo.HTTPErrorHandler = e.errorHandlerChain()
 
@@ -240,6 +254,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 func (e *EverestServer) Start(ctx context.Context) error {
 	// Periodically prune expired API token records.
 	go e.pruneExpiredTokens(ctx)
+	go e.serveMetrics()
 
 	addr := fmt.Sprintf("0.0.0.0:%d", e.config.ListenPort)
 	if e.config.TLSCertsPath != "" {
@@ -250,6 +265,11 @@ func (e *EverestServer) Start(ctx context.Context) error {
 
 // Shutdown gracefully stops the Everest server.
 func (e *EverestServer) Shutdown(ctx context.Context) error {
+	if e.metricsServer != nil {
+		if err := e.metricsServer.Shutdown(ctx); err != nil {
+			e.l.Error(fmt.Errorf("could not shut down metrics server: %w", err))
+		}
+	}
 	e.l.Info("Shutting down http server")
 	if err := e.echo.Shutdown(ctx); err != nil {
 		e.l.Error(errors.Join(err, errors.New("could not shut down http server")))
@@ -258,6 +278,17 @@ func (e *EverestServer) Shutdown(ctx context.Context) error {
 	e.l.Info("http server shut down")
 
 	return nil
+}
+
+// serveMetrics serves the metrics until the server shuts down, if enabled.
+func (e *EverestServer) serveMetrics() {
+	if e.metricsServer == nil {
+		return
+	}
+	e.l.Infof("Serving metrics on %s/metrics", e.metricsServer.Addr)
+	if err := e.metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		e.l.Error(fmt.Errorf("metrics server failed: %w", err))
+	}
 }
 
 // Template is an echo renderer for the embedded UI templates.
@@ -272,39 +303,23 @@ func (t *Template) Render(w io.Writer, name string, data any, _ echo.Context) er
 
 // initHTTPServer configures http server for the current EverestServer instance.
 func (e *EverestServer) initHTTPServer(ctx context.Context) error {
+	delegatedTokens, err := plugintoken.NewService()
+	if err != nil {
+		return err
+	}
 	e.echo.Server.ReadHeaderTimeout = httpReadHeaderTimeout
 	e.echo.Server.ReadTimeout = httpReadTimeout
 	e.echo.Server.IdleTimeout = httpIdleTimeout
+	return e.registerRoutes(delegatedTokens) //nolint:contextcheck // the middlewares use the per-request context by design
+}
 
-	// Serve the index.html file.
-	indexFS := echo.MustSubFS(public.Index, "dist")
-	e.echo.Renderer = &Template{
-		templates: template.Must(template.ParseFS(indexFS, "index.html")),
+// registerRoutes registers every route the server serves, with its
+// middlewares. Each must be in the requirements table
+// (TestEveryRouteIsInTheRequirementsTable).
+func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) error {
+	if err := e.registerUIRoutes(); err != nil {
+		return err
 	}
-	e.echo.GET(
-		"/*", func(c echo.Context) error {
-			// Embed the CSP nonce into the template. This nonce was auto-generated
-			// for this request and stored in the context by the secure middleware.
-			// See the securityHeaders middleware for more information.
-			return c.Render(
-				http.StatusOK, "index.html",
-				map[string]any{
-					"CSPNonce": secure.CSPNonce(c.Request().Context()),
-					// Published so the UI can enforce a plugin's
-					// spec.compatibleHostVersions at load time.
-					"EverestVersion": version.Version,
-				},
-			)
-		}, e.securityHeaders(),
-	)
-
-	// Serve static files.
-	fsys, err := fs.Sub(public.Static, "dist")
-	if err != nil {
-		return errors.Join(err, errors.New("error reading filesystem"))
-	}
-	staticFilesHandler := http.FileServer(http.FS(fsys))
-	e.echo.GET("/static/*", echo.WrapHandler(staticFilesHandler), e.securityHeaders())
 
 	// Middlewares
 	e.echo.Use(e.requestLoggerMiddleware())
@@ -338,19 +353,23 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	}
 	apiGroup.Use(blocklistMW)
 
-	delegatedTokens, err := plugintoken.NewService()
-	if err != nil {
-		return err
-	}
 	// After authentication and the blocklist, so the token is already verified.
 	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
 
+	// Every RBAC check of a request answers from the policy pinned here, and
+	// every response from here on carries the caller's revision in it.
+	pinPolicy := pinPolicySnapshot(e.authorizer, e.l)
+	apiGroup.Use(pinPolicy)
+
+	// After the delegated token is admitted, so the caller is known. Reviews and authorization dry runs
+	// share the per-caller limit.
+	operations := newOperationIndex(swagger, basePath)
+	apiGroup.Use(countDenials(e.metrics, operations))
+	reviewLimiter := inflight.New(e.config.ReviewRequestsInFlightPerUser)
+	apiGroup.Use(limitInFlightPerCaller(reviewLimiter, operations, []string{reviewOperation}, e.metrics))
+
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
-
-	// Every RBAC check of a request answers from the policy pinned here.
-	pinPolicy := pinPolicySnapshot(e.authorizer) //nolint:contextcheck // the middleware uses the per-request context by design
-	apiGroup.Use(pinPolicy)
 
 	apiGroup.Use(e.checkOperatorUpgradeState)
 	apiGroup.Use(kubernetesWarnings)
@@ -360,6 +379,41 @@ func (e *EverestServer) initHTTPServer(ctx context.Context) error {
 	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: delegatedTokens}
 	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW, pinPolicy) //nolint:contextcheck // the handlers use the per-request context by design
 
+	return nil
+}
+
+// registerUIRoutes registers the routes serving the UI: its index and its
+// static files.
+func (e *EverestServer) registerUIRoutes() error {
+	// Serve the index.html file.
+	indexFS := echo.MustSubFS(public.Index, "dist")
+	e.echo.Renderer = &Template{
+		templates: template.Must(template.ParseFS(indexFS, "index.html")),
+	}
+	e.echo.GET(
+		"/*", func(c echo.Context) error {
+			// Embed the CSP nonce into the template. This nonce was auto-generated
+			// for this request and stored in the context by the secure middleware.
+			// See the securityHeaders middleware for more information.
+			return c.Render(
+				http.StatusOK, "index.html",
+				map[string]any{
+					"CSPNonce": secure.CSPNonce(c.Request().Context()),
+					// Published so the UI can enforce a plugin's
+					// spec.compatibleHostVersions at load time.
+					"EverestVersion": version.Version,
+				},
+			)
+		}, e.securityHeaders(),
+	)
+
+	// Serve static files.
+	fsys, err := fs.Sub(public.Static, "dist")
+	if err != nil {
+		return errors.Join(err, errors.New("error reading filesystem"))
+	}
+	staticFilesHandler := http.FileServer(http.FS(fsys))
+	e.echo.GET("/static/*", echo.WrapHandler(staticFilesHandler), e.securityHeaders())
 	return nil
 }
 
@@ -411,7 +465,9 @@ func (e *EverestServer) setupHandlers(
 	valH := valhandler.New(log, kubeConnector)
 	rbacH := rbachandler.New(log, e.authorizer)
 	// RBAC runs first: the validation handler dials request-supplied endpoints with request-supplied credentials.
-	e.setHandlers(rbacH, valH, k8sH)
+	// The preflight handler right after it ends an authorization dry run (dryRun=Authorization) once RBAC
+	// has authorized the write, so nothing after it runs.
+	e.setHandlers(rbacH, preflight.New(), valH, k8sH)
 	return nil
 }
 
@@ -587,20 +643,6 @@ func (e *EverestServer) getBodyFromContext(ctx echo.Context, into any) error {
 func newGrantRateLimiter(limit int) *RateLimiterMemoryStore {
 	return NewRateLimiterMemoryStoreWithConfig(RateLimiterMemoryStoreConfig{
 		Rate: rate.Limit(limit),
-	})
-}
-
-// requestValidator checks requests against the OpenAPI schema. It also sets the
-// schema defaults of omitted parameters on the request.
-func requestValidator(swagger *openapi3.T) echo.MiddlewareFunc {
-	return middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{
-		SilenceServersWarning: true,
-		ErrorHandler:          validationErrorHandler,
-		// This field is required if a security scheme is specified.
-		// However, the actual authentication is handled by the JWT middleware, so we can use a noop function here.
-		Options: openapi3filter.Options{
-			AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
-		},
 	})
 }
 

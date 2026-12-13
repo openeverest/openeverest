@@ -19,7 +19,9 @@ package session
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -269,6 +271,30 @@ func parsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
 	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to parse JWT private key"))
+	}
+	return key, nil
+}
+
+// derivedKeyLength is the length of a key DeriveKey derives: 256 bits.
+const derivedKeyLength = 32
+
+// DeriveKey derives a 32-byte key for info from the signing key, with
+// HKDF-SHA256 over the key's PKCS #8 DER encoding, without a salt. The
+// same signing key and info always derive the same key, so replicas that
+// share the signing key derive the same keys; different infos derive
+// independent keys, and none reveals the signing key.
+//
+// The signing key is read once, when the Manager is created, so a key
+// derived from it changes only when the server restarts with a rotated
+// signing key.
+func (mgr *Manager) DeriveKey(info string) ([]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(mgr.signingKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode the signing key: %w", err)
+	}
+	key, err := hkdf.Key(sha256.New, der, nil, info, derivedKeyLength)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive a key: %w", err)
 	}
 	return key, nil
 }

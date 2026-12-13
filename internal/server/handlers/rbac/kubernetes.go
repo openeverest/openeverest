@@ -22,10 +22,6 @@ import (
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
-func (h *rbacHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
-	return h.next.GetSettings(ctx)
-}
-
 func (h *rbacHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissions, error) {
 	user, err := h.userGetter(ctx)
 	if err != nil {

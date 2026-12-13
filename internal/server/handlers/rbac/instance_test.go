@@ -194,12 +194,12 @@ func TestRBAC_Instance(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstances(ctx, tc.cluster, tc.ns)
 				require.NoError(t, err)
@@ -304,12 +304,12 @@ func TestRBAC_Instance(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetInstance(ctx, tc.cluster, tc.ns, tc.name)
 				if tc.wantErr != nil {
@@ -391,12 +391,12 @@ func TestRBAC_Instance(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				instance := &corev1alpha1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
@@ -450,12 +450,12 @@ func TestRBAC_Instance(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				instance := &corev1alpha1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
@@ -781,12 +781,12 @@ func TestRBAC_Instance(t *testing.T) {
 				next.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).
 					Return(testPreset, nil)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.CreateInstance(ctx, tc.cluster, tc.instance)
 				if tc.wantErr != nil {
@@ -1109,12 +1109,12 @@ func TestRBAC_Instance(t *testing.T) {
 				next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(tc.instance, nil)
 				next.On("GetInstancePreset", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(testPreset, nil)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.CreateInstance(ctx, tc.cluster, tc.instance)
 				if tc.wantErr != nil {
@@ -1183,12 +1183,12 @@ func TestRBAC_Instance(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				instance := &corev1alpha1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
@@ -1239,12 +1239,12 @@ func TestRBAC_Instance(t *testing.T) {
 				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       mockInstances(),
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.PatchInstance(ctx, "prod", "ns1", "db1", []byte(`{"spec":{"version":"8.1"}}`))
 				if tc.wantErr != nil {
@@ -1474,12 +1474,12 @@ func TestRBAC_Instance(t *testing.T) {
 				next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
 				next.On("UpdateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
 				next.On("PatchInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				var (
 					write string
@@ -1561,12 +1561,12 @@ func TestRBAC_Instance(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				err = h.DeleteInstance(ctx, tc.cluster, "ns1", "db1", nil)
 				if tc.wantErr != nil {
@@ -1630,12 +1630,12 @@ func TestRBAC_Instance(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetInstanceConnection(ctx, tc.cluster, "ns1", "db1")
 				if tc.wantErr != nil {
@@ -1677,7 +1677,7 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		return instanceWith(corev1alpha1.InstanceSpec{Version: "8.0", Backup: withStorages(scheduled("s1"))})
 	}
 
-	newHandler := func(t *testing.T, extraPolicy ...string) *rbacHandler {
+	newHandler := func(t *testing.T, extraPolicy ...string) *replayHandler {
 		t.Helper()
 		ctx := testUserContext(rbac.User{Subject: "bob"})
 		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
@@ -1697,7 +1697,7 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 			},
 			nil,
 		)
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+		return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 	}
 
 	fromBackup := &backupv1alpha1.DataSource{
@@ -1850,13 +1850,13 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		ctx := testUserContext(rbac.User{Subject: "bob"})
 		current := stored()
 		current.ResourceVersion = "42"
-		newPinned := func() (*rbacHandler, *handlers.MockHandler) {
+		newPinned := func() (*replayHandler, *handlers.MockHandler) {
 			h := newHandler(t)
 			next := &handlers.MockHandler{}
 			next.On("GetInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(current, nil)
 			next.On("UpdateInstance", mock.Anything, mock.Anything, mock.Anything).Return(current, nil)
 			next.On("PatchInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(current, nil)
-			h.next = next
+			h.SetNext(next)
 			return h, next
 		}
 
@@ -1943,7 +1943,7 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 						},
 						nil,
 					)
-					h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+					h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 					instance := &corev1alpha1.Instance{
 						ObjectMeta: metav1.ObjectMeta{

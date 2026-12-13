@@ -48,7 +48,7 @@ func (e *EverestServer) GetInstancePreset(c echo.Context, cluster string, namesp
 }
 
 // CreateInstancePreset creates a new namespace-scoped instance preset.
-func (e *EverestServer) CreateInstancePreset(c echo.Context, cluster string, namespace string) error {
+func (e *EverestServer) CreateInstancePreset(c echo.Context, cluster string, namespace string, _ api.CreateInstancePresetParams) error {
 	preset := &corev1alpha1.InstancePreset{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
@@ -72,7 +72,7 @@ func (e *EverestServer) CreateInstancePreset(c echo.Context, cluster string, nam
 }
 
 // UpdateInstancePreset updates an existing namespace-scoped instance preset.
-func (e *EverestServer) UpdateInstancePreset(c echo.Context, cluster string, namespace string, name string) error {
+func (e *EverestServer) UpdateInstancePreset(c echo.Context, cluster string, namespace string, name string, _ api.UpdateInstancePresetParams) error {
 	preset := &corev1alpha1.InstancePreset{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
@@ -97,7 +97,7 @@ func (e *EverestServer) UpdateInstancePreset(c echo.Context, cluster string, nam
 }
 
 // DeleteInstancePreset deletes a namespace-scoped instance preset.
-func (e *EverestServer) DeleteInstancePreset(c echo.Context, cluster string, namespace string, name string) error {
+func (e *EverestServer) DeleteInstancePreset(c echo.Context, cluster string, namespace string, name string, _ api.DeleteInstancePresetParams) error {
 	if err := e.handler.DeleteInstancePreset(c.Request().Context(), cluster, namespace, name); err != nil {
 		e.l.Errorf("DeleteInstancePreset failed: %v", err)
 		return err

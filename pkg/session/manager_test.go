@@ -16,8 +16,10 @@ package session
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -202,6 +204,47 @@ func TestCreateSSO(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, subject, username)
 	assert.False(t, isBuiltInUser)
+}
+
+func TestDeriveKey(t *testing.T) {
+	t.Parallel()
+
+	newManager := func(t *testing.T, pemKey []byte) *Manager {
+		t.Helper()
+		key, err := parsePrivateKeyPEM(pemKey)
+		require.NoError(t, err)
+		return &Manager{signingKey: key}
+	}
+	newPEM := func(t *testing.T) []byte {
+		t.Helper()
+		key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+		require.NoError(t, err)
+		return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	}
+	signingKey := newPEM(t)
+	mgr := newManager(t, signingKey)
+
+	key, err := mgr.DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.Len(t, key, derivedKeyLength)
+
+	der, err := x509.MarshalPKCS8PrivateKey(mgr.signingKey)
+	require.NoError(t, err)
+	want, err := hkdf.Key(sha256.New, der, nil, "authz-rev", derivedKeyLength)
+	require.NoError(t, err)
+	assert.Equal(t, want, key, "the key is HKDF-SHA256 over the signing key's PKCS #8 DER")
+
+	replica, err := newManager(t, signingKey).DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.Equal(t, key, replica, "replicas that load the same signing key derive the same key")
+
+	other, err := mgr.DeriveKey("other")
+	require.NoError(t, err)
+	assert.NotEqual(t, key, other, "another info derives another key")
+
+	rotated, err := newManager(t, newPEM(t)).DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.NotEqual(t, key, rotated, "a rotated signing key derives another key")
 }
 
 func TestExtractIssueTime(t *testing.T) {

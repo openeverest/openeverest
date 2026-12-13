@@ -47,38 +47,68 @@ type Authorizer interface {
 	// Scope answers, from the policy alone, whether user may perform an
 	// action on every, some or none of the objects in a position, such
 	// as every instance in a namespace (spec 013 §4.10). It never lists
-	// objects.
-	//
-	// The answer is exact for none: every object in the scope is then
-	// denied by Decide. This version answers all only when enforcement is
-	// disabled, and some otherwise, which asks per object.
-	// TODO(openeverest#3807): answer all for a grant that covers the
-	// whole scope, with property tests for none and all.
+	// objects. It is ScopeOperation for an operation with one
+	// requirement, whose object is named by req.Object.
 	Scope(ctx context.Context, user User, req ScopeRequest) (ScopeResult, error)
 
-	// Explain answers like Decide, and lists the rules that allow req.
-	// It is the "why" behind a decision, for access reviews and denials.
+	// ScopeOperation answers, from the policy alone, whether user may
+	// perform an operation, that is every one of its requirements, on
+	// every, some or none of the objects its unbound parameters range
+	// over (spec 013 §4.10). It never lists objects.
+	//
+	//   - all: for each requirement, one rule the user holds covers the
+	//     requirement's object whatever values the unbound parameters
+	//     take, so Decide allows every requirement for every value.
+	//     Rules that each cover only part of the scope never answer all,
+	//     even together.
+	//   - none: no values of the unbound parameters let Decide allow
+	//     every requirement: one requirement has no rule that can match,
+	//     or the rules that can are on values that no single value of a
+	//     shared parameter matches together.
+	//   - some: anything else. It asks per object; it does not mean that
+	//     some object is allowed.
+	//
+	// Both all and none hold for every value of an unbound parameter that
+	// has no '/' and is not empty, DNS-1123 name or not. A question with
+	// every parameter bound is answered all or none: allowed or denied.
+	// An Authorizer that cannot settle none cheaply answers some, which is
+	// never wrong. One backed in part by a decision point that cannot
+	// answer for a scope, such as an external one unioned with the policy
+	// (spec 013 §7.5), answers as ScopeResult.UnionedWithOpaque says.
+	ScopeOperation(ctx context.Context, user User, req OperationRequest) (ScopeResult, error)
+
+	// Explain answers like Decide, and lists the rules that allow req,
+	// in the order of Grants. It is the "why" behind a decision, for
+	// access reviews and denials.
 	Explain(ctx context.Context, user User, req Request) (Explanation, error)
 
 	// Grants lists the rules user holds, resolved through its groups and
-	// roles, each once. For a delegated user token, a rule is narrowed to
-	// the resource and action pairs its acting plugin declared that the
-	// rule's patterns match. It is what GET /permissions shows, never a
-	// decision input: an engine that cannot list its rules may answer
+	// roles, each once, ordered by resource, action, object and holder.
+	// For a delegated user token, a rule is narrowed to the resource and
+	// action pairs its acting plugin declared that the rule's patterns
+	// match. It is what GET /permissions shows, never a decision input:
+	// an engine that cannot list its rules may answer
 	// ErrGrantsUnavailable.
 	Grants(ctx context.Context, user User) ([]Grant, error)
+
+	// Bindings lists the roles the policy binds to user and counts the
+	// rules that apply to it, for GET /whoami. It is never a decision
+	// input. An engine that cannot list them may answer
+	// ErrGrantsUnavailable.
+	Bindings(ctx context.Context, user User) (UserBindings, error)
 
 	// Revision returns a value that changes when, and only when, user's
 	// effective access changes (the Everest-Authz-Revision header, spec
 	// 013 §4.10).
 	//
-	// TODO(openeverest#3808): compute it. Until then it answers
-	// ErrRevisionUnavailable. The value must be opaque; derived from the
-	// vocabulary version, the evaluator version, the subject kind and the
-	// user's resolved rules after any narrowing; taken from the snapshot
-	// ctx pins; identical across replicas that loaded the same policy (an
-	// HMAC keyed from the session signing key); and must not let one user
-	// observe another's policy edits.
+	// The value is opaque. It is derived from the vocabulary version, the
+	// evaluator version, the subject kind and the user's resolved rules
+	// after any narrowing, and from nothing about other users, so no user
+	// observes another's policy edits through it. It is taken from the
+	// snapshot ctx pins, and is identical across replicas that loaded the
+	// same policy: an HMAC keyed from the session signing key. Rotating
+	// that key changes every value once. An Authorizer without a key
+	// answers ErrRevisionUnavailable.
 	Revision(ctx context.Context, user User) (Revision, error)
 }
 
@@ -122,20 +152,36 @@ type Decision struct {
 	Reason  DecisionReason
 }
 
-// ScopeResult is the answer to a ScopeRequest.
+// ScopeResult is the answer to a ScopeRequest or an OperationRequest.
 type ScopeResult string
 
 const (
-	// ScopeAll means every object in the scope is allowed.
+	// ScopeAll means every object in the scope is allowed: one rule
+	// covers each requirement for the whole scope.
 	ScopeAll ScopeResult = "all"
 	// ScopeSome means anything else: ask per object. It does not mean
 	// that some object is allowed.
 	ScopeSome ScopeResult = "some"
-	// ScopeNone means no object in the scope is allowed.
+	// ScopeNone means no object in the scope is allowed: no values of
+	// the unbound parameters let every requirement be allowed.
 	ScopeNone ScopeResult = "none"
 )
 
-// Unbound is an object segment of a ScopeRequest that takes any value.
+// UnionedWithOpaque returns r, the policy's answer for a scope, as it
+// stands once the policy is unioned with a decision point that can only
+// add allows and cannot answer for a scope, such as an external one
+// (spec 013 §7.5): all stays all, because an added allow takes nothing
+// away, but none becomes some, because that decision point may allow an
+// object the policy does not.
+func (r ScopeResult) UnionedWithOpaque() ScopeResult {
+	if r == ScopeNone {
+		return ScopeSome
+	}
+	return r
+}
+
+// Unbound is an object segment of a ScopeRequest, or a parameter of an
+// OperationRequest, that takes any value.
 const Unbound = ""
 
 // ScopeRequest asks whether the user may perform Action on the objects of
@@ -143,11 +189,39 @@ const Unbound = ""
 // the namespace, then the name, as far as the resource's scope tier has
 // them. An Unbound segment, and every segment past the end of Object,
 // takes any value: {Resource: instances, Object: [prod, dev]} asks about
-// every instance in the dev namespace of the prod cluster.
+// every instance in the dev namespace of the prod cluster. A bound
+// segment is a value, never a pattern: a `*` in it is matched as the
+// character `*`, as Decide does, which only a rule granting every value in
+// that position matches.
 type ScopeRequest struct {
 	Resource string
 	Action   string
 	Object   []string
+}
+
+// OperationCheck is one check an operation makes: Action on the object of
+// Resource that Object names.
+type OperationCheck struct {
+	Resource string
+	Action   string
+	// Object is a template of the object's RBAC name, with the segments
+	// of the resource's scope tier (spec 013 §4.2), such as
+	// "{cluster}/{namespace}/{name}". Each segment is either a parameter,
+	// a name in braces, or a value; a value is never a pattern and holds
+	// no `*`.
+	Object string
+}
+
+// OperationRequest asks whether the user may perform an operation, every
+// one of Requirements, on the objects that Params name. Requirements that
+// name the same parameter take the same value for it: an operation that
+// reads its source and creates its target in one namespace names
+// {namespace} in both. A parameter missing from Params, or Unbound, takes
+// any value; a bound one is a value, never a pattern, and holds no '/'.
+// Every parameter in Params must be named by a requirement.
+type OperationRequest struct {
+	Requirements []OperationCheck
+	Params       map[string]string
 }
 
 // Grant is a rule a user holds.
@@ -160,6 +234,25 @@ type Grant struct {
 	Resource string
 	Action   string
 	Object   string
+}
+
+// UserBindings is what the policy binds to a user.
+type UserBindings struct {
+	// Roles are the roles the user holds, directly or through another
+	// role, once for each of its subject and groups that holds them.
+	Roles []RoleBinding
+	// Rules is the number of rules that apply to the user, as Grants
+	// lists them. It is nil when they do not decide what the user may do:
+	// while enforcement is disabled, every request is allowed.
+	Rules *int
+}
+
+// RoleBinding is a role a user holds.
+type RoleBinding struct {
+	Role string
+	// Group is the group that holds the role, or empty when the user's
+	// subject does.
+	Group string
 }
 
 // Explanation is a Decision with the rules behind it.
@@ -176,8 +269,8 @@ type Explanation struct {
 type Revision string
 
 var (
-	// ErrRevisionUnavailable is returned by an Authorizer that does not
-	// compute revisions yet.
+	// ErrRevisionUnavailable is returned by an Authorizer that has no key
+	// to compute revisions with.
 	ErrRevisionUnavailable = errors.New("authorization revisions are not available")
 	// ErrGrantsUnavailable is returned by an Authorizer that cannot list
 	// the rules a user holds.
