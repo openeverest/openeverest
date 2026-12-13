@@ -17,6 +17,7 @@ package server
 import (
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/labstack/echo/v4"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -64,9 +65,15 @@ func limitInFlightPerCaller(
 				metrics.throttled.WithLabelValues(operation).Inc()
 				return tooManyInFlight(c, retryAfterSeconds, "too many requests in flight; retry after "+retryAfterSeconds+"s")
 			}
-			// Deferred, so the slot is released however the handler ends: an
-			// error, a panic, or a client that went away.
-			defer release()
+			// Deferred, so the slot is released and the request counted however
+			// the handler ends: an error, a panic, or a client that went away.
+			metrics.inFlight.Inc()
+			start := time.Now()
+			defer func() {
+				metrics.reviewDuration.WithLabelValues(operation).Observe(time.Since(start).Seconds())
+				metrics.inFlight.Dec()
+				release()
+			}()
 			return next(c)
 		}
 	}
