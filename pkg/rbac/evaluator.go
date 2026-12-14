@@ -83,6 +83,13 @@ func (p segmentPattern) match(value string) bool {
 		strings.HasPrefix(value, p.prefix) && strings.HasSuffix(value, p.suffix)
 }
 
+// MatchesSegment reports whether value matches pattern, one segment of a
+// validated pattern, as the evaluator matches it: a literal, or one `*`
+// that matches any run of characters other than `/`.
+func MatchesSegment(pattern, value string) bool {
+	return compileSegment(pattern).match(value)
+}
+
 // ruleSet is the rules a set of subjects holds in one snapshot, directly
 // or through roles, each once, and an index to match requests against
 // them. It is built once per snapshot and set of subjects, and never

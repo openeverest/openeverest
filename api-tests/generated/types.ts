@@ -163,7 +163,9 @@ export interface paths {
          *
          *     Every answer has exactly one of `decision` and `scope`: an item that can't be answered, whether or not it binds every param, is `decision: error`.
          *
-         *     The server answers from the params alone and reads nothing, except the presets an item names: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
+         *     A `createInstance` scope that binds the namespace and names no preset also says, in `create`, whether the caller may create instances it builds (`full`), only exact copies of presets it can read (`presetOnly`), or neither, and which names it may use.
+         *
+         *     The server answers from the params alone and reads nothing, except the presets an item names and, for a `create` mode, the presets of the cluster: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
          *     An item that names a preset asks whether the caller may create an exact copy of it, with everything it pins. The server reads a request's presets after checking read on each, with one list per preset kind and cluster however many items name them, so a preset the caller can't read is `denied` like one that does not exist. A copy the caller may create only from the preset is `conditional`: editing any part of it needs `instances:create`, listed as a condition with no `field`.
          *     `instances:create` opens the preset path too. A caller holding it has the copy checked as a create of it, so whatever the preset pins counts: a secret it seeds from, the destinations it sends to. When the create checks deny the copy, it is `conditional` if the preset path allows it, with what an edit needs from the caller's own grants as conditions, and `denied` as the create checks deny it if the preset path denies it too. On every path a preset is read, and one the caller can't read is `denied`.
          *     An item that seeds from a backup, a clone or a restore naming `sourceBackup`, or a copy of a preset that does, is answered only given the instance the backup was taken from, as `sourceInstance`: the request reads the backup to check it, and a review reads none. Without one, such as for a backup of an External storage, it is answered `decision: error` with reason `NotImplemented` at `params.sourceInstance`, and a client dry-runs the request instead.
@@ -183,7 +185,7 @@ export interface paths {
          *     ```
          *     ```
          *     {"items": [
-         *       {"id": "create", "scope": "all", "conditions": [
+         *       {"id": "create", "scope": "all", "create": {"mode": "full", "names": "any"}, "conditions": [
          *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.storages", "scope": "some",
          *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
          *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.volumeSnapshot", "scope": "some",
@@ -1374,8 +1376,8 @@ export interface components {
                 [key: string]: string;
             };
             /**
-             * @description Answers the item for every object in a position at once, such as `namespace` for every namespace the caller can reach.
-             *     At most 4 items of a request may set it. The positions and the shape of their answer are not settled yet (openeverest#3819).
+             * @description Reserved: every value is answered in place with `decision: error` and reason `InvalidRequest`. A client that needs an answer for each namespace lists the namespaces the caller may read (`listNamespaces`, filtered by `namespaces:read`) and asks one item per namespace.
+             *     At most 4 items of a request may set it.
              * @example namespace
              */
             expand?: string;
@@ -1418,7 +1420,27 @@ export interface components {
              *     A condition already met for the whole scope is not listed.
              */
             conditions?: components["schemas"]["SelfAccessReviewCondition"][];
+            create?: components["schemas"]["SelfAccessReviewCreate"];
             error?: components["schemas"]["SelfAccessReviewError"];
+        };
+        /**
+         * @description On a `scope` answer of `createInstance` that binds `cluster` and `namespace` and names no preset, how the caller may create there, for a client to choose the create flow it offers:
+         *     - `full`: it may create instances it builds (`instances:create`); `scope` says for which;
+         *     - `presetOnly`: it may create only exact copies of presets (`instances:create-from-preset`), and may read at least one preset that applies to the namespace: an instance preset in it, or a cluster instance preset;
+         *     - `none`: neither.
+         *     A `presetOnly` caller's `scope` is `none`, since it may create no instance of its own; the bound item for a preset answers whether it may copy that one.
+         *     It is left out when the presets could not be read; the `scope` still stands.
+         */
+        SelfAccessReviewCreate: {
+            /** @enum {string} */
+            mode: "full" | "presetOnly" | "none";
+            /**
+             * @description Unless `mode` is `none`: `any` when the grant that opens the mode covers every name in the namespace, `restricted` otherwise.
+             * @enum {string}
+             */
+            names?: "any" | "restricted";
+            /** @description When `names` is `restricted`, the name patterns of the caller's grants for that mode in the namespace, such as `team-*`, for a form to show which names it may choose. They are for display only: a bound item with a `name` answers whether the caller may use it. */
+            patterns?: string[];
         };
         /** @description A part of the body that needs more than the item is allowed. */
         SelfAccessReviewCondition: components["schemas"]["APIErrorCause"] & {

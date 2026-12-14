@@ -165,6 +165,10 @@ type reviewer struct {
 	// rows answers items about a list's rows, which a client may not ask
 	// (listRow): for tests that check a list's scope against its rows.
 	rows bool
+
+	// clusterPresets are the presets of each cluster a create mode read,
+	// read once however many items need them (review_create.go).
+	clusterPresets map[string]*clusterPresets
 }
 
 // reviewResult is the answer to an item and the grants decided for it.
@@ -202,6 +206,9 @@ type itemReview struct {
 	// scopeAnswer is the answer of an item that leaves a keyed param
 	// unbound (review_scope.go).
 	scopeAnswer api.SelfAccessReviewAnswerScope
+	// create is how the caller may create in a createInstance scope
+	// (review_create.go).
+	create *api.SelfAccessReviewCreate
 }
 
 // ownAnswer is what the own checks of an item found.
@@ -275,6 +282,9 @@ func (r *reviewer) decideItem(ctx context.Context, item api.SelfAccessReviewItem
 		}
 		if unbound := ir.unbound(); len(unbound) > 0 {
 			ir.scopeAnswer, failure = ir.scope(ctx, unbound)
+			if failure == nil && ir.asksCreateMode() {
+				ir.create, failure = ir.createMode(ctx)
+			}
 		} else {
 			failure = ir.decide(ctx)
 		}
@@ -294,6 +304,7 @@ func answer(item api.SelfAccessReviewItem, ir *itemReview, failure *api.SelfAcce
 		res.answer.Error = failure
 	case ir.scopeAnswer != "":
 		res.answer.Scope = &ir.scopeAnswer
+		res.answer.Create = ir.create
 		if len(ir.conditions) > 0 {
 			res.answer.Conditions = apiConditions(ir.conditions)
 		}
@@ -316,8 +327,9 @@ func (r *reviewer) prepare(item api.SelfAccessReviewItem) (*itemReview, *api.Sel
 		return nil, invalidItem("operation", fmt.Sprintf("unknown operation %q", item.Operation))
 	}
 	if item.Expand != nil {
-		// TODO(openeverest#3819): expand namespaces.
-		return nil, invalidItem("expand", fmt.Sprintf("expand %q is not supported", *item.Expand))
+		// A client lists the namespaces the caller may read and asks about
+		// each (openeverest#3819).
+		return nil, invalidItem("expand", fmt.Sprintf("expand %q is not supported: list the namespaces the caller may read, and ask about each", *item.Expand))
 	}
 	params := make(map[string]string)
 	if item.Params != nil {
