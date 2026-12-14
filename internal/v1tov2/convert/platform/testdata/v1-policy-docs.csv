@@ -1,0 +1,111 @@
+# The examples of OpenEverest v1's RBAC documentation (openeverest/docs,
+# branch release-1.x: docs/administer/rbac.md, rbac_pod_scheduling.md and
+# backups_and_restore/backup_importers_rbac.md), with namespaceA and
+# databaseA renamed to namespace-a and database-a: Kubernetes names are
+# lowercase, so the originals match no object. The import example's
+# role:dbadmin is role:importer here, apart from the other role:dbadmin,
+# and the g lines are added.
+
+# Admin role for a single namespace.
+p, role:namespaceAadmin, namespaces, *, namespace-a
+p, role:namespaceAadmin, database-engines, *, namespace-a/*
+p, role:namespaceAadmin, database-clusters, *, namespace-a/*
+p, role:namespaceAadmin, database-cluster-backups, *, namespace-a/*
+p, role:namespaceAadmin, database-cluster-restores, *, namespace-a/*
+p, role:namespaceAadmin, database-cluster-credentials, *, namespace-a/*
+p, role:namespaceAadmin, backup-storages, *, namespace-a/*
+p, role:namespaceAadmin, monitoring-instances, *, namespace-a/*
+p, role:namespaceAadmin, load-balancer-configs, *, *
+p, role:namespaceAadmin, pod-scheduling-policies, *, *
+
+# Read only role without access to the database credentials.
+p, role:readonly, namespaces, read, *
+p, role:readonly, database-engines, read, */*
+p, role:readonly, database-clusters, read, */*
+p, role:readonly, database-cluster-backups, read, */*
+p, role:readonly, database-cluster-restores, read, */*
+p, role:readonly, backup-storages, read, */*
+p, role:readonly, monitoring-instances, read, */*
+p, role:readonly, load-balancer-configs, read, *
+p, role:readonly, pod-scheduling-policies, read, *
+
+# Read only role with access to the database credentials.
+p, role:readonlywithcreds, namespaces, read, *
+p, role:readonlywithcreds, database-engines, read, */*
+p, role:readonlywithcreds, database-clusters, read, */*
+p, role:readonlywithcreds, database-cluster-backups, read, */*
+p, role:readonlywithcreds, database-cluster-restores, read, */*
+p, role:readonlywithcreds, backup-storages, read, */*
+p, role:readonlywithcreds, monitoring-instances, read, */*
+p, role:readonlywithcreds, database-cluster-credentials, read, */*
+p, role:readonlywithcreds, load-balancer-configs, read, *
+p, role:readonlywithcreds, pod-scheduling-policies, read, *
+
+# Database admin role with read access to certain resources.
+p, role:dbadmin, namespaces, *, *
+p, role:dbadmin, database-engines, read, */*
+p, role:dbadmin, database-clusters, *, */*
+p, role:dbadmin, database-cluster-backups, *, */*
+p, role:dbadmin, database-cluster-restores, *, */*
+p, role:dbadmin, database-cluster-credentials, *, */*
+p, role:dbadmin, backup-storages, read, */*
+p, role:dbadmin, monitoring-instances, read, */*
+
+# Database admin role for a single database.
+p, role:dbadminDatabaseA, namespaces, *, namespace-a
+p, role:dbadminDatabaseA, database-engines, read, namespace-a/*
+p, role:dbadminDatabaseA, database-clusters, *, namespace-a/database-a
+p, role:dbadminDatabaseA, database-cluster-backups, *, namespace-a/database-a
+p, role:dbadminDatabaseA, database-cluster-restores, *, namespace-a/database-a
+p, role:dbadminDatabaseA, database-cluster-credentials, *, namespace-a/database-a
+p, role:dbadminDatabaseA, backup-storages, read, namespace-a/*
+p, role:dbadminDatabaseA, monitoring-instances, read, namespace-a/*
+
+# Read only role for a single namespace, with on-demand backups, backup
+# schedules and restores.
+p, role:exampleA, namespaces, read, namespace-a
+p, role:exampleA, database-engines, read, namespace-a/*
+p, role:exampleA, database-clusters, read, namespace-a/*
+p, role:exampleA, database-cluster-backups, read, namespace-a/*
+p, role:exampleA, database-cluster-restores, read, namespace-a/*
+p, role:exampleA, backup-storages, read, namespace-a/*
+p, role:exampleA, monitoring-instances, read, namespace-a/*
+p, role:exampleA, database-cluster-backups, create, namespace-a/*
+p, role:exampleA, database-clusters, update, namespace-a/*
+p, role:exampleA, database-cluster-restores, create, namespace-a/*
+p, role:exampleA, database-cluster-credentials, read, namespace-a/*
+p, role:exampleA, database-clusters, create, namespace-a/*
+
+# A team that manages its databases.
+p, role:team-dev, namespaces, read, dev
+p, role:team-dev, database-engines, read, dev/*
+p, role:team-dev, database-clusters, read, dev/*
+p, role:team-dev, database-clusters, update, dev/*
+p, role:team-dev, database-clusters, create, dev/*
+p, role:team-dev, database-clusters, delete, dev/*
+p, role:team-dev, database-cluster-credentials, read, dev/*
+p, role:team-dev, pod-scheduling-policies, read, *
+
+# Pod scheduling policies.
+p, alice, pod-scheduling-policies, *, *
+p, bob, pod-scheduling-policies, read, pod-scheduling-policy-1
+
+# Database imports.
+p, role:importer, namespaces, read, *
+p, role:importer, database-engines, read, a2/*
+p, role:importer, database-clusters, *, a2/*
+p, role:importer, backup-storages, read, a2/*
+p, role:importer, database-cluster-backups, *, a2/*
+p, role:importer, monitoring-instances, read, a2/*
+p, role:importer, data-importers, read, everest-percona-pxc-operator
+p, role:importer, data-import-jobs, read, a2/*
+
+g, admin, role:admin
+g, carol, role:namespaceAadmin
+g, dave, role:readonly
+g, erin, role:readonlywithcreds
+g, frank, role:dbadmin
+g, grace, role:dbadminDatabaseA
+g, heidi, role:exampleA
+g, john, role:team-dev
+g, ivan, role:importer
