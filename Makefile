@@ -225,6 +225,18 @@ build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
 build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
 
+# everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
+# v2 in place. It is removed when v1 reaches end of life (#3923).
+V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everest-v1-to-v2'
+
+.PHONY: build-v1-to-v2
+build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
+build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
+	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
+	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(LOCALBIN)/everest-v1-to-v2" ./cmd/everest-v1-to-v2
+
 UI_DIR = $(CWD)/ui
 .PHONY: build-ui
 build-ui:
