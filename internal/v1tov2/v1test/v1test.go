@@ -135,7 +135,8 @@ func Installation(t *testing.T) []client.Object {
 	t.Helper()
 	objs := ReleaseSecrets(t,
 		NewHelmRelease(ReleaseName, 1, release.StatusSuperseded, "1.17.0"),
-		NewHelmRelease(ReleaseName, 2, release.StatusDeployed, Version))
+		NewHelmRelease(ReleaseName, 2, release.StatusDeployed, Version),
+	)
 	objs = append(objs, NewNamespace(SystemNamespace, nil), NewDBNamespace(DBNamespace))
 	for _, e := range []string{"pxc", "psmdb", "pg"} {
 		objs = append(objs, Fixture(t, "dc-"+e+".yaml"), Fixture(t, "cr-"+e+".yaml"), Fixture(t, "csv-"+e+".yaml"))

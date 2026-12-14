@@ -39,6 +39,10 @@ const (
 // No remedy suggests what deletes data. In v1, deleting a backup deletes
 // its data, and deleting a database deletes its backups.
 const (
+	remedyUnknownEngine         = "None: v1's engines are pxc, psmdb and postgresql. Check the DatabaseCluster's spec.engine.type."
+	remedyPaused                = "Resume it in v1 and wait until it is ready, " + remedyRunAgain
+	remedyNotReady              = "Wait until it is ready, or fix it in v1, " + remedyRunAgain
+	remedyPMMVersionUnknown     = "Make sure that the PMM server is PMM 3, which v2 requires, and that v1 can reach it."
 	remedyPerconaClusterMissing = "Find out in v1 why it is missing: v1 recreates it while the database's operator runs. " +
 		"Then run assess again."
 	remedySplitHorizonDNS = "None: v1 can't turn split-horizon DNS off for an existing database, so the installation stays on v1 " +
@@ -56,14 +60,12 @@ const (
 func checkEngine(_ *Input, db *inventory.Database) []Finding {
 	gvk, ok := db.Engine.PerconaGVK()
 	if !ok {
-		return []Finding{blocker(UnknownEngine,
-			fmt.Sprintf("The database's engine, %q, isn't one of v1's, so no v2 provider can take it over.", db.Engine),
-			"None: v1's engines are pxc, psmdb and postgresql. Check the DatabaseCluster's spec.engine.type.")}
+		msg := fmt.Sprintf("The database's engine, %q, isn't one of v1's, so no v2 provider can take it over.", db.Engine)
+		return []Finding{blocker(UnknownEngine, msg, remedyUnknownEngine)}
 	}
 	if db.Percona == nil {
-		return []Finding{blocker(PerconaClusterMissing,
-			fmt.Sprintf("The %s v1 renders the database into doesn't exist, so there is no cluster for v2 to take over.", gvk.Kind),
-			remedyPerconaClusterMissing)}
+		msg := fmt.Sprintf("The %s v1 renders the database into doesn't exist, so there is no cluster for v2 to take over.", gvk.Kind)
+		return []Finding{blocker(PerconaClusterMissing, msg, remedyPerconaClusterMissing)}
 	}
 	return nil
 }
@@ -72,8 +74,7 @@ func checkEngine(_ *Input, db *inventory.Database) []Finding {
 // over running databases only.
 func checkRunning(_ *Input, db *inventory.Database) []Finding {
 	if db.Paused {
-		return []Finding{blocker(Paused, "The database is paused.",
-			"Resume it in v1 and wait until it is ready, "+remedyRunAgain)}
+		return []Finding{blocker(Paused, "The database is paused.", remedyPaused)}
 	}
 	var problems []string
 	if !db.Ready() {
@@ -93,18 +94,16 @@ func checkRunning(_ *Input, db *inventory.Database) []Finding {
 	if len(problems) == 0 {
 		return nil
 	}
-	return []Finding{blocker(NotReady,
-		"The database isn't ready: "+strings.Join(problems, ", and ")+".",
-		"Wait until it is ready, or fix it in v1, "+remedyRunAgain)}
+	msg := "The database isn't ready: " + strings.Join(problems, ", and ") + "."
+	return []Finding{blocker(NotReady, msg, remedyNotReady)}
 }
 
 func checkSplitHorizonDNS(_ *Input, db *inventory.Database) []Finding {
 	if db.SplitHorizonDNSConfigName == "" {
 		return nil
 	}
-	return []Finding{blocker(SplitHorizonDNS,
-		fmt.Sprintf("The database uses split-horizon DNS, with SplitHorizonDNSConfig %s, which v2 doesn't support.", db.SplitHorizonDNSConfigName),
-		remedySplitHorizonDNS)}
+	msg := fmt.Sprintf("The database uses split-horizon DNS, with SplitHorizonDNSConfig %s, which v2 doesn't support.", db.SplitHorizonDNSConfigName)
+	return []Finding{blocker(SplitHorizonDNS, msg, remedySplitHorizonDNS)}
 }
 
 // checkAzureBackupStorage blocks on the Azure storages the database writes
@@ -116,10 +115,10 @@ func checkAzureBackupStorage(in *Input, db *inventory.Database) []Finding {
 		if !isAzure(in.Inventory, db.Namespace, name) {
 			continue
 		}
-		out = append(out, blocker(AzureBackupStorage,
-			fmt.Sprintf("The database writes to BackupStorage %s, which is Azure Blob Storage, with its %s. v2 doesn't support Azure Blob Storage.",
-				name, strings.Join(storageUses(db, name), " and ")),
-			remedyAzureBackupStorage))
+		uses := strings.Join(storageUses(db, name), " and ")
+		msg := fmt.Sprintf("The database writes to BackupStorage %s, which is Azure Blob Storage, with its %s. ", name, uses) +
+			"v2 doesn't support Azure Blob Storage."
+		out = append(out, blocker(AzureBackupStorage, msg, remedyAzureBackupStorage))
 	}
 	return out
 }
@@ -145,11 +144,12 @@ func checkAzureBackups(in *Input, db *inventory.Database) []Finding {
 		if len(backups) == 1 {
 			are, them, their = "is", "it", "Its"
 		}
-		out = append(out, warning(AzureBackups,
-			fmt.Sprintf("%s of the database (%s) %s kept in BackupStorage %s, which is Azure Blob Storage. v2 won't list %s or restore "+
-				"from %s. %s data stays in the Azure container %s: the upgrade doesn't touch it.",
-				plural(len(backups), "backup"), listNames(backups), are, name, them, them, their, bs.Bucket),
-			remedyAzureBackups))
+		kept := fmt.Sprintf("%s of the database (%s) %s kept in BackupStorage %s, which is Azure Blob Storage.",
+			plural(len(backups), "backup"), listNames(backups), are, name,
+		)
+		unused := fmt.Sprintf("v2 won't list %s or restore from %s.", them, them)
+		stays := fmt.Sprintf("%s data stays in the Azure container %s: the upgrade doesn't touch it.", their, bs.Bucket)
+		out = append(out, warning(AzureBackups, kept+" "+unused+" "+stays, remedyAzureBackups))
 	}
 	return out
 }
@@ -166,14 +166,15 @@ func checkMonitoring(in *Input, db *inventory.Database) []Finding {
 	major, ok := pmmMajor(mc.PMMServerVersion)
 	switch {
 	case !ok:
-		return []Finding{warning(PMMVersionUnknown,
-			fmt.Sprintf("The database is monitored with MonitoringConfig %s, but v1 couldn't read the version of its PMM server, %s.", mc.Name, mc.URL),
-			"Make sure that the PMM server is PMM 3, which v2 requires, and that v1 can reach it.")}
+		msg := fmt.Sprintf("The database is monitored with MonitoringConfig %s, but v1 couldn't read the version of its PMM server, %s.",
+			mc.Name, mc.URL,
+		)
+		return []Finding{warning(PMMVersionUnknown, msg, remedyPMMVersionUnknown)}
 	case major < minPMMMajor:
-		return []Finding{blocker(PMM2Monitoring,
-			fmt.Sprintf("The database is monitored with MonitoringConfig %s, of PMM server %s, version %s. v2 supports PMM 3 only.",
-				mc.Name, mc.URL, mc.PMMServerVersion),
-			remedyPMM2Monitoring)}
+		msg := fmt.Sprintf("The database is monitored with MonitoringConfig %s, of PMM server %s, version %s. v2 supports PMM 3 only.",
+			mc.Name, mc.URL, mc.PMMServerVersion,
+		)
+		return []Finding{blocker(PMM2Monitoring, msg, remedyPMM2Monitoring)}
 	default:
 		return nil
 	}
@@ -185,9 +186,8 @@ func checkOperationsInProgress(in *Input, db *inventory.Database) []Finding {
 		if !o.inProgress || o.DatabaseKey() != db.Key() {
 			continue
 		}
-		out = append(out, blocker(o.code,
-			fmt.Sprintf("%s %s is in progress (%s).", o.kind, o.Name, o.state()),
-			remedyOperationInProgress))
+		msg := fmt.Sprintf("%s %s is in progress (%s).", o.kind, o.Name, o.state())
+		out = append(out, blocker(o.code, msg, remedyOperationInProgress))
 	}
 	return out
 }
@@ -215,7 +215,7 @@ func storageUses(db *inventory.Database, name string) []string {
 // keptBackups returns the names of the backups of db that v1 finished
 // without failing, by the BackupStorage they are kept in.
 func keptBackups(inv *inventory.Inventory, db *inventory.Database) map[string][]string {
-	byStorage := map[string][]string{}
+	byStorage := make(map[string][]string)
 	for i := range inv.Backups {
 		b := &inv.Backups[i]
 		if b.DatabaseKey() == db.Key() && !b.InProgress() && b.State != backupFailed && b.BackupStorageName != "" {

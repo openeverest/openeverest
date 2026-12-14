@@ -240,7 +240,7 @@ func (a *Assessment) settle() {
 	slices.SortStableFunc(a.Findings, bySeverity)
 	a.Blocked = hasBlocker(a.Findings)
 
-	blockedEngines := map[inventory.Engine]bool{}
+	blockedEngines := make(map[inventory.Engine]bool)
 	for i := range a.Engines {
 		e := &a.Engines[i]
 		slices.SortStableFunc(e.Findings, bySeverity)

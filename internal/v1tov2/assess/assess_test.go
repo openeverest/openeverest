@@ -171,16 +171,18 @@ func TestAssessInstallation(t *testing.T) {
 	a := assessObjects(t, installation(t))
 	assert.False(t, a.Blocked)
 	assert.Empty(t, findings(a))
-	assert.Equal(t, []EngineResult{
+	wantEngines := []EngineResult{
 		{Engine: inventory.EnginePostgreSQL, OperatorVersions: []string{"3.1.0"}, Findings: []Finding{}},
 		{Engine: inventory.EnginePSMDB, OperatorVersions: []string{"1.23.1"}, Findings: []Finding{}},
 		{Engine: inventory.EnginePXC, OperatorVersions: []string{"1.20.0"}, Findings: []Finding{}},
-	}, a.Engines)
-	assert.Equal(t, []DatabaseResult{
+	}
+	assert.Equal(t, wantEngines, a.Engines)
+	wantDatabases := []DatabaseResult{
 		{Namespace: "everest", Name: "mig-pg", Engine: inventory.EnginePostgreSQL, EngineVersion: "17.11.1-3", CRVersion: "3.1.0", Status: "ready", Findings: []Finding{}},
 		{Namespace: "everest", Name: "mig-psmdb", Engine: inventory.EnginePSMDB, EngineVersion: "7.0.43-23", CRVersion: "1.23.1", Status: "ready", Findings: []Finding{}},
 		{Namespace: "everest", Name: "mig-pxc", Engine: inventory.EnginePXC, EngineVersion: "8.4.8-8.1", CRVersion: "1.20.0", Status: "ready", Findings: []Finding{}},
-	}, a.Databases)
+	}
+	assert.Equal(t, wantDatabases, a.Databases)
 	require.NotNil(t, a.Inventory)
 	assert.Equal(t, "1.17.1", a.Inventory.Release.ChartVersion)
 }
@@ -215,9 +217,9 @@ func TestChecks(t *testing.T) {
 			name: "a failed v1 upgrade",
 			objects: func(t *testing.T) objects {
 				t.Helper()
-				return installation(t).withReleases(t,
-					v1test.NewHelmRelease(v1test.ReleaseName, 1, release.StatusDeployed, "1.17.0"),
-					v1test.NewHelmRelease(v1test.ReleaseName, 2, release.StatusFailed, "1.17.1"))
+				deployed := v1test.NewHelmRelease(v1test.ReleaseName, 1, release.StatusDeployed, "1.17.0")
+				failed := v1test.NewHelmRelease(v1test.ReleaseName, 2, release.StatusFailed, "1.17.1")
+				return installation(t).withReleases(t, deployed, failed)
 			},
 			want:    []found{{installationScope, ReleaseNotDeployed, Blocker}},
 			message: "revision 2, of v1 1.17.1, is failed, not deployed",

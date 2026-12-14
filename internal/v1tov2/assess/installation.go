@@ -34,24 +34,31 @@ const (
 	remedyRunAgain  = "then run assess again."
 	remedyNoRelease = "If v1 is installed in another namespace or under another release name, run the tool with --namespace " +
 		"and --release. The tool upgrades v1 installed with Helm, as everestctl installs it."
+	remedyReleaseNotDeployed = "Finish or roll back the v1 install or upgrade, so that the release is deployed, " + remedyRunAgain
+	remedyV1VersionUnknown   = "Check that the release is of OpenEverest v1's chart, everest, and pass the name of that release " +
+		"with --release."
+	remedyV1TooOld    = "Upgrade v1 to " + MinV1Version + " or later with everestctl upgrade, " + remedyRunAgain
 	remedyNoDatabases = "Nothing to do: the upgrade replaces v1 with v2 all the same. If you expected databases, check that " +
 		"their namespaces have the label " + inventory.DBNamespaceLabel + "=" + inventory.DBNamespaceLabelValue + "."
+	remedyUnusedAzureBackupStorage = "Nothing to do. To keep backups in v2, use S3 storage there."
+	remedyUnusedPMM2Monitoring     = "Nothing to do. To monitor databases in v2, upgrade the PMM server to PMM 3, or use another " +
+		"PMM 3 server there."
 )
 
 func checkRelease(in *Input) []Finding {
 	inv := in.Inventory
 	rel := inv.Release
 	if rel == nil {
-		return []Finding{blocker(NoRelease,
-			fmt.Sprintf("There is no Helm release %s in %s, so the tool can't tell whether OpenEverest v1 is installed there, or which version.",
-				in.ReleaseName, inv.Namespace),
-			remedyNoRelease)}
+		msg := fmt.Sprintf("There is no Helm release %s in %s, so the tool can't tell whether OpenEverest v1 is installed there, or which version.",
+			in.ReleaseName, inv.Namespace,
+		)
+		return []Finding{blocker(NoRelease, msg, remedyNoRelease)}
 	}
 	if rel.Status != releaseDeployed {
-		return []Finding{blocker(ReleaseNotDeployed,
-			fmt.Sprintf("The latest revision of Helm release %s in %s, revision %d, of v1 %s, is %s, not deployed.",
-				rel.Name, rel.Namespace, rel.Revision, rel.ChartVersion, rel.Status),
-			"Finish or roll back the v1 install or upgrade, so that the release is deployed, "+remedyRunAgain)}
+		msg := fmt.Sprintf("The latest revision of Helm release %s in %s, revision %d, of v1 %s, is %s, not deployed.",
+			rel.Name, rel.Namespace, rel.Revision, rel.ChartVersion, rel.Status,
+		)
+		return []Finding{blocker(ReleaseNotDeployed, msg, remedyReleaseNotDeployed)}
 	}
 	return nil
 }
@@ -63,15 +70,14 @@ func checkV1Version(in *Input) []Finding {
 	}
 	v, err := goversion.NewVersion(rel.ChartVersion)
 	if err != nil {
-		return []Finding{blocker(V1VersionUnknown,
-			fmt.Sprintf("The chart version of Helm release %s, %q, isn't a version, so the tool can't tell which version of v1 it is.",
-				rel.Name, rel.ChartVersion),
-			"Check that the release is of OpenEverest v1's chart, everest, and pass the name of that release with --release.")}
+		msg := fmt.Sprintf("The chart version of Helm release %s, %q, isn't a version, so the tool can't tell which version of v1 it is.",
+			rel.Name, rel.ChartVersion,
+		)
+		return []Finding{blocker(V1VersionUnknown, msg, remedyV1VersionUnknown)}
 	}
 	if v.LessThan(goversion.Must(goversion.NewVersion(MinV1Version))) {
-		return []Finding{blocker(V1TooOld,
-			fmt.Sprintf("OpenEverest v1 %s is older than %s, the oldest version the tool upgrades.", rel.ChartVersion, MinV1Version),
-			fmt.Sprintf("Upgrade v1 to %s or later with everestctl upgrade, %s", MinV1Version, remedyRunAgain))}
+		msg := fmt.Sprintf("OpenEverest v1 %s is older than %s, the oldest version the tool upgrades.", rel.ChartVersion, MinV1Version)
+		return []Finding{blocker(V1TooOld, msg, remedyV1TooOld)}
 	}
 	return nil
 }
@@ -85,9 +91,8 @@ func checkDatabasesExist(in *Input) []Finding {
 	if len(inv.DBNamespaces) > 0 {
 		namespaces = strings.Join(inv.DBNamespaces, ", ")
 	}
-	return []Finding{warning(NoDatabases,
-		fmt.Sprintf("v1 manages no databases. Its DB namespaces: %s.", namespaces),
-		remedyNoDatabases)}
+	msg := fmt.Sprintf("v1 manages no databases. Its DB namespaces: %s.", namespaces)
+	return []Finding{warning(NoDatabases, msg, remedyNoDatabases)}
 }
 
 func checkUnusedAzureBackupStorages(in *Input) []Finding {
@@ -97,10 +102,9 @@ func checkUnusedAzureBackupStorages(in *Input) []Finding {
 		if bs.Type != inventory.BackupStorageTypeAzure || backupStorageUsed(inv, bs.Namespace, bs.Name) {
 			continue
 		}
-		out = append(out, warning(UnusedAzureBackupStorage,
-			fmt.Sprintf("BackupStorage %s/%s is Azure Blob Storage, which v2 doesn't support. No database uses it, so it isn't carried over to v2.",
-				bs.Namespace, bs.Name),
-			"Nothing to do. To keep backups in v2, use S3 storage there."))
+		msg := fmt.Sprintf("BackupStorage %s/%s is Azure Blob Storage, which v2 doesn't support. ", bs.Namespace, bs.Name) +
+			"No database uses it, so it isn't carried over to v2."
+		out = append(out, warning(UnusedAzureBackupStorage, msg, remedyUnusedAzureBackupStorage))
 	}
 	return out
 }
@@ -112,10 +116,10 @@ func checkUnusedPMM2Monitoring(in *Input) []Finding {
 		if major, ok := pmmMajor(mc.PMMServerVersion); !ok || major >= minPMMMajor || monitoringConfigUsed(inv, mc.Namespace, mc.Name) {
 			continue
 		}
-		out = append(out, warning(UnusedPMM2Monitoring,
-			fmt.Sprintf("MonitoringConfig %s/%s is of PMM server %s, version %s; v2 supports PMM 3 only. No database uses it, so it isn't carried over to v2.",
-				mc.Namespace, mc.Name, mc.URL, mc.PMMServerVersion),
-			"Nothing to do. To monitor databases in v2, upgrade the PMM server to PMM 3, or use another PMM 3 server there."))
+		msg := fmt.Sprintf("MonitoringConfig %s/%s is of PMM server %s, version %s; v2 supports PMM 3 only. ",
+			mc.Namespace, mc.Name, mc.URL, mc.PMMServerVersion,
+		) + "No database uses it, so it isn't carried over to v2."
+		out = append(out, warning(UnusedPMM2Monitoring, msg, remedyUnusedPMM2Monitoring))
 	}
 	return out
 }
@@ -133,9 +137,8 @@ func checkOrphanOperations(in *Input) []Finding {
 		if !o.inProgress || databases[o.DatabaseKey()] {
 			continue
 		}
-		out = append(out, blocker(o.code,
-			fmt.Sprintf("%s %s of database %s, which doesn't exist, is in progress (%s).", o.kind, o.Key(), o.Database, o.state()),
-			remedyOperationInProgress))
+		msg := fmt.Sprintf("%s %s of database %s, which doesn't exist, is in progress (%s).", o.kind, o.Key(), o.Database, o.state())
+		out = append(out, blocker(o.code, msg, remedyOperationInProgress))
 	}
 	return out
 }
