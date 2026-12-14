@@ -230,12 +230,25 @@ build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols
 V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
 	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
 	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everest-v1-to-v2'
+# Where build-v1-to-v2 writes the binary; release-v1-to-v2 sets it per platform.
+V1_TO_V2_BIN = $(LOCALBIN)/everest-v1-to-v2
+# The GOOS/GOARCH pairs release-v1-to-v2 builds, which the Release workflow
+# attaches to the GitHub release of every core release.
+V1_TO_V2_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
 .PHONY: build-v1-to-v2
 build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
 build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
 	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(LOCALBIN)/everest-v1-to-v2" ./cmd/everest-v1-to-v2
+	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/everest-v1-to-v2
+
+.PHONY: release-v1-to-v2
+release-v1-to-v2: ## Build everest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/everest-v1-to-v2-<os>-<arch>. (Use for building release only!)
+	@set -e; for platform in $(V1_TO_V2_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; \
+		$(MAKE) --no-print-directory build-v1-to-v2 GOOS=$$os GOARCH=$$arch \
+			V1_TO_V2_BIN="$(CWD)/dist/everest-v1-to-v2-$$os-$$arch"; \
+	done
 
 UI_DIR = $(CWD)/ui
 .PHONY: build-ui
