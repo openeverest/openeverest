@@ -121,10 +121,14 @@ func instanceBackupPath(
 }
 
 // newContext returns the Context the runtime hands provider for in, with
-// the provider's backup path style.
-func newContext(ctx context.Context, c client.Client, in *v1alpha1.Instance, provider any, providerName string) *controller.Context {
+// the provider's backup path style. Apply reads owner references through
+// reader, which must not be a cache; nil means c.
+func newContext(ctx context.Context, c client.Client, reader client.Reader, in *v1alpha1.Instance, provider any, providerName string) *controller.Context {
 	cc := controller.NewContext(ctx, c, in, providerName)
 	cc.SetBackupPathStyle(controller.BackupPathStyleOf(provider))
+	if reader != nil {
+		cc.SetAPIReader(reader)
+	}
 	return cc
 }
 
