@@ -16,10 +16,6 @@ package rbac
 
 import (
 	"context"
-	"errors"
-	"maps"
-	"slices"
-	"strings"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
@@ -135,27 +131,9 @@ func (ir *itemReview) createMode(ctx context.Context) (*api.SelfAccessReviewCrea
 				return &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModeNone}, nil
 			}
 		}
-		create := &api.SelfAccessReviewCreate{Mode: mode.mode, Names: createNames(api.SelfAccessReviewCreateNamesAny)}
-		if scope != rbac.ScopeAll {
-			create.Names = createNames(api.SelfAccessReviewCreateNamesRestricted)
-			patterns, failure := ir.namePatterns(ctx, mode.action, cluster, namespace)
-			if failure != nil {
-				return nil, failure
-			}
-			if len(patterns) > 0 {
-				create.Patterns = &patterns
-			}
-		}
-		return create, nil
+		return &api.SelfAccessReviewCreate{Mode: mode.mode}, nil
 	}
 	return &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModeNone}, nil
-}
-
-// createNames returns a pointer to n, as a create mode holds it.
-//
-//nolint:modernize // go-consistent reads new(n) as a zero-value allocation
-func createNames(n api.SelfAccessReviewCreateNames) *api.SelfAccessReviewCreateNames {
-	return &n
 }
 
 // presetReadable reports whether the caller may read a preset that applies
@@ -187,26 +165,4 @@ func (ir *itemReview) presetReadable(ctx context.Context, cluster, namespace str
 		}
 	}
 	return false, nil, nil
-}
-
-// namePatterns returns the name patterns of the caller's grants of action
-// on the item's resource in namespace of cluster, for display. An
-// authorizer that can't list grants gives none.
-func (ir *itemReview) namePatterns(ctx context.Context, action, cluster, namespace string) ([]string, *api.SelfAccessReviewError) {
-	grants, err := ir.authorizer.Grants(ctx, ir.user)
-	switch {
-	case errors.Is(err, rbac.ErrGrantsUnavailable):
-		return nil, nil
-	case err != nil:
-		return nil, policyError(err)
-	}
-	found := make(map[string]bool)
-	for _, g := range grants {
-		segments := strings.Split(g.Object, "/")
-		if len(segments) == 3 && rbac.MatchesSegment(g.Resource, ir.resource) && rbac.MatchesSegment(g.Action, action) &&
-			rbac.MatchesSegment(segments[0], cluster) && rbac.MatchesSegment(segments[1], namespace) {
-			found[segments[2]] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(found)), nil
 }

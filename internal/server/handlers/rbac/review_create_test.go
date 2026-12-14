@@ -57,30 +57,28 @@ func TestReview_CreateMode(t *testing.T) {
 		want    *api.SelfAccessReviewCreate
 	}{
 		{
-			name:   "full, any name",
+			name:   "full",
 			policy: []string{"p, alice, instances, create, prod/dev/*"},
 			params: params("cluster", "prod", "namespace", "dev"),
-			want:   &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModeFull, Names: createNames(api.SelfAccessReviewCreateNamesAny)},
+			want:   &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModeFull},
 		},
 		{
-			name:   "full, with the names the grants allow",
-			policy: []string{"p, alice, instances, create, prod/dev/team-*", "p, alice, instances, *, prod/*/legacy"},
+			name:   "full, for some names only",
+			policy: []string{"p, alice, instances, create, prod/dev/team-*"},
 			params: params("cluster", "prod", "namespace", "dev"),
-			want: &api.SelfAccessReviewCreate{
-				Mode: api.SelfAccessReviewCreateModeFull, Names: createNames(api.SelfAccessReviewCreateNamesRestricted), Patterns: &[]string{"legacy", "team-*"},
-			},
+			want:   &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModeFull},
 		},
 		{
 			name:   "presets only, from an instance preset in the namespace",
 			policy: presetOnly,
 			params: params("cluster", "prod", "namespace", "team-b"),
-			want:   &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModePresetOnly, Names: createNames(api.SelfAccessReviewCreateNamesAny)},
+			want:   &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModePresetOnly},
 		},
 		{
 			name:   "presets only, from a cluster preset",
 			policy: []string{"p, alice, instances, create-from-preset, prod/dev/*", "p, alice, cluster-instance-presets, read, prod/*"},
 			params: params("cluster", "prod", "namespace", "dev"),
-			want:   &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModePresetOnly, Names: createNames(api.SelfAccessReviewCreateNamesAny)},
+			want:   &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModePresetOnly},
 		},
 		{
 			name:   "none, with no preset the caller may read",
