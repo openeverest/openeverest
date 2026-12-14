@@ -1,0 +1,38 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DatabaseCluster
+metadata:
+  name: mongo-shard
+  namespace: team-b
+  uid: 7a1e9c44-2f6d-4b8e-a3c5-91d0e6f2b7c8
+spec:
+  engine:
+    type: psmdb
+    version: 8.0.32-14
+    replicas: 3
+    resources:
+      cpu: "1"
+      memory: 2G
+    storage:
+      class: standard
+      size: 20Gi
+    userSecretsName: mongo-shard-creds
+  proxy:
+    type: mongos
+    replicas: 2
+    expose:
+      type: LoadBalancer
+      ipSourceRanges:
+      - 203.0.113.0/24
+      loadBalancerConfigName: internal-lb
+    resources:
+      cpu: 600m
+      memory: 1G
+  sharding:
+    enabled: true
+    shards: 2
+    configServer:
+      replicas: 3
+  podSchedulingPolicyName: zones-psmdb
+status:
+  crVersion: 1.23.1
+  status: ready

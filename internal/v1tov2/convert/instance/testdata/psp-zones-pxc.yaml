@@ -1,0 +1,24 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: PodSchedulingPolicy
+metadata:
+  name: zones-pxc
+spec:
+  engineType: pxc
+  affinityConfig:
+    pxc:
+      engine:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: pxc
+                app.kubernetes.io/instance: pxc-sql
+            topologyKey: topology.kubernetes.io/zone
+      proxy:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - preference:
+              matchExpressions:
+              - key: node-role.example.com/proxy
+                operator: Exists
+            weight: 50
