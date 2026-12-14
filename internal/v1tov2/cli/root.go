@@ -112,17 +112,23 @@ func (a *app) rootCommand() *cobra.Command {
 
 	f := root.PersistentFlags()
 	f.StringVar(&a.opts.Kubeconfig, "kubeconfig", "",
-		"path to the kubeconfig file; by default $KUBECONFIG, or ~/.kube/config")
+		"path to the kubeconfig file; by default $KUBECONFIG, or ~/.kube/config",
+	)
 	f.StringVar(&a.opts.Context, "context", "",
-		"kubeconfig context to use instead of the current one")
+		"kubeconfig context to use instead of the current one",
+	)
 	f.StringVar(&a.opts.Namespace, "namespace", defaultNamespace,
-		"namespace OpenEverest v1 is installed in")
+		"namespace OpenEverest v1 is installed in",
+	)
 	f.StringVar(&a.opts.Release, "release", defaultRelease,
-		"name of the OpenEverest v1 Helm release")
+		"name of the OpenEverest v1 Helm release",
+	)
 	f.StringVar(&a.opts.Workdir, "workdir", "",
-		"directory for the reports and the files the phases write; by default ./"+Name+"-<context>, after the kubeconfig context")
+		"directory for the reports and the files the phases write; by default ./"+Name+"-<context>, after the kubeconfig context",
+	)
 	f.BoolVar(&a.opts.Force, "force", false,
-		"proceed despite blockers")
+		"proceed despite blockers",
+	)
 
 	root.AddGroup(&cobra.Group{ID: phaseGroup, Title: "Phases, in order:"})
 	for _, p := range a.phases {

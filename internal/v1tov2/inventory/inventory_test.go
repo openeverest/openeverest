@@ -154,10 +154,12 @@ func v1Objects(t *testing.T) []client.Object {
 	t.Helper()
 	objs := releaseSecrets(t,
 		newHelmRelease(releaseName, 1, release.StatusSuperseded, "1.17.0"),
-		newHelmRelease(releaseName, 2, release.StatusDeployed, "1.17.1"))
+		newHelmRelease(releaseName, 2, release.StatusDeployed, "1.17.1"),
+	)
 	objs = append(objs,
 		namespace(systemNamespace, nil),
-		namespace(dbNamespace, map[string]string{DBNamespaceLabel: DBNamespaceLabelValue}))
+		namespace(dbNamespace, map[string]string{DBNamespaceLabel: DBNamespaceLabelValue}),
+	)
 	for _, e := range []string{"pxc", "psmdb", "pg"} {
 		objs = append(objs, fixture(t, "dc-"+e+".yaml"), fixture(t, "cr-"+e+".yaml"), fixture(t, "csv-"+e+".yaml"))
 	}

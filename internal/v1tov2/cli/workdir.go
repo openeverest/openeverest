@@ -43,13 +43,14 @@ func defaultWorkdir(o kube.Options) (string, error) {
 // that aren't safe in a file name, such as the / and : of an EKS context's
 // ARN, become _.
 func workdirFor(kubeContext string) string {
-	safe := strings.Map(func(r rune) rune {
-		switch {
-		case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', '0' <= r && r <= '9', r == '.', r == '-', r == '_':
-			return r
-		default:
-			return '_'
-		}
-	}, kubeContext)
-	return Name + "-" + safe
+	return Name + "-" + strings.Map(fileNameRune, kubeContext)
+}
+
+func fileNameRune(r rune) rune {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+		return r
+	default:
+		return '_'
+	}
 }

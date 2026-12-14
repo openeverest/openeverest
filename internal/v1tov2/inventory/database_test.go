@@ -85,10 +85,11 @@ func TestNewDatabase(t *testing.T) {
 			fixture: "dc-pxc.yaml",
 			mutate: func(t *testing.T, dc *unstructured.Unstructured) {
 				t.Helper()
-				set(t, dc, []any{
+				schedules := []any{
 					map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "retentionCopies": int64(7), "backupStorageName": "s3-a"},
 					map[string]any{"name": "hourly", "enabled": false, "schedule": "0 * * * *", "backupStorageName": "s3-b"},
-				}, "spec", "backup", "schedules")
+				}
+				set(t, dc, schedules, "spec", "backup", "schedules")
 				set(t, dc, map[string]any{"enabled": true, "backupStorageName": "s3-a", "uploadIntervalSec": int64(300)}, "spec", "backup", "pitr")
 				set(t, dc, "pmm", "spec", "monitoring", "monitoringConfigName")
 				set(t, dc, "everest-default-mysql", "spec", "podSchedulingPolicyName")
@@ -97,13 +98,14 @@ func TestNewDatabase(t *testing.T) {
 			},
 			check: func(t *testing.T, db *Database) {
 				t.Helper()
-				assert.Equal(t, Backup{
+				want := Backup{
 					Schedules: []BackupSchedule{
 						{Name: "daily", Enabled: true, Schedule: "0 0 * * *", RetentionCopies: 7, BackupStorageName: "s3-a"},
 						{Name: "hourly", Schedule: "0 * * * *", BackupStorageName: "s3-b"},
 					},
 					PITR: PITR{Enabled: true, BackupStorageName: "s3-a", UploadIntervalSec: 300},
-				}, db.Backup)
+				}
+				assert.Equal(t, want, db.Backup)
 				assert.Equal(t, []string{"s3-a", "s3-b"}, db.BackupStorageNames())
 				assert.Equal(t, "pmm", db.MonitoringConfigName)
 				assert.Equal(t, "everest-default-mysql", db.PodSchedulingPolicyName)
@@ -125,9 +127,8 @@ func TestNewDatabase(t *testing.T) {
 			fixture: "dc-pg.yaml",
 			mutate: func(t *testing.T, dc *unstructured.Unstructured) {
 				t.Helper()
-				set(t, dc, []any{
-					map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "backupStorageName": "s3-a"},
-				}, "spec", "backup", "schedules")
+				daily := map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "backupStorageName": "s3-a"}
+				set(t, dc, []any{daily}, "spec", "backup", "schedules")
 				set(t, dc, map[string]any{"enabled": true, "backupStorageName": "s3-pitr"}, "spec", "backup", "pitr")
 			},
 			check: func(t *testing.T, db *Database) {
@@ -140,9 +141,8 @@ func TestNewDatabase(t *testing.T) {
 			fixture: "dc-pg.yaml",
 			mutate: func(t *testing.T, dc *unstructured.Unstructured) {
 				t.Helper()
-				set(t, dc, []any{
-					map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "backupStorageName": "s3-a"},
-				}, "spec", "backup", "schedules")
+				daily := map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "backupStorageName": "s3-a"}
+				set(t, dc, []any{daily}, "spec", "backup", "schedules")
 				set(t, dc, map[string]any{"enabled": false, "backupStorageName": "s3-pitr"}, "spec", "backup", "pitr")
 			},
 			check: func(t *testing.T, db *Database) {

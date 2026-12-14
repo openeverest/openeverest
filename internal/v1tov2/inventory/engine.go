@@ -14,9 +14,7 @@
 
 package inventory
 
-import (
-	"k8s.io/apimachinery/pkg/runtime/schema"
-)
+import "k8s.io/apimachinery/pkg/runtime/schema"
 
 // Engine is a database engine of v1: the spec.engine.type of a
 // DatabaseCluster.
