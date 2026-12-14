@@ -276,6 +276,73 @@ describe('SelfAccessReviewClient', () => {
     }
   });
 
+  it('accepts create mode metadata on a scope answer', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve({
+        revision: 'revision-a',
+        items: body.items.map(({ id }) => ({
+          id,
+          scope: 'none',
+          create: {
+            mode: 'presetOnly',
+            names: 'restricted',
+            patterns: ['team-*'],
+          },
+        })),
+      })
+    );
+    const reviews = client(transport);
+
+    await expect(
+      reviews.review({
+        operation: 'createInstance',
+        params: { cluster: 'main', namespace: 'dev' },
+      })
+    ).resolves.toMatchObject({
+      scope: 'none',
+      create: { mode: 'presetOnly', names: 'restricted' },
+    });
+  });
+
+  it('rejects invalid or misplaced create metadata', async () => {
+    const variants: SelfAccessReviewResponse['items'][] = [
+      [
+        {
+          id: 'review-1',
+          decision: 'allowed',
+          create: { mode: 'full', names: 'any' },
+        },
+      ],
+      [
+        {
+          id: 'review-1',
+          scope: 'none',
+          create: { mode: 'none', names: 'any' },
+        },
+      ],
+      [
+        {
+          id: 'review-1',
+          scope: 'none',
+          create: { mode: 'presetOnly', names: 'restricted', patterns: [] },
+        },
+      ],
+    ];
+
+    for (const items of variants) {
+      const transport = vi.fn<SelfAccessReviewTransport>(() =>
+        Promise.resolve({ revision: 'revision-a', items })
+      );
+      const reviews = client(transport);
+      await expect(
+        reviews.review({
+          operation: 'createInstance',
+          params: { cluster: 'main', namespace: 'dev' },
+        })
+      ).rejects.toBeInstanceOf(SelfAccessReviewContractError);
+    }
+  });
+
   it('does not apply a revision from a malformed response', async () => {
     let revision = 'revision-a';
     const transport = vi

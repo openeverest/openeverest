@@ -89,6 +89,50 @@ const stableKey = (request: OperationReviewRequest) =>
 const isAnswerAnError = (answer: SelfAccessReviewAnswer) =>
   answer.decision === 'error';
 
+type CreateMetadata = NonNullable<
+  SelfAccessReviewResponse['items'][number]['create']
+>;
+
+const validateCreateMetadata = (id: string, create: CreateMetadata) => {
+  if (!['full', 'presetOnly', 'none'].includes(create.mode)) {
+    throw new SelfAccessReviewContractError(
+      `Unknown create mode for access review answer "${id}"`
+    );
+  }
+  if (create.mode === 'none') {
+    if (create.names !== undefined || create.patterns !== undefined) {
+      throw new SelfAccessReviewContractError(
+        `Create mode "none" for access review answer "${id}" must not contain name rules`
+      );
+    }
+    return;
+  }
+  if (create.names === undefined) {
+    throw new SelfAccessReviewContractError(
+      `Create metadata for access review answer "${id}" must contain name availability`
+    );
+  }
+  if (!['any', 'restricted'].includes(create.names)) {
+    throw new SelfAccessReviewContractError(
+      `Unknown create name availability for access review answer "${id}"`
+    );
+  }
+  if (create.names === 'any' && create.patterns !== undefined) {
+    throw new SelfAccessReviewContractError(
+      `Create metadata with any name for access review answer "${id}" must not contain patterns`
+    );
+  }
+  if (
+    create.names === 'restricted' &&
+    (!create.patterns?.length ||
+      create.patterns.some((pattern) => pattern.length === 0))
+  ) {
+    throw new SelfAccessReviewContractError(
+      `Restricted create metadata for access review answer "${id}" must contain name patterns`
+    );
+  }
+};
+
 function validateAnswer(
   answer: SelfAccessReviewResponse['items'][number],
   expectedIds: Set<string>
@@ -123,31 +167,55 @@ function validateAnswer(
   }
   if (
     answer.decision === 'allowed' &&
-    (answer.reasons || answer.conditions || answer.error)
+    (answer.reasons || answer.conditions || answer.create || answer.error)
   ) {
     throw new SelfAccessReviewContractError(
       `Allowed access review answer "${answer.id}" must not contain denial details`
     );
   }
-  if (answer.decision === 'denied' && !answer.reasons?.length) {
-    throw new SelfAccessReviewContractError(
-      `Denied access review answer "${answer.id}" must contain reasons`
-    );
+  if (answer.decision === 'denied') {
+    if (!answer.reasons?.length) {
+      throw new SelfAccessReviewContractError(
+        `Denied access review answer "${answer.id}" must contain reasons`
+      );
+    }
+    if (answer.conditions || answer.create || answer.error) {
+      throw new SelfAccessReviewContractError(
+        `Denied access review answer "${answer.id}" must not contain unrelated details`
+      );
+    }
   }
-  if (answer.decision === 'conditional' && !answer.conditions?.length) {
-    throw new SelfAccessReviewContractError(
-      `Conditional access review answer "${answer.id}" must contain conditions`
-    );
+  if (answer.decision === 'conditional') {
+    if (!answer.conditions?.length) {
+      throw new SelfAccessReviewContractError(
+        `Conditional access review answer "${answer.id}" must contain conditions`
+      );
+    }
+    if (answer.reasons || answer.create || answer.error) {
+      throw new SelfAccessReviewContractError(
+        `Conditional access review answer "${answer.id}" must not contain unrelated details`
+      );
+    }
   }
-  if (answer.decision === 'error' && !answer.error) {
-    throw new SelfAccessReviewContractError(
-      `Error access review answer "${answer.id}" must contain an error`
-    );
+  if (answer.decision === 'error') {
+    if (!answer.error) {
+      throw new SelfAccessReviewContractError(
+        `Error access review answer "${answer.id}" must contain an error`
+      );
+    }
+    if (answer.reasons || answer.conditions || answer.create) {
+      throw new SelfAccessReviewContractError(
+        `Error access review answer "${answer.id}" must not contain unrelated details`
+      );
+    }
   }
   if (answer.scope !== undefined && (answer.reasons || answer.error)) {
     throw new SelfAccessReviewContractError(
       `Scope access review answer "${answer.id}" must not contain decision details`
     );
+  }
+  if (answer.scope !== undefined && answer.create !== undefined) {
+    validateCreateMetadata(answer.id, answer.create);
   }
 }
 
