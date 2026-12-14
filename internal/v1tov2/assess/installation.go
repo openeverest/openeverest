@@ -1,0 +1,144 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package assess
+
+import (
+	"fmt"
+	"strings"
+
+	goversion "github.com/hashicorp/go-version"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+)
+
+// MinV1Version is the oldest version of v1 the tool upgrades.
+const MinV1Version = "1.17.0"
+
+// releaseDeployed is the status of a Helm release revision that installed
+// or upgraded fine.
+const releaseDeployed = "deployed"
+
+const (
+	remedyRunAgain  = "then run assess again."
+	remedyNoRelease = "If v1 is installed in another namespace or under another release name, run the tool with --namespace " +
+		"and --release. The tool upgrades v1 installed with Helm, as everestctl installs it."
+	remedyReleaseNotDeployed = "Finish or roll back the v1 install or upgrade, so that the release is deployed, " + remedyRunAgain
+	remedyV1VersionUnknown   = "Check that the release is of OpenEverest v1's chart, everest, and pass the name of that release " +
+		"with --release."
+	remedyV1TooOld    = "Upgrade v1 to " + MinV1Version + " or later with everestctl upgrade, " + remedyRunAgain
+	remedyNoDatabases = "Nothing to do: the upgrade replaces v1 with v2 all the same. If you expected databases, check that " +
+		"their namespaces have the label " + inventory.DBNamespaceLabel + "=" + inventory.DBNamespaceLabelValue + "."
+	remedyUnusedAzureBackupStorage = "Nothing to do. To keep backups in v2, use S3 storage there."
+	remedyUnusedPMM2Monitoring     = "Nothing to do. To monitor databases in v2, upgrade the PMM server to PMM 3, or use another " +
+		"PMM 3 server there."
+)
+
+func checkRelease(in *Input) []Finding {
+	inv := in.Inventory
+	rel := inv.Release
+	if rel == nil {
+		msg := fmt.Sprintf("There is no Helm release %s in %s, so the tool can't tell whether OpenEverest v1 is installed there, or which version.",
+			in.ReleaseName, inv.Namespace,
+		)
+		return []Finding{blocker(NoRelease, msg, remedyNoRelease)}
+	}
+	if rel.Status != releaseDeployed {
+		msg := fmt.Sprintf("The latest revision of Helm release %s in %s, revision %d, of v1 %s, is %s, not deployed.",
+			rel.Name, rel.Namespace, rel.Revision, rel.ChartVersion, rel.Status,
+		)
+		return []Finding{blocker(ReleaseNotDeployed, msg, remedyReleaseNotDeployed)}
+	}
+	return nil
+}
+
+func checkV1Version(in *Input) []Finding {
+	rel := in.Inventory.Release
+	if rel == nil {
+		return nil
+	}
+	v, err := goversion.NewVersion(rel.ChartVersion)
+	if err != nil {
+		msg := fmt.Sprintf("The chart version of Helm release %s, %q, isn't a version, so the tool can't tell which version of v1 it is.",
+			rel.Name, rel.ChartVersion,
+		)
+		return []Finding{blocker(V1VersionUnknown, msg, remedyV1VersionUnknown)}
+	}
+	if v.LessThan(goversion.Must(goversion.NewVersion(MinV1Version))) {
+		msg := fmt.Sprintf("OpenEverest v1 %s is older than %s, the oldest version the tool upgrades.", rel.ChartVersion, MinV1Version)
+		return []Finding{blocker(V1TooOld, msg, remedyV1TooOld)}
+	}
+	return nil
+}
+
+func checkDatabasesExist(in *Input) []Finding {
+	inv := in.Inventory
+	if len(inv.Databases) > 0 {
+		return nil
+	}
+	namespaces := "none"
+	if len(inv.DBNamespaces) > 0 {
+		namespaces = strings.Join(inv.DBNamespaces, ", ")
+	}
+	msg := fmt.Sprintf("v1 manages no databases. Its DB namespaces: %s.", namespaces)
+	return []Finding{warning(NoDatabases, msg, remedyNoDatabases)}
+}
+
+func checkUnusedAzureBackupStorages(in *Input) []Finding {
+	inv := in.Inventory
+	var out []Finding
+	for _, bs := range inv.BackupStorages {
+		if bs.Type != inventory.BackupStorageTypeAzure || backupStorageUsed(inv, bs.Namespace, bs.Name) {
+			continue
+		}
+		msg := fmt.Sprintf("BackupStorage %s/%s is Azure Blob Storage, which v2 doesn't support. ", bs.Namespace, bs.Name) +
+			"No database uses it, so it isn't carried over to v2."
+		out = append(out, warning(UnusedAzureBackupStorage, msg, remedyUnusedAzureBackupStorage))
+	}
+	return out
+}
+
+func checkUnusedPMM2Monitoring(in *Input) []Finding {
+	inv := in.Inventory
+	var out []Finding
+	for _, mc := range inv.MonitoringConfigs {
+		if major, ok := pmmMajor(mc.PMMServerVersion); !ok || major >= minPMMMajor || monitoringConfigUsed(inv, mc.Namespace, mc.Name) {
+			continue
+		}
+		msg := fmt.Sprintf("MonitoringConfig %s/%s is of PMM server %s, version %s; v2 supports PMM 3 only. ",
+			mc.Namespace, mc.Name, mc.URL, mc.PMMServerVersion,
+		) + "No database uses it, so it isn't carried over to v2."
+		out = append(out, warning(UnusedPMM2Monitoring, msg, remedyUnusedPMM2Monitoring))
+	}
+	return out
+}
+
+// checkOrphanOperations blocks on backups, restores and data imports in
+// progress whose database doesn't exist: v1 still has to finish them.
+func checkOrphanOperations(in *Input) []Finding {
+	inv := in.Inventory
+	databases := make(map[string]bool, len(inv.Databases))
+	for i := range inv.Databases {
+		databases[inv.Databases[i].Key()] = true
+	}
+	var out []Finding
+	for _, o := range operations(inv) {
+		if !o.inProgress || databases[o.DatabaseKey()] {
+			continue
+		}
+		msg := fmt.Sprintf("%s %s of database %s, which doesn't exist, is in progress (%s).", o.kind, o.Key(), o.Database, o.state())
+		out = append(out, blocker(o.code, msg, remedyOperationInProgress))
+	}
+	return out
+}
