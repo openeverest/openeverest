@@ -20,14 +20,25 @@
       "operatorVersions": [
         "3.1.0"
       ],
-      "findings": [],
-      "blocked": false
+      "findings": [
+        {
+          "code": "NoProviderRelease",
+          "severity": "blocker",
+          "message": "No release of percona-postgresql can take over the postgresql databases. 0.7.3 and 0.7.2: no bundle for 17.11.1-3 (everest/mig-pg). 0.7.0 to 0.1.0 (10 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118); older than 0.7.2, the first release adoption works with.",
+          "remedy": "In OpenEverest v1, upgrade everest/mig-pg from 17.11.1-3 to a build percona-postgresql 0.7.3 has a bundle for (17.12.1-2), or wait for a release of percona-postgresql with a bundle for 17.11.1-3. Then run assess again."
+        }
+      ],
+      "blocked": true
     },
     {
       "engine": "psmdb",
       "operatorVersions": [
         "1.23.1"
       ],
+      "provider": {
+        "name": "provider-percona-server-mongodb",
+        "version": "0.6.1"
+      },
       "findings": [],
       "blocked": false
     },
@@ -43,6 +54,12 @@
           "severity": "blocker",
           "message": "percona-xtradb-cluster-operator runs different minor versions in the DB namespaces: 1.19.0 in a-team, 1.20.0 in everest. v2 runs one operator per engine for the whole cluster.",
           "remedy": "In v1, upgrade the operator in the namespaces that are behind, so that each DB namespace with databases of the engine runs the same minor version, then run assess again."
+        },
+        {
+          "code": "NoProviderRelease",
+          "severity": "blocker",
+          "message": "No release of percona-xtradb-cluster can take over the pxc databases. 0.5.1 and 0.5.0: bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team. 0.4.0 to 0.1.0 (6 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79); older than 0.5.0, the first release adoption works with.",
+          "remedy": "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; percona-xtradb-cluster 0.5.1 bundles 1.20.0. Then run assess again."
         }
       ],
       "blocked": true
@@ -72,6 +89,12 @@
           "severity": "blocker",
           "message": "DataImportJob mig-pg-import-2 is in progress (Running).",
           "remedy": "Wait until v1 is done with it, then run assess again. If it seems stuck, look into it in v1, from its status and the operator's logs."
+        },
+        {
+          "code": "EngineBuildNotBundled",
+          "severity": "blocker",
+          "message": "percona-postgresql 0.7.3 has no bundle for its engine build, 17.11.1-3.",
+          "remedy": "In OpenEverest v1, upgrade it to a build percona-postgresql 0.7.3 has a bundle for (17.12.1-2), or wait for a release of percona-postgresql with a bundle for 17.11.1-3. Then run assess again."
         }
       ],
       "blocked": true
@@ -83,12 +106,22 @@
       "engineVersion": "7.0.43-23",
       "crVersion": "1.23.1",
       "status": "paused",
+      "provider": {
+        "name": "provider-percona-server-mongodb",
+        "version": "0.6.1"
+      },
       "findings": [
         {
           "code": "Paused",
           "severity": "blocker",
           "message": "The database is paused.",
           "remedy": "Resume it in v1 and wait until it is ready, then run assess again."
+        },
+        {
+          "code": "ResourcesBelowProviderMinimum",
+          "severity": "blocker",
+          "message": "percona-server-mongodb 0.6.1 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512Mi and a storage size of at least 1Gi; the database has a CPU limit of 500m.",
+          "remedy": "In v1, raise its CPU limit to at least 600m. Then run assess again."
         }
       ],
       "blocked": true
@@ -108,6 +141,12 @@
           "remedy": "In v1, point the backup schedules and point-in-time recovery that write to it at S3 storage, or remove those schedules and turn point-in-time recovery off, then run assess again."
         },
         {
+          "code": "NoMonitoringRelease",
+          "severity": "blocker",
+          "message": "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping.",
+          "remedy": "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.1: its releases predate contract stamping, so none declares the OpenEverest it runs on. Or turn monitoring off for the database in v1. Then run assess again."
+        },
+        {
           "code": "AzureBackups",
           "severity": "warning",
           "message": "1 backup of the database (mig-pxc-backup) is kept in BackupStorage mig-azure, which is Azure Blob Storage. v2 won't list it or restore from it. Its data stays in the Azure container mig-backups: the upgrade doesn't touch it.",
@@ -123,6 +162,364 @@
       "blocked": true
     }
   ],
+  "providers": {
+    "index": {
+      "source": "../providers/testdata/index.json",
+      "generatedAt": "2026-12-13T05:45:06Z"
+    },
+    "contract": {
+      "min": "2.0.0-alpha.1",
+      "current": "2.0.0-alpha.1"
+    },
+    "selections": [
+      {
+        "extension": "pxc",
+        "entry": "percona-xtradb-cluster",
+        "providerName": "percona-xtradb-cluster",
+        "floor": {
+          "version": "0.5.0"
+        },
+        "reason": "no release meets every rule",
+        "candidates": [
+          {
+            "version": "0.5.1",
+            "contractVersion": "2.0.0-alpha.1",
+            "operatorVersion": "1.20.0",
+            "rejections": [
+              {
+                "rule": "OperatorVersion",
+                "reason": "bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team"
+              }
+            ]
+          },
+          {
+            "version": "0.5.0",
+            "contractVersion": "2.0.0-alpha.1",
+            "operatorVersion": "1.20.0",
+            "rejections": [
+              {
+                "rule": "OperatorVersion",
+                "reason": "bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team"
+              }
+            ]
+          },
+          {
+            "version": "0.4.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.5.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.3.2",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.5.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.3.1",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.5.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.3.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.5.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.2.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.5.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.1.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.5.0, the first release adoption works with"
+              }
+            ]
+          }
+        ],
+        "basis": "0.5.1",
+        "advice": [
+          "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; percona-xtradb-cluster 0.5.1 bundles 1.20.0."
+        ]
+      },
+      {
+        "extension": "psmdb",
+        "entry": "percona-server-mongodb",
+        "providerName": "percona-server-mongodb",
+        "floor": {
+          "version": "0.6.1"
+        },
+        "chosen": {
+          "version": "0.6.1",
+          "chart": "oci://ghcr.io/openeverest/charts/provider-percona-server-mongodb",
+          "digest": "sha256:633e6333b4a78b603461642f913075ca858474eea5abb9270f8869fcddb488eb",
+          "contractVersion": "2.0.0-alpha.1",
+          "operatorVersion": "1.23.1"
+        },
+        "reason": "the newest release that meets every rule; 1 newer release doesn't",
+        "candidates": [
+          {
+            "version": "0.7.0",
+            "contractVersion": "2.0.0-alpha.2",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "needs OpenEverest 2.0.0-alpha.2 or later"
+              }
+            ]
+          },
+          {
+            "version": "0.6.1",
+            "contractVersion": "2.0.0-alpha.1",
+            "operatorVersion": "1.23.1"
+          }
+        ]
+      },
+      {
+        "extension": "postgresql",
+        "entry": "percona-postgresql",
+        "providerName": "provider-percona-postgresql",
+        "floor": {
+          "version": "0.7.2"
+        },
+        "reason": "no release meets every rule",
+        "candidates": [
+          {
+            "version": "0.7.3",
+            "contractVersion": "2.0.0-alpha.1",
+            "operatorVersion": "3.1.1",
+            "rejections": [
+              {
+                "rule": "EngineBuilds",
+                "reason": "no bundle for 17.11.1-3 (everest/mig-pg)"
+              }
+            ]
+          },
+          {
+            "version": "0.7.2",
+            "contractVersion": "2.0.0-alpha.1",
+            "operatorVersion": "3.1.0",
+            "rejections": [
+              {
+                "rule": "EngineBuilds",
+                "reason": "no bundle for 17.11.1-3 (everest/mig-pg)"
+              }
+            ]
+          },
+          {
+            "version": "0.7.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.6.2",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.6.1",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.6.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.5.1",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.5.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.4.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.3.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.2.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.1.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.7.2, the first release adoption works with"
+              }
+            ]
+          }
+        ],
+        "basis": "0.7.3",
+        "clusters": [
+          {
+            "namespace": "everest",
+            "name": "mig-pg",
+            "rule": "EngineBuilds",
+            "reason": "percona-postgresql 0.7.3 has no bundle for its engine build, 17.11.1-3.",
+            "remedy": "In OpenEverest v1, upgrade it to a build percona-postgresql 0.7.3 has a bundle for (17.12.1-2), or wait for a release of percona-postgresql with a bundle for 17.11.1-3."
+          }
+        ],
+        "advice": [
+          "In OpenEverest v1, upgrade everest/mig-pg from 17.11.1-3 to a build percona-postgresql 0.7.3 has a bundle for (17.12.1-2), or wait for a release of percona-postgresql with a bundle for 17.11.1-3."
+        ]
+      },
+      {
+        "extension": "pmm",
+        "entry": "monitoring-pmm",
+        "floor": {
+          "version": "0.1.0"
+        },
+        "reason": "no release meets every rule",
+        "candidates": [
+          {
+            "version": "0.1.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping"
+              }
+            ]
+          }
+        ],
+        "advice": [
+          "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.1: its releases predate contract stamping, so none declares the OpenEverest it runs on."
+        ]
+      }
+    ]
+  },
   "inventory": {
     "namespace": "everest-system",
     "release": {

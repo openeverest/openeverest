@@ -1,0 +1,377 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package assess
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
+)
+
+// The Plugin Hub index and provider charts the providers package tests
+// with: the index of 2026-12-13 with the newest releases stamped for
+// OpenEverest 2.0.0-alpha.1.
+const (
+	indexFixture  = "../providers/testdata/index.json"
+	chartsFixture = "../providers/testdata/charts"
+)
+
+// selection says how to choose the provider releases in a test.
+type selection struct {
+	// today leaves the index as published: no release is stamped.
+	today bool
+	// floors replaces the floors that pretend the fixes adoption needs have
+	// shipped; nil keeps them.
+	floors map[providers.Extension]providers.Floor
+	pins   map[providers.Extension]string
+	// stamp stamps every release of these entries for 2.0.0-alpha.1.
+	stamp []string
+}
+
+func readyFloors() map[providers.Extension]providers.Floor {
+	return map[providers.Extension]providers.Floor{
+		providers.PXC:        {Version: "0.5.0"},
+		providers.PSMDB:      {Version: "0.6.1"},
+		providers.PostgreSQL: {Version: "0.7.2"},
+		providers.PMM:        {Version: "0.1.0"},
+	}
+}
+
+// choose chooses the provider releases for inv, for OpenEverest
+// 2.0.0-alpha.1.
+func choose(t *testing.T, inv *inventory.Inventory, s selection) *providers.Result {
+	t.Helper()
+	idx, err := providers.LoadIndex(t.Context(), indexFixture, nil)
+	require.NoError(t, err)
+	for i := range idx.Extensions {
+		e := &idx.Extensions[i]
+		if e.Artifacts.Chart == nil || (!s.today && !slices.Contains(s.stamp, e.Name)) {
+			continue
+		}
+		for name, ch := range e.Artifacts.Chart.Channels {
+			for j := range ch.Releases {
+				if s.today {
+					ch.Releases[j].ContractVersion = ""
+				} else {
+					ch.Releases[j].ContractVersion = "2.0.0-alpha.1"
+				}
+			}
+			e.Artifacts.Chart.Channels[name] = ch
+		}
+	}
+	floors := s.floors
+	if floors == nil && !s.today {
+		floors = readyFloors()
+	}
+	res, err := providers.Select(t.Context(), ProviderInstallation(inv), idx, providers.DirCharts{Dir: chartsFixture},
+		providers.Options{Window: &contract.Window{Min: "2.0.0-alpha.1", Current: "2.0.0-alpha.1"}, Floors: floors, Pins: s.pins},
+	)
+	require.NoError(t, err)
+	require.NoError(t, res.Errors())
+	return res
+}
+
+func assessWithProviders(t *testing.T, objs objects, s selection) *Assessment {
+	t.Helper()
+	inv := discover(t, objs)
+	return Assess(&Input{Inventory: inv, ReleaseName: v1test.ReleaseName, Providers: choose(t, inv, s)})
+}
+
+// providerReady is the installation of the fixtures changed so that
+// provider releases can take it over: its PostgreSQL database runs a build
+// the provider has a bundle for, and its MongoDB database has the CPU the
+// provider requires.
+func providerReady(t *testing.T) objects {
+	t.Helper()
+	return installation(t).
+		set(t, "DatabaseCluster", "mig-pg", "17.11.1-1", "spec", "engine", "version").
+		set(t, "DatabaseCluster", "mig-psmdb", "600m", "spec", "engine", "resources", "cpu")
+}
+
+func TestProviderInstallation(t *testing.T) {
+	t.Parallel()
+
+	failed := copyOf(t, "csv-pxc.yaml", "a-team", "percona-xtradb-cluster-operator.v1.20.0")
+	require.NoError(t, unstructured.SetNestedField(failed.Object, "Failed", "status", "phase"))
+	objs := installation(t).
+		set(t, "DatabaseCluster", "mig-psmdb", "mig-pmm", "spec", "monitoring", "monitoringConfigName").
+		with(pxcIn(t, "a-team", "1.19.0")...).
+		with(failed).
+		with(v1test.NewDBNamespace("b-team"), copyOf(t, "csv-psmdb.yaml", "b-team", "percona-server-mongodb-operator.v1.22.0"))
+
+	got := ProviderInstallation(discover(t, objs))
+	assert.Equal(t, providers.Installation{
+		V1Version: "1.17.1",
+		Engines: map[providers.Extension]providers.Engine{
+			providers.PXC: {
+				Operators: map[string]string{"a-team": "1.19.0", "everest": "1.20.0"},
+				Clusters: []providers.Cluster{
+					{Namespace: "a-team", Name: "mig-pxc", Build: "8.4.8-8.1", CRVersion: "1.20.0"},
+					{Namespace: "everest", Name: "mig-pxc", Build: "8.4.8-8.1", CRVersion: "1.20.0"},
+				},
+			},
+			providers.PSMDB: {
+				Operators: map[string]string{"everest": "1.23.1"},
+				Clusters:  []providers.Cluster{{Namespace: "everest", Name: "mig-psmdb", Build: "7.0.43-23", CRVersion: "1.23.1", Monitored: true}},
+			},
+			providers.PostgreSQL: {
+				Operators: map[string]string{"everest": "3.1.0"},
+				Clusters:  []providers.Cluster{{Namespace: "everest", Name: "mig-pg", Build: "17.11.1-3", CRVersion: "3.1.0"}},
+			},
+		},
+	}, got, "the failed CSV in a-team and the operator of b-team, which has no databases, don't count",
+	)
+
+	assert.Empty(t, ProviderInstallation(discover(t, objs.without("Secret").without("DatabaseCluster"))).Engines)
+}
+
+func TestProviderChecks(t *testing.T) {
+	t.Parallel()
+
+	const (
+		installationScope = "installation"
+		pxcEngine         = "engine pxc"
+		psmdbEngine       = "engine psmdb"
+		pgEngine          = "engine postgresql"
+		pxc               = "database everest/mig-pxc"
+		psmdb             = "database everest/mig-psmdb"
+		pg                = "database everest/mig-pg"
+	)
+	testCases := []struct {
+		name      string
+		objects   func(t *testing.T) objects
+		selection selection
+		want      []found
+		// message and remedy, if set, are in the message and the remedy of
+		// the first finding of code.
+		code    Code
+		message string
+		remedy  string
+	}{
+		{
+			name:    "a release for every engine",
+			objects: providerReady,
+		},
+		{
+			name: "namespaces behind the provider's operator",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).with(pxcIn(t, "a-team", "1.19.0")...)
+			},
+			want: []found{{pxcEngine, OperatorVersionsDiffer, Blocker}, {pxcEngine, NoProviderRelease, Blocker}},
+			code: NoProviderRelease,
+			message: "No release of percona-xtradb-cluster can take over the pxc databases. 0.5.1 and 0.5.0: bundles the PXC " +
+				"operator 1.20.0, but v1 runs 1.19.0 in namespace a-team. 0.4.0 to 0.1.0 (6 releases): does not declare the " +
+				"OpenEverest it was built for: it predates contract stamping " +
+				"(https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79); older than 0.5.0, the first release " +
+				"adoption works with.",
+			remedy: "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) " +
+				"until the PXC operator is at 1.20.0; percona-xtradb-cluster 0.5.1 bundles 1.20.0. Then run assess again.",
+		},
+		{
+			name: "an engine build without a bundle",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "DatabaseCluster", "mig-pg", "17.11.1-3", "spec", "engine", "version")
+			},
+			want:    []found{{pgEngine, NoProviderRelease, Blocker}, {pg, EngineBuildNotBundled, Blocker}},
+			code:    EngineBuildNotBundled,
+			message: "percona-postgresql 0.7.3 has no bundle for its engine build, 17.11.1-3.",
+			remedy: "In OpenEverest v1, upgrade it to a build percona-postgresql 0.7.3 has a bundle for (17.12.1-2), or wait for " +
+				"a release of percona-postgresql with a bundle for 17.11.1-3. Then run assess again.",
+		},
+		{
+			name: "a crVersion outside the operator's window",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "PerconaServerMongoDB", "mig-psmdb", "1.20.0", "spec", "crVersion")
+			},
+			want:    []found{{psmdbEngine, NoProviderRelease, Blocker}, {psmdb, CRVersionOutsideWindow, Blocker}},
+			code:    CRVersionOutsideWindow,
+			message: "Its crVersion, 1.20.0, is older than the crVersions the PSMDB operator 1.23.1 that percona-server-mongodb 0.6.1 bundles manages: 1.21, 1.22, 1.23.",
+			remedy:  "In OpenEverest v1, upgrade its CRD version, in the settings of its namespace. Then run assess again.",
+		},
+		{
+			name: "less CPU than the provider admits",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "DatabaseCluster", "mig-psmdb", "500m", "spec", "engine", "resources", "cpu")
+			},
+			want: []found{{psmdb, ResourcesBelowProviderMinimum, Blocker}},
+			code: ResourcesBelowProviderMinimum,
+			message: "percona-server-mongodb 0.6.1 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512Mi " +
+				"and a storage size of at least 1Gi; the database has a CPU limit of 500m.",
+			remedy: "In v1, raise its CPU limit to at least 600m. Then run assess again.",
+		},
+		{
+			name: "v1's minimums",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).
+					set(t, "DatabaseCluster", "mig-psmdb", "512M", "spec", "engine", "resources", "memory").
+					set(t, "DatabaseCluster", "mig-psmdb", "1G", "spec", "engine", "storage", "size")
+			},
+			want:    []found{{psmdb, ResourcesBelowProviderMinimum, Blocker}},
+			code:    ResourcesBelowProviderMinimum,
+			message: "the database has a memory limit of 512M and a storage size of 1G.",
+			remedy: "In v1, raise its memory limit to at least 512Mi and its storage size to at least 1Gi. v1 can grow the " +
+				"storage when its storage class allows volume expansion. Then run assess again.",
+		},
+		{
+			name: "no CPU limit",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				objs := providerReady(t)
+				unstructured.RemoveNestedField(objs.find(t, "DatabaseCluster", "mig-psmdb").Object, "spec", "engine", "resources", "cpu")
+				return objs
+			},
+			want:    []found{{psmdb, ResourcesBelowProviderMinimum, Blocker}},
+			code:    ResourcesBelowProviderMinimum,
+			message: "the database has no CPU limit.",
+		},
+		{
+			name:      "a pin below the floor",
+			objects:   providerReady,
+			selection: selection{pins: map[providers.Extension]string{providers.PSMDB: "0.6.0"}},
+			want:      []found{{psmdbEngine, ProviderPinBelowFloor, Warning}},
+			code:      ProviderPinBelowFloor,
+			message: "percona-server-mongodb 0.6.0, pinned with --provider psmdb=0.6.0, is below the adoption-ready floor: " +
+				"0.6.1 is the oldest release adoption is known to work with.",
+		},
+		{
+			name:    "a pinned release that doesn't qualify",
+			objects: providerReady,
+			selection: selection{
+				pins: map[providers.Extension]string{providers.PSMDB: "0.7.0"},
+			},
+			want:    []found{{psmdbEngine, NoProviderRelease, Blocker}},
+			code:    NoProviderRelease,
+			message: "percona-server-mongodb 0.7.0, pinned with --provider psmdb=0.7.0, can't take over the psmdb databases. 0.7.0: needs OpenEverest 2.0.0-alpha.2 or later.",
+		},
+		{
+			name:      "a pinned release the index doesn't list",
+			objects:   providerReady,
+			selection: selection{pins: map[providers.Extension]string{providers.PSMDB: "9.9.9"}},
+			want:      []found{{psmdbEngine, NoProviderRelease, Blocker}},
+			code:      NoProviderRelease,
+			message:   "No release of percona-server-mongodb can take over the psmdb databases. The pinned release 9.9.9 is not in the index.",
+		},
+		{
+			name:      "an unused pin",
+			objects:   providerReady,
+			selection: selection{pins: map[providers.Extension]string{providers.PMM: "0.1.0"}},
+			want:      []found{{installationScope, UnusedProviderPin, Warning}},
+			code:      UnusedProviderPin,
+			message:   "--provider pmm=0.1.0 is ignored: no database is monitored.",
+		},
+		{
+			name: "no monitoring release",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "DatabaseCluster", "mig-pxc", "mig-pmm", "spec", "monitoring", "monitoringConfigName")
+			},
+			want: []found{{pxc, NoMonitoringRelease, Blocker}},
+			code: NoMonitoringRelease,
+			message: "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its " +
+				"monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping.",
+			remedy: "Or turn monitoring off for the database in v1. Then run assess again.",
+		},
+		{
+			name: "a monitoring pin below the floor",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "DatabaseCluster", "mig-pxc", "mig-pmm", "spec", "monitoring", "monitoringConfigName")
+			},
+			selection: selection{
+				stamp:  []string{"monitoring-pmm"},
+				floors: map[providers.Extension]providers.Floor{providers.PXC: {Version: "0.5.0"}, providers.PSMDB: {Version: "0.6.1"}, providers.PostgreSQL: {Version: "0.7.2"}, providers.PMM: {Needs: []providers.Fix{{Issue: "https://example.com/1", Summary: "a fix"}}}},
+				pins:   map[providers.Extension]string{providers.PMM: "0.1.0"},
+			},
+			want: []found{{installationScope, ProviderPinBelowFloor, Warning}},
+			code: ProviderPinBelowFloor,
+			message: "monitoring-pmm 0.1.0, pinned with --provider pmm=0.1.0, is below the adoption-ready floor: no release has " +
+				"the fixes adoption needs yet: a fix (https://example.com/1).",
+		},
+		{
+			name:      "today, before the providers are stamped",
+			objects:   installation,
+			selection: selection{today: true},
+			want: []found{
+				{pgEngine, NoProviderRelease, Blocker},
+				{psmdbEngine, NoProviderRelease, Blocker},
+				{pxcEngine, NoProviderRelease, Blocker},
+				{psmdb, ResourcesBelowProviderMinimum, Blocker},
+			},
+			code: NoProviderRelease,
+			message: "No release of percona-postgresql can take over the postgresql databases. 0.7.3 to 0.1.0 (12 releases): " +
+				"does not declare the OpenEverest it was built for: it predates contract stamping " +
+				"(https://github.com/openeverest/provider-percona-postgresql/pull/118); no release is adoption-ready yet.",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := assessWithProviders(t, tc.objects(t), tc.selection)
+			assert.Equal(t, tc.want, findings(a))
+			for _, f := range allFindings(a) {
+				assert.NotContains(t, strings.ToLower(f.Remedy), "delet", "%s: no remedy may delete data", f.Code)
+			}
+			assert.Equal(t, slices.ContainsFunc(tc.want, func(f found) bool { return f.severity == Blocker }), a.Blocked)
+			if tc.code == "" {
+				return
+			}
+			i := slices.IndexFunc(allFindings(a), func(f Finding) bool { return f.Code == tc.code })
+			require.GreaterOrEqual(t, i, 0)
+			f := allFindings(a)[i]
+			assert.Contains(t, f.Message, tc.message)
+			assert.NotEmpty(t, f.Remedy)
+			if tc.remedy != "" {
+				assert.Contains(t, f.Remedy, tc.remedy)
+			}
+		})
+	}
+}
+
+func TestProvidersOfResults(t *testing.T) {
+	t.Parallel()
+
+	a := assessWithProviders(t, providerReady(t), selection{})
+	assert.False(t, a.Blocked)
+	require.NotNil(t, a.Providers)
+	want := map[inventory.Engine]*ProviderRelease{
+		inventory.EnginePostgreSQL: {Name: "provider-percona-postgresql", Version: "0.7.3"},
+		inventory.EnginePSMDB:      {Name: "provider-percona-server-mongodb", Version: "0.6.1"},
+		inventory.EnginePXC:        {Name: "provider-percona-xtradb-cluster", Version: "0.5.1"},
+	}
+	for _, e := range a.Engines {
+		assert.Equal(t, want[e.Engine], e.Provider, e.Engine)
+	}
+	for _, d := range a.Databases {
+		assert.Equal(t, want[d.Engine], d.Provider, d.Key())
+	}
+
+	a = assessObjects(t, providerReady(t))
+	assert.Nil(t, a.Providers, "no choice, no provider checks")
+	assert.Nil(t, a.Engines[0].Provider)
+}

@@ -21,10 +21,8 @@ import (
 	goversion "github.com/hashicorp/go-version"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
-
-// MinV1Version is the oldest version of v1 the tool upgrades.
-const MinV1Version = "1.17.0"
 
 // releaseDeployed is the status of a Helm release revision that installed
 // or upgraded fine.
@@ -38,7 +36,7 @@ const (
 	remedyReleaseNotDeployed = "Finish or roll back the v1 install or upgrade, so that the release is deployed, " + remedyRunAgain
 	remedyV1VersionUnknown   = "Check that the release is of OpenEverest v1's chart, everest, and pass the name of that release " +
 		"with --release."
-	remedyV1TooOld    = "Upgrade v1 to " + MinV1Version + " or later with everestctl upgrade, " + remedyRunAgain
+	remedyV1TooOld    = "Upgrade v1 to " + providers.MinimumV1Version + " or later with everestctl upgrade, " + remedyRunAgain
 	remedyNoDatabases = "Nothing to do: the upgrade replaces v1 with v2 all the same. If you expected databases, check that " +
 		"their namespaces have the label " + inventory.DBNamespaceLabel + "=" + inventory.DBNamespaceLabelValue + "."
 	remedyDatabaseOutsideDBNamespaces = "v1 manages these databases if its operator's DB_NAMESPACES lists %[1]s. Make %[1]s a DB " +
@@ -79,8 +77,8 @@ func checkV1Version(in *Input) []Finding {
 		)
 		return []Finding{blocker(V1VersionUnknown, msg, remedyV1VersionUnknown)}
 	}
-	if v.LessThan(goversion.Must(goversion.NewVersion(MinV1Version))) {
-		msg := fmt.Sprintf("OpenEverest v1 %s is older than %s, the oldest version the tool upgrades.", rel.ChartVersion, MinV1Version)
+	if v.LessThan(goversion.Must(goversion.NewVersion(providers.MinimumV1Version))) {
+		msg := fmt.Sprintf("OpenEverest v1 %s is older than %s, the oldest version the tool upgrades.", rel.ChartVersion, providers.MinimumV1Version)
 		return []Finding{blocker(V1TooOld, msg, remedyV1TooOld)}
 	}
 	return nil

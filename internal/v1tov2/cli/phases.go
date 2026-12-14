@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
 
@@ -45,6 +46,9 @@ type Env struct {
 	Cluster report.Cluster
 	// Out is where the phase writes its output for people.
 	Out io.Writer
+	// Selection holds the defaults of provider selection, which tests
+	// replace.
+	Selection providers.Options
 }
 
 // runFunc runs a phase. The payload it returns, with or without an error,
@@ -66,14 +70,7 @@ type phase struct {
 func phases() []phase {
 	return []phase{
 		assessPhase(),
-		{
-			name:  "plan",
-			short: "Write the v2 objects the upgrade will create, for review",
-			long: `plan converts the DatabaseClusters, their backups and monitoring, and the
-v1 accounts, settings and RBAC into the v2 objects the upgrade will create,
-and writes them to the work directory for review. It changes nothing.`,
-			issue: 3907,
-		},
+		planPhase(),
 		{
 			name:  "prepare",
 			short: "Export the v1 state the upgrade and a rollback need",
@@ -112,6 +109,22 @@ custom resources, CRDs and OLM objects.`,
 stops at the first phase that fails.`,
 			issue: 3921,
 		},
+	}
+}
+
+func planPhase() phase {
+	// plan chooses the provider releases as assess does, with the same
+	// flags, to convert the databases for them.
+	o := &providerOptions{}
+	return phase{
+		name:  "plan",
+		short: "Write the v2 objects the upgrade will create, for review",
+		long: `plan converts the DatabaseClusters, their backups and monitoring, and the
+v1 accounts, settings and RBAC into the v2 objects the upgrade will create,
+for the provider releases it chooses as assess does, and writes them to
+the work directory for review. It changes nothing.`,
+		flags: o.addFlags,
+		issue: 3907,
 	}
 }
 
@@ -190,5 +203,5 @@ func (a *app) env(cmd *cobra.Command) (*Env, error) {
 		Namespace: opts.Namespace,
 		Release:   opts.Release,
 	}
-	return &Env{Options: opts, Client: c, Cluster: cluster, Out: cmd.OutOrStdout()}, nil
+	return &Env{Options: opts, Client: c, Cluster: cluster, Out: cmd.OutOrStdout(), Selection: a.selection}, nil
 }
