@@ -1,0 +1,83 @@
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  name: pg-tuned
+  namespace: team-c
+  uid: 9f0e1d2c-3b4a-4c5d-8e6f-7a8b9c0d1e2f
+spec:
+  backups:
+    enabled: false
+    pgbackrest:
+      image: percona/percona-pgbackrest:2.58.0-1
+      repos: []
+  crVersion: 3.1.0
+  image: percona/percona-distribution-postgresql:16.13-1
+  imagePullPolicy: IfNotPresent
+  instances:
+  - affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: node-role.example.com/database
+              operator: In
+              values:
+              - postgresql
+    dataVolumeClaimSpec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 50Gi
+      storageClassName: fast
+    name: instance1
+    replicas: 3
+    resources:
+      limits:
+        cpu: "2"
+        memory: 4G
+  patroni:
+    dynamicConfiguration:
+      postgresql:
+        parameters:
+          archive_timeout: 0
+          jit: "off"
+          log_connections: "off"
+          log_line_prefix: '%m [%p] '
+          max_connections: 200
+          random_page_cost: 1.1
+          search_path: '"$user", public'
+          shared_buffers: 1GB
+          track_commit_timestamp: "on"
+          wal_level: logical
+  pause: false
+  port: 5432
+  postgresVersion: 16
+  proxy:
+    pgBouncer:
+      config:
+        global:
+          max_client_conn: "1000"
+          pool_mode: transaction
+          server_reset_query_always: "1"
+      exposeSuperusers: true
+      expose:
+        annotations:
+          external-dns.alpha.kubernetes.io/hostname: pg-tuned.db.example.com
+          service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+        loadBalancerSourceRanges:
+        - 198.51.100.0/24
+        type: LoadBalancer
+      image: percona/percona-pgbouncer:1.25.0-1
+      port: 5432
+      replicas: 2
+      resources:
+        limits:
+          cpu: 500m
+          memory: 256M
+  secrets: {}
+  users:
+  - name: postgres
+    secretName: pg-tuned-superuser
+status:
+  state: ready
