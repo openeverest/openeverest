@@ -1,0 +1,22 @@
+apiVersion: v2
+appVersion: 0.5.1
+dependencies:
+- alias: operator
+  name: pxc-operator
+  repository: https://percona.github.io/percona-helm-charts/
+  version: 1.20.0
+description: A Helm chart for deploying the OpenEverest Percona XtraDB Cluster provider
+home: https://github.com/openeverest/provider-percona-xtradb-cluster
+keywords:
+- openeverest
+- percona
+- xtradb
+- provider
+- database
+maintainers:
+- name: OpenEverest Contributors
+name: provider-percona-xtradb-cluster
+sources:
+- https://github.com/openeverest/provider-percona-xtradb-cluster
+type: application
+version: 0.5.1

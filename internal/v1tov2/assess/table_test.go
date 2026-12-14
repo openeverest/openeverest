@@ -67,17 +67,27 @@ func TestWriteTable(t *testing.T) {
 	testCases := []struct {
 		name    string
 		objects func(t *testing.T) objects
-		golden  string
+		// selection chooses the provider releases; nil chooses none.
+		selection *selection
+		golden    string
 	}{
 		{
-			name:    "nothing blocks",
-			objects: installation,
-			golden:  "ready.txt",
+			name:      "nothing blocks",
+			objects:   providerReady,
+			selection: &selection{},
+			golden:    "ready.txt",
 		},
 		{
-			name:    "blocked",
-			objects: blockedInstallation,
-			golden:  "blocked.txt",
+			name:      "blocked",
+			objects:   blockedInstallation,
+			selection: &selection{},
+			golden:    "blocked.txt",
+		},
+		{
+			name:      "today, before the providers are stamped",
+			objects:   installation,
+			selection: &selection{today: true},
+			golden:    "today.txt",
 		},
 		{
 			name: "no release and no databases",
@@ -91,8 +101,12 @@ func TestWriteTable(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			a := assessObjects(t, tc.objects(t))
+			if tc.selection != nil {
+				a = assessWithProviders(t, tc.objects(t), *tc.selection)
+			}
 			var out bytes.Buffer
-			require.NoError(t, assessObjects(t, tc.objects(t)).WriteTable(&out))
+			require.NoError(t, a.WriteTable(&out))
 			golden(t, tc.golden, out.Bytes())
 		})
 	}
@@ -101,7 +115,7 @@ func TestWriteTable(t *testing.T) {
 func TestJSON(t *testing.T) {
 	t.Parallel()
 
-	a := assessObjects(t, blockedInstallation(t))
+	a := assessWithProviders(t, blockedInstallation(t), selection{})
 	got, err := json.MarshalIndent(a, "", "  ")
 	require.NoError(t, err)
 	golden(t, "blocked.json", append(got, '\n'))
@@ -112,6 +126,7 @@ func TestJSON(t *testing.T) {
 	assert.Equal(t, a.Findings, decoded.Findings)
 	assert.Equal(t, a.Engines, decoded.Engines)
 	assert.Equal(t, a.Databases, decoded.Databases)
+	assert.Equal(t, a.Providers, decoded.Providers)
 }
 
 func TestCounts(t *testing.T) {
