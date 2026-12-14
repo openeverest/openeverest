@@ -13,8 +13,10 @@
 // limitations under the License.
 
 // Package inventory reads an OpenEverest v1 installation: its Helm release,
-// its DB namespaces, the Percona operators OLM installed in them, and every
-// DatabaseCluster with the Percona custom resource v1 rendered it into.
+// its DB namespaces, the Percona operators OLM installed in them, every
+// DatabaseCluster with the Percona custom resource v1 rendered it into, and
+// the BackupStorages, MonitoringConfigs, backups, restores and data imports
+// of the DB namespaces.
 //
 // It only reads. What the later phases decide on the inventory, e.g. what
 // blocks the upgrade, is theirs.
@@ -64,6 +66,16 @@ type Inventory struct {
 	// Databases are the DatabaseClusters of the DB namespaces, sorted by
 	// namespace and name.
 	Databases []Database `json:"databases"`
+	// BackupStorages and MonitoringConfigs are those of the DB namespaces,
+	// sorted by namespace and name.
+	BackupStorages    []BackupStorage    `json:"backupStorages"`
+	MonitoringConfigs []MonitoringConfig `json:"monitoringConfigs"`
+	// Backups, Restores and DataImports are the DatabaseClusterBackups,
+	// DatabaseClusterRestores and DataImportJobs of the DB namespaces,
+	// sorted by namespace and name.
+	Backups     []DatabaseClusterBackup  `json:"backups"`
+	Restores    []DatabaseClusterRestore `json:"restores"`
+	DataImports []DataImportJob          `json:"dataImports"`
 }
 
 // Operator is a Percona operator OLM installed in a DB namespace: one of its
@@ -86,7 +98,17 @@ type Operator struct {
 // Discover reads the v1 installation in namespace, installed as the Helm
 // release named release.
 func Discover(ctx context.Context, c client.Reader, namespace, release string) (*Inventory, error) {
-	inv := &Inventory{Namespace: namespace, DBNamespaces: []string{}, Operators: []Operator{}, Databases: []Database{}}
+	inv := &Inventory{
+		Namespace:         namespace,
+		DBNamespaces:      []string{},
+		Operators:         []Operator{},
+		Databases:         []Database{},
+		BackupStorages:    []BackupStorage{},
+		MonitoringConfigs: []MonitoringConfig{},
+		Backups:           []DatabaseClusterBackup{},
+		Restores:          []DatabaseClusterRestore{},
+		DataImports:       []DataImportJob{},
+	}
 
 	rel, err := readRelease(ctx, c, namespace, release)
 	if err != nil && !errors.Is(err, errNoRelease) {
@@ -109,6 +131,10 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 			return nil, err
 		}
 		inv.Databases = append(inv.Databases, dbs...)
+
+		if err := inv.discoverDBNamespace(ctx, c, ns); err != nil {
+			return nil, err
+		}
 	}
 	return inv, nil
 }
@@ -143,6 +169,41 @@ func (inv *Inventory) EnginesInUse() []Engine {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// discoverDBNamespace reads the BackupStorages, MonitoringConfigs, backups,
+// restores and data imports of the DB namespace ns.
+func (inv *Inventory) discoverDBNamespace(ctx context.Context, c client.Reader, ns string) error {
+	storages, err := backupStorages(ctx, c, ns)
+	if err != nil {
+		return err
+	}
+	inv.BackupStorages = append(inv.BackupStorages, storages...)
+
+	monitoring, err := monitoringConfigs(ctx, c, ns)
+	if err != nil {
+		return err
+	}
+	inv.MonitoringConfigs = append(inv.MonitoringConfigs, monitoring...)
+
+	bs, err := backups(ctx, c, ns)
+	if err != nil {
+		return err
+	}
+	inv.Backups = append(inv.Backups, bs...)
+
+	rs, err := restores(ctx, c, ns)
+	if err != nil {
+		return err
+	}
+	inv.Restores = append(inv.Restores, rs...)
+
+	imports, err := dataImports(ctx, c, ns)
+	if err != nil {
+		return err
+	}
+	inv.DataImports = append(inv.DataImports, imports...)
+	return nil
 }
 
 func dbNamespaces(ctx context.Context, c client.Reader) ([]string, error) {

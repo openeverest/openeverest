@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
 func TestNewDatabase(t *testing.T) {
@@ -211,7 +213,7 @@ func TestNewDatabase(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dc := fixture(t, tc.fixture)
+			dc := v1test.Fixture(t, tc.fixture)
 			if tc.mutate != nil {
 				tc.mutate(t, dc)
 			}
