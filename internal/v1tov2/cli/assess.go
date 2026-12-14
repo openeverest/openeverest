@@ -25,12 +25,14 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
 
 // assessOptions are the flags of assess.
 type assessOptions struct {
-	json bool
+	json      bool
+	providers providerOptions
 }
 
 func assessPhase() phase {
@@ -43,27 +45,49 @@ what to look out for: about the installation, about each engine and its
 operators, and about each database. Each finding has a code, a message and
 a remedy. assess changes nothing.
 
+It chooses the provider release that takes over each engine in use: the
+newest in the Plugin Hub index that runs on the OpenEverest this tool
+installs, bundles the operator the DB namespaces run, keeps every
+database's crVersion in that operator's window, has a bundle for every
+engine build in use, and is adoption-ready. It reports the release chosen
+for each engine and why, or why none qualifies. --provider pins a
+release; --index and --charts read the index and the charts from copies,
+for an installation that can't reach them.
+
 It prints tables, or with --json the payload of its report.
 
 It exits with status 0 when nothing blocks the upgrade, 2 when something
 does, and 1 when it can't assess the installation.`,
 		flags: func(fs *pflag.FlagSet) {
 			fs.BoolVar(&o.json, "json", false, "print the payload of the report, as JSON, instead of tables")
+			o.providers.addFlags(fs)
 		},
 		run: func(ctx context.Context, env *Env) (any, error) {
-			return runAssess(ctx, env.Client, env.Options, env.Out, o)
+			return runAssess(ctx, env.Client, env, o)
 		},
 	}
 }
 
-// runAssess assesses the installation c reads. It takes a client.Reader, as
-// it must not change anything.
-func runAssess(ctx context.Context, c client.Reader, opts Options, out io.Writer, o *assessOptions) (any, error) {
+// runAssess assesses the installation c reads, and takes the rest from env.
+// It takes a client.Reader, as it must not change anything.
+func runAssess(ctx context.Context, c client.Reader, env *Env, o *assessOptions) (any, error) {
+	opts, out := env.Options, env.Out
+	pins, err := providers.ParsePins(o.providers.pins)
+	if err != nil {
+		return nil, err
+	}
 	inv, err := inventory.Discover(ctx, c, opts.Namespace, opts.Release)
 	if err != nil {
 		return nil, err
 	}
-	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release})
+	var chosen *providers.Result
+	if inst := assess.ProviderInstallation(inv); len(inst.Engines) > 0 {
+		chosen, err = selectProviders(ctx, inst, &o.providers, pins, opts.Workdir, env.Selection)
+		if err != nil {
+			return nil, err
+		}
+	}
+	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release, Providers: chosen})
 	if o.json {
 		err = writeJSON(out, a)
 	} else {
