@@ -1,0 +1,239 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/blang/semver/v4"
+)
+
+// DefaultIndexURL is where the Plugin Hub publishes its index
+// (openeverest/hub, index/index.json).
+const DefaultIndexURL = "https://raw.githubusercontent.com/openeverest/hub/main/index/index.json"
+
+const (
+	indexAPIVersion = "hub.openeverest.io/v1"
+	indexKind       = "ExtensionIndex"
+	// maxIndexSize bounds what the tool reads; the index is about 120 KB.
+	maxIndexSize   = 32 << 20
+	defaultTimeout = 30 * time.Second
+)
+
+// Index is the part of the Plugin Hub index the tool reads.
+type Index struct {
+	APIVersion string           `json:"apiVersion"`
+	Kind       string           `json:"kind"`
+	Metadata   IndexMetadata    `json:"metadata"`
+	Extensions []IndexExtension `json:"extensions"`
+
+	// Source is where the index was read from.
+	Source string `json:"-"`
+}
+
+// IndexMetadata describes an index.
+type IndexMetadata struct {
+	CatalogID   string `json:"catalogId"`
+	GeneratedAt string `json:"generatedAt"`
+}
+
+// IndexExtension is an entry of the index.
+type IndexExtension struct {
+	Name      string         `json:"name"`
+	Type      string         `json:"type"`
+	Provider  *IndexProvider `json:"provider,omitempty"`
+	Artifacts IndexArtifacts `json:"artifacts"`
+}
+
+// IndexProvider describes the Provider a provider entry installs.
+type IndexProvider struct {
+	// ProviderName is the name of the Provider object the chart installs.
+	ProviderName string `json:"providerName"`
+}
+
+// IndexArtifacts lists the artifacts of an entry.
+type IndexArtifacts struct {
+	Chart *IndexChart `json:"chart,omitempty"`
+}
+
+// IndexChart is the Helm chart of an entry and its channels.
+type IndexChart struct {
+	DefaultChannel string                  `json:"defaultChannel"`
+	Channels       map[string]IndexChannel `json:"channels"`
+}
+
+// IndexChannel is a channel of a chart: the OCI repository of the chart and
+// its releases.
+type IndexChannel struct {
+	Ref      string         `json:"ref"`
+	Version  string         `json:"version"`
+	Releases []IndexRelease `json:"releases"`
+}
+
+// IndexRelease is a release of a chart.
+type IndexRelease struct {
+	Version string `json:"version"`
+	// Digest is the digest of the release's OCI manifest.
+	Digest string `json:"digest,omitempty"`
+	// ContractVersion is the chart's openeverest.io/contract-version
+	// annotation, omitted when the chart has none.
+	ContractVersion string `json:"contractVersion,omitempty"`
+	KubeVersion     string `json:"kubeVersion,omitempty"`
+}
+
+// ParseIndex parses an index read from source.
+func ParseIndex(data []byte, source string) (*Index, error) {
+	idx := &Index{}
+	if err := json.Unmarshal(data, idx); err != nil {
+		return nil, fmt.Errorf("parse the index from %s: %w", source, err)
+	}
+	if idx.APIVersion != indexAPIVersion || idx.Kind != indexKind {
+		return nil, fmt.Errorf("%s is a %s %s, not a %s %s",
+			source, idx.APIVersion, idx.Kind, indexAPIVersion, indexKind,
+		)
+	}
+	idx.Source = source
+	return idx, nil
+}
+
+// entry returns the entry named name.
+func (idx *Index) entry(name string) (IndexExtension, bool) {
+	for _, e := range idx.Extensions {
+		if e.Name == name {
+			return e, true
+		}
+	}
+	return IndexExtension{}, false
+}
+
+// release is a release of a chart channel with its parsed version.
+type release struct {
+	IndexRelease
+
+	ref     string
+	channel string
+	version semver.Version
+}
+
+// releases returns the releases of e's chart, newest first: those of the
+// default channel, or of every channel when all is set. Releases whose
+// version is not SemVer are left out.
+func (e IndexExtension) releases(all bool) []release {
+	chart := e.Artifacts.Chart
+	if chart == nil {
+		return nil
+	}
+	var out []release
+	for name, ch := range chart.Channels {
+		if !all && name != chart.DefaultChannel {
+			continue
+		}
+		for _, r := range ch.Releases {
+			v, err := semver.Parse(r.Version)
+			if err != nil {
+				continue
+			}
+			out = append(out, release{IndexRelease: r, ref: ch.Ref, channel: name, version: v})
+		}
+	}
+	// Newest first; of the same version in several channels, the default
+	// channel's first, then by channel name so the order is stable.
+	sort.Slice(out, func(i, j int) bool {
+		if c := out[i].version.Compare(out[j].version); c != 0 {
+			return c > 0
+		}
+		if (out[i].channel == chart.DefaultChannel) != (out[j].channel == chart.DefaultChannel) {
+			return out[i].channel == chart.DefaultChannel
+		}
+		return out[i].channel < out[j].channel
+	})
+	return out
+}
+
+// IndexSource reads an index.
+type IndexSource interface {
+	Index(ctx context.Context) (*Index, error)
+}
+
+// HTTPIndex reads the index from a URL.
+type HTTPIndex struct {
+	URL string
+	// Client defaults to an http.Client with a timeout of 30 seconds.
+	Client *http.Client
+}
+
+// Index fetches and parses the index.
+func (h HTTPIndex) Index(ctx context.Context) (*Index, error) {
+	client := h.Client
+	if client == nil {
+		client = &http.Client{Timeout: defaultTimeout}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.URL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("read the index from %s: %w", h.URL, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("read the index from %s: %w", h.URL, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("read the index from %s: %s", h.URL, resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIndexSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("read the index from %s: %w", h.URL, err)
+	}
+	if len(data) > maxIndexSize {
+		return nil, fmt.Errorf("read the index from %s: larger than %d bytes", h.URL, maxIndexSize)
+	}
+	return ParseIndex(data, h.URL)
+}
+
+// FileIndex reads the index from a file.
+type FileIndex struct {
+	Path string
+}
+
+// Index reads and parses the index.
+func (f FileIndex) Index(_ context.Context) (*Index, error) {
+	data, err := os.ReadFile(f.Path)
+	if err != nil {
+		return nil, fmt.Errorf("read the index: %w", err)
+	}
+	return ParseIndex(data, f.Path)
+}
+
+// LoadIndex reads the index from location, the value of --index: an http or
+// https URL, or a file path. An empty location reads DefaultIndexURL.
+func LoadIndex(ctx context.Context, location string, client *http.Client) (*Index, error) {
+	switch {
+	case location == "":
+		return HTTPIndex{URL: DefaultIndexURL, Client: client}.Index(ctx)
+	case strings.HasPrefix(location, "http://"), strings.HasPrefix(location, "https://"):
+		return HTTPIndex{URL: location, Client: client}.Index(ctx)
+	default:
+		return FileIndex{Path: location}.Index(ctx)
+	}
+}

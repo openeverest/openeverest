@@ -1,0 +1,4 @@
+image:
+  repository: percona/percona-server-mongodb-operator
+  tag: 1.23.1
+  pullPolicy: IfNotPresent
