@@ -356,6 +356,8 @@ dev-chart: ## Copy the Helm chart pinned in go.mod to DEV_CHART_DIR and build it
 	@# The module cache is read-only, and Go modules drop the chart's CRD symlinks.
 	chmod -R u+w "$(DEV_CHART_DIR)"
 	$(MAKE) -s -C "$(DEV_CHART_DIR)" link-crds > /dev/null
+	@# The pmm dependency comes from an HTTP repo, which Helm only resolves once added.
+	$(HELM) repo add percona https://percona.github.io/percona-helm-charts/
 	$(HELM) dependency build "$(DEV_CHART_DIR)"
 
 .PHONY: helm-install-dev
