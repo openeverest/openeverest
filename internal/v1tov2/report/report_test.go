@@ -16,6 +16,7 @@ package report
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,16 +65,32 @@ func TestWriteRead(t *testing.T) {
 		{
 			name:       "failed with what it found",
 			payload:    payload{Databases: []string{"everest/mig-pxc"}},
-			err:        errors.New("the upgrade is blocked"),
+			err:        errors.New("list DatabaseCluster in everest-b: forbidden"),
 			wantResult: Failed,
-			wantError:  "the upgrade is blocked",
+			wantError:  "list DatabaseCluster in everest-b: forbidden",
 			wantJSON: `{
 				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
 				"startTime": "2026-12-14T17:00:00Z",
 				"endTime": "2026-12-14T17:00:05Z",
 				"result": "failed",
-				"error": "the upgrade is blocked",
+				"error": "list DatabaseCluster in everest-b: forbidden",
+				"payload": {"databases": ["everest/mig-pxc"]}
+			}`,
+		},
+		{
+			name:       "blocked",
+			payload:    payload{Databases: []string{"everest/mig-pxc"}},
+			err:        fmt.Errorf("%w by 2 blockers", ErrBlocked),
+			wantResult: Blocked,
+			wantError:  "the upgrade is blocked by 2 blockers",
+			wantJSON: `{
+				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
+				"phase": "assess",
+				"startTime": "2026-12-14T17:00:00Z",
+				"endTime": "2026-12-14T17:00:05Z",
+				"result": "blocked",
+				"error": "the upgrade is blocked by 2 blockers",
 				"payload": {"databases": ["everest/mig-pxc"]}
 			}`,
 		},

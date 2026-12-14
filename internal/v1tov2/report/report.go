@@ -39,7 +39,14 @@ const (
 	// Failed means that the phase stopped on an error, recorded in the
 	// report. Whatever the phase found until then is in the payload.
 	Failed Result = "failed"
+	// Blocked means that the phase found what blocks the upgrade, which its
+	// payload details.
+	Blocked Result = "blocked"
 )
+
+// ErrBlocked is the error of a phase that found what blocks the upgrade.
+// Phases wrap it, and the error is then the report's Error.
+var ErrBlocked = errors.New("the upgrade is blocked")
 
 // The work directory and the reports can hold names, and later the exported
 // v1 state, of the installation, so only their owner may read them.
@@ -59,7 +66,7 @@ type Report struct {
 	EndTime   time.Time `json:"endTime"`
 	// Result is the outcome of the phase.
 	Result Result `json:"result"`
-	// Error is why the phase failed.
+	// Error is why the phase failed, or what blocks the upgrade.
 	Error string `json:"error,omitempty"`
 	// Payload is what the phase reports, in a shape of its own.
 	Payload any `json:"payload,omitempty"`
@@ -71,12 +78,17 @@ func New(tool version.Info, phase string, start time.Time) *Report {
 }
 
 // Finish records that the phase ended at end, with payload and err, the
-// error it returned, if any.
+// error it returned, if any. An error that wraps ErrBlocked means that the
+// phase is blocked rather than failed.
 func (r *Report) Finish(end time.Time, payload any, err error) {
 	r.EndTime = end.UTC()
 	r.Payload = payload
-	r.Result, r.Error = Succeeded, ""
-	if err != nil {
+	switch {
+	case err == nil:
+		r.Result, r.Error = Succeeded, ""
+	case errors.Is(err, ErrBlocked):
+		r.Result, r.Error = Blocked, err.Error()
+	default:
 		r.Result, r.Error = Failed, err.Error()
 	}
 }

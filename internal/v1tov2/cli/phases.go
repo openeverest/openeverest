@@ -21,6 +21,7 @@ import (
 	"io"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -49,6 +50,8 @@ type phase struct {
 	name  string
 	short string
 	long  string
+	// flags adds the phase's own flags, if any.
+	flags func(fs *pflag.FlagSet)
 	// run runs the phase; nil until the phase is implemented.
 	run runFunc
 	// issue is the issue that implements the phase, while run is nil.
@@ -57,14 +60,7 @@ type phase struct {
 
 func phases() []phase {
 	return []phase{
-		{
-			name:  "assess",
-			short: "Report whether the installation can be upgraded, changing nothing",
-			long: `assess reads the v1 installation and reports what blocks the upgrade of
-each database, what to look out for, and the v2 provider release that will
-take it over. It changes nothing, and exits non-zero when anything blocks.`,
-			issue: 3910,
-		},
+		assessPhase(),
 		{
 			name:  "plan",
 			short: "Write the v2 objects the upgrade will create, for review",
@@ -134,6 +130,9 @@ func (a *app) phaseCommand(p phase) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return a.runPhase(cmd, p)
 		},
+	}
+	if p.flags != nil {
+		p.flags(cmd.Flags())
 	}
 	if p.run == nil {
 		cmd.Short += " (not implemented yet)"
