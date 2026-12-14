@@ -203,7 +203,7 @@ g, alice, role:dev`
 	rec := postReview(t, newReviewServer(t, policy), body)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	want := `{"items": [
-		{"id": "create", "scope": "all", "create": {"mode": "full", "names": "any"}, "conditions": [
+		{"id": "create", "scope": "all", "create": {"mode": "full"}, "conditions": [
 			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/*", "field": "spec.backup.storages", "scope": "some",
 				"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
 			{"reason": "MissingPermission", "message": "missing backups:create:prod/dev/*", "field": "spec.backup.volumeSnapshot", "scope": "some",
@@ -375,7 +375,7 @@ g, alice, role:deployer`
 	assert.Equal(t, []string{"default", "empty", "team-a", "team-b"}, namespaces)
 
 	create := reviewEach(t, e, "createInstance", map[string]string{"cluster": "main"}, namespaces)
-	presetOnly := &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModePresetOnly, Names: journeyNames(api.SelfAccessReviewCreateNamesAny)}
+	presetOnly := &api.SelfAccessReviewCreate{Mode: api.SelfAccessReviewCreateModePresetOnly}
 	assert.Equal(t, presetOnly, create["team-a"].Create, "a namespace with a preset it may read")
 	assert.Equal(t, api.SelfAccessReviewAnswerScopeNone, deref(create["team-a"].Scope), "it may create no instance of its own")
 	for _, namespace := range []string{"default", "empty", "team-b"} {
@@ -404,13 +404,6 @@ func TestCreateSelfAccessReview_ExpandIsReserved(t *testing.T) {
 	require.NotNil(t, got.Items[0].Error)
 	assert.Equal(t, "InvalidRequest", got.Items[0].Error.Reason)
 	assert.Equal(t, "expand", deref(got.Items[0].Error.Field))
-}
-
-// journeyNames returns a pointer to v, as a create mode holds it.
-//
-//nolint:modernize // go-consistent reads new(v) as a zero-value allocation
-func journeyNames(v api.SelfAccessReviewCreateNames) *api.SelfAccessReviewCreateNames {
-	return &v
 }
 
 // deref returns *p, or the zero value when p is nil.

@@ -163,7 +163,7 @@ export interface paths {
          *
          *     Every answer has exactly one of `decision` and `scope`: an item that can't be answered, whether or not it binds every param, is `decision: error`.
          *
-         *     A `createInstance` scope that binds the namespace and names no preset also says, in `create`, whether the caller may create instances it builds (`full`), only exact copies of presets it can read (`presetOnly`), or neither, and which names it may use.
+         *     A `createInstance` scope that binds the namespace and names no preset also says, in `create`, whether the caller may create instances it builds (`full`), only exact copies of presets it can read (`presetOnly`), or neither. Which names it may use is answered by a bound item with a `name`.
          *
          *     The server answers from the params alone and reads nothing, except the presets an item names and, for a `create` mode, the presets of the cluster: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
          *     An item that names a preset asks whether the caller may create an exact copy of it, with everything it pins. The server reads a request's presets after checking read on each, with one list per preset kind and cluster however many items name them, so a preset the caller can't read is `denied` like one that does not exist. A copy the caller may create only from the preset is `conditional`: editing any part of it needs `instances:create`, listed as a condition with no `field`.
@@ -185,7 +185,7 @@ export interface paths {
          *     ```
          *     ```
          *     {"items": [
-         *       {"id": "create", "scope": "all", "create": {"mode": "full", "names": "any"}, "conditions": [
+         *       {"id": "create", "scope": "all", "create": {"mode": "full"}, "conditions": [
          *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.storages", "scope": "some",
          *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
          *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.volumeSnapshot", "scope": "some",
@@ -1430,17 +1430,11 @@ export interface components {
          *     - `none`: neither.
          *     A `presetOnly` caller's `scope` is `none`, since it may create no instance of its own; the bound item for a preset answers whether it may copy that one.
          *     It is left out when the presets could not be read; the `scope` still stands.
+         *     Which names the caller may choose is not part of it: a bound item with a `name` answers whether one may be used.
          */
         SelfAccessReviewCreate: {
             /** @enum {string} */
             mode: "full" | "presetOnly" | "none";
-            /**
-             * @description Unless `mode` is `none`: `any` when the grant that opens the mode covers every name in the namespace, `restricted` otherwise.
-             * @enum {string}
-             */
-            names?: "any" | "restricted";
-            /** @description When `names` is `restricted`, the name patterns of the caller's grants for that mode in the namespace, such as `team-*`, for a form to show which names it may choose. They are for display only: a bound item with a `name` answers whether the caller may use it. */
-            patterns?: string[];
         };
         /** @description A part of the body that needs more than the item is allowed. */
         SelfAccessReviewCondition: components["schemas"]["APIErrorCause"] & {
