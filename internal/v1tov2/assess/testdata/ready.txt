@@ -1,0 +1,14 @@
+OpenEverest v1 1.17.1: Helm release everest in everest-system, revision 2, deployed.
+DB namespaces: everest.
+
+ENGINE      OPERATOR  DATABASES  BLOCKERS  WARNINGS
+postgresql  3.1.0     1          0         0
+psmdb       1.23.1    1          0         0
+pxc         1.20.0    1          0         0
+
+DATABASE           ENGINE      VERSION    CRVERSION  STATUS  PROVIDER  BLOCKERS  WARNINGS
+everest/mig-pg     postgresql  17.11.1-3  3.1.0      ready   -         0         0
+everest/mig-psmdb  psmdb       7.0.43-23  1.23.1     ready   -         0         0
+everest/mig-pxc    pxc         8.4.8-8.1  1.20.0     ready   -         0         0
+
+Result: nothing blocks the upgrade.
