@@ -357,6 +357,9 @@ type RestoreWatcher interface {
 // Returning an empty slice (or nil) clears instance.status.backup. Errors are
 // logged by the runtime but never fail the reconcile: this is observability
 // data and the engine itself is healthy.
+//
+// Core also enforces the point-in-time recovery window reported here: it
+// refuses to create a Restore outside it, or while it is Unavailable.
 type InstanceBackupStatusReporter interface {
 	// BackupStorageStatuses returns the per-storage backup status entries to
 	// publish on instance.status.backup.storages.
