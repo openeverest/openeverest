@@ -44,7 +44,8 @@ func servedKinds() []schema.GroupVersionKind {
 	kinds := make([]schema.GroupVersionKind, 0, 7+len(Engines()))
 	kinds = append(kinds,
 		DatabaseClusterGVK(), ClusterServiceVersionGVK(), BackupStorageGVK(), MonitoringConfigGVK(),
-		DatabaseClusterBackupGVK(), DatabaseClusterRestoreGVK(), DataImportJobGVK())
+		DatabaseClusterBackupGVK(), DatabaseClusterRestoreGVK(), DataImportJobGVK(),
+	)
 	for _, e := range Engines() {
 		gvk, _ := e.PerconaGVK()
 		kinds = append(kinds, gvk)
@@ -337,9 +338,8 @@ func TestDiscoverInstallations(t *testing.T) {
 				restore := v1test.Fixture(t, "dbr-pxc.yaml")
 				restore.SetNamespace("a-team")
 				require.NoError(t, unstructured.SetNestedField(restore.Object, "Restoring", "status", "state"))
-				require.NoError(t, unstructured.SetNestedMap(restore.Object, map[string]any{
-					"backupSource": map[string]any{"backupStorageName": "a-team-s3", "path": "mig-pxc/full"},
-				}, "spec", "dataSource"))
+				byPath := map[string]any{"backupSource": map[string]any{"backupStorageName": "a-team-s3", "path": "mig-pxc/full"}}
+				require.NoError(t, unstructured.SetNestedMap(restore.Object, byPath, "spec", "dataSource"))
 				dataImport := v1test.Fixture(t, "dij-pg.yaml")
 				dataImport.SetNamespace("a-team")
 				unstructured.RemoveNestedField(dataImport.Object, "status")
@@ -355,8 +355,8 @@ func TestDiscoverInstallations(t *testing.T) {
 			check: func(t *testing.T, inv *Inventory) {
 				t.Helper()
 				require.Len(t, inv.Backups, 3)
-				assert.Equal(t, []string{"everest/mig-pxc-backup", "everest/mig-pxc-deleting", "everest/mig-pxc-running"},
-					[]string{inv.Backups[0].Key(), inv.Backups[1].Key(), inv.Backups[2].Key()})
+				keys := []string{inv.Backups[0].Key(), inv.Backups[1].Key(), inv.Backups[2].Key()}
+				assert.Equal(t, []string{"everest/mig-pxc-backup", "everest/mig-pxc-deleting", "everest/mig-pxc-running"}, keys)
 				assert.False(t, inv.Backups[0].InProgress())
 				assert.True(t, inv.Backups[1].Deleting)
 				assert.True(t, inv.Backups[1].InProgress())
@@ -364,10 +364,11 @@ func TestDiscoverInstallations(t *testing.T) {
 				assert.Equal(t, "everest/mig-pxc", inv.Backups[2].DatabaseKey())
 
 				require.Len(t, inv.Restores, 2)
-				assert.Equal(t, DatabaseClusterRestore{
+				wantRestore := DatabaseClusterRestore{
 					Operation:         Operation{Namespace: "a-team", Name: "mig-pxc-restore", Database: "mig-pxc", State: "Restoring"},
 					BackupStorageName: "a-team-s3",
-				}, inv.Restores[0])
+				}
+				assert.Equal(t, wantRestore, inv.Restores[0])
 				assert.True(t, inv.Restores[0].InProgress())
 
 				require.Len(t, inv.DataImports, 2)
@@ -375,10 +376,11 @@ func TestDiscoverInstallations(t *testing.T) {
 				assert.Empty(t, inv.DataImports[0].State)
 				assert.True(t, inv.DataImports[0].InProgress())
 
-				assert.Equal(t, []BackupStorage{
+				wantStorages := []BackupStorage{
 					{Namespace: "a-team", Name: "a-team-azure", Type: BackupStorageTypeAzure, Bucket: "mig-backups"},
 					{Namespace: "everest", Name: "mig-s3", Type: BackupStorageTypeS3, Bucket: "mig-backups"},
-				}, inv.BackupStorages)
+				}
+				assert.Equal(t, wantStorages, inv.BackupStorages)
 				require.Len(t, inv.MonitoringConfigs, 2)
 				assert.Equal(t, "a-team", inv.MonitoringConfigs[0].Namespace)
 				assert.Empty(t, inv.MonitoringConfigs[0].PMMServerVersion)

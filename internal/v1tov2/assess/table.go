@@ -45,7 +45,8 @@ func (a *Assessment) writeInstallation(w io.Writer) {
 	inv := a.Inventory
 	if rel := inv.Release; rel != nil {
 		fmt.Fprintf(w, "OpenEverest v1 %s: Helm release %s in %s, revision %d, %s.\n",
-			rel.ChartVersion, rel.Name, rel.Namespace, rel.Revision, rel.Status)
+			rel.ChartVersion, rel.Name, rel.Namespace, rel.Revision, rel.Status,
+		)
 	} else {
 		fmt.Fprintf(w, "OpenEverest v1: no Helm release found in %s.\n", inv.Namespace)
 	}
@@ -68,8 +69,8 @@ func (a *Assessment) writeEngines(w io.Writer) error {
 		if len(e.OperatorVersions) > 0 {
 			versions = strings.Join(e.OperatorVersions, ", ")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.Engine, versions, len(a.Inventory.DatabasesOf(e.Engine)),
-			count(e.Findings, Blocker), count(e.Findings, Warning))
+		databases := len(a.Inventory.DatabasesOf(e.Engine))
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.Engine, versions, databases, count(e.Findings, Blocker), count(e.Findings, Warning))
 	}
 	return tw.Flush()
 }
@@ -87,8 +88,10 @@ func (a *Assessment) writeDatabases(w io.Writer) error {
 		if p := d.Provider; p != nil {
 			provider = p.Name + " " + p.Version
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\n", d.Key(), d.Engine, cell(d.EngineVersion), cell(d.CRVersion), cell(d.Status),
-			provider, count(d.Findings, Blocker), count(d.Findings, Warning))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\n",
+			d.Key(), d.Engine, cell(d.EngineVersion), cell(d.CRVersion), cell(d.Status), provider,
+			count(d.Findings, Blocker), count(d.Findings, Warning),
+		)
 	}
 	return tw.Flush()
 }
