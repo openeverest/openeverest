@@ -156,13 +156,16 @@ func (d *Database) Ready() bool {
 }
 
 // BackupStorageNames returns the v1 BackupStorages the database's backup
-// schedules and PITR use, sorted.
+// schedules use, and its PITR when PITR is enabled, sorted. v1 keeps the
+// PITR storage when PITR is disabled, and nothing uses it then.
 func (d *Database) BackupStorageNames() []string {
 	names := make([]string, 0, len(d.Backup.Schedules)+1)
 	for _, s := range d.Backup.Schedules {
 		names = append(names, s.BackupStorageName)
 	}
-	names = append(names, d.Backup.PITR.BackupStorageName)
+	if d.Backup.PITR.Enabled {
+		names = append(names, d.Backup.PITR.BackupStorageName)
+	}
 	slices.Sort(names)
 	return slices.DeleteFunc(slices.Compact(names), func(n string) bool { return n == "" })
 }

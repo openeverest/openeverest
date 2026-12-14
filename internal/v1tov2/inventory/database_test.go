@@ -121,6 +121,37 @@ func TestNewDatabase(t *testing.T) {
 			},
 		},
 		{
+			name:    "PITR on a storage of its own",
+			fixture: "dc-pg.yaml",
+			mutate: func(t *testing.T, dc *unstructured.Unstructured) {
+				t.Helper()
+				set(t, dc, []any{
+					map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "backupStorageName": "s3-a"},
+				}, "spec", "backup", "schedules")
+				set(t, dc, map[string]any{"enabled": true, "backupStorageName": "s3-pitr"}, "spec", "backup", "pitr")
+			},
+			check: func(t *testing.T, db *Database) {
+				t.Helper()
+				assert.Equal(t, []string{"s3-a", "s3-pitr"}, db.BackupStorageNames())
+			},
+		},
+		{
+			name:    "PITR disabled, with its storage still set",
+			fixture: "dc-pg.yaml",
+			mutate: func(t *testing.T, dc *unstructured.Unstructured) {
+				t.Helper()
+				set(t, dc, []any{
+					map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "backupStorageName": "s3-a"},
+				}, "spec", "backup", "schedules")
+				set(t, dc, map[string]any{"enabled": false, "backupStorageName": "s3-pitr"}, "spec", "backup", "pitr")
+			},
+			check: func(t *testing.T, db *Database) {
+				t.Helper()
+				assert.Equal(t, PITR{BackupStorageName: "s3-pitr"}, db.Backup.PITR)
+				assert.Equal(t, []string{"s3-a"}, db.BackupStorageNames())
+			},
+		},
+		{
 			name:    "a sharded PSMDB cluster with split-horizon DNS",
 			fixture: "dc-psmdb.yaml",
 			mutate: func(t *testing.T, dc *unstructured.Unstructured) {
