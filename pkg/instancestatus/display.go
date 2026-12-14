@@ -189,6 +189,8 @@ func (in Input) reason(tone Tone) string {
 	switch {
 	case unattended != nil && unattended.Reason != "":
 		return unattended.Reason
+	case tone == ToneStopped && !in.stale():
+		return corev1alpha1.ReasonStopped
 	case ready != nil && ready.Reason != "" && !in.stale():
 		return ready.Reason
 	case tone == ToneDeleting:
@@ -253,7 +255,7 @@ func (in Input) decidingCondition(tone Tone) string {
 	case ToneOK:
 		return corev1alpha1.ConditionReady
 	case ToneStopped:
-		return corev1alpha1.ConditionReady
+		return corev1alpha1.ConditionStopped
 	case ToneDeleting, ToneUnknown:
 		return ""
 	}
@@ -261,10 +263,7 @@ func (in Input) decidingCondition(tone Tone) string {
 }
 
 func (in Input) isStopped() bool {
-	ready := in.condition(corev1alpha1.ConditionReady)
-	return ready != nil &&
-		ready.Status == metav1.ConditionTrue &&
-		ready.Reason == corev1alpha1.ReasonStopped
+	return in.isTrue(corev1alpha1.ConditionStopped)
 }
 
 // sentence joins availability and the status word.

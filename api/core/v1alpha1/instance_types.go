@@ -228,12 +228,13 @@ type InstanceLifecycleSpec struct {
 	// RunPolicy controls whether the Instance is running. Omitted means
 	// Running. Stopped asks the provider to stop the Instance through the
 	// operator's own mechanism (e.g. spec.pause, hibernation), keeping
-	// volumes and data.
+	// volumes and data. An Instance cannot be created with runPolicy Stopped.
 	//
-	// While the Instance is stopped, and on the update that stops or starts
-	// it, no other spec field may change except deletionPolicy.
-	// Disruptive maintenance is held, scheduled backups do not run, and
-	// Backups and Restores that have not started wait until it starts.
+	// While the Instance is stopped, and on the update that stops it, no
+	// other spec field may change except deletionPolicy. A single update may
+	// start the Instance and change its spec. Disruptive maintenance is held
+	// until the start converges, scheduled backups do not run, and operations
+	// that need a running Instance wait until it starts.
 	// +optional
 	RunPolicy InstanceLifecycleRunPolicy `json:"runPolicy,omitempty"`
 }
@@ -873,6 +874,11 @@ const (
 	// problem with the engine.
 	ConditionEngineHealthy = "EngineHealthy"
 
+	// ConditionStopped is True once the provider has stopped the engine as
+	// requested. False with reason Stopping or Starting records a lifecycle
+	// transition in progress; otherwise False with reason Running.
+	ConditionStopped = "Stopped"
+
 	// ConditionRestoring is an operation: True while a restore is running,
 	// including the seeding of a new Instance from a backup.
 	ConditionRestoring = "Restoring"
@@ -978,6 +984,13 @@ const (
 
 	// ReasonStarting indicates a stopped Instance is starting its compute.
 	ReasonStarting = "Starting"
+
+	// ReasonRunning indicates the lifecycle transition has completed.
+	ReasonRunning = "Running"
+
+	// ReasonRequested indicates the engine reached the requested stopped
+	// state.
+	ReasonRequested = "Requested"
 
 	// ReasonDeleting indicates the Instance is being deleted.
 	ReasonDeleting = "Deleting"

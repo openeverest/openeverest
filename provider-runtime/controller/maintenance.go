@@ -27,6 +27,9 @@ package controller
 import (
 	"slices"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 )
 
@@ -75,14 +78,14 @@ func severityRank(s MaintenanceSeverity) int {
 // crash-looping provider cannot repeatedly disrupt the database. Clearing
 // and re-setting spec.maintenance.approved re-arms the retries.
 //
-// While the Instance is stopped every action above NonDisruptive is held,
-// whatever the tolerance or approval, so starting restarts the engine exactly
-// as it was stopped. The actions are evaluated again once it starts.
+// While the Instance is stopping, stopped, or starting, every action above
+// NonDisruptive is held, whatever the tolerance or approval. This keeps a
+// start from also rolling an unrelated change before the engine converges.
 func (c *Context) RequestMaintenance(token, description string, severity MaintenanceSeverity) bool {
 	c.maintenanceRequested = true
 	disruptive := severityRank(severity) > severityRank(MaintenanceNonDisruptive)
 	switch {
-	case disruptive && c.in.StopRequested():
+	case disruptive && lifecycleTransitioning(c.in):
 		c.maintenanceStopHeld = true
 	case c.maintenanceApproved(token, severity):
 		if _, blocked := c.blockedMaintenance[token]; !blocked {
@@ -99,6 +102,15 @@ func (c *Context) RequestMaintenance(token, description string, severity Mainten
 		ApprovalToken: token,
 	})
 	return false
+}
+
+func lifecycleTransitioning(in *v1alpha1.Instance) bool {
+	if in.StopRequested() {
+		return true
+	}
+	stopped := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionStopped)
+	return stopped != nil &&
+		(stopped.Status == metav1.ConditionTrue || stopped.Reason == v1alpha1.ReasonStarting)
 }
 
 // maintenanceApproved reports whether an action is within the Instance's

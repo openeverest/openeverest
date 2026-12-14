@@ -159,6 +159,11 @@ func TestInstanceAdmission(t *testing.T) {
 			wantCalls:   1,
 		},
 		{
+			name:       "create cannot be stopped",
+			in:         admissionInstance(withStopped),
+			wantCauses: []string{"spec.lifecycle.runPolicy"},
+		},
+		{
 			name:       "provider rule",
 			in:         admissionInstance(withReplicas(2)),
 			wantCauses: []string{"spec.components[engine].replicas"},

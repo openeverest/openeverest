@@ -119,6 +119,11 @@ func TestPrepareForSyncDisablesSchedulesWhileStopped(t *testing.T) {
 			},
 			PITR: &v1alpha1.InstanceBackupStoragePITR{Enabled: true},
 		}},
+		VolumeSnapshot: &v1alpha1.InstanceBackupVolumeSnapshot{
+			Schedules: []v1alpha1.InstanceVolumeSnapshotSchedule{{
+				Name: "snapshot", Enabled: true, Cron: "0 1 * * *",
+			}},
+		},
 	}
 
 	running, _, err := instanceprep.PrepareForSync(&v1alpha1.ProviderSpec{}, in)
@@ -134,5 +139,7 @@ func TestPrepareForSyncDisablesSchedulesWhileStopped(t *testing.T) {
 	assert.Equal(t, "0 0 * * *", storage.Schedules[0].Cron)
 	assert.False(t, storage.Schedules[1].Enabled)
 	assert.True(t, storage.PITR.Enabled, "PITR is left to the operator")
+	assert.False(t, stopped.Spec.Backup.VolumeSnapshot.Schedules[0].Enabled)
 	assert.True(t, in.Spec.Backup.Storages[0].Schedules[0].Enabled, "the stored Instance is not mutated")
+	assert.True(t, in.Spec.Backup.VolumeSnapshot.Schedules[0].Enabled, "volume snapshot schedules are not mutated")
 }

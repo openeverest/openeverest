@@ -138,8 +138,8 @@ type Observation struct {
 	Reported bool
 	// Converged is true when the engine runs what the Instance asks for.
 	Converged bool
-	// Reason is a provider-specific status word for ordinary progress or a
-	// converged state. Gating checks, problems and named operations take
+	// Reason is the runtime's lifecycle status word for ordinary progress or
+	// a converged state. Gating checks, problems and named operations take
 	// precedence over it.
 	Reason string
 	// Message says what is being waited for, if anything.
@@ -154,8 +154,8 @@ type Observation struct {
 	// resolve.
 	TerminalProblem *Cause
 	// Waiting names what the Instance waits for when it is more specific
-	// than the generic status word, such as the backups a deletion waits
-	// for.
+	// than the generic status word, such as lifecycle work or the backups
+	// a deletion waits for.
 	Waiting *Cause
 	// RestoreInProgress is true while a Restore of this Instance is running.
 	// Someone asked for it, so the operation that carries it out keeps the
@@ -288,6 +288,8 @@ func (o *Observation) verdict(phase v1alpha1.InstancePhase) verdict {
 		}
 
 		return o.progress(&f, verdict{outcome: outcomeReconciling, cause: *f.problem, problem: true, recheck: due.Sub(o.Now)})
+	case o.Waiting != nil:
+		return o.progress(&f, verdict{outcome: outcomeReconciling, cause: *o.Waiting})
 	case f.operation != nil && (!o.HadConverged || o.RestoreInProgress):
 		return verdict{outcome: outcomeReconciling, cause: f.operation.orMessage(f.generic.Message)}
 	case f.unknown != nil || !f.converged:

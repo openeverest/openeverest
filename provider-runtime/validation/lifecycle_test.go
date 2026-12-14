@@ -44,12 +44,16 @@ func TestRunStop(t *testing.T) {
 		want        []string
 	}{
 		{
-			name:     "stop on create",
+			name:     "stopped create is rejected",
 			instance: replicaSet(stopped),
+			want: []string{
+				"spec.lifecycle.runPolicy: Forbidden: an instance cannot be created with runPolicy Stopped; create it running, then stop it",
+			},
 		},
 		{
 			name:        "a provider without stop support",
 			unsupported: true,
+			old:         replicaSet(nil),
 			instance:    replicaSet(stopped),
 			want: []string{
 				"spec.lifecycle.runPolicy: Forbidden: provider psmdb does not support stopping instances",
@@ -109,9 +113,6 @@ func TestRunStop(t *testing.T) {
 			instance: replicaSet(func(in *v1alpha1.Instance) {
 				in.Spec.Version = "7.0"
 			}),
-			want: []string{
-				"spec.version: Forbidden: cannot change in the update that starts the instance",
-			},
 		},
 		{
 			name: "deletion policy before deleting a stopped instance",
@@ -138,7 +139,7 @@ func TestRunStop(t *testing.T) {
 			}
 			v := &recordingValidator{}
 
-			res := Run(t.Context(), v, controller.ValidationInput{Instance: tc.instance, Old: tc.old, Provider: provider})
+			res := RunAdmission(t.Context(), v, controller.ValidationInput{Instance: tc.instance, Old: tc.old, Provider: provider})
 
 			assert.Equal(t, tc.want, errorStrings(res.Errors))
 			assert.Equal(t, len(tc.want) == 0, v.called, "Validate runs only when the declared checks pass")

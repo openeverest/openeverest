@@ -442,6 +442,14 @@ func (r *ProviderReconciler) setup() error {
 			handler.EnqueueRequestsFromMapFunc(r.instancesForBackupStorageSecret),
 			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		)
+		b.Watches(&backupv1alpha1.Backup{},
+			handler.EnqueueRequestsFromMapFunc(instanceForBackup),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
+		)
+		b.Watches(&backupv1alpha1.Restore{},
+			handler.EnqueueRequestsFromMapFunc(instanceForRestore),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
+		)
 	}
 
 	// Configure watches if provider implements WatchProvider
@@ -580,6 +588,14 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 	}
 	if ok, err := r.checkSpec(ctx, p, inCtx); !ok {
 		return err
+	}
+	blocked, err := r.stopBlockedByOperation(ctx, p.in)
+	if err != nil {
+		return err
+	}
+	if blocked != "" {
+		p.stoppingFor(blocked)
+		return nil
 	}
 	syncCtx, err := r.syncContext(ctx, p)
 	if err != nil {
@@ -771,6 +787,12 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 	if controller.IsWaitError(err) {
 		logger.Info("Sync waiting", "reason", err.Error())
 		p.wait(err)
+		switch {
+		case in.StopRequested():
+			p.transitioningFor(v1alpha1.ReasonStopping, p.message)
+		case lifecycleStarting(in):
+			p.transitioningFor(v1alpha1.ReasonStarting, p.message)
+		}
 
 		return nil
 	}
@@ -812,8 +834,8 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 		logger.Error(err, "Status computation failed")
 		return err
 	}
-	status = stopAwareStatus(in, status)
-	p.reported(ctx, status)
+	status, lifecycleReason := stopAwareStatus(in, status)
+	p.reported(ctx, status, lifecycleReason)
 	labelled := syncCtx.LabelledComponents()
 	p.state.labelled = sets.New(labelled...)
 	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.now))
@@ -1113,6 +1135,9 @@ func (r *ProviderReconciler) reconcileConnectionSecret(
 	now := metav1.Now()
 
 	if status.ConnectionDetails.IsEmpty() {
+		if status.Stopped {
+			return nil
+		}
 		if status.Converged {
 			setCondition(in, v1alpha1.ConditionConnectionDetailsReady, metav1.ConditionFalse,
 				"NotReported", "Provider did not report connection details", now)

@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -148,12 +149,15 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		return reconcile.Result{Requeue: true}, nil
 	}
 
-	// A Restore that has not started waits while its Instance is stopped
-	// and continues once it starts.
-	if err := referents.ValidateInstanceNotStopped(instance); err != nil && restoreNotStarted(restore) {
-		logger.Info("Holding restore", "reason", err.Error())
-		restore.Status.State = backupv1alpha1.RestoreStatePending
-		restore.Status.Message = err.Error()
+	// A not-yet-started Restore may still complete during a stop request:
+	// the Instance controller waits for it before rendering the stop. Once
+	// the engine is actually stopped, a Restore that slipped past admission
+	// is terminally rejected instead of deadlocking the providers.
+	if err := referents.ValidateInstanceNotStopped(instance); err != nil &&
+		restoreNotStarted(restore) && instanceStopped(instance) {
+		logger.Info("Rejecting restore", "reason", err.Error())
+		restore.Status.State = backupv1alpha1.RestoreStateFailed
+		restore.Status.Message = fmt.Sprintf("InstanceStopped: %v", err)
 		return reconcile.Result{}, r.updateStatus(ctx, restore, bc)
 	}
 
@@ -337,4 +341,8 @@ func restoreNotStarted(restore *backupv1alpha1.Restore) bool {
 	state := restore.Status.State
 	waiting := state == "" || state == backupv1alpha1.RestoreStatePending || state == backupv1alpha1.RestoreStateError
 	return waiting && restore.Status.StartedAt == nil
+}
+
+func instanceStopped(in *corev1alpha1.Instance) bool {
+	return meta.IsStatusConditionTrue(in.Status.Conditions, corev1alpha1.ConditionStopped)
 }

@@ -636,10 +636,9 @@ type Status struct {
 	// Converged is true when the engine runs what the Instance asks for and
 	// the provider has nothing left to do.
 	Converged bool
-	// Reason is the status word to show while Converged is true or while the
-	// provider reports ordinary progress. Leave it empty for the runtime's
-	// generic status words.
-	Reason string
+	// Stopped reports that the engine has stopped. Providers set it only
+	// after the stop is observable.
+	Stopped bool
 	// Message says what the provider is waiting for while not converged.
 	Message string
 	// Available says whether clients can connect. Leave it unset if the
@@ -841,14 +840,14 @@ func Resuming(message string) Status { return Progressing(message) }
 
 // Stopping reports that the provider is stopping the engine.
 func Stopping(message string) Status {
-	return Status{Reason: v1alpha1.ReasonStopping, Message: message}
+	return Progressing(message)
 }
 
 // Stopped reports an engine that has stopped as requested.
 func Stopped() Status {
 	return Status{
 		Converged:        true,
-		Reason:           v1alpha1.ReasonStopped,
+		Stopped:          true,
 		Message:          "the engine is stopped",
 		Available:        Unavailable,
 		AvailableReason:  v1alpha1.ReasonStopped,
@@ -858,7 +857,7 @@ func Stopped() Status {
 
 // Starting reports that the provider is starting the engine.
 func Starting(message string) Status {
-	return Status{Reason: v1alpha1.ReasonStarting, Message: message}
+	return Progressing(message)
 }
 
 // =============================================================================

@@ -51,8 +51,7 @@ func PrepareForSync(
 // that is not running. The schedules, storages and PITR are otherwise kept as
 // they were, and the user's enabled flags apply again once it starts.
 func withSchedulesDisabledWhileStopped(in *v1alpha1.Instance) *v1alpha1.Instance {
-	if !in.StopRequested() || in.Spec.Backup == nil ||
-		!slices.ContainsFunc(in.Spec.Backup.Storages, hasEnabledSchedule) {
+	if !in.StopRequested() || in.Spec.Backup == nil || !hasEnabledSchedules(in.Spec.Backup) {
 		return in
 	}
 	out := in.DeepCopy()
@@ -61,7 +60,22 @@ func withSchedulesDisabledWhileStopped(in *v1alpha1.Instance) *v1alpha1.Instance
 			out.Spec.Backup.Storages[i].Schedules[j].Enabled = false
 		}
 	}
+	if out.Spec.Backup.VolumeSnapshot != nil {
+		for i := range out.Spec.Backup.VolumeSnapshot.Schedules {
+			out.Spec.Backup.VolumeSnapshot.Schedules[i].Enabled = false
+		}
+	}
 	return out
+}
+
+func hasEnabledSchedules(backup *v1alpha1.InstanceBackupSpec) bool {
+	if slices.ContainsFunc(backup.Storages, hasEnabledSchedule) {
+		return true
+	}
+	return backup.VolumeSnapshot != nil &&
+		slices.ContainsFunc(backup.VolumeSnapshot.Schedules, func(sch v1alpha1.InstanceVolumeSnapshotSchedule) bool {
+			return sch.Enabled
+		})
 }
 
 func hasEnabledSchedule(s v1alpha1.InstanceBackupStorage) bool {

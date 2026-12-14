@@ -24,6 +24,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
+	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
@@ -115,15 +117,15 @@ func TestStopAwareStatus(t *testing.T) {
 			}
 			if tc.wasStopped {
 				in.Status.Conditions = []metav1.Condition{{
-					Type:   v1alpha1.ConditionReady,
+					Type:   v1alpha1.ConditionStopped,
 					Status: metav1.ConditionTrue,
-					Reason: v1alpha1.ReasonStopped,
+					Reason: v1alpha1.ReasonRequested,
 				}}
 			}
 
-			status := stopAwareStatus(in, tc.reported)
+			status, reason := stopAwareStatus(in, tc.reported)
 
-			assert.Equal(t, tc.wantReason, status.Reason)
+			assert.Equal(t, tc.wantReason, reason)
 			assert.Equal(t, tc.wantMsg, status.Message)
 			assert.Equal(t, tc.converged, status.Converged)
 			if tc.name == "stopped outside OpenEverest is a problem" {
@@ -167,9 +169,109 @@ func TestReconcile_StopKeepsExhaustedRetries(t *testing.T) {
 	require.NotNil(t, ready)
 	assert.Equal(t, metav1.ConditionTrue, ready.Status)
 	assert.Equal(t, v1alpha1.ReasonStopped, ready.Reason)
+	requireCondition(t, got, v1alpha1.ConditionStopped, metav1.ConditionTrue, v1alpha1.ReasonRequested)
 	assert.Equal(t, []string{"upgrade-to-0.3"}, r.breaker.blockedTokens(nn, "upgrade-to-0.3"),
 		"a stopped pass must not re-arm the retries of an exhausted action",
 	)
+}
+
+func TestReconcile_StopWaitsForRestore(t *testing.T) {
+	t.Parallel()
+
+	p := &backupTestProvider{}
+	provider := &v1alpha1.Provider{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
+		Spec: v1alpha1.ProviderSpec{
+			Lifecycle: &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}},
+		},
+	}
+	in := readyTestInstance(withStopped)
+	restore := &backupv1alpha1.Restore{
+		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
+		Spec:       backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
+		Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStatePending},
+	}
+	r := newReadyTestReconciler(p, provider, in, restore)
+
+	got, err := reconcileAndGet(t, r)
+	require.NoError(t, err)
+	assert.Zero(t, p.syncs, "the provider must not render the stop while a restore needs the engine")
+	requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonStopping)
+	requireCondition(t, got, v1alpha1.ConditionStopped, metav1.ConditionFalse, v1alpha1.ReasonStopping)
+}
+
+func TestReconcile_WaitKeepsLifecycleTransition(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*v1alpha1.Instance)
+		reason string
+	}{
+		{
+			name:   "stopping",
+			mutate: withStopped,
+			reason: v1alpha1.ReasonStopping,
+		},
+		{
+			name: "starting",
+			mutate: func(in *v1alpha1.Instance) {
+				in.Status.Conditions = []metav1.Condition{{
+					Type: v1alpha1.ConditionStopped, Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonRequested,
+				}}
+			},
+			reason: v1alpha1.ReasonStarting,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &readyTestProvider{syncErr: controller.WaitFor("operator is working")}
+			provider := &v1alpha1.Provider{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
+				Spec: v1alpha1.ProviderSpec{
+					Lifecycle: &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}},
+				},
+			}
+			r := newReadyTestReconciler(p, provider, readyTestInstance(tc.mutate))
+
+			got, err := reconcileAndGet(t, r)
+			require.NoError(t, err)
+			requireReady(t, got, metav1.ConditionFalse, tc.reason)
+			requireCondition(t, got, v1alpha1.ConditionStopped, metav1.ConditionFalse, tc.reason)
+		})
+	}
+}
+
+func TestReconcile_StoppedStatusKeepsConnectionAndZerosTarget(t *testing.T) {
+	t.Parallel()
+
+	p := &readyTestProvider{status: controller.Stopped()}
+	provider := &v1alpha1.Provider{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
+		Spec: v1alpha1.ProviderSpec{
+			Lifecycle:  &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}},
+			Components: map[string]v1alpha1.Component{"engine": {Type: "db"}},
+		},
+	}
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		withStopped(in)
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {}}
+		desired := int32(3)
+		in.Status.Components = []v1alpha1.ComponentStatus{{Name: "engine", DesiredReplicas: &desired}}
+		in.Status.Conditions = []metav1.Condition{{
+			Type:   v1alpha1.ConditionConnectionDetailsReady,
+			Status: metav1.ConditionTrue,
+			Reason: "Available",
+		}}
+	})
+	r := newReadyTestReconciler(p, provider, in)
+
+	got, err := reconcileAndGet(t, r)
+	require.NoError(t, err)
+	requireCondition(t, got, v1alpha1.ConditionConnectionDetailsReady, metav1.ConditionTrue, "Available")
+	require.Len(t, got.Status.Components, 1)
+	require.NotNil(t, got.Status.Components[0].DesiredReplicas)
+	assert.Zero(t, *got.Status.Components[0].DesiredReplicas)
 }
 
 func TestStopChanged(t *testing.T) {

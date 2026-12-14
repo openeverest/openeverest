@@ -175,18 +175,16 @@ func TestStopStatusHelpers(t *testing.T) {
 
 	stopping := Stopping("stopping")
 	assert.False(t, stopping.Converged)
-	assert.Equal(t, v1alpha1.ReasonStopping, stopping.Reason)
 	assert.Equal(t, "stopping", stopping.Message)
 
 	stopped := Stopped()
 	assert.True(t, stopped.Converged)
-	assert.Equal(t, v1alpha1.ReasonStopped, stopped.Reason)
+	assert.True(t, stopped.Stopped)
 	assert.Equal(t, Unavailable, stopped.Available)
 	assert.Empty(t, stopped.Problems)
 
 	starting := Starting("starting")
 	assert.False(t, starting.Converged)
-	assert.Equal(t, v1alpha1.ReasonStarting, starting.Reason)
 	assert.Equal(t, "starting", starting.Message)
 }
 

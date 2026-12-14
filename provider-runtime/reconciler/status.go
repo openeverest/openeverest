@@ -271,6 +271,24 @@ func (p *pass) wait(err error) {
 	p.lookAgainIn(controller.GetWaitDuration(err))
 }
 
+func (p *pass) stoppingFor(message string) {
+	p.transitioningFor(v1alpha1.ReasonStopping, message)
+}
+
+func (p *pass) transitioningFor(reason, message string) {
+	p.message = message
+	p.state.lastConverged = false
+	p.state.reason = reason
+	p.state.message = message
+	p.waiting = &summary.Cause{Reason: reason, Message: message}
+	p.check(
+		v1alpha1.ConditionStopped,
+		metav1.ConditionFalse,
+		reason,
+		message,
+	)
+}
+
 // referentsExist records that the Provider and the user Secret exist.
 // Whether their contents fit is checked later in the pass, so a verdict
 // about contents stands until then.
@@ -301,18 +319,18 @@ func (p *pass) flushDataSource(syncCtx *controller.Context) {
 }
 
 // reported records what the provider observes about the engine.
-func (p *pass) reported(ctx context.Context, status controller.Status) {
-	status.Reason = reasonOr(status.Reason, "")
+func (p *pass) reported(ctx context.Context, status controller.Status, reason string) {
 	p.report = &status
 	p.message = status.Message
 	p.providerRan = true
 
 	st := p.state
 	st.lastConverged = status.Converged
-	st.reason = status.Reason
+	st.reason = reason
 	st.message = status.Message
 	st.terminal = nil
-	st.desired = p.desiredReplicas(ctx, status.DesiredReplicas)
+	st.desired = p.desiredReplicas(ctx, status)
+	p.setStoppedCondition(status, reason)
 
 	for _, op := range status.Operations {
 		if !slices.Contains(summary.Operations(), op.Type) {
@@ -331,7 +349,7 @@ func (p *pass) reported(ctx context.Context, status controller.Status) {
 		return cmp.Compare(boolRank(b.Terminal), boolRank(a.Terminal))
 	})
 	lead := problems[0]
-	reason := reasonOr(lead.Reason, v1alpha1.ReasonEngineError)
+	problemReason := reasonOr(lead.Reason, v1alpha1.ReasonEngineError)
 	messages := make([]string, 0, len(problems))
 	for _, problem := range problems {
 		if problem.Message != "" {
@@ -339,24 +357,47 @@ func (p *pass) reported(ctx context.Context, status controller.Status) {
 		}
 	}
 	message := strings.Join(messages, "\n")
-	p.check(v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, reason, message)
+	p.check(v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, problemReason, message)
 	if lead.Terminal {
-		st.terminal = &summary.Cause{Reason: reason, Message: message}
+		st.terminal = &summary.Cause{Reason: problemReason, Message: message}
 	}
+}
+
+func (p *pass) setStoppedCondition(status controller.Status, reason string) {
+	conditionReason := v1alpha1.ReasonRunning
+	conditionMessage := ""
+	conditionStatus := metav1.ConditionFalse
+	switch {
+	case status.Stopped:
+		conditionStatus = metav1.ConditionTrue
+		conditionReason = v1alpha1.ReasonRequested
+		conditionMessage = status.Message
+	case reason != "":
+		conditionReason = reason
+		conditionMessage = status.Message
+	}
+	p.check(v1alpha1.ConditionStopped, conditionStatus, conditionReason, conditionMessage)
 }
 
 // desiredReplicas returns the desired replicas the provider reported, by
 // component. A name that is not a key of spec.components, or a negative
 // count, which the API would reject with the whole status, is logged once
 // per generation and ignored.
-func (p *pass) desiredReplicas(ctx context.Context, reported []controller.ComponentReplicas) map[string]int32 {
+func (p *pass) desiredReplicas(ctx context.Context, status controller.Status) map[string]int32 {
 	st := p.state
+	if status.Stopped {
+		desired := make(map[string]int32, len(p.in.Spec.Components))
+		for component := range p.in.Spec.Components {
+			desired[component] = 0
+		}
+		return desired
+	}
 	var desired map[string]int32
-	for _, r := range reported {
+	for _, r := range status.DesiredReplicas {
 		_, known := p.in.Spec.Components[r.Component]
 		if known && r.Desired >= 0 {
 			if desired == nil {
-				desired = make(map[string]int32, len(reported))
+				desired = make(map[string]int32, len(status.DesiredReplicas))
 			}
 			desired[r.Component] = r.Desired
 
@@ -701,6 +742,7 @@ func settleConditions(stored, conditions []metav1.Condition) {
 		summary.GatingChecks(),
 		[]string{
 			v1alpha1.ConditionConnectionDetailsReady,
+			v1alpha1.ConditionStopped,
 			v1alpha1.ConditionMonitoringConfigured,
 			v1alpha1.ConditionMonitoringReady,
 		},
@@ -730,6 +772,7 @@ func runtimeCondition(t string) bool {
 		v1alpha1.ConditionNeedsAttention,
 		v1alpha1.ConditionReferencesResolved,
 		v1alpha1.ConditionSynced,
+		v1alpha1.ConditionStopped,
 		v1alpha1.ConditionEngineHealthy,
 		v1alpha1.ConditionRestoring,
 		v1alpha1.ConditionUpgrading,

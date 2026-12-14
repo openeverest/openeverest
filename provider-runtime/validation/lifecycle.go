@@ -34,27 +34,34 @@ const (
 	teardownField = "deletionPolicy"
 )
 
-// checkLifecycle rejects a stop request the Provider does not declare support
-// for and, on an update, any spec change other than spec.lifecycle and the
-// teardown field while the Instance is stopped or in the update that stops or
-// starts it. A provider renders the stopped Instance as it was, so a change
-// made then could only take effect, unverified, on start.
-func checkLifecycle(in, old *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.ErrorList {
+// checkLifecycle rejects stopped creation at admission, a stop request the
+// Provider does not declare support for, and spec changes while stopping or
+// stopped. An update may start the Instance and change its spec in one
+// transaction.
+func checkLifecycle(
+	in, old *v1alpha1.Instance,
+	spec *v1alpha1.ProviderSpec,
+	admission bool,
+) field.ErrorList {
 	specPath := field.NewPath("spec")
+	if admission && old == nil && in.StopRequested() {
+		return field.ErrorList{field.Forbidden(
+			specPath.Child(lifecycleField, "runPolicy"),
+			"an instance cannot be created with runPolicy Stopped; create it running, then stop it",
+		)}
+	}
 	if in.StopRequested() && (spec.Lifecycle == nil || spec.Lifecycle.Stop == nil) {
 		detail := fmt.Sprintf("provider %s does not support stopping instances", in.Spec.ProviderRef.Name)
 		return field.ErrorList{field.Forbidden(specPath.Child(lifecycleField, "runPolicy"), detail)}
 	}
-	if old == nil || (!old.StopRequested() && !in.StopRequested()) {
+	// Other fields may change in the update that starts an Instance.
+	if old == nil || !in.StopRequested() {
 		return nil
 	}
 
 	detail := "cannot change while the instance is stopped; start it first"
-	switch {
-	case !old.StopRequested():
+	if !old.StopRequested() {
 		detail = "cannot change in the update that stops the instance"
-	case !in.StopRequested():
-		detail = "cannot change in the update that starts the instance"
 	}
 
 	changed, err := changedSpecFields(&old.Spec, &in.Spec)

@@ -267,9 +267,15 @@ func TestRestoreReconcile_StoppedInstance(t *testing.T) {
 			},
 		},
 	}
+	instance := testStoppedOperationInstance()
+	instance.Status.Conditions = []metav1.Condition{{
+		Type:   v1alpha1.ConditionStopped,
+		Status: metav1.ConditionTrue,
+		Reason: v1alpha1.ReasonRequested,
+	}}
 	c := newOperationTestClient(
 		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), source, restore,
-		testStoppedOperationInstance(),
+		instance,
 	)
 	p := &countingBackupProvider{}
 	r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
@@ -282,20 +288,79 @@ func TestRestoreReconcile_StoppedInstance(t *testing.T) {
 
 	got := &backupv1alpha1.Restore{}
 	require.NoError(t, c.Get(t.Context(), key, got))
-	assert.Equal(t, backupv1alpha1.RestoreStatePending, got.Status.State)
-	assert.Equal(t, "instance is stopped: 'orders'", got.Status.Message)
+	assert.Equal(t, backupv1alpha1.RestoreStateFailed, got.Status.State)
+	assert.Equal(t, "InstanceStopped: instance is stopped: 'orders'", got.Status.Message)
 	assert.Zero(t, p.restores, "the provider must not be called while the instance is stopped")
+}
 
-	startd := &v1alpha1.Instance{}
-	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "orders"}, startd))
-	startd.Spec.Lifecycle = nil
-	require.NoError(t, c.Update(t.Context(), startd))
-	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
-	require.NoError(t, err)
+func TestRestoreReconcile_StoppingInstance(t *testing.T) {
+	t.Parallel()
 
-	assert.Equal(t, 1, p.restores, "a held restore continues once the instance starts")
-	require.NoError(t, c.Get(t.Context(), key, got))
-	assert.Empty(t, got.Status.Message, "the hold message is cleared once the provider takes over")
+	source := testBackup(backupv1alpha1.BackupStateSucceeded)
+	source.Name = "nightly-1"
+	restore := &backupv1alpha1.Restore{
+		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
+		Spec: backupv1alpha1.RestoreSpec{
+			InstanceRef: common.ObjectRef{Name: "orders"},
+			DataSource: backupv1alpha1.DataSource{
+				Type:   backupv1alpha1.DataSourceTypeBackup,
+				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
+			},
+		},
+	}
+	c := newOperationTestClient(
+		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
+		source,
+		restore,
+		testStoppedOperationInstance(),
+	)
+	p := &countingBackupProvider{}
+	r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+	key := client.ObjectKeyFromObject(restore)
+
+	for range 2 {
+		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, p.restores, "a stop request waits for a pending restore to finish")
+}
+
+func TestStopBlockedByOperation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		operation client.Object
+		want      string
+	}{
+		{
+			name: "pending restore",
+			operation: &backupv1alpha1.Restore{
+				ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
+				Spec:       backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
+				Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStatePending},
+			},
+			want: "Waiting for restore rollback to finish before stopping",
+		},
+		{
+			name:      "running backup",
+			operation: testBackup(backupv1alpha1.BackupStateRunning),
+			want:      "Waiting for backup nightly to finish before stopping",
+		},
+		{
+			name:      "held pending backup",
+			operation: testBackup(backupv1alpha1.BackupStatePending),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newReadyTestReconciler(&backupTestProvider{}, tc.operation)
+			got, err := r.stopBlockedByOperation(t.Context(), testStoppedOperationInstance())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestBackupsForReferents(t *testing.T) {
