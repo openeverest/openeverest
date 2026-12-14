@@ -11,6 +11,9 @@ Dockerfile.cross
 # root, and its binary, built there with go build.
 /everest-v1-to-v2*
 
+# Release binaries, built with make release-cli and make release-v1-to-v2
+/dist/
+
 # Test binary, built with `go test -c`
 *.test
 
