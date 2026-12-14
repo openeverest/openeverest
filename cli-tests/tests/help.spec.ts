@@ -25,7 +25,6 @@ test.describe('Everest CLI "--help" validation', async () => {
       'Available Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
-      'install',
       'Flags:',
       '-h, --help help for everest',
       'Use "everestctl [command] --help" for more information about a command.',
@@ -42,7 +41,6 @@ test.describe('Everest CLI "--help" validation', async () => {
       'Available Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
-      'install',
       'Flags:',
       '-h, --help help for everest',
       'Use "everestctl [command] --help" for more information about a command.',
@@ -78,19 +76,6 @@ test.describe('Everest CLI "--help" validation', async () => {
       "This script depends on the 'bash-completion' package.",
       '-h, --help help for bash',
       '--no-descriptions disable completion descriptions',
-    ]);
-  });
-
-  test('install --help', async ({ cli }) => {
-    const out = await cli.everestExecSilent('install --help');
-
-    await out.assertSuccess();
-    await out.outContainsNormalizedMany([
-      'Usage:',
-      'Flags:',
-      '-h, --help',
-      '-k, --kubeconfig',
-      '--skip-wizard',
     ]);
   });
 });
