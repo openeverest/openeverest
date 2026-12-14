@@ -333,7 +333,8 @@ func renderCheck(template string, params, absent map[string]string) string {
 }
 
 // presetsByName lists the preset a review item names, as the test's next
-// answers when it is got by name.
+// answers when it is got by name. It lists nothing else: a create mode,
+// which needs every preset of a cluster, is left out, as when a list fails.
 type presetsByName struct {
 	next   handlers.Handler
 	params map[string]string
@@ -341,6 +342,9 @@ type presetsByName struct {
 
 func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespace, _ string) (*corev1alpha1.InstancePresetList, error) {
 	name := p.params["instancePreset"]
+	if name == "" {
+		return nil, errOnlyNamedPresets
+	}
 	preset, err := p.next.GetInstancePreset(ctx, cluster, namespace, name)
 	if err != nil {
 		return nil, err
@@ -353,6 +357,9 @@ func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespa
 
 func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, _ string) (*corev1alpha1.ClusterInstancePresetList, error) {
 	name := p.params["clusterInstancePreset"]
+	if name == "" {
+		return nil, errOnlyNamedPresets
+	}
 	preset, err := p.next.GetClusterInstancePreset(ctx, cluster, name)
 	if err != nil {
 		return nil, err
@@ -361,6 +368,9 @@ func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, 
 	item.SetName(name)
 	return &corev1alpha1.ClusterInstancePresetList{Items: []corev1alpha1.ClusterInstancePreset{item}}, nil
 }
+
+// errOnlyNamedPresets is the error of a list presetsByName can't answer.
+var errOnlyNamedPresets = errors.New("the replay harness lists only the preset an item names")
 
 // answers reports whether next answers method: a mock answers only the
 // calls a test expects.
