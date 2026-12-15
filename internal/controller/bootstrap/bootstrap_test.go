@@ -15,15 +15,12 @@
 package bootstrap_test
 
 import (
-	"crypto/x509"
-	"encoding/pem"
 	"os"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -40,7 +37,6 @@ import (
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/controller/bootstrap"
 	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 const namespace = "everest-system"
@@ -77,25 +73,10 @@ func TestRunCreatesMissingDefaults(t *testing.T) {
 	}
 	require.NoError(t, b.Run(ctx))
 
-	jwt := &corev1.Secret{}
-	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestJWTSecretName}, jwt))
-	block, _ := pem.Decode(jwt.Data["id_rsa"])
-	require.NotNil(t, block, "id_rsa holds no PEM block")
-	_, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	require.NoError(t, err, "the API server reads a PKCS #1 RSA key")
-
-	// The API server and everestctl read the account through the accounts
-	// client: the admin can log in, and its password is still the initial,
-	// plain-text one.
-	accounts := kubernetes.NewEmpty(zap.NewNop().Sugar(), namespace).WithKubernetesClient(c).Accounts()
-	admin, err := accounts.Get(ctx, common.EverestAdminUser)
-	require.NoError(t, err)
-	assert.True(t, admin.Enabled)
-	assert.True(t, admin.HasCapability("login"))
-	require.NoError(t, accounts.Verify(ctx, common.EverestAdminUser, admin.PasswordHash))
-	secure, err := accounts.IsSecure(ctx, common.EverestAdminUser)
-	require.NoError(t, err)
-	assert.False(t, secure)
+	for _, name := range []string{common.EverestJWTSecretName, common.EverestAccountsSecretName} {
+		err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &corev1.Secret{})
+		assert.True(t, k8serrors.IsNotFound(err), "the API server owns Secret %s", name)
+	}
 
 	rbac := &corev1.ConfigMap{}
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestRBACConfigMapName}, rbac))
@@ -286,7 +267,8 @@ func TestRBACScopesBootstrapPermissions(t *testing.T) {
 	require.NoError(t, err)
 	bootstrapRole := &rbacv1.Role{}
 	require.NoError(t, yaml.Unmarshal(raw, bootstrapRole))
-	assert.True(t, ruleAllows(bootstrapRole.Rules, "", "secrets", "create", ""))
+	assert.False(t, ruleAllows(bootstrapRole.Rules, "", "secrets", "create", ""))
+	assert.False(t, ruleAllows(bootstrapRole.Rules, "", "secrets", "get", ""))
 	assert.True(t, ruleAllows(bootstrapRole.Rules, "", "configmaps", "create", ""))
 
 	raw, err = os.ReadFile("../../../config/rbac/builtin_manifests_role.yaml")
@@ -315,6 +297,18 @@ func TestRBACScopesBootstrapPermissions(t *testing.T) {
 				"the built-in role does not allow %s on %s %s", verb, resource, u.GetName(),
 			)
 		}
+	}
+	for _, verb := range []string{"create", "get", "patch"} {
+		assert.False(t,
+			ruleAllows(builtinRole.Rules, "admissionregistration.k8s.io",
+				"validatingadmissionpolicies", verb, "unrelated-policy.example.com"),
+			"the built-in role grants %s on unrelated policies", verb,
+		)
+		assert.False(t,
+			ruleAllows(builtinRole.Rules, "backup.openeverest.io",
+				"backupstorageclasses", verb, "unrelated-class"),
+			"the built-in role grants %s on unrelated classes", verb,
+		)
 	}
 }
 

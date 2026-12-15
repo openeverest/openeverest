@@ -19,6 +19,7 @@ package server
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -95,6 +96,7 @@ type EverestServer struct {
 	// plugin proxy and the event filter all check with it.
 	authorizer   rbac.Authorizer
 	oidcProvider *oidc.ProviderConfig
+	signingKey   *rsa.PrivateKey
 	// ssoTokenVerifier validates the ID tokens exchanged for Everest JWTs; nil when OIDC is not configured.
 	ssoTokenVerifier *oidc.IDTokenVerifier
 	// tokenBlocklist ends event streams whose access token was revoked; it is sessionMgr outside tests.
@@ -153,6 +155,10 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed creating Kubernetes client"))
 	}
+	signingKey, err := ensureBootstrapSecrets(ctx, kubeConnector, kubeConnector.Namespace())
+	if err != nil {
+		return nil, errors.Join(err, errors.New("failed ensuring API server secrets"))
+	}
 
 	kubeStreamer := clientgo.NewForConfigOrDie(kubeConnector.Config())
 
@@ -189,6 +195,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	sessMgr, err := session.New(
 		ctx, l, kubeConnector.Namespace(),
 		session.WithAccountManager(sessionManagerClient),
+		session.WithSigningKey(signingKey),
 	)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to create session manager"))
@@ -228,6 +235,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		ssoAttemptsStore: ssoStore,
 		authorizer:       authorizer,
 		oidcProvider:     oidcProvider,
+		signingKey:       signingKey,
 		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
 		metrics:          newAPIMetrics(),
 	}
@@ -303,10 +311,7 @@ func (t *Template) Render(w io.Writer, name string, data any, _ echo.Context) er
 
 // initHTTPServer configures http server for the current EverestServer instance.
 func (e *EverestServer) initHTTPServer(ctx context.Context) error {
-	delegatedTokens, err := plugintoken.NewService()
-	if err != nil {
-		return err
-	}
+	delegatedTokens := plugintoken.NewServiceWithKey(e.signingKey)
 	e.echo.Server.ReadHeaderTimeout = httpReadHeaderTimeout
 	e.echo.Server.ReadTimeout = httpReadTimeout
 	e.echo.Server.IdleTimeout = httpIdleTimeout

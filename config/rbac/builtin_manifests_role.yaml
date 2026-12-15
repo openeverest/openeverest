@@ -5,14 +5,6 @@ metadata:
 rules:
 - apiGroups:
   - admissionregistration.k8s.io
-  resources:
-  - validatingadmissionpolicies
-  - validatingadmissionpolicybindings
-  verbs:
-  - create
-  - get
-- apiGroups:
-  - admissionregistration.k8s.io
   resourceNames:
   - lifecycle-actor-authoring.openeverest.io
   - lifecycle-event-authoring.openeverest.io
@@ -23,6 +15,8 @@ rules:
   - validatingadmissionpolicies
   - validatingadmissionpolicybindings
   verbs:
+  - create
+  - get
   - patch
 - apiGroups:
   - admissionregistration.k8s.io
@@ -34,16 +28,11 @@ rules:
   - delete
 - apiGroups:
   - backup.openeverest.io
-  resources:
-  - backupstorageclasses
-  verbs:
-  - create
-  - get
-- apiGroups:
-  - backup.openeverest.io
   resourceNames:
   - s3
   resources:
   - backupstorageclasses
   verbs:
+  - create
+  - get
   - patch

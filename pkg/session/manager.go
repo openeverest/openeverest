@@ -116,11 +116,13 @@ func New(ctx context.Context, l *zap.SugaredLogger, namespace string, options ..
 		opt(m)
 	}
 
-	privKey, err := getPrivateKey()
-	if err != nil {
-		return nil, errors.Join(err, errors.New("failed to get private key"))
+	if m.signingKey == nil {
+		privKey, err := getPrivateKey()
+		if err != nil {
+			return nil, errors.Join(err, errors.New("failed to get private key"))
+		}
+		m.signingKey = privKey
 	}
-	m.signingKey = privKey
 	m.l = l
 
 	blockList, err := NewBlocklist(ctx, l, m.namespace)
@@ -136,6 +138,13 @@ func New(ctx context.Context, l *zap.SugaredLogger, namespace string, options ..
 func WithAccountManager(i accounts.Interface) Option {
 	return func(m *Manager) {
 		m.accountManager = i
+	}
+}
+
+// WithSigningKey sets the private key used to sign and verify session tokens.
+func WithSigningKey(key *rsa.PrivateKey) Option {
+	return func(m *Manager) {
+		m.signingKey = key
 	}
 }
 
@@ -251,19 +260,19 @@ func getPrivateKey() (*rsa.PrivateKey, error) {
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to read JWT private key"))
 	}
-	key, err := parsePrivateKeyPEM(pemString)
+	key, err := ParsePrivateKeyPEM(pemString)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", common.EverestJWTPrivateKeyFile, err)
 	}
 	return key, nil
 }
 
-// parsePrivateKeyPEM decodes a PEM-encoded PKCS1 RSA private key.
+// ParsePrivateKeyPEM decodes a PEM-encoded PKCS1 RSA private key.
 //
 // pem.Decode returns a nil block (without an error) when the input does not
 // contain a valid PEM block, so that case must be checked explicitly before
 // the block is dereferenced.
-func parsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
+func ParsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(pemString)
 	if block == nil {
 		return nil, errors.New("failed to decode JWT private key: no PEM data found")

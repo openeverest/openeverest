@@ -12,15 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package bootstrap creates, when the controller starts, what OpenEverest
-// needs to run but its installer may not ship. An installer that renders
-// manifests without a cluster, such as Argo CD rendering the Helm chart, or
-// that installs a fixed bundle, such as OLM, cannot generate a signing key
-// or an admin password once and keep them: here the controller does.
+// Package bootstrap creates, when the controller starts, the controller
+// configuration and cluster-scoped manifests that its installer may not ship.
 package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -33,7 +31,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
 // FieldOwner is the field manager the controller applies the built-in
@@ -68,12 +65,12 @@ type Retry struct {
 // regardless.
 type Bootstrap struct {
 	// Client must not be the manager's cached client: a Get through it would
-	// start an informer on every Secret and ConfigMap in the cluster.
+	// start an informer on every ConfigMap in the cluster.
 	Client client.Client
 	// Namespace is where OpenEverest runs, and where the defaults go.
 	Namespace string
-	// ControllerServiceAccount is the ServiceAccount that runs this
-	// controller, discovered from the authenticated identity.
+	// ControllerServiceAccount may provide the controller identity directly.
+	// When empty, bootstrap discovers it from the authenticated identity.
 	ControllerServiceAccount string
 	// APIServerServiceAccount is the ServiceAccount that runs the Everest API.
 	APIServerServiceAccount string
@@ -86,6 +83,8 @@ type Bootstrap struct {
 	// after the first success, so one deleted or changed by hand comes back.
 	// Zero applies them once.
 	ResyncPeriod time.Duration
+
+	skipBuiltinManifests bool
 }
 
 // Start runs Run until it succeeds, then applies the built-in manifests
@@ -125,7 +124,7 @@ func (b *Bootstrap) Start(ctx context.Context) error {
 	}
 }
 
-// Run creates the missing defaults and applies the built-in manifests once.
+// Run creates missing ConfigMap defaults and applies the built-in manifests once.
 func (b *Bootstrap) Run(ctx context.Context) error {
 	if err := b.createMissingDefaults(ctx); err != nil {
 		return err
@@ -141,18 +140,6 @@ func (b *Bootstrap) createMissingDefaults(ctx context.Context) error {
 		existing client.Object
 		build    func() (client.Object, error)
 	}{
-		{
-			existing: named(&corev1.Secret{}, b.Namespace, common.EverestJWTSecretName),
-			build: func() (client.Object, error) {
-				return kubernetes.NewJWTSecret(b.Namespace)
-			},
-		},
-		{
-			existing: named(&corev1.Secret{}, b.Namespace, common.EverestAccountsSecretName),
-			build: func() (client.Object, error) {
-				return kubernetes.NewInitialAccountsSecret(b.Namespace)
-			},
-		},
 		{
 			existing: named(&corev1.ConfigMap{}, b.Namespace, common.EverestRBACConfigMapName),
 			build: func() (client.Object, error) {
@@ -214,9 +201,27 @@ func (b *Bootstrap) configMap(name string, data map[string]string) *corev1.Confi
 }
 
 func (b *Bootstrap) applyBuiltinManifests(ctx context.Context) error {
+	if b.skipBuiltinManifests {
+		return nil
+	}
+	controllerServiceAccount := b.ControllerServiceAccount
+	if controllerServiceAccount == "" {
+		var err error
+		controllerServiceAccount, err = authenticatedServiceAccount(ctx, b.Client, b.Namespace)
+		if err != nil {
+			if errors.Is(err, errNotServiceAccount) {
+				logf.FromContext(ctx).Info("Skipping built-in manifests: the authenticated identity is not a ServiceAccount",
+					"reason", err.Error(),
+				)
+				b.skipBuiltinManifests = true
+				return nil
+			}
+			return err
+		}
+	}
 	objs, err := BuiltinManifests(ManifestOptions{
 		Namespace:                b.Namespace,
-		ControllerServiceAccount: b.ControllerServiceAccount,
+		ControllerServiceAccount: controllerServiceAccount,
 		APIServerServiceAccount:  b.APIServerServiceAccount,
 		SecretProtection:         b.SecretProtection,
 	})
