@@ -84,6 +84,7 @@ vi.mock('api/session-token', () => ({
 vi.mock('api/authorization-revision-sync', () => ({
   startAuthorizationRevisionSync: vi.fn(),
   stopAuthorizationRevisionSync: vi.fn(),
+  refreshAuthorizationRevisionSnapshot: vi.fn(),
 }));
 
 vi.mock('utils/rbac', () => ({

@@ -149,6 +149,8 @@ const runSnapshotRefresh = () => {
   });
 };
 
+export const refreshAuthorizationRevisionSnapshot = runSnapshotRefresh;
+
 function scheduleSnapshot() {
   if (!started) {
     return;

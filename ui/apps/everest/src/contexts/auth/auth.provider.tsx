@@ -42,6 +42,7 @@ import { enqueueSnackbar } from 'notistack';
 import AuthContext from './auth.context';
 import { EVEREST_JWT_ISSUER } from 'consts';
 import {
+  refreshAuthorizationRevisionSnapshot,
   startAuthorizationRevisionSync,
   stopAuthorizationRevisionSync,
 } from 'api/authorization-revision-sync';
@@ -267,6 +268,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     const handleStorageEvent = async (event: StorageEvent) => {
       if (event.key === 'everestToken') {
         getAuthorizationSessionGeneration();
+        refreshAuthorizationRevisionSnapshot();
         return;
       }
       if (event.key !== LOGOUT_SYNC_STORAGE_KEY || !event.newValue) {

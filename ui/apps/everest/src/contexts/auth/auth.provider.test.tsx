@@ -78,9 +78,12 @@ vi.mock('api/session-token', () => ({
 
 const mockStartAuthorizationRevisionSync = vi.fn();
 const mockStopAuthorizationRevisionSync = vi.fn();
+const mockRefreshAuthorizationRevisionSnapshot = vi.fn();
 vi.mock('api/authorization-revision-sync', () => ({
   startAuthorizationRevisionSync: () => mockStartAuthorizationRevisionSync(),
   stopAuthorizationRevisionSync: () => mockStopAuthorizationRevisionSync(),
+  refreshAuthorizationRevisionSnapshot: () =>
+    mockRefreshAuthorizationRevisionSnapshot(),
 }));
 
 // Mock notistack
@@ -381,6 +384,29 @@ describe('AuthProvider — cross-tab logout redirect', () => {
       })
     );
   };
+
+  it('refreshes the revision snapshot after cross-tab credential rotation', async () => {
+    render(
+      <Provider>
+        <RedirectProbe />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').textContent).toBe('loggedIn')
+    );
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'everestToken',
+          newValue: 'rotated-token',
+        })
+      );
+      await Promise.resolve();
+    });
+
+    expect(mockRefreshAuthorizationRevisionSnapshot).toHaveBeenCalledOnce();
+  });
 
   it('updates the destination to the current protected URL on cross-tab logout', async () => {
     const currentRedirect = '/settings/general?probe=current';
