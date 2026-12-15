@@ -73,6 +73,13 @@ review client. Native `EventSource` cannot attach the in-memory bearer token,
 so the adapter uses `fetch`. The stream's initial revision and later `authz`
 events are converted to opaque source snapshots.
 
+The source has one internal consumer and publishes three semantic states:
+`known` with an opaque revision, `unknown` when freshness cannot be proved, and
+`invalidation` for a signal such as `403`. Moving from known to unknown clears
+persistent freshness but is not treated as a new revision. Subscriber errors
+are reported separately and cannot turn the producer's successful API response
+into a failure.
+
 The review client also supports revision headers on ordinary responses, `403`,
 browser focus and reconnect. While a logical batch is active, these signals set
 one `dirty` flag. They do not start parallel review requests.
@@ -149,7 +156,8 @@ at least for `Retry-After`.
 - Logout, login, or an issuer/subject/group change is different: active work is
   aborted, old promises are rejected, and all session cache is cleared. Answers
   from the previous session are never reused. The stream adapter also
-  reconnects, while credential-only rotation does not restart it.
+  reconnects without replacing its session subscription, while
+  credential-only rotation does not restart it.
 
 ## UI behavior
 

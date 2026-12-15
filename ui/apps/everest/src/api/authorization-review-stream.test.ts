@@ -13,21 +13,23 @@
 // limitations under the License.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  subscribeAuthorizationRevision,
-  type AuthorizationRevisionSnapshot,
-} from './authorization-revision-source';
+import { getAuthorizationRevisionSnapshot } from './authorization-revision-source';
 
 const mockRenewSession = vi.fn<() => Promise<string | null>>();
+const mockUnsubscribeAuthorizationSession = vi.fn();
+const mockSubscribeAuthorizationSession = vi.fn(
+  (subscriber: (generation: number) => void) => {
+    mockSessionSubscriber = subscriber;
+    return mockUnsubscribeAuthorizationSession;
+  }
+);
 let mockSessionSubscriber: ((generation: number) => void) | undefined;
 
 vi.mock('./session-token', () => ({
   getAuthToken: () => 'access-token',
   renewSession: () => mockRenewSession(),
-  subscribeAuthorizationSession: (subscriber: (generation: number) => void) => {
-    mockSessionSubscriber = subscriber;
-    return vi.fn();
-  },
+  subscribeAuthorizationSession: (subscriber: (generation: number) => void) =>
+    mockSubscribeAuthorizationSession(subscriber),
 }));
 
 const {
@@ -55,39 +57,23 @@ describe('authorization review event stream', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     mockRenewSession.mockReset();
+    mockSubscribeAuthorizationSession.mockClear();
+    mockUnsubscribeAuthorizationSession.mockClear();
+    mockSessionSubscriber = undefined;
   });
 
   it('publishes fragmented authz revisions through the typed bus', async () => {
-    const snapshots: AuthorizationRevisionSnapshot[] = [];
-    const unsubscribe = subscribeAuthorizationRevision((snapshot) =>
-      snapshots.push(snapshot)
-    );
-
     await consumeAuthorizationReviewEventStream(
       responseFrom(['event: auth', 'z\ndata: {"revision":"revision-b"}\n\n'], {
         'everest-authz-revision': 'revision-a',
       })
     );
 
-    expect(
-      snapshots.map(({ kind, revision, source }) => ({
-        kind,
-        revision,
-        source,
-      }))
-    ).toEqual([
-      {
-        kind: 'revision',
-        revision: 'revision-a',
-        source: 'event-stream',
-      },
-      {
-        kind: 'revision',
-        revision: 'revision-b',
-        source: 'event-stream',
-      },
-    ]);
-    unsubscribe();
+    expect(getAuthorizationRevisionSnapshot()).toMatchObject({
+      kind: 'known',
+      revision: 'revision-b',
+      source: 'event-stream',
+    });
   });
 
   it('rejects a malformed authz event', async () => {
@@ -111,21 +97,15 @@ describe('authorization review event stream', () => {
       return Promise.reject(new Error('network down'));
     });
     vi.stubGlobal('fetch', fetchMock);
-    const snapshots: AuthorizationRevisionSnapshot[] = [];
-    const unsubscribe = subscribeAuthorizationRevision((snapshot) =>
-      snapshots.push(snapshot)
-    );
-
     startAuthorizationReviewEventStream('main');
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await vi.advanceTimersByTimeAsync(30_100);
 
-    expect(
-      snapshots.filter(
-        ({ source, revision }) =>
-          source === 'fallback-poll' && revision === 'revision-fallback'
-      )
-    ).toHaveLength(1);
+    expect(getAuthorizationRevisionSnapshot()).toMatchObject({
+      kind: 'known',
+      revision: 'revision-fallback',
+      source: 'fallback-poll',
+    });
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes('/whoami'))
     ).toBe(true);
@@ -134,7 +114,6 @@ describe('authorization review event stream', () => {
     const callsAfterStop = fetchMock.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(callsAfterStop);
-    unsubscribe();
   });
 
   it('restarts the stream after an authorization session change', async () => {
@@ -155,5 +134,10 @@ describe('authorization review event stream', () => {
     mockSessionSubscriber?.(2);
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(mockSubscribeAuthorizationSession).toHaveBeenCalledTimes(1);
+    expect(mockUnsubscribeAuthorizationSession).not.toHaveBeenCalled();
+
+    stopAuthorizationReviewEventStream();
+    expect(mockUnsubscribeAuthorizationSession).toHaveBeenCalledOnce();
   });
 });

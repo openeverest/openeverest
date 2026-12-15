@@ -12,14 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthorizationRevisionSource } from './authorization-revision-source';
 
 describe('AuthorizationRevisionSource', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('deduplicates the same revision and records revision transitions', () => {
     const source = new AuthorizationRevisionSource();
     const subscriber = vi.fn();
-    source.subscribe(subscriber);
+    source.setConsumer(subscriber);
 
     source.updateRevision('revision-a', 'event-stream');
     source.updateRevision('revision-a', 'http-response');
@@ -31,7 +33,7 @@ describe('AuthorizationRevisionSource', () => {
     );
     expect(source.getSnapshot()).toMatchObject({
       version: 3,
-      kind: 'revision',
+      kind: 'known',
       revision: 'revision-a',
       source: 'fallback-poll',
     });
@@ -41,7 +43,7 @@ describe('AuthorizationRevisionSource', () => {
     const source = new AuthorizationRevisionSource();
     source.updateRevision('revision-a', 'event-stream');
     const subscriber = vi.fn();
-    source.subscribe(subscriber);
+    source.setConsumer(subscriber);
 
     source.invalidate('http-403');
 
@@ -61,9 +63,31 @@ describe('AuthorizationRevisionSource', () => {
 
     expect(source.getSnapshot()).toEqual({
       version: 2,
-      kind: 'revision',
+      kind: 'unknown',
       revision: undefined,
       source: 'fallback-poll',
     });
+  });
+
+  it('rejects multiple consumers', () => {
+    const source = new AuthorizationRevisionSource();
+    source.setConsumer(vi.fn());
+
+    expect(() => source.setConsumer(vi.fn())).toThrow('already has a consumer');
+  });
+
+  it('reports consumer failures without failing the producer', () => {
+    const source = new AuthorizationRevisionSource();
+    const error = new Error('consumer failed');
+    const reportError = vi.fn();
+    vi.stubGlobal('reportError', reportError);
+    source.setConsumer(() => {
+      throw error;
+    });
+
+    expect(() =>
+      source.updateRevision('revision-a', 'event-stream')
+    ).not.toThrow();
+    expect(reportError).toHaveBeenCalledWith(error);
   });
 });

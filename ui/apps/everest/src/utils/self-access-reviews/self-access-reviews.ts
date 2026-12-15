@@ -15,7 +15,7 @@
 import {
   getAuthorizationRevisionSnapshot,
   invalidateAuthorizationReviews,
-  subscribeAuthorizationRevision,
+  setAuthorizationRevisionConsumer,
 } from 'api/authorization-revision-source';
 import { createSelfAccessReview } from 'api/self-access-reviews';
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
@@ -36,7 +36,7 @@ const publishAuthorizationSnapshot = () => {
     pendingAuthorizationSnapshot
   );
 };
-subscribeAuthorizationRevision((snapshot) => {
+setAuthorizationRevisionConsumer((snapshot) => {
   pendingAuthorizationSnapshot = snapshot;
   if (typeof document === 'undefined' || !document.hidden) {
     publishAuthorizationSnapshot();

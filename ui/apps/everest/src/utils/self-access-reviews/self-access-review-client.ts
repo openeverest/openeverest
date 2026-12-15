@@ -125,11 +125,17 @@ export class SelfAccessReviewClient {
     }
     const isFirstObservation = this.authorizationRevisionVersion === undefined;
     this.authorizationRevisionVersion = snapshot.version;
-    if (isFirstObservation && snapshot.revision === this.revision) {
+    if (
+      isFirstObservation &&
+      snapshot.kind === 'unknown' &&
+      this.revision === undefined
+    ) {
       return;
     }
-    if (snapshot.kind === 'revision') {
+    if (snapshot.kind === 'known') {
       this.revision = snapshot.revision;
+    } else if (snapshot.kind === 'unknown') {
+      this.revision = undefined;
     }
     this.markCacheDirty();
   };

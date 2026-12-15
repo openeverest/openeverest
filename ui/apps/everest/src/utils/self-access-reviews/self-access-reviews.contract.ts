@@ -31,69 +31,44 @@ type SelfAccessReviewError =
 type SelfAccessReviewCreate =
   HttpApi.components['schemas']['SelfAccessReviewCreate'];
 
-const permissionRequirementSchema = z.object({
-  resource: z.string(),
-  action: z.string(),
-  cluster: z.string(),
-  namespace: z.string().optional(),
-  name: z.string().optional(),
-}) satisfies z.ZodType<PermissionRequirement>;
+const permissionRequirementSchema = z
+  .object({
+    resource: z.string(),
+    action: z.string(),
+    cluster: z.string(),
+    namespace: z.string().optional(),
+    name: z.string().optional(),
+  })
+  .strict() satisfies z.ZodType<PermissionRequirement>;
 
-const apiErrorCauseSchema = z.object({
-  reason: z.string().optional(),
-  message: z.string().optional(),
-  field: z.string().optional(),
-  required: z.array(permissionRequirementSchema).optional(),
-}) satisfies z.ZodType<APIErrorCause>;
+const apiErrorCauseSchema = z
+  .object({
+    reason: z.string().optional(),
+    message: z.string().optional(),
+    field: z.string().optional(),
+    required: z.array(permissionRequirementSchema).optional(),
+  })
+  .strict() satisfies z.ZodType<APIErrorCause>;
 
-const selfAccessReviewConditionSchema = apiErrorCauseSchema.extend({
-  scope: z.enum(['some', 'none']).optional(),
-}) satisfies z.ZodType<SelfAccessReviewCondition>;
+const selfAccessReviewConditionSchema = apiErrorCauseSchema
+  .extend({
+    scope: z.enum(['some', 'none']).optional(),
+  })
+  .strict() satisfies z.ZodType<SelfAccessReviewCondition>;
 
-const selfAccessReviewErrorSchema = z.object({
-  reason: z.string(),
-  message: z.string(),
-  field: z.string().optional(),
-}) satisfies z.ZodType<SelfAccessReviewError>;
+const selfAccessReviewErrorSchema = z
+  .object({
+    reason: z.string(),
+    message: z.string(),
+    field: z.string().optional(),
+  })
+  .strict() satisfies z.ZodType<SelfAccessReviewError>;
 
 const selfAccessReviewCreateSchema = z
   .object({
     mode: z.enum(['full', 'presetOnly', 'none']),
-    names: z.enum(['any', 'restricted']).optional(),
-    patterns: z.array(z.string().min(1)).optional(),
   })
-  .superRefine((create, context) => {
-    if (create.mode === 'none') {
-      if (create.names !== undefined || create.patterns !== undefined) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Create mode "none" must not contain name rules',
-        });
-      }
-      return;
-    }
-    if (create.names === undefined) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Create metadata must contain name availability',
-      });
-    }
-    if (create.names === 'any' && create.patterns !== undefined) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Create metadata with any name must not contain patterns',
-      });
-    }
-    if (
-      create.names === 'restricted' &&
-      (!create.patterns?.length || create.patterns.some((pattern) => !pattern))
-    ) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Restricted create metadata must contain name patterns',
-      });
-    }
-  }) satisfies z.ZodType<SelfAccessReviewCreate>;
+  .strict() satisfies z.ZodType<SelfAccessReviewCreate>;
 
 const selfAccessReviewAnswerSchema = z
   .object({
@@ -105,6 +80,7 @@ const selfAccessReviewAnswerSchema = z
     create: selfAccessReviewCreateSchema.optional(),
     error: selfAccessReviewErrorSchema.optional(),
   })
+  .strict()
   .superRefine((answer, context) => {
     const hasDecision = answer.decision !== undefined;
     const hasScope = answer.scope !== undefined;
@@ -173,10 +149,12 @@ const selfAccessReviewAnswerSchema = z
     }
   }) satisfies z.ZodType<SelfAccessReviewAnswer>;
 
-const selfAccessReviewResponseSchema = z.object({
-  revision: z.string().optional(),
-  items: z.array(selfAccessReviewAnswerSchema),
-}) satisfies z.ZodType<SelfAccessReviewResponse>;
+const selfAccessReviewResponseSchema = z
+  .object({
+    revision: z.string().optional(),
+    items: z.array(selfAccessReviewAnswerSchema),
+  })
+  .strict() satisfies z.ZodType<SelfAccessReviewResponse>;
 
 export const stableSelfAccessReviewKey = (request: OperationReviewRequest) =>
   JSON.stringify({

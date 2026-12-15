@@ -22,7 +22,7 @@ export type AuthorizationRevisionChangeSource =
 
 export interface AuthorizationRevisionSnapshot {
   readonly version: number;
-  readonly kind: 'revision' | 'invalidation';
+  readonly kind: 'known' | 'unknown' | 'invalidation';
   readonly revision?: string;
   readonly source?: AuthorizationRevisionChangeSource;
 }
@@ -34,25 +34,42 @@ type AuthorizationRevisionSubscriber = (
 export class AuthorizationRevisionSource {
   private snapshot: AuthorizationRevisionSnapshot = {
     version: 0,
-    kind: 'revision',
+    kind: 'unknown',
   };
-  private readonly subscribers = new Set<AuthorizationRevisionSubscriber>();
+  private consumer: AuthorizationRevisionSubscriber | null = null;
 
   getSnapshot = (): AuthorizationRevisionSnapshot => this.snapshot;
 
-  subscribe = (subscriber: AuthorizationRevisionSubscriber) => {
-    this.subscribers.add(subscriber);
-    return () => this.subscribers.delete(subscriber);
+  setConsumer = (consumer: AuthorizationRevisionSubscriber) => {
+    if (this.consumer !== null) {
+      throw new Error('AuthorizationRevisionSource already has a consumer');
+    }
+    this.consumer = consumer;
+    return () => {
+      if (this.consumer === consumer) {
+        this.consumer = null;
+      }
+    };
   };
 
   updateRevision = (
     revision: string | undefined,
     source: AuthorizationRevisionChangeSource
   ) => {
-    if (this.snapshot.revision === revision) {
+    if (revision === undefined) {
+      if (this.snapshot.kind === 'unknown') {
+        return;
+      }
+      this.publish({
+        ...this.nextSnapshot(source, 'unknown'),
+        revision: undefined,
+      });
       return;
     }
-    this.publish({ ...this.nextSnapshot(source, 'revision'), revision });
+    if (this.snapshot.kind === 'known' && this.snapshot.revision === revision) {
+      return;
+    }
+    this.publish({ ...this.nextSnapshot(source, 'known'), revision });
   };
 
   invalidate = (source: AuthorizationRevisionChangeSource) => {
@@ -71,7 +88,18 @@ export class AuthorizationRevisionSource {
 
   private publish = (snapshot: AuthorizationRevisionSnapshot) => {
     this.snapshot = snapshot;
-    this.subscribers.forEach((subscriber) => subscriber(snapshot));
+    try {
+      this.consumer?.(snapshot);
+    } catch (error) {
+      const reportError = globalThis.reportError;
+      if (typeof reportError === 'function') {
+        reportError(error);
+      } else {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
   };
 }
 
@@ -80,8 +108,8 @@ const authorizationRevisionSource = new AuthorizationRevisionSource();
 export const getAuthorizationRevisionSnapshot =
   authorizationRevisionSource.getSnapshot;
 
-export const subscribeAuthorizationRevision =
-  authorizationRevisionSource.subscribe;
+export const setAuthorizationRevisionConsumer =
+  authorizationRevisionSource.setConsumer;
 
 export const invalidateAuthorizationReviews = (
   source: AuthorizationRevisionChangeSource = 'http-403'

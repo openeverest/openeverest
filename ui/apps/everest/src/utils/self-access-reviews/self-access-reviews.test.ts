@@ -49,7 +49,7 @@ const observeRevision = (reviews: SelfAccessReviewClient, revision: string) => {
   revisionVersions.set(reviews, version);
   reviews.observeAuthorizationRevision({
     version,
-    kind: 'revision',
+    kind: 'known',
     revision,
   });
 };
@@ -349,14 +349,13 @@ describe('SelfAccessReviewClient', () => {
       },
     ],
     [
-      'create patterns',
+      'unknown create metadata',
       {
         id: 'review-1',
         scope: 'none',
         create: {
           mode: 'presetOnly',
           names: 'restricted',
-          patterns: [42],
         },
       },
     ],
@@ -380,8 +379,6 @@ describe('SelfAccessReviewClient', () => {
           scope: 'none',
           create: {
             mode: 'presetOnly',
-            names: 'restricted',
-            patterns: ['team-*'],
           },
         })),
       })
@@ -395,31 +392,31 @@ describe('SelfAccessReviewClient', () => {
       })
     ).resolves.toMatchObject({
       scope: 'none',
-      create: { mode: 'presetOnly', names: 'restricted' },
+      create: { mode: 'presetOnly' },
     });
   });
 
   it('rejects invalid or misplaced create metadata', async () => {
-    const variants: SelfAccessReviewResponse['items'][] = [
+    const variants: unknown[] = [
       [
         {
           id: 'review-1',
           decision: 'allowed',
-          create: { mode: 'full', names: 'any' },
+          create: { mode: 'full' },
         },
       ],
       [
         {
           id: 'review-1',
           scope: 'none',
-          create: { mode: 'none', names: 'any' },
+          create: { mode: 'none', unknown: true },
         },
       ],
       [
         {
           id: 'review-1',
           scope: 'none',
-          create: { mode: 'presetOnly', names: 'restricted', patterns: [] },
+          create: { mode: 'invalid' },
         },
       ],
     ];
@@ -672,6 +669,29 @@ describe('SelfAccessReviewClient', () => {
 
     await reviews.review(request('orders'));
     observeRevision(reviews, 'revision-b');
+    await reviews.review(request('orders'));
+
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the revision during an invalidation and drops it when unknown', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve(respond(body, 'revision-a'))
+    );
+    const reviews = client(transport);
+
+    await reviews.review(request('orders'));
+    observeRevision(reviews, 'revision-a');
+    reviews.observeAuthorizationRevision({
+      version: 2,
+      kind: 'invalidation',
+      revision: 'revision-a',
+    });
+    await reviews.review(request('orders'));
+    reviews.observeAuthorizationRevision({
+      version: 3,
+      kind: 'unknown',
+    });
     await reviews.review(request('orders'));
 
     expect(transport).toHaveBeenCalledTimes(3);

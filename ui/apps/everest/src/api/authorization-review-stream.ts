@@ -261,18 +261,24 @@ const runEventStream = async (cluster: string, signal: AbortSignal) => {
   }
 };
 
+const restartAuthorizationReviewEventStream = () => {
+  const cluster = activeCluster;
+  if (!cluster || !getAuthToken()) {
+    return;
+  }
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
+  void runEventStream(cluster, controller.signal);
+};
+
 export const startAuthorizationReviewEventStream = (cluster: string) => {
   stopAuthorizationReviewEventStream();
   activeCluster = cluster;
-  const controller = new AbortController();
-  activeController = controller;
-  unsubscribeAuthorizationSession = subscribeAuthorizationSession(() => {
-    if (!activeCluster || !getAuthToken()) {
-      return;
-    }
-    startAuthorizationReviewEventStream(activeCluster);
-  });
-  void runEventStream(cluster, controller.signal);
+  unsubscribeAuthorizationSession = subscribeAuthorizationSession(
+    restartAuthorizationReviewEventStream
+  );
+  restartAuthorizationReviewEventStream();
 };
 
 export const stopAuthorizationReviewEventStream = () => {
