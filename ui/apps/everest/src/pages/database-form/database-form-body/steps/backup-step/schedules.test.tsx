@@ -147,6 +147,16 @@ const Harness = () => {
       >
         Select unknown
       </button>
+      <button
+        onClick={() =>
+          methods.setError('backup.schedules', {
+            type: 'server',
+            message: 'You cannot save these backup schedules.',
+          })
+        }
+      >
+        Deny schedules
+      </button>
       <Schedules backupStorages={[backupStorage]} />
     </FormProvider>
   );
@@ -197,4 +207,14 @@ it('keeps the selected class while filtered classes are fetching', () => {
   render(<Harness />);
 
   expect(screen.getByTestId('selected-class')).toHaveValue('psmdb-class');
+});
+
+it('renders a root authorization error for the schedules widget', () => {
+  render(<Harness />);
+
+  fireEvent.click(screen.getByText('Deny schedules'));
+
+  expect(
+    screen.getByText('You cannot save these backup schedules.')
+  ).toBeVisible();
 });

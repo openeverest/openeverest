@@ -283,6 +283,9 @@ For [widgets](widgets.md), where the data lives is defined by each widget type.
   - Example: `"spec.replica.nodes"` → `{ spec: { replica: { nodes: value } } }`
   - **Use relative field names — never absolute paths, and never array segments (`[]`).**
     See [Path scoping](#path-scoping).
+  - It may be an array of dot-notation paths for one control that writes the same value to
+    multiple API targets. The first path is the registered form field; server-side runtime
+    errors on any target are routed back to that one control.
 - **`id`**: Custom identifier used when you don’t want to include field data in the final API request, but need it for validation or conditional rendering.
 
 ### Path scoping
@@ -613,3 +616,9 @@ uiSchema:
       - resources
       - advanced
 ```
+
+## Metadata
+
+- Owner: UI
+- Status: current
+- Last updated: 2026-12-14

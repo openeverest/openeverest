@@ -14,12 +14,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Stack, Typography } from '@mui/material';
+import { FormHelperText, Stack, Typography } from '@mui/material';
 import EditableItem from 'components/editable-item/editable-item';
 import { Messages } from './schedules.messages';
 import { useEffect, useMemo, useState } from 'react';
 import { DbWizardFormFields } from 'consts.ts';
-import { useFormContext } from 'react-hook-form';
+import { useController, useFormContext } from 'react-hook-form';
 import {
   getSchedulesPayload,
   removeScheduleFromArray,
@@ -51,7 +51,10 @@ type Props = {
 };
 
 export const Schedules = ({ backupStorages }: Props) => {
-  const { watch, setValue } = useFormContext();
+  const { control, watch, setValue } = useFormContext();
+  const {
+    fieldState: { error },
+  } = useController({ control, name: BACKUP_SCHEDULES_FIELD });
   const dbWizardMode = useDatabasePageMode();
   const clusterName = useClusterName();
   const provider: string = watch(DbWizardFormFields.provider);
@@ -156,6 +159,11 @@ export const Schedules = ({ backupStorages }: Props) => {
           )}
         </Stack>
       </ActionableLabeledContent>
+      {error?.message && (
+        <FormHelperText error sx={{ mt: 1 }}>
+          {String(error.message)}
+        </FormHelperText>
+      )}
       {openScheduleModal && (
         <ScheduleFormDialogContext.Provider
           value={{

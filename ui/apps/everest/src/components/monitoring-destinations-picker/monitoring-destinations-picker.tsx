@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Skeleton, Stack } from '@mui/material';
+import { Alert, FormHelperText, Skeleton, Stack } from '@mui/material';
 import { getMonitoringClassName } from 'utils/monitoring-classes';
 import { useMonitoringSelection } from './hooks/use-monitoring-selection';
 import { MonitoringSelectionOptions } from './monitoring-destinations-picker.types';
@@ -27,29 +27,38 @@ export const MonitoringDestinationsPicker = (
   options: MonitoringSelectionOptions
 ) => {
   const selection = useMonitoringSelection(options);
+  const fieldError = selection.errorMessage ? (
+    <FormHelperText error sx={{ mt: 1 }}>
+      {selection.errorMessage}
+    </FormHelperText>
+  ) : null;
 
   if (selection.isLoading) {
     return (
       <>
         <Skeleton height="120px" />
         <Skeleton height="120px" />
+        {fieldError}
       </>
     );
   }
 
   if (selection.unavailableReason) {
     return (
-      <Alert
-        severity={
-          UNAVAILABLE_DESTINATIONS_SEVERITY[selection.unavailableReason]
-        }
-        sx={{ mt: 3 }}
-        data-testid="monitoring-destinations-unavailable"
-      >
-        {Messages.destinationsUnavailable[selection.unavailableReason](
-          selection.namespace
-        )}
-      </Alert>
+      <>
+        <Alert
+          severity={
+            UNAVAILABLE_DESTINATIONS_SEVERITY[selection.unavailableReason]
+          }
+          sx={{ mt: 3 }}
+          data-testid="monitoring-destinations-unavailable"
+        >
+          {Messages.destinationsUnavailable[selection.unavailableReason](
+            selection.namespace
+          )}
+        </Alert>
+        {fieldError}
+      </>
     );
   }
 
@@ -65,6 +74,7 @@ export const MonitoringDestinationsPicker = (
       {selection.unavailableEntries.length > 0 && (
         <UnavailableEntries selection={selection} />
       )}
+      {fieldError}
     </Stack>
   );
 };

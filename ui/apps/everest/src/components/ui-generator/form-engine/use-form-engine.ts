@@ -51,6 +51,7 @@ export const useFormEngine = (config: FormEngineConfig): FormEngineResult => {
     sectionsOrder,
     zodSchema: { schema: zodSchema, celDependencyGroups },
     sectionFieldMap,
+    sectionTargetFieldMap,
   } = useUiGenerator(stableUiSchema, selectedTopology, formMode);
 
   // 2. Build generated steps from schema sections
@@ -128,6 +129,17 @@ export const useFormEngine = (config: FormEngineConfig): FormEngineResult => {
     return map;
   }, [staticSteps, sectionFieldMap]);
 
+  const targetToFieldMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const step of staticSteps) {
+      for (const field of step.fields) {
+        map[field] = field;
+      }
+    }
+    Object.assign(map, sectionTargetFieldMap);
+    return map;
+  }, [sectionTargetFieldMap, staticSteps]);
+
   // 5. Default values
   const defaultValues = useMemo(
     () => getDefaultValues(stableUiSchema, selectedTopology),
@@ -153,6 +165,7 @@ export const useFormEngine = (config: FormEngineConfig): FormEngineResult => {
       zodSchema,
       celDependencyGroups,
       fieldToStepMap,
+      targetToFieldMap,
       defaultValues,
       postprocess,
     }),
@@ -163,6 +176,7 @@ export const useFormEngine = (config: FormEngineConfig): FormEngineResult => {
       zodSchema,
       celDependencyGroups,
       fieldToStepMap,
+      targetToFieldMap,
       defaultValues,
       postprocess,
     ]
