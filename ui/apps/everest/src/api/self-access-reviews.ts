@@ -21,53 +21,8 @@ export type SelfAccessReviewResponse =
   HttpApi.components['schemas']['SelfAccessReview'];
 export type SelfAccessReviewItem =
   HttpApi.components['schemas']['SelfAccessReviewItem'];
-type GeneratedSelfAccessReviewAnswer =
-  HttpApi.components['schemas']['SelfAccessReviewAnswer'];
-type SelfAccessReviewAnswerBase = Omit<
-  GeneratedSelfAccessReviewAnswer,
-  'conditions' | 'create' | 'decision' | 'error' | 'reasons' | 'scope'
->;
 export type SelfAccessReviewAnswer =
-  | (SelfAccessReviewAnswerBase & {
-      decision: 'allowed';
-      scope?: never;
-      create?: never;
-      reasons?: never;
-      conditions?: never;
-      error?: never;
-    })
-  | (SelfAccessReviewAnswerBase & {
-      decision: 'denied';
-      scope?: never;
-      create?: never;
-      reasons: NonNullable<GeneratedSelfAccessReviewAnswer['reasons']>;
-      conditions?: never;
-      error?: never;
-    })
-  | (SelfAccessReviewAnswerBase & {
-      decision: 'conditional';
-      scope?: never;
-      create?: never;
-      reasons?: never;
-      conditions: NonNullable<GeneratedSelfAccessReviewAnswer['conditions']>;
-      error?: never;
-    })
-  | (SelfAccessReviewAnswerBase & {
-      decision: 'error';
-      scope?: never;
-      create?: never;
-      reasons?: never;
-      conditions?: never;
-      error: NonNullable<GeneratedSelfAccessReviewAnswer['error']>;
-    })
-  | (SelfAccessReviewAnswerBase & {
-      decision?: never;
-      scope: NonNullable<GeneratedSelfAccessReviewAnswer['scope']>;
-      create?: GeneratedSelfAccessReviewAnswer['create'];
-      reasons?: never;
-      conditions?: GeneratedSelfAccessReviewAnswer['conditions'];
-      error?: never;
-    });
+  HttpApi.components['schemas']['SelfAccessReviewAnswer'];
 
 export const createSelfAccessReview = async (
   request: SelfAccessReviewRequest,

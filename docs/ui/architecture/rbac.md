@@ -59,11 +59,37 @@ A cache entry is reusable while its revision remains current. An answer with no
 revision can be used by the current subscriber, but is not persisted: without
 a freshness marker the client cannot prove that it is still valid.
 
+The transport is untrusted at runtime. Responses are parsed through schemas
+typed against the generated OpenAPI shapes before a value is cached or
+published. This includes nested permission requirements, conditions, review
+errors and create-name patterns.
+
 ## Triggering a recheck
 
-The scheduler supports revision changes, `403`, browser focus and reconnect.
-While a logical batch is active, these signals set one `dirty` flag. They do not
-start parallel review requests.
+The host owns one fetch-based SSE adapter for the active cluster. Native
+`EventSource` cannot attach the in-memory bearer token, so the adapter opens
+`GET /clusters/{cluster}/events?watch=true` with that token and publishes the
+stream's `authz` revisions through the typed authorization-review event bus.
+The initial response header is published too, so a reconnect starts from the
+server's current revision.
+
+The review client also supports revision headers on ordinary responses, `403`,
+browser focus and reconnect. While a logical batch is active, these signals set
+one `dirty` flag. They do not start parallel review requests.
+
+```mermaid
+flowchart LR
+  S[Cluster SSE stream] --> H[Host event adapter]
+  A[Ordinary API response] --> H
+  H -->|typed revision / invalidation event| B[Authorization lifecycle bus]
+  B --> R[Review scheduler]
+```
+
+When the stream is unavailable, the host performs bounded polling of only the
+mounted review work. It uses capped reconnect backoff, one in-flight stream and
+at most one review invalidation per 30 seconds. Polling stops once the stream
+reconnects and is not the normal source of freshness. The adapter pauses while
+the tab is hidden or the browser is offline.
 
 ```mermaid
 sequenceDiagram
@@ -109,9 +135,12 @@ at least for `Retry-After`.
   revision-aware result may still serve another subscriber.
 - If a logical batch is already active, it completes its coalesced lifecycle
   check. The page does not create a second page-owned request when it unmounts.
-- Logout or a token/subject change is different: active work is aborted, old
-  promises are rejected, and all session cache is cleared. Answers from the
-  previous subject are never reused.
+- A credential rotation is not a session change when issuer, subject and groups
+  are unchanged. The current stream and review work remain valid until the
+  server's token expiry or an actual authorization revision change.
+- Logout, login, or an issuer/subject/group change is different: active work is
+  aborted, old promises are rejected, and all session cache is cleared. Answers
+  from the previous session are never reused.
 
 ## UI behavior
 

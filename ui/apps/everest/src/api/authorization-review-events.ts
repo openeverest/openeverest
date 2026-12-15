@@ -12,27 +12,49 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-const subscribers = new Set<() => void>();
-const revisionSubscribers = new Set<(revision: string) => void>();
+export type AuthorizationReviewEvent =
+  | {
+      type: 'invalidate';
+      source: 'http-403' | 'fallback-poll';
+    }
+  | {
+      type: 'revision';
+      revision: string;
+      source: 'http-response' | 'event-stream';
+    };
 
-export const subscribeAuthorizationReviewInvalidation = (
-  callback: () => void
+type AuthorizationReviewEventSubscriber = (
+  event: AuthorizationReviewEvent
+) => void;
+
+const subscribers = new Set<AuthorizationReviewEventSubscriber>();
+
+export const subscribeAuthorizationReviewEvents = (
+  subscriber: AuthorizationReviewEventSubscriber
 ) => {
-  subscribers.add(callback);
-  return () => subscribers.delete(callback);
+  subscribers.add(subscriber);
+  return () => subscribers.delete(subscriber);
 };
 
-export const invalidateAuthorizationReviews = () => {
-  subscribers.forEach((subscriber) => subscriber());
+const publishAuthorizationReviewEvent = (event: AuthorizationReviewEvent) => {
+  subscribers.forEach((subscriber) => subscriber(event));
 };
 
-export const subscribeAuthorizationReviewRevision = (
-  callback: (revision: string) => void
+export const invalidateAuthorizationReviews = (
+  source: Extract<
+    AuthorizationReviewEvent,
+    { type: 'invalidate' }
+  >['source'] = 'http-403'
 ) => {
-  revisionSubscribers.add(callback);
-  return () => revisionSubscribers.delete(callback);
+  publishAuthorizationReviewEvent({ type: 'invalidate', source });
 };
 
-export const updateAuthorizationReviewRevision = (revision: string) => {
-  revisionSubscribers.forEach((subscriber) => subscriber(revision));
+export const updateAuthorizationReviewRevision = (
+  revision: string,
+  source: Extract<
+    AuthorizationReviewEvent,
+    { type: 'revision' }
+  >['source'] = 'http-response'
+) => {
+  publishAuthorizationReviewEvent({ type: 'revision', revision, source });
 };

@@ -13,10 +13,7 @@
 // limitations under the License.
 
 import { AxiosError } from 'axios';
-import type {
-  SelfAccessReviewRequest,
-  SelfAccessReviewResponse,
-} from 'api/self-access-reviews';
+import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import type { SelfAccessReviewTransport } from './self-access-reviews.types';
 import { SelfAccessReviewSessionError } from './self-access-reviews.errors';
 
@@ -78,7 +75,7 @@ const sendSelfAccessReview = async (
   if (signal.aborted) {
     throw abortError(signal);
   }
-  return new Promise<SelfAccessReviewResponse>((resolve, reject) => {
+  return new Promise<unknown>((resolve, reject) => {
     const handleAbort = () => reject(abortError(signal));
     signal.addEventListener('abort', handleAbort, { once: true });
     transport(request, signal)

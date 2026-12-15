@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {
-  subscribeAuthorizationReviewInvalidation,
-  subscribeAuthorizationReviewRevision,
-} from 'api/authorization-review-events';
+import { subscribeAuthorizationReviewEvents } from 'api/authorization-review-events';
 import { createSelfAccessReview } from 'api/self-access-reviews';
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
 import {
@@ -29,10 +26,13 @@ export const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
   getSessionGeneration: getAuthorizationSessionGeneration,
 });
-subscribeAuthorizationReviewInvalidation(
-  selfAccessReviewClient.invalidateCache
-);
-subscribeAuthorizationReviewRevision(selfAccessReviewClient.observeRevision);
+subscribeAuthorizationReviewEvents((event) => {
+  if (event.type === 'revision') {
+    selfAccessReviewClient.observeRevision(event.revision);
+    return;
+  }
+  selfAccessReviewClient.invalidateCache();
+});
 subscribeAuthorizationSession(selfAccessReviewClient.observeSessionGeneration);
 if (typeof window !== 'undefined') {
   window.addEventListener('focus', selfAccessReviewClient.invalidateCache);

@@ -81,12 +81,18 @@ vi.mock('api/session-token', () => ({
   setSsoTokenRefresher: vi.fn(),
 }));
 
+vi.mock('api/authorization-review-stream', () => ({
+  startAuthorizationReviewEventStream: vi.fn(),
+  stopAuthorizationReviewEventStream: vi.fn(),
+}));
+
 vi.mock('utils/rbac', () => ({
   initializeAuthorizerFetchLoop: vi.fn(),
   stopAuthorizerFetchLoop: vi.fn(),
 }));
 
 vi.mock('consts', () => ({
+  DEFAULT_CLUSTER_NAME: 'main',
   EVEREST_JWT_ISSUER: 'everest',
 }));
 

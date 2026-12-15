@@ -276,6 +276,64 @@ describe('SelfAccessReviewClient', () => {
     }
   });
 
+  it.each([
+    [
+      'APIErrorCause',
+      {
+        id: 'review-1',
+        decision: 'denied',
+        reasons: [
+          {
+            reason: 'MissingPermission',
+            required: [{ resource: 'instances', action: 'read' }],
+          },
+        ],
+      },
+    ],
+    [
+      'SelfAccessReviewCondition',
+      {
+        id: 'review-1',
+        decision: 'conditional',
+        conditions: [
+          {
+            scope: 'everywhere',
+            required: [{ resource: 'instances', action: 'read' }],
+          },
+        ],
+      },
+    ],
+    [
+      'SelfAccessReviewError',
+      {
+        id: 'review-1',
+        decision: 'error',
+        error: { reason: 'Unavailable', message: 42 },
+      },
+    ],
+    [
+      'create patterns',
+      {
+        id: 'review-1',
+        scope: 'none',
+        create: {
+          mode: 'presetOnly',
+          names: 'restricted',
+          patterns: [42],
+        },
+      },
+    ],
+  ])('rejects malformed nested %s', async (_name, answer) => {
+    const transport = vi.fn<SelfAccessReviewTransport>(() =>
+      Promise.resolve({ revision: 'revision-a', items: [answer] })
+    );
+    const reviews = client(transport);
+
+    await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+      SelfAccessReviewContractError
+    );
+  });
+
   it('accepts create mode metadata on a scope answer', async () => {
     const transport = vi.fn<SelfAccessReviewTransport>((body) =>
       Promise.resolve({

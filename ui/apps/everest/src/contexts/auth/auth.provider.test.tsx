@@ -76,6 +76,11 @@ vi.mock('api/session-token', () => ({
   subscribeAuthorizationSession: vi.fn(() => vi.fn()),
 }));
 
+vi.mock('api/authorization-review-stream', () => ({
+  startAuthorizationReviewEventStream: vi.fn(),
+  stopAuthorizationReviewEventStream: vi.fn(),
+}));
+
 // Mock notistack
 const mockEnqueueSnackbar = vi.fn();
 vi.mock('notistack', () => ({
@@ -95,6 +100,7 @@ vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
 
 // Mock consts
 vi.mock('consts', () => ({
+  DEFAULT_CLUSTER_NAME: 'main',
   EVEREST_JWT_ISSUER: 'everest',
 }));
 

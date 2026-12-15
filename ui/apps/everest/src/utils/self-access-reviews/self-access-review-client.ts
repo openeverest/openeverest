@@ -25,8 +25,8 @@ import type {
 } from './self-access-reviews.types';
 import {
   isSelfAccessReviewAnswerError,
+  parseSelfAccessReviewResponse,
   stableSelfAccessReviewKey,
-  validateSelfAccessReviewAnswer,
 } from './self-access-reviews.contract';
 import {
   SelfAccessReviewContractError,
@@ -343,14 +343,14 @@ export class SelfAccessReviewClient {
     const request: SelfAccessReviewRequest = {
       items: batch.map(({ item }) => item),
     };
-    const response = await this.sendWithRetry(request, signal);
+    const rawResponse = await this.sendWithRetry(request, signal);
     if (sessionVersion !== this.sessionVersion) {
       throw new SelfAccessReviewSessionError();
     }
     const expected = new Set(batch.map(({ item }) => item.id));
+    const response = parseSelfAccessReviewResponse(rawResponse, expected);
     const answers = new Map<string, SelfAccessReviewAnswer>();
     response.items.forEach((answer) => {
-      validateSelfAccessReviewAnswer(answer, expected);
       answers.set(answer.id, answer);
     });
     if (expected.size > 0) {

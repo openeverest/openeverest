@@ -16,7 +16,6 @@ import type { AuthzGen } from '@generated/api-types';
 import type {
   SelfAccessReviewAnswer,
   SelfAccessReviewRequest,
-  SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
 
 export type OperationReviewRequest = {
@@ -30,7 +29,7 @@ export type OperationReviewRequest = {
 export type SelfAccessReviewTransport = (
   request: SelfAccessReviewRequest,
   signal: AbortSignal
-) => Promise<SelfAccessReviewResponse>;
+) => Promise<unknown>;
 
 export interface SelfAccessReviewClientOptions {
   transport: SelfAccessReviewTransport;
