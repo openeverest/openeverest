@@ -362,11 +362,13 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	apiGroup.Use(pinPolicy)
 
 	// After the delegated token is admitted, so the caller is known. Reviews and authorization dry runs
-	// share the per-caller limit.
+	// share the per-caller limit; event streams have one of their own.
 	operations := newOperationIndex(swagger, basePath)
 	apiGroup.Use(countDenials(e.metrics, operations))
 	reviewLimiter := inflight.New(e.config.ReviewRequestsInFlightPerUser)
 	apiGroup.Use(limitInFlightPerCaller(reviewLimiter, operations, []string{reviewOperation}, e.metrics))
+	eventStreamLimiter := inflight.New(e.config.EventStreamsPerUser)
+	apiGroup.Use(limitEventStreamsPerCaller(eventStreamLimiter, operations, e.metrics))
 
 	// After authentication, so an unauthenticated request gets 401 whatever its dryRun parameter.
 	apiGroup.Use(dryRun(swagger, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design

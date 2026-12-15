@@ -70,6 +70,12 @@ type EverestConfig struct {
 	// at once; above it the API answers 429 with Retry-After. Normal use of the UI never reaches it.
 	// A plugin calling with a delegated token of the user has a limit of its own.
 	ReviewRequestsInFlightPerUser int `default:"8" envconfig:"REVIEW_REQUESTS_IN_FLIGHT_PER_USER"`
+	// EventStreamsPerUser is the most event streams (/events with watch=true) a user may hold open
+	// at once on each API server replica; above it the API answers 429 with Retry-After. Each stream
+	// holds a Kubernetes watch, and the UI needs at most one per tab. The default stays below the six
+	// connections a browser opens to a plain-HTTP origin, so a user at the limit can still make other
+	// requests. A plugin calling with a delegated token of the user has a limit of its own.
+	EventStreamsPerUser int `default:"5" envconfig:"EVENT_STREAMS_PER_USER"`
 	// MetricsBindAddress is the address the Prometheus metrics endpoint, /metrics, listens on in
 	// plain HTTP, such as :8082. It is separate from the API's listener so the metrics are not
 	// exposed wherever the API is. "0" or empty disables it.
@@ -117,6 +123,10 @@ func ParseConfig() (*EverestConfig, error) {
 
 	if c.ReviewRequestsInFlightPerUser < 1 {
 		return nil, fmt.Errorf("REVIEW_REQUESTS_IN_FLIGHT_PER_USER must be at least 1, got %d", c.ReviewRequestsInFlightPerUser)
+	}
+
+	if c.EventStreamsPerUser < 1 {
+		return nil, fmt.Errorf("EVENT_STREAMS_PER_USER must be at least 1, got %d", c.EventStreamsPerUser)
 	}
 
 	return c, nil

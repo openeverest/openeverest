@@ -56,6 +56,9 @@ type apiMetrics struct {
 	// throttled counts the reviews and authorization dry runs refused for
 	// their caller having too many in flight.
 	throttled *prometheus.CounterVec
+	// eventStreamsThrottled counts the event streams refused for their
+	// caller holding too many open.
+	eventStreamsThrottled prometheus.Counter
 }
 
 func newAPIMetrics() *apiMetrics {
@@ -79,12 +82,20 @@ func newAPIMetrics() *apiMetrics {
 			},
 			[]string{"operation"},
 		),
+		eventStreamsThrottled: prometheus.NewCounter(
+			prometheus.CounterOpts{
+				Name: "openeverest_event_streams_throttled_total",
+				Help: "Event streams (listEvents with watch=true) answered 429 because their caller " +
+					"held too many open on this replica.",
+			},
+		),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.denials,
 		m.throttled,
+		m.eventStreamsThrottled,
 	)
 	return m
 }
