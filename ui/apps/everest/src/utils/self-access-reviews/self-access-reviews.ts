@@ -58,6 +58,11 @@ interface SentReviewBatch {
   answers: Map<string, SelfAccessReviewAnswer>;
 }
 
+interface StableReviewResults {
+  results: SentReviewBatch[];
+  lifecycleVersion: number;
+}
+
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
@@ -397,12 +402,20 @@ export class SelfAccessReviewClient {
 
     try {
       const batches = this.partition(queue);
-      const results = await this.sendLogicalBatch(batches, sessionVersion);
-      this.syncSession();
-      if (sessionVersion !== this.sessionVersion) {
-        throw new SelfAccessReviewSessionError();
+      for (;;) {
+        const stableResults = await this.sendLogicalBatch(
+          batches,
+          sessionVersion
+        );
+        this.syncSession();
+        if (sessionVersion !== this.sessionVersion) {
+          throw new SelfAccessReviewSessionError();
+        }
+        if (stableResults.lifecycleVersion === this.lifecycleVersion) {
+          this.applyResults(stableResults.results);
+          break;
+        }
       }
-      this.applyResults(results);
     } catch (error) {
       queue.forEach(({ reject }) => reject(error));
     } finally {
@@ -445,7 +458,7 @@ export class SelfAccessReviewClient {
   private sendLogicalBatch = async (
     batches: QueuedReview[][],
     sessionVersion: number
-  ): Promise<SentReviewBatch[]> => {
+  ): Promise<StableReviewResults> => {
     const controller = new AbortController();
     this.active.set(controller, batches.flat());
     try {
@@ -482,7 +495,10 @@ export class SelfAccessReviewClient {
           );
           if (definedRevisions.size < 2) {
             this.dirty = false;
-            return results;
+            return {
+              results,
+              lifecycleVersion: this.lifecycleVersion,
+            };
           }
         }
         this.dirty = true;

@@ -619,6 +619,35 @@ describe('SelfAccessReviewClient', () => {
     expect(waits).toEqual([1_000, 2_000]);
   });
 
+  it('does not publish a response if revision changes before publication', async () => {
+    let generationReads = 0;
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockImplementationOnce((body) =>
+        Promise.resolve(respond(body, 'revision-a'))
+      )
+      .mockImplementation((body) =>
+        Promise.resolve(respond(body, 'revision-b'))
+      );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () => {
+        generationReads++;
+        if (generationReads === 2) {
+          reviews.observeRevision('revision-b');
+        }
+        return 1;
+      },
+      wait: async () => {},
+    });
+    reviews.observeRevision('revision-a');
+
+    const answer = reviews.review(request('orders'));
+
+    await expect(answer).resolves.toMatchObject({ decision: 'allowed' });
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
   it('coalesces A to B to A into one trailing logical batch', async () => {
     let finishFirst: ((response: SelfAccessReviewResponse) => void) | undefined;
     const transport = vi
