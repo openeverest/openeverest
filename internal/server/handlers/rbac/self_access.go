@@ -112,3 +112,28 @@ func (h *rbacHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
 	res.EffectiveRules = bindings.Rules
 	return res, nil
 }
+
+// GetAuthorizationRevision answers with the caller's authorization
+// revision, from the policy snapshot ctx pins: the one the
+// Everest-Authz-Revision header of the response carries. It needs no
+// grant, and a plugin acting for the user gets its delegated token's own
+// revision. The answer has no revision when the authorizer computes none.
+func (h *rbacHandler) GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error) {
+	user, err := h.userGetter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := h.next.GetAuthorizationRevision(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to GetAuthorizationRevision: %w", err)
+	}
+	revision, err := h.authorizer.Revision(ctx, user)
+	if err != nil && !errors.Is(err, rbac.ErrRevisionUnavailable) {
+		return nil, fmt.Errorf("failed to get the authorization revision: %w", err)
+	}
+	if revision != "" {
+		value := string(revision)
+		res.Revision = &value
+	}
+	return res, nil
+}

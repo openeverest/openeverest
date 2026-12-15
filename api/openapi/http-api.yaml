@@ -23,6 +23,8 @@ info:
     It is taken from the policy that answered the request. A client keeps the access decisions it cached until the value changes, and compares values only for equality.
     Responses that plugin backends send through the plugin proxy never carry it.
 
+    Every authenticated caller, including a plugin acting for a user, may read its own revision with `GET /v1/authorization/revision` without any grant. Reading it never depends on a cluster being reachable, a lifecycle stream, a cursor or history. It equals the `Everest-Authz-Revision` of any response to the same token answered from the same policy, and covers access on every cluster. It is opaque: compare values only for equality. A revision describes the token presented, so a new token, or a plugin's delegated token, may have a different one. Replicas may disagree briefly after a policy change, and throughout a rolling upgrade. A response without the header, or a snapshot without `revision`, says nothing about the revision and is never a change: a `429` the rate limiter answers before the policy is consulted carries none.
+
     # Dry run
     Writes that accept the `dryRun=All` query parameter run every check a real write would, including admission webhooks, and answer as it would, without persisting anything.
     The response body is the object as it would be stored, and errors and `Warning` headers are those of the real write.
@@ -441,6 +443,76 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ForbiddenError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/authorization/revision':
+    get:
+      tags:
+        - Authentication & Authorization
+      summary: The caller's authorization revision
+      description: |
+        Returns the caller's authorization revision, the `Everest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+        Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
+        The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
+
+        The body is `{"revision": "<revision>"}`, or `{}` when the server computes no revision, such as when no revision key is configured; `{}` says nothing about the revision and is never a change.
+        The response is a conditional one: it carries the revision as a strong `ETag`, `"<revision>"`, and is answered `304` with no body when `If-None-Match` names it, so a client asks with the `ETag` it last got and most answers are a `304`.
+        `If-None-Match` takes a list of entity tags, compared weakly, so `W/"<revision>"` matches too, or `*`, which always matches.
+        Every `200` and `304` carries `Cache-Control: private, no-cache` and `Vary: Authorization`: a shared cache never stores it, and a private one revalidates it every time.
+      operationId: getAuthorizationRevision
+      x-everest-authz:
+        authenticated: true
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: The entity tags the client holds, such as the `ETag` it last got, or `*`.
+          schema:
+            type: string
+          example: '"Z0n2Vt1xq8Q6sJm4bW3kTw"'
+      responses:
+        '200':
+          description: The caller's revision
+          headers:
+            Everest-Authz-Revision:
+              $ref: '#/components/headers/EverestAuthzRevision'
+            ETag:
+              $ref: '#/components/headers/AuthorizationRevisionETag'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoCache'
+            Vary:
+              $ref: '#/components/headers/VaryAuthorization'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationRevision'
+        '304':
+          description: The revision is the one `If-None-Match` names. No body.
+          headers:
+            Everest-Authz-Revision:
+              $ref: '#/components/headers/EverestAuthzRevision'
+            ETag:
+              $ref: '#/components/headers/AuthorizationRevisionETag'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoCache'
+            Vary:
+              $ref: '#/components/headers/VaryAuthorization'
+        '401':
+          description: The token is missing, invalid, expired or revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -4683,6 +4755,26 @@ components:
       schema:
         type: integer
       example: 1
+    EverestAuthzRevision:
+      description: The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
+      schema:
+        type: string
+      example: Z0n2Vt1xq8Q6sJm4bW3kTw
+    AuthorizationRevisionETag:
+      description: The caller's authorization revision as a strong entity tag, `"<revision>"`. Absent when the server computes none.
+      schema:
+        type: string
+      example: '"Z0n2Vt1xq8Q6sJm4bW3kTw"'
+    PrivateNoCache:
+      description: '`private, no-cache`: a shared cache never stores the response, and a private one revalidates it before every use.'
+      schema:
+        type: string
+      example: private, no-cache
+    VaryAuthorization:
+      description: Includes `Authorization`, as the answer depends on the token presented.
+      schema:
+        type: string
+      example: Authorization
   schemas:
     SelfAccessReviewRequest:
       type: object
@@ -4859,6 +4951,16 @@ components:
           type: string
           description: The part of the item at fault, such as `operation` or `params.instance`.
           example: operation
+    AuthorizationRevision:
+      type: object
+      description: The caller's authorization revision.
+      properties:
+        revision:
+          type: string
+          description: |
+            The caller's `Everest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+            Absent when the server computes no revision, which says nothing about the revision and is never a change.
+          example: Z0n2Vt1xq8Q6sJm4bW3kTw
     WhoAmI:
       type: object
       description: Who the server takes the caller to be.

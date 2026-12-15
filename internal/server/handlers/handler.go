@@ -78,6 +78,8 @@ type SelfAccessHandler interface {
 	CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error)
 	// GetWhoAmI tells the caller who the server takes it to be.
 	GetWhoAmI(ctx context.Context) (*api.WhoAmI, error)
+	// GetAuthorizationRevision returns the caller's authorization revision.
+	GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error)
 }
 
 // EventHandler provides the lifecycle events (see pkg/events).
