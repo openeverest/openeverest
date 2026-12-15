@@ -1354,8 +1354,9 @@ paths:
         ends: stream again with a valid token and `since` set to the last cursor
         received.
 
-        A stream opens with the caller's `Everest-Authz-Revision` header, and sends an
-        `authz` event with the new `revision` when it changes.
+        Like every response, a stream carries the caller's `Everest-Authz-Revision`
+        header when it opens. The stream does not report later changes to it: read
+        `GET /v1/authorization/revision` for the current revision.
 
         **Access.** The events about an object require `read-events` on the object's own
         resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
@@ -1433,9 +1434,8 @@ paths:
                   Server-Sent Events. Each lifecycle event is sent with `id` set to its
                   cursor, `event` set to its `type` and `data` set to the
                   `LifecycleEvent` JSON. `bookmark` events carry only a newer cursor in
-                  `id`. An `authz` event carries a JSON object with the caller's new
-                  authorization `revision`. An `error` event carries a JSON object with
-                  the HTTP status `code` and a `message`; the stream ends after it.
+                  `id`. An `error` event carries a JSON object with the HTTP status
+                  `code` and a `message`; the stream ends after it.
         '400':
           description: Bad request
           content:
