@@ -299,14 +299,26 @@ func TestRBACScopesBootstrapPermissions(t *testing.T) {
 		}
 	}
 	for _, verb := range []string{"create", "get", "patch"} {
-		assert.False(t,
-			ruleAllows(builtinRole.Rules, "admissionregistration.k8s.io",
-				"validatingadmissionpolicies", verb, "unrelated-policy.example.com"),
-			"the built-in role grants %s on unrelated policies", verb,
+		policyAllowed := ruleAllows(
+			builtinRole.Rules,
+			"admissionregistration.k8s.io",
+			"validatingadmissionpolicies",
+			verb,
+			"unrelated-policy.example.com",
 		)
 		assert.False(t,
-			ruleAllows(builtinRole.Rules, "backup.openeverest.io",
-				"backupstorageclasses", verb, "unrelated-class"),
+			policyAllowed,
+			"the built-in role grants %s on unrelated policies", verb,
+		)
+		classAllowed := ruleAllows(
+			builtinRole.Rules,
+			"backup.openeverest.io",
+			"backupstorageclasses",
+			verb,
+			"unrelated-class",
+		)
+		assert.False(t,
+			classAllowed,
 			"the built-in role grants %s on unrelated classes", verb,
 		)
 	}
