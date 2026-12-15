@@ -107,6 +107,7 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 		name        string
 		state       backupv1alpha1.BackupState
 		schedule    string
+		operatorRef bool
 		objs        func() []client.Object
 		wantState   backupv1alpha1.BackupState
 		wantMessage string
@@ -159,6 +160,16 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			wantMessage: "instance is stopped: 'orders'",
 		},
 		{
+			name:        "stopped instance leaves an operator-created backup to finish",
+			operatorRef: true,
+			objs: func() []client.Object {
+				return []client.Object{
+					class(), testStoppedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
+				}
+			},
+			wantSynced: true,
+		},
+		{
 			name:     "a scheduled backup is adopted while its instance is stopped",
 			schedule: "daily",
 			objs: func() []client.Object {
@@ -194,6 +205,12 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			t.Parallel()
 			backup := testBackup(tc.state)
 			backup.Spec.ScheduleName = tc.schedule
+			if tc.operatorRef {
+				backup.Status.OperatorBackupRef = &common.TypedObjectRef{
+					Kind: "OperatorBackup",
+					Name: "nightly-operator",
+				}
+			}
 			c := newOperationTestClient(append(tc.objs(), backup)...)
 			p := &countingBackupProvider{}
 			r := &backupRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
@@ -350,6 +367,18 @@ func TestStopBlockedByOperation(t *testing.T) {
 		{
 			name:      "held pending backup",
 			operation: testBackup(backupv1alpha1.BackupStatePending),
+		},
+		{
+			name: "operator-created pending backup",
+			operation: func() *backupv1alpha1.Backup {
+				backup := testBackup(backupv1alpha1.BackupStatePending)
+				backup.Status.OperatorBackupRef = &common.TypedObjectRef{
+					Kind: "OperatorBackup",
+					Name: "nightly-operator",
+				}
+				return backup
+			}(),
+			want: "Waiting for backup nightly to finish before stopping",
 		},
 	}
 	for _, tc := range tests {

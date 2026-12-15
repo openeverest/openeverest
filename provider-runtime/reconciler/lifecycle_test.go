@@ -178,7 +178,7 @@ func TestReconcile_StopKeepsExhaustedRetries(t *testing.T) {
 func TestReconcile_StopWaitsForRestore(t *testing.T) {
 	t.Parallel()
 
-	p := &backupTestProvider{}
+	p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
 	provider := &v1alpha1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
 		Spec: v1alpha1.ProviderSpec{
@@ -196,8 +196,10 @@ func TestReconcile_StopWaitsForRestore(t *testing.T) {
 	got, err := reconcileAndGet(t, r)
 	require.NoError(t, err)
 	assert.Zero(t, p.syncs, "the provider must not render the stop while a restore needs the engine")
+	assert.Equal(t, 1, p.statuses, "the provider must still report what it observes while the restore runs")
 	requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonStopping)
-	requireCondition(t, got, v1alpha1.ConditionStopped, metav1.ConditionFalse, v1alpha1.ReasonStopping)
+	stopped := requireCondition(t, got, v1alpha1.ConditionStopped, metav1.ConditionFalse, v1alpha1.ReasonStopping)
+	assert.Equal(t, "Waiting for restore rollback to finish before stopping", stopped.Message)
 }
 
 func TestReconcile_WaitKeepsLifecycleTransition(t *testing.T) {

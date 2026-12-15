@@ -1667,6 +1667,83 @@
       }
     },
     {
+      "name": "stopped-with-problem",
+      "about": "A problem on a stopped Instance does not replace the stopped display state.",
+      "now": "2026-03-01T12:00:00Z",
+      "instance": {
+        "metadata": {
+          "name": "db",
+          "namespace": "demo",
+          "generation": 2,
+          "creationTimestamp": "2026-01-20T12:00:00Z"
+        },
+        "status": {
+          "observedGeneration": 2,
+          "phase": "Provisioned",
+          "conditions": [
+            {
+              "type": "Available",
+              "status": "False",
+              "reason": "Stopped",
+              "message": "Compute is scaled to zero",
+              "observedGeneration": 2,
+              "lastTransitionTime": "2026-03-01T07:00:00Z"
+            },
+            {
+              "type": "Ready",
+              "status": "False",
+              "reason": "EngineError",
+              "message": "A problem needs attention",
+              "observedGeneration": 2,
+              "lastTransitionTime": "2026-03-01T07:10:00Z"
+            },
+            {
+              "type": "Stopped",
+              "status": "True",
+              "reason": "Requested",
+              "message": "Compute is scaled to zero",
+              "observedGeneration": 2,
+              "lastTransitionTime": "2026-03-01T07:00:00Z"
+            },
+            {
+              "type": "Reconciling",
+              "status": "True",
+              "reason": "EngineError",
+              "message": "A problem needs attention",
+              "observedGeneration": 2,
+              "lastTransitionTime": "2026-03-01T07:00:00Z"
+            },
+            {
+              "type": "Stalled",
+              "status": "False",
+              "reason": "Reconciling",
+              "message": "",
+              "observedGeneration": 2,
+              "lastTransitionTime": "2026-03-01T07:00:00Z"
+            },
+            {
+              "type": "NeedsAttention",
+              "status": "True",
+              "reason": "EngineError",
+              "message": "A problem needs attention",
+              "observedGeneration": 2,
+              "lastTransitionTime": "2026-03-01T07:10:00Z"
+            }
+          ]
+        }
+      },
+      "want": {
+        "tone": "stopped",
+        "reason": "Stopped",
+        "label": "Stopped",
+        "available": "No",
+        "sentence": "Stopped",
+        "since": "2026-03-01T07:00:00Z",
+        "kstatus": "InProgress",
+        "wait": "pending"
+      }
+    },
+    {
       "name": "deleting",
       "about": "Deletion was requested.",
       "now": "2026-03-01T12:00:00Z",

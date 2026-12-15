@@ -291,7 +291,8 @@ func backupInFlight(backup *backupv1alpha1.Backup) bool {
 		return false
 	}
 	return backup.Status.State == backupv1alpha1.BackupStateRunning ||
-		backup.Status.StartedAt != nil
+		backup.Status.StartedAt != nil ||
+		backup.Status.OperatorBackupRef != nil
 }
 
 // importsForClass enqueues the unfinished BackupImports that name the

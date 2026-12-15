@@ -595,6 +595,16 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 	}
 	if blocked != "" {
 		p.stoppingFor(blocked)
+		observeCtx, err := r.syncContext(ctx, p)
+		if err != nil {
+			return err
+		}
+		if err := r.observe(ctx, p, observeCtx); err != nil {
+			return err
+		}
+		// Observation reports the engine, while this pass still waits for the
+		// operation to finish before it asks the provider to stop it.
+		p.stoppingFor(blocked)
 		return nil
 	}
 	syncCtx, err := r.syncContext(ctx, p)

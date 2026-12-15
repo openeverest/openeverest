@@ -364,6 +364,10 @@ func (p *pass) reported(ctx context.Context, status controller.Status, reason st
 }
 
 func (p *pass) setStoppedCondition(status controller.Status, reason string) {
+	if !p.in.StopRequested() && p.find(v1alpha1.ConditionStopped) == nil {
+		return
+	}
+
 	conditionReason := v1alpha1.ReasonRunning
 	conditionMessage := ""
 	conditionStatus := metav1.ConditionFalse

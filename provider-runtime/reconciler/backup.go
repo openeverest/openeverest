@@ -352,10 +352,10 @@ func applyBackupExecutionStatus(backup *backupv1alpha1.Backup, bc *backupv1alpha
 	}
 }
 
-// backupNotStarted reports whether the operator has not started the Backup,
-// whether or not the provider has already requested it.
+// backupNotStarted reports whether a waiting Backup has neither started nor
+// acquired an operator-native backup object.
 func backupNotStarted(backup *backupv1alpha1.Backup) bool {
 	state := backup.Status.State
 	waiting := state == "" || state == backupv1alpha1.BackupStatePending || state == backupv1alpha1.BackupStateError
-	return waiting && backup.Status.StartedAt == nil
+	return waiting && backup.Status.StartedAt == nil && backup.Status.OperatorBackupRef == nil
 }
