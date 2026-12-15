@@ -45,11 +45,11 @@ const respond = (
 
 const client = (
   transport: SelfAccessReviewTransport,
-  getToken: () => string | null = () => 'token'
+  getSessionGeneration: () => number = () => 1
 ) =>
   new SelfAccessReviewClient({
     transport,
-    getToken,
+    getSessionGeneration,
     wait: async () => {},
   });
 
@@ -155,7 +155,7 @@ describe('SelfAccessReviewClient', () => {
       .mockImplementation((body) => Promise.resolve(respond(body)));
     const reviews = new SelfAccessReviewClient({
       transport,
-      getToken: () => 'token',
+      getSessionGeneration: () => 1,
       maxItems: 1,
       wait: async () => {},
     });
@@ -383,7 +383,7 @@ describe('SelfAccessReviewClient', () => {
       .mockImplementationOnce((body) => Promise.resolve(respond(body)));
     const reviews = new SelfAccessReviewClient({
       transport,
-      getToken: () => 'token',
+      getSessionGeneration: () => 1,
       wait: async (milliseconds) => {
         waits.push(milliseconds);
       },
@@ -419,7 +419,7 @@ describe('SelfAccessReviewClient', () => {
       .mockRejectedValueOnce(throttled);
     const reviews = new SelfAccessReviewClient({
       transport,
-      getToken: () => 'token',
+      getSessionGeneration: () => 1,
       wait: async () => waiting,
     });
 
@@ -447,7 +447,7 @@ describe('SelfAccessReviewClient', () => {
       undefined,
       response
     );
-    let token = 'token-a';
+    let sessionGeneration = 1;
     let releaseWait: (() => void) | undefined;
     const waiting = new Promise<void>((resolve) => {
       releaseWait = resolve;
@@ -458,13 +458,13 @@ describe('SelfAccessReviewClient', () => {
       .mockImplementation((body) => Promise.resolve(respond(body)));
     const reviews = new SelfAccessReviewClient({
       transport,
-      getToken: () => token,
+      getSessionGeneration: () => sessionGeneration,
       wait: async () => waiting,
     });
 
     const oldAnswer = reviews.review(request('orders'));
     await Promise.resolve();
-    token = 'token-b';
+    sessionGeneration = 2;
     reviews.invalidate();
     const newAnswer = reviews.review(request('customers'));
 
@@ -477,7 +477,7 @@ describe('SelfAccessReviewClient', () => {
   });
 
   it('drops the cache and rejects late answers when the session changes', async () => {
-    let token = 'token-a';
+    let sessionGeneration = 1;
     let finish: ((response: SelfAccessReviewResponse) => void) | undefined;
     const transport = vi.fn<SelfAccessReviewTransport>(
       () =>
@@ -487,20 +487,71 @@ describe('SelfAccessReviewClient', () => {
     );
     const reviews = new SelfAccessReviewClient({
       transport,
-      getToken: () => token,
+      getSessionGeneration: () => sessionGeneration,
       wait: async () => {},
     });
     const oldAnswer = reviews.review(request('orders'));
     await Promise.resolve();
     const body = transport.mock.calls[0][0];
 
-    token = 'token-b';
+    sessionGeneration = 2;
     reviews.invalidate();
     finish?.(respond(body));
 
     await expect(oldAnswer).rejects.toBeInstanceOf(
       SelfAccessReviewSessionError
     );
+  });
+
+  it('keeps an active review when only the credential rotates', async () => {
+    let credential = 'token-a';
+    let finish: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const transport = vi.fn<SelfAccessReviewTransport>(
+      () =>
+        new Promise<SelfAccessReviewResponse>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () =>
+        credential === 'token-a' || credential === 'token-b' ? 1 : 3,
+      wait: async () => {},
+    });
+    const answer = reviews.review(request('orders'));
+    await Promise.resolve();
+    const body = transport.mock.calls[0][0];
+
+    credential = 'token-b';
+    reviews.observeSessionGeneration(1);
+    finish?.(respond(body));
+
+    await expect(answer).resolves.toMatchObject({ decision: 'allowed' });
+  });
+
+  it('rejects an active review when the authorization identity changes', async () => {
+    let sessionGeneration = 1;
+    let finish: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const transport = vi.fn<SelfAccessReviewTransport>(
+      () =>
+        new Promise<SelfAccessReviewResponse>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () => sessionGeneration,
+      wait: async () => {},
+    });
+    const answer = reviews.review(request('orders'));
+    await Promise.resolve();
+    const body = transport.mock.calls[0][0];
+
+    sessionGeneration = 2;
+    reviews.observeSessionGeneration(sessionGeneration);
+    finish?.(respond(body));
+
+    await expect(answer).rejects.toBeInstanceOf(SelfAccessReviewSessionError);
   });
 
   it('invalidates older cache entries when the revision changes', async () => {
@@ -550,7 +601,7 @@ describe('SelfAccessReviewClient', () => {
       );
     const reviews = new SelfAccessReviewClient({
       transport,
-      getToken: () => 'token',
+      getSessionGeneration: () => 1,
       wait: async (milliseconds) => {
         waits.push(milliseconds);
       },
@@ -581,7 +632,7 @@ describe('SelfAccessReviewClient', () => {
       .mockImplementation((body) => Promise.resolve(respond(body)));
     const reviews = new SelfAccessReviewClient({
       transport,
-      getToken: () => 'token',
+      getSessionGeneration: () => 1,
       wait: async () => {},
     });
     reviews.observeRevision('revision-a');

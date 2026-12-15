@@ -18,7 +18,10 @@ import {
   subscribeAuthorizationReviewRevision,
 } from 'api/authorization-review-events';
 import { createSelfAccessReview } from 'api/self-access-reviews';
-import { getAuthToken } from 'api/session-token';
+import {
+  getAuthorizationSessionGeneration,
+  subscribeAuthorizationSession,
+} from 'api/session-token';
 import type {
   SelfAccessReviewAnswer,
   SelfAccessReviewItem,
@@ -242,7 +245,7 @@ const retryAfterMilliseconds = (error: unknown): number | null => {
 
 export class SelfAccessReviewClient {
   private readonly transport: SelfAccessReviewClientOptions['transport'];
-  private readonly getToken: SelfAccessReviewClientOptions['getToken'];
+  private readonly getSessionGeneration: SelfAccessReviewClientOptions['getSessionGeneration'];
   private readonly maxItems: number;
   private readonly maxExpands: number;
   private readonly wait: (milliseconds: number) => Promise<void>;
@@ -259,7 +262,7 @@ export class SelfAccessReviewClient {
   private draining = false;
   private id = 0;
   private revision: string | undefined;
-  private sessionToken: string | null | undefined;
+  private sessionGeneration: number | undefined;
   private sessionVersion = 0;
   private cacheVersion = 0;
   private lifecycleVersion = 0;
@@ -267,7 +270,7 @@ export class SelfAccessReviewClient {
 
   constructor(options: SelfAccessReviewClientOptions) {
     this.transport = options.transport;
-    this.getToken = options.getToken;
+    this.getSessionGeneration = options.getSessionGeneration;
     this.maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
     this.maxExpands = options.maxExpands ?? DEFAULT_MAX_EXPANDS;
     this.wait = options.wait ?? wait;
@@ -293,6 +296,10 @@ export class SelfAccessReviewClient {
 
   observeRevision = (revision: string) => {
     this.applyRevision(revision);
+  };
+
+  observeSessionGeneration = (sessionGeneration: number) => {
+    this.syncSession(sessionGeneration);
   };
 
   review = (request: OperationReviewRequest) => {
@@ -328,7 +335,7 @@ export class SelfAccessReviewClient {
     this.invalidateWork(new SelfAccessReviewSessionError());
     this.revision = undefined;
     this.dirty = false;
-    this.sessionToken = this.getToken();
+    this.sessionGeneration = this.getSessionGeneration();
     this.lifecycleVersion++;
     this.sessionVersion++;
     this.cacheVersion++;
@@ -347,13 +354,12 @@ export class SelfAccessReviewClient {
     this.cache.clear();
   };
 
-  private syncSession = () => {
-    const token = this.getToken();
-    if (this.sessionToken === undefined) {
-      this.sessionToken = token;
+  private syncSession = (sessionGeneration = this.getSessionGeneration()) => {
+    if (this.sessionGeneration === undefined) {
+      this.sessionGeneration = sessionGeneration;
       return;
     }
-    if (this.sessionToken !== token) {
+    if (this.sessionGeneration !== sessionGeneration) {
       this.invalidate();
     }
   };
@@ -636,12 +642,13 @@ export class SelfAccessReviewClient {
 
 export const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
-  getToken: getAuthToken,
+  getSessionGeneration: getAuthorizationSessionGeneration,
 });
 subscribeAuthorizationReviewInvalidation(
   selfAccessReviewClient.invalidateCache
 );
 subscribeAuthorizationReviewRevision(selfAccessReviewClient.observeRevision);
+subscribeAuthorizationSession(selfAccessReviewClient.observeSessionGeneration);
 if (typeof window !== 'undefined') {
   window.addEventListener('focus', selfAccessReviewClient.invalidateCache);
   window.addEventListener('online', selfAccessReviewClient.invalidateCache);

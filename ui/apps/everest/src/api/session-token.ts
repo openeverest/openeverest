@@ -24,6 +24,7 @@
 // them; they are renewed through the IdP session (see setSsoTokenRefresher).
 
 import axios from 'axios';
+import { jwtDecode } from 'jwt-decode';
 import type { HttpApi } from '@generated/api-types';
 
 type AuthTokenRequest = HttpApi.components['schemas']['AuthTokenRequest'];
@@ -35,10 +36,61 @@ const authClient = axios.create({ baseURL: '/v1/', withCredentials: true });
 
 let accessToken: string | null = null;
 let accessTokenExpiry: number | null = null; // epoch ms
+let authorizationSessionGeneration = 0;
+let authorizationIdentityKey: string | null = null;
+const authorizationSessionSubscribers = new Set<(generation: number) => void>();
+
+interface AuthorizationTokenClaims {
+  iss?: string;
+  oidc_issuer?: string;
+  sub?: string;
+  groups?: unknown;
+}
+
+const identityKeyFromToken = (token: string | null): string | null => {
+  if (!token) {
+    return null;
+  }
+  try {
+    const claims = jwtDecode<AuthorizationTokenClaims>(token);
+    if (!claims.sub) {
+      return null;
+    }
+    const issuer = claims.oidc_issuer ?? claims.iss ?? '';
+    const groups = Array.isArray(claims.groups)
+      ? [
+          ...new Set(
+            claims.groups.filter(
+              (group): group is string => typeof group === 'string'
+            )
+          ),
+        ].sort()
+      : [];
+    return JSON.stringify({
+      issuer,
+      subject: claims.sub,
+      groups,
+    });
+  } catch {
+    return null;
+  }
+};
+
+const syncAuthorizationIdentity = () => {
+  const nextIdentityKey = identityKeyFromToken(getAuthToken());
+  if (authorizationIdentityKey !== nextIdentityKey) {
+    authorizationIdentityKey = nextIdentityKey;
+    authorizationSessionGeneration++;
+    authorizationSessionSubscribers.forEach((subscriber) =>
+      subscriber(authorizationSessionGeneration)
+    );
+  }
+};
 
 export const setAccessToken = (token: string, expiresInSeconds: number) => {
   accessToken = token;
   accessTokenExpiry = Date.now() + expiresInSeconds * 1000;
+  syncAuthorizationIdentity();
 };
 
 export const getAccessToken = () => accessToken;
@@ -48,6 +100,7 @@ export const getAccessTokenExpiry = () => accessTokenExpiry;
 export const clearAccessToken = () => {
   accessToken = null;
   accessTokenExpiry = null;
+  syncAuthorizationIdentity();
 };
 
 // Returns the credential for API requests: the in-memory access token for
@@ -56,6 +109,28 @@ export const clearAccessToken = () => {
 // cookie-based token mechanism (requires backend support).
 export const getAuthToken = () =>
   accessToken || localStorage.getItem('everestToken');
+
+export const getAuthorizationSessionGeneration = (): number => {
+  syncAuthorizationIdentity();
+  return authorizationSessionGeneration;
+};
+
+export const setSsoAccessToken = (token: string) => {
+  localStorage.setItem('everestToken', token);
+  syncAuthorizationIdentity();
+};
+
+export const clearAuthorizationSession = () => {
+  localStorage.removeItem('everestToken');
+  clearAccessToken();
+};
+
+export const subscribeAuthorizationSession = (
+  subscriber: (generation: number) => void
+) => {
+  authorizationSessionSubscribers.add(subscriber);
+  return () => authorizationSessionSubscribers.delete(subscriber);
+};
 
 let refreshPromise: Promise<string | null> | null = null;
 

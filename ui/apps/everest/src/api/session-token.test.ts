@@ -30,18 +30,177 @@ const {
   setAccessToken,
   getAccessToken,
   clearAccessToken,
+  clearAuthorizationSession,
+  getAuthorizationSessionGeneration,
+  setSsoAccessToken,
+  subscribeAuthorizationSession,
 } = await import('./session-token');
+
+const jwt = (claims: Record<string, unknown>) =>
+  `${btoa(JSON.stringify({ alg: 'none' }))}.${btoa(
+    JSON.stringify(claims)
+  )}.signature`;
 
 describe('session-token', () => {
   beforeEach(() => {
     mockPost.mockReset();
-    clearAccessToken();
+    clearAuthorizationSession();
     setSsoTokenRefresher(null);
-    localStorage.clear();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe('authorization session generation', () => {
+    it('notifies on identity changes but not credential-only rotation', () => {
+      const listener = vi.fn();
+      const unsubscribe = subscribeAuthorizationSession(listener);
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 100, jti: 'a' }),
+        900
+      );
+      const first = getAuthorizationSessionGeneration();
+      listener.mockClear();
+
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 200, jti: 'b' }),
+        900
+      );
+      expect(listener).not.toHaveBeenCalled();
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+
+      clearAccessToken();
+      expect(listener).toHaveBeenLastCalledWith(first + 1);
+      unsubscribe();
+    });
+
+    it('stays stable when only credential claims rotate', () => {
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 100, jti: 'a' }),
+        900
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 200, jti: 'b' }),
+        900
+      );
+
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+    });
+
+    it('normalizes SSO groups while detecting effective identity changes', () => {
+      setAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators', 'auditors', 'operators'],
+        }),
+        900
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['auditors', 'operators'],
+        }),
+        900
+      );
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+
+      setAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators', 'admins'],
+        }),
+        900
+      );
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
+
+    it('changes generation for an explicit same-subject logout and login', () => {
+      const token = jwt({ iss: 'everest', sub: 'alice:login' });
+      setAccessToken(token, 900);
+      const first = getAuthorizationSessionGeneration();
+
+      clearAccessToken();
+      setAccessToken(token, 900);
+
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
+
+    it('keeps generation stable when an SSO credential rotates', () => {
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators'],
+          exp: 100,
+          jti: 'a',
+        })
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators'],
+          exp: 200,
+          jti: 'b',
+        })
+      );
+
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+    });
+
+    it('changes generation after an explicit SSO logout and login', () => {
+      const token = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+      });
+      setSsoAccessToken(token);
+      const first = getAuthorizationSessionGeneration();
+
+      clearAuthorizationSession();
+      setSsoAccessToken(token);
+
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
+
+    it('detects an SSO identity change written through the session boundary', () => {
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators'],
+        })
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators', 'admins'],
+        })
+      );
+
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
   });
 
   describe('refreshSession — single-flight', () => {

@@ -34,7 +34,7 @@ export type SelfAccessReviewTransport = (
 
 export interface SelfAccessReviewClientOptions {
   transport: SelfAccessReviewTransport;
-  getToken: () => string | null;
+  getSessionGeneration: () => number;
   maxItems?: number;
   maxExpands?: number;
   wait?: (milliseconds: number) => Promise<void>;

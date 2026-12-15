@@ -64,12 +64,16 @@ const mockGetAccessTokenExpiry = vi.fn();
 
 vi.mock('api/session-token', () => ({
   setAccessToken: vi.fn(),
+  setSsoAccessToken: vi.fn(),
   getAccessToken: (...args: unknown[]) => mockGetAccessToken(...args),
+  getAuthorizationSessionGeneration: vi.fn(() => 0),
   getAccessTokenExpiry: (...args: unknown[]) =>
     mockGetAccessTokenExpiry(...args),
   clearAccessToken: vi.fn(),
+  clearAuthorizationSession: vi.fn(),
   refreshSession: (...args: unknown[]) => mockRefreshSession(...args),
   setSsoTokenRefresher: vi.fn(),
+  subscribeAuthorizationSession: vi.fn(() => vi.fn()),
 }));
 
 // Mock notistack
@@ -263,6 +267,7 @@ describe('AuthProvider — SSO renewal', () => {
       .mock.calls.map(([fn]) => fn)
       .find((fn) => fn !== null);
     expect(refresher).toBeDefined();
+    mockInvalidateSelfAccessReviews.mockClear();
 
     await expect(refresher?.()).resolves.toBe('everest-jwt');
     expect(api.post).toHaveBeenCalledWith(
@@ -272,7 +277,7 @@ describe('AuthProvider — SSO renewal', () => {
         subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
       })
     );
-    expect(mockInvalidateSelfAccessReviews).toHaveBeenCalled();
+    expect(mockInvalidateSelfAccessReviews).not.toHaveBeenCalled();
   });
 });
 
