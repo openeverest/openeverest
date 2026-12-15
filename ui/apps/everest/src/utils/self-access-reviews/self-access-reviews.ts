@@ -14,7 +14,6 @@
 
 import {
   getAuthorizationRevisionSnapshot,
-  invalidateAuthorizationReviews,
   setAuthorizationRevisionConsumer,
 } from 'api/authorization-revision-source';
 import { createSelfAccessReview } from 'api/self-access-reviews';
@@ -52,12 +51,6 @@ if (typeof window !== 'undefined') {
       publishAuthorizationSnapshot();
     }
   });
-  window.addEventListener('focus', () =>
-    invalidateAuthorizationReviews('browser-focus')
-  );
-  window.addEventListener('online', () =>
-    invalidateAuthorizationReviews('browser-online')
-  );
 }
 
 export const reviewOperation = (

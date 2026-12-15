@@ -118,7 +118,7 @@ export const gotoDbClusterBackups = async (page: Page, clusterName: string) => {
       break;
     }
 
-    await page.reload({ waitUntil: 'load' });
+    await page.reload({ waitUntil: 'networkidle' });
     await waitForDbListLoad(page);
   }
 

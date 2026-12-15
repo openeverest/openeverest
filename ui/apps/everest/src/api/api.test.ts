@@ -30,7 +30,9 @@ const mockInvalidateAuthorizationReviews = vi.fn();
 const mockUpdateAuthorizationReviewRevision = vi.fn();
 vi.mock('./authorization-revision-source', () => ({
   invalidateAuthorizationReviews: () => mockInvalidateAuthorizationReviews(),
-  updateAuthorizationReviewRevision: (revision: string) =>
+}));
+vi.mock('./authorization-revision-sync', () => ({
+  observeAuthorizationRevisionHeader: (revision: string) =>
     mockUpdateAuthorizationReviewRevision(revision),
 }));
 

@@ -34,6 +34,7 @@ const {
   getAuthorizationSessionGeneration,
   setSsoAccessToken,
   subscribeAuthorizationSession,
+  subscribeAuthorizationCredential,
 } = await import('./session-token');
 
 const jwt = (claims: Record<string, unknown>) =>
@@ -76,6 +77,8 @@ describe('session-token', () => {
     });
 
     it('stays stable when only credential claims rotate', () => {
+      const credentialListener = vi.fn();
+      const unsubscribe = subscribeAuthorizationCredential(credentialListener);
       setAccessToken(
         jwt({ iss: 'everest', sub: 'alice:login', exp: 100, jti: 'a' }),
         900
@@ -88,6 +91,8 @@ describe('session-token', () => {
       );
 
       expect(getAuthorizationSessionGeneration()).toBe(first);
+      expect(credentialListener).toHaveBeenCalledTimes(2);
+      unsubscribe();
     });
 
     it('normalizes SSO groups while detecting effective identity changes', () => {

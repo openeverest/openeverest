@@ -39,6 +39,7 @@ let accessTokenExpiry: number | null = null; // epoch ms
 let authorizationSessionGeneration = 0;
 let authorizationIdentityKey: string | null = null;
 const authorizationSessionSubscribers = new Set<(generation: number) => void>();
+const authorizationCredentialSubscribers = new Set<() => void>();
 
 interface AuthorizationTokenClaims {
   iss?: string;
@@ -91,6 +92,7 @@ export const setAccessToken = (token: string, expiresInSeconds: number) => {
   accessToken = token;
   accessTokenExpiry = Date.now() + expiresInSeconds * 1000;
   syncAuthorizationIdentity();
+  authorizationCredentialSubscribers.forEach((subscriber) => subscriber());
 };
 
 export const getAccessToken = () => accessToken;
@@ -118,6 +120,7 @@ export const getAuthorizationSessionGeneration = (): number => {
 export const setSsoAccessToken = (token: string) => {
   localStorage.setItem('everestToken', token);
   syncAuthorizationIdentity();
+  authorizationCredentialSubscribers.forEach((subscriber) => subscriber());
 };
 
 export const clearAuthorizationSession = () => {
@@ -130,6 +133,11 @@ export const subscribeAuthorizationSession = (
 ) => {
   authorizationSessionSubscribers.add(subscriber);
   return () => authorizationSessionSubscribers.delete(subscriber);
+};
+
+export const subscribeAuthorizationCredential = (subscriber: () => void) => {
+  authorizationCredentialSubscribers.add(subscriber);
+  return () => authorizationCredentialSubscribers.delete(subscriber);
 };
 
 let refreshPromise: Promise<string | null> | null = null;

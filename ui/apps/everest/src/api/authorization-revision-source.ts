@@ -14,11 +14,8 @@
 
 export type AuthorizationRevisionChangeSource =
   | 'http-response'
-  | 'event-stream'
-  | 'fallback-poll'
-  | 'http-403'
-  | 'browser-focus'
-  | 'browser-online';
+  | 'snapshot'
+  | 'http-403';
 
 export interface AuthorizationRevisionSnapshot {
   readonly version: number;
@@ -37,6 +34,8 @@ export class AuthorizationRevisionSource {
     kind: 'unknown',
   };
   private consumer: AuthorizationRevisionSubscriber | null = null;
+  private headerCooldownTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingHeaderRevision: string | undefined;
 
   getSnapshot = (): AuthorizationRevisionSnapshot => this.snapshot;
 
@@ -57,19 +56,28 @@ export class AuthorizationRevisionSource {
     source: AuthorizationRevisionChangeSource
   ) => {
     if (revision === undefined) {
-      if (this.snapshot.kind === 'unknown') {
-        return;
-      }
-      this.publish({
-        ...this.nextSnapshot(source, 'unknown'),
-        revision: undefined,
-      });
       return;
     }
     if (this.snapshot.kind === 'known' && this.snapshot.revision === revision) {
+      if (
+        source === 'http-response' &&
+        this.pendingHeaderRevision === revision
+      ) {
+        this.pendingHeaderRevision = undefined;
+      }
+      if (source !== 'http-response') {
+        this.pendingHeaderRevision = undefined;
+      }
       return;
     }
-    this.publish({ ...this.nextSnapshot(source, 'known'), revision });
+    if (source !== 'http-response' || this.headerCooldownTimer === undefined) {
+      if (source !== 'http-response') {
+        this.pendingHeaderRevision = undefined;
+      }
+      this.publishKnownRevision(revision, source);
+      return;
+    }
+    this.pendingHeaderRevision = revision;
   };
 
   invalidate = (source: AuthorizationRevisionChangeSource) => {
@@ -85,6 +93,27 @@ export class AuthorizationRevisionSource {
     revision: this.snapshot.revision,
     source,
   });
+
+  private publishKnownRevision = (
+    revision: string,
+    source: AuthorizationRevisionChangeSource
+  ) => {
+    this.publish({ ...this.nextSnapshot(source, 'known'), revision });
+    if (source === 'http-response') {
+      this.startHeaderCooldown();
+    }
+  };
+
+  private startHeaderCooldown = () => {
+    this.headerCooldownTimer = setTimeout(() => {
+      this.headerCooldownTimer = undefined;
+      const pending = this.pendingHeaderRevision;
+      this.pendingHeaderRevision = undefined;
+      if (pending !== undefined && pending !== this.snapshot.revision) {
+        this.publishKnownRevision(pending, 'http-response');
+      }
+    }, 5_000);
+  };
 
   private publish = (snapshot: AuthorizationRevisionSnapshot) => {
     this.snapshot = snapshot;

@@ -57,7 +57,7 @@ test.slow();
 test.describe.serial('Session management', () => {
   test('Page reload preserves session via cookie refresh', async ({ page }) => {
     await page.goto('/login');
-    await page.waitForLoadState('load');
+    await page.waitForLoadState('networkidle');
     await page.waitForTimeout(6000);
     await page.getByTestId('text-input-username').fill(USER);
     await page.getByTestId('text-input-password').fill(PASS);
@@ -84,7 +84,7 @@ test.describe.serial('Session management', () => {
 
     // Login in tab 1
     await page1.goto('/login');
-    await page1.waitForLoadState('load');
+    await page1.waitForLoadState('networkidle');
     await page1.waitForTimeout(6000);
     await page1.getByTestId('text-input-username').fill(USER);
     await page1.getByTestId('text-input-password').fill(PASS);
@@ -94,7 +94,7 @@ test.describe.serial('Session management', () => {
     });
 
     await dismissOnboarding(page1);
-    await page1.waitForLoadState('load');
+    await page1.waitForLoadState('networkidle');
 
     // Tab 2: navigate to app — shared HttpOnly cookie lets bootstrapSession()
     // authenticate automatically (realistic scenario: user opens a second tab).
@@ -126,7 +126,7 @@ test.describe.serial('Session management', () => {
 
   test('Invalid credentials show error message', async ({ page }) => {
     await page.goto('/login');
-    await page.waitForLoadState('load');
+    await page.waitForLoadState('networkidle');
     await page.waitForTimeout(6000);
     await page.getByTestId('text-input-username').fill(USER);
     await page.getByTestId('text-input-password').fill('definitely-wrong');
@@ -156,7 +156,7 @@ test.describe.serial('Session management', () => {
       }
     });
     await loginSessionUser(page);
-    await page.waitForLoadState('load');
+    await page.waitForLoadState('networkidle');
     const token = tokens[tokens.length - 1];
     expect(token).toBeTruthy();
 
@@ -191,7 +191,7 @@ test.describe.serial('Session management', () => {
       }
     });
     await loginSessionUser(page);
-    await page.waitForLoadState('load');
+    await page.waitForLoadState('networkidle');
     const token = tokens[tokens.length - 1];
     expect(token).toBeTruthy();
 
@@ -238,7 +238,7 @@ test.describe.serial('Session management', () => {
       }
     });
     await loginSessionUser(page);
-    await page.waitForLoadState('load');
+    await page.waitForLoadState('networkidle');
     const token = tokens[tokens.length - 1];
     expect(token).toBeTruthy();
 

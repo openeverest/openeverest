@@ -81,9 +81,9 @@ vi.mock('api/session-token', () => ({
   setSsoTokenRefresher: vi.fn(),
 }));
 
-vi.mock('api/authorization-review-stream', () => ({
-  startAuthorizationReviewEventStream: vi.fn(),
-  stopAuthorizationReviewEventStream: vi.fn(),
+vi.mock('api/authorization-revision-sync', () => ({
+  startAuthorizationRevisionSync: vi.fn(),
+  stopAuthorizationRevisionSync: vi.fn(),
 }));
 
 vi.mock('utils/rbac', () => ({

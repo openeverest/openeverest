@@ -66,19 +66,17 @@ errors and create-name patterns.
 
 ## Triggering a recheck
 
-The host owns one authorization revision source. Its transport is currently a
-temporary `/clusters/{cluster}/events?watch=true` SSE adapter; a dedicated
-authorization snapshot/watch API can replace that adapter without changing the
-review client. Native `EventSource` cannot attach the in-memory bearer token,
-so the adapter uses `fetch`. The stream's initial revision and later `authz`
-events are converted to opaque source snapshots.
+The host owns one authorization revision source. Ordinary API response headers
+are its fast path. A temporary `/whoami` snapshot request supplies a revision
+after login, token renewal, visibility or online changes and after 30 seconds
+without a revision-bearing response. A future `/authorization/revision`
+endpoint can replace this snapshot adapter without changing the review client.
 
-The source has one internal consumer and publishes three semantic states:
-`known` with an opaque revision, `unknown` when freshness cannot be proved, and
-`invalidation` for a signal such as `403`. Moving from known to unknown clears
-persistent freshness but is not treated as a new revision. Subscriber errors
-are reported separately and cannot turn the producer's successful API response
-into a failure.
+The source has one internal consumer and publishes a `known` revision or an
+`invalidation` signal such as `403`. It has an internal, initial unknown state,
+but a missing header, `{}` or `304` is “no news”, not a transition to unknown.
+Subscriber errors are reported separately and cannot turn the producer's
+successful API response into a failure.
 
 The review client also supports revision headers on ordinary responses, `403`,
 browser focus and reconnect. While a logical batch is active, these signals set
@@ -86,19 +84,17 @@ one `dirty` flag. They do not start parallel review requests.
 
 ```mermaid
 flowchart LR
-  S[Cluster SSE transport] --> H[Temporary host adapter]
-  A[Ordinary API response] --> H
-  H -->|typed snapshot| B[Authorization revision source]
+  A[Ordinary API response header] --> B[Authorization revision source]
+  S[Temporary /whoami snapshot] --> B
   B --> R[Review scheduler]
 ```
 
-When the stream is unavailable, the host polls `/whoami` only for
-`Everest-Authz-Revision`. It does not rerun self-access reviews unless the
-revision changed. Polling uses capped reconnect backoff, one in-flight stream
-and at most one snapshot check per 30 seconds. Opening or reconnecting the
-transport waits until the browser is visible and online; an already-open
-stream continues receiving revision snapshots while hidden, but review
-revalidation is deferred.
+The snapshot adapter is bounded to one in-flight request. It preserves the
+server ETag so the future dedicated endpoint can return `304` cheaply and sends
+the existing credential through an explicit bearer header. Snapshot polling
+runs only while the browser is visible and online. Ordinary revision headers
+are coalesced so no more than one header-driven revision is published per five
+seconds. `403`, session renewal and explicit snapshots bypass that throttle.
 
 Revision notifications received while the tab is hidden are coalesced. The
 review client receives the latest source version when the tab becomes visible
@@ -151,13 +147,11 @@ at least for `Retry-After`.
 - If a logical batch is already active, it completes its coalesced lifecycle
   check. The page does not create a second page-owned request when it unmounts.
 - A credential rotation is not a session change when issuer, subject and groups
-  are unchanged. The current stream and review work remain valid until the
-  server's token expiry or an actual authorization revision change.
+  are unchanged. Active review work remains valid, while the revision source
+  takes one new snapshot for the new credential.
 - Logout, login, or an issuer/subject/group change is different: active work is
   aborted, old promises are rejected, and all session cache is cleared. Answers
-  from the previous session are never reused. The stream adapter also
-  reconnects without replacing its session subscription, while
-  credential-only rotation does not restart it.
+  from the previous session are never reused.
 
 ## UI behavior
 

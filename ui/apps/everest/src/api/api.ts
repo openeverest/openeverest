@@ -18,10 +18,8 @@
 import axios, { AxiosError, type AxiosResponse } from 'axios';
 import { enqueueSnackbar } from 'notistack';
 import { getAuthToken, renewSession } from './session-token';
-import {
-  invalidateAuthorizationReviews,
-  updateAuthorizationReviewRevision,
-} from './authorization-revision-source';
+import { invalidateAuthorizationReviews } from './authorization-revision-source';
+import { observeAuthorizationRevisionHeader } from './authorization-revision-sync';
 
 const BASE_URL = '/v1/';
 const DEFAULT_ERROR_MESSAGE = 'Something went wrong';
@@ -128,7 +126,7 @@ const updateAuthorizationRevision = (
   }
   const revision = headers[AUTHORIZATION_REVISION_HEADER];
   if (typeof revision === 'string' && revision.length > 0) {
-    updateAuthorizationReviewRevision(revision);
+    observeAuthorizationRevisionHeader(revision);
   }
 };
 

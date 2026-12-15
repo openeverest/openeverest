@@ -40,11 +40,11 @@ import {
 } from 'api/session-token';
 import { enqueueSnackbar } from 'notistack';
 import AuthContext from './auth.context';
-import { DEFAULT_CLUSTER_NAME, EVEREST_JWT_ISSUER } from 'consts';
+import { EVEREST_JWT_ISSUER } from 'consts';
 import {
-  startAuthorizationReviewEventStream,
-  stopAuthorizationReviewEventStream,
-} from 'api/authorization-review-stream';
+  startAuthorizationRevisionSync,
+  stopAuthorizationRevisionSync,
+} from 'api/authorization-revision-sync';
 import {
   AuthMode,
   AuthProviderProps,
@@ -179,7 +179,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     addApiErrorInterceptor();
     addApiAuthInterceptor();
     initializeAuthorizerFetchLoop(username);
-    startAuthorizationReviewEventStream(DEFAULT_CLUSTER_NAME);
+    startAuthorizationRevisionSync();
   };
 
   // clearRedirect defaults to false so session bootstrap / expiry / failed login
@@ -200,7 +200,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
       }
       removeApiErrorInterceptor();
       removeApiAuthInterceptor();
-      stopAuthorizationReviewEventStream();
+      stopAuthorizationRevisionSync();
       if (isSsoEnabled) {
         await userManager.clearStaleState();
         await userManager.removeUser();

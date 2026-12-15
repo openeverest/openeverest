@@ -76,13 +76,11 @@ vi.mock('api/session-token', () => ({
   subscribeAuthorizationSession: vi.fn(() => vi.fn()),
 }));
 
-const mockStartAuthorizationReviewEventStream = vi.fn();
-const mockStopAuthorizationReviewEventStream = vi.fn();
-vi.mock('api/authorization-review-stream', () => ({
-  startAuthorizationReviewEventStream: (cluster: string) =>
-    mockStartAuthorizationReviewEventStream(cluster),
-  stopAuthorizationReviewEventStream: () =>
-    mockStopAuthorizationReviewEventStream(),
+const mockStartAuthorizationRevisionSync = vi.fn();
+const mockStopAuthorizationRevisionSync = vi.fn();
+vi.mock('api/authorization-revision-sync', () => ({
+  startAuthorizationRevisionSync: () => mockStartAuthorizationRevisionSync(),
+  stopAuthorizationRevisionSync: () => mockStopAuthorizationRevisionSync(),
 }));
 
 // Mock notistack
@@ -396,9 +394,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
     await waitFor(() =>
       expect(screen.getByTestId('auth-status').textContent).toBe('loggedIn')
     );
-    expect(mockStartAuthorizationReviewEventStream).toHaveBeenCalledWith(
-      'main'
-    );
+    expect(mockStartAuthorizationRevisionSync).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Set redirect' }));
     window.history.replaceState({}, '', currentRedirect);
 
@@ -410,7 +406,7 @@ describe('AuthProvider — cross-tab logout redirect', () => {
     expect(screen.getByTestId('redirect-route').textContent).toBe(
       currentRedirect
     );
-    expect(mockStopAuthorizationReviewEventStream).toHaveBeenCalledOnce();
+    expect(mockStopAuthorizationRevisionSync).toHaveBeenCalledOnce();
   });
 
   it.each(['/login', '/login-callback'])(

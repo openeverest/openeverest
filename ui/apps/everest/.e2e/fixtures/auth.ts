@@ -88,7 +88,7 @@ export const test = base.extend<AuthOptions, AuthWorkerFixtures>({
 
       for (let attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; attempt++) {
         await page.goto('/login');
-        await page.waitForLoadState('load');
+        await page.waitForLoadState('networkidle');
 
         await page.getByTestId('text-input-username').fill(authUser);
         await page.getByTestId('text-input-password').fill(authPassword);

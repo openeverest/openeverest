@@ -536,7 +536,7 @@ test.describe.serial(
           break;
         }
 
-        await page.reload({ waitUntil: 'load' });
+        await page.reload({ waitUntil: 'networkidle' });
       }
 
       expect(clusterRowFound).toBeTruthy();
