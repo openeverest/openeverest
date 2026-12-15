@@ -202,7 +202,7 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			name:  "logs on container streams already",
 			class: class(logs, false),
 			provider: eligibilityProvider(
-				map[string]corev1alpha1.MonitoringComponentType{"mongod": {Logs: corev1alpha1.LogsSourceNative}},
+				map[string]corev1alpha1.MonitoringComponentType{"mongod": {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNative}}},
 				nil,
 			),
 			want: compatible(monitoringv1alpha1.DisruptionNone),
@@ -211,7 +211,10 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			name:  "logs through a tailer sidecar roll the pods",
 			class: class(logs, false),
 			provider: eligibilityProvider(
-				map[string]corev1alpha1.MonitoringComponentType{"mongod": {Logs: corev1alpha1.LogsSourceNative}, "pxc": {Logs: corev1alpha1.LogsSourceSidecar}},
+				map[string]corev1alpha1.MonitoringComponentType{
+					"mongod": {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNative}},
+					"pxc":    {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceSidecar}},
+				},
 				nil,
 			),
 			want: compatible(monitoringv1alpha1.DisruptionRollingRestart),
@@ -220,16 +223,63 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			name:  "a tailer sidecar does not roll the pods for a class without logs",
 			class: class(connections, false),
 			provider: eligibilityProvider(
-				map[string]corev1alpha1.MonitoringComponentType{"pxc": {Logs: corev1alpha1.LogsSourceSidecar, Connection: corev1alpha1.ConnectionSupported}},
+				map[string]corev1alpha1.MonitoringComponentType{"pxc": {
+					Logs:       &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceSidecar},
+					Connection: corev1alpha1.ConnectionSupported,
+				}},
 				nil,
 			),
 			want: compatible(monitoringv1alpha1.DisruptionNone),
 		},
 		{
+			name: "an optional log signal is not required for eligibility",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.SourceSignal{},
+					Logs:    &monitoringv1alpha1.SourceSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"mongod": {Metrics: corev1alpha1.MetricsSourceNative},
+				},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionNone),
+		},
+		{
+			name: "an optional log signal accounts for sidecar disruption",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.SourceSignal{},
+					Logs:    &monitoringv1alpha1.SourceSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"pxc": {
+						Metrics: corev1alpha1.MetricsSourceNative,
+						Logs:    &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceSidecar},
+					},
+				},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionRollingRestart),
+		},
+		{
 			name:  "logs required and not published",
 			class: class(logs, false),
 			provider: eligibilityProvider(
-				map[string]corev1alpha1.MonitoringComponentType{"pxc": connectable, "haproxy": {Logs: corev1alpha1.LogsSourceNone}},
+				map[string]corev1alpha1.MonitoringComponentType{
+					"pxc": connectable,
+					"haproxy": {
+						Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNone},
+					},
+				},
 				nil,
 			),
 			want: incompatible(monitoringv1alpha1.ReasonIncompatible, `no component satisfies the requirements of MonitoringClass "agent"`),

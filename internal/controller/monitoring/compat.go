@@ -243,7 +243,7 @@ func meetsRequirements(ct corev1alpha1.MonitoringComponentType, req monitoringv1
 	if req.Metrics && (ct.Metrics == "" || ct.Metrics == corev1alpha1.MetricsSourceNone) {
 		return false
 	}
-	if req.Logs && (ct.Logs == "" || ct.Logs == corev1alpha1.LogsSourceNone) {
+	if req.Logs && (ct.Logs == nil || ct.Logs.Source == "" || ct.Logs.Source == corev1alpha1.LogsSourceNone) {
 		return false
 	}
 	return !req.Connection || ct.Connection == corev1alpha1.ConnectionSupported
@@ -271,10 +271,11 @@ func kindUnsupportedMessage(provider *corev1alpha1.Provider, class *monitoringv1
 // exporter or a log tailer is started as a sidecar and requested pod
 // metadata is rendered into the pod template, all of which roll them.
 func disruption(ct corev1alpha1.MonitoringComponentType, em *monitoringv1alpha1.ExtensionManagedFulfilment) monitoringv1alpha1.Disruption {
-	if em.Requires.Metrics && ct.Metrics == corev1alpha1.MetricsSourceExporter {
+	signals := em.EffectiveSignals()
+	if signals.Metrics != nil && ct.Metrics == corev1alpha1.MetricsSourceExporter {
 		return monitoringv1alpha1.DisruptionRollingRestart
 	}
-	if em.Requires.Logs && ct.Logs == corev1alpha1.LogsSourceSidecar {
+	if signals.Logs != nil && ct.Logs != nil && ct.Logs.Source == corev1alpha1.LogsSourceSidecar {
 		return monitoringv1alpha1.DisruptionRollingRestart
 	}
 	if em.PodMetadata != nil {

@@ -36,7 +36,7 @@ func servesMetrics(ct v1alpha1.MonitoringComponentType) bool {
 }
 
 func servesLogs(ct v1alpha1.MonitoringComponentType) bool {
-	return ct.Logs == v1alpha1.LogsSourceNative || ct.Logs == v1alpha1.LogsSourceSidecar
+	return ct.Logs != nil && (ct.Logs.Source == v1alpha1.LogsSourceNative || ct.Logs.Source == v1alpha1.LogsSourceSidecar)
 }
 
 func anyServes(spec *v1alpha1.ProviderSpec, types map[string]struct{}, serves func(v1alpha1.MonitoringComponentType) bool) bool {

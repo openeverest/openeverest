@@ -198,13 +198,27 @@ spec:
                       logs:
                         description: |-
                           Logs requires the component to publish log streams
-                          (logs: Native or Sidecar).
+                          (logs.source: Native or Sidecar).
                         type: boolean
                       metrics:
                         description: |-
                           Metrics requires the component to expose OpenMetrics
                           (metrics: Native or Exporter).
                         type: boolean
+                    type: object
+                  signals:
+                    description: |-
+                      Signals lists the source signals this class consumes when a provider
+                      publishes them. When omitted, the signals are derived from Requires.
+                      Put a signal in Requires instead only when the class cannot work
+                      without every eligible provider publishing it.
+                    properties:
+                      logs:
+                        description: Logs consumes container log streams.
+                        type: object
+                      metrics:
+                        description: Metrics consumes OpenMetrics endpoints.
+                        type: object
                     type: object
                 type: object
               instanceParametersSchema:

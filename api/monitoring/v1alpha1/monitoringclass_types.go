@@ -120,6 +120,12 @@ type ExtensionManagedFulfilment struct {
 	// be eligible for this class.
 	// +optional
 	Requires SourceRequirements `json:"requires,omitzero"`
+	// Signals lists the source signals this class consumes when a provider
+	// publishes them. When omitted, the signals are derived from Requires.
+	// Put a signal in Requires instead only when the class cannot work
+	// without every eligible provider publishing it.
+	// +optional
+	Signals *SourceSignals `json:"signals,omitempty"`
 	// PodMetadata lets the class controller request annotations on the
 	// pods of bound Instances (status.podMetadata of its bindings), for
 	// backends whose agents discover databases through pod annotations. The
@@ -128,6 +134,38 @@ type ExtensionManagedFulfilment struct {
 	// eligible.
 	// +optional
 	PodMetadata *PodMetadataPolicy `json:"podMetadata,omitempty"`
+}
+
+// SourceSignals lists monitoring data an ExtensionManaged class consumes.
+type SourceSignals struct {
+	// Metrics consumes OpenMetrics endpoints.
+	// +optional
+	Metrics *SourceSignal `json:"metrics,omitempty"`
+	// Logs consumes container log streams.
+	// +optional
+	Logs *SourceSignal `json:"logs,omitempty"`
+}
+
+// SourceSignal reserves configuration space for a consumed source signal.
+type SourceSignal struct{}
+
+// EffectiveSignals returns explicitly declared signals, or derives them from
+// the class's requirements for backwards compatibility.
+func (f *ExtensionManagedFulfilment) EffectiveSignals() SourceSignals {
+	if f == nil {
+		return SourceSignals{}
+	}
+	if f.Signals != nil {
+		return *f.Signals
+	}
+	signals := SourceSignals{}
+	if f.Requires.Metrics {
+		signals.Metrics = &SourceSignal{}
+	}
+	if f.Requires.Logs {
+		signals.Logs = &SourceSignal{}
+	}
+	return signals
 }
 
 // PodMetadataPolicy bounds what a class controller may put on database pods.
@@ -170,7 +208,7 @@ type SourceRequirements struct {
 	// +optional
 	Connection bool `json:"connection,omitempty"`
 	// Logs requires the component to publish log streams
-	// (logs: Native or Sidecar).
+	// (logs.source: Native or Sidecar).
 	// +optional
 	Logs bool `json:"logs,omitempty"`
 	// Kinds, when set, makes only the components whose type's kind

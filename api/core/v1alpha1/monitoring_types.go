@@ -315,10 +315,9 @@ type MonitoringComponentType struct {
 	// +kubebuilder:default=None
 	// +optional
 	Metrics MetricsSource `json:"metrics,omitempty"`
-	// Logs states how the component's logs reach a container stream.
-	// +kubebuilder:default=None
+	// Logs describes the container log streams the component provides.
 	// +optional
-	Logs LogsSource `json:"logs,omitempty"`
+	Logs *MonitoringComponentLogs `json:"logs,omitempty"`
 	// Connection states whether monitoring agents can connect to the
 	// component over its native protocol, with the monitor credential.
 	// +kubebuilder:default=None
@@ -330,6 +329,35 @@ type MonitoringComponentType struct {
 	// +kubebuilder:default=None
 	// +optional
 	PodMetadata PodMetadataSupport `json:"podMetadata,omitempty"`
+}
+
+// MonitoringComponentLogs describes the log streams one component type can
+// publish.
+type MonitoringComponentLogs struct {
+	// Source states how the component's logs reach a container stream.
+	// +kubebuilder:default=None
+	// +optional
+	Source LogsSource `json:"source,omitempty"`
+	// Types lists every kind of log that can appear in the component's
+	// streams. Consumers must explicitly select sensitive types.
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=32
+	// +optional
+	Types []MonitoringLogType `json:"types,omitempty"`
+}
+
+// MonitoringLogType describes one type of log a component can publish.
+type MonitoringLogType struct {
+	// Type identifies the log using a shared name such as "audit", or an
+	// engine-specific name such as "postgresql/pgbackrest".
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
+	Type string `json:"type"`
+	// Sensitive excludes this type from an unfiltered destination.
+	// +optional
+	Sensitive bool `json:"sensitive,omitempty"`
 }
 
 // MonitoringSources is the per-Instance publication of the monitoring
@@ -531,12 +559,16 @@ type LogStream struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
 	Container string `json:"container"`
-	// Type is what the stream carries, free-form (e.g. "error", "slow",
-	// "audit", "general", or "<kind>/<type>" for an engine-specific one).
+	// Types lists what the stream carries. Until records can split a
+	// container, destinations receive the entire stream and therefore need to
+	// accept every sensitive type it lists.
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
-	Type string `json:"type"`
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MaxLength=63
+	// +kubebuilder:validation:items:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
+	// +listType=set
+	Types []string `json:"types"`
 	// Format is how each record is encoded: "json" or "text".
 	// +kubebuilder:validation:Required
 	Format LogFormat `json:"format"`

@@ -41,9 +41,18 @@ func TestValidLogs(t *testing.T) {
 		},
 		Monitoring: &v1alpha1.ProviderMonitoring{
 			ComponentTypes: map[string]v1alpha1.MonitoringComponentType{
-				"pxc":      {Logs: v1alpha1.LogsSourceSidecar},
-				"haproxy":  {Metrics: v1alpha1.MetricsSourceNative},
-				"unkinded": {Logs: v1alpha1.LogsSourceNative},
+				"pxc": {Logs: &v1alpha1.MonitoringComponentLogs{
+					Source: v1alpha1.LogsSourceSidecar,
+					Types: []v1alpha1.MonitoringLogType{
+						{Type: "server"},
+						{Type: "audit", Sensitive: true},
+					},
+				}},
+				"haproxy": {Metrics: v1alpha1.MetricsSourceNative},
+				"unkinded": {Logs: &v1alpha1.MonitoringComponentLogs{
+					Source: v1alpha1.LogsSourceNative,
+					Types:  []v1alpha1.MonitoringLogType{{Type: "server"}},
+				}},
 			},
 		},
 	}
@@ -55,7 +64,7 @@ func TestValidLogs(t *testing.T) {
 		Kind:           "mysql",
 		PodSelector:    map[string]string{controller.InstanceLabel: "orders", controller.ComponentLabel: "engine"},
 		Container:      "pxc",
-		Type:           "error",
+		Types:          []string{"server", "audit"},
 		Format:         v1alpha1.LogFormatText,
 		MultilineStart: `^\d{4}-\d{2}-\d{2}T`,
 	}
@@ -113,6 +122,23 @@ func TestValidLogs(t *testing.T) {
 		{
 			name:    "unsupported format",
 			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) { ls.Format = "logfmt" })},
+		},
+		{
+			name: "undeclared log type",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) {
+				ls.Types = []string{"server", "unknown"}
+			})},
+		},
+		{
+			name: "empty log types",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) {
+				ls.Types = nil
+			})},
+		},
+		{
+			name:    "duplicate component and container",
+			streams: []v1alpha1.LogStream{valid, valid},
+			want:    []v1alpha1.LogStream{valid},
 		},
 		{
 			name:    "multilineStart that does not compile",
