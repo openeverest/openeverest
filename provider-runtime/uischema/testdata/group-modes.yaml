@@ -1,9 +1,9 @@
 # Shared contract for a group's `modes`.
 # Go: provider-runtime/uischema (Validate) reports `issues`.
-# UI: applyModeOverrides reads only `modes.<formMode>.hidden` and `.disabled` of
-#     a group, with a truthy check, so a mode it never visits, a flag it never
-#     reads, a flag that isn't a boolean and a `modes` or mode entry that isn't
-#     a map pass silently; lintGroupModes reports them by name at dev time.
+# UI: applyModeOverrides reads `modes.<formMode>.hidden` / `.disabled` (truthy)
+#     and `.description` (string) of a group, so a mode it never visits, a flag
+#     it never reads, a flag of the wrong type and a `modes` or mode entry that
+#     isn't a map pass silently; lintGroupModes reports them by name at dev time.
 cases:
   - name: hidden and disabled booleans in the form modes are valid
     uiSchema:
@@ -18,6 +18,22 @@ cases:
                   edit: { disabled: true }
                   restore: { hidden: true, disabled: true }
                   import: {}
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues: []
+
+  - name: a mode-aware description string is valid
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  edit:
+                    disabled: true
+                    description: Can't be changed after creation
                 components:
                   url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
     issues: []
@@ -37,7 +53,7 @@ cases:
     issues:
       - { rule: group-modes-unknown-mode, topology: replicaSet, field: advanced.monitoring }
 
-  - name: a flag other than hidden and disabled is ignored
+  - name: a flag other than hidden, disabled and description is ignored
     uiSchema:
       replicaSet:
         sections:
@@ -64,6 +80,21 @@ cases:
                   new: { hidden: "false" }
                   edit: { disabled: null }
                   restore: { hidden: 0 }
+                components:
+                  url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
+    issues:
+      - { rule: group-modes-invalid-flag, topology: replicaSet, field: advanced.monitoring }
+
+  - name: a description that is not a string is invalid
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              monitoring:
+                uiType: group
+                modes:
+                  edit: { description: true }
                 components:
                   url: { uiType: text, path: spec.monitoring.url, fieldParams: { label: URL } }
     issues:

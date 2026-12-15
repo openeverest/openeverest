@@ -134,9 +134,10 @@ customConfig:
 
 Hide or lock a whole group per form mode with `modes` on the `ComponentGroup`. Same flags work for
 every `groupType`, including `toggleable` (the switch is disabled when the group is). `disabled`
-also locks nested widgets via `WidgetRendererProps.disabled`.
-
-See [Group-level modes](Readme.md#group-level-modes) for the full contract and YAML example.
+also locks nested widgets via `WidgetRendererProps.disabled`. `hidden` keeps instance values
+(passthrough) — it is not a value-driven if/else; see
+[Group-level modes](Readme.md#group-level-modes). Use `modes.<mode>.description` to explain a
+disabled lock at group level.
 
 ```yaml
 monitoring:
@@ -145,7 +146,9 @@ monitoring:
   label: Monitoring
   modes:
     restore: { hidden: true }
-    edit: { disabled: true }
+    edit:
+      disabled: true
+      description: Can't be changed after creation
   components:
     endpoint:
       uiType: select

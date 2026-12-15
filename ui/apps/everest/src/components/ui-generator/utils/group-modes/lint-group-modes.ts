@@ -14,7 +14,12 @@
 
 import type { Section } from '../../ui-generator.types';
 import { isPlainObject } from '../object-path';
-import { FORM_MODES, GROUP_MODE_FLAGS } from './group-modes.constants';
+import {
+  FORM_MODES,
+  GROUP_MODE_BOOL_FLAGS,
+  GROUP_MODE_FLAGS,
+  GROUP_MODE_STRING_FLAGS,
+} from './group-modes.constants';
 
 // Named like the Go validator's rules (provider-runtime/uischema), which
 // reports the same mistakes when a provider is built.
@@ -59,12 +64,19 @@ const lintModes = (group: Record<string, unknown>, keyPath: string) => {
     Object.entries(flags).forEach(([flag, value]) => {
       if (!GROUP_MODE_FLAGS.includes(flag)) {
         unknownFlags.push(`${mode}.${flag}`);
-      } else if (typeof value !== 'boolean') {
+        return;
+      }
+      if (GROUP_MODE_BOOL_FLAGS.includes(flag) && typeof value !== 'boolean') {
+        invalidFlags.push(`${mode}.${flag}`);
+        return;
+      }
+      if (GROUP_MODE_STRING_FLAGS.includes(flag) && typeof value !== 'string') {
         invalidFlags.push(`${mode}.${flag}`);
       }
     });
   });
 
+  const flagList = `${GROUP_MODE_BOOL_FLAGS.join(', ')} (boolean) and ${GROUP_MODE_STRING_FLAGS.join(', ')} (string)`;
   const issues: GroupModesLintIssue[] = [];
   if (notMaps.length > 0) {
     issues.push({
@@ -84,14 +96,14 @@ const lintModes = (group: Record<string, unknown>, keyPath: string) => {
     issues.push({
       keyPath,
       rule: 'group-modes-unknown-flag',
-      message: `sets ${unknownFlags.join(', ')} in its modes, but a group's modes only read ${GROUP_MODE_FLAGS.join(' and ')}, so the UI ignores them`,
+      message: `sets ${unknownFlags.join(', ')} in its modes, but a group's modes only read ${flagList}, so the UI ignores them`,
     });
   }
   if (invalidFlags.length > 0) {
     issues.push({
       keyPath,
       rule: 'group-modes-invalid-flag',
-      message: `sets ${invalidFlags.join(', ')} in its modes to something other than true or false, and the UI reads any truthy value (such as the text "false") as true`,
+      message: `sets ${invalidFlags.join(', ')} in its modes to the wrong type (${GROUP_MODE_BOOL_FLAGS.join(' / ')} must be true or false; ${GROUP_MODE_STRING_FLAGS.join(' / ')} must be a string). The UI reads a non-boolean hidden/disabled as its truthiness (such as the text "false" as true)`,
     });
   }
   return issues;

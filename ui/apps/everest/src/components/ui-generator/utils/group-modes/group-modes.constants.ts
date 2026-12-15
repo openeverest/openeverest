@@ -16,5 +16,14 @@ import { FormMode } from '../../ui-generator.types';
 
 export const FORM_MODES: string[] = Object.values(FormMode);
 
-// The only flags applyModeOverrides reads from a group's mode.
-export const GROUP_MODE_FLAGS = ['hidden', 'disabled'];
+// Boolean flags applyModeOverrides reads with a truthy check.
+export const GROUP_MODE_BOOL_FLAGS = ['hidden', 'disabled'];
+
+// String flags applyModeOverrides copies onto the group for the active mode.
+export const GROUP_MODE_STRING_FLAGS = ['description'];
+
+// Every flag a group's mode may name (union of the above).
+export const GROUP_MODE_FLAGS = [
+  ...GROUP_MODE_BOOL_FLAGS,
+  ...GROUP_MODE_STRING_FLAGS,
+];

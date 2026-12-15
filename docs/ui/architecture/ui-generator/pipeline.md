@@ -76,12 +76,15 @@ flowchart TD
     (`utils/preprocess/preprocess-shared-cases.test.ts` here), so a rule changes on both sides.
 - **`applyModeOverrides(sections, formMode)`** (`apply-mode-overrides.ts`) — applies `modes` overrides
   for the current `FormMode` (component / fieldParams / **group**). Group `hidden` sets
-  `uiType: hidden` (subtree not rendered; instance data stays passthrough). Group `disabled` sets
-  `_disabled` on the group and cascades `fieldParams.disabled` to every descendant field and
-  `_disabled` on nested widgets (children cannot re-enable; a toggleable group's switch is disabled
-  too; a map field's rows are disabled with the map). `preprocessSchema` runs it last when given a
-  `formMode`: the create wizard (`useSchema`) passes its mode, so defaults, validation, render and
-  postprocess all see the same fields. The section edit modal calls it directly.
+  `uiType: hidden` (subtree not rendered and not validated; instance data stays passthrough — a
+  FormMode visibility switch, not a value-driven absent branch). Group `disabled` sets
+  `_disabled` on the group and cascades `fieldParams.disabled` to every descendant field
+  (including fields that omitted `fieldParams`) and `_disabled` on nested widgets (children cannot
+  re-enable; a toggleable group's switch is disabled too; a map field's rows are disabled with the
+  map). A mode may also set `description`, which replaces the group's static description for that
+  mode. `preprocessSchema` runs it last when given a `formMode`: the create wizard (`useSchema`)
+  passes its mode, so defaults, validation, render and postprocess all see the same fields. The
+  section edit modal calls it directly.
 
 **Principle:** after this stage the tree is ready — nothing parses paths again.
 
@@ -506,4 +509,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-04
+- Last updated: 2026-12-15

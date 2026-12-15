@@ -42,12 +42,15 @@ export type FieldParamsModeOverrides = Partial<
 
 // Group-level per-FormMode overrides. Unlike field `modes` (which hide via
 // `uiType: hidden`), groups use explicit `hidden` / `disabled` flags.
+// `description` replaces the group's static description in that mode (e.g. to
+// explain why a disabled group is locked).
 export type GroupModeOverrides = Partial<
   Record<
     FormMode,
     {
       hidden?: boolean;
       disabled?: boolean;
+      description?: string;
     }
   >
 >;

@@ -44,9 +44,11 @@ flowchart TD
   class GATE planned;
 ```
 
-- **`modes?`** — `{ [FormMode]: { hidden?, disabled? } }`. `hidden` drops the group from render
-  (passthrough data). `disabled` makes the group read-only and cascades `disabled` to every
-  descendant field (and the toggleable switch), marking the group `_disabled`. Orthogonal to `groupType`.
+- **`modes?`** — `{ [FormMode]: { hidden?, disabled?, description? } }`. `hidden` drops the group
+  from render and validation (instance values stay passthrough in form data / submit — intentional;
+  not a value-driven absent branch). `disabled` makes the group read-only and cascades `disabled`
+  to every descendant field (and the toggleable switch), marking the group `_disabled`.
+  `description` replaces the group's static description in that mode. Orthogonal to `groupType`.
 - `gate` 🛠️ is a flag on a child `toggle` (part of the group-kernel proposal, tracked separately).
 
 ## Level 2 — Component (leaf field)
@@ -339,4 +341,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-04
+- Last updated: 2026-12-15

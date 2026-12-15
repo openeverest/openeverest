@@ -275,17 +275,26 @@ Use a group's `modes` to hide or lock a whole section per form mode — without 
 flag on every child. Applies to every group (no `groupType`, `line`, `bordered`, `accordion`,
 `toggleable`).
 
-| Flag       | Effect                                                                                                                                        |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hidden`   | Group and descendants are **not rendered**. Existing instance values are **passthrough** (kept as-is on submit).                              |
-| `disabled` | Group renders **read-only**; `disabled` **cascades** to every descendant field, widget, and the toggleable switch. Children cannot re-enable. |
+| Flag          | Effect                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`      | Group and descendants are **not rendered** and **not validated**. Existing instance values are **passthrough** (kept as-is on submit and still present in form data). |
+| `disabled`    | Group renders **read-only**; `disabled` **cascades** to every descendant field, widget, and the toggleable switch. Children cannot re-enable.                    |
+| `description` | Replaces the group's static `description` in that mode (e.g. to explain why a disabled group is locked). Shown by bordered / toggleable wrappers.                |
 
-A `disabled` group shows no reason of its own for the lock. To tell the user why, set
-`fieldParams.modes.<mode>.helperText` on the fields that matter, as in the
-[field-level example](#fieldparams-level-modes) above.
+**`hidden` keeps data on purpose.** It is a FormMode visibility switch (e.g. "don't show Monitoring
+during restore"), not a value-driven if/else branch. Values under the group stay in the form and on
+submit so an existing instance is not wiped when the section is off-screen. CEL rules on fields
+*inside* the hidden group are not collected; rules *outside* that read those paths still see the
+stored values. This is **not** the same as:
 
-This is **not** the same as turning a `toggleable` group off: an off toggleable **removes** its
-paths from the payload; group `modes` only change visibility / editability and **keep** the data.
+- turning a `toggleable` group **off** — that **removes** its paths from the payload and from CEL's
+  active context; or
+- **CEL conditional rendering** (show group A or group B from a controlling field) — that is a
+  separate, not-yet-implemented feature. Do not use `modes.hidden` for that; stale branch state would
+  remain on submit.
+
+To explain a `disabled` lock at group level, set `modes.<mode>.description` (preferred) rather than
+repeating `fieldParams.modes.<mode>.helperText` on every child.
 
 ```yaml
 monitoring:
@@ -293,8 +302,10 @@ monitoring:
   groupType: bordered
   label: Monitoring
   modes:
-    restore: { hidden: true } # section + children not shown in restore
-    edit: { disabled: true } # section shown but read-only (children disabled)
+    restore: { hidden: true } # section + children not shown in restore; values kept
+    edit:
+      disabled: true # section shown but read-only (children disabled)
+      description: Can't be changed after creation
   components:
     endpoint:
       uiType: select
@@ -305,13 +316,13 @@ monitoring:
   componentsOrder: [endpoint, interval]
 ```
 
-Only `new`, `edit`, `restore` and `import` are form modes, and only `hidden` and `disabled` are
-read from a mode. Both must be `true` or `false`: the UI treats any other truthy value (such as the
-text `"false"`). Each mode takes a map of flags: `restore: true` is not `restore: { hidden: true }`.
-A mode that isn't a form mode (`restor`), a flag that isn't read (`readOnly`), a flag that isn't a
-boolean, or a `modes` or mode that isn't a map is reported by `provider-sdk generate`
-(`group-modes-unknown-mode`, `group-modes-unknown-flag`, `group-modes-invalid-flag`,
-`group-modes-not-a-map`) and, in development builds, by a console warning.
+Only `new`, `edit`, `restore` and `import` are form modes. A mode entry may set `hidden` / `disabled`
+(booleans) and `description` (string). The UI treats any other truthy value for the booleans (such as
+the text `"false"`) as true. Each mode takes a map of flags: `restore: true` is not
+`restore: { hidden: true }`. A mode that isn't a form mode (`restor`), a flag that isn't read
+(`readOnly`), a flag of the wrong type, or a `modes` or mode that isn't a map is reported by
+`provider-sdk generate` (`group-modes-unknown-mode`, `group-modes-unknown-flag`,
+`group-modes-invalid-flag`, `group-modes-not-a-map`) and, in development builds, by a console warning.
 
 ### Validation-level modes
 

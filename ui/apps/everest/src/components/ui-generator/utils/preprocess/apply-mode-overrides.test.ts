@@ -325,6 +325,53 @@ describe('applyModeOverrides', () => {
     ).toBe(true);
   });
 
+  it('cascades disabled onto a field that omits fieldParams', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: {
+        endpoint: makeComponent({
+          path: 'spec.monitoring.endpoint',
+          fieldParams: undefined,
+        }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { monitoring: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const field = (
+      result.advanced.components.monitoring as ComponentGroup
+    ).components.endpoint as Component;
+    expect(field.fieldParams?.disabled).toBe(true);
+  });
+
+  it('applies a mode-aware description onto a disabled group', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      description: 'Monitoring settings',
+      modes: {
+        [FormMode.Edit]: {
+          disabled: true,
+          description: "Can't be changed after creation",
+        },
+      },
+      components: {
+        endpoint: makeComponent({ path: 'spec.monitoring.endpoint' }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { monitoring: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const disabledGroup = result.advanced.components
+      .monitoring as ComponentGroup;
+    expect(disabledGroup.description).toBe("Can't be changed after creation");
+    expect(disabledGroup._disabled).toBe(true);
+  });
+
   it('cascades disabled through nested groups', () => {
     const inner: ComponentGroup = {
       uiType: 'group',

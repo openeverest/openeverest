@@ -60,7 +60,9 @@ const forceFieldDisabled = (component: Component): Component => {
     return { ...component, _disabled: true };
   }
 
-  return component.fieldParams ? withFieldParamsDisabled(component) : component;
+  // Always set fieldParams.disabled — a YAML field may omit fieldParams, and
+  // skipping that case would leave the control editable inside a locked group.
+  return withFieldParamsDisabled(component);
 };
 
 const applyModeToField = (
@@ -120,6 +122,11 @@ const applyModeToGroup = (
   return {
     ...group,
     ...(disabled ? { _disabled: true } : {}),
+    // Mode-aware description (e.g. why the group is locked) replaces the
+    // group's static description when the active mode sets one.
+    ...(groupOverrides?.description !== undefined
+      ? { description: groupOverrides.description }
+      : {}),
     components: applyModeToComponents(group.components, mode, disabled),
   };
 };

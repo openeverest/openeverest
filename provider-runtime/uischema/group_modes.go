@@ -26,15 +26,27 @@ func formModes() []string {
 	return []string{"new", "edit", "restore", "import"}
 }
 
-// groupModeFlags returns the flags a mode of a group's `modes` reads.
-func groupModeFlags() []string {
+// groupModeBoolFlags returns the boolean flags a mode of a group's `modes`
+// reads with a truthy check.
+func groupModeBoolFlags() []string {
 	return []string{"hidden", "disabled"}
 }
 
+// groupModeStringFlags returns the string flags a mode of a group's `modes`
+// copies onto the group (e.g. a mode-aware description).
+func groupModeStringFlags() []string {
+	return []string{"description"}
+}
+
+// groupModeFlags returns every flag a mode of a group's `modes` may name.
+func groupModeFlags() []string {
+	return append(groupModeBoolFlags(), groupModeStringFlags()...)
+}
+
 // validateGroupModes mirrors lintGroupModes in the UI. applyModeOverrides reads
-// `modes.<mode>.hidden` and `modes.<mode>.disabled` of a group, with a truthy
-// check, for the form's own mode only. So a mode it never visits, a flag it
-// never reads and a flag that isn't a boolean (`hidden: "false"` is truthy and
+// `modes.<mode>.hidden` / `.disabled` (truthy check) and `.description` (string)
+// of a group for the form's own mode only. So a mode it never visits, a flag it
+// never reads and a flag of the wrong type (`hidden: "false"` is truthy and
 // hides the group) all pass silently, as does a `modes` or mode entry that
 // isn't a map; this reports each. Groups are the items
 // with `uiType` group or hidden holding `components`, and the row a map
@@ -44,7 +56,7 @@ func groupModeFlags() []string {
 //	  uiType: group
 //	  modes:
 //	    restor: {hidden: true}       # group-modes-unknown-mode: no such form mode
-//	    edit: {readOnly: true}       # group-modes-unknown-flag: only hidden and disabled are read
+//	    edit: {readOnly: true}       # group-modes-unknown-flag: only hidden, disabled, description are read
 //	    new: {hidden: "false"}       # group-modes-invalid-flag: not a boolean
 //	    import: true                 # group-modes-not-a-map: no flags to read
 func validateGroupModes(topology string, sections map[string]any) []Issue {
@@ -123,8 +135,16 @@ func scanGroupModes(group map[string]any) modesFindings {
 				unknownFlags = append(unknownFlags, at)
 				continue
 			}
-			if _, isBool := flags[flag].(bool); !isBool {
-				invalidFlags = append(invalidFlags, at)
+			if slices.Contains(groupModeBoolFlags(), flag) {
+				if _, isBool := flags[flag].(bool); !isBool {
+					invalidFlags = append(invalidFlags, at)
+				}
+				continue
+			}
+			if slices.Contains(groupModeStringFlags(), flag) {
+				if _, isString := flags[flag].(string); !isString {
+					invalidFlags = append(invalidFlags, at)
+				}
 			}
 		}
 	}
@@ -150,11 +170,16 @@ func checkGroupModes(topology string, group map[string]any, keyPath []string) []
 		},
 		{
 			RuleGroupModesUnknownFlag, found.unknownFlags,
-			"sets %s in its modes, but a group's modes only read " + strings.Join(groupModeFlags(), " and ") + ", so the UI ignores them",
+			"sets %s in its modes, but a group's modes only read " +
+				strings.Join(groupModeBoolFlags(), ", ") + " (boolean) and " +
+				strings.Join(groupModeStringFlags(), ", ") + " (string), so the UI ignores them",
 		},
 		{
 			RuleGroupModesInvalidFlag, found.invalidFlags,
-			"sets %s in its modes to something other than true or false, and the UI reads any truthy value (such as the text \"false\") as true",
+			"sets %s in its modes to the wrong type (" +
+				strings.Join(groupModeBoolFlags(), " / ") + " must be true or false; " +
+				strings.Join(groupModeStringFlags(), " / ") +
+				" must be a string). The UI reads a non-boolean hidden/disabled as its truthiness (such as the text \"false\" as true)",
 		},
 	}
 

@@ -104,8 +104,8 @@ Each rule gives one issue per group, whatever the number of offenders; `Field` i
 |------|-----------|
 | `group-modes-not-a-map` | `modes` is present and is not a map, or a mode entry is present and is not a map (`restore: true` for `restore: {hidden: true}`; an empty `edit:` is `null`). A mode entry that is not a map has no flags, so the flag rules skip it; its mode name is still checked by `group-modes-unknown-mode` |
 | `group-modes-unknown-mode` | a key of `modes` is not a form mode: `new`, `edit`, `restore` or `import` (`restor` is a typo) |
-| `group-modes-unknown-flag` | a mode entry has a key other than `hidden` and `disabled` (`readOnly`, say) |
-| `group-modes-invalid-flag` | `hidden` or `disabled` is present in a mode entry and is not a boolean. `"false"` is truthy, so it hides (or disables) the group; `null` and `0` are falsy, so they silently do nothing |
+| `group-modes-unknown-flag` | a mode entry has a key other than `hidden`, `disabled` and `description` (`readOnly`, say) |
+| `group-modes-invalid-flag` | `hidden` or `disabled` is present and is not a boolean, or `description` is present and is not a string. `"false"` is truthy for the boolean flags, so it hides (or disables) the group; `null` and `0` are falsy, so they silently do nothing |
 
 **Effect.** None of these changes the rendering: the UI skips a mode it never visits, a flag it never reads and a value that is not a map, and treats a non-boolean as its truthiness.
 
