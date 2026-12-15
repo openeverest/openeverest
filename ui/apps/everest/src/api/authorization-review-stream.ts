@@ -13,11 +13,12 @@
 // limitations under the License.
 
 import { z } from 'zod';
+import { updateAuthorizationReviewRevision } from './authorization-revision-source';
 import {
-  invalidateAuthorizationReviews,
-  updateAuthorizationReviewRevision,
-} from './authorization-review-events';
-import { getAuthToken, renewSession } from './session-token';
+  getAuthToken,
+  renewSession,
+  subscribeAuthorizationSession,
+} from './session-token';
 
 const AUTHORIZATION_REVISION_HEADER = 'everest-authz-revision';
 const INITIAL_RECONNECT_DELAY_MS = 1_000;
@@ -178,7 +179,26 @@ const openEventStream = (cluster: string, token: string, signal: AbortSignal) =>
     signal,
   });
 
+const readRevisionFallback = async (token: string, signal: AbortSignal) => {
+  const response = await fetch('/v1/whoami', {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+  if (!response.ok) {
+    throw new EventStreamError(
+      `The authorization revision fallback returned HTTP ${response.status}`,
+      response.status
+    );
+  }
+  updateAuthorizationReviewRevision(
+    response.headers.get(AUTHORIZATION_REVISION_HEADER) ?? undefined,
+    'fallback-poll'
+  );
+};
+
+let activeCluster: string | null = null;
 let activeController: AbortController | null = null;
+let unsubscribeAuthorizationSession: (() => void) | null = null;
 
 const runEventStream = async (cluster: string, signal: AbortSignal) => {
   let reconnectDelay = INITIAL_RECONNECT_DELAY_MS;
@@ -216,7 +236,23 @@ const runEventStream = async (cluster: string, signal: AbortSignal) => {
       }
       const now = Date.now();
       if (now >= nextFallbackPoll) {
-        invalidateAuthorizationReviews('fallback-poll');
+        try {
+          await readRevisionFallback(token, signal);
+        } catch (fallbackError) {
+          if (signal.aborted) {
+            continue;
+          }
+          if (
+            fallbackError instanceof EventStreamError &&
+            fallbackError.status === 401
+          ) {
+            const renewedToken = await renewSession(token);
+            if (!renewedToken) {
+              return;
+            }
+            continue;
+          }
+        }
         nextFallbackPoll = now + FALLBACK_POLL_INTERVAL_MS;
       }
       await wait(reconnectDelay, signal);
@@ -227,12 +263,22 @@ const runEventStream = async (cluster: string, signal: AbortSignal) => {
 
 export const startAuthorizationReviewEventStream = (cluster: string) => {
   stopAuthorizationReviewEventStream();
+  activeCluster = cluster;
   const controller = new AbortController();
   activeController = controller;
+  unsubscribeAuthorizationSession = subscribeAuthorizationSession(() => {
+    if (!activeCluster || !getAuthToken()) {
+      return;
+    }
+    startAuthorizationReviewEventStream(activeCluster);
+  });
   void runEventStream(cluster, controller.signal);
 };
 
 export const stopAuthorizationReviewEventStream = () => {
   activeController?.abort();
   activeController = null;
+  activeCluster = null;
+  unsubscribeAuthorizationSession?.();
+  unsubscribeAuthorizationSession = null;
 };

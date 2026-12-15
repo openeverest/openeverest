@@ -14,15 +14,20 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  subscribeAuthorizationReviewEvents,
-  type AuthorizationReviewEvent,
-} from './authorization-review-events';
+  subscribeAuthorizationRevision,
+  type AuthorizationRevisionSnapshot,
+} from './authorization-revision-source';
 
 const mockRenewSession = vi.fn<() => Promise<string | null>>();
+let mockSessionSubscriber: ((generation: number) => void) | undefined;
 
 vi.mock('./session-token', () => ({
   getAuthToken: () => 'access-token',
   renewSession: () => mockRenewSession(),
+  subscribeAuthorizationSession: (subscriber: (generation: number) => void) => {
+    mockSessionSubscriber = subscriber;
+    return vi.fn();
+  },
 }));
 
 const {
@@ -53,9 +58,9 @@ describe('authorization review event stream', () => {
   });
 
   it('publishes fragmented authz revisions through the typed bus', async () => {
-    const events: AuthorizationReviewEvent[] = [];
-    const unsubscribe = subscribeAuthorizationReviewEvents((event) =>
-      events.push(event)
+    const snapshots: AuthorizationRevisionSnapshot[] = [];
+    const unsubscribe = subscribeAuthorizationRevision((snapshot) =>
+      snapshots.push(snapshot)
     );
 
     await consumeAuthorizationReviewEventStream(
@@ -64,14 +69,20 @@ describe('authorization review event stream', () => {
       })
     );
 
-    expect(events).toEqual([
+    expect(
+      snapshots.map(({ kind, revision, source }) => ({
+        kind,
+        revision,
+        source,
+      }))
+    ).toEqual([
       {
-        type: 'revision',
+        kind: 'revision',
         revision: 'revision-a',
         source: 'event-stream',
       },
       {
-        type: 'revision',
+        kind: 'revision',
         revision: 'revision-b',
         source: 'event-stream',
       },
@@ -87,29 +98,62 @@ describe('authorization review event stream', () => {
     ).rejects.toThrow('Malformed authz event');
   });
 
-  it('bounds review polling while the stream is unavailable', async () => {
+  it('uses bounded revision fallback while the stream is unavailable', async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn(() => Promise.reject(new Error('network down')));
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('/whoami')) {
+        return Promise.resolve(
+          new Response(null, {
+            headers: { 'everest-authz-revision': 'revision-fallback' },
+          })
+        );
+      }
+      return Promise.reject(new Error('network down'));
+    });
     vi.stubGlobal('fetch', fetchMock);
-    const events: AuthorizationReviewEvent[] = [];
-    const unsubscribe = subscribeAuthorizationReviewEvents((event) =>
-      events.push(event)
+    const snapshots: AuthorizationRevisionSnapshot[] = [];
+    const unsubscribe = subscribeAuthorizationRevision((snapshot) =>
+      snapshots.push(snapshot)
     );
 
     startAuthorizationReviewEventStream('main');
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await vi.advanceTimersByTimeAsync(30_100);
 
-    const fallbackEvents = events.filter(
-      (event) => event.type === 'invalidate'
-    );
-    expect(fallbackEvents.length).toBeGreaterThanOrEqual(1);
-    expect(fallbackEvents.length).toBeLessThanOrEqual(2);
+    expect(
+      snapshots.filter(
+        ({ source, revision }) =>
+          source === 'fallback-poll' && revision === 'revision-fallback'
+      )
+    ).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/whoami'))
+    ).toBe(true);
     expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(7);
     stopAuthorizationReviewEventStream();
     const callsAfterStop = fetchMock.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(callsAfterStop);
     unsubscribe();
+  });
+
+  it('restarts the stream after an authorization session change', async () => {
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true }
+          );
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    startAuthorizationReviewEventStream('main');
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    mockSessionSubscriber?.(2);
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 });

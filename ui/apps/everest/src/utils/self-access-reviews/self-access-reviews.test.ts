@@ -43,6 +43,17 @@ const respond = (
   items: request.items.map(({ id }) => allowed(id)),
 });
 
+const revisionVersions = new WeakMap<SelfAccessReviewClient, number>();
+const observeRevision = (reviews: SelfAccessReviewClient, revision: string) => {
+  const version = (revisionVersions.get(reviews) ?? 0) + 1;
+  revisionVersions.set(reviews, version);
+  reviews.observeAuthorizationRevision({
+    version,
+    kind: 'revision',
+    revision,
+  });
+};
+
 const client = (
   transport: SelfAccessReviewTransport,
   getSessionGeneration: () => number = () => 1
@@ -171,6 +182,32 @@ describe('SelfAccessReviewClient', () => {
 
     await expect(Promise.all(answers)).resolves.toHaveLength(2);
     expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('rechecks a multi-chunk batch with mixed known and unknown revisions', async () => {
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockResolvedValueOnce({
+        items: [{ id: 'review-1', decision: 'allowed' }],
+      })
+      .mockResolvedValueOnce({
+        revision: 'revision-a',
+        items: [{ id: 'review-2', decision: 'allowed' }],
+      })
+      .mockImplementation((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () => 1,
+      maxItems: 1,
+      wait: async () => {},
+    });
+
+    await Promise.all([
+      reviews.review(request('orders')),
+      reviews.review(request('customers')),
+    ]);
+
+    expect(transport).toHaveBeenCalledTimes(4);
   });
 
   it('splits five expand items at the request limit', async () => {
@@ -634,7 +671,7 @@ describe('SelfAccessReviewClient', () => {
     const reviews = client(transport);
 
     await reviews.review(request('orders'));
-    reviews.observeRevision('revision-b');
+    observeRevision(reviews, 'revision-b');
     await reviews.review(request('orders'));
 
     expect(transport).toHaveBeenCalledTimes(3);
@@ -664,12 +701,12 @@ describe('SelfAccessReviewClient', () => {
         waits.push(milliseconds);
       },
     });
-    reviews.observeRevision('revision-a');
+    observeRevision(reviews, 'revision-a');
 
     const answer = reviews.review(request('orders'));
     await Promise.resolve();
     const firstBody = transport.mock.calls[0][0];
-    reviews.observeRevision('revision-b');
+    observeRevision(reviews, 'revision-b');
     finishFirst?.(respond(firstBody, 'revision-a'));
 
     await expect(answer).resolves.toMatchObject({ decision: 'allowed' });
@@ -692,13 +729,13 @@ describe('SelfAccessReviewClient', () => {
       getSessionGeneration: () => {
         generationReads++;
         if (generationReads === 2) {
-          reviews.observeRevision('revision-b');
+          observeRevision(reviews, 'revision-b');
         }
         return 1;
       },
       wait: async () => {},
     });
-    reviews.observeRevision('revision-a');
+    observeRevision(reviews, 'revision-a');
 
     const answer = reviews.review(request('orders'));
 
@@ -722,13 +759,13 @@ describe('SelfAccessReviewClient', () => {
       getSessionGeneration: () => 1,
       wait: async () => {},
     });
-    reviews.observeRevision('revision-a');
+    observeRevision(reviews, 'revision-a');
 
     const answer = reviews.review(request('orders'));
     await Promise.resolve();
     const firstBody = transport.mock.calls[0][0];
-    reviews.observeRevision('revision-b');
-    reviews.observeRevision('revision-a');
+    observeRevision(reviews, 'revision-b');
+    observeRevision(reviews, 'revision-a');
     finishFirst?.(respond(firstBody, 'revision-a'));
 
     await expect(answer).resolves.toMatchObject({ decision: 'allowed' });

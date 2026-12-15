@@ -22,6 +22,44 @@ import {
   subscribeSelfAccessReviewSession,
 } from 'utils/self-access-reviews/self-access-reviews';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
+
+export type SelfAccessReviewState =
+  | {
+      state: 'idle';
+      answer?: never;
+      previousAnswer?: never;
+      error?: never;
+      isFetching: false;
+    }
+  | {
+      state: 'loading';
+      answer?: never;
+      previousAnswer?: never;
+      error?: never;
+      isFetching: true;
+    }
+  | {
+      state: 'revalidating';
+      answer?: never;
+      previousAnswer?: SelfAccessReviewAnswer;
+      error?: never;
+      isFetching: true;
+    }
+  | {
+      state: 'authoritative';
+      answer: SelfAccessReviewAnswer;
+      previousAnswer?: never;
+      error?: never;
+      isFetching: boolean;
+    }
+  | {
+      state: 'error';
+      answer?: never;
+      previousAnswer?: SelfAccessReviewAnswer;
+      error: Error;
+      isFetching: false;
+    };
 
 export const useSelfAccessReview = (
   request: OperationReviewRequest,
@@ -57,7 +95,7 @@ export const useSelfAccessReview = (
   useEffect(() => {
     previousReview.current = { cacheVersion, requestKey, sessionVersion };
   }, [cacheVersion, requestKey, sessionVersion]);
-  return useQuery({
+  const query = useQuery({
     queryKey: [
       'self-access-reviews',
       sessionVersion,
@@ -75,4 +113,37 @@ export const useSelfAccessReview = (
       ? (previousData) => previousData
       : undefined,
   });
+  const previousAnswer = query.isPlaceholderData ? query.data : undefined;
+  if (query.isError) {
+    return {
+      state: 'error',
+      previousAnswer,
+      error: query.error,
+      isFetching: false,
+    } satisfies SelfAccessReviewState;
+  }
+  if (query.data !== undefined && !query.isPlaceholderData) {
+    return {
+      state: 'authoritative',
+      answer: query.data,
+      isFetching: query.isFetching,
+    } satisfies SelfAccessReviewState;
+  }
+  if (previousAnswer !== undefined) {
+    return {
+      state: 'revalidating',
+      previousAnswer,
+      isFetching: true,
+    } satisfies SelfAccessReviewState;
+  }
+  if (enabled) {
+    return {
+      state: 'loading',
+      isFetching: true,
+    } satisfies SelfAccessReviewState;
+  }
+  return {
+    state: 'idle',
+    isFetching: false,
+  } satisfies SelfAccessReviewState;
 };

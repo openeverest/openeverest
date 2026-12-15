@@ -21,7 +21,7 @@ import { getAuthToken, renewSession } from './session-token';
 import {
   invalidateAuthorizationReviews,
   updateAuthorizationReviewRevision,
-} from './authorization-review-events';
+} from './authorization-revision-source';
 
 const BASE_URL = '/v1/';
 const DEFAULT_ERROR_MESSAGE = 'Something went wrong';

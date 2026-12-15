@@ -20,7 +20,7 @@ test('Rate limiting on login (429)', async ({ page }) => {
   // This test poisons the rate limiter for this IP — must run after all other
   // session tests to avoid flakiness.
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
+  await page.waitForLoadState('load');
 
   const attempts = 5;
   for (let i = 0; i < attempts; i++) {

@@ -12,7 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { subscribeAuthorizationReviewEvents } from 'api/authorization-review-events';
+import {
+  getAuthorizationRevisionSnapshot,
+  invalidateAuthorizationReviews,
+  subscribeAuthorizationRevision,
+} from 'api/authorization-revision-source';
 import { createSelfAccessReview } from 'api/self-access-reviews';
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
 import {
@@ -26,17 +30,34 @@ export const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
   getSessionGeneration: getAuthorizationSessionGeneration,
 });
-subscribeAuthorizationReviewEvents((event) => {
-  if (event.type === 'revision') {
-    selfAccessReviewClient.observeRevision(event.revision);
-    return;
+let pendingAuthorizationSnapshot = getAuthorizationRevisionSnapshot();
+const publishAuthorizationSnapshot = () => {
+  selfAccessReviewClient.observeAuthorizationRevision(
+    pendingAuthorizationSnapshot
+  );
+};
+subscribeAuthorizationRevision((snapshot) => {
+  pendingAuthorizationSnapshot = snapshot;
+  if (typeof document === 'undefined' || !document.hidden) {
+    publishAuthorizationSnapshot();
   }
-  selfAccessReviewClient.invalidateCache();
 });
 subscribeAuthorizationSession(selfAccessReviewClient.observeSessionGeneration);
 if (typeof window !== 'undefined') {
-  window.addEventListener('focus', selfAccessReviewClient.invalidateCache);
-  window.addEventListener('online', selfAccessReviewClient.invalidateCache);
+  selfAccessReviewClient.observeAuthorizationRevision(
+    pendingAuthorizationSnapshot
+  );
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      publishAuthorizationSnapshot();
+    }
+  });
+  window.addEventListener('focus', () =>
+    invalidateAuthorizationReviews('browser-focus')
+  );
+  window.addEventListener('online', () =>
+    invalidateAuthorizationReviews('browser-online')
+  );
 }
 
 export const reviewOperation = (

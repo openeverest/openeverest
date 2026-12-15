@@ -18,6 +18,7 @@ import type {
   SelfAccessReviewRequest,
   SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
+import type { AuthorizationRevisionSnapshot } from 'api/authorization-revision-source';
 import type {
   CachedSelfAccessReview,
   OperationReviewRequest,
@@ -85,6 +86,7 @@ export class SelfAccessReviewClient {
   private draining = false;
   private id = 0;
   private revision: string | undefined;
+  private authorizationRevisionVersion: number | undefined;
   private sessionGeneration: number | undefined;
   private sessionVersion = 0;
   private cacheVersion = 0;
@@ -117,8 +119,19 @@ export class SelfAccessReviewClient {
     };
   };
 
-  observeRevision = (revision: string) => {
-    this.applyRevision(revision);
+  observeAuthorizationRevision = (snapshot: AuthorizationRevisionSnapshot) => {
+    if (snapshot.version === this.authorizationRevisionVersion) {
+      return;
+    }
+    const isFirstObservation = this.authorizationRevisionVersion === undefined;
+    this.authorizationRevisionVersion = snapshot.version;
+    if (isFirstObservation && snapshot.revision === this.revision) {
+      return;
+    }
+    if (snapshot.kind === 'revision') {
+      this.revision = snapshot.revision;
+    }
+    this.markCacheDirty();
   };
 
   observeSessionGeneration = (sessionGeneration: number) => {
@@ -306,12 +319,10 @@ export class SelfAccessReviewClient {
           }
         }
         if (!requiresRecheck) {
-          const definedRevisions = new Set(
-            results.flatMap(({ response }) =>
-              response.revision === undefined ? [] : [response.revision]
-            )
+          const revisions = new Set(
+            results.map(({ response }) => response.revision)
           );
-          if (definedRevisions.size < 2) {
+          if (revisions.size === 1) {
             this.dirty = false;
             return {
               results,

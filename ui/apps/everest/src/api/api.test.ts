@@ -28,7 +28,7 @@ vi.mock('notistack', () => ({
 
 const mockInvalidateAuthorizationReviews = vi.fn();
 const mockUpdateAuthorizationReviewRevision = vi.fn();
-vi.mock('./authorization-review-events', () => ({
+vi.mock('./authorization-revision-source', () => ({
   invalidateAuthorizationReviews: () => mockInvalidateAuthorizationReviews(),
   updateAuthorizationReviewRevision: (revision: string) =>
     mockUpdateAuthorizationReviewRevision(revision),

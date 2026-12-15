@@ -59,7 +59,7 @@ const login = async (
   storageFile: string
 ) => {
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
+  await page.waitForLoadState('load');
   // Wait for rate limiter token bucket to refill (1 req/s, burst=1).
   // After a rate-limiting test (5 rapid requests), we need ~6s for full recovery.
   await page.waitForTimeout(6000);

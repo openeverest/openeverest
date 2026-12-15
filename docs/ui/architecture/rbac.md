@@ -66,12 +66,12 @@ errors and create-name patterns.
 
 ## Triggering a recheck
 
-The host owns one fetch-based SSE adapter for the active cluster. Native
-`EventSource` cannot attach the in-memory bearer token, so the adapter opens
-`GET /clusters/{cluster}/events?watch=true` with that token and publishes the
-stream's `authz` revisions through the typed authorization-review event bus.
-The initial response header is published too, so a reconnect starts from the
-server's current revision.
+The host owns one authorization revision source. Its transport is currently a
+temporary `/clusters/{cluster}/events?watch=true` SSE adapter; a dedicated
+authorization snapshot/watch API can replace that adapter without changing the
+review client. Native `EventSource` cannot attach the in-memory bearer token,
+so the adapter uses `fetch`. The stream's initial revision and later `authz`
+events are converted to opaque source snapshots.
 
 The review client also supports revision headers on ordinary responses, `403`,
 browser focus and reconnect. While a logical batch is active, these signals set
@@ -79,17 +79,25 @@ one `dirty` flag. They do not start parallel review requests.
 
 ```mermaid
 flowchart LR
-  S[Cluster SSE stream] --> H[Host event adapter]
+  S[Cluster SSE transport] --> H[Temporary host adapter]
   A[Ordinary API response] --> H
-  H -->|typed revision / invalidation event| B[Authorization lifecycle bus]
+  H -->|typed snapshot| B[Authorization revision source]
   B --> R[Review scheduler]
 ```
 
-When the stream is unavailable, the host performs bounded polling of only the
-mounted review work. It uses capped reconnect backoff, one in-flight stream and
-at most one review invalidation per 30 seconds. Polling stops once the stream
-reconnects and is not the normal source of freshness. The adapter pauses while
-the tab is hidden or the browser is offline.
+When the stream is unavailable, the host polls `/whoami` only for
+`Everest-Authz-Revision`. It does not rerun self-access reviews unless the
+revision changed. Polling uses capped reconnect backoff, one in-flight stream
+and at most one snapshot check per 30 seconds. Opening or reconnecting the
+transport waits until the browser is visible and online; an already-open
+stream continues receiving revision snapshots while hidden, but review
+revalidation is deferred.
+
+Revision notifications received while the tab is hidden are coalesced. The
+review client receives the latest source version when the tab becomes visible
+and performs one logical recheck. The UI hook exposes that revalidation through
+a semantic state: an authoritative `answer`, or a `previousAnswer` in
+`revalidating`, never an authoritative `answer` containing stale data.
 
 ```mermaid
 sequenceDiagram
@@ -140,7 +148,8 @@ at least for `Retry-After`.
   server's token expiry or an actual authorization revision change.
 - Logout, login, or an issuer/subject/group change is different: active work is
   aborted, old promises are rejected, and all session cache is cleared. Answers
-  from the previous session are never reused.
+  from the previous session are never reused. The stream adapter also
+  reconnects, while credential-only rotation does not restart it.
 
 ## UI behavior
 
@@ -156,4 +165,4 @@ at least for `Retry-After`.
 ## Metadata
 
 - Owner: UI
-- Last updated: 2026-12-12
+- Last updated: 2026-12-15

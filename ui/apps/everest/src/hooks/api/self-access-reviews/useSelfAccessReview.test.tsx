@@ -16,7 +16,7 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from 'api/api';
-import { invalidateAuthorizationReviews } from 'api/authorization-review-events';
+import { invalidateAuthorizationReviews } from 'api/authorization-revision-source';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import { invalidateSelfAccessReviews } from 'utils/self-access-reviews/self-access-reviews';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
@@ -65,7 +65,7 @@ describe('useSelfAccessReview', () => {
       wrapper: wrapperFor(queryClient),
     });
 
-    await waitFor(() => expect(result.current.data?.scope).toBe('all'));
+    await waitFor(() => expect(result.current.answer?.scope).toBe('all'));
     expect(api.post).toHaveBeenCalledTimes(1);
 
     act(() => invalidateSelfAccessReviews());
@@ -108,12 +108,13 @@ describe('useSelfAccessReview', () => {
       wrapper: wrapperFor(queryClient),
     });
 
-    await waitFor(() => expect(result.current.data?.scope).toBe('all'));
+    await waitFor(() => expect(result.current.answer?.scope).toBe('all'));
     act(() => invalidateAuthorizationReviews());
 
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
-    expect(result.current.data?.scope).toBe('all');
-    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.state).toBe('revalidating');
+    expect(result.current.previousAnswer?.scope).toBe('all');
+    expect(result.current.answer).toBeUndefined();
 
     const refreshBody = vi.mocked(api.post).mock.calls[1][1];
     if (!isReviewRequest(refreshBody)) {
@@ -130,9 +131,42 @@ describe('useSelfAccessReview', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3), {
       timeout: 3_000,
     });
-    await waitFor(() => expect(result.current.data?.scope).toBe('none'), {
+    await waitFor(() => expect(result.current.answer?.scope).toBe('none'), {
       timeout: 3_000,
     });
+  });
+
+  it('coalesces hidden-tab invalidation until the tab becomes visible', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.mocked(api.post).mockImplementation((_, body) => {
+      if (!isReviewRequest(body)) {
+        throw new Error('Expected a self-access review request');
+      }
+      return Promise.resolve({
+        data: {
+          revision: 'revision-a',
+          items: [{ id: body.items[0].id, scope: 'all' }],
+        },
+      });
+    });
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.answer?.scope).toBe('all'));
+    act(() => {
+      invalidateAuthorizationReviews();
+      invalidateAuthorizationReviews();
+    });
+    await Promise.resolve();
+    expect(api.post).toHaveBeenCalledTimes(1);
+
+    hidden.mockReturnValue(false);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    hidden.mockRestore();
   });
 
   it('does not keep another session answer during a session reset', async () => {
@@ -154,11 +188,12 @@ describe('useSelfAccessReview', () => {
       wrapper: wrapperFor(queryClient),
     });
 
-    await waitFor(() => expect(result.current.data?.scope).toBe('all'));
+    await waitFor(() => expect(result.current.answer?.scope).toBe('all'));
     act(() => invalidateSelfAccessReviews());
 
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
-    expect(result.current.data).toBeUndefined();
+    expect(result.current.state).toBe('loading');
+    expect(result.current.answer).toBeUndefined();
   });
 
   it('does not reuse data while a new namespace is pending', async () => {
@@ -197,11 +232,14 @@ describe('useSelfAccessReview', () => {
       }
     );
 
-    await waitFor(() => expect(result.current.data?.decision).toBe('allowed'));
+    await waitFor(() =>
+      expect(result.current.answer?.decision).toBe('allowed')
+    );
     rerender({ namespace: 'team-a' });
 
-    expect(result.current.data).toBeUndefined();
-    await waitFor(() => expect(result.current.data?.decision).toBe('denied'));
+    expect(result.current.state).toBe('loading');
+    expect(result.current.answer).toBeUndefined();
+    await waitFor(() => expect(result.current.answer?.decision).toBe('denied'));
   });
 
   it('refetches a revisionless answer after the last observer unmounts', async () => {
@@ -221,7 +259,7 @@ describe('useSelfAccessReview', () => {
     });
 
     await waitFor(() =>
-      expect(first.result.current.data?.decision).toBe('allowed')
+      expect(first.result.current.answer?.decision).toBe('allowed')
     );
     first.unmount();
     await waitFor(() =>
@@ -232,7 +270,7 @@ describe('useSelfAccessReview', () => {
       wrapper: wrapperFor(queryClient),
     });
     await waitFor(() =>
-      expect(second.result.current.data?.decision).toBe('allowed')
+      expect(second.result.current.answer?.decision).toBe('allowed')
     );
     expect(api.post).toHaveBeenCalledTimes(2);
   });
