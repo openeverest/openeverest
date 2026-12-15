@@ -21,10 +21,10 @@ import type {
   SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
 import {
-  SelfAccessReviewClient,
   SelfAccessReviewContractError,
   SelfAccessReviewSessionError,
-} from './self-access-reviews';
+} from './self-access-reviews.errors';
+import { SelfAccessReviewClient } from './self-access-review-client';
 import type {
   OperationReviewRequest,
   SelfAccessReviewTransport,
