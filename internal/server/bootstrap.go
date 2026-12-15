@@ -31,8 +31,8 @@ import (
 const jwtPrivateKeyDataKey = "id_rsa"
 
 type bootstrapSecretClient interface {
-	GetSecret(context.Context, types.NamespacedName) (*corev1.Secret, error)
-	CreateSecret(context.Context, *corev1.Secret) (*corev1.Secret, error)
+	GetSecret(ctx context.Context, key types.NamespacedName) (*corev1.Secret, error)
+	CreateSecret(ctx context.Context, secret *corev1.Secret) (*corev1.Secret, error)
 }
 
 func ensureBootstrapSecrets(
@@ -53,7 +53,7 @@ func ensureBootstrapSecrets(
 	}
 	privateKeyPEM, ok := jwtSecret.Data[jwtPrivateKeyDataKey]
 	if !ok {
-		return nil, fmt.Errorf("Secret %s/%s has no %q data", namespace, common.EverestJWTSecretName, jwtPrivateKeyDataKey)
+		return nil, fmt.Errorf("secret %s/%s has no %q data", namespace, common.EverestJWTSecretName, jwtPrivateKeyDataKey)
 	}
 	privateKey, err := session.ParsePrivateKeyPEM(privateKeyPEM)
 	if err != nil {
