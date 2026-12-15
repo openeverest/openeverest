@@ -3456,12 +3456,13 @@ type ClusterInstancePreset struct {
 			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
 			// Running. Stopped asks the provider to stop the Instance through the
 			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
-			// volumes and data.
+			// volumes and data. An Instance cannot be created with runPolicy Stopped.
 			//
-			// While the Instance is stopped, and on the update that stops or starts
-			// it, no other spec field may change except deletionPolicy.
-			// Disruptive maintenance is held, scheduled backups do not run, and
-			// Backups and Restores that have not started wait until it starts.
+			// While the Instance is stopped, and on the update that stops it, no
+			// other spec field may change except deletionPolicy. A single update may
+			// start the Instance and change its spec. Disruptive maintenance is held
+			// until the start converges, scheduled backups do not run, and operations
+			// that need a running Instance wait until it starts.
 			RunPolicy *ClusterInstancePresetSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
 		} `json:"lifecycle,omitempty"`
 
@@ -3694,12 +3695,13 @@ type ClusterInstancePresetSpecDeletionPolicy string
 // ClusterInstancePresetSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
 // Running. Stopped asks the provider to stop the Instance through the
 // operator's own mechanism (e.g. spec.pause, hibernation), keeping
-// volumes and data.
+// volumes and data. An Instance cannot be created with runPolicy Stopped.
 //
-// While the Instance is stopped, and on the update that stops or starts
-// it, no other spec field may change except deletionPolicy.
-// Disruptive maintenance is held, scheduled backups do not run, and
-// Backups and Restores that have not started wait until it starts.
+// While the Instance is stopped, and on the update that stops it, no
+// other spec field may change except deletionPolicy. A single update may
+// start the Instance and change its spec. Disruptive maintenance is held
+// until the start converges, scheduled backups do not run, and operations
+// that need a running Instance wait until it starts.
 type ClusterInstancePresetSpecLifecycleRunPolicy string
 
 // ClusterInstancePresetSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
@@ -4910,12 +4912,13 @@ type Instance struct {
 			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
 			// Running. Stopped asks the provider to stop the Instance through the
 			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
-			// volumes and data.
+			// volumes and data. An Instance cannot be created with runPolicy Stopped.
 			//
-			// While the Instance is stopped, and on the update that stops or starts
-			// it, no other spec field may change except deletionPolicy.
-			// Disruptive maintenance is held, scheduled backups do not run, and
-			// Backups and Restores that have not started wait until it starts.
+			// While the Instance is stopped, and on the update that stops it, no
+			// other spec field may change except deletionPolicy. A single update may
+			// start the Instance and change its spec. Disruptive maintenance is held
+			// until the start converges, scheduled backups do not run, and operations
+			// that need a running Instance wait until it starts.
 			RunPolicy *InstanceSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
 		} `json:"lifecycle,omitempty"`
 
@@ -5520,12 +5523,13 @@ type InstanceSpecDeletionPolicy string
 // InstanceSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
 // Running. Stopped asks the provider to stop the Instance through the
 // operator's own mechanism (e.g. spec.pause, hibernation), keeping
-// volumes and data.
+// volumes and data. An Instance cannot be created with runPolicy Stopped.
 //
-// While the Instance is stopped, and on the update that stops or starts
-// it, no other spec field may change except deletionPolicy.
-// Disruptive maintenance is held, scheduled backups do not run, and
-// Backups and Restores that have not started wait until it starts.
+// While the Instance is stopped, and on the update that stops it, no
+// other spec field may change except deletionPolicy. A single update may
+// start the Instance and change its spec. Disruptive maintenance is held
+// until the start converges, scheduled backups do not run, and operations
+// that need a running Instance wait until it starts.
 type InstanceSpecLifecycleRunPolicy string
 
 // InstanceSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
@@ -6676,12 +6680,13 @@ type InstancePreset struct {
 			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
 			// Running. Stopped asks the provider to stop the Instance through the
 			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
-			// volumes and data.
+			// volumes and data. An Instance cannot be created with runPolicy Stopped.
 			//
-			// While the Instance is stopped, and on the update that stops or starts
-			// it, no other spec field may change except deletionPolicy.
-			// Disruptive maintenance is held, scheduled backups do not run, and
-			// Backups and Restores that have not started wait until it starts.
+			// While the Instance is stopped, and on the update that stops it, no
+			// other spec field may change except deletionPolicy. A single update may
+			// start the Instance and change its spec. Disruptive maintenance is held
+			// until the start converges, scheduled backups do not run, and operations
+			// that need a running Instance wait until it starts.
 			RunPolicy *InstancePresetSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
 		} `json:"lifecycle,omitempty"`
 
@@ -6914,12 +6919,13 @@ type InstancePresetSpecDeletionPolicy string
 // InstancePresetSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
 // Running. Stopped asks the provider to stop the Instance through the
 // operator's own mechanism (e.g. spec.pause, hibernation), keeping
-// volumes and data.
+// volumes and data. An Instance cannot be created with runPolicy Stopped.
 //
-// While the Instance is stopped, and on the update that stops or starts
-// it, no other spec field may change except deletionPolicy.
-// Disruptive maintenance is held, scheduled backups do not run, and
-// Backups and Restores that have not started wait until it starts.
+// While the Instance is stopped, and on the update that stops it, no
+// other spec field may change except deletionPolicy. A single update may
+// start the Instance and change its spec. Disruptive maintenance is held
+// until the start converges, scheduled backups do not run, and operations
+// that need a running Instance wait until it starts.
 type InstancePresetSpecLifecycleRunPolicy string
 
 // InstancePresetSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
