@@ -170,6 +170,11 @@ const handleVisibilityChange = () => {
 };
 
 const handleOnline = () => runSnapshotRefresh();
+const handleAuthorizationSessionChange = () => {
+  snapshotEtag = null;
+  snapshotRequest?.controller.abort();
+  runSnapshotRefresh();
+};
 
 export const startAuthorizationRevisionSync = () => {
   if (started) {
@@ -179,7 +184,9 @@ export const startAuthorizationRevisionSync = () => {
   snapshotEtag = null;
   lastRevisionActivityAt = Date.now();
   unsubscribeCredential = subscribeAuthorizationCredential(runSnapshotRefresh);
-  unsubscribeSession = subscribeAuthorizationSession(runSnapshotRefresh);
+  unsubscribeSession = subscribeAuthorizationSession(
+    handleAuthorizationSessionChange
+  );
   document.addEventListener('visibilitychange', handleVisibilityChange);
   window.addEventListener('online', handleOnline);
   runSnapshotRefresh();

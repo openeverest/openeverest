@@ -101,21 +101,34 @@ describe('authorization revision sync', () => {
     );
   });
 
-  it('fetches after token or authorization session renewal', async () => {
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
+  it('drops the ETag after an authorization session change', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
         new Response(null, {
-          headers: { 'everest-authz-revision': 'revision-a' },
+          headers: {
+            'everest-authz-revision': 'revision-a',
+            etag: '"session-a"',
+          },
         })
       )
-    );
+      .mockResolvedValueOnce(
+        new Response(null, {
+          headers: { 'everest-authz-revision': 'revision-b' },
+        })
+      );
     vi.stubGlobal('fetch', fetchMock);
 
     startAuthorizationRevisionSync();
     await vi.waitFor(() => expect(mockUpdateRevision).toHaveBeenCalledOnce());
-    mockCredentialSubscriber?.();
     mockSessionSubscriber?.();
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({
+      headers: { Authorization: 'Bearer token-a' },
+    });
+    expect(fetchMock.mock.calls[1][1]?.headers).not.toHaveProperty(
+      'If-None-Match'
+    );
   });
 
   it('renews an expired token and lets the credential event refetch', async () => {
