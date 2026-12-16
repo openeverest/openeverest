@@ -341,9 +341,8 @@ describe('applyModeOverrides', () => {
     };
 
     const result = applyModeOverrides(sections, FormMode.Edit);
-    const field = (
-      result.advanced.components.monitoring as ComponentGroup
-    ).components.endpoint as Component;
+    const field = (result.advanced.components.monitoring as ComponentGroup)
+      .components.endpoint as Component;
     expect(field.fieldParams?.disabled).toBe(true);
   });
 
