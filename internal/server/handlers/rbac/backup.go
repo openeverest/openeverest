@@ -12,104 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package rbac provides the RBAC handler.
 package rbac
 
 import (
 	"context"
-	"errors"
-	"fmt"
-
-	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
-// backupInstanceName returns the name of the Instance a Backup belongs to, or
-// "" if it doesn't reference one. Backups are keyed by this rather than their
-// own (usually generateName-produced) name, which nobody can write a grant for.
-func backupInstanceName(backup *backupv1alpha1.Backup) string {
-	if backup.Spec.Origin.InstanceRef == nil {
-		return ""
-	}
-	return backup.Spec.Origin.InstanceRef.Name
-}
-
-// ListBackups returns the backups the caller may read. Backups produced by an
-// Instance are gated RBAC on the instance it belongs to, as in
-// ListInstanceBackups. External backups have no Instance, so they are gated by
-// read access to the BackupStorage holding their data.
-func (h *rbacHandler) ListBackups(ctx context.Context, cluster, namespace string, params *api.ListBackupsParams) (*backupv1alpha1.BackupList, error) {
-	list, err := h.next.ListBackups(ctx, cluster, namespace, params)
-	if err != nil {
-		return nil, fmt.Errorf("ListBackups failed: %w", err)
-	}
-
-	filtered := make([]backupv1alpha1.Backup, 0, len(list.Items))
-	for _, b := range list.Items {
-		resource := rbac.ResourceBackupStorages
-		name := b.Spec.StorageRef.Name
-		if b.Spec.Origin.InstanceRef != nil {
-			resource = rbac.ResourceBackups
-			name = b.Spec.Origin.InstanceRef.Name
-		}
-
-		object := rbac.ClusterNamespacedObjectName(cluster, b.GetNamespace(), name)
-		if err := h.enforce(ctx, resource, rbac.ActionRead, object); errors.Is(err, ErrInsufficientPermissions) {
-			continue
-		} else if err != nil {
-			return nil, fmt.Errorf("enforce failed: %w", err)
-		}
-
-		filtered = append(filtered, b)
-	}
-
-	list.Items = filtered
-	return list, nil
-}
-
-// GetBackup returns a backup, gated by RBAC on the instance it belongs to. A
-// backup not found and one the caller isn't authorized for both come back as
-// ErrInsufficientPermissions, so a name cannot be probed for existence.
-func (h *rbacHandler) GetBackup(ctx context.Context, cluster, namespace, name string) (*backupv1alpha1.Backup, error) {
-	backup, err := h.next.GetBackup(ctx, cluster, namespace, name)
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil, ErrInsufficientPermissions
-		}
-		return nil, fmt.Errorf("GetBackup failed: %w", err)
-	}
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, backupInstanceName(backup))
-	if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionRead, object); err != nil {
-		return nil, err
-	}
-	return backup, nil
-}
-
-// CreateBackup creates a backup, gated by RBAC on the instance it belongs to.
-func (h *rbacHandler) CreateBackup(ctx context.Context, cluster string, backup *backupv1alpha1.Backup) (*backupv1alpha1.Backup, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, backup.GetNamespace(), backupInstanceName(backup))
-	if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionCreate, object); err != nil {
-		return nil, err
-	}
-	return h.next.CreateBackup(ctx, cluster, backup)
-}
-
-// DeleteBackup deletes a backup, gated by RBAC on the instance it belongs to.
-// Same not-found/denied collapsing as GetBackup.
-func (h *rbacHandler) DeleteBackup(ctx context.Context, cluster, namespace, name string, params *api.DeleteBackupParams) error {
-	backup, err := h.next.GetBackup(ctx, cluster, namespace, name)
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return ErrInsufficientPermissions
-		}
-		return fmt.Errorf("GetBackup failed: %w", err)
-	}
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, backupInstanceName(backup))
-	if err := h.enforce(ctx, rbac.ResourceBackups, rbac.ActionDelete, object); err != nil {
-		return err
-	}
-	return h.next.DeleteBackup(ctx, cluster, namespace, name, params)
+// backupClassReadable is a hook of createBackup: the caller must read the
+// BackupClass a backup runs, since the class's job permissions become the
+// ServiceAccount the backup job runs as.
+func (h *rbacHandler) backupClassReadable(ctx context.Context, cluster, _ string, backup *backupv1alpha1.Backup) error {
+	class := rbac.ClusterObjectName(cluster, backup.Spec.ClassRef.Name)
+	return h.requireRef(ctx, "spec.classRef.name", rbac.ResourceBackupClasses, rbac.ActionRead, class)
 }

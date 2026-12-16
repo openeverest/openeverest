@@ -34,11 +34,12 @@ import {
   fillScheduleModalForm,
   ScheduleTimeOptions,
 } from '@e2e/pr/db-cluster/db-wizard/db-wizard-utils';
-import { EVEREST_CI_NAMESPACES } from '@e2e/constants';
+import { EVEREST_CI_NAMESPACES, TIMEOUTS } from '@e2e/constants';
 import {
-  waitForStatus,
+  waitForInstanceStatus,
   waitForDelete,
   findRowAndClickActions,
+  confirmDeletion,
 } from '@e2e/utils/table';
 import { clickCreateSchedule } from '@e2e/pr/db-cluster-details/utils';
 import { prepareTestDB, queryTestDB } from '@e2e/utils/db-cmd-line';
@@ -188,16 +189,12 @@ function getNextScheduleMinute(incrementMinutes: number): string {
               page.getByTestId('text-input-monitoring-instance')
             ).toHaveValue(monitoringName);
           } else {
-            const proxyHeading = page.getByRole('heading', { name: 'Proxy' });
-            const monitoringPreview = page.getByText(
-              `Monitoring endpoint: ${monitoringName}`
-            );
-
-            if (await proxyHeading.isVisible().catch(() => false)) {
-              await expect(proxyHeading).toBeVisible();
-            } else {
-              await expect(monitoringPreview).toBeVisible();
-            }
+            // TODO(monitoring): the PXC provider dropped the wizard Monitoring
+            // step and spec.components.monitoring in favour of
+            // MonitoringDestination (openeverest/provider-percona-xtradb-cluster#46),
+            // so the wizard goes straight to Proxy. Restore monitoring coverage
+            // once core and the UI support MonitoringDestination.
+            await expect(page.getByTestId('step-header')).toHaveText('Proxy');
             await moveForward(page);
           }
         });
@@ -216,16 +213,12 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         });
 
         await test.step('Check db list and status', async () => {
-          await page.goto('/databases');
-          if (db !== 'postgresql' && db !== 'pxc') {
-            await waitForStatus(page, clusterName, 'Initializing', 15000);
-          }
-
-          if (db === 'pxc') {
-            await waitForStatus(page, clusterName, 'Ready', 900000);
-          } else {
-            await waitForStatus(page, clusterName, 'Up', 900000);
-          }
+          // The wizard navigates to the list once the create request succeeds;
+          // navigating ourselves would abort the in-flight request.
+          await page.waitForURL('**/databases', {
+            timeout: TIMEOUTS.ThirtySeconds,
+          });
+          await waitForInstanceStatus(page, clusterName, 'Ready', 900000);
         });
 
         await test.step('Check db cluster k8s object options', async () => {
@@ -427,33 +420,23 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         });
 
         await test.step('Check restored DB list and status', async () => {
-          // A PXC instance seeded from a backup reports Restoring from the moment
-          // its engine exists, so it never shows Initializing.
-          if (db !== 'postgresql' && db !== 'pxc') {
-            await waitForStatus(
-              page,
-              restoredClusterName,
-              'Initializing',
-              15000
-            );
-          }
-          await waitForStatus(page, restoredClusterName, 'Restoring', 660000);
-          await waitForStatus(
+          await waitForInstanceStatus(
             page,
             restoredClusterName,
-            db === 'pxc' ? 'Ready' : 'Up',
+            'Restoring',
+            660000
+          );
+          await waitForInstanceStatus(
+            page,
+            restoredClusterName,
+            'Ready',
             2400000
           );
         });
 
         await test.step(`Delete primary database cluster`, async () => {
           await deleteDbCluster(page, clusterName);
-          await waitForStatus(
-            page,
-            clusterName,
-            db === 'pxc' ? 'Terminating' : 'Deleting',
-            15000
-          );
+          await waitForInstanceStatus(page, clusterName, 'Deleting', 15000);
           await waitForDelete(page, clusterName, 240000);
         });
 
@@ -492,7 +475,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
           await test.step('Delete the restore entry', async () => {
             await findRowAndClickActions(page, restoredClusterName, 'Delete');
             await expect(page.getByLabel('Delete restore')).toBeVisible();
-            await page.getByTestId('confirm-dialog-delete').click();
+            await confirmDeletion(page, 'confirm-dialog-delete');
             await waitForDelete(page, restoredClusterName, 15000);
           });
         });
@@ -587,10 +570,10 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         page,
       }) => {
         await deleteDbCluster(page, restoredClusterName);
-        await waitForStatus(
+        await waitForInstanceStatus(
           page,
           restoredClusterName,
-          db === 'pxc' ? 'Terminating' : 'Deleting',
+          'Deleting',
           15000
         );
         await waitForDelete(page, restoredClusterName, 240000);

@@ -22,39 +22,49 @@ export const releaseProject: PlaywrightTestProject[] = [
   {
     name: 'release',
     testMatch: /.^/,
-    // Release lane runs the PITR golden plus restore-to-new-cluster for now.
+    // Release lane runs the PITR golden, restore-to-new-cluster and the
+    // instance presets for now.
     // Restore the rest incrementally: 'pr', 'release:session:rate-limiting',
     // ...sessionProject.
-    dependencies: ['release:pitr', 'release:restore-new-cluster'],
+    dependencies: [
+      'release:pitr',
+      'release:restore-new-cluster',
+      'release:presets',
+    ],
   },
   {
     // Live PITR / restore-from-PITR golden (PXC). Auth is provided by the shared
-    // fixture (@e2e/fixtures/auth); backup storage + monitoring come from the
-    // global setup projects. The PXC provider must already be installed in the
-    // cluster (Helm: `make deploy-pxc-provider`) before this runs.
+    // fixture (@e2e/fixtures/auth); backup storage comes from the global setup
+    // project. The PXC provider must already be installed in the cluster
+    // (Helm: `make deploy-pxc-provider`) before this runs.
+    // TODO(monitoring): no monitoring setup until the release goldens cover
+    // MonitoringDestination (see the TODO in pitr.e2e.ts).
     name: 'release:pitr',
     testDir: './release',
     testMatch: /pitr\.e2e\.ts/,
-    dependencies: [
-      'global:auth:ci:setup',
-      'global:backup-storage:setup',
-      'global:monitoring-config:setup',
-    ],
+    dependencies: ['global:auth:ci:setup', 'global:backup-storage:setup'],
     use: {
       storageState: CI_USER_STORAGE_STATE_FILE,
     },
   },
   {
     // Restore-to-new-cluster (create new DB from a backup) golden. Shares the
-    // same global backup storage + monitoring setup as the PITR lane.
+    // same global backup storage setup as the PITR lane.
     name: 'release:restore-new-cluster',
     testDir: './release',
     testMatch: /restore-new-cluster\.e2e\.ts/,
-    dependencies: [
-      'global:auth:ci:setup',
-      'global:backup-storage:setup',
-      'global:monitoring-config:setup',
-    ],
+    dependencies: ['global:auth:ci:setup', 'global:backup-storage:setup'],
+    use: {
+      storageState: CI_USER_STORAGE_STATE_FILE,
+    },
+  },
+  {
+    // Instance presets in the create wizard (PXC). The namespace preset pins
+    // the backup storage of the global setup project.
+    name: 'release:presets',
+    testDir: './release',
+    testMatch: /presets\.e2e\.ts/,
+    dependencies: ['global:auth:ci:setup', 'global:backup-storage:setup'],
     use: {
       storageState: CI_USER_STORAGE_STATE_FILE,
     },

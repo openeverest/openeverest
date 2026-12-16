@@ -67,7 +67,7 @@ func newOperationTestClient(objs ...client.Object) client.Client { //nolint:iret
 
 func testOperationInstance() *v1alpha1.Instance {
 	return &v1alpha1.Instance{
-		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "team-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "team-a", UID: "orders-uid"},
 		Spec:       v1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
 	}
 }
@@ -131,18 +131,18 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			wantMessage: "backup storage s3-prod not found in team-a",
 		},
 		{
-			name: "missing storage credentials",
+			name: "storage not accepted",
 			objs: func() []client.Object {
-				return []client.Object{class(), testOperationInstance(), testBackupStorage("s3-prod", "s3-keys")}
+				return []client.Object{class(), testOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionFalse)}
 			},
 			wantState:   backupv1alpha1.BackupStatePending,
-			wantMessage: "secret s3-keys with the credentials of backup storage s3-prod not found in team-a",
+			wantMessage: "backup storage s3-prod is not accepted: CredentialsNotFound: ",
 		},
 		{
 			name: "every referent present",
 			objs: func() []client.Object {
 				return []client.Object{
-					class(), testOperationInstance(), testBackupStorage("s3-prod", "s3-keys"), testSecret("s3-keys"),
+					class(), testOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
 				}
 			},
 			wantSynced: true,
@@ -164,6 +164,7 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			require.NoError(t, c.Get(t.Context(), key, got))
 			if tc.wantSynced {
 				assert.Equal(t, 1, p.backups)
+				assert.Equal(t, "prod/backups/team-a/orders/orders-uid/s3-prod", got.Status.Path)
 				return
 			}
 			assert.Zero(t, p.backups, "the provider must not be called")
@@ -219,7 +220,7 @@ func TestBackupsForReferents(t *testing.T) {
 	otherStorage.Spec.StorageRef.Name = "s3-dev"
 	c := newOperationTestClient(
 		testBackup(""), finished, otherStorage,
-		testBackupStorage("s3-prod", "prod-keys"), testBackupStorage("s3-dev", "dev-keys"),
+		testBackupStorage("s3-prod", "prod-keys", metav1.ConditionTrue), testBackupStorage("s3-dev", "dev-keys", metav1.ConditionTrue),
 	)
 	r := &backupRuntimeReconciler{client: c, reader: c, providerName: "test-provider"}
 
@@ -234,9 +235,70 @@ func TestBackupsForReferents(t *testing.T) {
 		names(r.backupsForInstance(t.Context(), testOperationInstance())),
 	)
 	assert.ElementsMatch(t, []string{"nightly"},
-		names(r.backupsForStorage(t.Context(), testBackupStorage("s3-prod", ""))),
+		names(r.backupsForStorage(t.Context(), testBackupStorage("s3-prod", "", ""))),
 	)
 	assert.ElementsMatch(t, []string{"other-storage"},
 		names(r.backupsForSecret(t.Context(), testSecret("dev-keys"))),
 	)
+}
+
+func TestBackupReconcile_Target(t *testing.T) {
+	t.Parallel()
+
+	storageClass := func() *backupv1alpha1.BackupClass {
+		return testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+	}
+	snapshotClass := func() *backupv1alpha1.BackupClass {
+		bc := storageClass()
+		bc.Spec.BackupStorageClasses = nil
+		bc.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+		return bc
+	}
+	snapshot := func(b *backupv1alpha1.Backup) {
+		b.Spec.StorageRef.Name = ""
+		b.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
+	}
+	tests := []struct {
+		name        string
+		class       *backupv1alpha1.BackupClass
+		mutate      func(*backupv1alpha1.Backup)
+		wantMessage string
+	}{
+		{name: "class with volume snapshots syncs a volume snapshot backup", class: snapshotClass(), mutate: snapshot},
+		{
+			name: "class without storage fails a backup that names one", class: snapshotClass(),
+			wantMessage: `BackupClass "pbm" writes to no BackupStorage`,
+		},
+		{
+			name: "class without volume snapshots fails a volume snapshot backup", class: storageClass(), mutate: snapshot,
+			wantMessage: `BackupClass "pbm" does not take volume snapshots`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := testBackup("")
+			if tc.mutate != nil {
+				tc.mutate(b)
+			}
+			c := newOperationTestClient(tc.class, testOperationInstance(), b)
+			p := &countingBackupProvider{}
+			r := &backupRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+
+			key := client.ObjectKey{Namespace: "team-a", Name: "nightly"}
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+			require.NoError(t, err)
+
+			got := &backupv1alpha1.Backup{}
+			require.NoError(t, c.Get(t.Context(), key, got))
+			if tc.wantMessage == "" {
+				assert.Equal(t, 1, p.backups)
+				assert.Empty(t, got.Status.Path, "a volume snapshot backup has no path in a storage")
+				return
+			}
+			assert.Zero(t, p.backups, "the provider must not be called")
+			assert.Equal(t, backupv1alpha1.BackupStateFailed, got.Status.State)
+			assert.Contains(t, got.Status.Message, tc.wantMessage)
+		})
+	}
 }

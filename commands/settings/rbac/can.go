@@ -18,7 +18,6 @@
 package rbac
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -76,28 +75,6 @@ func init() {
 	settingsRBACCanCmd.Flags().StringVar(&rbacCanPolicyFilePath, cli.FlagRBACPolicyFile, "", "Path to the policy file to use, otherwise use policy from Everest deployment.")
 }
 
-// CanResult represents the result of an RBAC permissions check.
-type CanResult struct {
-	Can bool `json:"can"`
-}
-
-func isFlagChanged(cmd *cobra.Command, name string) bool {
-	f := cmd.Flag(name)
-	return f != nil && f.Changed
-}
-
-func renderCan(w io.Writer, can bool, pretty bool) {
-	if !pretty {
-		_ = json.NewEncoder(w).Encode(CanResult{Can: can}) //nolint:errchkjson
-		return
-	}
-	if can {
-		_, _ = fmt.Fprintln(w, "Yes")
-		return
-	}
-	_, _ = fmt.Fprintln(w, "No")
-}
-
 func settingsRBACCanPreRunE(cmd *cobra.Command, args []string) error {
 	// validate action
 	if !rbac.ValidateAction(args[1]) {
@@ -108,10 +85,8 @@ func settingsRBACCanPreRunE(cmd *cobra.Command, args []string) error {
 	}
 
 	// Copy global flags to config
-	rbacCanPretty = !isFlagChanged(cmd, cli.FlagVerbose) && !isFlagChanged(cmd, cli.FlagJSON)
-	if f := cmd.Flag(cli.FlagKubeconfig); f != nil {
-		rbacCanKubeconfigPath = f.Value.String()
-	}
+	rbacCanPretty = cli.IsPretty(cmd)
+	rbacCanKubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
 	return nil
 }
 
@@ -145,7 +120,24 @@ func settingsRBACCanRun(cmd *cobra.Command, args []string) {
 		os.Exit(1)
 	}
 
-	renderCan(os.Stdout, can, rbacCanPretty)
+	if err := writeCan(os.Stdout, can, rbacCanPretty, cli.IsYAML(cmd)); err != nil {
+		output.PrintError(err, logger.GetLogger(), rbacCanPretty)
+		os.Exit(1)
+	}
+}
+
+func writeCan(w io.Writer, can, pretty, asYAML bool) error {
+	if !pretty {
+		return cli.Encode(w, struct {
+			Can bool `json:"can"`
+		}{Can: can}, asYAML)
+	}
+	answer := "No"
+	if can {
+		answer = "Yes"
+	}
+	_, err := fmt.Fprintln(w, answer)
+	return err
 }
 
 // GetSettingsRBACCanCmd returns the command to test RBAC policy.
