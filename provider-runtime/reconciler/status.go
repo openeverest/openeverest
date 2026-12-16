@@ -615,6 +615,11 @@ func (r *ProviderReconciler) observeStoredPods(ctx context.Context, p *pass) {
 	if p.podsObserved || len(p.stored.Components) == 0 {
 		return
 	}
+	p.lookAgainIn(r.setPodStatus(ctx, p.in, p.storedLabelledComponents(), p.state.desired, p.now))
+	p.podsObserved = true
+}
+
+func (p *pass) storedLabelledComponents() []string {
 	labelled := make([]string, 0, len(p.stored.Components))
 	for _, c := range p.stored.Components {
 		// Until the provider is asked in this generation, which of the
@@ -624,8 +629,7 @@ func (r *ProviderReconciler) observeStoredPods(ctx context.Context, p *pass) {
 			labelled = append(labelled, c.Name)
 		}
 	}
-	p.lookAgainIn(r.setPodStatus(ctx, p.in, labelled, p.state.desired, p.now))
-	p.podsObserved = true
+	return labelled
 }
 
 // restoreInProgress reports whether a Restore of the Instance is running.

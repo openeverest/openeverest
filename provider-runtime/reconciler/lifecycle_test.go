@@ -19,9 +19,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -178,20 +181,59 @@ func TestReconcile_StopKeepsExhaustedRetries(t *testing.T) {
 func TestReconcile_StopWaitsForRestore(t *testing.T) {
 	t.Parallel()
 
-	p := &backupTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}}
+	p := &backupTestProvider{readyTestProvider: readyTestProvider{
+		status: controller.Ready().WithDesiredReplicas("engine", 3),
+	}}
 	provider := &v1alpha1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-provider"},
 		Spec: v1alpha1.ProviderSpec{
 			Lifecycle: &v1alpha1.ProviderLifecycle{Stop: &v1alpha1.ProviderLifecycleStop{}},
+			Components: map[string]v1alpha1.Component{
+				"engine": {},
+			},
 		},
 	}
-	in := readyTestInstance(withStopped)
+	in := readyTestInstance(instanceWith(
+		withStopped,
+		withBackup(true, "s3-prod"),
+		func(in *v1alpha1.Instance) {
+			in.UID = "orders-uid"
+			in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {}}
+			in.Status.ObservedGeneration = in.Generation
+			desired := int32(3)
+			replicas := int32(1)
+			in.Status.Components = []v1alpha1.ComponentStatus{{
+				Name: "engine", Replicas: &replicas, DesiredReplicas: &desired,
+			}}
+			in.Status.Backup = &v1alpha1.InstanceBackupStatus{
+				Storages: []v1alpha1.InstanceBackupStorageStatus{{
+					Name: "s3-prod", Location: "old/location",
+				}},
+			}
+		},
+	))
 	restore := &backupv1alpha1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
 		Spec:       backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
 		Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStatePending},
 	}
-	r := newReadyTestReconciler(p, provider, in, restore)
+	r := newReadyTestReconciler(
+		p,
+		provider,
+		in,
+		restore,
+		compatibleBackupClass(),
+		testBackupStorageClass(),
+		testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue),
+		testSecret("s3-keys"),
+	)
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	r.pods.Store(client.Reader(fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		componentPod("orders-rs0-0", "orders", "engine", true, func(pod *corev1.Pod) {
+			pod.Namespace = "team-a"
+		}),
+	).Build()))
 
 	got, err := reconcileAndGet(t, r)
 	require.NoError(t, err)
@@ -200,6 +242,14 @@ func TestReconcile_StopWaitsForRestore(t *testing.T) {
 	requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonStopping)
 	stopped := requireCondition(t, got, v1alpha1.ConditionStopped, metav1.ConditionFalse, v1alpha1.ReasonStopping)
 	assert.Equal(t, "Waiting for restore rollback to finish before stopping", stopped.Message)
+	require.Len(t, got.Status.Components, 1)
+	assert.Equal(t, "engine", got.Status.Components[0].Name)
+	require.NotNil(t, got.Status.Components[0].Replicas)
+	assert.EqualValues(t, 1, *got.Status.Components[0].Replicas)
+	require.NotNil(t, got.Status.Backup)
+	require.Len(t, got.Status.Backup.Storages, 1)
+	assert.Equal(t, "s3-prod", got.Status.Backup.Storages[0].Name)
+	assert.NotEmpty(t, got.Status.Backup.Storages[0].Location)
 }
 
 func TestReconcile_WaitKeepsLifecycleTransition(t *testing.T) {

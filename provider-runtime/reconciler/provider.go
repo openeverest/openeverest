@@ -599,7 +599,12 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 		if err != nil {
 			return err
 		}
-		if err := r.observe(ctx, p, observeCtx); err != nil {
+		backupStorages, volumeSnapshot, err := r.judgeBackupConfiguration(observeCtx, p.in)
+		if err != nil {
+			return err
+		}
+		p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
+		if err := r.observe(ctx, p, observeCtx, p.storedLabelledComponents()); err != nil {
 			return err
 		}
 		// Observation reports the engine, while this pass still waits for the
@@ -615,7 +620,7 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 		return err
 	}
 
-	return r.observe(ctx, p, syncCtx)
+	return r.observe(ctx, p, syncCtx, syncCtx.LabelledComponents())
 }
 
 // checkReferents reports whether the objects the Instance names exist and
@@ -760,20 +765,11 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 	if !syncCtx.MaintenanceBreakerHeld() && !in.StopRequested() {
 		r.breaker.reset(client.ObjectKeyFromObject(in))
 	}
-	backupStorages, err := r.judgedBackupStorages(syncCtx, in)
+	backupStorages, volumeSnapshot, err := r.judgeBackupConfiguration(syncCtx, in)
 	if err != nil {
-		log.FromContext(ctx).Error(err, "Judging the backup storages failed")
-
 		return false, err
 	}
-	p.backupStorages = backupStorages
-	volumeSnapshot, err := r.judgedVolumeSnapshot(syncCtx, in)
-	if err != nil {
-		log.FromContext(ctx).Error(err, "Judging the volume snapshot configuration failed")
-
-		return false, err
-	}
-	p.volumeSnapshot = volumeSnapshot
+	p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
 	if r.isBackupProvider() {
 		setBackupConfigured(p, backupStorages, volumeSnapshot)
 	}
@@ -834,7 +830,12 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 
 // observe asks the provider what it observes about the engine and records
 // what the runtime observes itself.
-func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *controller.Context) error {
+func (r *ProviderReconciler) observe(
+	ctx context.Context,
+	p *pass,
+	syncCtx *controller.Context,
+	labelled []string,
+) error {
 	logger := log.FromContext(ctx)
 	in := p.in
 
@@ -846,7 +847,6 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 	}
 	status, lifecycleReason := stopAwareStatus(in, status)
 	p.reported(ctx, status, lifecycleReason)
-	labelled := syncCtx.LabelledComponents()
 	p.state.labelled = sets.New(labelled...)
 	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.now))
 	p.podsObserved = true
