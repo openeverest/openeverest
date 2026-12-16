@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useNamespaces } from 'hooks/api/namespaces/useNamespaces';
 import { useProviders } from 'hooks/api/providers/useProviders';
 import { useInstancesForNamespaces } from 'hooks/api/db-instances/useDbInstanceList';
@@ -21,11 +21,41 @@ import { useExtensionCatalog } from 'hooks/api/extension-catalog';
 import { convertDbInstancesPayloadToTableFormat } from '../DbClusterView.utils';
 import { InstanceTableElement } from '../dbClusterView.types';
 
+type QueryStatusSnapshot = {
+  data?: unknown;
+  isLoading?: boolean;
+  isError?: boolean;
+  isFetching?: boolean;
+  errorUpdateCount?: number;
+};
+
+// TanStack Query resets status='pending' and isError=false while retrying a
+// query that has no data yet, while errorUpdateCount stays > 0. Keeping the
+// query in error state until data arrives avoids flashing back to the page
+// skeleton on every retry or background poll.
+const isQueryInError = (query: QueryStatusSnapshot) =>
+  Boolean(query.isError) ||
+  (query.data === undefined && Boolean(query.errorUpdateCount));
+
+const isQueryInitialLoading = (query: QueryStatusSnapshot) =>
+  Boolean(query.isLoading) && !isQueryInError(query);
+
+export type DatabasesViewTableError = {
+  kind: 'partial' | 'refresh';
+  isRetrying: boolean;
+  retry: () => void;
+};
+
 export type DatabasesViewState =
   | { status: 'loading' }
+  | { status: 'error'; isRetrying: boolean; retry: () => void }
   | { status: 'no-namespaces' }
   | { status: 'empty' }
-  | { status: 'table'; rows: InstanceTableElement[] };
+  | {
+      status: 'table';
+      rows: InstanceTableElement[];
+      error?: DatabasesViewTableError;
+    };
 
 export type DatabasesView = {
   state: DatabasesViewState;
@@ -41,11 +71,13 @@ export type DatabasesView = {
 // has settled, so the page transitions straight from a neutral skeleton to its
 // final form instead of flashing partial/stale states.
 export const useDatabasesView = (): DatabasesView => {
-  const { data: namespaces = [], isLoading: loadingNamespaces } = useNamespaces(
-    {
-      refetchInterval: 10 * 1000,
-    }
-  );
+  const namespacesQuery = useNamespaces({
+    refetchInterval: 10 * 1000,
+  });
+  const { data: namespaces = [], refetch: refetchNamespaces } = namespacesQuery;
+  const namespacesInError = isQueryInError(namespacesQuery);
+  const loadingNamespaces = isQueryInitialLoading(namespacesQuery);
+
   const { data: providers = [], isLoading: loadingProviders } = useProviders();
   const { canCreate, isPermissionsLoading } =
     useNamespacePermissionsForResource('instances');
@@ -54,9 +86,13 @@ export const useDatabasesView = (): DatabasesView => {
   const instancesResults = useInstancesForNamespaces(
     namespaces.map((ns) => ({ namespace: ns }))
   );
-  const instancesLoading = instancesResults.some(
-    (result) => result.queryResult.isLoading
+  const instancesLoading = instancesResults.some((result) =>
+    isQueryInitialLoading(result.queryResult)
   );
+  const failedInstances = instancesResults.filter((result) =>
+    isQueryInError(result.queryResult)
+  );
+  const hasError = namespacesInError || failedInstances.length > 0;
   // True once every instances query has completed a fetch since this mount.
   // On remount the cache may hold a now-stale empty list (e.g. right after
   // creating a DB in the wizard); waiting for the mount refetch avoids briefly
@@ -64,6 +100,21 @@ export const useDatabasesView = (): DatabasesView => {
   const instancesFetchedAfterMount = instancesResults.every(
     (result) => result.queryResult.isFetchedAfterMount
   );
+
+  const isRetrying =
+    (namespacesInError && Boolean(namespacesQuery.isFetching)) ||
+    failedInstances.some((result) => Boolean(result.queryResult.isFetching));
+
+  const retry = useCallback(() => {
+    if (namespacesInError) {
+      refetchNamespaces?.();
+    }
+    instancesResults.forEach((result) => {
+      if (isQueryInError(result.queryResult)) {
+        result.queryResult.refetch?.();
+      }
+    });
+  }, [namespacesInError, refetchNamespaces, instancesResults]);
 
   const rows = useMemo(
     () => convertDbInstancesPayloadToTableFormat(instancesResults),
@@ -85,7 +136,23 @@ export const useDatabasesView = (): DatabasesView => {
   if (instancesLoading || loadingNamespaces) {
     state = { status: 'loading' };
   } else if (rows.length > 0) {
-    state = { status: 'table', rows };
+    const tableError: DatabasesViewTableError | undefined = hasError
+      ? {
+          kind: failedInstances.some((result) => !result.queryResult.data)
+            ? 'partial'
+            : 'refresh',
+          isRetrying,
+          retry,
+        }
+      : undefined;
+    state = tableError
+      ? { status: 'table', rows, error: tableError }
+      : { status: 'table', rows };
+  } else if (hasError) {
+    // Check query errors before empty/no-namespaces and before waiting on
+    // providers (retry: 3) so an unreachable API never masquerades as empty
+    // or stalls on secondary metadata retries.
+    state = { status: 'error', isRetrying, retry };
   } else if (namespaces.length === 0) {
     state = { status: 'no-namespaces' };
   } else if (
