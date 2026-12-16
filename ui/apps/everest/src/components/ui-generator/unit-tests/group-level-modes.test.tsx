@@ -17,6 +17,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { TestWrapper } from 'utils/test';
 import { UIGenerator } from '../ui-generator';
 import {
+  Component,
   FieldType,
   FormMode,
   GroupType,
@@ -195,10 +196,12 @@ describe('UIGenerator - group-level modes', () => {
                   label: 'Monitoring',
                   modes: { [FormMode.Edit]: { disabled: true } },
                   components: {
+                    // YAML may omit fieldParams; assert the incomplete runtime
+                    // shape so the cascade still locks the control.
                     endpoint: {
                       uiType: FieldType.Text,
                       path: 'spec.monitoring.endpoint',
-                    },
+                    } as Component,
                   },
                 },
               },
