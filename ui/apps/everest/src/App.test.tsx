@@ -69,9 +69,10 @@ vi.mock('api/api', () => ({
 
 vi.mock('api/session-token', () => ({
   setAccessToken: vi.fn(),
-  setSsoAccessToken: vi.fn(),
+  commitSsoAccessToken: vi.fn(() => true),
   getAccessToken: vi.fn(() => null),
   getAuthToken: vi.fn(() => null),
+  getAuthorizationLifecycleVersion: vi.fn(() => 0),
   getAuthorizationSessionGeneration: vi.fn(() => 0),
   clearAuthorizationSession: vi.fn(),
   subscribeAuthorizationSession: vi.fn(() => vi.fn()),

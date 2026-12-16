@@ -17,7 +17,12 @@
 
 import axios, { AxiosError, type AxiosResponse } from 'axios';
 import { enqueueSnackbar } from 'notistack';
-import { getAuthToken, renewSession } from './session-token';
+import {
+  getAuthorizationLifecycleVersion,
+  getAuthToken,
+  isAuthorizationLifecycleCurrent,
+  renewSession,
+} from './session-token';
 import { invalidateAuthorizationReviews } from './authorization-revision-source';
 import { observeAuthorizationRevisionHeader } from './authorization-revision-sync';
 
@@ -38,15 +43,12 @@ export const addApiErrorInterceptor = () => {
   if (errorInterceptor === null) {
     errorInterceptor = api.interceptors.response.use(
       (response) => {
-        updateAuthorizationRevision(response.headers, response.config.url);
+        updateAuthorizationRevision(response.headers, response.config);
         return response;
       },
       async (error: AxiosError<{ message?: string }>) => {
         if (error.response) {
-          updateAuthorizationRevision(
-            error.response.headers,
-            error.config?.url
-          );
+          updateAuthorizationRevision(error.response.headers, error.config);
         }
         if (
           error.response &&
@@ -75,11 +77,27 @@ export const addApiErrorInterceptor = () => {
               return Promise.reject(error);
             }
             if (originalRequest && !originalRequest.retriedAfterRefresh) {
+              if (
+                originalRequest.authorizationLifecycleVersion !== undefined &&
+                !isAuthorizationLifecycleCurrent(
+                  originalRequest.authorizationLifecycleVersion
+                )
+              ) {
+                return Promise.reject(error);
+              }
               const rejectedToken = String(
                 originalRequest.headers['Authorization'] ?? ''
               ).replace(/^Bearer /, '');
               const newToken = await renewSession(rejectedToken);
               if (newToken) {
+                if (
+                  originalRequest.authorizationLifecycleVersion !== undefined &&
+                  !isAuthorizationLifecycleCurrent(
+                    originalRequest.authorizationLifecycleVersion
+                  )
+                ) {
+                  return Promise.reject(error);
+                }
                 originalRequest.retriedAfterRefresh = true;
                 originalRequest.headers['Authorization'] = `Bearer ${newToken}`;
                 return api(originalRequest);
@@ -94,7 +112,8 @@ export const addApiErrorInterceptor = () => {
 
           if (
             error.response.status === 403 &&
-            !error.config?.url?.includes('/self-access-reviews')
+            !error.config?.url?.includes('/self-access-reviews') &&
+            isResponseSessionCurrent(error.config)
           ) {
             invalidateAuthorizationReviews();
           }
@@ -119,9 +138,12 @@ export const addApiErrorInterceptor = () => {
 
 const updateAuthorizationRevision = (
   headers: AxiosResponse['headers'],
-  url?: string
+  config?: AxiosResponse['config']
 ) => {
-  if (url?.includes('/self-access-reviews')) {
+  if (
+    config?.url?.includes('/self-access-reviews') ||
+    !isResponseSessionCurrent(config)
+  ) {
     return;
   }
   const revision = headers[AUTHORIZATION_REVISION_HEADER];
@@ -129,6 +151,10 @@ const updateAuthorizationRevision = (
     observeAuthorizationRevisionHeader(revision);
   }
 };
+
+const isResponseSessionCurrent = (config?: AxiosResponse['config']) =>
+  config?.authorizationLifecycleVersion === undefined ||
+  isAuthorizationLifecycleCurrent(config.authorizationLifecycleVersion);
 
 export const removeApiErrorInterceptor = () => {
   if (errorInterceptor !== null) {
@@ -140,6 +166,8 @@ export const removeApiErrorInterceptor = () => {
 export const addApiAuthInterceptor = () => {
   if (authInterceptor === null) {
     authInterceptor = api.interceptors.request.use((config) => {
+      config.authorizationLifecycleVersion ??=
+        getAuthorizationLifecycleVersion();
       const token = getAuthToken();
       if (token) {
         config.headers['Authorization'] = `Bearer ${token}`;

@@ -22,6 +22,7 @@ const mockUnsubscribeSession = vi.fn();
 let mockCredentialSubscriber: (() => void) | undefined;
 let mockSessionSubscriber: (() => void) | undefined;
 let mockToken: string | null = 'token-a';
+let mockLifecycleVersion = 1;
 
 vi.mock('./authorization-revision-source', () => ({
   updateAuthorizationReviewRevision: (...args: unknown[]) =>
@@ -32,6 +33,7 @@ vi.mock('./authorization-revision-source', () => ({
 
 vi.mock('./session-token', () => ({
   getAuthToken: () => mockToken,
+  getAuthorizationLifecycleVersion: () => mockLifecycleVersion,
   renewSession: (...args: unknown[]) => mockRenewSession(...args),
   subscribeAuthorizationCredential: (subscriber: () => void) => {
     mockCredentialSubscriber = subscriber;
@@ -53,6 +55,7 @@ describe('authorization revision sync', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockToken = 'token-a';
+    mockLifecycleVersion = 1;
   });
 
   afterEach(() => {
@@ -147,6 +150,34 @@ describe('authorization revision sync', () => {
     await vi.waitFor(() =>
       expect(mockRenewSession).toHaveBeenCalledWith('token-a')
     );
+  });
+
+  it('does not publish a snapshot completed after the session changed', async () => {
+    let finishFetch: ((response: Response) => void) | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishFetch = resolve;
+          })
+      )
+    );
+
+    startAuthorizationRevisionSync();
+    mockLifecycleVersion = 2;
+    mockToken = 'token-b';
+    finishFetch?.(
+      new Response(null, {
+        headers: {
+          'everest-authz-revision': 'revision-a',
+          etag: '"stale-session"',
+        },
+      })
+    );
+
+    await Promise.resolve();
+    expect(mockUpdateRevision).not.toHaveBeenCalled();
   });
 
   it('polls only after thirty seconds without a revision-bearing response', async () => {

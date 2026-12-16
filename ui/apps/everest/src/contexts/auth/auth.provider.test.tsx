@@ -61,17 +61,28 @@ vi.mock('api/api', () => ({
 const mockRefreshSession = vi.fn();
 const mockGetAccessToken = vi.fn();
 const mockGetAccessTokenExpiry = vi.fn();
+const mockClearAuthorizationSession = vi.fn(() => Promise.resolve());
+const mockCommitSsoAccessToken = vi.fn<
+  (token: string, lifecycleVersion: number) => boolean
+>(() => true);
 
 vi.mock('api/session-token', () => ({
-  setAccessToken: vi.fn(),
-  setSsoAccessToken: vi.fn(),
+  beginAuthorizationSession: vi.fn(() => 1),
+  commitAccessToken: vi.fn(() => true),
+  commitSsoAccessToken: (token: string, lifecycleVersion: number) =>
+    mockCommitSsoAccessToken(token, lifecycleVersion),
   getAccessToken: (...args: unknown[]) => mockGetAccessToken(...args),
+  getAuthToken: () =>
+    mockGetAccessToken() || localStorage.getItem('everestToken'),
+  getAuthorizationLifecycleVersion: vi.fn(() => 1),
+  isAuthorizationLifecycleCurrent: vi.fn(() => true),
   getAuthorizationSessionGeneration: vi.fn(() => 0),
   getAccessTokenExpiry: (...args: unknown[]) =>
     mockGetAccessTokenExpiry(...args),
   clearAccessToken: vi.fn(),
-  clearAuthorizationSession: vi.fn(),
+  clearAuthorizationSession: () => mockClearAuthorizationSession(),
   refreshSession: (...args: unknown[]) => mockRefreshSession(...args),
+  renewSession: vi.fn(() => Promise.resolve('everest-jwt')),
   setSsoTokenRefresher: vi.fn(),
   subscribeAuthorizationSession: vi.fn(() => vi.fn()),
 }));
@@ -249,8 +260,50 @@ describe('AuthProvider — proactive refresh timer', () => {
 describe('AuthProvider — SSO renewal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCommitSsoAccessToken.mockReturnValue(true);
     mockGetAccessToken.mockReturnValue(null);
     mockRefreshSession.mockResolvedValue(null);
+  });
+
+  it('waits for a pending credential rotation before revoking logout', async () => {
+    let finishClear: (() => void) | undefined;
+    mockClearAuthorizationSession.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishClear = resolve;
+        })
+    );
+    mockGetAccessToken.mockReturnValue('access-token');
+    const { api } = await import('api/api');
+    vi.mocked(api.post).mockResolvedValue({ data: {} });
+
+    render(
+      <Provider>
+        <AuthContext.Consumer>
+          {({ logout }) => (
+            <button onClick={() => void logout()}>Log out</button>
+          )}
+        </AuthContext.Consumer>
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Log out' })).toBeVisible()
+    );
+    vi.mocked(api.post).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+
+    expect(api.post).not.toHaveBeenCalled();
+    finishClear?.();
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        '/auth/revoke',
+        {},
+        {
+          headers: { Authorization: 'Bearer access-token' },
+        }
+      )
+    );
   });
 
   it('exchanges the IdP ID token, not the access token', async () => {
@@ -289,6 +342,36 @@ describe('AuthProvider — SSO renewal', () => {
       })
     );
     expect(mockInvalidateSelfAccessReviews).not.toHaveBeenCalled();
+  });
+
+  it('drops an SSO renewal that completes after session invalidation', async () => {
+    const { api } = await import('api/api');
+    const { setSsoTokenRefresher } = await import('api/session-token');
+    mockCommitSsoAccessToken.mockReturnValue(false);
+    vi.mocked(api.post).mockResolvedValue({
+      data: { access_token: 'late-everest-jwt' },
+    });
+    mockUserManager.signinSilent.mockResolvedValue({
+      id_token: 'idp-id-token',
+    });
+
+    render(
+      <Provider oidcConfig={{ authority: 'https://idp', clientId: 'everest' }}>
+        <div />
+      </Provider>
+    );
+    const refresher = vi
+      .mocked(setSsoTokenRefresher)
+      .mock.calls.map(([fn]) => fn)
+      .find((fn) => fn !== null);
+
+    await act(async () => {
+      await expect(refresher?.()).resolves.toBeNull();
+    });
+    expect(mockCommitSsoAccessToken).toHaveBeenCalledWith(
+      'late-everest-jwt',
+      1
+    );
   });
 });
 

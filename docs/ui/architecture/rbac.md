@@ -157,6 +157,15 @@ at least for `Retry-After`.
 - Logout, login, or an issuer/subject/group change is different: active work is
   aborted, old promises are rejected, and all session cache is cleared. Answers
   from the previous session are never reused.
+- Async credential work uses the same session-lifecycle fence as review work.
+  A token refresh or SSO exchange commits only into the lifecycle that started
+  it. Logout aborts and drains an internal refresh before revoking the rotated
+  cookie; a late SSO exchange is allowed to finish, but cannot restore a cleared
+  session. API responses and revision snapshots also publish only for the
+  lifecycle in which their request started.
+- This client-side fence prevents stale writes in one tab. Revoking a refresh
+  that is rotated concurrently by another tab still depends on the server's
+  refresh-token revocation semantics.
 
 ## UI behavior
 

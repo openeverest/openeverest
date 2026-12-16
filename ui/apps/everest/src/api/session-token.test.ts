@@ -26,13 +26,15 @@ vi.mock('axios', () => ({
 const {
   refreshSession,
   renewSession,
+  beginAuthorizationSession,
+  getAuthorizationLifecycleVersion,
+  commitAccessToken,
+  commitSsoAccessToken,
   setSsoTokenRefresher,
-  setAccessToken,
   getAccessToken,
   clearAccessToken,
   clearAuthorizationSession,
   getAuthorizationSessionGeneration,
-  setSsoAccessToken,
   subscribeAuthorizationSession,
   subscribeAuthorizationCredential,
 } = await import('./session-token');
@@ -42,10 +44,23 @@ const jwt = (claims: Record<string, unknown>) =>
     JSON.stringify(claims)
   )}.signature`;
 
+const setAccessToken = (token: string, expiresInSeconds: number) => {
+  commitAccessToken(
+    token,
+    expiresInSeconds,
+    getAuthorizationLifecycleVersion()
+  );
+};
+
+const setSsoAccessToken = (token: string) => {
+  commitSsoAccessToken(token, getAuthorizationLifecycleVersion());
+};
+
 describe('session-token', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     mockPost.mockReset();
-    clearAuthorizationSession();
+    await clearAuthorizationSession();
+    beginAuthorizationSession();
     setSsoTokenRefresher(null);
   });
 
@@ -209,6 +224,69 @@ describe('session-token', () => {
   });
 
   describe('refreshSession — single-flight', () => {
+    it('aborts and drains an internal refresh when the session ends', async () => {
+      let signal: AbortSignal | undefined;
+      mockPost.mockImplementationOnce(
+        (_url: string, _body: unknown, config: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            signal = config.signal;
+            signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'));
+            });
+          })
+      );
+
+      const refresh = refreshSession();
+      await clearAuthorizationSession();
+
+      expect(signal?.aborted).toBe(true);
+      await expect(refresh).resolves.toBeNull();
+    });
+
+    it('does not commit a refresh completed after the session ended', async () => {
+      let finishRefresh: ((value: unknown) => void) | undefined;
+      mockPost.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRefresh = resolve;
+          })
+      );
+
+      const refresh = refreshSession();
+      const endedSession = clearAuthorizationSession();
+      finishRefresh?.({
+        data: {
+          access_token: 'stale-token',
+          token_type: 'Bearer',
+          expires_in: 900,
+        },
+      });
+      await endedSession;
+
+      await expect(refresh).resolves.toBeNull();
+      expect(getAccessToken()).toBeNull();
+    });
+
+    it('does not let an old refresh failure clear a newer login', async () => {
+      let failRefresh: ((error: Error) => void) | undefined;
+      mockPost.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject;
+          })
+      );
+
+      const refresh = refreshSession();
+      const endedSession = clearAuthorizationSession();
+      beginAuthorizationSession();
+      setAccessToken('new-session-token', 900);
+      failRefresh?.(new Error('old refresh failed'));
+      await endedSession;
+
+      await expect(refresh).resolves.toBeNull();
+      expect(getAccessToken()).toBe('new-session-token');
+    });
+
     it('deduplicates concurrent calls into a single network request', async () => {
       mockPost.mockResolvedValueOnce({
         data: {
@@ -320,14 +398,55 @@ describe('session-token', () => {
     });
 
     it('reuses an SSO token that already replaced the rejected one', async () => {
-      localStorage.setItem('everestToken', 'renewed-by-other-tab');
+      const oldToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+      });
+      const newToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+        jti: 'rotated',
+      });
+      localStorage.setItem('everestToken', newToken);
       const ssoRefresher = vi.fn();
       setSsoTokenRefresher(ssoRefresher);
 
-      await expect(renewSession('expired-sso-token')).resolves.toBe(
-        'renewed-by-other-tab'
-      );
+      await expect(renewSession(oldToken)).resolves.toBe(newToken);
       expect(ssoRefresher).not.toHaveBeenCalled();
+    });
+
+    it('does not reuse a token from a different authorization identity', async () => {
+      const oldToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+      });
+      const newToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'bob',
+        groups: ['operators'],
+      });
+      localStorage.setItem('everestToken', newToken);
+      const ssoRefresher = vi.fn();
+      setSsoTokenRefresher(ssoRefresher);
+
+      await expect(renewSession(oldToken)).resolves.toBeNull();
+      expect(ssoRefresher).not.toHaveBeenCalled();
+    });
+
+    it('rejects an SSO token committed after session invalidation', () => {
+      const lifecycleVersion = getAuthorizationLifecycleVersion();
+
+      void clearAuthorizationSession();
+
+      expect(commitSsoAccessToken('late-token', lifecycleVersion)).toBe(false);
+      expect(localStorage.getItem('everestToken')).toBeNull();
     });
   });
 });

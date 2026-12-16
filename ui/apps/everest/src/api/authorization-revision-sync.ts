@@ -18,6 +18,7 @@ import {
   type AuthorizationRevisionChangeSource,
 } from './authorization-revision-source';
 import {
+  getAuthorizationLifecycleVersion,
   getAuthToken,
   renewSession,
   subscribeAuthorizationCredential,
@@ -30,6 +31,7 @@ const AUTHORIZATION_SNAPSHOT_URL = '/v1/authorization/revision';
 
 interface RevisionSnapshotRequest {
   token: string;
+  lifecycleVersion: number;
   controller: AbortController;
   promise: Promise<void>;
 }
@@ -91,13 +93,18 @@ const refreshAuthorizationRevision = async () => {
   if (!token) {
     return;
   }
-  if (snapshotRequest?.token === token) {
+  const lifecycleVersion = getAuthorizationLifecycleVersion();
+  if (
+    snapshotRequest?.token === token &&
+    snapshotRequest.lifecycleVersion === lifecycleVersion
+  ) {
     return snapshotRequest.promise;
   }
   snapshotRequest?.controller.abort();
   const controller = new AbortController();
   const request: RevisionSnapshotRequest = {
     token,
+    lifecycleVersion,
     controller,
     promise: Promise.resolve(),
   };
@@ -110,6 +117,14 @@ const refreshAuthorizationRevision = async () => {
         },
         signal: controller.signal,
       });
+      if (
+        !started ||
+        snapshotRequest !== request ||
+        getAuthorizationLifecycleVersion() !== request.lifecycleVersion ||
+        getAuthToken() !== request.token
+      ) {
+        return;
+      }
       if (response.status === 401) {
         await renewSession(token);
         return;
@@ -124,6 +139,12 @@ const refreshAuthorizationRevision = async () => {
       }
       snapshotEtag = response.headers.get('ETag');
       const revision = await readRevision(response);
+      if (
+        getAuthorizationLifecycleVersion() !== request.lifecycleVersion ||
+        getAuthToken() !== request.token
+      ) {
+        return;
+      }
       observeSnapshotRevision(revision, 'snapshot');
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -133,8 +154,8 @@ const refreshAuthorizationRevision = async () => {
     } finally {
       if (snapshotRequest === request) {
         snapshotRequest = null;
+        scheduleSnapshot();
       }
-      scheduleSnapshot();
     }
   })();
   snapshotRequest = request;

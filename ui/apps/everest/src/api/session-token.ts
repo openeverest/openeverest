@@ -36,6 +36,8 @@ const authClient = axios.create({ baseURL: '/v1/', withCredentials: true });
 
 let accessToken: string | null = null;
 let accessTokenExpiry: number | null = null; // epoch ms
+let authorizationLifecycleVersion = 0;
+let authorizationSessionActive = true;
 let authorizationSessionGeneration = 0;
 let authorizationIdentityKey: string | null = null;
 const authorizationSessionSubscribers = new Set<(generation: number) => void>();
@@ -88,11 +90,36 @@ const syncAuthorizationIdentity = () => {
   }
 };
 
-export const setAccessToken = (token: string, expiresInSeconds: number) => {
+const setAccessToken = (token: string, expiresInSeconds: number) => {
   accessToken = token;
   accessTokenExpiry = Date.now() + expiresInSeconds * 1000;
+  authorizationSessionActive = true;
   syncAuthorizationIdentity();
   authorizationCredentialSubscribers.forEach((subscriber) => subscriber());
+};
+
+export const getAuthorizationLifecycleVersion = () =>
+  authorizationLifecycleVersion;
+
+export const isAuthorizationLifecycleCurrent = (version: number) =>
+  authorizationSessionActive && version === authorizationLifecycleVersion;
+
+export const commitAccessToken = (
+  token: string,
+  expiresInSeconds: number,
+  lifecycleVersion: number
+) => {
+  if (!isAuthorizationLifecycleCurrent(lifecycleVersion)) {
+    return false;
+  }
+  setAccessToken(token, expiresInSeconds);
+  return true;
+};
+
+export const beginAuthorizationSession = () => {
+  authorizationLifecycleVersion++;
+  authorizationSessionActive = true;
+  return authorizationLifecycleVersion;
 };
 
 export const getAccessToken = () => accessToken;
@@ -117,15 +144,39 @@ export const getAuthorizationSessionGeneration = (): number => {
   return authorizationSessionGeneration;
 };
 
-export const setSsoAccessToken = (token: string) => {
+const setSsoAccessToken = (token: string) => {
   localStorage.setItem('everestToken', token);
+  authorizationSessionActive = true;
   syncAuthorizationIdentity();
   authorizationCredentialSubscribers.forEach((subscriber) => subscriber());
 };
 
-export const clearAuthorizationSession = () => {
+export const commitSsoAccessToken = (
+  token: string,
+  lifecycleVersion: number
+) => {
+  if (!isAuthorizationLifecycleCurrent(lifecycleVersion)) {
+    return false;
+  }
+  setSsoAccessToken(token);
+  return true;
+};
+
+let refreshPromise: Promise<string | null> | null = null;
+let refreshController: AbortController | null = null;
+let ssoRefreshPromise: Promise<string | null> | null = null;
+
+export const clearAuthorizationSession = async () => {
+  const pendingRefresh = refreshPromise;
+  authorizationLifecycleVersion++;
+  authorizationSessionActive = false;
+  refreshController?.abort();
+  refreshController = null;
+  refreshPromise = null;
+  ssoRefreshPromise = null;
   localStorage.removeItem('everestToken');
   clearAccessToken();
+  await pendingRefresh;
 };
 
 export const subscribeAuthorizationSession = (
@@ -140,31 +191,51 @@ export const subscribeAuthorizationCredential = (subscriber: () => void) => {
   return () => authorizationCredentialSubscribers.delete(subscriber);
 };
 
-let refreshPromise: Promise<string | null> | null = null;
-
 // Exchanges the refresh token cookie for a new token pair (single-flight: all
 // concurrent callers share one request). The refresh token is rotated by the
 // server. Returns the new access token, or null if the session cannot be
 // refreshed.
 export const refreshSession = (): Promise<string | null> => {
+  if (!authorizationSessionActive) {
+    return Promise.resolve(null);
+  }
   if (!refreshPromise) {
+    const lifecycleVersion = authorizationLifecycleVersion;
+    const controller = new AbortController();
+    refreshController = controller;
     const payload: AuthTokenRequest = {
       grant_type: 'refresh_token',
       refresh_token_delivery: 'cookie',
     };
-    refreshPromise = authClient
-      .post<AuthTokenResponse>('/auth/token', payload)
-      .then(({ data }) => {
-        setAccessToken(data.access_token, data.expires_in);
-        return data.access_token;
+    const request = authClient
+      .post<AuthTokenResponse>('/auth/token', payload, {
+        signal: controller.signal,
       })
-      .catch(() => {
-        clearAccessToken();
+      .then(({ data }) => {
+        if (
+          commitAccessToken(
+            data.access_token,
+            data.expires_in,
+            lifecycleVersion
+          )
+        ) {
+          return data.access_token;
+        }
         return null;
       })
-      .finally(() => {
-        refreshPromise = null;
+      .catch(() => {
+        if (isAuthorizationLifecycleCurrent(lifecycleVersion)) {
+          clearAccessToken();
+        }
+        return null;
       });
+    const trackedRequest = request.finally(() => {
+      if (refreshPromise === trackedRequest) {
+        refreshPromise = null;
+        refreshController = null;
+      }
+    });
+    refreshPromise = trackedRequest;
   }
   return refreshPromise;
 };
@@ -173,7 +244,6 @@ export const refreshSession = (): Promise<string | null> => {
 type TokenRefresher = () => Promise<string | null>;
 
 let ssoTokenRefresher: TokenRefresher | null = null;
-let ssoRefreshPromise: Promise<string | null> | null = null;
 
 // Registered by the auth provider when SSO is enabled, so that SSO sessions
 // renew their short-lived Everest JWT through the IdP instead of logging out.
@@ -187,18 +257,38 @@ export const setSsoTokenRefresher = (fn: TokenRefresher | null) => {
 export const renewSession = (
   rejectedToken?: string
 ): Promise<string | null> => {
+  if (!authorizationSessionActive) {
+    return Promise.resolve(null);
+  }
+  const currentToken = getAuthToken();
+  if (rejectedToken && !currentToken) {
+    return Promise.resolve(null);
+  }
+  if (rejectedToken && currentToken && currentToken !== rejectedToken) {
+    const currentIdentity = identityKeyFromToken(currentToken);
+    return currentIdentity !== null &&
+      currentIdentity === identityKeyFromToken(rejectedToken)
+      ? Promise.resolve(currentToken)
+      : Promise.resolve(null);
+  }
   if (accessToken || !ssoTokenRefresher) {
     return refreshSession();
   }
-  // Another tab or an earlier renewal may already have replaced the rejected token.
-  const currentToken = localStorage.getItem('everestToken');
-  if (currentToken && rejectedToken && currentToken !== rejectedToken) {
-    return Promise.resolve(currentToken);
-  }
   if (!ssoRefreshPromise) {
-    ssoRefreshPromise = ssoTokenRefresher().finally(() => {
-      ssoRefreshPromise = null;
-    });
+    const lifecycleVersion = authorizationLifecycleVersion;
+    const request = ssoTokenRefresher();
+    const trackedRequest = request
+      .then((token) =>
+        token && isAuthorizationLifecycleCurrent(lifecycleVersion)
+          ? token
+          : null
+      )
+      .finally(() => {
+        if (ssoRefreshPromise === trackedRequest) {
+          ssoRefreshPromise = null;
+        }
+      });
+    ssoRefreshPromise = trackedRequest;
   }
   return ssoRefreshPromise;
 };

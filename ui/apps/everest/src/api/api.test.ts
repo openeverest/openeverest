@@ -18,6 +18,8 @@ import { api, addApiErrorInterceptor, removeApiErrorInterceptor } from './api';
 // Mock session-token module
 vi.mock('./session-token', () => ({
   getAuthToken: vi.fn(() => 'valid-token'),
+  getAuthorizationLifecycleVersion: vi.fn(() => 1),
+  isAuthorizationLifecycleCurrent: vi.fn(() => true),
   renewSession: vi.fn(),
 }));
 
@@ -37,12 +39,14 @@ vi.mock('./authorization-revision-sync', () => ({
 }));
 
 import { renewSession } from './session-token';
+import { isAuthorizationLifecycleCurrent } from './session-token';
 import { enqueueSnackbar } from 'notistack';
 
 type AdapterConfig = {
   url?: string;
   headers?: Record<string, string>;
   retriedAfterRefresh?: boolean;
+  authorizationLifecycleVersion?: number;
 };
 
 const buildAxiosError = (
@@ -69,6 +73,7 @@ describe('api interceptor', () => {
     adapterMock.mockReset();
     api.defaults.adapter = adapterMock as never;
     vi.clearAllMocks();
+    vi.mocked(isAuthorizationLifecycleCurrent).mockReturnValue(true);
     addApiErrorInterceptor();
   });
 
@@ -106,6 +111,24 @@ describe('api interceptor', () => {
   });
 
   describe('retry for non-auth 401s', () => {
+    it('does not renew or retry a response from a previous session', async () => {
+      vi.mocked(isAuthorizationLifecycleCurrent).mockReturnValue(false);
+      adapterMock.mockImplementation((config: AdapterConfig) =>
+        Promise.reject(
+          buildAxiosError(
+            { ...config, authorizationLifecycleVersion: 1 },
+            401,
+            'invalid or expired jwt'
+          )
+        )
+      );
+
+      await api.get('/data').catch(() => {});
+
+      expect(renewSession).not.toHaveBeenCalled();
+      expect(adapterMock).toHaveBeenCalledTimes(1);
+    });
+
     it('attempts refresh and retries original request on 401', async () => {
       vi.mocked(renewSession).mockResolvedValueOnce('new-token');
 
