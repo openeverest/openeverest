@@ -438,6 +438,24 @@ func (e ClusterInstancePresetSpecMonitoringDestinationsDestinationRefKind) Valid
 	}
 }
 
+// Defines values for ClusterInstancePresetSpecMonitoringSourcesLogsPolicy.
+const (
+	ClusterInstancePresetSpecMonitoringSourcesLogsPolicyAlways   ClusterInstancePresetSpecMonitoringSourcesLogsPolicy = "Always"
+	ClusterInstancePresetSpecMonitoringSourcesLogsPolicyOnDemand ClusterInstancePresetSpecMonitoringSourcesLogsPolicy = "OnDemand"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecMonitoringSourcesLogsPolicy enum.
+func (e ClusterInstancePresetSpecMonitoringSourcesLogsPolicy) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecMonitoringSourcesLogsPolicyAlways:
+		return true
+	case ClusterInstancePresetSpecMonitoringSourcesLogsPolicyOnDemand:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClusterInstancePresetSpecMonitoringSourcesMetricsPolicy.
 const (
 	ClusterInstancePresetSpecMonitoringSourcesMetricsPolicyAlways   ClusterInstancePresetSpecMonitoringSourcesMetricsPolicy = "Always"
@@ -669,6 +687,24 @@ func (e InstanceSpecMonitoringDestinationsDestinationRefKind) Valid() bool {
 	}
 }
 
+// Defines values for InstanceSpecMonitoringSourcesLogsPolicy.
+const (
+	InstanceSpecMonitoringSourcesLogsPolicyAlways   InstanceSpecMonitoringSourcesLogsPolicy = "Always"
+	InstanceSpecMonitoringSourcesLogsPolicyOnDemand InstanceSpecMonitoringSourcesLogsPolicy = "OnDemand"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecMonitoringSourcesLogsPolicy enum.
+func (e InstanceSpecMonitoringSourcesLogsPolicy) Valid() bool {
+	switch e {
+	case InstanceSpecMonitoringSourcesLogsPolicyAlways:
+		return true
+	case InstanceSpecMonitoringSourcesLogsPolicyOnDemand:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceSpecMonitoringSourcesMetricsPolicy.
 const (
 	InstanceSpecMonitoringSourcesMetricsPolicyAlways   InstanceSpecMonitoringSourcesMetricsPolicy = "Always"
@@ -759,6 +795,24 @@ func (e InstanceStatusMonitoringDestinationsMode) Valid() bool {
 	case InstanceStatusMonitoringDestinationsModeExtensionManaged:
 		return true
 	case InstanceStatusMonitoringDestinationsModeProviderManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceStatusMonitoringSourcesLogsFormat.
+const (
+	InstanceStatusMonitoringSourcesLogsFormatJSON InstanceStatusMonitoringSourcesLogsFormat = "JSON"
+	InstanceStatusMonitoringSourcesLogsFormatText InstanceStatusMonitoringSourcesLogsFormat = "Text"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStatusMonitoringSourcesLogsFormat enum.
+func (e InstanceStatusMonitoringSourcesLogsFormat) Valid() bool {
+	switch e {
+	case InstanceStatusMonitoringSourcesLogsFormatJSON:
+		return true
+	case InstanceStatusMonitoringSourcesLogsFormatText:
 		return true
 	default:
 		return false
@@ -945,6 +999,24 @@ const (
 func (e InstancePresetSpecMonitoringDestinationsDestinationRefKind) Valid() bool {
 	switch e {
 	case InstancePresetSpecMonitoringDestinationsDestinationRefKindMonitoringDestination:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePresetSpecMonitoringSourcesLogsPolicy.
+const (
+	InstancePresetSpecMonitoringSourcesLogsPolicyAlways   InstancePresetSpecMonitoringSourcesLogsPolicy = "Always"
+	InstancePresetSpecMonitoringSourcesLogsPolicyOnDemand InstancePresetSpecMonitoringSourcesLogsPolicy = "OnDemand"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecMonitoringSourcesLogsPolicy enum.
+func (e InstancePresetSpecMonitoringSourcesLogsPolicy) Valid() bool {
+	switch e {
+	case InstancePresetSpecMonitoringSourcesLogsPolicyAlways:
+		return true
+	case InstancePresetSpecMonitoringSourcesLogsPolicyOnDemand:
 		return true
 	default:
 		return false
@@ -1191,6 +1263,24 @@ func (e ProviderSpecMonitoringComponentTypesConnection) Valid() bool {
 	case ProviderSpecMonitoringComponentTypesConnectionNone:
 		return true
 	case ProviderSpecMonitoringComponentTypesConnectionSupported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProviderSpecMonitoringComponentTypesLogsSource.
+const (
+	ProviderSpecMonitoringComponentTypesLogsSourceNative  ProviderSpecMonitoringComponentTypesLogsSource = "Native"
+	ProviderSpecMonitoringComponentTypesLogsSourceSidecar ProviderSpecMonitoringComponentTypesLogsSource = "Sidecar"
+)
+
+// Valid indicates whether the value is a known member of the ProviderSpecMonitoringComponentTypesLogsSource enum.
+func (e ProviderSpecMonitoringComponentTypesLogsSource) Valid() bool {
+	switch e {
+	case ProviderSpecMonitoringComponentTypesLogsSourceNative:
+		return true
+	case ProviderSpecMonitoringComponentTypesLogsSourceSidecar:
 		return true
 	default:
 		return false
@@ -3354,6 +3444,20 @@ type ClusterInstancePreset struct {
 			// Sources Sources configures the monitoring sources the Instance runs whether or
 			// not a destination needs them.
 			Sources *struct {
+				// Logs Logs configures the Instance's log streams.
+				Logs *struct {
+					// Policy Policy says when the provider runs the tailers that stream the
+					// file-based logs (logs.source: Sidecar) of the Instance's components.
+					// OnDemand runs them while a destination's class consumes logs. Always
+					// runs them without a destination, for log collectors that OpenEverest
+					// does not configure. Logs a component already writes to its containers'
+					// stdout (logs.source: Native) are published whatever the policy. Which
+					// logs the engine writes (e.g. the slow log) stays with the engine
+					// configuration. The streams being written are listed in
+					// status.monitoring.sources.logs.
+					Policy *ClusterInstancePresetSpecMonitoringSourcesLogsPolicy `json:"policy,omitempty"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics configures the Instance's OpenMetrics endpoints.
 				Metrics *struct {
 					// Policy Policy says when the provider runs the exporters and turns on the
@@ -3525,6 +3629,17 @@ type ClusterInstancePresetSpecMaintenanceAutoApproveUpTo string
 
 // ClusterInstancePresetSpecMonitoringDestinationsDestinationRefKind Kind of the referenced object.
 type ClusterInstancePresetSpecMonitoringDestinationsDestinationRefKind string
+
+// ClusterInstancePresetSpecMonitoringSourcesLogsPolicy Policy says when the provider runs the tailers that stream the
+// file-based logs (logs.source: Sidecar) of the Instance's components.
+// OnDemand runs them while a destination's class consumes logs. Always
+// runs them without a destination, for log collectors that OpenEverest
+// does not configure. Logs a component already writes to its containers'
+// stdout (logs.source: Native) are published whatever the policy. Which
+// logs the engine writes (e.g. the slow log) stays with the engine
+// configuration. The streams being written are listed in
+// status.monitoring.sources.logs.
+type ClusterInstancePresetSpecMonitoringSourcesLogsPolicy string
 
 // ClusterInstancePresetSpecMonitoringSourcesMetricsPolicy Policy says when the provider runs the exporters and turns on the
 // optional metrics endpoints of the Instance's components. OnDemand runs
@@ -4756,6 +4871,20 @@ type Instance struct {
 			// Sources Sources configures the monitoring sources the Instance runs whether or
 			// not a destination needs them.
 			Sources *struct {
+				// Logs Logs configures the Instance's log streams.
+				Logs *struct {
+					// Policy Policy says when the provider runs the tailers that stream the
+					// file-based logs (logs.source: Sidecar) of the Instance's components.
+					// OnDemand runs them while a destination's class consumes logs. Always
+					// runs them without a destination, for log collectors that OpenEverest
+					// does not configure. Logs a component already writes to its containers'
+					// stdout (logs.source: Native) are published whatever the policy. Which
+					// logs the engine writes (e.g. the slow log) stays with the engine
+					// configuration. The streams being written are listed in
+					// status.monitoring.sources.logs.
+					Policy *InstanceSpecMonitoringSourcesLogsPolicy `json:"policy,omitempty"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics configures the Instance's OpenMetrics endpoints.
 				Metrics *struct {
 					// Policy Policy says when the provider runs the exporters and turns on the
@@ -5082,6 +5211,38 @@ type Instance struct {
 					Labels *map[string]string `json:"labels,omitempty"`
 				} `json:"identity,omitempty"`
 
+				// Logs Logs lists the log streams that are currently being written.
+				Logs *[]struct {
+					// Component Component is the Instance component name (e.g. "engine", "proxy").
+					Component string `json:"component"`
+
+					// Container Container is the name of the container whose stdout and stderr carry
+					// the stream.
+					Container string `json:"container"`
+
+					// Format Format is how each record is encoded: JSON or Text.
+					Format InstanceStatusMonitoringSourcesLogsFormat `json:"format"`
+
+					// Kind Kind is the kind of the component's type
+					// (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+					// A provider may leave it empty; a stream it computes with another kind
+					// is not published.
+					Kind string `json:"kind"`
+
+					// MultilineStart MultilineStart is a regular expression (RE2) matching the first line
+					// of a record, for Text records that span several lines. Empty means
+					// one record per line. Only allowed with format Text.
+					MultilineStart *string `json:"multilineStart,omitempty"`
+
+					// PodSelector PodSelector selects the pods writing the stream.
+					PodSelector map[string]string `json:"podSelector"`
+
+					// Types Types lists what the stream carries. Until records can split a
+					// container, destinations receive the entire stream and therefore need to
+					// accept every sensitive type it lists.
+					Types []string `json:"types"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics lists the OpenMetrics endpoints that are currently serving.
 				Metrics *[]struct {
 					// Auth Auth names the credential profile the scraper must authenticate with.
@@ -5268,6 +5429,17 @@ type InstanceSpecMaintenanceAutoApproveUpTo string
 // InstanceSpecMonitoringDestinationsDestinationRefKind Kind of the referenced object.
 type InstanceSpecMonitoringDestinationsDestinationRefKind string
 
+// InstanceSpecMonitoringSourcesLogsPolicy Policy says when the provider runs the tailers that stream the
+// file-based logs (logs.source: Sidecar) of the Instance's components.
+// OnDemand runs them while a destination's class consumes logs. Always
+// runs them without a destination, for log collectors that OpenEverest
+// does not configure. Logs a component already writes to its containers'
+// stdout (logs.source: Native) are published whatever the policy. Which
+// logs the engine writes (e.g. the slow log) stays with the engine
+// configuration. The streams being written are listed in
+// status.monitoring.sources.logs.
+type InstanceSpecMonitoringSourcesLogsPolicy string
+
 // InstanceSpecMonitoringSourcesMetricsPolicy Policy says when the provider runs the exporters and turns on the
 // optional metrics endpoints of the Instance's components. OnDemand runs
 // them while a destination's class needs metrics. Always runs them
@@ -5298,6 +5470,9 @@ type InstanceStatusMonitoringSourcesConnectionsPort1 = string
 type Instance_Status_Monitoring_Sources_Connections_Port struct {
 	union json.RawMessage
 }
+
+// InstanceStatusMonitoringSourcesLogsFormat Format is how each record is encoded: JSON or Text.
+type InstanceStatusMonitoringSourcesLogsFormat string
 
 // InstanceStatusMonitoringSourcesMetricsPort0 defines model for .
 type InstanceStatusMonitoringSourcesMetricsPort0 = int
@@ -6435,6 +6610,20 @@ type InstancePreset struct {
 			// Sources Sources configures the monitoring sources the Instance runs whether or
 			// not a destination needs them.
 			Sources *struct {
+				// Logs Logs configures the Instance's log streams.
+				Logs *struct {
+					// Policy Policy says when the provider runs the tailers that stream the
+					// file-based logs (logs.source: Sidecar) of the Instance's components.
+					// OnDemand runs them while a destination's class consumes logs. Always
+					// runs them without a destination, for log collectors that OpenEverest
+					// does not configure. Logs a component already writes to its containers'
+					// stdout (logs.source: Native) are published whatever the policy. Which
+					// logs the engine writes (e.g. the slow log) stays with the engine
+					// configuration. The streams being written are listed in
+					// status.monitoring.sources.logs.
+					Policy *InstancePresetSpecMonitoringSourcesLogsPolicy `json:"policy,omitempty"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics configures the Instance's OpenMetrics endpoints.
 				Metrics *struct {
 					// Policy Policy says when the provider runs the exporters and turns on the
@@ -6606,6 +6795,17 @@ type InstancePresetSpecMaintenanceAutoApproveUpTo string
 
 // InstancePresetSpecMonitoringDestinationsDestinationRefKind Kind of the referenced object.
 type InstancePresetSpecMonitoringDestinationsDestinationRefKind string
+
+// InstancePresetSpecMonitoringSourcesLogsPolicy Policy says when the provider runs the tailers that stream the
+// file-based logs (logs.source: Sidecar) of the Instance's components.
+// OnDemand runs them while a destination's class consumes logs. Always
+// runs them without a destination, for log collectors that OpenEverest
+// does not configure. Logs a component already writes to its containers'
+// stdout (logs.source: Native) are published whatever the policy. Which
+// logs the engine writes (e.g. the slow log) stays with the engine
+// configuration. The streams being written are listed in
+// status.monitoring.sources.logs.
+type InstancePresetSpecMonitoringSourcesLogsPolicy string
 
 // InstancePresetSpecMonitoringSourcesMetricsPolicy Policy says when the provider runs the exporters and turns on the
 // optional metrics endpoints of the Instance's components. OnDemand runs
@@ -6851,10 +7051,28 @@ type MonitoringClass struct {
 				// means any kind.
 				Kinds *[]string `json:"kinds,omitempty"`
 
+				// Logs Logs requires the component to publish log streams
+				// (logs.source: Native or Sidecar).
+				Logs *bool `json:"logs,omitempty"`
+
 				// Metrics Metrics requires the component to expose OpenMetrics
 				// (metrics: Native or Exporter).
 				Metrics *bool `json:"metrics,omitempty"`
 			} `json:"requires,omitempty"`
+
+			// Signals Signals lists the source signals this class consumes when a provider
+			// publishes them, in addition to those Requires names. When omitted,
+			// the signals are those Requires names. Put a signal in Requires
+			// instead only when the class cannot work without every eligible
+			// provider publishing it: a class that merely can use logs lists them
+			// here, or it drops every provider without logs.
+			Signals *struct {
+				// Logs Logs consumes container log streams.
+				Logs *map[string]interface{} `json:"logs,omitempty"`
+
+				// Metrics Metrics consumes OpenMetrics endpoints.
+				Metrics *map[string]interface{} `json:"metrics,omitempty"`
+			} `json:"signals,omitempty"`
 		} `json:"extensionManaged,omitempty"`
 
 		// InstanceParametersSchema InstanceParametersSchema validates
@@ -7401,6 +7619,24 @@ type Provider struct {
 				// component over its native protocol, with the monitor credential.
 				Connection *ProviderSpecMonitoringComponentTypesConnection `json:"connection,omitempty"`
 
+				// Logs Logs describes the container log streams the component provides.
+				// Omitted when the component has none.
+				Logs *struct {
+					// Source Source states how the component's logs reach a container stream.
+					Source ProviderSpecMonitoringComponentTypesLogsSource `json:"source"`
+
+					// Types Types lists every kind of log that can appear in the component's
+					// streams. Consumers must explicitly select sensitive types.
+					Types []struct {
+						// Sensitive Sensitive excludes this type from an unfiltered destination.
+						Sensitive *bool `json:"sensitive,omitempty"`
+
+						// Type Type identifies the log using a shared name such as "audit", or an
+						// engine-specific name such as "postgresql/pgbackrest".
+						Type string `json:"type"`
+					} `json:"types"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics states how the component exposes OpenMetrics.
 				Metrics *ProviderSpecMonitoringComponentTypesMetrics `json:"metrics,omitempty"`
 
@@ -7584,6 +7820,9 @@ type Provider struct {
 // ProviderSpecMonitoringComponentTypesConnection Connection states whether monitoring agents can connect to the
 // component over its native protocol, with the monitor credential.
 type ProviderSpecMonitoringComponentTypesConnection string
+
+// ProviderSpecMonitoringComponentTypesLogsSource Source states how the component's logs reach a container stream.
+type ProviderSpecMonitoringComponentTypesLogsSource string
 
 // ProviderSpecMonitoringComponentTypesMetrics Metrics states how the component exposes OpenMetrics.
 type ProviderSpecMonitoringComponentTypesMetrics string

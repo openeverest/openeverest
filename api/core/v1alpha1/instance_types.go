@@ -1178,6 +1178,12 @@ const (
 	// ReasonMonitoringIntegrationUnsupported indicates the provider
 	// implements no monitoring interface, so no destination can be served.
 	ReasonMonitoringIntegrationUnsupported = "MonitoringIntegrationUnsupported"
+
+	// ReasonMonitoringSourcesRejected indicates the API server rejected the
+	// monitoring sources the provider computed, typically because the
+	// provider's runtime and the installed Instance CRD disagree; the
+	// previously published sources, or none, are kept instead.
+	ReasonMonitoringSourcesRejected = "MonitoringSourcesRejected"
 )
 
 // Reasons for the MonitoringReady condition, besides ReasonMonitoringPending
