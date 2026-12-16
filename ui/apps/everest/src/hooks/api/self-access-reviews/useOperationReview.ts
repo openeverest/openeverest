@@ -18,6 +18,7 @@ import type { OperationReviewRequest } from 'utils/self-access-reviews/self-acce
 import {
   useFreshSelfAccessReview,
   useSelfAccessReview,
+  useSelfAccessReviews,
   type SelfAccessReviewState,
 } from './useSelfAccessReview';
 
@@ -32,6 +33,7 @@ export interface OperationReview {
   answerKind: OperationReviewAnswerKind;
   // The answer in effect: fresh, or stale while it is revalidated.
   answer?: SelfAccessReviewAnswer;
+  effectiveAnswer?: SelfAccessReviewAnswer;
   decision?: NonNullable<SelfAccessReviewAnswer['decision']>;
   scope?: NonNullable<SelfAccessReviewAnswer['scope']>;
   isAllowed: boolean;
@@ -48,12 +50,10 @@ export interface OperationReview {
   ensureFresh: () => Promise<SelfAccessReviewAnswer>;
 }
 
-export const useOperationReview = (
-  request: OperationReviewRequest,
-  { enabled = true }: UseOperationReviewOptions = {}
+const toOperationReview = (
+  review: SelfAccessReviewState,
+  ensureFresh: () => Promise<SelfAccessReviewAnswer>
 ): OperationReview => {
-  const review = useSelfAccessReview(request, enabled);
-  const fresh = useFreshSelfAccessReview();
   const answer = review.state === 'answered' ? review.answer : undefined;
   const error =
     review.state === 'error'
@@ -73,6 +73,7 @@ export const useOperationReview = (
           ? 'scope'
           : 'none',
     answer,
+    effectiveAnswer: answer,
     decision,
     scope: answer?.scope,
     isAllowed: decision === 'allowed',
@@ -88,6 +89,26 @@ export const useOperationReview = (
       review.error instanceof SelfAccessReviewAnswerError
         ? review.error.answer.error
         : undefined,
-    ensureFresh: () => fresh(request),
+    ensureFresh,
   };
+};
+
+export const useOperationReview = (
+  request: OperationReviewRequest,
+  { enabled = true }: UseOperationReviewOptions = {}
+): OperationReview => {
+  const review = useSelfAccessReview(request, enabled);
+  const fresh = useFreshSelfAccessReview();
+  return toOperationReview(review, () => fresh(request));
+};
+
+export const useOperationReviews = (
+  requests: OperationReviewRequest[],
+  { enabled = true }: UseOperationReviewOptions = {}
+): OperationReview[] => {
+  const reviews = useSelfAccessReviews(requests, enabled);
+  const fresh = useFreshSelfAccessReview();
+  return reviews.map((review, index) =>
+    toOperationReview(review, () => fresh(requests[index]))
+  );
 };
