@@ -114,7 +114,7 @@ const addMinutes = (minutes: number[], minute: number) =>
   });
 
 const addDayOfMonth = (dayOfMonth: any[], day: number) => {
-  if (dayOfMonth.length > 30) return dayOfMonth;
+  if (day === 0 || dayOfMonth.length > 30) return dayOfMonth;
   return dayOfMonth.map((n) => {
     const d = n + day;
     if (d > 31 || n === 'L') return 1;
