@@ -16,7 +16,10 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from 'api/api';
-import { invalidateAuthorizationReviews } from 'api/authorization-revision-source';
+import {
+  invalidateAuthorizationReviews,
+  updateAuthorizationReviewRevision,
+} from 'api/authorization-revision-source';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import { invalidateSelfAccessReviews } from 'utils/self-access-reviews/self-access-reviews';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
@@ -128,9 +131,7 @@ describe('useSelfAccessReview', () => {
         },
       });
     });
-    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3), {
-      timeout: 3_000,
-    });
+    expect(api.post).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(result.current.answer?.scope).toBe('none'), {
       timeout: 3_000,
     });
@@ -351,6 +352,39 @@ describe('useSelfAccessReview', () => {
       retryable: false,
     });
     expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops retrying a recoverable item error after a bounded number of attempts', async () => {
+    updateAuthorizationReviewRevision('revision-a', 'snapshot');
+    vi.mocked(api.post).mockImplementation((_, body) => {
+      if (!isReviewRequest(body)) {
+        throw new Error('Expected a self-access review request');
+      }
+      return Promise.resolve({
+        data: {
+          revision: 'revision-a',
+          items: [
+            {
+              id: body.items[0].id,
+              decision: 'error',
+              error: {
+                reason: 'Unavailable',
+                message: 'policy still unavailable',
+              },
+            },
+          ],
+        },
+      });
+    });
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.state).toBe('error'), {
+      timeout: 5_000,
+    });
+    expect(api.post).toHaveBeenCalledTimes(3);
   });
 
   it('refetches a revisionless answer after the last observer unmounts', async () => {

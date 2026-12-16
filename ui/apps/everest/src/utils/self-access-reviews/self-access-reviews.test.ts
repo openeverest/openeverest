@@ -245,6 +245,29 @@ describe('SelfAccessReviewClient', () => {
     expect(transport).toHaveBeenCalledTimes(3);
   });
 
+  it('releases the scheduler when one transport request never settles', async () => {
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockImplementation((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () => 1,
+      requestTimeoutMs: 10,
+      wait: async () => {},
+    });
+
+    const first = reviews.review(request('orders'));
+    await Promise.resolve();
+    const second = reviews.review(request('customers'));
+
+    await expect(first).rejects.toMatchObject({
+      name: 'SelfAccessReviewTimeoutError',
+    });
+    await expect(second).resolves.toMatchObject({ decision: 'allowed' });
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
   it('splits five expand items at the request limit', async () => {
     const calls: SelfAccessReviewItem[][] = [];
     const transport = vi.fn<SelfAccessReviewTransport>((body) => {
@@ -683,6 +706,35 @@ describe('SelfAccessReviewClient', () => {
     finish?.(respond(body));
 
     await expect(answer).rejects.toBeInstanceOf(SelfAccessReviewSessionError);
+  });
+
+  it('does not publish a revision if the session changes before publication', async () => {
+    let sessionGeneration = 1;
+    let finish: ((response: SelfAccessReviewResponse) => void) | undefined;
+    const publishAuthorizationRevision = vi.fn();
+    const transport = vi.fn<SelfAccessReviewTransport>(
+      () =>
+        new Promise<SelfAccessReviewResponse>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () => sessionGeneration,
+      publishAuthorizationRevision,
+      wait: async () => {},
+    });
+    const answer = reviews.review(request('orders'));
+    await Promise.resolve();
+    const body = transport.mock.calls[0][0];
+
+    sessionGeneration = 2;
+    finish?.(respond(body, 'revision-from-old-session'));
+
+    await expect(answer).rejects.toBeInstanceOf(
+      SelfAccessReviewSessionError
+    );
+    expect(publishAuthorizationRevision).not.toHaveBeenCalled();
   });
 
   it('rechecks older answers when the revision changes', async () => {
