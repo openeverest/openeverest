@@ -67,10 +67,13 @@ errors and create-name patterns.
 ## Triggering a recheck
 
 The host owns one authorization revision source. Ordinary API response headers
-are its fast path. A temporary `/whoami` snapshot request supplies a revision
-after login, token renewal, visibility or online changes and after 30 seconds
-without a revision-bearing response. A future `/authorization/revision`
-endpoint can replace this snapshot adapter without changing the review client.
+are its fast path. The primary snapshot adapter calls
+`/authorization/revision`; while an older backend still answers that endpoint
+with `404`, the adapter falls back to `/whoami` for that tab. Snapshot requests
+run after login, token renewal, visibility or online changes and after 30
+seconds without a revision-bearing response. Both transports feed the same
+snapshot contract, so removing the compatibility fallback requires no review
+client change.
 
 The source has one internal consumer and publishes a `known` revision or an
 `invalidation` signal such as `403`. It has an internal, initial unknown state,

@@ -25,7 +25,8 @@ import {
 
 const AUTHORIZATION_REVISION_HEADER = 'everest-authz-revision';
 const SNAPSHOT_INTERVAL_MS = 30_000;
-const SNAPSHOT_URL = '/v1/whoami';
+const AUTHORIZATION_SNAPSHOT_URL = '/v1/authorization/revision';
+const LEGACY_SNAPSHOT_URL = '/v1/whoami';
 
 interface RevisionSnapshotRequest {
   token: string;
@@ -36,6 +37,7 @@ interface RevisionSnapshotRequest {
 let started = false;
 let lastRevisionActivityAt = 0;
 let snapshotEtag: string | null = null;
+let snapshotUrl = AUTHORIZATION_SNAPSHOT_URL;
 let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 let snapshotRequest: RevisionSnapshotRequest | null = null;
 let unsubscribeCredential: (() => void) | undefined;
@@ -102,7 +104,7 @@ const refreshAuthorizationRevision = async () => {
   };
   request.promise = (async () => {
     try {
-      const response = await fetch(SNAPSHOT_URL, {
+      let response = await fetch(snapshotUrl, {
         headers: {
           Authorization: `Bearer ${token}`,
           ...(snapshotEtag ? { 'If-None-Match': snapshotEtag } : {}),
@@ -112,6 +114,21 @@ const refreshAuthorizationRevision = async () => {
       if (response.status === 401) {
         await renewSession(token);
         return;
+      }
+      if (
+        snapshotUrl === AUTHORIZATION_SNAPSHOT_URL &&
+        response.status === 404
+      ) {
+        snapshotUrl = LEGACY_SNAPSHOT_URL;
+        snapshotEtag = null;
+        response = await fetch(snapshotUrl, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (response.status === 401) {
+          await renewSession(token);
+          return;
+        }
       }
       if (response.status === 304) {
         lastRevisionActivityAt = Date.now();
@@ -184,6 +201,7 @@ export const startAuthorizationRevisionSync = () => {
   }
   started = true;
   snapshotEtag = null;
+  snapshotUrl = AUTHORIZATION_SNAPSHOT_URL;
   lastRevisionActivityAt = Date.now();
   unsubscribeCredential = subscribeAuthorizationCredential(runSnapshotRefresh);
   unsubscribeSession = subscribeAuthorizationSession(

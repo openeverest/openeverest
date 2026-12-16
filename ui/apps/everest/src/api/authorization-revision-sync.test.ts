@@ -76,6 +76,7 @@ describe('authorization revision sync', () => {
     await vi.waitFor(() =>
       expect(mockUpdateRevision).toHaveBeenCalledWith('revision-a', 'snapshot')
     );
+    expect(fetchMock.mock.calls[0][0]).toBe('/v1/authorization/revision');
 
     mockCredentialSubscriber?.();
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -83,6 +84,25 @@ describe('authorization revision sync', () => {
       headers: { 'If-None-Match': '"revision-a"' },
     });
     expect(mockUpdateRevision).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to whoami until the revision endpoint is available', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          headers: { 'everest-authz-revision': 'revision-a' },
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    startAuthorizationRevisionSync();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/v1/authorization/revision');
+    expect(fetchMock.mock.calls[1][0]).toBe('/v1/whoami');
+    expect(mockUpdateRevision).toHaveBeenCalledWith('revision-a', 'snapshot');
   });
 
   it('treats an empty snapshot as no news', async () => {
