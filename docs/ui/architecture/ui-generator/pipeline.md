@@ -142,6 +142,7 @@ flowchart TD
   written in the API shape), `toCel` (what a CEL rule reads, when not the form's value) and
   `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
   stages below call it instead of branching on the field type. Two fields have one today:
+
   - **map** (`utils/map-field/map-field-codec.ts`) — rows (`[{ key, value }]`) in the form, a map
     in the API and in the schema's `defaultValue`; owns its whole value. It reads a row's `key`
     and `value` only, so the mark of an added row (`ADDED_ROW_FLAG`) stays in the form: it reaches
@@ -152,6 +153,7 @@ flowchart TD
   A new field type that converts adds its resolver to `RESOLVERS` in `field-codecs.ts`; no stage
   changes. Zod transforms can't do the conversion: the create wizard runs the generated schema in
   a `superRefine`, so its output never reaches submit.
+
 - `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one.
 - **Topology switch** (create wizard, no preset) — `useDatabaseFormSync` drops the previous
   topology's values with `dropOtherTopologyValues` (`utils/topology-scope/`), then merges the new
@@ -415,6 +417,21 @@ use it.
 5. **Error isolation** — `ComponentErrorBoundary` around every render.
 6. **Engine reuse** — the section edit modal and section forms use the same UIGenerator +
    `buildSectionZodSchema`.
+7. **Shared path tokenizer** — `parsePath` / `formatPath` in `utils/object-path/object-path.ts`
+   parse and stringify canonical schema/API paths. Dots separate segments; object keys containing
+   dots or slashes use quoted bracket segments (for example,
+   `resources.limits['nvidia.com/gpu']`). Unquoted bracket and array-index paths are unsupported.
+   React Hook Form still has its own `stringToPath`, so schema paths are converted to RHF-safe form
+   ids with `toFormId` when registering fields and building defaults / zod shapes.
+
+   Before postprocessing decodes keys, topology scoping removes stale, unshared values in RHF
+   form-id space using the existing shared/parent/child retention rules. Decoding then uses the
+   selected topology's registered API paths plus explicitly registered foreign paths retained by
+   those rules. It traverses only registered path segments: a registered leaf is opaque unless a
+   separately registered retained descendant requires traversal. Arbitrary map keys and
+   unregistered nested data are not recursively decoded. If conversion would overwrite an
+   existing API key, postprocessing throws rather than silently replacing it. Calls without schema
+   metadata do not infer encoded keys or heuristically decode arbitrary data.
 
 ## Modes — override matrix
 
@@ -459,7 +476,7 @@ components:
 | CEL validation             | `utils/schema-builder/cel-validation/`                      |
 | Defaults                   | `utils/default-values/`                                     |
 | Instance values            | `utils/default-values/extract-instance-values.ts`           |
-| Field codecs (form ↔ API)  | `utils/field-codecs/`                                       |
+| Field codecs (form ↔ API) | `utils/field-codecs/`                                       |
 | Quantity read / write      | `utils/quantity/`                                           |
 | Section editability        | `utils/section-editable/is-section-editable.ts`             |
 | Renderer                   | `utils/component-renderer/render-component.tsx`             |
@@ -472,7 +489,7 @@ components:
 | Section forms              | `utils/section-form/section-form.ts`                        |
 | Field overrides            | `utils/field-overrides/field-overrides.ts`                  |
 | OpenAPI constraints        | `utils/openapi-constraints/openapi-constraints.ts`          |
-| Map fields (rows ↔ map)    | `utils/map-field/`                                          |
+| Map fields (rows ↔ map)   | `utils/map-field/`                                          |
 | Map field render           | `map-field/map-field.tsx`                                   |
 | Topology scope             | `utils/topology-scope/topology-scope.ts`                    |
 | Object path                | `utils/object-path/object-path.ts`                          |
@@ -488,4 +505,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-11-27
+- Last updated: 2026-12-04
