@@ -32,10 +32,10 @@ import {
 import ExtensionIcon from '@mui/icons-material/Extension';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { DbActionsProps } from './db-actions.types';
-import { useRBACPermissions } from 'hooks/rbac';
 import { Messages } from './db-actions.messages';
 import { ArrowDropDownIcon } from '@mui/x-date-pickers/icons';
 import DbActionsModals from './db-actions-modals';
+import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
 import { useDbInstanceActions } from 'hooks/api/db-instance';
 import { usePlugins } from 'contexts/plugins';
 import type { ClusterActionExtension } from '@openeverest/plugin-sdk';
@@ -106,9 +106,16 @@ export const DbActions = ({
     setAnchorEl(null);
   };
 
-  const { /*canUpdate*/ canDelete } = useRBACPermissions(
-    'instances',
-    `${dbInstance.metadata?.namespace}/${dbInstance.metadata?.name}`
+  const { isAllowed: canDelete } = useOperationReview(
+    {
+      operation: 'deleteInstance',
+      params: {
+        cluster: clusterName,
+        namespace,
+        instance: dbInstanceName,
+      },
+    },
+    { enabled: Boolean(dbInstanceName) }
   );
 
   const canRestore = useCanRestore(namespace, dbInstanceName ?? '');
