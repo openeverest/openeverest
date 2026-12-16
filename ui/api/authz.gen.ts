@@ -29,6 +29,7 @@ export type ReviewOperation =
   | 'deleteMonitoringDestination'
   | 'deleteRestore'
   | 'deleteSecret'
+  | 'getAuthorizationRevision'
   | 'getBackup'
   | 'getBackupClass'
   | 'getBackupImport'
@@ -203,6 +204,7 @@ export interface ReviewParams {
     namespace?: string;
     name?: string;
   };
+  getAuthorizationRevision: Record<string, never>;
   getBackup: {
     cluster?: string;
     namespace?: string;
@@ -539,6 +541,7 @@ export const objectParamPaths: {
     namespace: ['metadata', 'namespace'],
     name: ['metadata', 'name'],
   },
+  getAuthorizationRevision: {},
   getBackup: {
     namespace: ['metadata', 'namespace'],
     backup: ['metadata', 'name'],

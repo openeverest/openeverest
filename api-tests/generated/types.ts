@@ -230,6 +230,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/authorization/revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's authorization revision
+         * @description Returns the caller's authorization revision, the `Everest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+         *     Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
+         *     The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
+         *
+         *     The body is `{"revision": "<revision>"}`, or `{}` when the server computes no revision, such as when no revision key is configured; `{}` says nothing about the revision and is never a change.
+         *     The response is a conditional one: it carries the revision as a strong `ETag`, `"<revision>"`, and is answered `304` with no body when `If-None-Match` names it, so a client asks with the `ETag` it last got and most answers are a `304`.
+         *     `If-None-Match` takes a list of entity tags, compared weakly, so `W/"<revision>"` matches too, or `*`, which always matches.
+         *     Every `200` and `304` carries `Cache-Control: private, no-cache` and `Vary: Authorization`: a shared cache never stores it, and a private one revalidates it every time.
+         */
+        get: operations["getAuthorizationRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/version": {
         parameters: {
             query?: never;
@@ -587,13 +614,20 @@ export interface paths {
          *     too old for the cluster to resume from, the stream sends an `error` event with
          *     code 410: relist all pages and stream from the new `resourceVersion`.
          *
+         *     A caller may hold only a few streams open at once on each API server replica,
+         *     set by `EVENT_STREAMS_PER_USER` (5 by default); a plugin acting with a delegated
+         *     token has a limit of its own. Above it, a stream is refused with `429` and
+         *     `Retry-After` before it opens: close another stream, or retry later. Listing is
+         *     not limited.
+         *
          *     A stream lasts no longer than the access token that opened it. When the token
          *     expires or is revoked, the stream sends an `error` event with code 401 and
          *     ends: stream again with a valid token and `since` set to the last cursor
          *     received.
          *
-         *     A stream opens with the caller's `Everest-Authz-Revision` header, and sends an
-         *     `authz` event with the new `revision` when it changes.
+         *     Like every response, a stream carries the caller's `Everest-Authz-Revision`
+         *     header when it opens. The stream does not report later changes to it: read
+         *     `GET /v1/authorization/revision` for the current revision.
          *
          *     **Access.** The events about an object require `read-events` on the object's own
          *     resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
@@ -1462,6 +1496,15 @@ export interface components {
              * @example operation
              */
             field?: string;
+        };
+        /** @description The caller's authorization revision. */
+        AuthorizationRevision: {
+            /**
+             * @description The caller's `Everest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+             *     Absent when the server computes no revision, which says nothing about the revision and is never a change.
+             * @example Z0n2Vt1xq8Q6sJm4bW3kTw
+             */
+            revision?: string;
         };
         /** @description Who the server takes the caller to be. */
         WhoAmI: {
@@ -9150,6 +9193,26 @@ export interface components {
          * @example 1
          */
         RetryAfter: number;
+        /**
+         * @description The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
+         * @example Z0n2Vt1xq8Q6sJm4bW3kTw
+         */
+        EverestAuthzRevision: string;
+        /**
+         * @description The caller's authorization revision as a strong entity tag, `"<revision>"`. Absent when the server computes none.
+         * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
+         */
+        AuthorizationRevisionETag: string;
+        /**
+         * @description `private, no-cache`: a shared cache never stores the response, and a private one revalidates it before every use.
+         * @example private, no-cache
+         */
+        PrivateNoCache: string;
+        /**
+         * @description Includes `Authorization`, as the answer depends on the token presented.
+         * @example Authorization
+         */
+        VaryAuthorization: string;
     };
     pathItems: never;
 }
@@ -9417,6 +9480,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForbiddenError"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAuthorizationRevision: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The entity tags the client holds, such as the `ETag` it last got, or `*`.
+                 * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
+                 */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's revision */
+            200: {
+                headers: {
+                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    ETag: components["headers"]["AuthorizationRevisionETag"];
+                    "Cache-Control": components["headers"]["PrivateNoCache"];
+                    Vary: components["headers"]["VaryAuthorization"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRevision"];
+                };
+            };
+            /** @description The revision is the one `If-None-Match` names. No body. */
+            304: {
+                headers: {
+                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    ETag: components["headers"]["AuthorizationRevisionETag"];
+                    "Cache-Control": components["headers"]["PrivateNoCache"];
+                    Vary: components["headers"]["VaryAuthorization"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The token is missing, invalid, expired or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description Internal server error */
@@ -10309,6 +10440,16 @@ export interface operations {
             /** @description Bad request */
             400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description With `watch=true`, the caller already holds as many event streams open on this API server replica as it may */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {

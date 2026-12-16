@@ -87,7 +87,7 @@ func TestParsePrivateKeyPEM(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			key, err := parsePrivateKeyPEM(tc.in)
+			key, err := ParsePrivateKeyPEM(tc.in)
 			if tc.expectError {
 				require.Error(t, err)
 				assert.Nil(t, key)
@@ -211,7 +211,7 @@ func TestDeriveKey(t *testing.T) {
 
 	newManager := func(t *testing.T, pemKey []byte) *Manager {
 		t.Helper()
-		key, err := parsePrivateKeyPEM(pemKey)
+		key, err := ParsePrivateKeyPEM(pemKey)
 		require.NoError(t, err)
 		return &Manager{signingKey: key}
 	}

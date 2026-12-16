@@ -76,6 +76,7 @@ const (
 //nolint:gochecknoglobals // a constant table
 var handWritten = map[string]string{
 	"createSelfAccessReview":      "answers each item from the table rather than gating a call",
+	"getAuthorizationRevision":    "answers with the caller's revision rather than gating a call",
 	"getPluginContext":            "answers an unknown cluster with a context of no namespaces, not an empty list",
 	"getUserPermissions":          "answers with the caller's grants rather than gating a call",
 	"getWhoAmI":                   "refuses delegated tokens and adds the roles the policy binds to the caller",
