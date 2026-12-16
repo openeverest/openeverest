@@ -339,6 +339,13 @@ var Operations = []Operation{
 		},
 	},
 	{
+		ID:     "getAuthorizationRevision",
+		Kind:   KindOperation,
+		Method: "GET",
+		Path:   "/authorization/revision",
+		Access: AccessAuthenticated,
+	},
+	{
 		ID:       "getBackup",
 		Kind:     KindOperation,
 		Method:   "GET",

@@ -491,6 +491,36 @@ func (_m *MockHandler) DeleteSecret(ctx context.Context, cluster string, namespa
 	return r0
 }
 
+// GetAuthorizationRevision provides a mock function with given fields: ctx
+func (_m *MockHandler) GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAuthorizationRevision")
+	}
+
+	var r0 *api.AuthorizationRevision
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) (*api.AuthorizationRevision, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) *api.AuthorizationRevision); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*api.AuthorizationRevision)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // GetBackup provides a mock function with given fields: ctx, cluster, namespace, name
 func (_m *MockHandler) GetBackup(ctx context.Context, cluster string, namespace string, name string) (*v1alpha1.Backup, error) {
 	ret := _m.Called(ctx, cluster, namespace, name)

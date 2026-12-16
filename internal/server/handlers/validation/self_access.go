@@ -58,3 +58,7 @@ func (h *validateHandler) CreateSelfAccessReview(ctx context.Context, review *ap
 func (h *validateHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
 	return h.next.GetWhoAmI(ctx)
 }
+
+func (h *validateHandler) GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error) {
+	return h.next.GetAuthorizationRevision(ctx)
+}

@@ -44,6 +44,8 @@ var withoutCluster = map[string]bool{
 	"GetUserPermissions": true,
 	"GetSettings":        true,
 	"GetWhoAmI":          true,
+	// The revision is answered from the policy, never from a cluster.
+	"GetAuthorizationRevision": true,
 	// Reviews name clusters in their items, answered in place.
 	"CreateSelfAccessReview": true,
 }

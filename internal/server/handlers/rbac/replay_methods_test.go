@@ -67,6 +67,14 @@ func (r *replayHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
 	return got, err
 }
 
+func (r *replayHandler) GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error) {
+	c := r.call("getAuthorizationRevision", "", params())
+	want := r.evaluate(ctx, c)
+	got, err := r.h.GetAuthorizationRevision(ctx)
+	r.compare(c, want, err)
+	return got, err
+}
+
 func (r *replayHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
 	c := r.call("getSettings", "", params())
 	want := r.evaluate(ctx, c)

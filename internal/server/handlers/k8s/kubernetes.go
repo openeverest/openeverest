@@ -69,3 +69,9 @@ func (h *k8sHandler) CreateSelfAccessReview(_ context.Context, review *api.SelfA
 func (h *k8sHandler) GetWhoAmI(_ context.Context) (*api.WhoAmI, error) {
 	return &api.WhoAmI{}, nil
 }
+
+// GetAuthorizationRevision reads nothing: the RBAC handler, which holds
+// the policy, adds the revision, so the answer never depends on a cluster.
+func (h *k8sHandler) GetAuthorizationRevision(_ context.Context) (*api.AuthorizationRevision, error) {
+	return &api.AuthorizationRevision{}, nil
+}

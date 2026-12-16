@@ -77,6 +77,7 @@ var resourcePathMap = map[string]string{
 var skipPaths = []string{
 	"/auth/revoke",
 	"/auth/token",
+	"/authorization/revision",
 	"/permissions",
 	"/self-access-reviews",
 	"/settings",
