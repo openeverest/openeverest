@@ -215,7 +215,8 @@ const (
 	// not among them. A type without a kind matches no list.
 	kindUnlisted eligibility = iota
 	// requirementsUnmet: the Provider's monitoring contract does not declare
-	// the type, or the declaration fails a requires flag.
+	// the type, the declaration fails a requires flag, or the type offers
+	// none of the signals the class consumes.
 	requirementsUnmet
 	// podMetadataUnsupported: the class requests pod metadata and the type
 	// does not declare podMetadata: Supported.
@@ -228,7 +229,7 @@ func componentEligibility(provider *corev1alpha1.Provider, componentType string,
 		return kindUnlisted
 	}
 	ct, ok := provider.Spec.Monitoring.ComponentTypes[componentType]
-	if !ok || !meetsRequirements(ct, em.Requires) {
+	if !ok || !meetsRequirements(ct, em.Requires) || !offersSignal(ct, em.EffectiveSignals()) {
 		return requirementsUnmet
 	}
 	if em.PodMetadata != nil && ct.PodMetadata != corev1alpha1.PodMetadataSupported {
@@ -240,13 +241,31 @@ func componentEligibility(provider *corev1alpha1.Provider, componentType string,
 // meetsRequirements: the component exposes metrics, publishes logs and
 // accepts connections if the class requires them.
 func meetsRequirements(ct corev1alpha1.MonitoringComponentType, req monitoringv1alpha1.SourceRequirements) bool {
-	if req.Metrics && (ct.Metrics == "" || ct.Metrics == corev1alpha1.MetricsSourceNone) {
+	if req.Metrics && !servesMetrics(ct) {
 		return false
 	}
-	if req.Logs && (ct.Logs == nil || ct.Logs.Source == "" || ct.Logs.Source == corev1alpha1.LogsSourceNone) {
+	if req.Logs && !publishesLogs(ct) {
 		return false
 	}
 	return !req.Connection || ct.Connection == corev1alpha1.ConnectionSupported
+}
+
+// offersSignal: the component publishes at least one of the signals the
+// class consumes, so binding it collects something. A class that consumes
+// no signal (e.g. connection-only) is judged on its requirements alone.
+func offersSignal(ct corev1alpha1.MonitoringComponentType, signals monitoringv1alpha1.SourceSignals) bool {
+	if signals.Metrics == nil && signals.Logs == nil {
+		return true
+	}
+	return (signals.Metrics != nil && servesMetrics(ct)) || (signals.Logs != nil && publishesLogs(ct))
+}
+
+func servesMetrics(ct corev1alpha1.MonitoringComponentType) bool {
+	return ct.Metrics != "" && ct.Metrics != corev1alpha1.MetricsSourceNone
+}
+
+func publishesLogs(ct corev1alpha1.MonitoringComponentType) bool {
+	return ct.Logs != nil
 }
 
 // kindUnsupportedMessage names the kinds the class accepts and those the

@@ -153,17 +153,16 @@ spec:
                           - None
                           type: string
                         logs:
-                          description: Logs describes the container log streams the
-                            component provides.
+                          description: |-
+                            Logs describes the container log streams the component provides.
+                            Omitted when the component has none.
                           properties:
                             source:
-                              default: None
                               description: Source states how the component's logs
                                 reach a container stream.
                               enum:
                               - Native
                               - Sidecar
-                              - None
                               type: string
                             types:
                               description: |-
@@ -188,10 +187,14 @@ spec:
                                 - type
                                 type: object
                               maxItems: 32
+                              minItems: 1
                               type: array
                               x-kubernetes-list-map-keys:
                               - type
                               x-kubernetes-list-type: map
+                          required:
+                          - source
+                          - types
                           type: object
                         metrics:
                           default: None

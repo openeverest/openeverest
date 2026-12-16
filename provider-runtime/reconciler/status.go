@@ -27,6 +27,7 @@ import (
 	"unicode"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -659,7 +660,12 @@ func (r *ProviderReconciler) writeStatus(ctx context.Context, p *pass) error {
 		return nil
 	}
 	if err := r.applyStatus(ctx, in); err != nil {
-		return err
+		if !apierrors.IsInvalid(err) {
+			return err
+		}
+		if err := r.applyStatusWithoutRejectedSources(ctx, p, err); err != nil {
+			return err
+		}
 	}
 	p.stored = *in.Status.DeepCopy()
 

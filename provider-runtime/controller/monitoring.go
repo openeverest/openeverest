@@ -204,8 +204,9 @@ type RequiredSources struct {
 	Connections Requirement
 	// Logs is Required when spec.monitoring.sources.logs.policy is Always or
 	// an ExtensionManaged binding's class consumes logs; the provider then
-	// publishes its log streams and, for logs: Sidecar, runs the tailers.
-	// Resolved like Metrics.
+	// runs the tailers of its logs: Sidecar component types. The streams
+	// being written, Native ones included, are published whatever the
+	// value. Resolved like Metrics.
 	Logs Requirement
 	// Integrations has one key per integration the Provider declares in
 	// spec.monitoring.integrations or the provider returns from

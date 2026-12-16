@@ -1945,12 +1945,14 @@ spec:
                           policy:
                             default: OnDemand
                             description: |-
-                              Policy says when the provider publishes the Instance's log streams
-                              and runs the tailers of its file-based logs. OnDemand publishes them
-                              while a destination's class needs logs. Always publishes them without
-                              a destination, for log collectors that OpenEverest does not
-                              configure. Which logs the engine writes (e.g. the slow log) stays
-                              with the engine configuration. The published streams are listed in
+                              Policy says when the provider runs the tailers that stream the
+                              file-based logs (logs.source: Sidecar) of the Instance's components.
+                              OnDemand runs them while a destination's class consumes logs. Always
+                              runs them without a destination, for log collectors that OpenEverest
+                              does not configure. Logs a component already writes to its containers'
+                              stdout (logs.source: Native) are published whatever the policy. Which
+                              logs the engine writes (e.g. the slow log) stays with the engine
+                              configuration. The streams being written are listed in
                               status.monitoring.sources.logs.
                             enum:
                             - OnDemand
@@ -2587,10 +2589,10 @@ spec:
                               type: string
                             format:
                               description: 'Format is how each record is encoded:
-                                "json" or "text".'
+                                JSON or Text.'
                               enum:
-                              - json
-                              - text
+                              - JSON
+                              - Text
                               type: string
                             kind:
                               description: |-
@@ -2603,8 +2605,8 @@ spec:
                             multilineStart:
                               description: |-
                                 MultilineStart is a regular expression (RE2) matching the first line
-                                of a record, for text records that span several lines. Empty means
-                                one record per line.
+                                of a record, for Text records that span several lines. Empty means
+                                one record per line. Only allowed with format Text.
                               maxLength: 256
                               type: string
                             podSelector:
@@ -2635,6 +2637,9 @@ spec:
                           - podSelector
                           - types
                           type: object
+                          x-kubernetes-validations:
+                          - message: multilineStart is only allowed with format Text
+                            rule: '!has(self.multilineStart) || self.format == ''Text'''
                         maxItems: 32
                         type: array
                         x-kubernetes-list-type: atomic

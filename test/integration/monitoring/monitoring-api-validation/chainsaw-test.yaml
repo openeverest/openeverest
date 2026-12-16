@@ -632,20 +632,28 @@ spec:
         content: |
           kubectl patch instance sources -n "$NAMESPACE" --subresource=status --type=merge --dry-run=server \
             -o jsonpath='{.status.monitoring.sources.logs[0].container} {.status.monitoring.sources.logs[1].types}' \
-            -p '{"status":{"monitoring":{"sources":{"logs":[{"component":"engine","kind":"mysql","podSelector":{"core.openeverest.io/instance":"sources"},"container":"pxc","types":["server","audit"],"format":"text","multilineStart":"^\\d{4}-"},{"component":"engine","kind":"mysql","podSelector":{"core.openeverest.io/instance":"sources"},"container":"slowlog","types":["mysql/slow"],"format":"json"}]}}}}'
+            -p '{"status":{"monitoring":{"sources":{"logs":[{"component":"engine","kind":"mysql","podSelector":{"core.openeverest.io/instance":"sources"},"container":"pxc","types":["server","audit"],"format":"Text","multilineStart":"^\\d{4}-"},{"component":"engine","kind":"mysql","podSelector":{"core.openeverest.io/instance":"sources"},"container":"slowlog","types":["mysql/slow"],"format":"JSON"}]}}}}'
         check:
           ($error): ~
           ($stdout): 'pxc ["mysql/slow"]'
     - script:
         content: |
           kubectl patch instance sources -n "$NAMESPACE" --subresource=status --type=merge --dry-run=server \
-            -p '{"status":{"monitoring":{"sources":{"logs":[{"component":"engine","kind":"mysql","podSelector":{},"types":["Slow Log"],"format":"logfmt"}]}}}}'
+            -p '{"status":{"monitoring":{"sources":{"logs":[{"component":"engine","kind":"mysql","podSelector":{},"types":["Slow Log"],"format":"text"},{"component":"engine","kind":"mysql","podSelector":{"core.openeverest.io/instance":"sources"},"container":"pxc","types":["server","server"],"format":"JSON"}]}}}}'
         check:
           ($error != null): true
           "(contains($stderr, 'monitoring.sources.logs[0].container: Required value'))": true
           (contains($stderr, 'monitoring.sources.logs[0].podSelector in body should have at least 1 properties')): true
           (contains($stderr, 'monitoring.sources.logs[0].types[0] in body should match')): true
           "(contains($stderr, 'monitoring.sources.logs[0].format: Unsupported value'))": true
+          "(contains($stderr, 'monitoring.sources.logs[1].types[1]: Duplicate value'))": true
+    - script:
+        content: |
+          kubectl patch instance sources -n "$NAMESPACE" --subresource=status --type=merge --dry-run=server \
+            -p '{"status":{"monitoring":{"sources":{"logs":[{"component":"engine","kind":"mysql","podSelector":{"core.openeverest.io/instance":"sources"},"container":"pxc","types":["server"],"format":"JSON","multilineStart":"^{"}]}}}}'
+        check:
+          ($error != null): true
+          (contains($stderr, 'multilineStart is only allowed with format Text')): true
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'
@@ -670,11 +678,14 @@ spec:
                     - {type: server, sensitive: true}
                     - {type: audit, sensitive: true}
                     - {type: mysql/slow}
-                proxy: {podMetadata: Always, logs: {source: Tail}}
+                proxy: {podMetadata: Always, logs: {source: None}}
+                backup: {logs: {source: Sidecar}}
           EOF
         check:
           ($error != null): true
           "(contains($stderr, 'spec.monitoring.componentTypes.proxy.logs.source: Unsupported value'))": true
+          "(contains($stderr, 'spec.monitoring.componentTypes.proxy.logs.types: Required value'))": true
+          "(contains($stderr, 'spec.monitoring.componentTypes.backup.logs.types: Required value'))": true
           (contains($stderr, 'componentTypes.engine.logs')): false
           (contains($stderr, 'spec.componentTypes.proxy.kind in body should match')): true
           (contains($stderr, 'componentTypes.engine.kind')): false
@@ -683,7 +694,7 @@ spec:
           (contains($stderr, 'spec.monitoring.integrations.pmm.authModes[1] in body should match')): true
     - script:
         content: |
-          kubectl create --dry-run=server -o jsonpath='{.spec.monitoring.componentTypes.engine.podMetadata} {.spec.monitoring.componentTypes.engine.logs.source}' -f - <<'EOF'
+          kubectl create --dry-run=server -o jsonpath='{.spec.monitoring.componentTypes.engine.podMetadata}' -f - <<'EOF'
           apiVersion: core.openeverest.io/v1alpha1
           kind: Provider
           metadata:
@@ -693,11 +704,29 @@ spec:
               engine: {kind: mongodb}
             monitoring:
               componentTypes:
-                engine: {metrics: Exporter, logs: {}}
+                engine: {metrics: Exporter}
           EOF
         check:
           ($error): ~
-          ($stdout): None None
+          ($stdout): None
+    - script:
+        content: |
+          kubectl create --dry-run=server -f - <<'EOF'
+          apiVersion: core.openeverest.io/v1alpha1
+          kind: Provider
+          metadata:
+            name: mon-api-cel-provider-empty-logs
+          spec:
+            componentTypes:
+              engine: {kind: mongodb}
+            monitoring:
+              componentTypes:
+                engine: {metrics: Exporter, logs: {}}
+          EOF
+        check:
+          ($error != null): true
+          "(contains($stderr, 'spec.monitoring.componentTypes.engine.logs.source: Required value'))": true
+          "(contains($stderr, 'spec.monitoring.componentTypes.engine.logs.types: Required value'))": true
     - script:
         content: |
           kubectl create --dry-run=server -f - <<'EOF'

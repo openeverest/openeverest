@@ -236,8 +236,8 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			class: func() *monitoringv1alpha1.MonitoringClass {
 				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
 				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
-					Metrics: &monitoringv1alpha1.SourceSignal{},
-					Logs:    &monitoringv1alpha1.SourceSignal{},
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
 				}
 				return c
 			}(),
@@ -254,8 +254,8 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			class: func() *monitoringv1alpha1.MonitoringClass {
 				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
 				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
-					Metrics: &monitoringv1alpha1.SourceSignal{},
-					Logs:    &monitoringv1alpha1.SourceSignal{},
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
 				}
 				return c
 			}(),
@@ -275,14 +275,60 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			class: class(logs, false),
 			provider: eligibilityProvider(
 				map[string]corev1alpha1.MonitoringComponentType{
-					"pxc": connectable,
-					"haproxy": {
-						Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNone},
-					},
+					"pxc":     connectable,
+					"haproxy": {Metrics: corev1alpha1.MetricsSourceNative},
 				},
 				nil,
 			),
 			want: incompatible(monitoringv1alpha1.ReasonIncompatible, `no component satisfies the requirements of MonitoringClass "agent"`),
+		},
+		{
+			name: "a class with only signals needs a component offering one of them",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{"pbm": {}},
+				nil,
+			),
+			want: incompatible(monitoringv1alpha1.ReasonIncompatible, `no component satisfies the requirements of MonitoringClass "agent"`),
+		},
+		{
+			name: "a class with only signals matches a component offering one of them",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"pbm":    {},
+					"mongod": {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNative}},
+				},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionNone),
+		},
+		{
+			name: "a required signal counts even when signals leaves it out",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{Logs: &monitoringv1alpha1.LogsSignal{}}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{"mongod": {Metrics: corev1alpha1.MetricsSourceExporter}},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionRollingRestart),
 		},
 	}
 	for _, tt := range tests {

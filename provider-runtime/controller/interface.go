@@ -476,13 +476,15 @@ type UpgradeProvider interface {
 // template on every Sync, for classes whose agents discover databases
 // through pod annotations.
 //
-// A provider whose component types declare logs.source: Native or Sidecar
-// publishes, while RequiredSources().Logs asks for it, one log stream per
-// container stream being written. The stream's types must be a subset of the
-// types declared on that component. For logs.source: Sidecar the provider runs
-// a tailer container that streams the file-based logs to its stdout and
-// publishes that container. Whether the engine writes a log at all (e.g. the
-// slow log) stays with the engine configuration.
+// A provider whose component types declare logs publishes one log stream per
+// container stream being written, whatever RequiredSources().Logs says: a
+// logs.source: Native stream is the container's stdout, which is there
+// anyway. The stream's types must be a subset of the types declared on that
+// component. For logs.source: Sidecar the provider runs, while
+// RequiredSources().Logs asks for it, a tailer container that streams the
+// file-based logs to its stdout and publishes that container. Whether the
+// engine writes a log at all (e.g. the slow log) stays with the engine
+// configuration.
 //
 // When a provider implements MonitoringSourcesProvider or
 // MonitoringIntegrationsProvider the runtime:
@@ -505,12 +507,15 @@ type MonitoringSourcesProvider interface {
 	// The runtime drops duplicate credential profiles and credentials whose
 	// Secret is not controlled by the Instance; it drops endpoints and log
 	// streams of component types the Provider does not declare or declares
-	// with metrics None (connection None for connection endpoints, logs None
+	// with metrics None (connection None for connection endpoints, no logs
 	// for log streams), endpoints and log streams whose pod selector lacks
 	// the Instance label, metrics endpoints with a scheme other than http or
 	// https, endpoints naming a credential profile missing from credentials,
-	// and log streams without a container, with a format other than json or
-	// text or with a multilineStart that does not compile; it keeps at most
+	// and log streams without a container or with one longer than 63
+	// characters, without types, with a repeated or undeclared type, with a
+	// format other than JSON or Text, with a multilineStart on a JSON
+	// stream, longer than 256 characters or that does not compile, and a
+	// second stream of the same component and container; it keeps at most
 	// 32 of each. Endpoints and log streams of a component type without a
 	// kind, or whose kind differs from the type's declared kind
 	// (Provider.spec.componentTypes.<type>.kind), are dropped too; an empty

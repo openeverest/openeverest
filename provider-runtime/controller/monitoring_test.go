@@ -343,8 +343,12 @@ func TestRequiredSources_Logs(t *testing.T) {
 	logsClass.Spec.ExtensionManaged.Requires.Logs = true
 	metricsAndOptionalLogsClass := extensionManagedClass("grafana", true)
 	metricsAndOptionalLogsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
-		Metrics: &monitoringv1alpha1.SourceSignal{},
-		Logs:    &monitoringv1alpha1.SourceSignal{},
+		Metrics: &monitoringv1alpha1.MetricsSignal{},
+		Logs:    &monitoringv1alpha1.LogsSignal{},
+	}
+	requiredMetricsOutsideSignalsClass := extensionManagedClass("otel", true)
+	requiredMetricsOutsideSignalsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+		Logs: &monitoringv1alpha1.LogsSignal{},
 	}
 	tests := []struct {
 		name        string
@@ -393,6 +397,16 @@ func TestRequiredSources_Logs(t *testing.T) {
 			objs: []client.Object{
 				monitoringBinding("grafana", v1alpha1.MonitoringExecutionModeExtensionManaged, "grafana", metav1.ConditionTrue),
 				metricsAndOptionalLogsClass,
+			},
+			wantLogs:    Required,
+			wantMetrics: Required,
+		},
+		{
+			name:    "a required signal counts even when signals leaves it out",
+			entries: []string{"otel"},
+			objs: []client.Object{
+				monitoringBinding("otel", v1alpha1.MonitoringExecutionModeExtensionManaged, "otel", metav1.ConditionTrue),
+				requiredMetricsOutsideSignalsClass,
 			},
 			wantLogs:    Required,
 			wantMetrics: Required,

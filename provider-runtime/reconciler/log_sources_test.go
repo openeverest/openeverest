@@ -15,6 +15,7 @@
 package reconciler
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -136,6 +137,21 @@ func TestValidLogs(t *testing.T) {
 			})},
 		},
 		{
+			name: "repeated log type",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) {
+				ls.Types = []string{"server", "server"}
+			})},
+		},
+		{
+			name:    "container name longer than the schema allows",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) { ls.Container = strings.Repeat("c", 64) })},
+		},
+		{
+			name:    "container name as long as the schema allows",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) { ls.Container = strings.Repeat("c", 63) })},
+			want:    []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) { ls.Container = strings.Repeat("c", 63) })},
+		},
+		{
 			name:    "duplicate component and container",
 			streams: []v1alpha1.LogStream{valid, valid},
 			want:    []v1alpha1.LogStream{valid},
@@ -143,6 +159,25 @@ func TestValidLogs(t *testing.T) {
 		{
 			name:    "multilineStart that does not compile",
 			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) { ls.MultilineStart = `^(\d` })},
+		},
+		{
+			name:    "multilineStart longer than the schema allows",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) { ls.MultilineStart = "^" + strings.Repeat("a", 256) })},
+		},
+		{
+			name: "multilineStart on a JSON stream",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) {
+				ls.Format = v1alpha1.LogFormatJSON
+			})},
+		},
+		{
+			name: "JSON stream without multilineStart",
+			streams: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) {
+				ls.Format, ls.MultilineStart = v1alpha1.LogFormatJSON, ""
+			})},
+			want: []v1alpha1.LogStream{with(func(ls *v1alpha1.LogStream) {
+				ls.Format, ls.MultilineStart = v1alpha1.LogFormatJSON, ""
+			})},
 		},
 	}
 	for _, tt := range tests {

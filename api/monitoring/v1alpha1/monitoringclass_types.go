@@ -121,9 +121,11 @@ type ExtensionManagedFulfilment struct {
 	// +optional
 	Requires SourceRequirements `json:"requires,omitzero"`
 	// Signals lists the source signals this class consumes when a provider
-	// publishes them. When omitted, the signals are derived from Requires.
-	// Put a signal in Requires instead only when the class cannot work
-	// without every eligible provider publishing it.
+	// publishes them, in addition to those Requires names. When omitted,
+	// the signals are those Requires names. Put a signal in Requires
+	// instead only when the class cannot work without every eligible
+	// provider publishing it: a class that merely can use logs lists them
+	// here, or it drops every provider without logs.
 	// +optional
 	Signals *SourceSignals `json:"signals,omitempty"`
 	// PodMetadata lets the class controller request annotations on the
@@ -140,30 +142,36 @@ type ExtensionManagedFulfilment struct {
 type SourceSignals struct {
 	// Metrics consumes OpenMetrics endpoints.
 	// +optional
-	Metrics *SourceSignal `json:"metrics,omitempty"`
+	Metrics *MetricsSignal `json:"metrics,omitempty"`
 	// Logs consumes container log streams.
 	// +optional
-	Logs *SourceSignal `json:"logs,omitempty"`
+	Logs *LogsSignal `json:"logs,omitempty"`
 }
 
-// SourceSignal reserves configuration space for a consumed source signal.
-type SourceSignal struct{}
+// MetricsSignal configures how a class consumes OpenMetrics endpoints. It
+// has no options yet.
+type MetricsSignal struct{}
 
-// EffectiveSignals returns explicitly declared signals, or derives them from
-// the class's requirements for backwards compatibility.
+// LogsSignal configures how a class consumes log streams. It has no options
+// yet.
+type LogsSignal struct{}
+
+// EffectiveSignals returns the signals the class consumes: those it declares
+// plus those Requires names, so a class without Signals consumes what it
+// requires and one that requires a signal never leaves it out.
 func (f *ExtensionManagedFulfilment) EffectiveSignals() SourceSignals {
 	if f == nil {
 		return SourceSignals{}
 	}
-	if f.Signals != nil {
-		return *f.Signals
-	}
 	signals := SourceSignals{}
-	if f.Requires.Metrics {
-		signals.Metrics = &SourceSignal{}
+	if f.Signals != nil {
+		signals = *f.Signals
 	}
-	if f.Requires.Logs {
-		signals.Logs = &SourceSignal{}
+	if f.Requires.Metrics && signals.Metrics == nil {
+		signals.Metrics = &MetricsSignal{}
+	}
+	if f.Requires.Logs && signals.Logs == nil {
+		signals.Logs = &LogsSignal{}
 	}
 	return signals
 }

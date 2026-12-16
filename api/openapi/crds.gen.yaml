@@ -3479,12 +3479,14 @@ components:
                         policy:
                           default: OnDemand
                           description: |-
-                            Policy says when the provider publishes the Instance's log streams
-                            and runs the tailers of its file-based logs. OnDemand publishes them
-                            while a destination's class needs logs. Always publishes them without
-                            a destination, for log collectors that OpenEverest does not
-                            configure. Which logs the engine writes (e.g. the slow log) stays
-                            with the engine configuration. The published streams are listed in
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
                             status.monitoring.sources.logs.
                           enum:
                           - OnDemand
@@ -5818,12 +5820,14 @@ components:
                         policy:
                           default: OnDemand
                           description: |-
-                            Policy says when the provider publishes the Instance's log streams
-                            and runs the tailers of its file-based logs. OnDemand publishes them
-                            while a destination's class needs logs. Always publishes them without
-                            a destination, for log collectors that OpenEverest does not
-                            configure. Which logs the engine writes (e.g. the slow log) stays
-                            with the engine configuration. The published streams are listed in
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
                             status.monitoring.sources.logs.
                           enum:
                           - OnDemand
@@ -6456,11 +6460,11 @@ components:
                             minLength: 1
                             type: string
                           format:
-                            description: 'Format is how each record is encoded: "json"
-                              or "text".'
+                            description: 'Format is how each record is encoded: JSON
+                              or Text.'
                             enum:
-                            - json
-                            - text
+                            - JSON
+                            - Text
                             type: string
                           kind:
                             description: |-
@@ -6473,8 +6477,8 @@ components:
                           multilineStart:
                             description: |-
                               MultilineStart is a regular expression (RE2) matching the first line
-                              of a record, for text records that span several lines. Empty means
-                              one record per line.
+                              of a record, for Text records that span several lines. Empty means
+                              one record per line. Only allowed with format Text.
                             maxLength: 256
                             type: string
                           podSelector:
@@ -6505,6 +6509,9 @@ components:
                         - podSelector
                         - types
                         type: object
+                        x-kubernetes-validations:
+                        - message: multilineStart is only allowed with format Text
+                          rule: '!has(self.multilineStart) || self.format == ''Text'''
                       maxItems: 32
                       type: array
                       x-kubernetes-list-type: atomic
@@ -8681,12 +8688,14 @@ components:
                         policy:
                           default: OnDemand
                           description: |-
-                            Policy says when the provider publishes the Instance's log streams
-                            and runs the tailers of its file-based logs. OnDemand publishes them
-                            while a destination's class needs logs. Always publishes them without
-                            a destination, for log collectors that OpenEverest does not
-                            configure. Which logs the engine writes (e.g. the slow log) stays
-                            with the engine configuration. The published streams are listed in
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
                             status.monitoring.sources.logs.
                           enum:
                           - OnDemand
@@ -9329,9 +9338,11 @@ components:
                 signals:
                   description: |-
                     Signals lists the source signals this class consumes when a provider
-                    publishes them. When omitted, the signals are derived from Requires.
-                    Put a signal in Requires instead only when the class cannot work
-                    without every eligible provider publishing it.
+                    publishes them, in addition to those Requires names. When omitted,
+                    the signals are those Requires names. Put a signal in Requires
+                    instead only when the class cannot work without every eligible
+                    provider publishing it: a class that merely can use logs lists them
+                    here, or it drops every provider without logs.
                   properties:
                     logs:
                       description: Logs consumes container log streams.
@@ -10345,17 +10356,16 @@ components:
                         - None
                         type: string
                       logs:
-                        description: Logs describes the container log streams the
-                          component provides.
+                        description: |-
+                          Logs describes the container log streams the component provides.
+                          Omitted when the component has none.
                         properties:
                           source:
-                            default: None
                             description: Source states how the component's logs reach
                               a container stream.
                             enum:
                             - Native
                             - Sidecar
-                            - None
                             type: string
                           types:
                             description: |-
@@ -10380,10 +10390,14 @@ components:
                               - type
                               type: object
                             maxItems: 32
+                            minItems: 1
                             type: array
                             x-kubernetes-list-map-keys:
                             - type
                             x-kubernetes-list-type: map
+                        required:
+                        - source
+                        - types
                         type: object
                       metrics:
                         default: None

@@ -92,14 +92,17 @@ type InstanceMetricsSource struct {
 	Policy MonitoringSourcePolicy `json:"policy,omitempty"`
 }
 
-// InstanceLogsSource configures when the Instance publishes its log streams.
+// InstanceLogsSource configures when the Instance streams its file-based
+// logs.
 type InstanceLogsSource struct {
-	// Policy says when the provider publishes the Instance's log streams
-	// and runs the tailers of its file-based logs. OnDemand publishes them
-	// while a destination's class needs logs. Always publishes them without
-	// a destination, for log collectors that OpenEverest does not
-	// configure. Which logs the engine writes (e.g. the slow log) stays
-	// with the engine configuration. The published streams are listed in
+	// Policy says when the provider runs the tailers that stream the
+	// file-based logs (logs.source: Sidecar) of the Instance's components.
+	// OnDemand runs them while a destination's class consumes logs. Always
+	// runs them without a destination, for log collectors that OpenEverest
+	// does not configure. Logs a component already writes to its containers'
+	// stdout (logs.source: Native) are published whatever the policy. Which
+	// logs the engine writes (e.g. the slow log) stays with the engine
+	// configuration. The streams being written are listed in
 	// status.monitoring.sources.logs.
 	// +kubebuilder:default=OnDemand
 	// +optional
@@ -222,7 +225,7 @@ const (
 
 // LogsSource states how a component type's logs reach a container stream.
 //
-// +kubebuilder:validation:Enum=Native;Sidecar;None
+// +kubebuilder:validation:Enum=Native;Sidecar
 type LogsSource string
 
 const (
@@ -233,8 +236,6 @@ const (
 	// streams the component's file-based logs (e.g. slow or audit logs) to
 	// its stdout. Starting it rolls the pods.
 	LogsSourceSidecar LogsSource = "Sidecar"
-	// LogsSourceNone means no logs are available.
-	LogsSourceNone LogsSource = "None"
 )
 
 // ConnectionSupport states whether monitoring agents can connect to a
@@ -316,6 +317,7 @@ type MonitoringComponentType struct {
 	// +optional
 	Metrics MetricsSource `json:"metrics,omitempty"`
 	// Logs describes the container log streams the component provides.
+	// Omitted when the component has none.
 	// +optional
 	Logs *MonitoringComponentLogs `json:"logs,omitempty"`
 	// Connection states whether monitoring agents can connect to the
@@ -335,16 +337,16 @@ type MonitoringComponentType struct {
 // publish.
 type MonitoringComponentLogs struct {
 	// Source states how the component's logs reach a container stream.
-	// +kubebuilder:default=None
-	// +optional
-	Source LogsSource `json:"source,omitempty"`
+	// +kubebuilder:validation:Required
+	Source LogsSource `json:"source"`
 	// Types lists every kind of log that can appear in the component's
 	// streams. Consumers must explicitly select sensitive types.
 	// +listType=map
 	// +listMapKey=type
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=32
-	// +optional
-	Types []MonitoringLogType `json:"types,omitempty"`
+	Types []MonitoringLogType `json:"types"`
 }
 
 // MonitoringLogType describes one type of log a component can publish.
@@ -538,6 +540,8 @@ type ConnectionTLS struct {
 // of the selected pods. It never names a file, so collectors read only the
 // node's pod logs and need no access to data volumes; a provider streams a
 // file-based log through a container (e.g. a tailer sidecar) to publish it.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.multilineStart) || self.format == 'Text'",message="multilineStart is only allowed with format Text"
 type LogStream struct {
 	// Component is the Instance component name (e.g. "engine", "proxy").
 	// +kubebuilder:validation:Required
@@ -569,12 +573,12 @@ type LogStream struct {
 	// +kubebuilder:validation:items:Pattern=`^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`
 	// +listType=set
 	Types []string `json:"types"`
-	// Format is how each record is encoded: "json" or "text".
+	// Format is how each record is encoded: JSON or Text.
 	// +kubebuilder:validation:Required
 	Format LogFormat `json:"format"`
 	// MultilineStart is a regular expression (RE2) matching the first line
-	// of a record, for text records that span several lines. Empty means
-	// one record per line.
+	// of a record, for Text records that span several lines. Empty means
+	// one record per line. Only allowed with format Text.
 	// +kubebuilder:validation:MaxLength=256
 	// +optional
 	MultilineStart string `json:"multilineStart,omitempty"`
@@ -582,12 +586,14 @@ type LogStream struct {
 
 // LogFormat is how the records of a log stream are encoded.
 //
-// +kubebuilder:validation:Enum=json;text
+// +kubebuilder:validation:Enum=JSON;Text
 type LogFormat string
 
 const (
-	// LogFormatJSON means one JSON object per record.
-	LogFormatJSON LogFormat = "json"
-	// LogFormatText means plain-text records.
-	LogFormatText LogFormat = "text"
+	// LogFormatJSON means every line is one complete JSON object: a record
+	// never spans lines.
+	LogFormatJSON LogFormat = "JSON"
+	// LogFormatText means plain-text records, one per line unless the
+	// stream sets multilineStart.
+	LogFormatText LogFormat = "Text"
 )
