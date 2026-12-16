@@ -31,6 +31,7 @@ import (
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/contract/referents"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
 
@@ -41,11 +42,12 @@ const (
 	defaultBackupRequeue = 10 * time.Second
 )
 
-// backupRuntimeReconciler dispatches Backup CRs whose resolved BackupClass uses
-// executionMode "ProviderManaged" to the provider's BackupProvider implementation.
-// Backups whose class uses executionMode "Job" or whose Instance is owned by a
-// different provider are skipped (returning nil) so multiple provider runtimes
-// can coexist in the same namespace without trampling each other.
+// backupRuntimeReconciler dispatches Backup CRs whose resolved BackupClass
+// names this provider in spec.providerManaged.providerRef to the provider's
+// BackupProvider implementation. Backups whose class is executed by anyone
+// else or whose Instance is owned by a different provider are skipped
+// (returning nil) so multiple provider runtimes, and other executors, can
+// coexist in the same namespace without trampling each other.
 type backupRuntimeReconciler struct {
 	client       client.Client
 	reader       client.Reader
@@ -72,7 +74,7 @@ func setupBackupReconciler(mgr ctrl.Manager, bp controller.BackupProvider, provi
 		).
 		Watches(&backupv1alpha1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.backupsForStorage),
-			builder.WithPredicates(existenceChanged()),
+			builder.WithPredicates(acceptanceChanged()),
 		).
 		WatchesMetadata(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.backupsForSecret),
@@ -139,7 +141,7 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 		return r.reconcileWithoutInstance(ctx, backup, bc)
 	}
 
-	inCtx := controller.NewContext(ctx, r.client, instance, r.providerName)
+	inCtx := newContext(ctx, r.client, instance, r.provider, r.providerName)
 
 	if !backup.DeletionTimestamp.IsZero() {
 		if !controllerutil.ContainsFinalizer(backup, backupRuntimeFinalizer) {
@@ -176,16 +178,33 @@ func (r *backupRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.R
 	}
 
 	// A Backup that has not started waits for its storage; the watches
-	// enqueue it once the storage and its credentials exist.
+	// enqueue it once the storage and its credentials exist. A volume
+	// snapshot Backup has none to wait for. Admission rejects a Backup whose
+	// class does not support its target, but one created while its class
+	// was missing was not checked.
 	if backup.Status.State == "" || backup.Status.State == backupv1alpha1.BackupStatePending {
-		missing, err := missingBackupStorage(ctx, r.client, backup.Namespace, backup.Spec.StorageRef.Name)
+		if err := referents.ValidateBackupTarget(backup, bc); err != nil {
+			backup.Status.State = backupv1alpha1.BackupStateFailed
+			backup.Status.Message = err.Error()
+			return reconcile.Result{}, r.updateStatus(ctx, backup, bc)
+		}
+		if backup.Spec.StorageRef.Name != "" {
+			missing, err := missingBackupStorage(ctx, r.client, backup.Namespace, backup.Spec.StorageRef.Name)
+			if err != nil {
+				return reconcile.Result{}, err
+			}
+			if missing.reason != "" {
+				backup.Status.State = backupv1alpha1.BackupStatePending
+				backup.Status.Message = missing.message
+				return reconcile.Result{}, r.updateStatus(ctx, backup, bc)
+			}
+		}
+	}
+
+	if backup.Status.Path == "" && backup.Spec.StorageRef.Name != "" {
+		backup.Status.Path, err = instanceBackupPath(ctx, r.client, instance, backup.Spec.StorageRef.Name, inCtx.BackupPathStyle())
 		if err != nil {
 			return reconcile.Result{}, err
-		}
-		if missing.reason != "" {
-			backup.Status.State = backupv1alpha1.BackupStatePending
-			backup.Status.Message = missing.message
-			return reconcile.Result{}, r.updateStatus(ctx, backup, bc)
 		}
 	}
 
@@ -226,14 +245,15 @@ func resolveBackupOwnership(
 		}
 		return nil, nil, false, fmt.Errorf("failed to get BackupClass: %w", err)
 	}
-	if bc.Spec.ExecutionMode != backupv1alpha1.BackupExecutionModeProviderManaged {
+	// Only the classes this provider claims are executed here; any other
+	// class is left to its executor, never rejected.
+	if bc.Spec.ExecutorProvider() != providerName {
 		return nil, bc, false, nil
 	}
 
-	// External backups have no Instance to fetch. Ownership is derived
-	// from the class's SupportedProviders.
+	// External backups have no Instance to fetch.
 	if backup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
-		return nil, bc, bc.Spec.SupportedProviders.Has(providerName), nil
+		return nil, bc, true, nil
 	}
 
 	instance := &corev1alpha1.Instance{}
@@ -242,9 +262,9 @@ func resolveBackupOwnership(
 		Name:      backup.Spec.Origin.InstanceRef.Name,
 	}, instance); err != nil {
 		if apierrors.IsNotFound(err) {
-			// A ProviderManaged class lists exactly one provider, so it
-			// names the owner while the Instance is missing.
-			return nil, bc, bc.Spec.SupportedProviders.Has(providerName), nil
+			// The class names its executor, so it names the owner while
+			// the Instance is missing.
+			return nil, bc, true, nil
 		}
 		return nil, bc, false, fmt.Errorf("failed to get Instance: %w", err)
 	}

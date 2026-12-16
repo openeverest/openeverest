@@ -13,7 +13,9 @@
 // limitations under the License.
 
 import {
+  BackupClassFilters,
   BackupList,
+  BackupListFilter,
   CreateBackupPayload,
   CreateBackupResponse,
   DeleteBackupPayload,
@@ -75,9 +77,26 @@ export const getBackupsListFn = async (
   return response.data;
 };
 
-export const getBackupClassesListFn = async (clusterName: string) => {
+export const getNamespaceBackupsFn = async (
+  clusterName: string,
+  namespace: string,
+  filter: BackupListFilter
+): Promise<BackupList> => {
+  const response = await api.get<BackupList>(
+    `clusters/${clusterName}/namespaces/${namespace}/backups`,
+    { params: filter }
+  );
+
+  return response.data;
+};
+
+export const getBackupClassesListFn = async (
+  clusterName: string,
+  filters?: BackupClassFilters
+) => {
   const response = await api.get<ListBackupClassesPayload>(
-    `clusters/${clusterName}/backup-classes`
+    `clusters/${clusterName}/backup-classes`,
+    { params: filters }
   );
 
   return response.data;

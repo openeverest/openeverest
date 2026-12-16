@@ -31,6 +31,7 @@ import (
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
@@ -40,7 +41,7 @@ func TestCreateConfigMap_Validation(t *testing.T) {
 
 	ctx := context.Background()
 	namespace := "test-namespace"
-	cluster := "test-cluster"
+	cluster := k8shandler.ServedClusterName
 
 	provider := &corev1alpha1.Provider{
 		ObjectMeta: metav1.ObjectMeta{
@@ -184,7 +185,7 @@ func TestCreateConfigMap_Success(t *testing.T) {
 
 	ctx := context.Background()
 	namespace := "test-namespace"
-	cluster := "test-cluster"
+	cluster := k8shandler.ServedClusterName
 
 	provider := &corev1alpha1.Provider{
 		ObjectMeta: metav1.ObjectMeta{

@@ -4,6 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
+    openeverest.io/contract-version: 2.0.0-alpha.1.next
+    openeverest.io/min-contract-version: 2.0.0-alpha.1
+    openeverest.io/upgradable-from: ""
   name: backups.backup.openeverest.io
 spec:
   group: backup.openeverest.io
@@ -56,9 +59,7 @@ spec:
                 description: |-
                   ClassRef references the cluster-scoped BackupClass that defines how
                   this Backup is executed. The class's executionMode controls the runtime
-                  path: Job classes are reconciled by the in-cluster Backup job
-                  controller; ProviderManaged classes are reconciled by the provider's
-                  runtime.
+                  path; ProviderManaged classes are reconciled by the provider's runtime.
                 properties:
                   name:
                     description: Name of the referenced object.
@@ -182,7 +183,8 @@ spec:
               parameters:
                 description: |-
                   Parameters is the backup-time structured configuration validated
-                  against the BackupClass's .spec.parametersSchema.
+                  against the BackupClass's .spec.parametersSchema. It is not used for
+                  volume snapshot backups.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
               scheduleName:
@@ -198,7 +200,9 @@ spec:
                   StorageRef references a BackupStorage in the same namespace that
                   defines where the backup data is written. For ProviderManaged classes
                   the referenced storage must already be registered on the Instance via
-                  .spec.backup.storages so the engine can write to it.
+                  .spec.backup.storages so the engine can write to it. Exactly one of
+                  storageRef and volumeSnapshot is set; External backups always set
+                  storageRef.
                 properties:
                   name:
                     description: Name of the referenced object.
@@ -210,15 +214,28 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+              volumeSnapshot:
+                description: |-
+                  VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                  VolumeSnapshots of the Instance's volumes rather than written to a
+                  BackupStorage. The BackupClass must support volume snapshots
+                  (spec.volumeSnapshot), and the snapshots are taken as configured in
+                  the Instance's spec.backup.volumeSnapshot.
+                type: object
             required:
             - classRef
             - origin
-            - storageRef
             type: object
             x-kubernetes-validations:
             - message: deletionPolicy Delete is not allowed when origin.type is External;
                 use Retain
               rule: self.origin.type != 'External' || self.deletionPolicy != 'Delete'
+            - message: exactly one of storageRef or volumeSnapshot is required
+              rule: has(self.storageRef) != has(self.volumeSnapshot)
+            - message: storageRef is required when origin.type is External
+              rule: self.origin.type != 'External' || has(self.storageRef)
+            - message: parameters are not allowed with volumeSnapshot
+              rule: '!has(self.volumeSnapshot) || !has(self.parameters)'
           status:
             description: BackupStatus defines the observed state of Backup.
             properties:
@@ -293,24 +310,7 @@ spec:
                   started. Recorded for observability.
                 enum:
                 - ProviderManaged
-                - Job
                 type: string
-              jobRef:
-                description: |-
-                  JobRef references the Job that is running the backup.
-                  Populated only for Job classes. Empty for external backups, which run
-                  no Job.
-                properties:
-                  name:
-                    description: Name of the referenced object.
-                    maxLength: 253
-                    minLength: 1
-                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
-                    type: string
-                required:
-                - name
-                type: object
-                x-kubernetes-map-type: atomic
               lastObservedGeneration:
                 description: LastObservedGeneration is the last observed generation
                   of the Backup CR.
@@ -348,6 +348,13 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+              path:
+                description: |-
+                  Path is the directory in the BackupStorage's bucket the source
+                  Instance writes its backups to, recorded when the backup starts so
+                  restores resolve after the Instance is gone. Empty for external
+                  backups, whose path is spec.origin.external.path.
+                type: string
               size:
                 description: |-
                   Size is the size of the backup data as reported by the engine.

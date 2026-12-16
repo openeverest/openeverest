@@ -8,7 +8,6 @@ IMAGE_TAG ?= 0.0.0
 IMG = $(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME):$(IMAGE_TAG)
 EVEREST_CONTROLLER_IMG = $(IMAGE_PREFIX)/$(EVEREST_CONTROLLER_DEV_IMAGE_NAME):$(IMAGE_TAG)
 CONTROLLER_TOOLS_VERSION ?= v0.18.0
-VICTORIAMETRICS_OPERATOR_VERSION ?= 0.66.1
 
 .PHONY: default
 default: help
@@ -62,7 +61,7 @@ gen-openapi-ts-types: ## Generate TypeScript types from all OpenAPI YAML files i
 generate: gen
 
 .PHONY: gen
-gen: gen-crds-deepcopy gen-crds-manifests gen-crds-openapi gen-openapi-ts-types ## Generate code.
+gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-openapi gen-openapi-ts-types gen-contract ## Generate code.
 	go generate ./...
 	python3 hack/add_copyright.py \
 		internal/server/api/everest-server.gen.go \
@@ -70,7 +69,6 @@ gen: gen-crds-deepcopy gen-crds-manifests gen-crds-openapi gen-openapi-ts-types 
 		client/everest-client.gen.go \
 		client/crds.gen.go \
 		internal/server/handlers/mock_handler.go \
-		pkg/rbac/mocks/i_enforcer.go \
 		ui/api/crds.gen.types.ts \
 		ui/api/http-api.types.ts \
 		ui/api/index.ts || true
@@ -143,13 +141,10 @@ copyright-run:
 .PHONY: charts
 HELM=go tool helm
 charts:        ## Install Helm dependency charts for Everest CLI.
-	$(HELM) repo add prometheus-community https://prometheus-community.github.io/helm-charts
 	$(HELM) repo add openeverest https://openeverest.github.io/helm-charts/
-	$(HELM) repo add vm https://victoriametrics.github.io/helm-charts
 	$(HELM) repo update
 
 ##@ Build
-export GOPRIVATE = github.com/percona,github.com/percona-platform,github.com/Percona-Lab
 # GOOS and GOARCH default to the host but may be overridden from the
 # environment (e.g. GOARCH=arm64 make release) for cross-compilation.
 export GOOS ?= $(shell go env GOHOSTOS)
@@ -159,8 +154,7 @@ export GOARCH ?= $(shell go env GOHOSTARCH)
 # Everest API server
 SERVER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
 	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=Everest API Server' \
-	-X 'github.com/openeverest/openeverest/v2/cmd/config.TelemetryInterval=24h'
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=Everest API Server'
 SERVER_BUILD_TAGS =
 SERVER_GC_FLAGS =
 
@@ -188,13 +182,23 @@ build-debug: SERVER_BUILD_TAGS = -tags debug
 build-debug: SERVER_GC_FLAGS = -gcflags=all="-N -l"
 build-debug: build-server-helper	## Build Everest API server binary with debug symbols.
 
+# Only release and RC builds have a telemetry endpoint: no other build sends
+# telemetry unless TELEMETRY_URL is set at runtime. Builds that use `make rc`
+# for testing, such as feature builds, run `TELEMETRY_URL= BUILD_CHANNEL=feature make rc`
+# to have none, and to report their own channel if one is set at runtime.
+TELEMETRY_URL ?= https://telemetry.openeverest.tech/v2/heartbeat
+TELEMETRY_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/cmd/config.TelemetryURL=$(TELEMETRY_URL)' \
+	-X 'github.com/openeverest/openeverest/v2/cmd/config.BuildChannel=$(BUILD_CHANNEL)'
+
 .PHONY: rc
-rc: SERVER_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/cmd/config.TelemetryURL=https://check-dev.percona.com'
+rc: BUILD_CHANNEL ?= rc
+rc: SERVER_LD_FLAGS += $(TELEMETRY_LD_FLAGS)
 rc: build-server-helper	## Build Everest API server RC version.
 rc: build-controller-helper	## Build Everest controller RC version.
 
 .PHONY: release
-release: SERVER_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/cmd/config.TelemetryURL=https://check.percona.com'
+release: BUILD_CHANNEL = release
+release: SERVER_LD_FLAGS += $(TELEMETRY_LD_FLAGS)
 release: build-server-helper	## Build Everest API server release version. (Use for building release only!)
 release: build-controller-helper	## Build Everest controller release version. (Use for building release only!)
 
@@ -334,23 +338,54 @@ test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image 
 ##@ Deployment management
 
 DB_NAMESPACES = everest
+# Comma- or space-separated; the list form is for kubectl.
+comma := ,
+DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
+# Namespace, and Helm release name, of the dev install.
+EVEREST_NAMESPACE ?= everest-system
+DEV_CHART_MODULE = github.com/openeverest/helm-charts/charts/everest
+DEV_CHART_DIR ?= $(LOCALBIN)/dev-chart
+# Extra flags for `helm upgrade --install`, e.g. --set server.apiRequestsRateLimit=200.
+HELM_ARGS ?=
+
+.PHONY: dev-chart
+dev-chart: ## Copy the Helm chart pinned in go.mod to DEV_CHART_DIR and build its dependencies.
+	rm -rf "$(DEV_CHART_DIR)"
+	mkdir -p "$(DEV_CHART_DIR)"
+	cp -R "$$(go list -m -f '{{.Dir}}' $(DEV_CHART_MODULE))/." "$(DEV_CHART_DIR)/"
+	@# The module cache is read-only, and Go modules drop the chart's CRD symlinks.
+	chmod -R u+w "$(DEV_CHART_DIR)"
+	$(MAKE) -s -C "$(DEV_CHART_DIR)" link-crds > /dev/null
+	@# The pmm dependency comes from an HTTP repo, which Helm only resolves once added.
+	$(HELM) repo add percona https://percona.github.io/percona-helm-charts/
+	$(HELM) dependency build "$(DEV_CHART_DIR)"
+
+.PHONY: helm-install-dev
+helm-install-dev: dev-chart ## Install the dev chart and image into EVEREST_NAMESPACE, then create DB_NAMESPACES.
+	$(info Installing OpenEverest ($(IMG)) into namespace $(EVEREST_NAMESPACE) with Helm)
+	$(HELM) upgrade --install $(EVEREST_NAMESPACE) "$(DEV_CHART_DIR)" \
+	--namespace $(EVEREST_NAMESPACE) --create-namespace \
+	--set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
+	--set server.image.tag=$(IMAGE_TAG) \
+	--set versionMetadataURL=https://check-dev.percona.com \
+	--set telemetry=false \
+	--set upgrade.preflightChecks=false \
+	--set dbNamespace.enabled=false \
+	$(HELM_ARGS)
+	kubectl rollout status deployment/everest-server --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/everest-controller --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	@for ns in $(DB_NAMESPACE_LIST); do \
+		kubectl create namespace "$$ns" --dry-run=client -o yaml | kubectl apply -f -; \
+	done
+
+DEPLOY_HELM_ARGS = \
+	--set server.apiRequestsRateLimit=500 \
+	--set server.sessionRequestsRateLimit=200 \
+	--set server.initialAdminPassword=admin
+
 .PHONY: deploy
-deploy:  ## Deploy Everest to K8S cluster using Everest CLI.
-	$(info Deploying Everest ($(IMG)) into K8S cluster using everestctl)
-	"$(LOCALBIN)/everestctl" install -v \
-	--disable-telemetry \
-	--version=$(IMAGE_TAG) \
-	--version-metadata-url=https://check-dev.percona.com \
-	--operator.mongodb=true \
-	--operator.postgresql=true \
-	--operator.mysql=true \
-	--skip-wizard \
-	--namespaces $(DB_NAMESPACES) \
-	--helm.set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
-	--helm.set server.apiRequestsRateLimit=500 \
-	--helm.set server.sessionRequestsRateLimit=200 \
-	--helm.set versionMetadataURL=https://check-dev.percona.com \
-	--helm.set server.initialAdminPassword=admin
+deploy: ## Deploy OpenEverest to the K8S cluster with Helm, from the chart pinned in go.mod.
+	$(MAKE) helm-install-dev HELM_ARGS="$(DEPLOY_HELM_ARGS) $(HELM_ARGS)"
 	$(MAKE) expose
 
 # Test cluster runtime: k3d locally, kind on CI (containerized runners).
@@ -362,10 +397,13 @@ DEPLOY_ALL_DEPS += $(CLUSTER_PROVIDER)-upload-server-image deploy
 .PHONY: deploy-all
 deploy-all: $(DEPLOY_ALL_DEPS) ## Helper to build Everest and its dependencies and deploy to the $(CLUSTER_PROVIDER) test cluster.
 
-.PHONY: undeploy-cli
-undeploy: build-cli-debug ## Undeploy Everest from K8S cluster using Everest CLI.
-	$(info Uninstalling Everest from K8S cluster using everestctl)
-	"$(LOCALBIN)/everestctl" uninstall -y -f -v
+.PHONY: undeploy
+undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from EVEREST_NAMESPACE.
+	@# The database namespaces go first, while the controller still runs to
+	@# release its in-use finalizers; the chart's pre-delete hook refuses otherwise.
+	$(if $(strip $(DB_NAMESPACE_LIST)),kubectl delete namespace $(DB_NAMESPACE_LIST) --ignore-not-found --wait)
+	$(HELM) uninstall $(EVEREST_NAMESPACE) --namespace $(EVEREST_NAMESPACE) --ignore-not-found --wait
+	kubectl delete namespace $(EVEREST_NAMESPACE) --ignore-not-found
 
 .PHONY: add-shared-everest-namespace
 add-shared-everest-namespace: ## Add shared Everest namespace with all operators (usage: DB_NAMESPACES=everest make add-shared-everest-namespace).
@@ -380,20 +418,28 @@ add-shared-everest-namespace: ## Add shared Everest namespace with all operators
 PXC_PROVIDER_DIR ?= ../provider-percona-xtradb-cluster
 PXC_PROVIDER_IMG ?= ghcr.io/openeverest/provider-percona-xtradb-cluster-dev:latest
 PXC_PROVIDER_K3D_CLUSTER ?= everest-server-test
-# Matches the pxc-operator Helm dependency pinned in the provider chart.
-PXC_OPERATOR_VERSION ?= 1.20.0
 PXC_PROVIDER_NAMESPACE ?= provider-system
-PXC_OPERATOR_DEPLOYMENT ?= provider-percona-xtradb-cluster-operator
+PXC_PROVIDER_CHART_DIR ?= $(PXC_PROVIDER_DIR)/charts/provider-percona-xtradb-cluster
 .PHONY: deploy-pxc-provider
 deploy-pxc-provider: ## Build + Helm-install the PXC provider into the test cluster (needs the provider repo checked out at PXC_PROVIDER_DIR).
 	$(info Building and Helm-installing the PXC provider from $(PXC_PROVIDER_DIR))
 	$(MAKE) -C "$(PXC_PROVIDER_DIR)" docker-build IMG=$(PXC_PROVIDER_IMG)
 	$(MAKE) $(CLUSTER_PROVIDER)-upload-pxc-provider-image
-	$(MAKE) -C "$(PXC_PROVIDER_DIR)" install-crds deploy-provider-ci IMG=$(PXC_PROVIDER_IMG) PXC_OPERATOR_VERSION=$(PXC_OPERATOR_VERSION)
-	# deploy-provider-ci installs the native PXC operator scaled to zero; scale it
-	# up so PerconaXtraDBCluster CRs actually reconcile into running databases.
-	kubectl -n $(PXC_PROVIDER_NAMESPACE) scale deploy $(PXC_OPERATOR_DEPLOYMENT) --replicas=1
-	kubectl -n $(PXC_PROVIDER_NAMESPACE) rollout status deploy/$(PXC_OPERATOR_DEPLOYMENT) --timeout=180s
+	# Install the provider the way users do: on top of an already deployed
+	# Everest. OpenEverest CRDs come only from core (this checkout); the PXC
+	# operator CRDs come from the chart's pxc-operator dependency. Do not use the
+	# provider's `install-crds`: it applies the OpenEverest CRDs pinned in the
+	# provider's go.mod, which conflict with core's as soon as main changes a CRD.
+	$(HELM) repo add percona https://percona.github.io/percona-helm-charts/
+	$(HELM) dependency build "$(PXC_PROVIDER_CHART_DIR)"
+	$(HELM) upgrade --install provider-percona-xtradb-cluster "$(PXC_PROVIDER_CHART_DIR)" \
+		--create-namespace \
+		--namespace $(PXC_PROVIDER_NAMESPACE) \
+		--set image.repository=$(firstword $(subst :, ,$(PXC_PROVIDER_IMG))) \
+		--set image.tag=$(lastword $(subst :, ,$(PXC_PROVIDER_IMG))) \
+		--set image.pullPolicy=Never \
+		--set operator.replicaCount=1 \
+		--wait --timeout 5m
 
 .PHONY: k3d-upload-pxc-provider-image
 k3d-upload-pxc-provider-image:
@@ -405,7 +451,7 @@ kind-upload-pxc-provider-image:
 
 .PHONY: expose
 expose:
-	kubectl patch svc -n everest-system everest --type=merge \
+	kubectl patch svc -n $(EVEREST_NAMESPACE) everest --type=merge \
 	-p '{"spec": {"type": "NodePort", "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": 8080, "nodePort": 30080}]}}'
 
 .PHONY: k3d-cluster-up
@@ -535,9 +581,36 @@ prepare-pr: gen ## Prepare code for pushing to GitHub PR (includes 'update-dev-c
 gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
 	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
 
+# Both generators below write manifests that gen-contract stamps with the
+# contract version, so each runs it after, to put the stamps back.
 .PHONY: gen-crds-manifests
 gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd:allowDangerousTypes=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+	go run ./hack/gen-contract
+
+.PHONY: gen-backupstorageclasses
+gen-backupstorageclasses: controller-gen ## Generate the built-in BackupStorageClasses from their Go types.
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+	"$(CONTROLLER_GEN)" crd paths=./hack/gen-backupstorageclasses/_schema output:crd:dir="$$tmp" && \
+	go run ./hack/gen-backupstorageclasses -crd-dir "$$tmp" -out config/backupstorageclasses
+	go run ./hack/gen-contract
+
+# gen lists it after every generator whose output the contract fingerprint covers.
+.PHONY: gen-contract
+gen-contract: ## Work out the contract version from the contract artifacts and contract/releases, and stamp it on the manifests core ships.
+	go run ./hack/gen-contract
+
+# The branch a release would be cut from: CI passes the base branch of the
+# pull request, so that a patch release of release-X.Y keeps the contract.
+CONTRACT_BRANCH ?= $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null)
+
+.PHONY: check-contract-release
+check-contract-release: ## Check that a patch release cut from CONTRACT_BRANCH (default: the current branch) keeps the contract of the latest release.
+	go run ./hack/gen-contract -check-release -branch "$(CONTRACT_BRANCH)"
+
+.PHONY: contract-diff
+contract-diff: ## Show how the contract changed since REF (default: the tag of the latest release). INPUT=<name> for one input, RAW=1 for the bytes each digest hashes.
+	@go run ./hack/gen-contract diff $(if $(REF),-ref "$(REF)") $(if $(INPUT),-input "$(INPUT)") $(if $(RAW),-raw)
 
 ##@ Kustomize Deployment
 
@@ -572,9 +645,9 @@ build-installer: gen-crds-manifests kustomize ## Generate a consolidated YAML wi
 
 .PHONY: deploy-test-controller
 deploy-test-controller: gen-crds-manifests kustomize deploy-cert-manager
-	kubectl apply -f https://raw.githubusercontent.com/VictoriaMetrics/operator/v$(VICTORIAMETRICS_OPERATOR_VERSION)/config/crd/overlay/crd.yaml
-	kubectl wait --for condition=established --timeout=10s crd vmagents.operator.victoriametrics.com
 	cd config/test && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
+	"$(KUSTOMIZE)" build config/crd | kubectl apply -f -
+	kubectl wait --for condition=established --timeout=30s crd backupstorageclasses.backup.openeverest.io
 	"$(KUSTOMIZE)" build config/test | kubectl apply -f -
 	kubectl delete pod -n openeverest-system -l control-plane=controller-manager
 	$(MAKE) wait-test-controller

@@ -17,7 +17,11 @@ import type {
   ComponentGroup,
   WidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
-import { isWidgetComponent } from 'components/ui-generator/ui-generator.types';
+import {
+  FieldType,
+  isMapComponent,
+  isWidgetComponent,
+} from 'components/ui-generator/ui-generator.types';
 import type {
   WidgetSummary,
   WidgetSummaryRegistry,
@@ -27,10 +31,17 @@ import {
   formatDisplayValue,
 } from 'components/ui-generator/utils/object-path';
 import {
+  isPasswordField,
+  maskPasswordValue,
+} from 'components/ui-generator/utils/display-value';
+import { getMapFieldDisplayRows } from 'components/ui-generator/utils/map-field';
+import type { MapDisplayRow } from 'components/ui-generator/utils/map-field';
+import {
   getComponentSourcePath,
   getComponentTargetPaths,
 } from 'components/ui-generator/utils/preprocess/normalized-component';
 import { stripBadgeFromValue } from 'components/ui-generator/utils/badge-to-api/badge-to-api';
+import { formatQuantity } from 'components/ui-generator/utils/quantity';
 import {
   getToggleableMeta,
   isToggleableOnInInstance,
@@ -45,6 +56,8 @@ export type SectionField = {
   label: string;
   path: string;
   value: string;
+  // A map's entries; the card shows them as a count opening a table.
+  mapEntries?: MapDisplayRow[];
   // When set, the field renders its own read-only widget summary full-width
   // instead of the scalar `value` row.
   summary?: {
@@ -66,6 +79,26 @@ const formatBadgedValue = (rawValue: unknown, badge?: string): string => {
     }
   }
   return formatDisplayValue(rawValue);
+};
+
+const formatFieldDisplayValue = (
+  component: Component,
+  rawValue: unknown
+): string => {
+  if (isPasswordField(component) && typeof rawValue === 'string') {
+    return maskPasswordValue(component, rawValue);
+  }
+  if (component.uiType === FieldType.Quantity) {
+    return (
+      formatQuantity(
+        rawValue,
+        component.fieldParams.unit,
+        component.fieldParams.unitLabel
+      ) ?? formatDisplayValue(rawValue)
+    );
+  }
+
+  return formatBadgedValue(rawValue, component.fieldParams?.badge);
 };
 
 export const collectSectionFields = (
@@ -135,13 +168,24 @@ export const collectSectionFields = (
     const path = paths[0];
     if (!path) continue;
 
+    if (isMapComponent(component)) {
+      const mapEntries = getMapFieldDisplayRows(
+        getByPath(instance, path),
+        component
+      );
+      fields.push({
+        label: component.fieldParams?.label ?? key,
+        path,
+        value: mapEntries.length > 0 ? '' : formatDisplayValue(undefined),
+        ...(mapEntries.length > 0 && { mapEntries }),
+      });
+      continue;
+    }
+
     fields.push({
       label: component.fieldParams?.label ?? key,
       path,
-      value: formatBadgedValue(
-        getByPath(instance, path),
-        component.fieldParams?.badge
-      ),
+      value: formatFieldDisplayValue(component, getByPath(instance, path)),
     });
   }
 

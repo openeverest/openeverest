@@ -50,7 +50,7 @@ func (e *EverestServer) GetBackup(c echo.Context, cluster string, namespace stri
 }
 
 // CreateBackup creates a new backup.
-func (e *EverestServer) CreateBackup(c echo.Context, cluster string, namespace string) error {
+func (e *EverestServer) CreateBackup(c echo.Context, cluster string, namespace string, _ api.CreateBackupParams) error {
 	backup := &backupv1alpha1.Backup{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {

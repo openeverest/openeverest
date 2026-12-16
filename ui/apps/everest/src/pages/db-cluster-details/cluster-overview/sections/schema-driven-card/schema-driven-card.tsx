@@ -12,9 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { IconButton, Stack } from '@mui/material';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import { DatabaseIcon, OverviewCard } from '@percona/ui-lib';
+import { Stack, Typography } from '@mui/material';
+import {
+  DatabaseIcon,
+  EditIconButton,
+  KeyValueSummary,
+  OverviewCard,
+} from '@percona/ui-lib';
 import type { SchemaDrivenCardProps } from './schema-driven-card.types';
 import { segmentCardFields } from './schema-driven-card.utils';
 import OverviewSectionRow from '../../overview-section-row';
@@ -31,16 +35,14 @@ const SchemaDrivenCard = ({
     cardHeaderProps={{
       title: card.title,
       avatar: <DatabaseIcon />,
-      action: editable ? (
-        <IconButton
-          data-testid={`${card.key}-edit-button`}
-          size="small"
-          onClick={onEdit}
-          aria-label={`Edit ${card.title}`}
-        >
-          <EditOutlinedIcon fontSize="small" />
-        </IconButton>
-      ) : undefined,
+      action:
+        editable && onEdit ? (
+          <EditIconButton
+            dataTestId={`${card.key}-edit-button`}
+            onClick={onEdit}
+            label={`Edit ${card.title}`}
+          />
+        ) : undefined,
     }}
   >
     <Stack
@@ -76,13 +78,30 @@ const SchemaDrivenCard = ({
               dataTestId={index === 0 ? card.key : `${card.key}-${index}`}
               loading={loading}
             >
-              {segment.fields.map((field) => (
-                <OverviewSectionRow
-                  key={`${card.key}:${field.path}`}
-                  label={field.label}
-                  content={field.value}
-                />
-              ))}
+              {segment.fields.map((field) =>
+                field.mapEntries ? (
+                  <OverviewSectionRow
+                    key={`${card.key}:${field.path}`}
+                    label={field.label}
+                    content={
+                      // The count takes the text style of its row.
+                      <Typography variant="body2" component="div">
+                        <KeyValueSummary
+                          entries={field.mapEntries}
+                          label={field.label}
+                          dataTestId={`${card.key}-${field.path}`}
+                        />
+                      </Typography>
+                    }
+                  />
+                ) : (
+                  <OverviewSectionRow
+                    key={`${card.key}:${field.path}`}
+                    label={field.label}
+                    content={field.value}
+                  />
+                )
+              )}
             </OverviewSection>
           ) : null
         )
