@@ -30,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -1584,4 +1585,28 @@ func TestSettleConditions(t *testing.T) {
 	assert.Equal(t, want, types, "the summary first, then checks, operations and the rest")
 	assert.Equal(t, t0, conditions[2].LastTransitionTime, "PodsReady is what it was")
 	assert.Equal(t, t1, conditions[1].LastTransitionTime, "Ready changed")
+}
+
+func TestIsRejectedStatus(t *testing.T) {
+	t.Parallel()
+
+	gr := schema.GroupResource{Group: "everest.percona.com", Resource: "instances"}
+	duplicate := apierrors.NewInternalError(errors.New(
+		`failed to create typed patch object: .status.monitoring.sources.logs[0].types: duplicate entries for key [="server"]`))
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"invalid", apierrors.NewInvalid(schema.GroupKind{Kind: "Instance"}, "db", nil), true},
+		{"duplicate list keys", duplicate, true},
+		{"other internal error", apierrors.NewInternalError(errors.New("etcd timeout")), false},
+		{"conflict", apierrors.NewConflict(gr, "db", errors.New("stale")), false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, isRejectedStatus(tc.err))
+		})
+	}
 }
