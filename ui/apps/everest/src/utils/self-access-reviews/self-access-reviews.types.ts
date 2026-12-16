@@ -34,6 +34,7 @@ export type SelfAccessReviewTransport = (
 export interface SelfAccessReviewResult {
   answer: SelfAccessReviewAnswer;
   revision?: string;
+  revisionVersion: number;
 }
 
 export interface SelfAccessReviewClientOptions {
@@ -43,5 +44,6 @@ export interface SelfAccessReviewClientOptions {
   maxItems?: number;
   maxExpands?: number;
   maxRechecks?: number;
+  requestTimeoutMs?: number;
   wait?: (milliseconds: number) => Promise<void>;
 }

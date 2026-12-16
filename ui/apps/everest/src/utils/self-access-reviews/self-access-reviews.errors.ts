@@ -51,3 +51,10 @@ export class SelfAccessReviewConvergenceError extends Error {
     this.name = 'SelfAccessReviewConvergenceError';
   }
 }
+
+export class SelfAccessReviewTimeoutError extends Error {
+  constructor() {
+    super('Authorization review request timed out');
+    this.name = 'SelfAccessReviewTimeoutError';
+  }
+}

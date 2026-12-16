@@ -46,6 +46,7 @@ const DEFAULT_MAX_EXPANDS = 4;
 const RECHECK_BACKOFF_MAX_MS = 30_000;
 const RECHECK_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_RECHECKS = 5;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 interface PendingReview {
   request: OperationReviewRequest;
@@ -68,6 +69,7 @@ interface SentReviewBatch {
 interface StableReviewResults {
   results: SentReviewBatch[];
   lifecycleVersion: number;
+  revision?: string;
 }
 
 export class SelfAccessReviewClient {
@@ -77,6 +79,7 @@ export class SelfAccessReviewClient {
   private readonly maxItems: number;
   private readonly maxExpands: number;
   private readonly maxRechecks: number;
+  private readonly requestTimeoutMs: number;
   private readonly wait: (milliseconds: number) => Promise<void>;
   private readonly queued = new Map<string, PendingReview>();
   private readonly inFlight = new Map<
@@ -107,6 +110,8 @@ export class SelfAccessReviewClient {
     this.maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
     this.maxExpands = options.maxExpands ?? DEFAULT_MAX_EXPANDS;
     this.maxRechecks = options.maxRechecks ?? DEFAULT_MAX_RECHECKS;
+    this.requestTimeoutMs =
+      options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.wait = options.wait ?? waitForSelfAccessReview;
   }
 
@@ -253,6 +258,11 @@ export class SelfAccessReviewClient {
           throw new SelfAccessReviewSessionError();
         }
         if (stableResults.lifecycleVersion === this.lifecycleVersion) {
+          this.syncSession();
+          if (sessionVersion !== this.sessionVersion) {
+            throw new SelfAccessReviewSessionError();
+          }
+          this.publishRevision(stableResults.revision);
           this.applyResults(stableResults.results);
           break;
         }
@@ -341,11 +351,11 @@ export class SelfAccessReviewClient {
             if (differsFromKnownRevision && unconfirmedRevision !== revision) {
               unconfirmedRevision = revision;
             } else {
-              this.publishRevision(revision);
               this.dirty = false;
               return {
                 results,
                 lifecycleVersion: this.lifecycleVersion,
+                revision,
               };
             }
           }
@@ -408,7 +418,11 @@ export class SelfAccessReviewClient {
           reject(new SelfAccessReviewAnswerError(answer));
           return;
         }
-        resolve({ answer, revision: response.revision });
+        resolve({
+          answer,
+          revision: response.revision,
+          revisionVersion: this.revisionVersion,
+        });
       });
     });
   };
@@ -417,7 +431,13 @@ export class SelfAccessReviewClient {
     request: SelfAccessReviewRequest,
     signal: AbortSignal
   ) =>
-    sendSelfAccessReviewWithRetry(this.transport, this.wait, request, signal);
+    sendSelfAccessReviewWithRetry(
+      this.transport,
+      this.wait,
+      request,
+      signal,
+      this.requestTimeoutMs
+    );
 
   private publishRevision = (revision: string | undefined) => {
     if (revision === undefined) {

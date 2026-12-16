@@ -15,7 +15,10 @@
 import { AxiosError } from 'axios';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import type { SelfAccessReviewTransport } from './self-access-reviews.types';
-import { SelfAccessReviewSessionError } from './self-access-reviews.errors';
+import {
+  SelfAccessReviewSessionError,
+  SelfAccessReviewTimeoutError,
+} from './self-access-reviews.errors';
 
 const DEFAULT_RETRY_AFTER_MS = 1_000;
 
@@ -70,30 +73,55 @@ export const waitForSelfAccessReviewRetry = async (
 const sendSelfAccessReview = async (
   transport: SelfAccessReviewTransport,
   request: SelfAccessReviewRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  requestTimeoutMs: number
 ) => {
   if (signal.aborted) {
     throw abortError(signal);
   }
-  return new Promise<unknown>((resolve, reject) => {
-    const handleAbort = () => reject(abortError(signal));
-    signal.addEventListener('abort', handleAbort, { once: true });
-    transport(request, signal)
-      .then(resolve, reject)
-      .finally(() => {
-        signal.removeEventListener('abort', handleAbort);
-      });
-  });
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  const timeoutError = new SelfAccessReviewTimeoutError();
+  const timeout = setTimeout(
+    () => controller.abort(timeoutError),
+    requestTimeoutMs
+  );
+  try {
+    return await new Promise<unknown>((resolve, reject) => {
+      const handleAbort = () =>
+        reject(
+          controller.signal.reason === timeoutError
+            ? timeoutError
+            : abortError(controller.signal)
+        );
+      controller.signal.addEventListener('abort', handleAbort, { once: true });
+      transport(request, controller.signal)
+        .then(resolve, reject)
+        .finally(() => {
+          controller.signal.removeEventListener('abort', handleAbort);
+        });
+    });
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', abort);
+  }
 };
 
 export const sendSelfAccessReviewWithRetry = async (
   transport: SelfAccessReviewTransport,
   wait: (milliseconds: number) => Promise<void>,
   request: SelfAccessReviewRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  requestTimeoutMs: number
 ) => {
   try {
-    return await sendSelfAccessReview(transport, request, signal);
+    return await sendSelfAccessReview(
+      transport,
+      request,
+      signal,
+      requestTimeoutMs
+    );
   } catch (error) {
     const retryAfter = retryAfterMilliseconds(error);
     if (retryAfter === null || signal.aborted) {
@@ -103,6 +131,6 @@ export const sendSelfAccessReviewWithRetry = async (
     if (signal.aborted) {
       throw abortError(signal);
     }
-    return sendSelfAccessReview(transport, request, signal);
+    return sendSelfAccessReview(transport, request, signal, requestTimeoutMs);
   }
 };

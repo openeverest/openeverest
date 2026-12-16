@@ -156,8 +156,10 @@ across converging replicas.
 Repeated signals are coalesced into one R2. If convergence remains unstable,
 trailing checks use bounded backoff from 1 to 30 seconds and stop after a
 bounded number of rechecks. The batch then rejects with a recoverable error so
-the global scheduler is released. A `429` always waits at least for
-`Retry-After`.
+the global scheduler is released. Each HTTP attempt also has a bounded
+transport deadline; its timeout releases the logical scheduler and is
+classified as recoverable by the query layer. A `429` always waits at least for
+`Retry-After`; the request deadline does not shorten that server-directed wait.
 
 ## Leaving a page or ending a session
 
@@ -188,8 +190,8 @@ the global scheduler is released. A `429` always waits at least for
 - Denied controls are hidden.
 - A failed review does not trigger the no-access page.
 - Item errors stay advisory. `InvalidRequest` is permanent; retryable review
-  errors continue to be retried with bounded delay while the observer is
-  active. They remain unknown rather than permission denial.
+  errors are attempted a bounded number of times while the observer is active,
+  then become an explicit unknown state. They never become permission denial.
 - Structured `403` responses explain failed operations after the backend
   enforcement point.
 - Form conditions are applied as field overrides, outside UI Generator render
