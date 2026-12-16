@@ -58,6 +58,8 @@ export { default as TextInput } from './form/inputs/text';
 export * from './form/inputs/text-array';
 export { default as TextArray } from './form/inputs/text-array';
 
+export * from './form/inputs/key-value-array';
+
 export * from './form/inputs/multiple-text-input';
 export { default as MultipleTextInput } from './form/inputs/multiple-text-input/multiple-text-input';
 
@@ -77,6 +79,8 @@ export { default as SegmentedField } from './form/segmented-field';
 
 export * from './loadable-children';
 export { default as LoadableChildren } from './loadable-children';
+
+export * from './buttons/edit-icon-button';
 
 export * from './buttons/menu-button';
 export { default as MenuButton } from './buttons/menu-button';
@@ -100,10 +104,15 @@ export { default as CodeCopyBlock } from './code-copy-block';
 export * from './expandable-clamped-text';
 export { default as ExpandableClampedText } from './expandable-clamped-text';
 
+export * from './key-value-summary';
+export { default as KeyValueSummary } from './key-value-summary';
+
 export * from './masonry-columns';
 
 export * from './show-more-dialog';
 export { default as ShowMoreDialog } from './show-more-dialog';
+
+export * from './overflow-tooltip';
 
 export * from './form/inputs/file';
 export { default as FileInput } from './form/inputs/file';

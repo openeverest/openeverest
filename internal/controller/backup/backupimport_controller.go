@@ -18,13 +18,15 @@ import (
 	"context"
 	"fmt"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/v2/contract/referents"
 )
 
 // BackupImportReconciler reconciles BackupImport resources.
@@ -38,6 +40,10 @@ func (r *BackupImportReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("BackupImport").
 		For(&backupv1alpha1.BackupImport{}).
+		Watches(&backupv1alpha1.BackupClass{},
+			operationsFor[backupv1alpha1.BackupImportList](mgr.GetClient(), false, importNamesClass),
+			builder.WithPredicates(referentAppearedOrGone()),
+		).
 		Complete(r)
 }
 
@@ -79,11 +85,19 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		Name: imp.Spec.ClassRef.Name,
 	}, bc,
 	); err != nil {
+		// Nobody else knows which controller owns the import until its class
+		// exists, so it waits here.
+		if apierrors.IsNotFound(err) {
+			imp.Status.State = backupv1alpha1.BackupImportStatePending
+			imp.Status.Message = fmt.Sprintf("backup class %s not found", imp.Spec.ClassRef.Name)
+			imp.Status.LastObservedGeneration = imp.GetGeneration()
+			return ctrl.Result{}, r.Client.Status().Update(ctx, imp)
+		}
 		return ctrl.Result{}, fmt.Errorf("failed to get backup class: %w", err)
 	}
 
 	// The class does not support import, record failure.
-	if err := controller.ValidateBackupImportSupported(bc); err != nil {
+	if err := referents.ValidateBackupImportSupported(bc); err != nil {
 		imp.Status.State = backupv1alpha1.BackupImportStateFailed
 		imp.Status.Message = err.Error()
 		imp.Status.LastObservedGeneration = imp.GetGeneration()
@@ -94,19 +108,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, nil
 	}
 
-	// ProviderManaged classes are reconciled by the provider-runtime.
-	// Let the provider's runtime take over.
-	if bc.Spec.ExecutionMode != backupv1alpha1.BackupExecutionModeJob {
-		return ctrl.Result{}, nil
-	}
-
-	// TODO: implement Job-based import.
-	imp.Status.State = backupv1alpha1.BackupImportStateFailed
-	imp.Status.Message = "Job execution mode is not yet supported for BackupImport"
-	imp.Status.LastObservedGeneration = imp.GetGeneration()
-	if err := r.Client.Status().Update(ctx, imp); err != nil {
-		return ctrl.Result{}, err
-	}
-
+	// The class exists and supports import: the provider that executes it
+	// takes over.
 	return ctrl.Result{}, nil
 }

@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/pkg/cli"
 	cliutils "github.com/openeverest/openeverest/v2/pkg/cli/utils"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
@@ -46,6 +47,8 @@ type Config struct {
 	Pretty bool
 	// JSON if set print the output in JSON mode.
 	JSON bool
+	// YAML if set print the output in YAML mode.
+	YAML bool
 }
 
 // Status provides the functionality to check Everest health.
@@ -124,9 +127,6 @@ func (s *Status) Run(ctx context.Context) error {
 	// Check OLM components.
 	s.checkOLMComponents(ctx, result)
 
-	// Check monitoring components.
-	s.checkMonitoringComponents(ctx, result)
-
 	// Check database operators.
 	s.checkDatabaseOperators(ctx, result)
 
@@ -136,6 +136,12 @@ func (s *Status) Run(ctx context.Context) error {
 	// Print results.
 	if s.cfg.JSON {
 		return s.printJSON(result)
+	}
+	if s.cfg.YAML {
+		if err := cli.Encode(os.Stdout, result, true); err != nil {
+			return fmt.Errorf("failed to marshal status: %w", err)
+		}
+		return nil
 	}
 	s.printPretty(result)
 	return nil
@@ -175,21 +181,6 @@ func (s *Status) checkOLMComponents(ctx context.Context, result *OverallStatus) 
 
 	for _, depl := range depls.Items {
 		cs := s.checkDeployment(ctx, depl.GetName(), depl.GetNamespace())
-		result.Components = append(result.Components, cs)
-		if !cs.Ready {
-			result.Healthy = false
-		}
-	}
-}
-
-func (s *Status) checkMonitoringComponents(ctx context.Context, result *OverallStatus) {
-	monitoringDeployments := []string{
-		common.VictoriaMetricsOperatorDeploymentName,
-		common.KubeStateMetricsDeploymentName,
-	}
-
-	for _, name := range monitoringDeployments {
-		cs := s.checkDeployment(ctx, name, common.MonitoringNamespace)
 		result.Components = append(result.Components, cs)
 		if !cs.Ready {
 			result.Healthy = false

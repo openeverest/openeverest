@@ -19,7 +19,9 @@ package session
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -46,6 +48,17 @@ import (
 const (
 	// SessionManagerClaimsIssuer fills the "iss" field of the token.
 	SessionManagerClaimsIssuer = "everest"
+	// OIDCIssuerClaim marks an Everest-signed token as an SSO session. Its subject is the raw
+	// OIDC subject rather than the "<user>:<capability>" form of built-in accounts.
+	OIDCIssuerClaim = "oidc_issuer"
+	// PrincipalTypeClaim names the signed claim that identifies non-user principals.
+	PrincipalTypeClaim = "principal_type"
+	// PrincipalTypeDelegated is a plugin acting for a user.
+	PrincipalTypeDelegated = "delegated"
+	// ParentJTIClaim identifies the session a delegated token was minted from.
+	ParentJTIClaim = "parent_jti"
+	// ParentExpClaim is the expiry of that parent session.
+	ParentExpClaim = "parent_exp"
 
 	// metadataNameField is the field selector key for filtering objects by name.
 	metadataNameField = "metadata.name"
@@ -79,12 +92,6 @@ func (mgr *Manager) IsBlocked(ctx context.Context, token *jwt.Token) (bool, erro
 		return false, fmt.Errorf("failed to extract username: %w", err)
 	}
 
-	// Plugin service tokens (sub starts with "plugin:") are not user accounts.
-	// They are validated by expiry only, not against the account manager.
-	if strings.HasPrefix(username, "plugin:") {
-		return mgr.Blocklist.IsBlocked(ctx, token)
-	}
-
 	// for the built-in users check if the account exists
 	if isBuiltInUser {
 		blocked, err := mgr.isBuiltInUserBlocked(ctx, username, token)
@@ -95,7 +102,11 @@ func (mgr *Manager) IsBlocked(ctx context.Context, token *jwt.Token) (bool, erro
 			return true, nil
 		}
 	}
-	return mgr.Blocklist.IsBlocked(ctx, token)
+	blocked, err := mgr.Blocklist.IsBlocked(ctx, token)
+	if err != nil || blocked {
+		return blocked, err
+	}
+	return mgr.isParentSessionBlocked(ctx, token)
 }
 
 // New creates a new session manager with the given options.
@@ -105,11 +116,13 @@ func New(ctx context.Context, l *zap.SugaredLogger, namespace string, options ..
 		opt(m)
 	}
 
-	privKey, err := getPrivateKey()
-	if err != nil {
-		return nil, errors.Join(err, errors.New("failed to get private key"))
+	if m.signingKey == nil {
+		privKey, err := getPrivateKey()
+		if err != nil {
+			return nil, errors.Join(err, errors.New("failed to get private key"))
+		}
+		m.signingKey = privKey
 	}
-	m.signingKey = privKey
 	m.l = l
 
 	blockList, err := NewBlocklist(ctx, l, m.namespace)
@@ -128,23 +141,83 @@ func WithAccountManager(i accounts.Interface) Option {
 	}
 }
 
+// WithSigningKey sets the private key used to sign and verify session tokens.
+func WithSigningKey(key *rsa.PrivateKey) Option {
+	return func(m *Manager) {
+		m.signingKey = key
+	}
+}
+
+// errNoExpiry is returned when a token would be minted without an expiry.
+var errNoExpiry = errors.New("access tokens must expire: secondsBeforeExpiry must be positive")
+
 // Create creates a new token for a given subject (user) and returns it as a string.
-// Passing a value of `0` for secondsBeforeExpiry creates a token that never expires.
+// The token expires after secondsBeforeExpiry, which must be positive.
 // The id parameter holds an optional unique JWT token identifier and stored as a standard claim "jti" in the JWT token.
 func (mgr *Manager) Create(subject string, secondsBeforeExpiry int64, id string) (string, error) {
-	// Create a new token object, specifying signing method and the claims
-	// you would like it to contain.
+	if secondsBeforeExpiry <= 0 {
+		return "", errNoExpiry
+	}
 	now := time.Now().UTC()
 	claims := jwt.RegisteredClaims{
+		ExpiresAt: jwt.NewNumericDate(now.Add(time.Duration(secondsBeforeExpiry) * time.Second)),
 		IssuedAt:  jwt.NewNumericDate(now),
 		Issuer:    SessionManagerClaimsIssuer,
 		NotBefore: jwt.NewNumericDate(now),
 		Subject:   subject,
 		ID:        id,
 	}
-	if secondsBeforeExpiry > 0 {
-		expires := now.Add(time.Duration(secondsBeforeExpiry) * time.Second)
-		claims.ExpiresAt = jwt.NewNumericDate(expires)
+
+	return mgr.signClaims(claims)
+}
+
+// SSOIdentity holds the human-readable identity claims mirrored from the OIDC provider
+// into the Everest token, so that the UI can show a display name instead of the raw subject.
+type SSOIdentity struct {
+	Email             string
+	Name              string
+	PreferredUsername string
+	// Groups is read by rbac.GetUser from the token's "groups" claim for group-based policies.
+	Groups []string
+}
+
+// SSOClaims extends the standard registered claims with the original OIDC issuer.
+// extractUsername() uses the oidc_issuer claim to distinguish SSO sessions from built-in ones.
+//
+//nolint:tagliatelle // oidc_issuer/email/preferred_username are OIDC/JWT claim names, not Go-style identifiers.
+type SSOClaims struct {
+	jwt.RegisteredClaims
+
+	OIDCIssuer        string   `json:"oidc_issuer"`
+	Email             string   `json:"email,omitempty"`
+	Name              string   `json:"name,omitempty"`
+	PreferredUsername string   `json:"preferred_username,omitempty"`
+	Groups            []string `json:"groups,omitempty"`
+}
+
+// CreateSSO creates a new Everest-signed token for an SSO user whose identity was
+// validated against the OIDC provider. The oidcIssuer is stored as a custom claim so that
+// extractUsername() treats the resulting session as an external (non-built-in) user.
+// The token expires after secondsBeforeExpiry, which must be positive.
+func (mgr *Manager) CreateSSO(subject string, secondsBeforeExpiry int64, id, oidcIssuer string, identity SSOIdentity) (string, error) {
+	if secondsBeforeExpiry <= 0 {
+		return "", errNoExpiry
+	}
+	now := time.Now().UTC()
+	claims := SSOClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Duration(secondsBeforeExpiry) * time.Second)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			Issuer:    SessionManagerClaimsIssuer,
+			NotBefore: jwt.NewNumericDate(now),
+			Subject:   subject,
+			ID:        id,
+		},
+		OIDCIssuer:        oidcIssuer,
+		Email:             identity.Email,
+		Name:              identity.Name,
+		PreferredUsername: identity.PreferredUsername,
+		Groups:            identity.Groups,
 	}
 
 	return mgr.signClaims(claims)
@@ -187,19 +260,19 @@ func getPrivateKey() (*rsa.PrivateKey, error) {
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to read JWT private key"))
 	}
-	key, err := parsePrivateKeyPEM(pemString)
+	key, err := ParsePrivateKeyPEM(pemString)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", common.EverestJWTPrivateKeyFile, err)
 	}
 	return key, nil
 }
 
-// parsePrivateKeyPEM decodes a PEM-encoded PKCS1 RSA private key.
+// ParsePrivateKeyPEM decodes a PEM-encoded PKCS1 RSA private key.
 //
 // pem.Decode returns a nil block (without an error) when the input does not
 // contain a valid PEM block, so that case must be checked explicitly before
 // the block is dereferenced.
-func parsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
+func ParsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(pemString)
 	if block == nil {
 		return nil, errors.New("failed to decode JWT private key: no PEM data found")
@@ -207,6 +280,30 @@ func parsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
 	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to parse JWT private key"))
+	}
+	return key, nil
+}
+
+// derivedKeyLength is the length of a key DeriveKey derives: 256 bits.
+const derivedKeyLength = 32
+
+// DeriveKey derives a 32-byte key for info from the signing key, with
+// HKDF-SHA256 over the key's PKCS #8 DER encoding, without a salt. The
+// same signing key and info always derive the same key, so replicas that
+// share the signing key derive the same keys; different infos derive
+// independent keys, and none reveals the signing key.
+//
+// The signing key is read once, when the Manager is created, so a key
+// derived from it changes only when the server restarts with a rotated
+// signing key.
+func (mgr *Manager) DeriveKey(info string) ([]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(mgr.signingKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode the signing key: %w", err)
+	}
+	key, err := hkdf.Key(sha256.New, der, nil, info, derivedKeyLength)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive a key: %w", err)
 	}
 	return key, nil
 }
@@ -219,18 +316,27 @@ func (mgr *Manager) KeyFunc() jwt.Keyfunc {
 	}
 }
 
+// ParseAccessToken parses rawToken and checks its signature with the key keyFunc
+// returns. The token must be signed with RS256, the only method Everest signs
+// with, and must carry an expiry (RFC 9068 §2.2): a token that never expires
+// could only be revoked by keeping it on the blocklist forever.
+func ParseAccessToken(rawToken string, keyFunc jwt.Keyfunc) (*jwt.Token, error) {
+	return jwt.ParseWithClaims(
+		rawToken,
+		jwt.MapClaims{},
+		keyFunc,
+		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
+		jwt.WithExpirationRequired(),
+	)
+}
+
 // BlockRaw parses rawToken and adds it to the blocklist.
 // It is equivalent to calling Block with the already-parsed token returned by
 // the JWT middleware, but can be used when the middleware has not run (e.g. on
 // unauthenticated endpoints that still want to opportunistically blocklist a
 // presented access JWT).
 func (mgr *Manager) BlockRaw(ctx context.Context, rawToken string) error {
-	token, err := jwt.ParseWithClaims(
-		rawToken,
-		jwt.MapClaims{},
-		mgr.KeyFunc(),
-		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
-	)
+	token, err := ParseAccessToken(rawToken, mgr.KeyFunc())
 	if err != nil {
 		return fmt.Errorf("parse token: %w", err)
 	}
@@ -268,6 +374,21 @@ func (mgr *Manager) BlocklistMiddleWare(skipperFunc func() (echomiddleware.Skipp
 			return next(c)
 		}
 	}, nil
+}
+
+// isParentSessionBlocked reports whether a delegated token's parent session
+// is blocked. A delegated token without a parent is treated as blocked.
+func (mgr *Manager) isParentSessionBlocked(ctx context.Context, token *jwt.Token) (bool, error) {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || claims[PrincipalTypeClaim] != PrincipalTypeDelegated {
+		return false, nil
+	}
+	parentJTI, _ := claims[ParentJTIClaim].(string)
+	parentExp, ok := claims[ParentExpClaim].(float64)
+	if parentJTI == "" || !ok {
+		return true, nil
+	}
+	return mgr.Blocklist.IsBlocked(ctx, &jwt.Token{Claims: jwt.MapClaims{"jti": parentJTI, "exp": parentExp}})
 }
 
 // isBuiltInUserBlocked checks if the token of a built-in user should be considered blocked:
@@ -317,6 +438,13 @@ func extractUsername(token *jwt.Token) (string, bool, error) {
 	iss, ok := content.Payload["iss"].(string)
 	if !ok {
 		return "", false, errExtractIss
+	}
+	// An Everest-signed SSO session carries the oidc_issuer claim; treat it as an external user
+	// whose identity lives in the OIDC provider, not the built-in account store.
+	if iss == SessionManagerClaimsIssuer {
+		if _, hasOIDC := content.Payload[OIDCIssuerClaim].(string); hasOIDC {
+			return sub, false, nil
+		}
 	}
 	username := strings.TrimSuffix(sub, ":login")
 	return username, iss == SessionManagerClaimsIssuer, nil

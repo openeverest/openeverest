@@ -1,7 +1,7 @@
 header:
   schema-version: 2.0.0
-  last-updated: '2026-04-30'
-  last-reviewed: '2026-04-30'
+  last-updated: '2026-11-14'
+  last-reviewed: '2026-11-14'
   url: https://github.com/openeverest/openeverest/blob/main/SECURITY-INSIGHTS.yml
 
 project:
@@ -32,8 +32,8 @@ project:
     - name: openeverest
       url: https://github.com/openeverest/openeverest
       comment: Primary code repository for the OpenEverest project.
-    - name: everest-doc
-      url: https://github.com/openeverest/everest-doc
+    - name: docs
+      url: https://github.com/openeverest/docs
       comment: Documentation repository for the OpenEverest project.
     - name: helm-charts
       url: https://github.com/openeverest/helm-charts

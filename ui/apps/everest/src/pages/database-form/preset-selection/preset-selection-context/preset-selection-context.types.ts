@@ -12,18 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { InstancePreset } from 'shared-types/api.types';
+import {
+  DroppedPresetNotice,
+  PresetSelection,
+} from '../preset-selection.types';
 
-export interface PresetSelectionContextType {
-  presets: InstancePreset[];
-  isLoadingPresets: boolean;
-  isError: boolean;
-  presetName: string;
-  resolvedPreset: InstancePreset | null;
-  isResolving: boolean;
-  resolveError: string | null;
-  presetSelected: boolean;
-  // True while a preset is picked but its spec is not yet resolved (or failed):
-  // the one-click create must stay blocked until we have a spec to submit.
-  presetPending: boolean;
-}
+export type PresetSelectionContextType = PresetSelection & DroppedPresetNotice;

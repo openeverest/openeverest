@@ -107,22 +107,34 @@ func uiPaths(spec *corev1alpha1.ProviderSpec, topology string) ([]string, error)
 }
 
 func collectPaths(node any, out *[]string) {
-	const pathKey = "path"
+	walkFields(node, func(path string, _ map[string]any) {
+		*out = append(*out, path)
+	})
+}
+
+// walkFields calls visit for every node that binds a form control to a single
+// Instance path.
+func walkFields(node any, visit func(path string, field map[string]any)) {
+	const (
+		pathKey = "path"
+		// A map field's row: its fields' paths (`key`, `value`) name places in
+		// the row, not Instance fields.
+		itemTemplateKey = "itemTemplate"
+	)
 
 	switch t := node.(type) {
 	case map[string]any:
+		if path, ok := t[pathKey].(string); ok {
+			visit(path, t)
+		}
 		for key, value := range t {
-			if key == pathKey {
-				if s, ok := value.(string); ok {
-					*out = append(*out, s)
-				}
-				continue
+			if key != pathKey && key != itemTemplateKey {
+				walkFields(value, visit)
 			}
-			collectPaths(value, out)
 		}
 	case []any:
 		for _, value := range t {
-			collectPaths(value, out)
+			walkFields(value, visit)
 		}
 	}
 }

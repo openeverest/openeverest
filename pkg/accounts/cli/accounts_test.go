@@ -1,3 +1,5 @@
+// everest
+// Copyright (C) 2023 Percona LLC
 // Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,15 +18,126 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
-	"strings"
+	"context"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/pkg/accounts"
+	"github.com/openeverest/openeverest/v2/pkg/common"
 )
+
+// memoryAccounts is a small in-memory accounts.Interface for outcome-based tests.
+type memoryAccounts struct {
+	mu       sync.Mutex
+	accounts map[string]*accounts.Account
+	secure   map[string]bool
+}
+
+func newMemoryAccounts() *memoryAccounts {
+	return &memoryAccounts{
+		accounts: make(map[string]*accounts.Account),
+		secure:   make(map[string]bool),
+	}
+}
+
+func (m *memoryAccounts) Create(_ context.Context, username, password string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.accounts[username]; exists {
+		return accounts.ErrUserAlreadyExists
+	}
+	m.accounts[username] = &accounts.Account{
+		Enabled:      true,
+		Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
+		PasswordHash: password,
+	}
+	m.secure[username] = true
+	return nil
+}
+
+func (m *memoryAccounts) Get(_ context.Context, username string) (*accounts.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	acc, ok := m.accounts[username]
+	if !ok {
+		return nil, accounts.ErrAccountNotFound
+	}
+	cp := *acc
+	return &cp, nil
+}
+
+func (m *memoryAccounts) List(_ context.Context) (map[string]*accounts.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]*accounts.Account, len(m.accounts))
+	for user, acc := range m.accounts {
+		cp := *acc
+		out[user] = &cp
+	}
+	return out, nil
+}
+
+func (m *memoryAccounts) Delete(_ context.Context, username string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.accounts[username]; !ok {
+		return accounts.ErrAccountNotFound
+	}
+	delete(m.accounts, username)
+	delete(m.secure, username)
+	return nil
+}
+
+func (m *memoryAccounts) SetPassword(_ context.Context, username, newPassword string, secure bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	acc, ok := m.accounts[username]
+	if !ok {
+		return accounts.ErrAccountNotFound
+	}
+	acc.PasswordHash = newPassword
+	m.secure[username] = secure
+	return nil
+}
+
+func (m *memoryAccounts) Verify(_ context.Context, username, _ string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.accounts[username]; !ok {
+		return accounts.ErrAccountNotFound
+	}
+	return nil
+}
+
+func (m *memoryAccounts) IsSecure(_ context.Context, username string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.accounts[username]; !ok {
+		return false, accounts.ErrAccountNotFound
+	}
+	return m.secure[username], nil
+}
+
+// seed puts an account into the store without going through Create (for init-admin cases).
+func (m *memoryAccounts) seed(username string, acc *accounts.Account, secure bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.accounts[username] = acc
+	m.secure[username] = secure
+}
+
+// newTestAccounts bypasses NewAccounts (which needs a real k8s cluster).
+func newTestAccounts(mgr accounts.Interface) *Accounts {
+	return &Accounts{
+		accountManager: mgr,
+		l:              zap.NewNop().Sugar(),
+		config:         Config{},
+	}
+}
 
 func TestUsernamePasswordSanitation(t *testing.T) {
 	t.Parallel()
@@ -47,8 +160,10 @@ func TestUsernamePasswordSanitation(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				err := ValidateUsername(tc.username)
-				if tc.expectedErr == nil {
+				if tc.expectedErr != nil {
 					require.ErrorIs(t, err, tc.expectedErr)
+				} else {
+					require.NoError(t, err)
 				}
 			})
 		}
@@ -78,170 +193,210 @@ func TestUsernamePasswordSanitation(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				err := ValidatePassword(tc.password)
-				if tc.expectedErr == nil {
+				if tc.expectedErr != nil {
 					require.ErrorIs(t, err, tc.expectedErr)
+				} else {
+					require.NoError(t, err)
 				}
 			})
 		}
 	})
 }
 
-func TestAccounts_Render_JSON(t *testing.T) {
+func TestCreate(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
 
-	accList := []AccountInfo{
-		{
-			User:         "admin",
-			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
-			Enabled:      true,
-		},
-		{
-			User:         "operator",
-			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityAPIKey},
-			Enabled:      false,
-		},
-	}
+	t.Run("invalid_username", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		a := newTestAccounts(mgr)
+		err := a.Create(ctx, CreateOptions{Username: "x", Password: "validpassword"})
+		require.ErrorIs(t, err, ErrInvalidUsername)
+		_, getErr := mgr.Get(ctx, "x")
+		require.ErrorIs(t, getErr, accounts.ErrAccountNotFound)
+	})
 
-	acc := &Accounts{
-		config: Config{Pretty: false},
-	}
+	t.Run("invalid_password", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		a := newTestAccounts(mgr)
+		err := a.Create(ctx, CreateOptions{Username: "validuser", Password: "bad"})
+		require.ErrorIs(t, err, ErrInvalidNewPassword)
+		_, getErr := mgr.Get(ctx, "validuser")
+		require.ErrorIs(t, getErr, accounts.ErrAccountNotFound)
+	})
 
-	var buf bytes.Buffer
-	acc.Render(&buf, accList, ListOptions{})
-
-	assert.JSONEq(t, `[{"user":"admin","capabilities":["login"],"enabled":true},{"user":"operator","capabilities":["apiKey"],"enabled":false}]`, buf.String())
-
-	var decoded []AccountInfo
-	err := json.Unmarshal(buf.Bytes(), &decoded)
-	require.NoError(t, err)
-	require.Len(t, decoded, 2)
-	assert.Equal(t, "admin", decoded[0].User)
-	assert.Equal(t, []accounts.AccountCapability{accounts.AccountCapabilityLogin}, decoded[0].Capabilities)
-	assert.True(t, decoded[0].Enabled)
-	assert.Equal(t, "operator", decoded[1].User)
-	assert.Equal(t, []accounts.AccountCapability{accounts.AccountCapabilityAPIKey}, decoded[1].Capabilities)
-	assert.False(t, decoded[1].Enabled)
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		a := newTestAccounts(mgr)
+		err := a.Create(ctx, CreateOptions{Username: "validuser", Password: "validpassword"})
+		require.NoError(t, err)
+		acc, getErr := mgr.Get(ctx, "validuser")
+		require.NoError(t, getErr)
+		assert.Equal(t, "validpassword", acc.PasswordHash)
+	})
 }
 
-func TestAccounts_Render_JSON_Empty(t *testing.T) {
+func TestDelete(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
 
-	acc := &Accounts{
-		config: Config{Pretty: false},
-	}
+	t.Run("invalid_username", func(t *testing.T) {
+		t.Parallel()
+		a := newTestAccounts(newMemoryAccounts())
+		err := a.Delete(ctx, "x")
+		require.ErrorIs(t, err, ErrInvalidUsername)
+	})
 
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		a := newTestAccounts(mgr)
+		require.NoError(t, a.Create(ctx, CreateOptions{Username: "validuser", Password: "validpassword"}))
+		require.NoError(t, a.Delete(ctx, "validuser"))
+		_, getErr := mgr.Get(ctx, "validuser")
+		require.ErrorIs(t, getErr, accounts.ErrAccountNotFound)
+	})
+}
+
+func TestSetPassword(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("invalid_username", func(t *testing.T) {
+		t.Parallel()
+		a := newTestAccounts(newMemoryAccounts())
+		err := a.SetPassword(ctx, SetPasswordOptions{Username: "x", NewPassword: "validpassword"})
+		require.ErrorIs(t, err, ErrInvalidUsername)
+	})
+
+	t.Run("invalid_password", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		a := newTestAccounts(mgr)
+		require.NoError(t, a.Create(ctx, CreateOptions{Username: "validuser", Password: "validpassword"}))
+		err := a.SetPassword(ctx, SetPasswordOptions{Username: "validuser", NewPassword: "bad"})
+		require.ErrorIs(t, err, ErrInvalidNewPassword)
+	})
+
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		// Seed as insecure so SetPassword(secure=true) has an observable effect.
+		mgr.seed(
+			"validuser",
+			&accounts.Account{
+				Enabled:      true,
+				Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
+				PasswordHash: "oldpassword",
+			},
+			false,
+		)
+		a := newTestAccounts(mgr)
+		require.NoError(t, a.SetPassword(ctx, SetPasswordOptions{Username: "validuser", NewPassword: "newpassword"}))
+		secure, err := mgr.IsSecure(ctx, "validuser")
+		require.NoError(t, err)
+		assert.True(t, secure)
+		acc, err := mgr.Get(ctx, "validuser")
+		require.NoError(t, err)
+		assert.Equal(t, "newpassword", acc.PasswordHash)
+	})
+}
+
+func TestListOutput(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	mgr := newMemoryAccounts()
+	mgr.seed(
+		"alice",
+		&accounts.Account{
+			Enabled:      true,
+			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
+		},
+		true,
+	)
+	a := newTestAccounts(mgr)
+	a.config.Pretty = true
+
+	t.Run("default_columns_with_headers", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		require.NoError(t, a.list(ctx, ListOptions{}, &buf))
+		out := buf.String()
+		assert.Contains(t, out, "USER")
+		assert.Contains(t, out, "CAPABILITIES")
+		assert.Contains(t, out, "ENABLED")
+		assert.Contains(t, out, "alice")
+	})
+
+	t.Run("no_headers", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		require.NoError(t, a.list(ctx, ListOptions{NoHeaders: true}, &buf))
+		out := buf.String()
+		assert.NotContains(t, out, "USER")
+		assert.Contains(t, out, "alice")
+	})
+
+	t.Run("custom_columns", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		require.NoError(t, a.list(ctx, ListOptions{Columns: []string{ColumnUser, ColumnEnabled}}, &buf))
+		out := buf.String()
+		assert.Contains(t, out, "USER")
+		assert.Contains(t, out, "ENABLED")
+		assert.NotContains(t, out, "CAPABILITIES")
+		assert.Contains(t, out, "alice")
+	})
+}
+
+func TestListStructuredOutput(t *testing.T) {
+	t.Parallel()
+	mgr := newMemoryAccounts()
+	a := newTestAccounts(mgr)
 	var buf bytes.Buffer
-	acc.Render(&buf, []AccountInfo{}, ListOptions{})
-	assert.Equal(t, "[]\n", buf.String())
+	require.NoError(t, a.list(t.Context(), ListOptions{}, &buf))
+	assert.JSONEq(t, "[]", buf.String())
 
-	var decoded []AccountInfo
-	err := json.Unmarshal(buf.Bytes(), &decoded)
-	require.NoError(t, err)
-	assert.Empty(t, decoded)
-
+	for _, user := range []string{"bob", "alice"} {
+		mgr.seed(user, &accounts.Account{
+			Enabled:      true,
+			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
+		}, true)
+	}
+	const expected = `[{"user":"alice","capabilities":["login"],"enabled":true},{"user":"bob","capabilities":["login"],"enabled":true}]`
 	buf.Reset()
-	acc.Render(&buf, nil, ListOptions{})
-	assert.Equal(t, "[]\n", buf.String())
+	require.NoError(t, a.list(t.Context(), ListOptions{}, &buf))
+	assert.JSONEq(t, expected, buf.String())
+	buf.Reset()
+	a.config.YAML = true
+	require.NoError(t, a.list(t.Context(), ListOptions{}, &buf))
+	assert.YAMLEq(t, expected, buf.String())
 }
 
-func TestAccounts_Render_Table(t *testing.T) {
+func TestGetInitAdminPassword(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
 
-	accList := []AccountInfo{
-		{
-			User:         "admin",
-			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
-			Enabled:      true,
-		},
-		{
-			User:         "operator",
-			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityAPIKey},
-			Enabled:      false,
-		},
-	}
+	t.Run("already_secure", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		mgr.seed(common.EverestAdminUser, &accounts.Account{PasswordHash: "hash123"}, true)
+		a := newTestAccounts(mgr)
+		_, err := a.GetInitAdminPassword(ctx)
+		require.ErrorContains(t, err, "cannot retrieve admin password")
+	})
 
-	acc := &Accounts{
-		config: Config{Pretty: true},
-	}
-
-	var buf bytes.Buffer
-	acc.Render(&buf, accList, ListOptions{})
-
-	out := buf.String()
-	assert.Contains(t, out, "USER")
-	assert.Contains(t, out, "CAPABILITIES")
-	assert.Contains(t, out, "ENABLED")
-	assert.Contains(t, out, "admin")
-	assert.Contains(t, out, "true")
-	assert.Contains(t, out, "operator")
-	assert.Contains(t, out, "apiKey")
-	assert.Contains(t, out, "false")
-}
-
-func TestAccounts_Render_Table_NoHeaders(t *testing.T) {
-	t.Parallel()
-
-	accList := []AccountInfo{
-		{
-			User:         "admin",
-			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
-			Enabled:      true,
-		},
-	}
-
-	acc := &Accounts{
-		config: Config{Pretty: true},
-	}
-
-	var buf bytes.Buffer
-	acc.Render(&buf, accList, ListOptions{NoHeaders: true})
-
-	out := buf.String()
-	assert.NotContains(t, out, "USER")
-	assert.NotContains(t, out, "CAPABILITIES")
-	assert.Contains(t, out, "admin")
-}
-
-func TestAccounts_Render_Table_CustomColumns(t *testing.T) {
-	t.Parallel()
-
-	accList := []AccountInfo{
-		{
-			User:         "admin",
-			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
-			Enabled:      true,
-		},
-	}
-
-	acc := &Accounts{
-		config: Config{Pretty: true},
-	}
-
-	var buf bytes.Buffer
-	acc.Render(&buf, accList, ListOptions{Columns: []string{ColumnUser, ColumnEnabled}})
-
-	out := buf.String()
-	assert.Contains(t, out, "USER")
-	assert.Contains(t, out, "ENABLED")
-	assert.NotContains(t, out, "CAPABILITIES")
-	assert.Contains(t, out, "admin")
-}
-
-func TestAccounts_Render_Table_Empty(t *testing.T) {
-	t.Parallel()
-
-	acc := &Accounts{
-		config: Config{Pretty: true},
-	}
-
-	var buf bytes.Buffer
-	acc.Render(&buf, []AccountInfo{}, ListOptions{})
-
-	out := buf.String()
-	assert.Contains(t, out, "USER")
-	assert.Contains(t, out, "CAPABILITIES")
-	assert.Contains(t, out, "ENABLED")
-
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	assert.Len(t, lines, 1)
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+		mgr := newMemoryAccounts()
+		mgr.seed(common.EverestAdminUser, &accounts.Account{PasswordHash: "hash123"}, false)
+		a := newTestAccounts(mgr)
+		hash, err := a.GetInitAdminPassword(ctx)
+		require.NoError(t, err)
+		require.Equal(t, "hash123", hash)
+	})
 }

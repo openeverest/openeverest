@@ -25,6 +25,7 @@ import {
 import { useContext, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
+import { enqueueSnackbar } from 'notistack';
 import { CreateBackupPayload } from 'shared-types/backups.types.ts';
 import { Instance } from 'shared-types/api.types.ts';
 import { removeEmptyFieldValues } from 'components/ui-generator/utils/postprocess/postprocess-schema.ts';
@@ -34,6 +35,7 @@ import {
   defaultValuesFc,
   schema,
 } from './on-demand-backup-modal.types.ts';
+import { Messages } from './on-demand-backup-modal.messages.ts';
 import { ScheduleModalContext } from '../backups.context.ts';
 import { CircularProgress, Typography } from '@mui/material';
 import { useClusterName } from 'hooks/api/useClusterName.ts';
@@ -64,8 +66,9 @@ export const OnDemandBackupModal = () => {
   // Resolve BackupClass uiSchema for the currently selected class.
   // For schema building we use the instance's default class from the list.
   const instanceClassRef = instance.spec?.backup?.classRef?.name;
+  const providerType = instance.spec?.providerRef?.name;
   const { data: backupClasses = [], isLoading: loadingClasses } =
-    useBackupClassesList(clusterName);
+    useBackupClassesList(clusterName, { provider: providerType });
   const defaultClass = useMemo(
     () => backupClasses.find((bc) => bc.metadata?.name === instanceClassRef),
     [backupClasses, instanceClassRef]
@@ -128,6 +131,7 @@ export const OnDemandBackupModal = () => {
               instanceName
             ),
           });
+          enqueueSnackbar(Messages.backupStarted, { variant: 'success' });
           setOpenOnDemandModal(false);
         },
       }

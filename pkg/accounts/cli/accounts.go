@@ -19,7 +19,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +30,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/pkg/accounts"
+	outputcli "github.com/openeverest/openeverest/v2/pkg/cli"
 	cliutils "github.com/openeverest/openeverest/v2/pkg/cli/utils"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
@@ -44,6 +44,7 @@ type (
 		KubeconfigPath string
 		// If set, we will print the pretty output.
 		Pretty bool
+		YAML   bool
 	}
 
 	// Accounts provides functionality for managing user accounts via the Accounts.
@@ -185,6 +186,10 @@ type AccountInfo struct {
 
 // List all user accounts in the system.
 func (c *Accounts) List(ctx context.Context, opts ListOptions) error {
+	return c.list(ctx, opts, os.Stdout)
+}
+
+func (c *Accounts) list(ctx context.Context, opts ListOptions, w io.Writer) error {
 	accountsList, err := c.accountManager.List(ctx)
 	if err != nil {
 		return err
@@ -206,20 +211,11 @@ func (c *Accounts) List(ctx context.Context, opts ListOptions) error {
 		})
 	}
 
-	c.Render(os.Stdout, accList, opts)
-	return nil
-}
-
-// Render formats user accounts to w as either JSON or an ASCII table based on c.config.Pretty.
-func (c *Accounts) Render(w io.Writer, accList []AccountInfo, opts ListOptions) {
 	if !c.config.Pretty {
-		if accList == nil {
-			accList = []AccountInfo{}
-		}
-		_ = json.NewEncoder(w).Encode(accList) //nolint:errchkjson
-		return
+		return outputcli.Encode(w, accList, c.config.YAML)
 	}
 	printAccountsTable(w, accList, opts)
+	return nil
 }
 
 func printAccountsTable(w io.Writer, accList []AccountInfo, opts ListOptions) {
