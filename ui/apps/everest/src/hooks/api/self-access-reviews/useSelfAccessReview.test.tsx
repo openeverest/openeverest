@@ -16,10 +16,7 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from 'api/api';
-import {
-  invalidateAuthorizationReviews,
-  updateAuthorizationReviewRevision,
-} from 'api/authorization-revision-source';
+import { invalidateAuthorizationReviews } from 'api/authorization-revision-source';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import { invalidateSelfAccessReviews } from 'utils/self-access-reviews/self-access-reviews';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
@@ -355,7 +352,6 @@ describe('useSelfAccessReview', () => {
   });
 
   it('stops retrying a recoverable item error after a bounded number of attempts', async () => {
-    updateAuthorizationReviewRevision('revision-a', 'snapshot');
     vi.mocked(api.post).mockImplementation((_, body) => {
       if (!isReviewRequest(body)) {
         throw new Error('Expected a self-access review request');
