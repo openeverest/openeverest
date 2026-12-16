@@ -68,12 +68,9 @@ errors and create-name patterns.
 
 The host owns one authorization revision source. Ordinary API response headers
 are its fast path. The primary snapshot adapter calls
-`/authorization/revision`; while an older backend still answers that endpoint
-with `404`, the adapter falls back to `/whoami` for that tab. Snapshot requests
-run after login, token renewal, visibility or online changes and after 30
-seconds without a revision-bearing response. Both transports feed the same
-snapshot contract, so removing the compatibility fallback requires no review
-client change.
+`/authorization/revision`. Snapshot requests run after login, token renewal,
+visibility or online changes and after 30 seconds without a revision-bearing
+response.
 
 The source has one internal consumer and publishes a `known` revision or an
 `invalidation` signal such as `403`. It has an internal, initial unknown state,
@@ -88,13 +85,13 @@ one `dirty` flag. They do not start parallel review requests.
 ```mermaid
 flowchart LR
   A[Ordinary API response header] --> B[Authorization revision source]
-  S[Temporary /whoami snapshot] --> B
+  S[/authorization/revision snapshot] --> B
   B --> R[Review scheduler]
 ```
 
 The snapshot adapter is bounded to one in-flight request. It preserves the
-server ETag so the future dedicated endpoint can return `304` cheaply and sends
-the existing credential through an explicit bearer header. Snapshot polling
+server ETag so the endpoint can return `304` cheaply and sends the existing
+credential through an explicit bearer header. Snapshot polling
 runs only while the browser is visible and online. Ordinary revision headers
 are coalesced so no more than one header-driven revision is published per five
 seconds. `403`, session renewal and explicit snapshots bypass that throttle.
