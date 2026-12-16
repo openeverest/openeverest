@@ -78,6 +78,11 @@ but a missing header, `{}` or `304` is “no news”, not a transition to unknow
 Subscriber errors are reported separately and cannot turn the producer's
 successful API response into a failure.
 
+An issuer, subject or group change resets the source to `unknown` and clears
+pending header cooldown state, so a previous session can never publish into the
+new one. Open identity diagnostics subscribe to the same revision lifecycle
+and refetch `/whoami` after a change while keeping the previous identity visible.
+
 The review client also supports revision headers on ordinary responses, `403`,
 browser focus and reconnect. While a logical batch is active, these signals set
 one `dirty` flag. They do not start parallel review requests.

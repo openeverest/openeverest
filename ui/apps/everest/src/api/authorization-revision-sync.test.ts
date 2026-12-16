@@ -15,6 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockUpdateRevision = vi.fn();
+const mockResetRevision = vi.fn();
 const mockRenewSession = vi.fn();
 const mockUnsubscribeCredential = vi.fn();
 const mockUnsubscribeSession = vi.fn();
@@ -25,6 +26,8 @@ let mockToken: string | null = 'token-a';
 vi.mock('./authorization-revision-source', () => ({
   updateAuthorizationReviewRevision: (...args: unknown[]) =>
     mockUpdateRevision(...args),
+  resetAuthorizationRevision: (...args: unknown[]) =>
+    mockResetRevision(...args),
 }));
 
 vi.mock('./session-token', () => ({
@@ -130,6 +133,7 @@ describe('authorization revision sync', () => {
     expect(fetchMock.mock.calls[1][1]?.headers).not.toHaveProperty(
       'If-None-Match'
     );
+    expect(mockResetRevision).toHaveBeenCalledWith('session');
   });
 
   it('renews an expired token and lets the credential event refetch', async () => {

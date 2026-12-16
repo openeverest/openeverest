@@ -123,4 +123,36 @@ describe('AuthorizationRevisionSource', () => {
     expect(consumer).toHaveBeenCalledTimes(1);
     expect(source.getSnapshot()).toMatchObject({ revision: 'revision-a' });
   });
+
+  it('clears pending headers when the authorization session resets', () => {
+    vi.useFakeTimers();
+    const source = new AuthorizationRevisionSource();
+    const consumer = vi.fn();
+    source.setConsumer(consumer);
+
+    source.updateRevision('revision-a', 'http-response');
+    source.updateRevision('revision-b', 'http-response');
+    source.reset('session');
+    vi.advanceTimersByTime(5_000);
+
+    expect(consumer).toHaveBeenCalledTimes(2);
+    expect(source.getSnapshot()).toEqual({
+      version: 2,
+      kind: 'unknown',
+      source: 'session',
+    });
+  });
+
+  it('notifies passive subscribers without replacing the scheduler consumer', () => {
+    const source = new AuthorizationRevisionSource();
+    const consumer = vi.fn();
+    const observer = vi.fn();
+    source.setConsumer(consumer);
+    source.subscribe(observer);
+
+    source.updateRevision('revision-a', 'snapshot');
+
+    expect(consumer).toHaveBeenCalledOnce();
+    expect(observer).toHaveBeenCalledOnce();
+  });
 });

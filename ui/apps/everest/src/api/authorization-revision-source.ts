@@ -15,7 +15,8 @@
 export type AuthorizationRevisionChangeSource =
   | 'http-response'
   | 'snapshot'
-  | 'http-403';
+  | 'http-403'
+  | 'session';
 
 export interface AuthorizationRevisionSnapshot {
   readonly version: number;
@@ -34,6 +35,7 @@ export class AuthorizationRevisionSource {
     kind: 'unknown',
   };
   private consumer: AuthorizationRevisionSubscriber | null = null;
+  private subscribers = new Set<() => void>();
   private headerCooldownTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingHeaderRevision: string | undefined;
 
@@ -49,6 +51,11 @@ export class AuthorizationRevisionSource {
         this.consumer = null;
       }
     };
+  };
+
+  subscribe = (subscriber: () => void) => {
+    this.subscribers.add(subscriber);
+    return () => this.subscribers.delete(subscriber);
   };
 
   updateRevision = (
@@ -84,6 +91,19 @@ export class AuthorizationRevisionSource {
     this.publish(this.nextSnapshot(source, 'invalidation'));
   };
 
+  reset = (source: AuthorizationRevisionChangeSource = 'session') => {
+    if (this.headerCooldownTimer !== undefined) {
+      clearTimeout(this.headerCooldownTimer);
+      this.headerCooldownTimer = undefined;
+    }
+    this.pendingHeaderRevision = undefined;
+    this.publish({
+      version: this.snapshot.version + 1,
+      kind: 'unknown',
+      source,
+    });
+  };
+
   private nextSnapshot = (
     source: AuthorizationRevisionChangeSource,
     kind: AuthorizationRevisionSnapshot['kind']
@@ -117,8 +137,17 @@ export class AuthorizationRevisionSource {
 
   private publish = (snapshot: AuthorizationRevisionSnapshot) => {
     this.snapshot = snapshot;
+    [this.consumer, ...this.subscribers].forEach((subscriber) =>
+      this.notifySubscriber(subscriber, snapshot)
+    );
+  };
+
+  private notifySubscriber = (
+    subscriber: AuthorizationRevisionSubscriber | (() => void) | null,
+    snapshot: AuthorizationRevisionSnapshot
+  ) => {
     try {
-      this.consumer?.(snapshot);
+      subscriber?.(snapshot);
     } catch (error) {
       const reportError = globalThis.reportError;
       if (typeof reportError === 'function') {
@@ -139,6 +168,11 @@ export const getAuthorizationRevisionSnapshot =
 
 export const setAuthorizationRevisionConsumer =
   authorizationRevisionSource.setConsumer;
+
+export const subscribeAuthorizationRevision =
+  authorizationRevisionSource.subscribe;
+
+export const resetAuthorizationRevision = authorizationRevisionSource.reset;
 
 export const invalidateAuthorizationReviews = (
   source: AuthorizationRevisionChangeSource = 'http-403'

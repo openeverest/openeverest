@@ -13,9 +13,13 @@
 // limitations under the License.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId } from 'react';
+import { useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react';
 import { getWhoAmI } from 'api/whoami';
 import { renewSession } from 'api/session-token';
+import {
+  getAuthorizationRevisionSnapshot,
+  subscribeAuthorizationRevision,
+} from 'api/authorization-revision-source';
 
 const MINIMUM_REFRESH_FEEDBACK_MS = 400;
 
@@ -25,7 +29,8 @@ const wait = (milliseconds: number) =>
 export const useMyIdentity = () => {
   const client = useQueryClient();
   // Never reuse another opening's snapshot, even if its request is still in flight.
-  const identityKey = ['whoami', useId()];
+  const identityId = useId();
+  const identityKey = useMemo(() => ['whoami', identityId], [identityId]);
   const query = useQuery({
     queryKey: identityKey,
     queryFn: ({ signal }) => getWhoAmI(signal),
@@ -33,6 +38,19 @@ export const useMyIdentity = () => {
     refetchOnMount: 'always',
     retry: false,
   });
+  const revisionSnapshot = useSyncExternalStore(
+    subscribeAuthorizationRevision,
+    getAuthorizationRevisionSnapshot,
+    getAuthorizationRevisionSnapshot
+  );
+  const previousRevisionVersion = useRef(revisionSnapshot.version);
+  useEffect(() => {
+    if (previousRevisionVersion.current === revisionSnapshot.version) {
+      return;
+    }
+    previousRevisionVersion.current = revisionSnapshot.version;
+    void client.invalidateQueries({ queryKey: identityKey });
+  }, [client, identityKey, revisionSnapshot.version]);
   const renew = useMutation({
     mutationFn: async () => {
       const startedAt = Date.now();

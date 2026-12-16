@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import {
+  resetAuthorizationRevision,
   updateAuthorizationReviewRevision,
   type AuthorizationRevisionChangeSource,
 } from './authorization-revision-source';
@@ -175,6 +176,7 @@ const handleOnline = () => runSnapshotRefresh();
 const handleAuthorizationSessionChange = () => {
   snapshotEtag = null;
   snapshotRequest?.controller.abort();
+  resetAuthorizationRevision('session');
   runSnapshotRefresh();
 };
 
