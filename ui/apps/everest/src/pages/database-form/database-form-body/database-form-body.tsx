@@ -26,7 +26,7 @@ import { StepHeader } from './steps-old/step-header/step-header';
 import DatabaseFormStepControllers from './database-form-step-controllers';
 import { isSubmitDisabled } from './database-form-body.utils';
 import { Messages } from '../database-form.messages';
-import { AuthorizationErrorAlert } from 'components/form-dialog/authorization-error-alert';
+import { AuthorizationErrorAlert } from 'components/form-dialog/authorization-form-error';
 
 const DatabaseFormBody = ({
   steps,

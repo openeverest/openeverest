@@ -180,6 +180,11 @@ describe('MonitoringEditModal', () => {
     expect(
       await screen.findByText('You cannot save this monitoring destination.')
     ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('monitoring-destinations-authorization-anchor')
+      ).toHaveFocus()
+    );
     expect(mocks.mutationOptions.current?.suppressForbiddenNotifications).toBe(
       true
     );

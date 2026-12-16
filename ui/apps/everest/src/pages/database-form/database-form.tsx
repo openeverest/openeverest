@@ -401,14 +401,8 @@ export const DatabasePage = () => {
   const nav = useStepNavigation(engine.steps, BASE_STEP_ID);
 
   const handleNext = () => nav.next();
-  const handleBack = () => {
-    clearErrors();
-    nav.back();
-  };
-  const handleSectionEdit = (stepId: string) => {
-    clearErrors();
-    nav.goTo(stepId);
-  };
+  const handleBack = () => nav.back();
+  const handleSectionEdit = (stepId: string) => nav.goTo(stepId);
 
   const handleAuthorizationError = (error: unknown) => {
     const mapped = buildDatabaseFormAuthorizationError(

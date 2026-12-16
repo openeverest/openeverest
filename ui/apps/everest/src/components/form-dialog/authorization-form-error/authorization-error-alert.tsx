@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Alert, List, ListItem, Typography } from '@mui/material';
-import { Messages } from './form-dialog.messages';
+import { Messages } from './authorization-form-error.messages';
 
 interface AuthorizationErrorAlertProps {
   messages: string[];

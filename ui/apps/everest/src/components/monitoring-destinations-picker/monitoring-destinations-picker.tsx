@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, FormHelperText, Skeleton, Stack } from '@mui/material';
+import { Alert, Box, FormHelperText, Skeleton, Stack } from '@mui/material';
 import { getMonitoringClassName } from 'utils/monitoring-classes';
 import { useMonitoringSelection } from './hooks/use-monitoring-selection';
 import { MonitoringSelectionOptions } from './monitoring-destinations-picker.types';
@@ -20,6 +20,7 @@ import { MonitoringClassGroup } from './monitoring-class-group/monitoring-class-
 import { UnavailableEntries } from './unavailable-entries/unavailable-entries';
 import { UNAVAILABLE_DESTINATIONS_SEVERITY } from './monitoring-destinations-picker.constants';
 import { Messages } from './monitoring-destinations-picker.messages';
+import { MONITORING_DESTINATIONS_FIELD } from './monitoring-destinations-picker.constants';
 
 // The destinations an Instance of the provider can send to, grouped by
 // monitoring system, editing the form's spec.monitoring.destinations.
@@ -35,17 +36,25 @@ export const MonitoringDestinationsPicker = (
 
   if (selection.isLoading) {
     return (
-      <>
+      <Box
+        tabIndex={-1}
+        data-testid="monitoring-destinations-authorization-anchor"
+        data-authorization-field={MONITORING_DESTINATIONS_FIELD}
+      >
         <Skeleton height="120px" />
         <Skeleton height="120px" />
         {fieldError}
-      </>
+      </Box>
     );
   }
 
   if (selection.unavailableReason) {
     return (
-      <>
+      <Box
+        tabIndex={-1}
+        data-testid="monitoring-destinations-authorization-anchor"
+        data-authorization-field={MONITORING_DESTINATIONS_FIELD}
+      >
         <Alert
           severity={
             UNAVAILABLE_DESTINATIONS_SEVERITY[selection.unavailableReason]
@@ -58,23 +67,29 @@ export const MonitoringDestinationsPicker = (
           )}
         </Alert>
         {fieldError}
-      </>
+      </Box>
     );
   }
 
   return (
-    <Stack gap={4} sx={{ mt: 3 }}>
-      {selection.groups.map((group) => (
-        <MonitoringClassGroup
-          key={getMonitoringClassName(group.monitoringClass)}
-          group={group}
-          selection={selection}
-        />
-      ))}
-      {selection.unavailableEntries.length > 0 && (
-        <UnavailableEntries selection={selection} />
-      )}
-      {fieldError}
-    </Stack>
+    <Box
+      tabIndex={-1}
+      data-testid="monitoring-destinations-authorization-anchor"
+      data-authorization-field={MONITORING_DESTINATIONS_FIELD}
+    >
+      <Stack gap={4} sx={{ mt: 3 }}>
+        {selection.groups.map((group) => (
+          <MonitoringClassGroup
+            key={getMonitoringClassName(group.monitoringClass)}
+            group={group}
+            selection={selection}
+          />
+        ))}
+        {selection.unavailableEntries.length > 0 && (
+          <UnavailableEntries selection={selection} />
+        )}
+        {fieldError}
+      </Stack>
+    </Box>
   );
 };

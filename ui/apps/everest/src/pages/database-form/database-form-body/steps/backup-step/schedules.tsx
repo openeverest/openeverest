@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { FormHelperText, Stack, Typography } from '@mui/material';
+import { Box, FormHelperText, Stack, Typography } from '@mui/material';
 import EditableItem from 'components/editable-item/editable-item';
 import { Messages } from './schedules.messages';
 import { useEffect, useMemo, useState } from 'react';
@@ -124,7 +124,11 @@ export const Schedules = ({ backupStorages }: Props) => {
   };
 
   return (
-    <>
+    <Box
+      tabIndex={-1}
+      data-testid="backup-schedules-authorization-anchor"
+      data-authorization-field={BACKUP_SCHEDULES_FIELD}
+    >
       <ActionableLabeledContent
         label={Messages.label}
         actionButtonProps={{
@@ -192,6 +196,6 @@ export const Schedules = ({ backupStorages }: Props) => {
           <ScheduleFormDialog />
         </ScheduleFormDialogContext.Provider>
       )}
-    </>
+    </Box>
   );
 };
