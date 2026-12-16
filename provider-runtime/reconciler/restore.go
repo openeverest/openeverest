@@ -124,6 +124,11 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		return r.reconcileWithoutInstance(ctx, restore, bc)
 	}
 
+	// Succeeded and Failed are terminal states, so we don't re-run the restore.
+	if !restoreUnfinished(restore) {
+		return reconcile.Result{}, nil
+	}
+
 	// Reject PITR requests the resolved BackupClass does not support before
 	// any provider code runs. The Restore is terminally Failed: retrying
 	// cannot succeed until the user picks a different class or drops the

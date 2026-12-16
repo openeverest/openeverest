@@ -210,6 +210,52 @@ func TestRestoreReconcile_WaitsForInstance(t *testing.T) {
 	assert.Equal(t, "rollback", reqs[0].Name)
 }
 
+func TestRestoreReconcile_NeverRerunsFinishedRestore(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		state     backupv1alpha1.RestoreState
+		wantCalls int
+	}{
+		{state: backupv1alpha1.RestoreStateRunning, wantCalls: 1},
+		{state: backupv1alpha1.RestoreStateSucceeded},
+		{state: backupv1alpha1.RestoreStateFailed},
+	}
+
+	for _, tc := range tests {
+		t.Run(string(tc.state), func(t *testing.T) {
+			t.Parallel()
+			source := testBackup(backupv1alpha1.BackupStateSucceeded)
+			restore := &backupv1alpha1.Restore{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:       "rollback",
+					Namespace:  "team-a",
+					Finalizers: []string{restoreRuntimeFinalizer},
+				},
+				Spec: backupv1alpha1.RestoreSpec{
+					InstanceRef: common.ObjectRef{Name: "orders"},
+					DataSource: backupv1alpha1.DataSource{
+						Type:   backupv1alpha1.DataSourceTypeBackup,
+						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: source.Name}},
+					},
+				},
+				Status: backupv1alpha1.RestoreStatus{State: tc.state},
+			}
+			c := newOperationTestClient(
+				testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
+				testOperationInstance(), source, restore,
+			)
+			p := &countingBackupProvider{}
+			r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(restore)})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantCalls, p.restores)
+		})
+	}
+}
+
 func TestBackupsForReferents(t *testing.T) {
 	t.Parallel()
 
