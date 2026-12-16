@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
+
 export class SelfAccessReviewContractError extends Error {
   constructor(message: string) {
     super(message);
@@ -23,5 +25,29 @@ export class SelfAccessReviewSessionError extends Error {
   constructor() {
     super('The access review belonged to a previous session');
     this.name = 'SelfAccessReviewSessionError';
+  }
+}
+
+export type SelfAccessReviewErrorAnswer = SelfAccessReviewAnswer & {
+  decision: 'error';
+  error: NonNullable<SelfAccessReviewAnswer['error']>;
+};
+
+export class SelfAccessReviewAnswerError extends Error {
+  readonly answer: SelfAccessReviewErrorAnswer;
+  readonly retryable: boolean;
+
+  constructor(answer: SelfAccessReviewErrorAnswer) {
+    super(answer.error.message);
+    this.name = 'SelfAccessReviewAnswerError';
+    this.answer = answer;
+    this.retryable = answer.error.reason !== 'InvalidRequest';
+  }
+}
+
+export class SelfAccessReviewConvergenceError extends Error {
+  constructor() {
+    super('Authorization reviews did not converge');
+    this.name = 'SelfAccessReviewConvergenceError';
   }
 }

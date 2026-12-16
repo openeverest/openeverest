@@ -15,6 +15,7 @@
 import {
   getAuthorizationRevisionSnapshot,
   setAuthorizationRevisionConsumer,
+  updateAuthorizationReviewRevision,
 } from 'api/authorization-revision-source';
 import { createSelfAccessReview } from 'api/self-access-reviews';
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
@@ -28,6 +29,8 @@ import type { OperationReviewRequest } from './self-access-reviews.types';
 export const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
   getSessionGeneration: getAuthorizationSessionGeneration,
+  publishAuthorizationRevision: (revision) =>
+    updateAuthorizationReviewRevision(revision, 'review'),
 });
 let pendingAuthorizationSnapshot = getAuthorizationRevisionSnapshot();
 const publishAuthorizationSnapshot = () => {
@@ -57,17 +60,19 @@ export const reviewOperation = (
   request: OperationReviewRequest
 ): Promise<SelfAccessReviewAnswer> => selfAccessReviewClient.review(request);
 
+export const reviewOperationResult = selfAccessReviewClient.reviewResult;
+
 export const invalidateSelfAccessReviews = () =>
   selfAccessReviewClient.invalidate();
 
 export const selfAccessReviewSessionVersion =
   selfAccessReviewClient.getSessionVersion;
 
-export const selfAccessReviewCacheVersion =
-  selfAccessReviewClient.getCacheVersion;
+export const selfAccessReviewRevisionVersion =
+  selfAccessReviewClient.getRevisionVersion;
 
 export const subscribeSelfAccessReviewSession =
   selfAccessReviewClient.subscribeSession;
 
-export const subscribeSelfAccessReviewCache =
-  selfAccessReviewClient.subscribeCache;
+export const subscribeSelfAccessReviewRevision =
+  selfAccessReviewClient.subscribeRevision;

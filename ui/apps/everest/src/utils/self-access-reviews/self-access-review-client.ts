@@ -20,9 +20,9 @@ import type {
 } from 'api/self-access-reviews';
 import type { AuthorizationRevisionSnapshot } from 'api/authorization-revision-source';
 import type {
-  CachedSelfAccessReview,
   OperationReviewRequest,
   SelfAccessReviewClientOptions,
+  SelfAccessReviewResult,
 } from './self-access-reviews.types';
 import {
   isSelfAccessReviewAnswerError,
@@ -30,6 +30,8 @@ import {
   stableSelfAccessReviewKey,
 } from './self-access-reviews.contract';
 import {
+  SelfAccessReviewAnswerError,
+  SelfAccessReviewConvergenceError,
   SelfAccessReviewContractError,
   SelfAccessReviewSessionError,
 } from './self-access-reviews.errors';
@@ -43,12 +45,13 @@ const DEFAULT_MAX_ITEMS = 256;
 const DEFAULT_MAX_EXPANDS = 4;
 const RECHECK_BACKOFF_MAX_MS = 30_000;
 const RECHECK_BACKOFF_MS = 1_000;
+const DEFAULT_MAX_RECHECKS = 5;
 
 interface PendingReview {
   request: OperationReviewRequest;
-  resolve: (answer: SelfAccessReviewAnswer) => void;
+  resolve: (result: SelfAccessReviewResult) => void;
   reject: (error: unknown) => void;
-  promise: Promise<SelfAccessReviewAnswer>;
+  promise: Promise<SelfAccessReviewResult>;
 }
 
 interface QueuedReview extends PendingReview {
@@ -70,40 +73,46 @@ interface StableReviewResults {
 export class SelfAccessReviewClient {
   private readonly transport: SelfAccessReviewClientOptions['transport'];
   private readonly getSessionGeneration: SelfAccessReviewClientOptions['getSessionGeneration'];
+  private readonly publishAuthorizationRevision: SelfAccessReviewClientOptions['publishAuthorizationRevision'];
   private readonly maxItems: number;
   private readonly maxExpands: number;
+  private readonly maxRechecks: number;
   private readonly wait: (milliseconds: number) => Promise<void>;
-  private readonly cache = new Map<string, CachedSelfAccessReview>();
   private readonly queued = new Map<string, PendingReview>();
   private readonly inFlight = new Map<
     string,
-    Promise<SelfAccessReviewAnswer>
+    Promise<SelfAccessReviewResult>
   >();
   private readonly active = new Map<AbortController, QueuedReview[]>();
   private readonly sessionSubscribers = new Set<() => void>();
-  private readonly cacheSubscribers = new Set<() => void>();
+  private readonly revisionSubscribers = new Set<() => void>();
   private drainScheduled = false;
   private draining = false;
   private id = 0;
-  private revision: string | undefined;
+  private authorizationRevisionSnapshot: AuthorizationRevisionSnapshot = {
+    version: 0,
+    kind: 'unknown',
+  };
   private authorizationRevisionVersion: number | undefined;
   private sessionGeneration: number | undefined;
   private sessionVersion = 0;
-  private cacheVersion = 0;
+  private revisionVersion = 0;
   private lifecycleVersion = 0;
   private dirty = false;
 
   constructor(options: SelfAccessReviewClientOptions) {
     this.transport = options.transport;
     this.getSessionGeneration = options.getSessionGeneration;
+    this.publishAuthorizationRevision = options.publishAuthorizationRevision;
     this.maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
     this.maxExpands = options.maxExpands ?? DEFAULT_MAX_EXPANDS;
+    this.maxRechecks = options.maxRechecks ?? DEFAULT_MAX_RECHECKS;
     this.wait = options.wait ?? waitForSelfAccessReview;
   }
 
   getSessionVersion = () => this.sessionVersion;
 
-  getCacheVersion = () => this.cacheVersion;
+  getRevisionVersion = () => this.revisionVersion;
 
   subscribeSession = (callback: () => void) => {
     this.sessionSubscribers.add(callback);
@@ -112,10 +121,10 @@ export class SelfAccessReviewClient {
     };
   };
 
-  subscribeCache = (callback: () => void) => {
-    this.cacheSubscribers.add(callback);
+  subscribeRevision = (callback: () => void) => {
+    this.revisionSubscribers.add(callback);
     return () => {
-      this.cacheSubscribers.delete(callback);
+      this.revisionSubscribers.delete(callback);
     };
   };
 
@@ -125,32 +134,24 @@ export class SelfAccessReviewClient {
     }
     const isFirstObservation = this.authorizationRevisionVersion === undefined;
     this.authorizationRevisionVersion = snapshot.version;
+    this.authorizationRevisionSnapshot = snapshot;
     if (
       isFirstObservation &&
       snapshot.kind === 'unknown' &&
-      this.revision === undefined
+      snapshot.revision === undefined
     ) {
       return;
     }
-    if (snapshot.kind === 'known') {
-      this.revision = snapshot.revision;
-    } else if (snapshot.kind === 'unknown') {
-      this.revision = undefined;
-    }
-    this.markCacheDirty();
+    this.markRevisionDirty();
   };
 
   observeSessionGeneration = (sessionGeneration: number) => {
     this.syncSession(sessionGeneration);
   };
 
-  review = (request: OperationReviewRequest) => {
+  reviewResult = (request: OperationReviewRequest) => {
     this.syncSession();
     const key = stableSelfAccessReviewKey(request);
-    const cached = this.cache.get(key);
-    if (cached) {
-      return Promise.resolve(cached.answer);
-    }
     const queued = this.queued.get(key);
     if (queued) {
       return queued.promise;
@@ -162,7 +163,7 @@ export class SelfAccessReviewClient {
 
     let resolve: PendingReview['resolve'] = () => {};
     let reject: PendingReview['reject'] = () => {};
-    const promise = new Promise<SelfAccessReviewAnswer>(
+    const promise = new Promise<SelfAccessReviewResult>(
       (resolvePromise, rejectPromise) => {
         resolve = resolvePromise;
         reject = rejectPromise;
@@ -173,27 +174,30 @@ export class SelfAccessReviewClient {
     return promise;
   };
 
+  review = (request: OperationReviewRequest) =>
+    this.reviewResult(request).then(({ answer }) => answer);
+
   invalidate = () => {
     this.invalidateWork(new SelfAccessReviewSessionError());
-    this.revision = undefined;
+    this.authorizationRevisionSnapshot = { version: 0, kind: 'unknown' };
+    this.authorizationRevisionVersion = undefined;
     this.dirty = false;
     this.sessionGeneration = this.getSessionGeneration();
     this.lifecycleVersion++;
     this.sessionVersion++;
-    this.cacheVersion++;
+    this.revisionVersion++;
     this.sessionSubscribers.forEach((subscriber) => subscriber());
-    this.cacheSubscribers.forEach((subscriber) => subscriber());
+    this.revisionSubscribers.forEach((subscriber) => subscriber());
   };
 
-  invalidateCache = () => {
-    this.markCacheDirty();
+  invalidateRevision = () => {
+    this.markRevisionDirty();
   };
 
   private invalidateWork = (error: Error) => {
     this.rejectQueued(error);
     this.abortActive(error);
     this.inFlight.clear();
-    this.cache.clear();
   };
 
   private syncSession = (sessionGeneration = this.getSessionGeneration()) => {
@@ -300,8 +304,11 @@ export class SelfAccessReviewClient {
     this.active.set(controller, batches.flat());
     try {
       let recheckAttempt = 0;
+      let unconfirmedRevision: string | undefined;
       for (;;) {
         const startedLifecycleVersion = this.lifecycleVersion;
+        const startedAuthorizationRevisionVersion =
+          this.authorizationRevisionSnapshot.version;
         this.dirty = false;
         const results: SentReviewBatch[] = [];
         let requiresRecheck = false;
@@ -312,13 +319,6 @@ export class SelfAccessReviewClient {
             controller.signal
           );
           results.push(result);
-          if (result.response.revision !== undefined) {
-            if (this.revision === undefined) {
-              this.revision = result.response.revision;
-            } else if (result.response.revision !== this.revision) {
-              this.applyRevision(result.response.revision);
-            }
-          }
           if (startedLifecycleVersion !== this.lifecycleVersion || this.dirty) {
             requiresRecheck = true;
             break;
@@ -328,13 +328,30 @@ export class SelfAccessReviewClient {
           const revisions = new Set(
             results.map(({ response }) => response.revision)
           );
-          if (revisions.size === 1) {
-            this.dirty = false;
-            return {
-              results,
-              lifecycleVersion: this.lifecycleVersion,
-            };
+          if (
+            revisions.size === 1 &&
+            startedAuthorizationRevisionVersion ===
+              this.authorizationRevisionSnapshot.version
+          ) {
+            const revision = results[0]?.response.revision;
+            const differsFromKnownRevision =
+              revision !== undefined &&
+              this.authorizationRevisionSnapshot.kind === 'known' &&
+              this.authorizationRevisionSnapshot.revision !== revision;
+            if (differsFromKnownRevision && unconfirmedRevision !== revision) {
+              unconfirmedRevision = revision;
+            } else {
+              this.publishRevision(revision);
+              this.dirty = false;
+              return {
+                results,
+                lifecycleVersion: this.lifecycleVersion,
+              };
+            }
           }
+        }
+        if (recheckAttempt >= this.maxRechecks) {
+          throw new SelfAccessReviewConvergenceError();
         }
         this.dirty = true;
         await waitForSelfAccessReviewRetry(
@@ -379,33 +396,19 @@ export class SelfAccessReviewClient {
   };
 
   private applyResults = (results: SentReviewBatch[]) => {
-    const revisions = results.map(({ response }) => response.revision);
-    const revision =
-      revisions.length > 0 && revisions.every((value) => value !== undefined)
-        ? revisions[0]
-        : undefined;
-    if (revision !== undefined && revision !== this.revision) {
-      this.revision = revision;
-      this.cache.clear();
-      this.lifecycleVersion++;
-      this.cacheVersion++;
-      this.cacheSubscribers.forEach((subscriber) => subscriber());
-    }
     results.forEach(({ answers, batch, response }) => {
-      batch.forEach(({ item, key, resolve }) => {
+      batch.forEach(({ item, reject, resolve }) => {
         const answer = answers.get(item.id);
         if (!answer) {
           throw new SelfAccessReviewContractError(
             `Missing access review answer for "${item.id}"`
           );
         }
-        if (
-          !isSelfAccessReviewAnswerError(answer) &&
-          response.revision !== undefined
-        ) {
-          this.cache.set(key, { answer, revision: response.revision });
+        if (isSelfAccessReviewAnswerError(answer)) {
+          reject(new SelfAccessReviewAnswerError(answer));
+          return;
         }
-        resolve(answer);
+        resolve({ answer, revision: response.revision });
       });
     });
   };
@@ -416,23 +419,24 @@ export class SelfAccessReviewClient {
   ) =>
     sendSelfAccessReviewWithRetry(this.transport, this.wait, request, signal);
 
-  private applyRevision = (revision: string | undefined) => {
+  private publishRevision = (revision: string | undefined) => {
     if (revision === undefined) {
       return;
     }
-    if (revision === this.revision) {
+    if (
+      this.authorizationRevisionSnapshot.kind === 'known' &&
+      this.authorizationRevisionSnapshot.revision === revision
+    ) {
       return;
     }
-    this.revision = revision;
-    this.markCacheDirty();
+    this.publishAuthorizationRevision?.(revision);
   };
 
-  private markCacheDirty = () => {
-    this.cache.clear();
+  private markRevisionDirty = () => {
     this.lifecycleVersion++;
     this.dirty = this.active.size > 0;
-    this.cacheVersion++;
-    this.cacheSubscribers.forEach((subscriber) => subscriber());
+    this.revisionVersion++;
+    this.revisionSubscribers.forEach((subscriber) => subscriber());
   };
 
   private abortActive = (error: Error) => {

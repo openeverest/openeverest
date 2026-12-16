@@ -64,6 +64,12 @@ typed against the generated OpenAPI shapes before a value is cached or
 published. This includes nested permission requirements, conditions, review
 errors and create-name patterns.
 
+The transport client owns deduplication and in-flight batching, not completed
+answers. Authoritative answers are held by TanStack Query and are garbage
+collected when inactive. Revision-aware query data remains fresh while its
+revision generation is current; a revisionless answer is available to the
+current observer but is stale when observed again.
+
 ## Triggering a recheck
 
 The host owns one authorization revision source. Ordinary API response headers
@@ -77,6 +83,12 @@ The source has one internal consumer and publishes a `known` revision or an
 but a missing header, `{}` or `304` is “no news”, not a transition to unknown.
 Subscriber errors are reported separately and cannot turn the producer's
 successful API response into a failure.
+
+The source is the single owner of the current revision. The review client
+publishes a revision only after every chunk of one logical batch has been
+validated and all chunks report the same revision. Publishing the response
+through the source advances other consumers without marking the active logical
+batch dirty or starting another convergence iteration inside the scheduler.
 
 An issuer, subject or group change resets the source to `unknown` and clears
 pending header cooldown state, so a previous session can never publish into the
@@ -142,8 +154,10 @@ the opaque sequence as ordering would be incorrect and would reintroduce races
 across converging replicas.
 
 Repeated signals are coalesced into one R2. If convergence remains unstable,
-trailing checks use bounded backoff from 1 to 30 seconds. A `429` always waits
-at least for `Retry-After`.
+trailing checks use bounded backoff from 1 to 30 seconds and stop after a
+bounded number of rechecks. The batch then rejects with a recoverable error so
+the global scheduler is released. A `429` always waits at least for
+`Retry-After`.
 
 ## Leaving a page or ending a session
 
@@ -173,12 +187,15 @@ at least for `Retry-After`.
 - Pending controls are never enabled.
 - Denied controls are hidden.
 - A failed review does not trigger the no-access page.
-- Review errors stay advisory; structured `403` responses explain failed
-  operations after the backend enforcement point.
+- Item errors stay advisory. `InvalidRequest` is permanent; retryable review
+  errors continue to be retried with bounded delay while the observer is
+  active. They remain unknown rather than permission denial.
+- Structured `403` responses explain failed operations after the backend
+  enforcement point.
 - Form conditions are applied as field overrides, outside UI Generator render
   internals.
 
 ## Metadata
 
 - Owner: UI
-- Last updated: 2026-12-15
+- Last updated: 2026-12-16

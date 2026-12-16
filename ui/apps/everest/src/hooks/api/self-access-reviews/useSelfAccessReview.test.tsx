@@ -242,6 +242,117 @@ describe('useSelfAccessReview', () => {
     await waitFor(() => expect(result.current.answer?.decision).toBe('denied'));
   });
 
+  it('returns idle while a previously enabled review is disabled', async () => {
+    vi.mocked(api.post).mockImplementation((_, body) => {
+      if (!isReviewRequest(body)) {
+        throw new Error('Expected a self-access review request');
+      }
+      return Promise.resolve({
+        data: {
+          revision: 'revision-a',
+          items: [{ id: body.items[0].id, decision: 'allowed' }],
+        },
+      });
+    });
+    const queryClient = new QueryClient();
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useSelfAccessReview(request, enabled),
+      {
+        initialProps: { enabled: true },
+        wrapper: wrapperFor(queryClient),
+      }
+    );
+
+    await waitFor(() =>
+      expect(result.current.answer?.decision).toBe('allowed')
+    );
+    rerender({ enabled: false });
+
+    expect(result.current).toEqual({
+      state: 'idle',
+      isFetching: false,
+    });
+  });
+
+  it('retries a recoverable item error without remounting', async () => {
+    vi.mocked(api.post)
+      .mockImplementationOnce((_, body) => {
+        if (!isReviewRequest(body)) {
+          throw new Error('Expected a self-access review request');
+        }
+        return Promise.resolve({
+          data: {
+            revision: 'revision-a',
+            items: [
+              {
+                id: body.items[0].id,
+                decision: 'error',
+                error: {
+                  reason: 'Unavailable',
+                  message: 'policy unavailable',
+                },
+              },
+            ],
+          },
+        });
+      })
+      .mockImplementation((_, body) => {
+        if (!isReviewRequest(body)) {
+          throw new Error('Expected a self-access review request');
+        }
+        return Promise.resolve({
+          data: {
+            revision: 'revision-a',
+            items: [{ id: body.items[0].id, decision: 'allowed' }],
+          },
+        });
+      });
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(
+      () => expect(result.current.answer?.decision).toBe('allowed'),
+      { timeout: 3_000 }
+    );
+    expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a permanent item error', async () => {
+    vi.mocked(api.post).mockImplementation((_, body) => {
+      if (!isReviewRequest(body)) {
+        throw new Error('Expected a self-access review request');
+      }
+      return Promise.resolve({
+        data: {
+          revision: 'revision-a',
+          items: [
+            {
+              id: body.items[0].id,
+              decision: 'error',
+              error: {
+                reason: 'InvalidRequest',
+                message: 'unknown operation',
+              },
+            },
+          ],
+        },
+      });
+    });
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSelfAccessReview(request), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.state).toBe('error'));
+    expect(result.current.error).toMatchObject({
+      name: 'SelfAccessReviewAnswerError',
+      retryable: false,
+    });
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
   it('refetches a revisionless answer after the last observer unmounts', async () => {
     vi.mocked(api.post).mockImplementation((_, body) => {
       if (!isReviewRequest(body)) {
@@ -262,9 +373,6 @@ describe('useSelfAccessReview', () => {
       expect(first.result.current.answer?.decision).toBe('allowed')
     );
     first.unmount();
-    await waitFor(() =>
-      expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
-    );
 
     const second = renderHook(() => useSelfAccessReview(request), {
       wrapper: wrapperFor(queryClient),

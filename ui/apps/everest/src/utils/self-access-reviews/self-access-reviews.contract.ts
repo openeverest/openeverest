@@ -19,7 +19,10 @@ import type {
   SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
 import type { OperationReviewRequest } from './self-access-reviews.types';
-import { SelfAccessReviewContractError } from './self-access-reviews.errors';
+import {
+  SelfAccessReviewContractError,
+  type SelfAccessReviewErrorAnswer,
+} from './self-access-reviews.errors';
 
 type PermissionRequirement =
   HttpApi.components['schemas']['PermissionRequirement'];
@@ -70,84 +73,43 @@ const selfAccessReviewCreateSchema = z
   })
   .strict() satisfies z.ZodType<SelfAccessReviewCreate>;
 
-const selfAccessReviewAnswerSchema = z
-  .object({
-    id: z.string(),
-    decision: z.enum(['allowed', 'denied', 'conditional', 'error']).optional(),
-    scope: z.enum(['all', 'some', 'none']).optional(),
-    reasons: z.array(apiErrorCauseSchema).optional(),
-    conditions: z.array(selfAccessReviewConditionSchema).optional(),
-    create: selfAccessReviewCreateSchema.optional(),
-    error: selfAccessReviewErrorSchema.optional(),
-  })
-  .strict()
-  .superRefine((answer, context) => {
-    const hasDecision = answer.decision !== undefined;
-    const hasScope = answer.scope !== undefined;
-    if (hasDecision === hasScope) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Answer must contain exactly one of decision or scope',
-      });
-    }
-    if (
-      answer.decision === 'allowed' &&
-      (answer.reasons || answer.conditions || answer.create || answer.error)
-    ) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Allowed answer must not contain decision details',
-      });
-    }
-    if (answer.decision === 'denied') {
-      if (!answer.reasons?.length) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Denied answer must contain reasons',
-        });
-      }
-      if (answer.conditions || answer.create || answer.error) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Denied answer must not contain unrelated details',
-        });
-      }
-    }
-    if (answer.decision === 'conditional') {
-      if (!answer.conditions?.length) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Conditional answer must contain conditions',
-        });
-      }
-      if (answer.reasons || answer.create || answer.error) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Conditional answer must not contain unrelated details',
-        });
-      }
-    }
-    if (answer.decision === 'error') {
-      if (!answer.error) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Error answer must contain an error',
-        });
-      }
-      if (answer.reasons || answer.conditions || answer.create) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Error answer must not contain unrelated details',
-        });
-      }
-    }
-    if (answer.scope !== undefined && (answer.reasons || answer.error)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Scope answer must not contain decision details',
-      });
-    }
-  }) satisfies z.ZodType<SelfAccessReviewAnswer>;
+const selfAccessReviewAnswerSchema = z.union([
+  z
+    .object({
+      id: z.string(),
+      decision: z.literal('allowed'),
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string(),
+      decision: z.literal('denied'),
+      reasons: z.array(apiErrorCauseSchema).min(1),
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string(),
+      decision: z.literal('conditional'),
+      conditions: z.array(selfAccessReviewConditionSchema).min(1),
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string(),
+      decision: z.literal('error'),
+      error: selfAccessReviewErrorSchema,
+    })
+    .strict(),
+  z
+    .object({
+      id: z.string(),
+      scope: z.enum(['all', 'some', 'none']),
+      conditions: z.array(selfAccessReviewConditionSchema).optional(),
+      create: selfAccessReviewCreateSchema.optional(),
+    })
+    .strict(),
+]) satisfies z.ZodType<SelfAccessReviewAnswer>;
 
 const selfAccessReviewResponseSchema = z
   .object({
@@ -165,8 +127,9 @@ export const stableSelfAccessReviewKey = (request: OperationReviewRequest) =>
     expand: request.expand,
   });
 
-export const isSelfAccessReviewAnswerError = (answer: SelfAccessReviewAnswer) =>
-  answer.decision === 'error';
+export const isSelfAccessReviewAnswerError = (
+  answer: SelfAccessReviewAnswer
+): answer is SelfAccessReviewErrorAnswer => answer.decision === 'error';
 
 export const parseSelfAccessReviewResponse = (
   value: unknown,

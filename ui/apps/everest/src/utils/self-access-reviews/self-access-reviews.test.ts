@@ -14,6 +14,7 @@
 
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { AxiosResponse } from 'axios';
+import { AuthorizationRevisionSource } from 'api/authorization-revision-source';
 import type {
   SelfAccessReviewAnswer,
   SelfAccessReviewItem,
@@ -21,6 +22,8 @@ import type {
   SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
 import {
+  SelfAccessReviewAnswerError,
+  SelfAccessReviewConvergenceError,
   SelfAccessReviewContractError,
   SelfAccessReviewSessionError,
 } from './self-access-reviews.errors';
@@ -71,7 +74,7 @@ const request = (name: string, expand?: string): OperationReviewRequest => ({
 });
 
 describe('SelfAccessReviewClient', () => {
-  it('deduplicates equal questions from one render and caches the answer', async () => {
+  it('deduplicates equal questions from one render', async () => {
     const transport = vi.fn<SelfAccessReviewTransport>((body) =>
       Promise.resolve(respond(body))
     );
@@ -92,7 +95,7 @@ describe('SelfAccessReviewClient', () => {
     expect(transport.mock.calls[0][0].items).toHaveLength(1);
 
     await reviews.review(request('orders'));
-    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 
   it('batches different questions, then matches reordered answers by id', async () => {
@@ -153,7 +156,7 @@ describe('SelfAccessReviewClient', () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
-  it('rechecks the complete logical batch after cache invalidation', async () => {
+  it('rechecks the complete logical batch after revision invalidation', async () => {
     let finishFirst: ((response: SelfAccessReviewResponse) => void) | undefined;
     const transport = vi
       .fn<SelfAccessReviewTransport>()
@@ -177,7 +180,7 @@ describe('SelfAccessReviewClient', () => {
     ];
     await Promise.resolve();
     const firstBody = transport.mock.calls[0][0];
-    reviews.invalidateCache();
+    reviews.invalidateRevision();
     finishFirst?.(respond(firstBody));
 
     await expect(Promise.all(answers)).resolves.toHaveLength(2);
@@ -210,6 +213,38 @@ describe('SelfAccessReviewClient', () => {
     expect(transport).toHaveBeenCalledTimes(4);
   });
 
+  it('releases the scheduler after bounded convergence failure', async () => {
+    const transport = vi
+      .fn<SelfAccessReviewTransport>()
+      .mockResolvedValueOnce({
+        items: [{ id: 'review-1', decision: 'allowed' }],
+      })
+      .mockResolvedValueOnce({
+        revision: 'revision-a',
+        items: [{ id: 'review-2', decision: 'allowed' }],
+      })
+      .mockImplementation((body) => Promise.resolve(respond(body)));
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () => 1,
+      maxItems: 1,
+      maxRechecks: 0,
+      wait: async () => {},
+    });
+
+    await expect(
+      Promise.all([
+        reviews.review(request('orders')),
+        reviews.review(request('customers')),
+      ])
+    ).rejects.toBeInstanceOf(SelfAccessReviewConvergenceError);
+    await expect(reviews.review(request('payments'))).resolves.toMatchObject({
+      decision: 'allowed',
+    });
+
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
   it('splits five expand items at the request limit', async () => {
     const calls: SelfAccessReviewItem[][] = [];
     const transport = vi.fn<SelfAccessReviewTransport>((body) => {
@@ -240,8 +275,12 @@ describe('SelfAccessReviewClient', () => {
     );
     const reviews = client(transport);
 
-    await reviews.review(request('orders'));
-    await reviews.review(request('orders'));
+    await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+      SelfAccessReviewAnswerError
+    );
+    await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
+      SelfAccessReviewAnswerError
+    );
 
     expect(transport).toHaveBeenCalledTimes(2);
   });
@@ -261,7 +300,7 @@ describe('SelfAccessReviewClient', () => {
   });
 
   it('rejects missing, duplicate, or ambiguous response IDs', async () => {
-    const variants: SelfAccessReviewResponse['items'][] = [
+    const variants: unknown[] = [
       [],
       [
         { id: 'review-1', decision: 'allowed' },
@@ -282,7 +321,7 @@ describe('SelfAccessReviewClient', () => {
   });
 
   it('rejects incomplete decision payloads', async () => {
-    const variants: SelfAccessReviewResponse['items'][] = [
+    const variants: unknown[] = [
       [{ id: 'review-1', decision: 'denied' }],
       [{ id: 'review-1', decision: 'conditional' }],
       [{ id: 'review-1', decision: 'error' }],
@@ -646,7 +685,7 @@ describe('SelfAccessReviewClient', () => {
     await expect(answer).rejects.toBeInstanceOf(SelfAccessReviewSessionError);
   });
 
-  it('invalidates older cache entries when the revision changes', async () => {
+  it('rechecks older answers when the revision changes', async () => {
     let revision = 'revision-a';
     const transport = vi.fn<SelfAccessReviewTransport>((body) =>
       Promise.resolve(respond(body, revision))
@@ -658,10 +697,10 @@ describe('SelfAccessReviewClient', () => {
     await reviews.review(request('customers'));
     await reviews.review(request('orders'));
 
-    expect(transport).toHaveBeenCalledTimes(4);
+    expect(transport).toHaveBeenCalledTimes(3);
   });
 
-  it('invalidates cache when another response reports a newer revision', async () => {
+  it('rechecks after another response reports a newer revision', async () => {
     const transport = vi.fn<SelfAccessReviewTransport>((body) =>
       Promise.resolve(respond(body))
     );
@@ -672,6 +711,45 @@ describe('SelfAccessReviewClient', () => {
     await reviews.review(request('orders'));
 
     expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it('publishes stable review revisions into the shared source', async () => {
+    const source = new AuthorizationRevisionSource();
+    let responseRevision = 'revision-a';
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve(respond(body, responseRevision))
+    );
+    const reviews = new SelfAccessReviewClient({
+      transport,
+      getSessionGeneration: () => 1,
+      publishAuthorizationRevision: (revision) =>
+        source.updateRevision(revision, 'review'),
+    });
+    source.setConsumer(reviews.observeAuthorizationRevision);
+
+    await reviews.review(request('orders'));
+    expect(source.getSnapshot()).toMatchObject({
+      kind: 'known',
+      revision: 'revision-a',
+      source: 'review',
+    });
+
+    responseRevision = 'revision-b';
+    await reviews.review(request('customers'));
+    expect(source.getSnapshot()).toMatchObject({
+      kind: 'known',
+      revision: 'revision-b',
+      source: 'review',
+    });
+
+    source.updateRevision('revision-a', 'http-response');
+    responseRevision = 'revision-a';
+    await reviews.review(request('orders'));
+    expect(source.getSnapshot()).toMatchObject({
+      revision: 'revision-a',
+      source: 'http-response',
+    });
+    expect(transport).toHaveBeenCalledTimes(4);
   });
 
   it('keeps the revision during an invalidation and drops it when unknown', async () => {
@@ -730,8 +808,8 @@ describe('SelfAccessReviewClient', () => {
     finishFirst?.(respond(firstBody, 'revision-a'));
 
     await expect(answer).resolves.toMatchObject({ decision: 'allowed' });
-    expect(transport).toHaveBeenCalledTimes(3);
-    expect(waits).toEqual([1_000, 2_000]);
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(waits).toEqual([1_000]);
   });
 
   it('does not publish a response if revision changes before publication', async () => {

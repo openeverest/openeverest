@@ -12,23 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { HttpApi } from '@generated/api-types';
+import type { AuthzGen, HttpApi } from '@generated/api-types';
 import { api } from './api';
 
 export type SelfAccessReviewRequest =
   HttpApi.components['schemas']['SelfAccessReviewRequest'];
-export type SelfAccessReviewResponse =
+export type RawSelfAccessReviewResponse =
   HttpApi.components['schemas']['SelfAccessReview'];
 export type SelfAccessReviewItem =
   HttpApi.components['schemas']['SelfAccessReviewItem'];
-export type SelfAccessReviewAnswer =
-  HttpApi.components['schemas']['SelfAccessReviewAnswer'];
+export type SelfAccessReviewAnswer = AuthzGen.ReviewAnswer;
+export type SelfAccessReviewResponse = Omit<
+  RawSelfAccessReviewResponse,
+  'items'
+> & {
+  items: SelfAccessReviewAnswer[];
+};
 
 export const createSelfAccessReview = async (
   request: SelfAccessReviewRequest,
   signal?: AbortSignal
-): Promise<SelfAccessReviewResponse> => {
-  const { data } = await api.post<SelfAccessReviewResponse>(
+): Promise<RawSelfAccessReviewResponse> => {
+  const { data } = await api.post<RawSelfAccessReviewResponse>(
     '/self-access-reviews',
     request,
     {

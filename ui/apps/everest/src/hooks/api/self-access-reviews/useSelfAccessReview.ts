@@ -15,14 +15,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  reviewOperation,
-  selfAccessReviewCacheVersion,
+  reviewOperationResult,
+  selfAccessReviewRevisionVersion,
   selfAccessReviewSessionVersion,
-  subscribeSelfAccessReviewCache,
+  subscribeSelfAccessReviewRevision,
   subscribeSelfAccessReviewSession,
 } from 'utils/self-access-reviews/self-access-reviews';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
+import {
+  SelfAccessReviewAnswerError,
+  SelfAccessReviewConvergenceError,
+} from 'utils/self-access-reviews/self-access-reviews.errors';
+
+const RETRY_BACKOFF_MS = 1_000;
 
 export type SelfAccessReviewState =
   | {
@@ -70,10 +76,10 @@ export const useSelfAccessReview = (
     selfAccessReviewSessionVersion,
     selfAccessReviewSessionVersion
   );
-  const cacheVersion = useSyncExternalStore(
-    subscribeSelfAccessReviewCache,
-    selfAccessReviewCacheVersion,
-    selfAccessReviewCacheVersion
+  const revisionVersion = useSyncExternalStore(
+    subscribeSelfAccessReviewRevision,
+    selfAccessReviewRevisionVersion,
+    selfAccessReviewRevisionVersion
   );
   const params = Object.entries(request.params ?? {}).sort(([left], [right]) =>
     left.localeCompare(right)
@@ -84,36 +90,46 @@ export const useSelfAccessReview = (
     request.expand,
   ]);
   const previousReview = useRef({
-    cacheVersion,
+    revisionVersion,
     requestKey,
     sessionVersion,
   });
   const preservePreviousAnswer =
     previousReview.current.sessionVersion === sessionVersion &&
     previousReview.current.requestKey === requestKey &&
-    previousReview.current.cacheVersion !== cacheVersion;
+    previousReview.current.revisionVersion !== revisionVersion;
   useEffect(() => {
-    previousReview.current = { cacheVersion, requestKey, sessionVersion };
-  }, [cacheVersion, requestKey, sessionVersion]);
+    previousReview.current = { revisionVersion, requestKey, sessionVersion };
+  }, [requestKey, revisionVersion, sessionVersion]);
   const query = useQuery({
     queryKey: [
       'self-access-reviews',
       sessionVersion,
-      cacheVersion,
+      revisionVersion,
       request.operation,
       params,
       request.expand,
     ],
-    queryFn: () => reviewOperation(request),
+    queryFn: () => reviewOperationResult(request),
     enabled,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: 0,
+    retry: (_failureCount, error) =>
+      error instanceof SelfAccessReviewConvergenceError ||
+      (error instanceof SelfAccessReviewAnswerError && error.retryable),
+    retryDelay: (attempt) => Math.min(RETRY_BACKOFF_MS * 2 ** attempt, 30_000),
+    staleTime: (query) => (query.state.data?.revision ? Infinity : 0),
     placeholderData: preservePreviousAnswer
       ? (previousData) => previousData
       : undefined,
   });
-  const previousAnswer = query.isPlaceholderData ? query.data : undefined;
+  if (!enabled) {
+    return {
+      state: 'idle',
+      isFetching: false,
+    } satisfies SelfAccessReviewState;
+  }
+  const previousAnswer = query.isPlaceholderData
+    ? query.data?.answer
+    : undefined;
   if (query.isError) {
     return {
       state: 'error',
@@ -125,7 +141,7 @@ export const useSelfAccessReview = (
   if (query.data !== undefined && !query.isPlaceholderData) {
     return {
       state: 'authoritative',
-      answer: query.data,
+      answer: query.data.answer,
       isFetching: query.isFetching,
     } satisfies SelfAccessReviewState;
   }

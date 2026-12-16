@@ -31,15 +31,17 @@ export type SelfAccessReviewTransport = (
   signal: AbortSignal
 ) => Promise<unknown>;
 
+export interface SelfAccessReviewResult {
+  answer: SelfAccessReviewAnswer;
+  revision?: string;
+}
+
 export interface SelfAccessReviewClientOptions {
   transport: SelfAccessReviewTransport;
   getSessionGeneration: () => number;
+  publishAuthorizationRevision?: (revision: string) => void;
   maxItems?: number;
   maxExpands?: number;
+  maxRechecks?: number;
   wait?: (milliseconds: number) => Promise<void>;
-}
-
-export interface CachedSelfAccessReview {
-  answer: SelfAccessReviewAnswer;
-  revision: string;
 }

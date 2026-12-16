@@ -14,6 +14,7 @@
 
 export type AuthorizationRevisionChangeSource =
   | 'http-response'
+  | 'review'
   | 'snapshot'
   | 'http-403'
   | 'session';
