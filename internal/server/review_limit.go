@@ -62,11 +62,7 @@ func limitInFlightPerCaller(
 			release, ok := limiter.Acquire(inFlightKey(user))
 			if !ok {
 				metrics.throttled.WithLabelValues(operation).Inc()
-				c.Response().Header().Set("Retry-After", retryAfterSeconds)
-				return c.JSON(http.StatusTooManyRequests, apiErrorBody{
-					Message: "too many requests in flight; retry after " + retryAfterSeconds + "s",
-					Reason:  string(metav1.StatusReasonTooManyRequests),
-				})
+				return tooManyInFlight(c, retryAfterSeconds, "too many requests in flight; retry after "+retryAfterSeconds+"s")
 			}
 			// Deferred, so the slot is released however the handler ends: an
 			// error, a panic, or a client that went away.
@@ -74,6 +70,17 @@ func limitInFlightPerCaller(
 			return next(c)
 		}
 	}
+}
+
+// tooManyInFlight answers 429 with message and a Retry-After of
+// retryAfter seconds to a request refused for its caller having too many in
+// flight.
+func tooManyInFlight(c echo.Context, retryAfter, message string) error {
+	c.Response().Header().Set("Retry-After", retryAfter)
+	return c.JSON(http.StatusTooManyRequests, apiErrorBody{
+		Message: message,
+		Reason:  string(metav1.StatusReasonTooManyRequests),
+	})
 }
 
 // inFlightKey is whose budget of requests in flight a request of user

@@ -81,6 +81,35 @@ func TestParseConfigReviewRequestsInFlightPerUser(t *testing.T) {
 	}
 }
 
+func TestParseConfigEventStreamsPerUser(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    int
+		wantErr bool
+	}{
+		{value: "", want: 5},
+		{value: "1", want: 1},
+		{value: "20", want: 20},
+		{value: "0", wantErr: true},
+		{value: "-1", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Setenv("NAMESPACE", "everest-system")
+			if tt.value != "" {
+				t.Setenv("EVENT_STREAMS_PER_USER", tt.value)
+			}
+			c, err := ParseConfig()
+			if tt.wantErr {
+				require.ErrorContains(t, err, "EVENT_STREAMS_PER_USER must be at least 1")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, c.EventStreamsPerUser)
+		})
+	}
+}
+
 func TestParseConfigMetricsBindAddress(t *testing.T) {
 	tests := []struct {
 		value       string

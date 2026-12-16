@@ -614,6 +614,12 @@ export interface paths {
          *     too old for the cluster to resume from, the stream sends an `error` event with
          *     code 410: relist all pages and stream from the new `resourceVersion`.
          *
+         *     A caller may hold only a few streams open at once on each API server replica,
+         *     set by `EVENT_STREAMS_PER_USER` (5 by default); a plugin acting with a delegated
+         *     token has a limit of its own. Above it, a stream is refused with `429` and
+         *     `Retry-After` before it opens: close another stream, or retry later. Listing is
+         *     not limited.
+         *
          *     A stream lasts no longer than the access token that opened it. When the token
          *     expires or is revoked, the stream sends an `error` event with code 401 and
          *     ends: stream again with a valid token and `since` set to the last cursor
@@ -10302,6 +10308,16 @@ export interface operations {
             /** @description Bad request */
             400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description With `watch=true`, the caller already holds as many event streams open on this API server replica as it may */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
