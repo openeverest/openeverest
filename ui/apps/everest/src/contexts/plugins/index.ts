@@ -13,7 +13,7 @@
 // limitations under the License.
 
 export { PluginProvider, usePlugins } from './plugins.context';
-export type { PluginRegistration } from './plugins.context';
+export type { PluginRegistration } from './plugins.context.types';
 export type {
   Extension,
   RouteExtension,

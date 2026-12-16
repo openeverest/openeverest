@@ -143,17 +143,24 @@ stateDiagram-v2
 | A form that shows its `403` suppresses the global toast.                                 |
 | A partly malformed `403` keeps the valid causes and adds a generic warning.              |
 
+## Plugin contributions
+
+Descriptors returned by `plugins:read` are reviewed with an exact `usePlugin`
+operation before their bundles are imported. Only a strict `allowed` answer
+registers extension points. A previous registration may remain during
+revalidation; a new session, denied or conditional answer, and a review error
+remove it. The plugin proxy remains the final enforcement point.
+
 ## Not yet implemented
 
 | Spec rule                                                     | Status                                |
 | ------------------------------------------------------------- | ------------------------------------- |
 | `ensureFresh` before every multi-step flow                    | Only the Secret check asks fresh      |
 | `conditional` conditions applied as field overrides           | Not started                           |
-| Plugin contributions hidden until `usePlugin` is answered     | Not started                           |
 | Empty action menus hidden, section-level no-access message    | Partly                                |
 | Review params built from the object (`AuthzGen.reviewParams`) | Hand-built; they match the server now |
 
 ## Metadata
 
 - Owner: UI
-- Last updated: 2026-12-18
+- Last updated: 2026-12-21
