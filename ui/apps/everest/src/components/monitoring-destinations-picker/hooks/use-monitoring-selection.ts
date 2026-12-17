@@ -71,6 +71,7 @@ export const useMonitoringSelection = ({
 
   const {
     field: { value, onChange },
+    fieldState: { error },
   } = useController({
     control,
     name: MONITORING_DESTINATIONS_FIELD,
@@ -231,5 +232,7 @@ export const useMonitoringSelection = ({
     toggleEntry,
     getEntryIndex,
     getInstanceForm,
+    errorMessage:
+      typeof error?.message === 'string' ? error.message : undefined,
   };
 };

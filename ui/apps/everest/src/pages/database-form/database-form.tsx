@@ -21,6 +21,7 @@ import { Stack } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   FormProvider,
+  Path,
   SubmitHandler,
   useForm,
   useWatch,
@@ -86,6 +87,8 @@ import {
   usePresetSelection,
   buildPresetCreateArgs,
 } from './preset-selection';
+import { buildDatabaseFormAuthorizationError } from './authorization-error.utils';
+import { focusAuthorizationField } from 'components/form-dialog/authorization-form-error/authorization-form-error.utils';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -182,6 +185,9 @@ const parseBackupFormData = (
 export const DatabasePage = () => {
   const latestDataRef = useRef<UnknownRecord | null>(null);
   const [formSubmitted, setFormSubmitted] = useState(false);
+  const [authorizationErrors, setAuthorizationErrors] = useState<string[]>([]);
+  const [authorizationFocusField, setAuthorizationFocusField] =
+    useState<Path<DbWizardType>>();
 
   const { mutate: createInstance, isPending: isCreating } =
     useCreateDbInstance();
@@ -398,14 +404,60 @@ export const DatabasePage = () => {
   const nav = useStepNavigation(engine.steps, BASE_STEP_ID);
 
   const handleNext = () => nav.next();
-  const handleBack = () => {
+  const handleBack = () => nav.back();
+  const handleSectionEdit = (stepId: string) => nav.goTo(stepId);
+
+  const handleAuthorizationError = (error: unknown) => {
+    const mapped = buildDatabaseFormAuthorizationError(
+      error,
+      Object.keys(engine.targetToFieldMap)
+    );
+    if (!mapped) {
+      return;
+    }
+
     clearErrors();
-    nav.back();
+    setAuthorizationErrors(mapped.messages);
+    let firstRegisteredField: Path<DbWizardType> | undefined;
+    mapped.fieldErrors.forEach(({ field, message }) => {
+      const isRenderedField = (
+        candidate: string
+      ): candidate is Path<DbWizardType> => candidate in engine.fieldToStepMap;
+      const registeredField = engine.targetToFieldMap[field] ?? field;
+      if (isRenderedField(registeredField)) {
+        methods.setError(registeredField, { type: 'server', message });
+        firstRegisteredField ??= registeredField;
+      }
+    });
+
+    const errorStepIds = mapped.fieldErrors
+      .map(({ field }) => engine.fieldToStepMap[field])
+      .filter((stepId): stepId is string => Boolean(stepId));
+    if (errorStepIds[0]) {
+      nav.goTo(errorStepIds[0]);
+    }
+    setAuthorizationFocusField(firstRegisteredField);
   };
-  const handleSectionEdit = (stepId: string) => {
-    clearErrors();
-    nav.goTo(stepId);
-  };
+
+  useEffect(() => {
+    if (
+      authorizationFocusField === undefined ||
+      engine.fieldToStepMap[authorizationFocusField] !== nav.activeStepId
+    ) {
+      return;
+    }
+    const frame = focusAuthorizationField(
+      authorizationFocusField,
+      methods.setFocus,
+      () => setAuthorizationFocusField(undefined)
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [
+    authorizationFocusField,
+    engine.fieldToStepMap,
+    methods.setFocus,
+    nav.activeStepId,
+  ]);
 
   // Error step routing
   const validStepIds = useMemo(
@@ -473,6 +525,9 @@ export const DatabasePage = () => {
   );
 
   const onSubmit: SubmitHandler<DbWizardType> = (data) => {
+    clearErrors();
+    setAuthorizationErrors([]);
+    setAuthorizationFocusField(undefined);
     // Preset mode: create straight from the selected preset spec (one-click),
     // bypassing the wizard's field-by-field spec build. Never fall through to a
     // manual create while a preset is picked but its spec is not yet loaded.
@@ -489,6 +544,7 @@ export const DatabasePage = () => {
           k8sNamespace: data.k8sNamespace ?? '',
         }),
         {
+          onError: handleAuthorizationError,
           onSuccess: () => {
             queryClient.invalidateQueries({
               queryKey: [DB_INSTANCES_QUERY_KEY],
@@ -553,6 +609,7 @@ export const DatabasePage = () => {
       createInstance(
         { formValue: postProcessedData },
         {
+          onError: handleAuthorizationError,
           onSuccess: () => {
             // Submit plugin configs for each plugin that provided config.
             const instanceName = data.dbName || '';
@@ -585,6 +642,7 @@ export const DatabasePage = () => {
       createInstance(
         { formValue: postProcessedData },
         {
+          onError: handleAuthorizationError,
           onSuccess: () => {
             setFormSubmitted(true);
           },
@@ -635,6 +693,7 @@ export const DatabasePage = () => {
               activeStep={nav.activeStepIndex}
               isSubmitting={isCreating}
               hasErrors={stepsWithErrors.length > 0}
+              authorizationErrors={authorizationErrors}
               presetSelected={presetSelected}
               presetPending={
                 presetSelected && presetSelection.status !== 'ready'

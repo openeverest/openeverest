@@ -142,6 +142,7 @@ flowchart TD
   written in the API shape), `toCel` (what a CEL rule reads, when not the form's value) and
   `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
   stages below call it instead of branching on the field type. Two fields have one today:
+
   - **map** (`utils/map-field/map-field-codec.ts`) — rows (`[{ key, value }]`) in the form, a map
     in the API and in the schema's `defaultValue`; owns its whole value. It reads a row's `key`
     and `value` only, so the mark of an added row (`ADDED_ROW_FLAG`) stays in the form: it reaches
@@ -152,6 +153,7 @@ flowchart TD
   A new field type that converts adds its resolver to `RESOLVERS` in `field-codecs.ts`; no stage
   changes. Zod transforms can't do the conversion: the create wizard runs the generated schema in
   a `superRefine`, so its output never reaches submit.
+
 - `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one.
 - **Topology switch** (create wizard, no preset) — `useDatabaseFormSync` drops the previous
   topology's values with `dropOtherTopologyValues` (`utils/topology-scope/`), then merges the new
@@ -199,6 +201,11 @@ flowchart TD
     - has `dataSource` → `<ComponentErrorBoundary><DataSourceField><UIComponent/></DataSourceField></ComponentErrorBoundary>`
       (the wrapper loads options through `api-providers/registry` and sets a default via `useEffect`);
     - otherwise → `<ComponentErrorBoundary><UIComponent/></ComponentErrorBoundary>`.
+- **Field registry** — `buildSectionFieldRegistry` reads the normalized path metadata once and
+  exposes two views: `targetToField` maps every API target (including secondary multi-path
+  targets) to the field name registered in react-hook-form, while `fieldToStep` maps paths to
+  wizard steps for error routing. Consumers that need to attach a runtime error use the
+  registered field view; consumers that only navigate to a step use the step view.
 - **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
   while the switch is on; turning it on focuses the first field without validating untouched ones.
 - **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
@@ -459,7 +466,7 @@ components:
 | CEL validation             | `utils/schema-builder/cel-validation/`                      |
 | Defaults                   | `utils/default-values/`                                     |
 | Instance values            | `utils/default-values/extract-instance-values.ts`           |
-| Field codecs (form ↔ API)  | `utils/field-codecs/`                                       |
+| Field codecs (form ↔ API) | `utils/field-codecs/`                                       |
 | Quantity read / write      | `utils/quantity/`                                           |
 | Section editability        | `utils/section-editable/is-section-editable.ts`             |
 | Renderer                   | `utils/component-renderer/render-component.tsx`             |
@@ -472,7 +479,7 @@ components:
 | Section forms              | `utils/section-form/section-form.ts`                        |
 | Field overrides            | `utils/field-overrides/field-overrides.ts`                  |
 | OpenAPI constraints        | `utils/openapi-constraints/openapi-constraints.ts`          |
-| Map fields (rows ↔ map)    | `utils/map-field/`                                          |
+| Map fields (rows ↔ map)   | `utils/map-field/`                                          |
 | Map field render           | `map-field/map-field.tsx`                                   |
 | Topology scope             | `utils/topology-scope/topology-scope.ts`                    |
 | Object path                | `utils/object-path/object-path.ts`                          |
@@ -488,4 +495,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-11-27
+- Last updated: 2026-12-17

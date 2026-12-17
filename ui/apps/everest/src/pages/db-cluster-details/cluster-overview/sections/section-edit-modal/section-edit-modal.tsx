@@ -34,6 +34,8 @@ import { useStorageClassesList } from 'hooks/api/storage-classes/useStorageClass
 import { useClusterName } from 'hooks/api/useClusterName';
 import type { Instance } from 'shared-types/api.types';
 import { widgetRegistry } from 'pages/database-form/widget-registry';
+import { buildSectionTargetFieldMap } from 'components/ui-generator/utils/component-renderer';
+import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
 import type { SectionEditModalProps } from './section-edit-modal.types';
 import { applyRuntimeOverrides } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
@@ -48,6 +50,7 @@ const SectionEditModal = ({
   onSuccess,
 }: SectionEditModalProps) => {
   const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<unknown>();
   const clusterName = useClusterName();
   const { data: storageClasses } = useStorageClassesList(clusterName);
 
@@ -57,6 +60,14 @@ const SectionEditModal = ({
   }, [sections, instance, storageClasses]);
 
   const section = editSections[sectionKey];
+  const authorizationFieldAliases = useMemo(
+    () => buildSectionTargetFieldMap(editSections, [sectionKey]),
+    [editSections, sectionKey]
+  );
+  const authorizationFieldPaths = useMemo(
+    () => Array.from(new Set(Object.values(authorizationFieldAliases))),
+    [authorizationFieldAliases]
+  );
 
   const defaultValues = useMemo(
     () =>
@@ -99,13 +110,16 @@ const SectionEditModal = ({
       onSuccess();
       onClose();
     },
-    onError: () => {
+    onError: (error) => {
       setSubmitting(false);
+      setSubmissionError(error);
     },
+    suppressForbiddenNotifications: true,
   });
 
   const handleSubmit = (formData: Record<string, unknown>) => {
     setSubmitting(true);
+    setSubmissionError(undefined);
 
     const updatedInstance = deepClone(instance) as Instance;
     // Written with the sections the form was read and rendered with: a field
@@ -134,14 +148,24 @@ const SectionEditModal = ({
       size="XL"
       submitting={submitting}
     >
-      <UIGenerator
-        sectionKey={sectionKey}
-        sections={editSections}
-        providerObject={provider}
-        formMode={FormMode.Edit}
-        namespace={namespace}
-        widgetRegistry={widgetRegistry}
-      />
+      {(methods) => (
+        <>
+          <AuthorizationFormError
+            methods={methods}
+            error={submissionError}
+            fieldPaths={authorizationFieldPaths}
+            fieldAliases={authorizationFieldAliases}
+          />
+          <UIGenerator
+            sectionKey={sectionKey}
+            sections={editSections}
+            providerObject={provider}
+            formMode={FormMode.Edit}
+            namespace={namespace}
+            widgetRegistry={widgetRegistry}
+          />
+        </>
+      )}
     </FormDialog>
   );
 };

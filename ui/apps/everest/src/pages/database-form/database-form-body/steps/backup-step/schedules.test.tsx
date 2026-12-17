@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { beforeEach, vi } from 'vitest';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { DbWizardFormFields } from 'consts.ts';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
 import type {
@@ -24,7 +25,8 @@ import type {
   BackupClassFilters,
 } from 'shared-types/backups.types';
 import type { BackupStorageCRD } from 'shared-types/backupStorages.types';
-import { Schedules } from './schedules';
+import { BACKUP_SCHEDULES_FIELD, Schedules } from './schedules';
+import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
 
 const { mockUseBackupClassesList } = vi.hoisted(() => ({
   mockUseBackupClassesList: vi.fn(),
@@ -122,6 +124,7 @@ beforeEach(() => {
 });
 
 const Harness = () => {
+  const [submissionError, setSubmissionError] = useState<unknown>();
   const methods = useForm({
     defaultValues: {
       provider: 'pxc',
@@ -147,6 +150,38 @@ const Harness = () => {
       >
         Select unknown
       </button>
+      <button
+        onClick={() =>
+          setSubmissionError(
+            new AxiosError('Forbidden', '403', undefined, undefined, {
+              data: {
+                reason: 'Forbidden',
+                causes: [
+                  {
+                    reason: 'MissingPermission',
+                    field: 'spec.backup.storages',
+                    message: 'You cannot save these backup schedules.',
+                  },
+                ],
+              },
+              status: 403,
+              statusText: 'Forbidden',
+              headers: new AxiosHeaders(),
+              config: { headers: new AxiosHeaders() },
+            })
+          )
+        }
+      >
+        Deny schedules
+      </button>
+      <AuthorizationFormError
+        methods={methods}
+        error={submissionError}
+        fieldPaths={[BACKUP_SCHEDULES_FIELD]}
+        fieldAliases={{
+          'spec.backup.storages': BACKUP_SCHEDULES_FIELD,
+        }}
+      />
       <Schedules backupStorages={[backupStorage]} />
     </FormProvider>
   );
@@ -197,4 +232,19 @@ it('keeps the selected class while filtered classes are fetching', () => {
   render(<Harness />);
 
   expect(screen.getByTestId('selected-class')).toHaveValue('psmdb-class');
+});
+
+it('renders and focuses a root authorization error for the schedules widget', async () => {
+  render(<Harness />);
+
+  fireEvent.click(screen.getByText('Deny schedules'));
+
+  expect(
+    screen.getByText('You cannot save these backup schedules.')
+  ).toBeVisible();
+  await waitFor(() =>
+    expect(
+      screen.getByTestId('backup-schedules-authorization-anchor')
+    ).toHaveFocus()
+  );
 });
