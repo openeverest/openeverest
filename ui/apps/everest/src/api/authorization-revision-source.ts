@@ -17,7 +17,6 @@ export type AuthorizationRevisionChangeSource =
   | 'review'
   | 'snapshot'
   | 'http-403'
-  | 'periodic'
   | 'session';
 
 export interface AuthorizationRevisionSnapshot {

@@ -30,6 +30,7 @@ import {
 import { SELF_ACCESS_REVIEWS_QUERY_KEY } from './useSelfAccessReview';
 
 export const REVISION_REVALIDATION_INTERVAL_MS = 5_000;
+export const SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS = 30_000;
 const MAX_RECENT_403_KEYS = 128;
 
 interface ReviewData {
@@ -101,6 +102,8 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
   let knownRevision = getAuthorizationRevisionSnapshot().revision;
   const recent403Keys = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastRefreshAt = Date.now();
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   const clearTimer = () => {
     if (timer !== undefined) {
@@ -108,6 +111,19 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
       timer = undefined;
     }
   };
+
+  const clearRefreshTimer = () => {
+    if (refreshTimer !== undefined) {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    }
+  };
+
+  const refreshIdentity = () =>
+    void queryClient.invalidateQueries(
+      { queryKey: ['whoami'] },
+      { cancelRefetch: false }
+    );
 
   const run = () => {
     clearTimer();
@@ -192,24 +208,44 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     return true;
   };
 
-  const handleRevision = (snapshot: AuthorizationRevisionSnapshot) => {
-    void queryClient.invalidateQueries(
-      { queryKey: ['whoami'] },
-      { cancelRefetch: false }
+  // The refresh runs on its own deadline: a revision header says nothing about
+  // presets or namespaces, so ongoing traffic must not postpone it.
+  const scheduleRefresh = () => {
+    clearRefreshTimer();
+    if (document.hidden) {
+      return;
+    }
+    refreshTimer = setTimeout(
+      refresh,
+      Math.max(
+        0,
+        lastRefreshAt + SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS - Date.now()
+      )
     );
+  };
+
+  function refresh() {
+    lastRefreshAt = Date.now();
+    recent403Keys.clear();
+    refreshIdentity();
+    force(true);
+    scheduleRefresh();
+  }
+
+  const handleRevision = (snapshot: AuthorizationRevisionSnapshot) => {
+    refreshIdentity();
     if (snapshot.kind === 'unknown') {
       knownRevision = undefined;
       return;
     }
     if (snapshot.kind === 'invalidation') {
-      if (snapshot.source === 'http-403') {
-        if (!remember403(snapshot.invalidationKey)) {
-          return;
-        }
-      } else if (snapshot.source === 'periodic') {
-        recent403Keys.clear();
+      if (
+        snapshot.source === 'http-403' &&
+        !remember403(snapshot.invalidationKey)
+      ) {
+        return;
       }
-      force(snapshot.source === 'periodic');
+      force(false);
       return;
     }
     recent403Keys.clear();
@@ -241,19 +277,32 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     forcedAt = advanceSelfAccessReviewClock();
     knownRevision = undefined;
     recent403Keys.clear();
+    lastRefreshAt = Date.now();
+    scheduleRefresh();
     queryClient.removeQueries({
       queryKey: [SELF_ACCESS_REVIEWS_QUERY_KEY],
       predicate: (query) => query.queryKey[1] !== session,
     });
   });
   const handleVisibilityChange = () => {
-    if (!document.hidden && pending) {
+    if (document.hidden) {
+      clearRefreshTimer();
+      return;
+    }
+    if (Date.now() - lastRefreshAt >= SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS) {
+      refresh();
+      return;
+    }
+    scheduleRefresh();
+    if (pending) {
       schedule(false);
     }
   };
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  scheduleRefresh();
   return () => {
     clearTimer();
+    clearRefreshTimer();
     unsubscribeQueryCache();
     unsubscribeRevision();
     unsubscribeSession();

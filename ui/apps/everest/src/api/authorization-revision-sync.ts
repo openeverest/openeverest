@@ -14,7 +14,6 @@
 
 import {
   getAuthorizationRevisionSnapshot,
-  invalidateAuthorizationReviews,
   resetAuthorizationRevision,
   updateAuthorizationReviewRevision,
   type AuthorizationRevisionChangeSource,
@@ -143,7 +142,6 @@ const refreshAuthorizationRevision = async () => {
       }
       if (response.status === 304) {
         lastRevisionActivityAt = Date.now();
-        invalidateAuthorizationReviews('periodic');
         return;
       }
       if (!response.ok) {
@@ -159,7 +157,6 @@ const refreshAuthorizationRevision = async () => {
         return;
       }
       observeSnapshotRevision(revision, 'snapshot', sentAtRevisionVersion);
-      invalidateAuthorizationReviews('periodic');
     } catch (error) {
       if (!controller.signal.aborted) {
         lastRevisionActivityAt = Date.now();
