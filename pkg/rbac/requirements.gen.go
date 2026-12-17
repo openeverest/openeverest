@@ -649,6 +649,13 @@ var Operations = []Operation{
 		},
 	},
 	{
+		ID:     "getUserPermissions",
+		Kind:   KindOperation,
+		Method: "GET",
+		Path:   "/permissions",
+		Access: AccessAuthenticated,
+	},
+	{
 		ID:               "getWhoAmI",
 		Kind:             KindOperation,
 		Method:           "GET",

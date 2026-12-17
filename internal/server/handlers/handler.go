@@ -63,6 +63,7 @@ type Handler interface {
 	EventHandler
 	StorageClassHandler
 
+	GetUserPermissions(ctx context.Context) (*api.UserPermissions, error)
 	GetSettings(ctx context.Context) (*api.Settings, error)
 
 	SelfAccessHandler

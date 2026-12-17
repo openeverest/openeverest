@@ -86,8 +86,9 @@ type Authorizer interface {
 	// roles, each once, ordered by resource, action, object and holder.
 	// For a delegated user token, a rule is narrowed to the resource and
 	// action pairs its acting plugin declared that the rule's patterns
-	// match. It is diagnostic policy data, never a decision input: an
-	// engine that cannot list its rules may answer ErrGrantsUnavailable.
+	// match. It is what GET /permissions shows, never a decision input:
+	// an engine that cannot list its rules may answer
+	// ErrGrantsUnavailable.
 	Grants(ctx context.Context, user User) ([]Grant, error)
 
 	// Bindings lists the roles the policy binds to user and counts the
@@ -227,7 +228,7 @@ type OperationRequest struct {
 type Grant struct {
 	// Holder is who the rule is written for: the user's subject, one of
 	// its groups, or a role either holds. It is provenance for whoever
-	// administers the policy; it is not exposed in authorization answers.
+	// administers the policy; GET /permissions does not show it.
 	Holder string
 	// Resource, Action and Object are the rule's patterns.
 	Resource string
