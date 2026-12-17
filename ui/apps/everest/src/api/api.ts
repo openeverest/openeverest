@@ -116,6 +116,8 @@ export const addApiErrorInterceptor = () => {
           if (
             error.response.status === 403 &&
             !error.config?.url?.includes('/self-access-reviews') &&
+            (!isPluginProxyRequest(error.config) ||
+              hasAuthorizationRevision(error.response.headers)) &&
             isResponseSessionCurrent(error.config)
           ) {
             invalidateAuthorizationReviews(
@@ -146,13 +148,25 @@ const authorizationErrorKey = (
   config?: AxiosResponse['config'],
   headers?: AxiosResponse['headers']
 ) => {
-  const revision = headers?.[AUTHORIZATION_REVISION_HEADER];
+  const revision = getAuthorizationRevision(headers);
   return JSON.stringify({
     method: config?.method?.toUpperCase() ?? 'unknown',
     url: config === undefined ? 'unknown' : api.getUri(config),
     revision: typeof revision === 'string' ? revision : 'unknown',
   });
 };
+
+const isPluginProxyRequest = (config?: AxiosResponse['config']) =>
+  /(?:^|\/)clusters\/[^/]+\/plugins\/[^/]+(?:\/|$)/.test(config?.url ?? '');
+
+const getAuthorizationRevision = (headers?: AxiosResponse['headers']) =>
+  headers?.[AUTHORIZATION_REVISION_HEADER];
+
+const hasAuthorizationRevision = (headers?: AxiosResponse['headers']) => {
+  const revision = getAuthorizationRevision(headers);
+  return typeof revision === 'string' && revision.length > 0;
+};
+
 const updateAuthorizationRevision = (
   headers: AxiosResponse['headers'],
   config?: AxiosResponse['config']
@@ -163,7 +177,7 @@ const updateAuthorizationRevision = (
   ) {
     return;
   }
-  const revision = headers[AUTHORIZATION_REVISION_HEADER];
+  const revision = getAuthorizationRevision(headers);
   if (typeof revision === 'string' && revision.length > 0) {
     observeAuthorizationRevisionHeader(
       revision,

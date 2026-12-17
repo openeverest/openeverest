@@ -52,14 +52,15 @@ type AdapterConfig = {
 const buildAxiosError = (
   config: AdapterConfig,
   status: number,
-  message: string
+  message: string,
+  headers: Record<string, string> = {}
 ) => ({
   isAxiosError: true,
   config,
   response: {
     status,
     data: { message },
-    headers: {},
+    headers,
     config,
   },
   toJSON: () => ({}),
@@ -205,6 +206,34 @@ describe('api interceptor', () => {
     );
 
     await api.get('/clusters/main/instances/orders').catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not invalidate access reviews for a plugin backend 403', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'plugin forbidden'))
+    );
+
+    await api
+      .get('/clusters/main/plugins/sql-explorer/api/query')
+      .catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).not.toHaveBeenCalled();
+  });
+
+  it('invalidates access reviews for a host plugin-proxy 403', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(
+        buildAxiosError(config, 403, 'plugin forbidden', {
+          'everest-authz-revision': 'revision-a',
+        })
+      )
+    );
+
+    await api
+      .get('/clusters/main/plugins/sql-explorer/api/query')
+      .catch(() => {});
 
     expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
   });
