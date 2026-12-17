@@ -38,3 +38,7 @@ export const apiErrorCauseSchema = z.object({
   field: z.string().optional(),
   required: z.array(permissionRequirementSchema).optional(),
 }) satisfies z.ZodType<APIErrorCause>;
+
+export const forbiddenCauseSchema = apiErrorCauseSchema.extend({
+  reason: z.string(),
+}) satisfies z.ZodType<APIErrorCause & { reason: string }>;

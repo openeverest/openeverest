@@ -14,6 +14,7 @@
 
 import { isAxiosError } from 'axios';
 import type { HttpApi } from '@generated/api-types';
+import { forbiddenCauseSchema } from 'utils/authorization-schemas/authorization-schemas';
 import type {
   AuthorizationError,
   ForbiddenCause,
@@ -26,40 +27,23 @@ type ForbiddenError = HttpApi.components['schemas']['ForbiddenError'];
 type PermissionRequirement =
   HttpApi.components['schemas']['PermissionRequirement'];
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
-
-const hasStringProperties = (value: Record<string, unknown>) =>
-  ['reason', 'message', 'field'].every(
-    (key) => value[key] === undefined || typeof value[key] === 'string'
-  );
-
-const isPermissionRequirement = (
-  value: unknown
-): value is PermissionRequirement =>
-  isRecord(value) &&
-  typeof value.resource === 'string' &&
-  typeof value.action === 'string' &&
-  typeof value.cluster === 'string' &&
-  (value.namespace === undefined || typeof value.namespace === 'string') &&
-  (value.name === undefined || typeof value.name === 'string');
-
-const isForbiddenCause = (value: unknown): value is ForbiddenCause =>
-  isRecord(value) &&
-  typeof value.reason === 'string' &&
-  hasStringProperties(value) &&
-  (value.required === undefined ||
-    (Array.isArray(value.required) &&
-      value.required.every(isPermissionRequirement)));
-
 const parseCauses = (value: unknown) => {
   if (!Array.isArray(value)) {
     return { causes: [], malformedCauseCount: 0 };
   }
-  const causes = value.filter(isForbiddenCause);
+  const causes: ForbiddenCause[] = [];
+  let malformedCauseCount = 0;
+  value.forEach((cause) => {
+    const parsed = forbiddenCauseSchema.safeParse(cause);
+    if (parsed.success) {
+      causes.push(parsed.data);
+    } else {
+      malformedCauseCount++;
+    }
+  });
   return {
     causes,
-    malformedCauseCount: value.length - causes.length,
+    malformedCauseCount,
   };
 };
 
