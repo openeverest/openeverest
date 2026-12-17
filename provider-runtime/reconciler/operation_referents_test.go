@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -36,6 +37,12 @@ type countingBackupProvider struct {
 
 	backups  int
 	restores int
+	cleanups int
+}
+
+func (p *countingBackupProvider) CleanupRestore(*controller.Context, *backupv1alpha1.Restore) (bool, error) {
+	p.cleanups++
+	return true, nil
 }
 
 func (p *countingBackupProvider) SyncBackup(*controller.Context, *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
@@ -299,6 +306,64 @@ func TestBackupReconcile_Target(t *testing.T) {
 			assert.Zero(t, p.backups, "the provider must not be called")
 			assert.Equal(t, backupv1alpha1.BackupStateFailed, got.Status.State)
 			assert.Contains(t, got.Status.Message, tc.wantMessage)
+		})
+	}
+}
+
+// With several providers installed, every runtime sees the deletion of a
+// Restore and the finalizer has one name. Only the runtime that executes the
+// Restore's class may clean it up and remove the finalizer.
+func TestRestoreReconcile_DeletionIsCleanedUpByItsExecutor(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		executor     string
+		wantCleanups int
+		wantRemoved  bool
+	}{
+		{name: "the executor of the class", executor: "test-provider", wantCleanups: 1, wantRemoved: true},
+		{name: "another provider", executor: "other-provider"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := testBackup(backupv1alpha1.BackupStateSucceeded)
+			source.Name = "nightly-1"
+			deleted := metav1.Now()
+			restore := &backupv1alpha1.Restore{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "rollback", Namespace: "team-a",
+					Finalizers: []string{restoreRuntimeFinalizer}, DeletionTimestamp: &deleted,
+				},
+				Spec: backupv1alpha1.RestoreSpec{
+					InstanceRef: common.ObjectRef{Name: "orders"},
+					DataSource: backupv1alpha1.DataSource{
+						Type:   backupv1alpha1.DataSourceTypeBackup,
+						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
+					},
+				},
+			}
+			c := newOperationTestClient(
+				testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, tc.executor),
+				testOperationInstance(), source, restore,
+			)
+			p := &countingBackupProvider{}
+			r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+
+			key := client.ObjectKeyFromObject(restore)
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantCleanups, p.cleanups)
+			got := &backupv1alpha1.Restore{}
+			err = c.Get(t.Context(), key, got)
+			if tc.wantRemoved {
+				assert.True(t, apierrors.IsNotFound(err), "the finalizer must be removed so the Restore goes away")
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, got.Finalizers, restoreRuntimeFinalizer)
 		})
 	}
 }
