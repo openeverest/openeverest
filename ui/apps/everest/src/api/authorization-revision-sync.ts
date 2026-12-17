@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import {
+  getAuthorizationRevisionSnapshot,
   resetAuthorizationRevision,
   updateAuthorizationReviewRevision,
   type AuthorizationRevisionChangeSource,
@@ -49,18 +50,22 @@ const isVisibleAndOnline = () =>
   !document.hidden &&
   navigator.onLine !== false;
 
-export const observeAuthorizationRevisionHeader = (revision: string) => {
+export const observeAuthorizationRevisionHeader = (
+  revision: string,
+  sentAtVersion?: number
+) => {
   lastRevisionActivityAt = Date.now();
-  updateAuthorizationReviewRevision(revision, 'http-response');
+  updateAuthorizationReviewRevision(revision, 'http-response', sentAtVersion);
   scheduleSnapshot();
 };
 
 const observeSnapshotRevision = (
   revision: string | undefined,
-  source: AuthorizationRevisionChangeSource
+  source: AuthorizationRevisionChangeSource,
+  sentAtVersion: number
 ) => {
   lastRevisionActivityAt = Date.now();
-  updateAuthorizationReviewRevision(revision, source);
+  updateAuthorizationReviewRevision(revision, source, sentAtVersion);
 };
 
 const readRevision = async (
@@ -102,6 +107,7 @@ const refreshAuthorizationRevision = async () => {
   }
   snapshotRequest?.controller.abort();
   const controller = new AbortController();
+  const { version: sentAtVersion } = getAuthorizationRevisionSnapshot();
   const request: RevisionSnapshotRequest = {
     token,
     lifecycleVersion,
@@ -145,7 +151,7 @@ const refreshAuthorizationRevision = async () => {
       ) {
         return;
       }
-      observeSnapshotRevision(revision, 'snapshot');
+      observeSnapshotRevision(revision, 'snapshot', sentAtVersion);
     } catch (error) {
       if (!controller.signal.aborted) {
         lastRevisionActivityAt = Date.now();

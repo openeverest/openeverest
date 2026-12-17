@@ -12,151 +12,105 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useQuery } from '@tanstack/react-query';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
 import {
-  reviewOperationResult,
-  selfAccessReviewRevisionVersion,
-  selfAccessReviewSessionVersion,
-  subscribeSelfAccessReviewRevision,
-  subscribeSelfAccessReviewSession,
-} from 'utils/self-access-reviews/self-access-reviews';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+  readAuthorizationSessionGeneration,
+  subscribeAuthorizationSession,
+} from 'api/session-token';
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
+import { reviewOperationResult } from 'utils/self-access-reviews/self-access-reviews';
+import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import {
   SelfAccessReviewAnswerError,
-  SelfAccessReviewConvergenceError,
   SelfAccessReviewTimeoutError,
 } from 'utils/self-access-reviews/self-access-reviews.errors';
 
-const RETRY_BACKOFF_MS = 1_000;
 const MAX_REVIEW_RETRIES = 2;
 
+export const SELF_ACCESS_REVIEWS_QUERY_KEY = 'self-access-reviews';
+
 export type SelfAccessReviewState =
+  | { state: 'idle' }
+  | { state: 'loading' }
+  // A stale answer stays in effect while it is revalidated, and after a
+  // revalidation fails (spec 013 §4.10).
   | {
-      state: 'idle';
-      answer?: never;
-      previousAnswer?: never;
-      error?: never;
-      isFetching: false;
-    }
-  | {
-      state: 'loading';
-      answer?: never;
-      previousAnswer?: never;
-      error?: never;
-      isFetching: true;
-    }
-  | {
-      state: 'revalidating';
-      answer?: never;
-      previousAnswer?: SelfAccessReviewAnswer;
-      error?: never;
-      isFetching: true;
-    }
-  | {
-      state: 'authoritative';
+      state: 'answered';
       answer: SelfAccessReviewAnswer;
-      previousAnswer?: never;
-      error?: never;
-      isFetching: boolean;
+      isRevalidating: boolean;
+      revalidationError?: Error;
     }
-  | {
-      state: 'error';
-      answer?: never;
-      previousAnswer?: SelfAccessReviewAnswer;
-      error: Error;
-      isFetching: false;
-    };
+  | { state: 'error'; error: Error };
+
+const selfAccessReviewQueryOptions = (
+  session: number,
+  request: OperationReviewRequest
+) => ({
+  queryKey: [
+    SELF_ACCESS_REVIEWS_QUERY_KEY,
+    session,
+    request.operation,
+    Object.entries(request.params ?? {}).sort(([left], [right]) =>
+      left.localeCompare(right)
+    ),
+    request.expand,
+  ],
+  queryFn: () => reviewOperationResult(request, session),
+  // Answers change only with the revision; the revalidation invalidates them.
+  staleTime: Infinity,
+  retry: (failureCount: number, error: Error) =>
+    failureCount < MAX_REVIEW_RETRIES &&
+    (error instanceof SelfAccessReviewTimeoutError ||
+      (error instanceof SelfAccessReviewAnswerError && error.retryable)),
+});
+
+const useAuthorizationSession = () =>
+  useSyncExternalStore(
+    subscribeAuthorizationSession,
+    readAuthorizationSessionGeneration,
+    readAuthorizationSessionGeneration
+  );
 
 export const useSelfAccessReview = (
   request: OperationReviewRequest,
   enabled = true
-) => {
-  const sessionVersion = useSyncExternalStore(
-    subscribeSelfAccessReviewSession,
-    selfAccessReviewSessionVersion,
-    selfAccessReviewSessionVersion
-  );
-  const revisionVersion = useSyncExternalStore(
-    subscribeSelfAccessReviewRevision,
-    selfAccessReviewRevisionVersion,
-    selfAccessReviewRevisionVersion
-  );
-  const params = Object.entries(request.params ?? {}).sort(([left], [right]) =>
-    left.localeCompare(right)
-  );
+): SelfAccessReviewState => {
+  const session = useAuthorizationSession();
   const query = useQuery({
-    queryKey: [
-      'self-access-reviews',
-      sessionVersion,
-      request.operation,
-      params,
-      request.expand,
-    ],
-    queryFn: () => reviewOperationResult(request),
+    ...selfAccessReviewQueryOptions(session, request),
     enabled,
-    retry: (failureCount, error) =>
-      failureCount < MAX_REVIEW_RETRIES &&
-      (error instanceof SelfAccessReviewConvergenceError ||
-        error instanceof SelfAccessReviewTimeoutError ||
-        (error instanceof SelfAccessReviewAnswerError && error.retryable)),
-    retryDelay: (attempt) => Math.min(RETRY_BACKOFF_MS * 2 ** attempt, 30_000),
-    staleTime: (query) => (query.state.data?.revision ? Infinity : 0),
   });
-  const queryData = query.data;
-  const queryIsFetching = query.isFetching;
-  const queryRefetch = query.refetch;
-  const isRevalidating =
-    queryData !== undefined &&
-    (queryData.revisionVersion !== revisionVersion || queryIsFetching);
-  useEffect(() => {
-    if (
-      enabled &&
-      queryData !== undefined &&
-      queryData.revisionVersion !== revisionVersion &&
-      !queryIsFetching
-    ) {
-      void queryRefetch();
-    }
-  }, [enabled, queryData, queryIsFetching, queryRefetch, revisionVersion]);
   if (!enabled) {
-    return {
-      state: 'idle',
-      isFetching: false,
-    } satisfies SelfAccessReviewState;
-  }
-  const previousAnswer = isRevalidating ? queryData?.answer : undefined;
-  if (query.isError) {
-    return {
-      state: 'error',
-      previousAnswer,
-      error: query.error,
-      isFetching: false,
-    } satisfies SelfAccessReviewState;
-  }
-  if (previousAnswer !== undefined) {
-    return {
-      state: 'revalidating',
-      previousAnswer,
-      isFetching: true,
-    } satisfies SelfAccessReviewState;
+    return { state: 'idle' };
   }
   if (query.data !== undefined) {
     return {
-      state: 'authoritative',
+      state: 'answered',
       answer: query.data.answer,
-      isFetching: query.isFetching,
-    } satisfies SelfAccessReviewState;
+      isRevalidating: query.isFetching,
+      revalidationError: query.error ?? undefined,
+    };
   }
-  if (enabled) {
-    return {
-      state: 'loading',
-      isFetching: true,
-    } satisfies SelfAccessReviewState;
+  if (query.isError) {
+    return { state: 'error', error: query.error };
   }
-  return {
-    state: 'idle',
-    isFetching: false,
-  } satisfies SelfAccessReviewState;
+  return { state: 'loading' };
+};
+
+// Entering a multi-step flow asks the server again instead of using a kept
+// answer (spec 013 §4.10). The fresh answer replaces the kept one.
+export const useFreshSelfAccessReview = () => {
+  const queryClient = useQueryClient();
+  const session = useAuthorizationSession();
+  return useCallback(
+    async (request: OperationReviewRequest) => {
+      const { answer } = await queryClient.fetchQuery({
+        ...selfAccessReviewQueryOptions(session, request),
+        staleTime: 0,
+      });
+      return answer;
+    },
+    [queryClient, session]
+  );
 };

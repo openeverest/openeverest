@@ -14,65 +14,27 @@
 
 import {
   getAuthorizationRevisionSnapshot,
-  setAuthorizationRevisionConsumer,
   updateAuthorizationReviewRevision,
 } from 'api/authorization-revision-source';
 import { createSelfAccessReview } from 'api/self-access-reviews';
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
-import {
-  getAuthorizationSessionGeneration,
-  subscribeAuthorizationSession,
-} from 'api/session-token';
+import { getAuthorizationSessionGeneration } from 'api/session-token';
 import { SelfAccessReviewClient } from './self-access-review-client';
 import type { OperationReviewRequest } from './self-access-reviews.types';
 
-export const selfAccessReviewClient = new SelfAccessReviewClient({
+const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
   getSessionGeneration: getAuthorizationSessionGeneration,
-  publishAuthorizationRevision: (revision) =>
-    updateAuthorizationReviewRevision(revision, 'review'),
+  trackRevision: () => {
+    const { version } = getAuthorizationRevisionSnapshot();
+    return (revision) =>
+      updateAuthorizationReviewRevision(revision, 'review', version);
+  },
 });
-let pendingAuthorizationSnapshot = getAuthorizationRevisionSnapshot();
-const publishAuthorizationSnapshot = () => {
-  selfAccessReviewClient.observeAuthorizationRevision(
-    pendingAuthorizationSnapshot
-  );
-};
-setAuthorizationRevisionConsumer((snapshot) => {
-  pendingAuthorizationSnapshot = snapshot;
-  if (typeof document === 'undefined' || !document.hidden) {
-    publishAuthorizationSnapshot();
-  }
-});
-subscribeAuthorizationSession(selfAccessReviewClient.observeSessionGeneration);
-if (typeof window !== 'undefined') {
-  selfAccessReviewClient.observeAuthorizationRevision(
-    pendingAuthorizationSnapshot
-  );
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      publishAuthorizationSnapshot();
-    }
-  });
-}
+
+export const reviewOperationResult = selfAccessReviewClient.review;
 
 export const reviewOperation = (
   request: OperationReviewRequest
-): Promise<SelfAccessReviewAnswer> => selfAccessReviewClient.review(request);
-
-export const reviewOperationResult = selfAccessReviewClient.reviewResult;
-
-export const invalidateSelfAccessReviews = () =>
-  selfAccessReviewClient.invalidate();
-
-export const selfAccessReviewSessionVersion =
-  selfAccessReviewClient.getSessionVersion;
-
-export const selfAccessReviewRevisionVersion =
-  selfAccessReviewClient.getRevisionVersion;
-
-export const subscribeSelfAccessReviewSession =
-  selfAccessReviewClient.subscribeSession;
-
-export const subscribeSelfAccessReviewRevision =
-  selfAccessReviewClient.subscribeRevision;
+): Promise<SelfAccessReviewAnswer> =>
+  reviewOperationResult(request).then(({ answer }) => answer);

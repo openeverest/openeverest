@@ -17,11 +17,14 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { HttpApi } from '@generated/api-types';
 import { getWhoAmI } from 'api/whoami';
-import { updateAuthorizationReviewRevision } from 'api/authorization-revision-source';
+import {
+  invalidateAuthorizationReviews,
+  resetAuthorizationRevision,
+} from 'api/authorization-revision-source';
+import { startSelfAccessReviewRevalidation } from 'hooks/api/self-access-reviews/self-access-review-revalidation';
 import { useMyIdentity } from './useMyIdentity';
 
 vi.mock('api/whoami', () => ({ getWhoAmI: vi.fn() }));
-vi.mock('api/session-token', () => ({ renewSession: vi.fn() }));
 
 const firstIdentity: HttpApi.components['schemas']['WhoAmI'] = {
   kind: 'local',
@@ -44,11 +47,13 @@ const wrapperFor = (client: QueryClient) =>
   };
 
 describe('useMyIdentity', () => {
-  it('refetches open identity diagnostics after an authorization revision', async () => {
+  it('refetches open identity diagnostics when access is revalidated', async () => {
     vi.mocked(getWhoAmI)
       .mockResolvedValueOnce(firstIdentity)
       .mockResolvedValueOnce(refreshedIdentity);
+    resetAuthorizationRevision();
     const client = new QueryClient();
+    const stop = startSelfAccessReviewRevalidation(client);
     const { result } = renderHook(() => useMyIdentity(), {
       wrapper: wrapperFor(client),
     });
@@ -56,13 +61,12 @@ describe('useMyIdentity', () => {
     await waitFor(() =>
       expect(result.current.query.data?.effectiveRules).toBe(1)
     );
-    act(() =>
-      updateAuthorizationReviewRevision('identity-refresh-a', 'snapshot')
-    );
+    act(() => invalidateAuthorizationReviews());
 
     await waitFor(() =>
       expect(result.current.query.data?.effectiveRules).toBe(0)
     );
     expect(getWhoAmI).toHaveBeenCalledTimes(2);
+    stop();
   });
 });

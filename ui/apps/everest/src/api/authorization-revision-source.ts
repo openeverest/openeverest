@@ -30,74 +30,62 @@ type AuthorizationRevisionSubscriber = (
   snapshot: AuthorizationRevisionSnapshot
 ) => void;
 
+// Holds the latest revision the server reported for the signed-in subject.
+// It decides nothing: when to revalidate is the review revalidation's job.
 export class AuthorizationRevisionSource {
   private snapshot: AuthorizationRevisionSnapshot = {
     version: 0,
     kind: 'unknown',
   };
-  private consumer: AuthorizationRevisionSubscriber | null = null;
-  private subscribers = new Set<() => void>();
-  private headerCooldownTimer: ReturnType<typeof setTimeout> | undefined;
-  private pendingHeaderRevision: string | undefined;
+  private subscribers = new Set<AuthorizationRevisionSubscriber>();
 
   getSnapshot = (): AuthorizationRevisionSnapshot => this.snapshot;
 
-  setConsumer = (consumer: AuthorizationRevisionSubscriber) => {
-    if (this.consumer !== null) {
-      throw new Error('AuthorizationRevisionSource already has a consumer');
-    }
-    this.consumer = consumer;
+  subscribe = (subscriber: AuthorizationRevisionSubscriber) => {
+    this.subscribers.add(subscriber);
     return () => {
-      if (this.consumer === consumer) {
-        this.consumer = null;
-      }
+      this.subscribers.delete(subscriber);
     };
   };
 
-  subscribe = (subscriber: () => void) => {
-    this.subscribers.add(subscriber);
-    return () => this.subscribers.delete(subscriber);
-  };
-
+  // `sentAtVersion` is the snapshot version when the request left: a response
+  // to a request that left before the revision last changed is stale and says
+  // nothing about the current revision (spec 013 §4.10).
   updateRevision = (
     revision: string | undefined,
-    source: AuthorizationRevisionChangeSource
+    source: AuthorizationRevisionChangeSource,
+    sentAtVersion?: number
   ) => {
-    if (revision === undefined) {
+    if (
+      revision === undefined ||
+      (sentAtVersion !== undefined && sentAtVersion !== this.snapshot.version)
+    ) {
       return;
     }
-    if (this.snapshot.kind === 'known' && this.snapshot.revision === revision) {
-      if (
-        source === 'http-response' &&
-        this.pendingHeaderRevision === revision
-      ) {
-        this.pendingHeaderRevision = undefined;
-      }
-      if (source !== 'http-response') {
-        this.pendingHeaderRevision = undefined;
-      }
+    if (
+      this.snapshot.kind !== 'unknown' &&
+      this.snapshot.revision === revision
+    ) {
       return;
     }
-    if (source !== 'http-response' || this.headerCooldownTimer === undefined) {
-      if (source !== 'http-response') {
-        this.pendingHeaderRevision = undefined;
-      }
-      this.publishKnownRevision(revision, source);
-      return;
-    }
-    this.pendingHeaderRevision = revision;
+    this.publish({
+      version: this.snapshot.version + 1,
+      kind: 'known',
+      revision,
+      source,
+    });
   };
 
   invalidate = (source: AuthorizationRevisionChangeSource) => {
-    this.publish(this.nextSnapshot(source, 'invalidation'));
+    this.publish({
+      version: this.snapshot.version + 1,
+      kind: 'invalidation',
+      revision: this.snapshot.revision,
+      source,
+    });
   };
 
   reset = (source: AuthorizationRevisionChangeSource = 'session') => {
-    if (this.headerCooldownTimer !== undefined) {
-      clearTimeout(this.headerCooldownTimer);
-      this.headerCooldownTimer = undefined;
-    }
-    this.pendingHeaderRevision = undefined;
     this.publish({
       version: this.snapshot.version + 1,
       kind: 'unknown',
@@ -105,70 +93,33 @@ export class AuthorizationRevisionSource {
     });
   };
 
-  private nextSnapshot = (
-    source: AuthorizationRevisionChangeSource,
-    kind: AuthorizationRevisionSnapshot['kind']
-  ): AuthorizationRevisionSnapshot => ({
-    version: this.snapshot.version + 1,
-    kind,
-    revision: this.snapshot.revision,
-    source,
-  });
-
-  private publishKnownRevision = (
-    revision: string,
-    source: AuthorizationRevisionChangeSource
-  ) => {
-    this.publish({ ...this.nextSnapshot(source, 'known'), revision });
-    if (source === 'http-response') {
-      this.startHeaderCooldown();
-    }
-  };
-
-  private startHeaderCooldown = () => {
-    this.headerCooldownTimer = setTimeout(() => {
-      this.headerCooldownTimer = undefined;
-      const pending = this.pendingHeaderRevision;
-      this.pendingHeaderRevision = undefined;
-      if (pending !== undefined && pending !== this.snapshot.revision) {
-        this.publishKnownRevision(pending, 'http-response');
-      }
-    }, 5_000);
-  };
-
   private publish = (snapshot: AuthorizationRevisionSnapshot) => {
     this.snapshot = snapshot;
-    [this.consumer, ...this.subscribers].forEach((subscriber) =>
-      this.notifySubscriber(subscriber, snapshot)
-    );
-  };
-
-  private notifySubscriber = (
-    subscriber: AuthorizationRevisionSubscriber | (() => void) | null,
-    snapshot: AuthorizationRevisionSnapshot
-  ) => {
-    try {
-      subscriber?.(snapshot);
-    } catch (error) {
-      const reportError = globalThis.reportError;
-      if (typeof reportError === 'function') {
-        reportError(error);
-      } else {
-        queueMicrotask(() => {
-          throw error;
-        });
+    this.subscribers.forEach((subscriber) => {
+      try {
+        subscriber(snapshot);
+      } catch (error) {
+        reportSubscriberError(error);
       }
-    }
+    });
   };
 }
+
+const reportSubscriberError = (error: unknown) => {
+  const reportError = globalThis.reportError;
+  if (typeof reportError === 'function') {
+    reportError(error);
+  } else {
+    queueMicrotask(() => {
+      throw error;
+    });
+  }
+};
 
 const authorizationRevisionSource = new AuthorizationRevisionSource();
 
 export const getAuthorizationRevisionSnapshot =
   authorizationRevisionSource.getSnapshot;
-
-export const setAuthorizationRevisionConsumer =
-  authorizationRevisionSource.setConsumer;
 
 export const subscribeAuthorizationRevision =
   authorizationRevisionSource.subscribe;
@@ -181,5 +132,7 @@ export const invalidateAuthorizationReviews = (
 
 export const updateAuthorizationReviewRevision = (
   revision: string | undefined,
-  source: AuthorizationRevisionChangeSource = 'http-response'
-) => authorizationRevisionSource.updateRevision(revision, source);
+  source: AuthorizationRevisionChangeSource = 'http-response',
+  sentAtVersion?: number
+) =>
+  authorizationRevisionSource.updateRevision(revision, source, sentAtVersion);

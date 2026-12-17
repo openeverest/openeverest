@@ -144,6 +144,11 @@ export const getAuthorizationSessionGeneration = (): number => {
   return authorizationSessionGeneration;
 };
 
+// Side-effect free, for render: getAuthorizationSessionGeneration also notices
+// a token another tab changed, and notifies subscribers when it did.
+export const readAuthorizationSessionGeneration = (): number =>
+  authorizationSessionGeneration;
+
 const setSsoAccessToken = (token: string) => {
   localStorage.setItem('everestToken', token);
   authorizationSessionActive = true;

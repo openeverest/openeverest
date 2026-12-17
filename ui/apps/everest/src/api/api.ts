@@ -23,7 +23,10 @@ import {
   isAuthorizationLifecycleCurrent,
   renewSession,
 } from './session-token';
-import { invalidateAuthorizationReviews } from './authorization-revision-source';
+import {
+  getAuthorizationRevisionSnapshot,
+  invalidateAuthorizationReviews,
+} from './authorization-revision-source';
 import { observeAuthorizationRevisionHeader } from './authorization-revision-sync';
 
 const BASE_URL = '/v1/';
@@ -148,7 +151,10 @@ const updateAuthorizationRevision = (
   }
   const revision = headers[AUTHORIZATION_REVISION_HEADER];
   if (typeof revision === 'string' && revision.length > 0) {
-    observeAuthorizationRevisionHeader(revision);
+    observeAuthorizationRevisionHeader(
+      revision,
+      config?.authorizationRevisionVersion
+    );
   }
 };
 
@@ -168,6 +174,8 @@ export const addApiAuthInterceptor = () => {
     authInterceptor = api.interceptors.request.use((config) => {
       config.authorizationLifecycleVersion ??=
         getAuthorizationLifecycleVersion();
+      config.authorizationRevisionVersion =
+        getAuthorizationRevisionSnapshot().version;
       const token = getAuthToken();
       if (token) {
         config.headers['Authorization'] = `Bearer ${token}`;

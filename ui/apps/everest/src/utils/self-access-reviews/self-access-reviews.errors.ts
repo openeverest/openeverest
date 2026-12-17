@@ -45,13 +45,6 @@ export class SelfAccessReviewAnswerError extends Error {
   }
 }
 
-export class SelfAccessReviewConvergenceError extends Error {
-  constructor() {
-    super('Authorization reviews did not converge');
-    this.name = 'SelfAccessReviewConvergenceError';
-  }
-}
-
 export class SelfAccessReviewTimeoutError extends Error {
   constructor() {
     super('Authorization review request timed out');

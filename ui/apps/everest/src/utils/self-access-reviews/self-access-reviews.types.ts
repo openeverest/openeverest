@@ -31,19 +31,19 @@ export type SelfAccessReviewTransport = (
   signal: AbortSignal
 ) => Promise<unknown>;
 
+// An answer holds for the revision it was answered from (spec 013 §4.10).
 export interface SelfAccessReviewResult {
   answer: SelfAccessReviewAnswer;
   revision?: string;
-  revisionVersion: number;
 }
 
 export interface SelfAccessReviewClientOptions {
   transport: SelfAccessReviewTransport;
   getSessionGeneration: () => number;
-  publishAuthorizationRevision?: (revision: string) => void;
+  // Called as a request leaves; publishes the revision of its response.
+  trackRevision?: () => (revision: string | undefined) => void;
   maxItems?: number;
   maxExpands?: number;
-  maxRechecks?: number;
   requestTimeoutMs?: number;
   wait?: (milliseconds: number) => Promise<void>;
 }

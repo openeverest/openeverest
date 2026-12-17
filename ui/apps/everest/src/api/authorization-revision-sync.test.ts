@@ -29,6 +29,7 @@ vi.mock('./authorization-revision-source', () => ({
     mockUpdateRevision(...args),
   resetAuthorizationRevision: (...args: unknown[]) =>
     mockResetRevision(...args),
+  getAuthorizationRevisionSnapshot: () => ({ version: 7, kind: 'known' }),
 }));
 
 vi.mock('./session-token', () => ({
@@ -80,7 +81,11 @@ describe('authorization revision sync', () => {
 
     startAuthorizationRevisionSync();
     await vi.waitFor(() =>
-      expect(mockUpdateRevision).toHaveBeenCalledWith('revision-a', 'snapshot')
+      expect(mockUpdateRevision).toHaveBeenCalledWith(
+        'revision-a',
+        'snapshot',
+        7
+      )
     );
     expect(fetchMock.mock.calls[0][0]).toBe('/v1/authorization/revision');
 
@@ -104,7 +109,7 @@ describe('authorization revision sync', () => {
 
     startAuthorizationRevisionSync();
     await vi.waitFor(() =>
-      expect(mockUpdateRevision).toHaveBeenCalledWith(undefined, 'snapshot')
+      expect(mockUpdateRevision).toHaveBeenCalledWith(undefined, 'snapshot', 7)
     );
   });
 
