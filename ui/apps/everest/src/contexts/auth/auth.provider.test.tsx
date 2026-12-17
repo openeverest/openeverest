@@ -103,12 +103,6 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: (...args: unknown[]) => mockEnqueueSnackbar(...args),
 }));
 
-// Mock rbac utils
-vi.mock('utils/rbac', () => ({
-  initializeAuthorizerFetchLoop: vi.fn(),
-  stopAuthorizerFetchLoop: vi.fn(),
-}));
-
 const mockInvalidateSelfAccessReviews = vi.fn();
 vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
   invalidateSelfAccessReviews: () => mockInvalidateSelfAccessReviews(),

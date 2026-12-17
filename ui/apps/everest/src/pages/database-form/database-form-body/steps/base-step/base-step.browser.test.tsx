@@ -42,20 +42,6 @@ vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
   }),
 }));
 
-vi.mock('hooks/rbac', () => ({
-  useRBACPermissions: vi.fn(() => ({
-    canRead: true,
-    canUpdate: true,
-    canCreate: true,
-    canDelete: true,
-  })),
-  useNamespacePermissionsForResource: vi.fn(() => ({
-    isLoading: false,
-    canCreate: ['test-namespace', 'another-namespace'],
-  })),
-  useRBACPermissionRoute: vi.fn(() => true),
-}));
-
 vi.mock('../../../hooks/use-database-page-mode', () => ({
   useDatabasePageMode: vi.fn(() => WizardMode.New),
 }));

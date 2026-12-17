@@ -88,11 +88,6 @@ vi.mock('api/authorization-revision-sync', () => ({
   refreshAuthorizationRevisionSnapshot: vi.fn(),
 }));
 
-vi.mock('utils/rbac', () => ({
-  initializeAuthorizerFetchLoop: vi.fn(),
-  stopAuthorizerFetchLoop: vi.fn(),
-}));
-
 vi.mock('consts', () => ({
   DEFAULT_CLUSTER_NAME: 'main',
   EVEREST_JWT_ISSUER: 'everest',

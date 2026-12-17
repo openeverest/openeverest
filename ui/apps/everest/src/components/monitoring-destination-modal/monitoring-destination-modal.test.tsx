@@ -66,20 +66,6 @@ const rbacMocks = vi.hoisted(() => ({
     (action: string, resource: string, object: string) => Promise<boolean>
   >(async () => true),
 }));
-vi.mock('hooks/rbac', async (importOriginal) => {
-  const secretPermissions = {
-    canCreate: ['team-a'],
-    canRead: ['team-a'],
-    canUpdate: ['team-a'],
-    canDelete: ['team-a'],
-    isPermissionsLoading: false,
-  };
-  return {
-    ...(await importOriginal<typeof import('hooks/rbac')>()),
-    useNamespacePermissionsForResource: () => secretPermissions,
-    useRBACCheck: () => rbacMocks.check,
-  };
-});
 vi.mock(
   'hooks/api/self-access-reviews/useNamespaceOperationReviews',
   async () => {

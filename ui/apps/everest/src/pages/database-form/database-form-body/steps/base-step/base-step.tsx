@@ -71,52 +71,7 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   const { status: presetStatus, presets } = usePresetSelectionContext();
   const { watch, setValue, getFieldState } = useFormContext();
 
-  // const dbType: DbType = watch(DbWizardFormFields.dbType);
-  // const dbNamespace = watch(DbWizardFormFields.k8sNamespace);
   const currentTopology = watch(DbWizardFormFields.topology);
-
-  // const [dbEnginesFoDbEngineTypes, dbEnginesFoDbEngineTypesFetching] =
-  //   useDBEnginesForDbEngineTypes(dbTypeToDbEngine(dbType));
-
-  // const dbEnginesDataWithNamespaces = useMemo(() => {
-  //   return !dbEnginesFoDbEngineTypesFetching
-  //     ? dbEnginesFoDbEngineTypes.map((item) => item?.dbEngines).flat(1)
-  //     : [];
-  // }, [dbEnginesFoDbEngineTypesFetching, dbEnginesFoDbEngineTypes]);
-
-  // const dbEngineData = useMemo(() => {
-  //   const dbEnginesArray = dbEnginesDataWithNamespaces
-  //     .filter((item) => item.namespace === dbNamespace)
-  //     .map((item) => item.dbEngine);
-  //   const dbEngine = dbEnginesArray ? dbEnginesArray[0] : undefined;
-  //   if (mode !== FormMode.New && dbEngine) {
-  //     const validVersions = filterAvailableDbVersionsForDbEngineEdition(
-  //       dbEngine,
-  //       defaultDbVersion,
-  //       mode
-  //     );
-  //     return {
-  //       ...dbEngine,
-  //       availableVersions: {
-  //         ...dbEngine.availableVersions,
-  //         engine: validVersions,
-  //       },
-  //     };
-  //   }
-  //   return dbEngine;
-  // }, [dbEnginesDataWithNamespaces, dbNamespace, mode, defaultDbVersion]);
-
-  //TODO know will it be includet to the api or not
-  // const notSupportedMongoOperatorVersionForSharding =
-  //   dbType === DbType.Mongo &&
-  //   !!valid(dbEngineData?.operatorVersion) &&
-  //   lt(dbEngineData?.operatorVersion || '', '1.17.0');
-
-  // const filteredNamespaces = canCreate.filter((namespace) =>
-  //   dbEnginesDataWithNamespaces?.find(
-  //     (dbEngine) => dbEngine.namespace === namespace
-  //   )
-  // );
 
   // setting the topology default value
   useEffect(() => {

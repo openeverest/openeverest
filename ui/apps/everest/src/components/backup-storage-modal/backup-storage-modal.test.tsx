@@ -72,21 +72,6 @@ const rbacMocks = vi.hoisted(() => {
     permissions: granted,
   };
 });
-vi.mock('hooks/rbac', async (importOriginal) => {
-  const namespacePermissions = {
-    canCreate: ['team-a'],
-    canRead: ['team-a'],
-    canUpdate: ['team-a'],
-    canDelete: ['team-a'],
-    isPermissionsLoading: false,
-  };
-  return {
-    ...(await importOriginal<typeof import('hooks/rbac')>()),
-    useNamespacePermissionsForResource: () => namespacePermissions,
-    useRBACPermissions: () => rbacMocks.permissions,
-    useRBACCheck: () => rbacMocks.check,
-  };
-});
 vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
   useNamespaceOperationReviews: (
     buildRequest: (
