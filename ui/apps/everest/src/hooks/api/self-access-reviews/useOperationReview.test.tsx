@@ -29,7 +29,7 @@ import {
 } from 'api/session-token';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import { startSelfAccessReviewRevalidation } from './self-access-review-revalidation';
-import { useOperationReview } from './useOperationReview';
+import { useOperationReview, useOperationReviews } from './useOperationReview';
 
 vi.mock('api/api', () => ({ api: { post: vi.fn() } }));
 
@@ -84,6 +84,18 @@ const renderOperationReview = (enabled = true) => {
   });
   stopRevalidation = startSelfAccessReviewRevalidation(queryClient);
   return renderHook(() => useOperationReview(request, { enabled }), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+};
+
+const renderOperationReviews = (requests: OperationReviewRequest[]) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retryDelay: 0 } },
+  });
+  stopRevalidation = startSelfAccessReviewRevalidation(queryClient);
+  return renderHook(() => useOperationReviews(requests), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),
@@ -156,6 +168,37 @@ describe('useOperationReview', () => {
       canOpenForm: false,
       isDenied: false,
     });
+  });
+
+  it('maps every operation in a logical batch', async () => {
+    const secondRequest: OperationReviewRequest = {
+      operation: 'createRestore',
+      params: {
+        cluster: 'main',
+        namespace: 'team-a',
+        instance: 'orders-db',
+        sourceInstance: 'orders-db',
+      },
+    };
+    const { result } = renderOperationReviews([request, secondRequest]);
+
+    await waitFor(() =>
+      expect(result.current.every(({ state }) => state === 'answered')).toBe(
+        true
+      )
+    );
+    expect(result.current).toMatchObject([
+      {
+        answerKind: 'decision',
+        isAllowed: true,
+        answer: { decision: 'allowed' },
+      },
+      {
+        answerKind: 'decision',
+        isAllowed: true,
+        answer: { decision: 'allowed' },
+      },
+    ]);
   });
 
   it('keeps acting on a stale answer while it is revalidated', async () => {

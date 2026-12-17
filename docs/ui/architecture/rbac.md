@@ -192,6 +192,17 @@ enabled.
 - `conditional` is form availability, not permission to execute an immediate
   mutation. A fully bound action uses a strict `allowed` decision; a form may
   open for `conditional` and map its conditions to the failed fields on submit.
+- Restore and clone launch gates review one server operation instead of
+  composing policy tuples in the UI. A restore binds its target and source;
+  a clone with no target name uses `scope`, then the server enforces the exact
+  submitted body.
+- Backup import reviews the complete namespace flow in one logical batch, then
+  binds `storage` before enabling a scan. UI namespace discovery never derives
+  grants from raw policy tuples.
+- A review that leaves a param of the operation's object unbound, such as a
+  list or a create with no name, is answered with a scope, never a decision.
+  Gates on such a review read `isOperationReviewAvailable`; `isAllowed` is
+  only for an immediate action on a fully bound object.
 - Item errors stay advisory. `InvalidRequest` is permanent; retryable review
   errors are attempted a bounded number of times while the observer is active,
   then become an explicit unknown state. They never become permission denial.

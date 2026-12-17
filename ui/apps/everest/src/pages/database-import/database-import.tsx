@@ -52,6 +52,7 @@ export const DatabaseImportPage = () => {
     backupClassName,
     namespaces,
     isNamespacesLoading,
+    isNamespacesError,
     storages,
     isStoragesLoading,
     importClasses,
@@ -83,8 +84,9 @@ export const DatabaseImportPage = () => {
   // A pick made for another storage or class stays, but can't be imported.
   const isBackupListed = rows.some((row) => row.name === backupName);
 
-  const unavailableMessage =
-    !isNamespacesLoading && namespaces.length === 0
+  const unavailableMessage = isNamespacesError
+    ? Messages.authorizationUnavailable
+    : !isNamespacesLoading && namespaces.length === 0
       ? Messages.noNamespaces
       : !isClassesLoading && importClasses.length === 0
         ? Messages.noImportClasses

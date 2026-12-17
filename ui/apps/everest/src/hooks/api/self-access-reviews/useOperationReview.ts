@@ -18,6 +18,7 @@ import type { OperationReviewRequest } from 'utils/self-access-reviews/self-acce
 import {
   useFreshSelfAccessReview,
   useSelfAccessReview,
+  useSelfAccessReviews,
   type SelfAccessReviewState,
 } from './useSelfAccessReview';
 
@@ -48,12 +49,18 @@ export interface OperationReview {
   ensureFresh: () => Promise<SelfAccessReviewAnswer>;
 }
 
-export const useOperationReview = (
-  request: OperationReviewRequest,
-  { enabled = true }: UseOperationReviewOptions = {}
+// Whether the operation is available, whichever kind of answer the server
+// gave: a review that leaves a param of the operation's object unbound, such
+// as a list or a create with no name, gets a scope and never a decision. Use
+// it for reads and for opening a flow; an immediate action on a bound object
+// needs isAllowed.
+export const isOperationReviewAvailable = (review: OperationReview) =>
+  review.canOpenForm || review.scope === 'all' || review.scope === 'some';
+
+export const toOperationReview = (
+  review: SelfAccessReviewState,
+  ensureFresh: () => Promise<SelfAccessReviewAnswer>
 ): OperationReview => {
-  const review = useSelfAccessReview(request, enabled);
-  const fresh = useFreshSelfAccessReview();
   const answer = review.state === 'answered' ? review.answer : undefined;
   const error =
     review.state === 'error'
@@ -88,6 +95,26 @@ export const useOperationReview = (
       review.error instanceof SelfAccessReviewAnswerError
         ? review.error.answer.error
         : undefined,
-    ensureFresh: () => fresh(request),
+    ensureFresh,
   };
+};
+
+export const useOperationReview = (
+  request: OperationReviewRequest,
+  { enabled = true }: UseOperationReviewOptions = {}
+): OperationReview => {
+  const review = useSelfAccessReview(request, enabled);
+  const fresh = useFreshSelfAccessReview();
+  return toOperationReview(review, () => fresh(request));
+};
+
+export const useOperationReviews = (
+  requests: OperationReviewRequest[],
+  { enabled = true }: UseOperationReviewOptions = {}
+): OperationReview[] => {
+  const reviews = useSelfAccessReviews(requests, enabled);
+  const fresh = useFreshSelfAccessReview();
+  return reviews.map((review, index) =>
+    toOperationReview(review, () => fresh(requests[index]))
+  );
 };

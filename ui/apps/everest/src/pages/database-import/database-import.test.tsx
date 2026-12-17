@@ -26,6 +26,7 @@ import { Messages } from './database-import.messages';
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   location: { state: undefined as unknown },
+  isNamespacesError: false,
 }));
 
 const PROVIDERS: Provider[] = [{ metadata: { name: 'psmdb' }, spec: {} }];
@@ -153,6 +154,7 @@ vi.mock('hooks/api/backup-imports', () => ({
   useImportNamespaces: () => ({
     namespaces: importNamespaces,
     isLoading: false,
+    isError: mocks.isNamespacesError,
   }),
   useBackupImports: () => ({ data: NO_IMPORTS }),
   useCreateBackupImport: () => ({ mutate: vi.fn(), isPending: false }),
@@ -181,6 +183,7 @@ describe('DatabaseImportPage', () => {
     namespaceBackups = BACKUPS;
     STORAGES_BY_NAMESPACE['ns-a'] = [storage('s3-old')];
     mocks.location = { state: undefined };
+    mocks.isNamespacesError = false;
     mocks.navigate.mockReset();
   });
 
@@ -218,6 +221,18 @@ describe('DatabaseImportPage', () => {
     rerender(page());
 
     await waitFor(() => expect(getContinueButton()).toBeDisabled());
+  });
+
+  it('distinguishes review failure from no import permission', async () => {
+    mocks.isNamespacesError = true;
+    importNamespaces = [];
+
+    render(page());
+
+    expect(
+      await screen.findByText(Messages.authorizationUnavailable)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(Messages.noNamespaces)).not.toBeInTheDocument();
   });
 
   it("switches to the new namespace's storage", async () => {
