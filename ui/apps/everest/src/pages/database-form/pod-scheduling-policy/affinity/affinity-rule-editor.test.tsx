@@ -22,6 +22,7 @@ import {
 } from 'components/ui-generator/ui-generator.types';
 import { SchedulingComponentContext } from '../scheduling-component-context';
 import { AffinityRuleEditor } from './affinity-rule-editor';
+import { Messages } from './affinity-rule-editor.messages';
 
 const item: WidgetComponent = {
   uiType: WIDGET_UI_TYPE,
@@ -128,6 +129,43 @@ describe('AffinityRuleEditor', () => {
   it('shows the empty state when there are no rules', () => {
     render(<Wrapper initial={{}} />);
     expect(screen.getByText(/No affinity rules yet/i)).toBeInTheDocument();
+  });
+
+  describe('when disabled', () => {
+    const DisabledWrapper = ({ initial }: { initial: Affinity }) => {
+      const methods = useForm({
+        defaultValues: { spec: { affinity: initial } },
+      });
+      return (
+        <FormProvider {...methods}>
+          <SchedulingComponentContext.Provider value={{ component: 'engine' }}>
+            <AffinityRuleEditor name="spec.affinity" item={item} disabled />
+          </SchedulingComponentContext.Provider>
+        </FormProvider>
+      );
+    };
+
+    it('shows the groups without add, edit or delete actions', () => {
+      render(<DisabledWrapper initial={nodeAffinity} />);
+
+      expect(screen.getByText('disktype')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: Messages.addGroup })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('edit-editable-item-button-affinity-group-0')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('delete-editable-item-button-affinity-group-0')
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows the read-only empty text when there are no groups', () => {
+      render(<DisabledWrapper initial={{}} />);
+
+      expect(screen.getByText(Messages.emptyReadOnly)).toBeInTheDocument();
+      expect(screen.queryByText(Messages.empty)).not.toBeInTheDocument();
+    });
   });
 
   describe('empty label selector (matches all pods)', () => {

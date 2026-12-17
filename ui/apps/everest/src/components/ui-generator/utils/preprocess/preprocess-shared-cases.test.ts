@@ -25,6 +25,7 @@ import {
 import { walkLeafComponents } from '../schema-walker';
 import { getToggleableMeta } from '../toggleable/toggleable';
 import { findUnguardedCelReferences } from '../toggleable/find-unguarded-cel-references';
+import { lintGroupModes } from '../group-modes';
 import { lintMapFields } from '../map-field';
 import { preprocessSchema } from './preprocess-schema';
 import { stripEngineKeys } from './strip-engine-keys';
@@ -67,6 +68,10 @@ const LINT_RULES = new Set([
   'map-invalid-default',
   'map-invalid-limits',
   'reserved-key',
+  'group-modes-not-a-map',
+  'group-modes-unknown-mode',
+  'group-modes-unknown-flag',
+  'group-modes-invalid-flag',
 ]);
 
 // The UI only shows the outcome of a rule, not which rule it was.
@@ -144,6 +149,9 @@ describe('uiSchema rules shared with the Go validator', () => {
         outcomes.push(`lint reserved-key ${topology}:${keyPath}`)
       );
       lintMapFields(processedSections).forEach(({ rule, keyPath }) =>
+        outcomes.push(`lint ${rule} ${topology}:${keyPath}`)
+      );
+      lintGroupModes(sections).forEach(({ rule, keyPath }) =>
         outcomes.push(`lint ${rule} ${topology}:${keyPath}`)
       );
       const rendered = new Set(collectFieldKeys(processedSections));

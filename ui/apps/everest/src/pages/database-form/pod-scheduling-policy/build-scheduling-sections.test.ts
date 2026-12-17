@@ -36,4 +36,22 @@ describe('buildAffinitySections', () => {
       path: 'spec.components.engine.schedulingPolicy.affinity',
     });
   });
+
+  it('locks every affinity widget when disabled, and none otherwise', () => {
+    const targets = [
+      {
+        key: 'engine',
+        path: 'spec.components.engine.schedulingPolicy.affinity',
+      },
+    ];
+
+    expect(
+      buildAffinitySections(targets, true).engine.components.affinity
+    ).toMatchObject({
+      _disabled: true,
+    });
+    expect(
+      buildAffinitySections(targets).engine.components.affinity
+    ).not.toHaveProperty('_disabled');
+  });
 });

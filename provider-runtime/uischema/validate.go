@@ -49,6 +49,10 @@ const (
 	RuleToggleableNested       Rule = "toggleable-nested"
 	RuleToggleableOverlap      Rule = "toggleable-overlap"
 	RuleToggleableCELUnguarded Rule = "toggleable-cel-unguarded"
+	RuleGroupModesNotAMap      Rule = "group-modes-not-a-map"
+	RuleGroupModesUnknownMode  Rule = "group-modes-unknown-mode"
+	RuleGroupModesUnknownFlag  Rule = "group-modes-unknown-flag"
+	RuleGroupModesInvalidFlag  Rule = "group-modes-invalid-flag"
 )
 
 // Issue is a single problem found in a UI schema.
@@ -106,6 +110,7 @@ func Validate(in Input) []Issue {
 		issues = append(issues, lintFields(topology, sections, droppedMaps)...)
 		issues = append(issues, validateToggleables(topology, sections, droppedMaps)...)
 		issues = append(issues, validateReservedKeys(topology, sections)...)
+		issues = append(issues, validateGroupModes(topology, sections)...)
 	}
 	slices.SortStableFunc(issues, func(a, b Issue) int {
 		return cmp.Or(
