@@ -190,7 +190,10 @@ enabled.
 - Structured `403` responses explain failed operations after the backend
   enforcement point.
 - Structured `403` causes with a matching form path become field errors. The
-  remaining causes are rendered once at form or dialog level.
+  remaining causes are rendered once at form or dialog level. Dialogs and the
+  instance wizard share `useServerFieldErrors`: a field error survives full-form
+  revalidation (the wizard revalidates on every step change) until the field is
+  edited, the form is submitted again or another `403` replaces it.
 - A partially malformed structured response keeps valid causes and adds a
   generic warning instead of silently presenting incomplete access details.
 - A form that owns a structured `403` suppresses the global duplicate toast;

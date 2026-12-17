@@ -89,6 +89,10 @@ import {
 } from './preset-selection';
 import { buildDatabaseFormAuthorizationError } from './authorization-error.utils';
 import { focusAuthorizationField } from 'components/form-dialog/authorization-form-error/authorization-form-error.utils';
+import {
+  useServerFieldErrors,
+  type ServerFieldError,
+} from 'hooks/utils/useServerFieldErrors';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -283,6 +287,7 @@ export const DatabasePage = () => {
     getValues,
     setValue,
   } = methods;
+  const authorizationFieldErrors = useServerFieldErrors(methods);
 
   const selectedTopology = useWatch({
     control,
@@ -417,19 +422,19 @@ export const DatabasePage = () => {
       return;
     }
 
-    clearErrors();
     setAuthorizationErrors(mapped.messages);
-    let firstRegisteredField: Path<DbWizardType> | undefined;
+    const isRenderedField = (
+      candidate: string
+    ): candidate is Path<DbWizardType> => candidate in engine.fieldToStepMap;
+    const renderedFieldErrors: Array<ServerFieldError<DbWizardType>> = [];
     mapped.fieldErrors.forEach(({ field, message }) => {
-      const isRenderedField = (
-        candidate: string
-      ): candidate is Path<DbWizardType> => candidate in engine.fieldToStepMap;
       const registeredField = engine.targetToFieldMap[field] ?? field;
       if (isRenderedField(registeredField)) {
-        methods.setError(registeredField, { type: 'server', message });
-        firstRegisteredField ??= registeredField;
+        renderedFieldErrors.push({ field: registeredField, message });
       }
     });
+    authorizationFieldErrors.show(renderedFieldErrors);
+    const firstRegisteredField = renderedFieldErrors[0]?.field;
 
     const errorStepIds = mapped.fieldErrors
       .map(({ field }) => engine.fieldToStepMap[field])
@@ -527,6 +532,7 @@ export const DatabasePage = () => {
 
   const onSubmit: SubmitHandler<DbWizardType> = (data) => {
     clearErrors();
+    authorizationFieldErrors.clear();
     setAuthorizationErrors([]);
     setAuthorizationFocusField(undefined);
     // Preset mode: create straight from the selected preset spec (one-click),

@@ -14,6 +14,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import type { FieldValues, Path, UseFormReturn } from 'react-hook-form';
+import { useServerFieldErrors } from 'hooks/utils/useServerFieldErrors';
 import { renderAuthorizationError } from 'utils/authorization-errors/authorization-errors';
 import { focusAuthorizationField } from './authorization-form-error.utils';
 
@@ -30,7 +31,9 @@ export const useAuthorizationFormError = <T extends FieldValues>({
   fieldPaths,
   fieldAliases,
 }: UseAuthorizationFormErrorOptions<T>) => {
-  const { clearErrors, setError, setFocus } = methods;
+  const { setFocus } = methods;
+  const { show: showFieldErrors, clear: clearFieldErrors } =
+    useServerFieldErrors(methods);
   const stableFieldConfig = useRef({
     key: JSON.stringify({
       fieldPaths,
@@ -63,35 +66,18 @@ export const useAuthorizationFormError = <T extends FieldValues>({
         : renderAuthorizationError(error, stableFieldPaths, stableFieldAliases),
     [error, stableFieldAliases, stableFieldPaths]
   );
-  const ownedFields = useRef<Array<Path<T>>>([]);
-
   useEffect(() => {
     if (!authorizationError) {
-      if (ownedFields.current.length > 0) {
-        clearErrors(ownedFields.current);
-        ownedFields.current = [];
-      }
+      clearFieldErrors();
       return;
     }
-    const nextOwnedFields = authorizationError.fieldErrors.map(
-      ({ field }) => field
-    );
-    const fieldsToClear = Array.from(
-      new Set([...ownedFields.current, ...nextOwnedFields])
-    );
-    if (fieldsToClear.length > 0) {
-      clearErrors(fieldsToClear);
-    }
-    authorizationError.fieldErrors.forEach(({ field, message }) => {
-      setError(field, { type: 'server', message });
-    });
-    ownedFields.current = nextOwnedFields;
+    showFieldErrors(authorizationError.fieldErrors);
     const firstField = authorizationError.fieldErrors[0]?.field;
     if (firstField) {
       const frame = focusAuthorizationField(firstField, setFocus);
       return () => cancelAnimationFrame(frame);
     }
-  }, [authorizationError, clearErrors, setError, setFocus]);
+  }, [authorizationError, clearFieldErrors, setFocus, showFieldErrors]);
 
   return authorizationError;
 };
