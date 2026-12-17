@@ -96,8 +96,8 @@ const (
 
 // FetchPoll builds a PollFunc[*T] around fetch, classifying HTTP responses the
 // same way every `<resource> create/delete --wait` and `status --watch` command
-// does: a failed token refresh and a 401 are terminal; an unexpected status or
-// an empty 200 body is retried (RetryableError); a 404 is decided by
+// does: a failed token refresh, a 401, and a 403 are terminal; an unexpected
+// status or an empty 200 body is retried (RetryableError); a 404 is decided by
 // notFound. fetch adapts a generated client call to (status, statusText,
 // body, err) so this stays independent of any one client's response type.
 func FetchPoll[T any](
@@ -126,6 +126,8 @@ func FetchPoll[T any](
 			return nil, fmt.Errorf("%s %q no longer exists", kind, name)
 		case http.StatusUnauthorized:
 			return nil, fmt.Errorf("server rejected credentials — run 'everestctl auth login' again")
+		case http.StatusForbidden:
+			return nil, fmt.Errorf("permission denied fetching %s %q: %s", kind, name, statusText)
 		default:
 			return nil, &RetryableError{Err: fmt.Errorf("unexpected response fetching %s %q: %s", kind, name, statusText)}
 		}

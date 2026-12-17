@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -145,6 +146,35 @@ func TestNewBackupPoll_UnauthorizedIsTerminal(t *testing.T) {
 	var re *wait.RetryableError
 	require.NotErrorAs(t, err, &re, "401 must be terminal, not retryable")
 	assert.Contains(t, err.Error(), "run 'everestctl auth login' again")
+}
+
+func TestBackupWaitStopsOnForbidden(t *testing.T) {
+	t.Parallel()
+
+	const denial = "insufficient permissions to read this backup"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/clusters/main/namespaces/everest/backups/my-backup", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"` + denial + `"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c, err := newTestClient(srv.URL)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	poll := newBackupPoll(c, "main", "everest", "my-backup")
+	err = wait.Until(ctx, poll, backupCondition, wait.Options{
+		Timeout: 5 * time.Second,
+		OnRetry: func(err error) {
+			t.Errorf("permission denial should not be retried: %v", err)
+			cancel()
+		},
+	})
+	require.ErrorContains(t, err, denial)
 }
 
 func TestNewBackupPoll_FailedTokenRefreshIsTerminal(t *testing.T) {
