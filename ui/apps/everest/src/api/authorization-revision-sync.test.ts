@@ -33,7 +33,6 @@ vi.mock('./authorization-revision-source', () => ({
     revisionVersion: 7,
     kind: 'known',
   }),
-  invalidateAuthorizationReviews: vi.fn(),
 }));
 
 vi.mock('./session-token', () => ({

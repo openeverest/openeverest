@@ -103,11 +103,16 @@ does not maintain a second state machine for in-flight answers.
   A repeated 403 with the same `method + URL + revision` is deduplicated.
   Revision does not cover everything a decision depends on: presets can change
   while the effective rules, and therefore the revision, stay the same.
-- Every thirty seconds in a visible tab the revision snapshot also forces every
-  answer to refresh: presets and namespaces can change, and failed answers get
-  another chance. Revision sync owns this timer; review responses update its
-  activity clock, so there is one periodic timer.
-- A hidden tab records that a revalidation is due and runs it once when visible.
+- Every thirty seconds in a visible tab the review revalidation forces every
+  answer to refresh: presets and namespaces can change without changing the
+  revision, and failed answers get another chance. This deadline is fixed:
+  responses carrying the revision do not postpone it.
+- Revision sync asks `/authorization/revision` only after thirty seconds without
+  a revision-bearing response. Ordinary traffic already reports the revision, so
+  an active tab rarely needs the snapshot. The snapshot only publishes the
+  revision; it does not force a refresh.
+- A hidden tab records that a revalidation is due and runs it once when visible;
+  a refresh whose deadline passed while hidden runs once on return.
 - A forced refresh cancels an in-flight review and starts a request after the
   force. A normal revision reconciliation does not cancel it; when the result
   lands, its `{revision, askedAt}` makes it eligible or current.
@@ -185,7 +190,10 @@ enabled.
 - Structured `403` responses explain failed operations after the backend
   enforcement point.
 - Structured `403` causes with a matching form path become field errors. The
-  remaining causes are rendered once at form or dialog level.
+  remaining causes are rendered once at form or dialog level. Dialogs and the
+  instance wizard share `useServerFieldErrors`: a field error survives full-form
+  revalidation (the wizard revalidates on every step change) until the field is
+  edited, the form is submitted again or another `403` replaces it.
 - A partially malformed structured response keeps valid causes and adds a
   generic warning instead of silently presenting incomplete access details.
 - A form that owns a structured `403` suppresses the global duplicate toast;

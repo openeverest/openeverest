@@ -30,7 +30,6 @@ import {
 } from 'api/api';
 import {
   getAuthorizationRevisionSnapshot,
-  invalidateAuthorizationReviews,
   resetAuthorizationRevision,
 } from 'api/authorization-revision-source';
 import type {
@@ -47,6 +46,7 @@ import {
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import {
   REVISION_REVALIDATION_INTERVAL_MS,
+  SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS,
   startSelfAccessReviewRevalidation,
 } from './self-access-review-revalidation';
 import {
@@ -355,7 +355,7 @@ describe('useSelfAccessReview', () => {
     );
 
     server.holding = true;
-    act(() => invalidateAuthorizationReviews('periodic'));
+    await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
     await waitFor(() => expect(server.held).toHaveLength(1));
     // The policy changes while the refresh is answered from the old one.
     server.holding = false;
@@ -462,7 +462,7 @@ describe('useSelfAccessReview', () => {
 
     await forbidden();
     await waitFor(() => expect(server.requests).toBe(2));
-    act(() => invalidateAuthorizationReviews('periodic'));
+    await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
     await waitFor(() => expect(server.requests).toBe(3));
     await forbidden();
     await waitFor(() => expect(server.requests).toBe(4));
@@ -490,7 +490,7 @@ describe('useSelfAccessReview', () => {
     await waitFor(() => expect(server.requests).toBe(1));
 
     server.holding = true;
-    act(() => invalidateAuthorizationReviews('periodic'));
+    await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
     await waitFor(() => expect(server.held).toHaveLength(1));
     await forbidden();
     await waitFor(() => expect(server.held).toHaveLength(2));
@@ -566,6 +566,44 @@ describe('useSelfAccessReview', () => {
     expect(server.requests).toBe(2);
   });
 
+  it('refreshes every thirty seconds while responses keep reporting the revision', async () => {
+    const { result } = renderReview();
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
+
+    // Presets changed: the revision did not.
+    server.decision = 'denied';
+    for (let tick = 0; tick < 12; tick++) {
+      await headerRevision('revision-a');
+      await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    }
+
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('denied')
+    );
+    expect(server.requests).toBe(3);
+  });
+
+  it('refreshes a tab hidden past the deadline once, when it becomes visible', async () => {
+    const { result } = renderReview();
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    await passTime(2 * SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
+    expect(server.requests).toBe(1);
+
+    hidden.mockReturnValue(false);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    await waitFor(() => expect(server.requests).toBe(2));
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    expect(server.requests).toBe(2);
+  });
+
   it('never shows an answer, or a revision, of the previous subject', async () => {
     server.revision = 'alice-revision';
     server.holding = true;
@@ -615,7 +653,7 @@ describe('useSelfAccessReview', () => {
     );
 
     server.holding = true;
-    act(() => invalidateAuthorizationReviews('periodic'));
+    await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
     await waitFor(() => expect(server.held).toHaveLength(1));
 
     server.holding = false;
@@ -685,7 +723,7 @@ describe('useSelfAccessReview', () => {
     expect(server.requests).toBe(3);
 
     server.itemError = undefined;
-    act(() => invalidateAuthorizationReviews('periodic'));
+    await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('allowed')
     );
@@ -704,7 +742,7 @@ describe('useSelfAccessReview', () => {
     await forbidden();
     expect(server.requests).toBe(1);
 
-    act(() => invalidateAuthorizationReviews('periodic'));
+    await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
     await waitFor(() => expect(server.requests).toBe(2));
   });
 });
