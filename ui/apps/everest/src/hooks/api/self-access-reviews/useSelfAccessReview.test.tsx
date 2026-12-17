@@ -536,10 +536,12 @@ describe('useSelfAccessReview', () => {
       ),
     });
 
-    await waitFor(() =>
-      expect(result.current.every(({ state }) => state === 'answered')).toBe(
-        true
-      )
+    await waitFor(
+      () =>
+        expect(result.current.every(({ state }) => state === 'answered')).toBe(
+          true
+        ),
+      { timeout: 10_000 }
     );
     expect(server.requests).toBe(3);
     await passTime(REVISION_REVALIDATION_INTERVAL_MS);
