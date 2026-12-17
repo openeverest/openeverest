@@ -229,7 +229,7 @@ g, alice, role:dev`
 		]},
 		{"id": "mine", "decision": "allowed"},
 		{"id": "external", "scope": "some"},
-		{"id": "plugin", "decision": "error", "error": {"reason": "InvalidRequest", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
+		{"id": "plugin", "decision": "error", "error": {"reason": "NotImplemented", "field": "operation", "message": "unknown operation \"noSuchOperation\""}}
 	]}`
 	assert.JSONEq(t, want, rec.Body.String())
 }
@@ -402,7 +402,7 @@ func TestCreateSelfAccessReview_ExpandIsReserved(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	require.Len(t, got.Items, 1)
 	require.NotNil(t, got.Items[0].Error)
-	assert.Equal(t, "InvalidRequest", got.Items[0].Error.Reason)
+	assert.Equal(t, "NotImplemented", got.Items[0].Error.Reason)
 	assert.Equal(t, "expand", deref(got.Items[0].Error.Field))
 }
 

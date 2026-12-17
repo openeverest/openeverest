@@ -171,6 +171,12 @@ func (r *reviewer) decideCopies(ctx context.Context, reviews []*itemReview, fail
 	}
 	for _, scope := range scopes {
 		list := waiting[scope]
+		if err := ctx.Err(); err != nil {
+			for _, i := range list.items {
+				failures[i] = cancelledItem(err)
+			}
+			continue
+		}
 		specs, err := r.listPresets(ctx, scope, list.namespaces)
 		for _, i := range list.items {
 			failures[i] = reviews[i].decideCopy(ctx, specs, err)
