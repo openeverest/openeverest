@@ -54,13 +54,14 @@ import (
 
 // The reasons of a review item's error.
 const (
-	// reviewInvalidRequest is an item the server can't interpret, such as
-	// an unknown operation or param: asking again unchanged gets the same
-	// answer.
+	// reviewInvalidRequest is an item no version of the server answers,
+	// such as a list asked about with a row's params: asking again
+	// unchanged gets the same answer.
 	reviewInvalidRequest = "InvalidRequest"
 	// reviewNotImplemented is an item this version of the server can't
-	// answer yet, such as a preset copy that seeds from a backup without
-	// naming the instance it was taken from.
+	// answer, such as an operation, param or expand it doesn't know, or a
+	// preset copy that seeds from a backup without naming the instance it
+	// was taken from. A newer server may answer it.
 	reviewNotImplemented = "NotImplemented"
 	// reviewInternalError is an item the policy could not be evaluated
 	// for.
@@ -147,7 +148,7 @@ func eventObject(params map[string]string) (string, rbac.ObjectTemplate, *api.Se
 	case resource == "":
 		return "", nil, invalidItem("params.resource", "readEvents needs the resource whose events it asks about")
 	case !slices.Contains(eventResourceNames(), resource):
-		return "", nil, invalidItem("params.resource", fmt.Sprintf("no lifecycle events are recorded for resource %q", resource))
+		return "", nil, notImplementedItem("params.resource", fmt.Sprintf("no lifecycle events are recorded for resource %q", resource))
 	case rbac.IsClusterNamespacedResource(resource):
 		return resource, rbac.ObjectTemplate{cluster, namespace, name}, nil
 	case params["namespace"] != "":
@@ -251,11 +252,17 @@ func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) re
 }
 
 // reviewAll answers items in order. The presets they ask to copy are read
-// together, once every item has been decided up to that read.
+// together, once every item has been decided up to that read. Once ctx is
+// done the items left are not decided, so a cancelled request stops at
+// the next item and gives back its in-flight slot.
 func (r *reviewer) reviewAll(ctx context.Context, items []api.SelfAccessReviewItem) []reviewResult {
 	reviews := make([]*itemReview, len(items))
 	failures := make([]*api.SelfAccessReviewError, len(items))
 	for i, item := range items {
+		if err := ctx.Err(); err != nil {
+			failures[i] = cancelledItem(err)
+			continue
+		}
 		reviews[i], failures[i] = r.decideItem(ctx, item)
 	}
 	r.decideCopies(ctx, reviews, failures)
@@ -324,18 +331,18 @@ func answer(item api.SelfAccessReviewItem, ir *itemReview, failure *api.SelfAcce
 func (r *reviewer) prepare(item api.SelfAccessReviewItem) (*itemReview, *api.SelfAccessReviewError) {
 	op, ok := rbac.LookupOperation(item.Operation)
 	if !ok {
-		return nil, invalidItem("operation", fmt.Sprintf("unknown operation %q", item.Operation))
+		return nil, notImplementedItem("operation", fmt.Sprintf("unknown operation %q", item.Operation))
 	}
 	if item.Expand != nil {
 		// A client lists the namespaces the caller may read and asks about
 		// each (openeverest#3819).
-		return nil, invalidItem("expand", fmt.Sprintf("expand %q is not supported: list the namespaces the caller may read, and ask about each", *item.Expand))
+		return nil, notImplementedItem("expand", fmt.Sprintf("expand %q is not supported: list the namespaces the caller may read, and ask about each", *item.Expand))
 	}
 	params := make(map[string]string)
 	if item.Params != nil {
 		for _, name := range slices.Sorted(maps.Keys(*item.Params)) {
 			if _, ok := operationParam(op, name); !ok {
-				return nil, invalidItem("params."+name, fmt.Sprintf("operation %s takes no param %q", op.ID, name))
+				return nil, notImplementedItem("params."+name, fmt.Sprintf("operation %s takes no param %q", op.ID, name))
 			}
 			if value := (*item.Params)[name]; value != "" {
 				params[name] = value
@@ -724,6 +731,16 @@ func decision(d api.SelfAccessReviewAnswerDecision) *api.SelfAccessReviewAnswerD
 
 func invalidItem(field, message string) *api.SelfAccessReviewError {
 	return &api.SelfAccessReviewError{Reason: reviewInvalidRequest, Message: message, Field: new(field)}
+}
+
+func notImplementedItem(field, message string) *api.SelfAccessReviewError {
+	return &api.SelfAccessReviewError{Reason: reviewNotImplemented, Message: message, Field: new(field)}
+}
+
+// cancelledItem answers an item left undecided because the request was
+// cancelled. Nobody reads it: the handler returns the cancellation instead.
+func cancelledItem(err error) *api.SelfAccessReviewError {
+	return &api.SelfAccessReviewError{Reason: reviewUnavailable, Message: fmt.Sprintf("the review was not answered: %v", err)}
 }
 
 func policyError(err error) *api.SelfAccessReviewError {

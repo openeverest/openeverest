@@ -58,7 +58,7 @@ func TestParseConfigReviewRequestsInFlightPerUser(t *testing.T) {
 		want    int
 		wantErr bool
 	}{
-		{value: "", want: 8},
+		{value: "", want: 16},
 		{value: "1", want: 1},
 		{value: "32", want: 32},
 		{value: "0", wantErr: true},

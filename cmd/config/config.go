@@ -67,9 +67,11 @@ type EverestConfig struct {
 	// It is looser than LoginRateLimit: every open tab renews its SSO session, and users behind one NAT share an IP.
 	SSOTokenExchangeRateLimit int `default:"10" envconfig:"SSO_TOKEN_EXCHANGE_RATE_LIMIT"`
 	// ReviewRequestsInFlightPerUser is the most self-access review requests a user may have in flight
-	// at once; above it the API answers 429 with Retry-After. Normal use of the UI never reaches it.
-	// A plugin calling with a delegated token of the user has a limit of its own.
-	ReviewRequestsInFlightPerUser int `default:"8" envconfig:"REVIEW_REQUESTS_IN_FLIGHT_PER_USER"`
+	// at once on one replica; above it the API answers 429 with Retry-After. Normal use of the UI,
+	// several tabs each sending its pages' reviews as independent requests, never reaches it. A
+	// review whose client goes away stops at its next item and gives its slot back. A plugin calling
+	// with a delegated token of the user has a limit of its own.
+	ReviewRequestsInFlightPerUser int `default:"16" envconfig:"REVIEW_REQUESTS_IN_FLIGHT_PER_USER"`
 	// EventStreamsPerUser is the most event streams (/events with watch=true) a user may hold open
 	// at once on each API server replica; above it the API answers 429 with Retry-After. Each stream
 	// holds a Kubernetes watch, and the UI needs at most one per tab. The default stays below the six
