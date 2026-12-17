@@ -21,6 +21,6 @@ declare module 'axios' {
     // preventing retry loops in the 401 interceptor.
     retriedAfterRefresh?: boolean;
     authorizationLifecycleVersion?: number;
-    authorizationRevisionVersion?: number;
+    authorizationSentAtRevisionVersion?: number;
   }
 }

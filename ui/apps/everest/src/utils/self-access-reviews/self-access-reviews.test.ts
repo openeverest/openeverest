@@ -67,10 +67,9 @@ const held = () => {
   return { transport, responses };
 };
 
-const request = (name: string, expand?: string): OperationReviewRequest => ({
+const request = (name: string): OperationReviewRequest => ({
   operation: 'getInstance',
   params: { cluster: 'main', namespace: 'dev', instance: name },
-  expand,
 });
 
 describe('SelfAccessReviewClient', () => {
@@ -109,14 +108,17 @@ describe('SelfAccessReviewClient', () => {
 
     expect(transport).toHaveBeenCalledTimes(1);
     const ids = transport.mock.calls[0][0].items.map(({ id }) => id);
-    expect(orders).toEqual({ answer: allowed(ids[0]), revision: 'revision-a' });
-    expect(customers).toEqual({
+    expect(orders).toMatchObject({
+      answer: allowed(ids[0]),
+      revision: 'revision-a',
+    });
+    expect(customers).toMatchObject({
       answer: allowed(ids[1]),
       revision: 'revision-a',
     });
   });
 
-  it('splits 257 questions and 5 expand items at the request limits', async () => {
+  it('splits 257 questions at the item limit', async () => {
     const calls: SelfAccessReviewItem[][] = [];
     const transport = vi.fn<SelfAccessReviewTransport>((body) => {
       calls.push(body.items);
@@ -129,13 +131,7 @@ describe('SelfAccessReviewClient', () => {
         reviews.review(request(`instance-${index}`))
       )
     );
-    await Promise.all(
-      Array.from({ length: 5 }, (_, index) =>
-        reviews.review(request(`expanded-${index}`, 'namespace'))
-      )
-    );
-
-    expect(calls.map(({ length }) => length)).toEqual([256, 1, 4, 1]);
+    expect(calls.map(({ length }) => length)).toEqual([256, 1]);
   });
 
   it('answers each chunk on its own, with the revision it carries', async () => {
@@ -209,7 +205,7 @@ describe('SelfAccessReviewClient', () => {
         operation: 'createInstance',
         params: { cluster: 'main', namespace: 'dev' },
       })
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       answer: expect.objectContaining({
         scope: 'none',
         create: { mode: 'presetOnly' },

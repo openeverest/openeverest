@@ -118,7 +118,10 @@ export const addApiErrorInterceptor = () => {
             !error.config?.url?.includes('/self-access-reviews') &&
             isResponseSessionCurrent(error.config)
           ) {
-            invalidateAuthorizationReviews();
+            invalidateAuthorizationReviews(
+              'http-403',
+              authorizationErrorKey(error.config, error.response.headers)
+            );
           }
 
           if (!notificationsDisabled) {
@@ -139,6 +142,17 @@ export const addApiErrorInterceptor = () => {
   }
 };
 
+const authorizationErrorKey = (
+  config?: AxiosResponse['config'],
+  headers?: AxiosResponse['headers']
+) => {
+  const revision = headers?.[AUTHORIZATION_REVISION_HEADER];
+  return [
+    config?.method ?? 'unknown',
+    config?.url ?? 'unknown',
+    typeof revision === 'string' ? revision : 'unknown',
+  ].join(':');
+};
 const updateAuthorizationRevision = (
   headers: AxiosResponse['headers'],
   config?: AxiosResponse['config']
@@ -153,7 +167,7 @@ const updateAuthorizationRevision = (
   if (typeof revision === 'string' && revision.length > 0) {
     observeAuthorizationRevisionHeader(
       revision,
-      config?.authorizationRevisionVersion
+      config?.authorizationSentAtRevisionVersion
     );
   }
 };
@@ -174,8 +188,8 @@ export const addApiAuthInterceptor = () => {
     authInterceptor = api.interceptors.request.use((config) => {
       config.authorizationLifecycleVersion ??=
         getAuthorizationLifecycleVersion();
-      config.authorizationRevisionVersion =
-        getAuthorizationRevisionSnapshot().version;
+      config.authorizationSentAtRevisionVersion =
+        getAuthorizationRevisionSnapshot().revisionVersion;
       const token = getAuthToken();
       if (token) {
         config.headers['Authorization'] = `Bearer ${token}`;

@@ -139,7 +139,14 @@ vi.mock('notistack', () => ({
 }));
 
 vi.mock('@tanstack/react-query', () => ({
-  QueryClient: class QueryClient {},
+  QueryClient: class QueryClient {
+    getQueryCache = () => ({
+      subscribe: vi.fn(() => vi.fn()),
+      findAll: vi.fn(() => []),
+    });
+    invalidateQueries = vi.fn();
+    removeQueries = vi.fn();
+  },
   QueryClientProvider: ({ children }: { children: ReactNode }) => (
     <>{children}</>
   ),

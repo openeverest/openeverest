@@ -35,7 +35,7 @@ flowchart LR
 | Condition    | A field-scoped grant still required by a partially allowed form operation.                                   |
 | Revision     | An opaque value identifying the effective authorization snapshot. It supports equality checks, not ordering. |
 | Review batch | The questions asked in one task, sent together.                                                              |
-| HTTP chunk   | One API request inside a review batch, bounded to 256 items and 4 `expand` items, answered on its own.       |
+| HTTP chunk   | One API request inside a review batch, bounded to 256 items and answered on its own.                         |
 
 ## Review lifecycle
 
@@ -45,8 +45,8 @@ directly.
 | Piece                   | Owns                                                                           |
 | ----------------------- | ------------------------------------------------------------------------------ |
 | Review client (batcher) | Collecting the questions of one task into chunks and validating each response. |
-| TanStack Query          | Keeping answers, deduplicating equal questions, retries, garbage collection.   |
-| Review revalidation     | Deciding when kept answers are asked again. Nothing else asks again.           |
+| TanStack Query          | Keeping `{answer, revision, askedAt}`, deduplication, retries and collection.  |
+| Review revalidation     | Reconciles current state with one `needsReview` predicate.                     |
 
 ```mermaid
 flowchart LR
@@ -64,8 +64,10 @@ flowchart LR
 
 **An answer holds for the revision it carries.** The server answers every item
 of a response, and its `revision`, from one policy snapshot, so each answer is
-kept as `{answer, revision}`. An answer is current while its revision equals the
-current revision, and stale otherwise. Revisions are compared, never ordered.
+kept as `{answer, revision, askedAt}`. `askedAt` is a monotonic local clock
+value from the start of the request. An answer is current while its revision
+equals the current revision and its `askedAt` is not older than the latest
+forced refresh. Revisions are compared, never ordered.
 Chunks are independent: each is answered, possibly by another replica, with its
 own revision, and one chunk never waits for or holds back another.
 
@@ -85,26 +87,38 @@ The revision source holds one value: the current revision of the signed-in
 subject. Ordinary response headers, review responses and the
 `/authorization/revision` snapshot publish into it. A missing header, `{}` or
 `304` is "no news". Every producer publishes with the source version from when
-its request left; a response to a request that left before the revision last
-changed is ignored by the source. Its answers still carry their own revision, so
-they are stale, not mistaken for current.
+its request left. The compare-and-set counter is `revisionVersion`, which
+changes only when the revision value changes. A `403` or an ordinary
+invalidation is an event, not a new revision. A response that started before the
+revision changed is ignored as revision input, while its answers still carry
+their own revision and can be reconciled when TanStack Query stores them.
 
-The review revalidation is the only policy:
+The review revalidation is level-triggered: revision signals, `403`, the
+periodic refresh and QueryCache updates all call the same reconciliation. It
+does not maintain a second state machine for in-flight answers.
 
 - A revision change asks again every answer held for another revision, at most
   once per five seconds per tab. Learning the first revision is not a change.
-- A `403` asks the stale answers again at once, whatever the five-second
-  limit. Answers held for the revision the `403` carries come from the rules
-  that refused it and would be answered alike, so a page that polls a refused
-  endpoint costs no review. With no revision known, every answer is asked again.
-- Every thirty seconds in a visible tab every answer is asked again, in one
-  batch: what a revision does not cover, such as the presets a create mode
-  reads, changes too, and a failed answer is asked again.
+- A first `403` asks every answer again at once, whatever the five-second limit.
+  A repeated 403 with the same `method + URL + revision` is deduplicated.
+  Revision does not cover everything a decision depends on: presets can change
+  while the effective rules, and therefore the revision, stay the same.
+- Every thirty seconds in a visible tab the revision snapshot also forces every
+  answer to refresh: presets and namespaces can change, and failed answers get
+  another chance. Revision sync owns this timer; review responses update its
+  activity clock, so there is one periodic timer.
 - A hidden tab records that a revalidation is due and runs it once when visible.
-- A question already in flight when a signal arrives is not restarted; the next
-  round checks the answer it brings back.
+- A forced refresh cancels an in-flight review and starts a request after the
+  force. A normal revision reconciliation does not cancel it; when the result
+  lands, its `{revision, askedAt}` makes it eligible or current.
 - An answer that comes back stale again waits for the next round, so replicas
   that disagree cost at most one round per five seconds, never a loop.
+- `InvalidRequest` is not retried for event signals, but is retried by the
+  30-second refresh during a rolling upgrade.
+
+The result of a `fresh`/`ensureFresh` call is never shared with a request that
+started before it: that query is cancelled, and the accepted result must have
+`askedAt` at or after the call.
 
 Open identity diagnostics (`/whoami`) are refetched by the same rounds.
 

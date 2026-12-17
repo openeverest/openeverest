@@ -22,166 +22,212 @@ import {
   readAuthorizationSessionGeneration,
   subscribeAuthorizationSession,
 } from 'api/session-token';
+import { SelfAccessReviewAnswerError } from 'utils/self-access-reviews/self-access-reviews.errors';
+import {
+  advanceSelfAccessReviewClock,
+  selfAccessReviewErrorAskedAt,
+} from 'utils/self-access-reviews/self-access-review-clock';
 import { SELF_ACCESS_REVIEWS_QUERY_KEY } from './useSelfAccessReview';
 
 export const REVISION_REVALIDATION_INTERVAL_MS = 5_000;
-export const REVIEW_REFRESH_INTERVAL_MS = 30_000;
 
-// `stale` asks again the answers not held for the current revision, and those
-// that failed; `all` asks again every answer.
-type RevalidationScope = 'stale' | 'all';
+interface ReviewData {
+  revision?: string;
+  askedAt: number;
+}
 
-const revisionOf = (data: unknown) =>
-  typeof data === 'object' &&
-  data !== null &&
-  'revision' in data &&
-  typeof data.revision === 'string'
-    ? data.revision
-    : undefined;
+const reviewData = (value: unknown): ReviewData | undefined => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('askedAt' in value) ||
+    typeof value.askedAt !== 'number'
+  ) {
+    return undefined;
+  }
+  return {
+    askedAt: value.askedAt,
+    revision:
+      'revision' in value && typeof value.revision === 'string'
+        ? value.revision
+        : undefined,
+  };
+};
 
-const needsRevalidation = (
+export const needsSelfAccessReview = (
   query: Query,
-  scope: RevalidationScope,
-  revision: string | undefined
+  {
+    currentRevision,
+    forcedAt,
+    periodic,
+  }: {
+    currentRevision?: string;
+    forcedAt: number;
+    periodic: boolean;
+  }
 ) => {
-  if (query.state.data === undefined) {
-    return query.state.status === 'error';
+  if (query.state.fetchStatus === 'fetching') {
+    return false;
+  }
+  if (query.state.error !== null) {
+    const permanent =
+      query.state.error instanceof SelfAccessReviewAnswerError &&
+      !query.state.error.retryable;
+    if (permanent && !periodic) {
+      return false;
+    }
+    return (selfAccessReviewErrorAskedAt(query.state.error) ?? -1) < forcedAt;
+  }
+  const data = reviewData(query.state.data);
+  if (data === undefined) {
+    return false;
   }
   return (
-    scope === 'all' ||
-    revision === undefined ||
-    revisionOf(query.state.data) !== revision
+    data.askedAt < forcedAt ||
+    (currentRevision !== undefined && data.revision !== currentRevision)
   );
 };
 
-// The one place that decides when authorization answers are asked again
-// (spec 013 §4.10). A revision is compared, never ordered: an answer is current
-// while it was answered from the current revision, since one revision means
-// one set of effective rules.
-//
-// - A revision change asks the stale answers again, at most once per five
-//   seconds; an answer that comes back stale waits for the next round, so
-//   replicas that disagree cost one round per interval, never a loop.
-// - A 403 asks the stale answers again at once. Answers held for the revision
-//   the 403 carries come from the rules that refused it and would be answered
-//   alike; with no revision known, every answer is asked again.
-// - Every thirty seconds every answer is asked again: what a revision does not
-//   cover, such as the presets a create mode reads, changes too, and a failed
-//   answer is retried.
-// - A hidden tab records what is due and asks it once when visible.
+// Events only wake this coordinator; it derives the action from the state in
+// TanStack Query. A successful or failed query update wakes it too, so a stale
+// answer that lands outside a round cannot be missed (spec 013 §4.10).
 export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
-  let due: RevalidationScope | undefined;
-  let lastRevalidationAt = Number.NEGATIVE_INFINITY;
-  let throttleTimer: ReturnType<typeof setTimeout> | undefined;
-  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let forcedAt = 0;
+  let pending = false;
+  let pendingPeriodic = false;
+  let lastRunAt = Number.NEGATIVE_INFINITY;
+  let last403Key: string | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const clearThrottle = () => {
-    if (throttleTimer !== undefined) {
-      clearTimeout(throttleTimer);
-      throttleTimer = undefined;
+  const clearTimer = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
     }
   };
 
-  const scheduleRefresh = () => {
-    if (refreshTimer !== undefined) {
-      clearTimeout(refreshTimer);
-    }
-    refreshTimer = setTimeout(() => {
-      refreshTimer = undefined;
-      request('all', true);
-    }, REVIEW_REFRESH_INTERVAL_MS);
-  };
-
-  const revalidate = () => {
-    clearThrottle();
-    if (due === undefined || document.hidden) {
+  const run = () => {
+    clearTimer();
+    if (!pending || document.hidden) {
       return;
     }
-    const scope = due;
-    due = undefined;
-    lastRevalidationAt = Date.now();
-    if (scope === 'all') {
-      scheduleRefresh();
-    }
+    pending = false;
+    const periodic = pendingPeriodic;
+    pendingPeriodic = false;
     const { revision } = getAuthorizationRevisionSnapshot();
-    let answerInFlight = false;
+    const filters = {
+      queryKey: [
+        SELF_ACCESS_REVIEWS_QUERY_KEY,
+        readAuthorizationSessionGeneration(),
+      ],
+    } as const;
+    const hasStaleAnswers = queryClient
+      .getQueryCache()
+      .findAll(filters)
+      .some(
+        (query) =>
+          query.getObserversCount() > 0 &&
+          needsSelfAccessReview(query, {
+            currentRevision: revision,
+            forcedAt,
+            periodic,
+          })
+      );
+    if (!hasStaleAnswers) {
+      return;
+    }
+    lastRunAt = Date.now();
     void queryClient.invalidateQueries(
       {
-        queryKey: [
-          SELF_ACCESS_REVIEWS_QUERY_KEY,
-          readAuthorizationSessionGeneration(),
-        ],
-        predicate: (query) => {
-          if (query.state.fetchStatus === 'fetching') {
-            answerInFlight = true;
-            return false;
-          }
-          return needsRevalidation(query, scope, revision);
-        },
+        ...filters,
+        predicate: (query) =>
+          needsSelfAccessReview(query, {
+            currentRevision: revision,
+            forcedAt,
+            periodic,
+          }),
       },
-      { cancelRefetch: false }
+      { cancelRefetch: periodic || forcedAt > 0 }
     );
+  };
+
+  const schedule = (immediate: boolean) => {
+    pending = true;
+    if (document.hidden) {
+      return;
+    }
+    const wait = lastRunAt + REVISION_REVALIDATION_INTERVAL_MS - Date.now();
+    if (immediate || wait <= 0) {
+      run();
+    } else if (timer === undefined) {
+      timer = setTimeout(run, wait);
+    }
+  };
+
+  const force = (periodic: boolean) => {
+    forcedAt = advanceSelfAccessReviewClock();
+    pendingPeriodic ||= periodic;
+    schedule(true);
+  };
+
+  const handleRevision = (snapshot: AuthorizationRevisionSnapshot) => {
     void queryClient.invalidateQueries(
       { queryKey: ['whoami'] },
       { cancelRefetch: false }
     );
-    // A request in flight may have left before this signal: check what it
-    // brings back in the next round instead of restarting it.
-    if (answerInFlight) {
-      request('stale', false);
+    if (snapshot.kind === 'unknown') {
+      return;
     }
+    if (snapshot.kind === 'invalidation') {
+      if (snapshot.source === 'http-403') {
+        if (
+          snapshot.invalidationKey !== undefined &&
+          snapshot.invalidationKey === last403Key
+        ) {
+          return;
+        }
+        last403Key = snapshot.invalidationKey;
+      }
+      force(snapshot.source === 'periodic');
+      return;
+    }
+    // A review publishes the revision of its own answer. Its cache update is
+    // enough to reconcile that answer. Other signals are clocked as a forced
+    // revision change.
+    if (snapshot.source !== 'review') {
+      forcedAt = advanceSelfAccessReviewClock();
+    }
+    schedule(false);
   };
 
-  const request = (scope: RevalidationScope, immediate: boolean) => {
-    due = due === 'all' || scope === 'all' ? 'all' : 'stale';
-    const wait =
-      lastRevalidationAt + REVISION_REVALIDATION_INTERVAL_MS - Date.now();
-    if (immediate || wait <= 0) {
-      revalidate();
-    } else if (throttleTimer === undefined) {
-      throttleTimer = setTimeout(revalidate, wait);
-    }
-  };
-
-  let previousKind = getAuthorizationRevisionSnapshot().kind;
-  const handleRevision = ({
-    kind,
-    revision,
-  }: AuthorizationRevisionSnapshot) => {
-    const learnedFirstRevision = previousKind === 'unknown';
-    previousKind = kind;
-    if (kind === 'invalidation') {
-      request(revision === undefined ? 'all' : 'stale', true);
-    } else if (kind === 'known' && !learnedFirstRevision) {
-      request('stale', false);
-    }
-  };
-
-  const handleSession = (session: number) => {
-    clearThrottle();
-    due = undefined;
-    lastRevalidationAt = Number.NEGATIVE_INFINITY;
+  const unsubscribeQueryCache = queryClient
+    .getQueryCache()
+    .subscribe(({ query }) => {
+      if (query.queryKey[0] === SELF_ACCESS_REVIEWS_QUERY_KEY) {
+        schedule(false);
+      }
+    });
+  const unsubscribeRevision = subscribeAuthorizationRevision(handleRevision);
+  const unsubscribeSession = subscribeAuthorizationSession((session) => {
+    clearTimer();
+    pending = false;
+    pendingPeriodic = false;
+    forcedAt = advanceSelfAccessReviewClock();
+    last403Key = undefined;
     queryClient.removeQueries({
       queryKey: [SELF_ACCESS_REVIEWS_QUERY_KEY],
       predicate: (query) => query.queryKey[1] !== session,
     });
-  };
-
+  });
   const handleVisibilityChange = () => {
-    if (!document.hidden && due !== undefined) {
-      request(due, false);
+    if (!document.hidden && pending) {
+      schedule(false);
     }
   };
-
-  const unsubscribeRevision = subscribeAuthorizationRevision(handleRevision);
-  const unsubscribeSession = subscribeAuthorizationSession(handleSession);
   document.addEventListener('visibilitychange', handleVisibilityChange);
-  scheduleRefresh();
   return () => {
-    clearThrottle();
-    if (refreshTimer !== undefined) {
-      clearTimeout(refreshTimer);
-    }
+    clearTimer();
+    unsubscribeQueryCache();
     unsubscribeRevision();
     unsubscribeSession();
     document.removeEventListener('visibilitychange', handleVisibilityChange);

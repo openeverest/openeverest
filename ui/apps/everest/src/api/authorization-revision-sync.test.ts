@@ -29,7 +29,11 @@ vi.mock('./authorization-revision-source', () => ({
     mockUpdateRevision(...args),
   resetAuthorizationRevision: (...args: unknown[]) =>
     mockResetRevision(...args),
-  getAuthorizationRevisionSnapshot: () => ({ version: 7, kind: 'known' }),
+  getAuthorizationRevisionSnapshot: () => ({
+    revisionVersion: 7,
+    kind: 'known',
+  }),
+  invalidateAuthorizationReviews: vi.fn(),
 }));
 
 vi.mock('./session-token', () => ({

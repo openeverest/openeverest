@@ -17,6 +17,7 @@ export type AuthorizationRevisionChangeSource =
   | 'review'
   | 'snapshot'
   | 'http-403'
+  | 'periodic'
   | 'session';
 
 export interface AuthorizationRevisionSnapshot {
@@ -24,6 +25,8 @@ export interface AuthorizationRevisionSnapshot {
   readonly kind: 'known' | 'unknown' | 'invalidation';
   readonly revision?: string;
   readonly source?: AuthorizationRevisionChangeSource;
+  readonly revisionVersion: number;
+  readonly invalidationKey?: string;
 }
 
 type AuthorizationRevisionSubscriber = (
@@ -35,6 +38,7 @@ type AuthorizationRevisionSubscriber = (
 export class AuthorizationRevisionSource {
   private snapshot: AuthorizationRevisionSnapshot = {
     version: 0,
+    revisionVersion: 0,
     kind: 'unknown',
   };
   private subscribers = new Set<AuthorizationRevisionSubscriber>();
@@ -54,40 +58,45 @@ export class AuthorizationRevisionSource {
   updateRevision = (
     revision: string | undefined,
     source: AuthorizationRevisionChangeSource,
-    sentAtVersion?: number
+    sentAtRevisionVersion?: number
   ) => {
     if (
       revision === undefined ||
-      (sentAtVersion !== undefined && sentAtVersion !== this.snapshot.version)
+      (sentAtRevisionVersion !== undefined &&
+        sentAtRevisionVersion !== this.snapshot.revisionVersion)
     ) {
       return;
     }
-    if (
-      this.snapshot.kind !== 'unknown' &&
-      this.snapshot.revision === revision
-    ) {
+    if (this.snapshot.revision === revision) {
       return;
     }
     this.publish({
       version: this.snapshot.version + 1,
+      revisionVersion: this.snapshot.revisionVersion + 1,
       kind: 'known',
       revision,
       source,
     });
   };
 
-  invalidate = (source: AuthorizationRevisionChangeSource) => {
+  invalidate = (
+    source: AuthorizationRevisionChangeSource,
+    invalidationKey?: string
+  ) => {
     this.publish({
       version: this.snapshot.version + 1,
+      revisionVersion: this.snapshot.revisionVersion,
       kind: 'invalidation',
       revision: this.snapshot.revision,
       source,
+      invalidationKey,
     });
   };
 
   reset = (source: AuthorizationRevisionChangeSource = 'session') => {
     this.publish({
       version: this.snapshot.version + 1,
+      revisionVersion: this.snapshot.revisionVersion + 1,
       kind: 'unknown',
       source,
     });
@@ -127,8 +136,9 @@ export const subscribeAuthorizationRevision =
 export const resetAuthorizationRevision = authorizationRevisionSource.reset;
 
 export const invalidateAuthorizationReviews = (
-  source: AuthorizationRevisionChangeSource = 'http-403'
-) => authorizationRevisionSource.invalidate(source);
+  source: AuthorizationRevisionChangeSource = 'http-403',
+  invalidationKey?: string
+) => authorizationRevisionSource.invalidate(source, invalidationKey);
 
 export const updateAuthorizationReviewRevision = (
   revision: string | undefined,

@@ -22,6 +22,10 @@ import {
 
 const DEFAULT_RETRY_AFTER_MS = 1_000;
 
+export const isRetryableSelfAccessReviewTransportError = (error: unknown) =>
+  error instanceof AxiosError &&
+  (error.response === undefined || error.response.status >= 500);
+
 const retryAfterMilliseconds = (error: unknown): number | null => {
   if (!(error instanceof AxiosError) || error.response?.status !== 429) {
     return null;

@@ -16,25 +16,21 @@ import {
   getAuthorizationRevisionSnapshot,
   updateAuthorizationReviewRevision,
 } from 'api/authorization-revision-source';
+import { observeAuthorizationReviewActivity } from 'api/authorization-revision-sync';
 import { createSelfAccessReview } from 'api/self-access-reviews';
-import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
 import { getAuthorizationSessionGeneration } from 'api/session-token';
 import { SelfAccessReviewClient } from './self-access-review-client';
-import type { OperationReviewRequest } from './self-access-reviews.types';
 
 const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
   getSessionGeneration: getAuthorizationSessionGeneration,
   trackRevision: () => {
-    const { version } = getAuthorizationRevisionSnapshot();
-    return (revision) =>
-      updateAuthorizationReviewRevision(revision, 'review', version);
+    const { revisionVersion } = getAuthorizationRevisionSnapshot();
+    return (revision) => {
+      observeAuthorizationReviewActivity();
+      updateAuthorizationReviewRevision(revision, 'review', revisionVersion);
+    };
   },
 });
 
 export const reviewOperationResult = selfAccessReviewClient.review;
-
-export const reviewOperation = (
-  request: OperationReviewRequest
-): Promise<SelfAccessReviewAnswer> =>
-  reviewOperationResult(request).then(({ answer }) => answer);

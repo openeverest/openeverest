@@ -22,7 +22,6 @@ export type OperationReviewRequest = {
   [O in AuthzGen.ReviewOperation]: {
     operation: O;
     params?: AuthzGen.ReviewParams[O];
-    expand?: string;
   };
 }[AuthzGen.ReviewOperation];
 
@@ -35,6 +34,7 @@ export type SelfAccessReviewTransport = (
 export interface SelfAccessReviewResult {
   answer: SelfAccessReviewAnswer;
   revision?: string;
+  askedAt: number;
 }
 
 export interface SelfAccessReviewClientOptions {
@@ -43,7 +43,6 @@ export interface SelfAccessReviewClientOptions {
   // Called as a request leaves; publishes the revision of its response.
   trackRevision?: () => (revision: string | undefined) => void;
   maxItems?: number;
-  maxExpands?: number;
   requestTimeoutMs?: number;
   wait?: (milliseconds: number) => Promise<void>;
 }

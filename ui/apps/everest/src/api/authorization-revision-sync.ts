@@ -14,6 +14,7 @@
 
 import {
   getAuthorizationRevisionSnapshot,
+  invalidateAuthorizationReviews,
   resetAuthorizationRevision,
   updateAuthorizationReviewRevision,
   type AuthorizationRevisionChangeSource,
@@ -52,20 +53,24 @@ const isVisibleAndOnline = () =>
 
 export const observeAuthorizationRevisionHeader = (
   revision: string,
-  sentAtVersion?: number
+  sentAtRevisionVersion?: number
 ) => {
   lastRevisionActivityAt = Date.now();
-  updateAuthorizationReviewRevision(revision, 'http-response', sentAtVersion);
+  updateAuthorizationReviewRevision(
+    revision,
+    'http-response',
+    sentAtRevisionVersion
+  );
   scheduleSnapshot();
 };
 
 const observeSnapshotRevision = (
   revision: string | undefined,
   source: AuthorizationRevisionChangeSource,
-  sentAtVersion: number
+  sentAtRevisionVersion: number
 ) => {
   lastRevisionActivityAt = Date.now();
-  updateAuthorizationReviewRevision(revision, source, sentAtVersion);
+  updateAuthorizationReviewRevision(revision, source, sentAtRevisionVersion);
 };
 
 const readRevision = async (
@@ -107,7 +112,8 @@ const refreshAuthorizationRevision = async () => {
   }
   snapshotRequest?.controller.abort();
   const controller = new AbortController();
-  const { version: sentAtVersion } = getAuthorizationRevisionSnapshot();
+  const { revisionVersion: sentAtRevisionVersion } =
+    getAuthorizationRevisionSnapshot();
   const request: RevisionSnapshotRequest = {
     token,
     lifecycleVersion,
@@ -137,6 +143,7 @@ const refreshAuthorizationRevision = async () => {
       }
       if (response.status === 304) {
         lastRevisionActivityAt = Date.now();
+        invalidateAuthorizationReviews('periodic');
         return;
       }
       if (!response.ok) {
@@ -151,7 +158,8 @@ const refreshAuthorizationRevision = async () => {
       ) {
         return;
       }
-      observeSnapshotRevision(revision, 'snapshot', sentAtVersion);
+      observeSnapshotRevision(revision, 'snapshot', sentAtRevisionVersion);
+      invalidateAuthorizationReviews('periodic');
     } catch (error) {
       if (!controller.signal.aborted) {
         lastRevisionActivityAt = Date.now();
@@ -178,6 +186,11 @@ const runSnapshotRefresh = () => {
 };
 
 export const refreshAuthorizationRevisionSnapshot = runSnapshotRefresh;
+
+export const observeAuthorizationReviewActivity = () => {
+  lastRevisionActivityAt = Date.now();
+  scheduleSnapshot();
+};
 
 function scheduleSnapshot() {
   if (!started) {

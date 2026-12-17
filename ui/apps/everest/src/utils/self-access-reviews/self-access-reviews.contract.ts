@@ -123,7 +123,6 @@ export const stableSelfAccessReviewKey = (request: OperationReviewRequest) =>
     params: Object.entries(request.params ?? {}).sort(([left], [right]) =>
       left.localeCompare(right)
     ),
-    expand: request.expand,
   });
 
 export const isSelfAccessReviewAnswerError = (

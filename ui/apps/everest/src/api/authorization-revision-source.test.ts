@@ -50,12 +50,13 @@ describe('AuthorizationRevisionSource', () => {
 
     expect(subscriber.mock.calls).toEqual([
       [
-        {
+        expect.objectContaining({
           version: 2,
+          revisionVersion: 1,
           kind: 'invalidation',
           revision: 'revision-a',
           source: 'http-403',
-        },
+        }),
       ],
     ]);
   });
@@ -78,6 +79,20 @@ describe('AuthorizationRevisionSource', () => {
     source.updateRevision('revision-a', 'review', sentAtVersion);
 
     expect(source.getSnapshot()).toMatchObject({ revision: 'revision-b' });
+  });
+
+  it('does not let a 403 make a later request revision fail compare-and-set', () => {
+    const source = new AuthorizationRevisionSource();
+    source.updateRevision('revision-a', 'snapshot');
+    const sentAtRevisionVersion = source.getSnapshot().revisionVersion;
+
+    source.invalidate('http-403', 'get:/forbidden:revision-a');
+    source.updateRevision('revision-b', 'http-response', sentAtRevisionVersion);
+
+    expect(source.getSnapshot()).toMatchObject({
+      kind: 'known',
+      revision: 'revision-b',
+    });
   });
 
   it('reports subscriber failures without failing the producer', () => {

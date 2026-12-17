@@ -28,34 +28,38 @@ import {
   SelfAccessReviewContractError,
   SelfAccessReviewSessionError,
 } from './self-access-reviews.errors';
+import { readSelfAccessReviewClock } from './self-access-review-clock';
 import {
   sendSelfAccessReviewWithRetry,
   waitForSelfAccessReview,
 } from './self-access-reviews.transport';
 
 const DEFAULT_MAX_ITEMS = 256;
-const DEFAULT_MAX_EXPANDS = 4;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+interface ReviewWaiter {
+  askedAt: number;
+  signal?: AbortSignal;
+  settle: (error: unknown, result?: SelfAccessReviewResult) => void;
+  settled: boolean;
+}
 
 interface QueuedReview {
   item: SelfAccessReviewItem;
-  waiters: {
-    resolve: (result: SelfAccessReviewResult) => void;
-    reject: (error: unknown) => void;
-  }[];
+  waiters: ReviewWaiter[];
+  controller?: AbortController;
 }
 
 // Collects the questions asked in one task into review requests. Each request
 // is answered on its own and carries its own revision (spec 013 §4.10), so
 // requests never wait for each other and nothing here tracks revisions:
-// TanStack Query keeps the answers and the revalidation decides when to ask
+// TanStack Query keeps the answers and the coordinator decides when to ask
 // again.
 export class SelfAccessReviewClient {
   private readonly transport: SelfAccessReviewClientOptions['transport'];
   private readonly getSessionGeneration: SelfAccessReviewClientOptions['getSessionGeneration'];
   private readonly trackRevision: SelfAccessReviewClientOptions['trackRevision'];
   private readonly maxItems: number;
-  private readonly maxExpands: number;
   private readonly requestTimeoutMs: number;
   private readonly wait: (milliseconds: number) => Promise<void>;
   private queue = new Map<string, QueuedReview>();
@@ -68,7 +72,6 @@ export class SelfAccessReviewClient {
     this.getSessionGeneration = options.getSessionGeneration;
     this.trackRevision = options.trackRevision;
     this.maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
-    this.maxExpands = options.maxExpands ?? DEFAULT_MAX_EXPANDS;
     this.requestTimeoutMs =
       options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.wait = options.wait ?? waitForSelfAccessReview;
@@ -76,10 +79,15 @@ export class SelfAccessReviewClient {
 
   review = (
     request: OperationReviewRequest,
-    session: number = this.getSessionGeneration()
+    session: number = this.getSessionGeneration(),
+    askedAt = readSelfAccessReviewClock(),
+    signal?: AbortSignal
   ): Promise<SelfAccessReviewResult> => {
     if (session !== this.getSessionGeneration()) {
       return Promise.reject(new SelfAccessReviewSessionError());
+    }
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason);
     }
     if (this.queueSession !== session) {
       this.rejectQueue(new SelfAccessReviewSessionError());
@@ -92,11 +100,37 @@ export class SelfAccessReviewClient {
           id: `review-${++this.id}`,
           operation: request.operation,
           params: request.params,
-          expand: request.expand,
         },
         waiters: [],
       };
-      queued.waiters.push({ resolve, reject });
+      const waiter: ReviewWaiter = {
+        askedAt,
+        signal,
+        settled: false,
+        settle: (error, result) => {
+          if (waiter.settled) {
+            return;
+          }
+          waiter.settled = true;
+          if (error !== undefined) {
+            reject(error);
+            return;
+          }
+          if (result === undefined) {
+            reject(new SelfAccessReviewContractError('Missing review result'));
+            return;
+          }
+          resolve(result);
+        },
+      };
+      const handleAbort = () => {
+        waiter.settle(signal?.reason);
+        if (queued.waiters.every(({ settled }) => settled)) {
+          queued.controller?.abort(signal?.reason);
+        }
+      };
+      signal?.addEventListener('abort', handleAbort, { once: true });
+      queued.waiters.push(waiter);
       this.queue.set(key, queued);
       this.scheduleFlush();
     });
@@ -113,7 +147,9 @@ export class SelfAccessReviewClient {
   private flush = () => {
     this.flushScheduled = false;
     const session = this.queueSession;
-    const queued = Array.from(this.queue.values());
+    const queued = Array.from(this.queue.values()).filter(({ waiters }) =>
+      waiters.some(({ settled }) => !settled)
+    );
     this.queue = new Map();
     if (queued.length === 0 || session === undefined) {
       return;
@@ -129,40 +165,42 @@ export class SelfAccessReviewClient {
 
   private partition = (queued: QueuedReview[]) => {
     const chunks: QueuedReview[][] = [];
-    let chunk: QueuedReview[] = [];
-    let expands = 0;
-    for (const review of queued) {
-      const itemExpands = review.item.expand === undefined ? 0 : 1;
-      if (
-        chunk.length > 0 &&
-        (chunk.length >= this.maxItems ||
-          expands + itemExpands > this.maxExpands)
-      ) {
-        chunks.push(chunk);
-        chunk = [];
-        expands = 0;
-      }
-      chunk.push(review);
-      expands += itemExpands;
-    }
-    if (chunk.length > 0) {
-      chunks.push(chunk);
+    for (let index = 0; index < queued.length; index += this.maxItems) {
+      chunks.push(queued.slice(index, index + this.maxItems));
     }
     return chunks;
   };
 
   private send = async (chunk: QueuedReview[], session: number) => {
     const publishRevision = this.trackRevision?.();
+    const controller = new AbortController();
+    chunk.forEach((review) => {
+      review.controller = controller;
+      review.waiters.forEach((waiter) => {
+        waiter.signal?.addEventListener(
+          'abort',
+          () => {
+            waiter.settle(waiter.signal?.reason);
+            if (
+              chunk.every(({ waiters }) =>
+                waiters.every(({ settled }) => settled)
+              )
+            ) {
+              controller.abort(waiter.signal?.reason);
+            }
+          },
+          { once: true }
+        );
+      });
+    });
     try {
       const rawResponse = await sendSelfAccessReviewWithRetry(
         this.transport,
         this.wait,
         { items: chunk.map(({ item }) => item) },
-        new AbortController().signal,
+        controller.signal,
         this.requestTimeoutMs
       );
-      // The one session fence: an answer, and the revision it carries,
-      // belong to the subject that asked.
       if (session !== this.getSessionGeneration()) {
         throw new SelfAccessReviewSessionError();
       }
@@ -173,18 +211,22 @@ export class SelfAccessReviewClient {
       publishRevision?.(revision);
       chunk.forEach(({ item, waiters }) => {
         const answer = answers.get(item.id);
-        waiters.forEach(({ resolve, reject }) => {
+        waiters.forEach((waiter) => {
           if (answer === undefined || answer instanceof Error) {
-            reject(
+            waiter.settle(
               answer ??
                 new SelfAccessReviewContractError(
                   `Missing access review answer for "${item.id}"`
                 )
             );
           } else if (isSelfAccessReviewAnswerError(answer)) {
-            reject(new SelfAccessReviewAnswerError(answer));
+            waiter.settle(new SelfAccessReviewAnswerError(answer));
           } else {
-            resolve({ answer, revision });
+            waiter.settle(undefined, {
+              answer,
+              revision,
+              askedAt: waiter.askedAt,
+            });
           }
         });
       });
@@ -201,6 +243,6 @@ export class SelfAccessReviewClient {
 
 const rejectAll = (queued: QueuedReview[], error: unknown) => {
   queued.forEach(({ waiters }) =>
-    waiters.forEach(({ reject }) => reject(error))
+    waiters.forEach((waiter) => waiter.settle(error))
   );
 };

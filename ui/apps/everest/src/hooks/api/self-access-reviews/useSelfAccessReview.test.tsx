@@ -30,6 +30,7 @@ import {
 } from 'api/api';
 import {
   getAuthorizationRevisionSnapshot,
+  invalidateAuthorizationReviews,
   resetAuthorizationRevision,
 } from 'api/authorization-revision-source';
 import type {
@@ -45,13 +46,13 @@ import {
 } from 'api/session-token';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import {
-  REVIEW_REFRESH_INTERVAL_MS,
   REVISION_REVALIDATION_INTERVAL_MS,
   startSelfAccessReviewRevalidation,
 } from './self-access-review-revalidation';
 import {
   useFreshSelfAccessReview,
   useSelfAccessReview,
+  useSelfAccessReviews,
 } from './useSelfAccessReview';
 
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
@@ -266,6 +267,7 @@ describe('useSelfAccessReview', () => {
 
     Object.assign(server, { revision: 'revision-b', decision: 'denied' });
     await headerRevision('revision-b');
+    expect(getAuthorizationRevisionSnapshot().revision).toBe('revision-b');
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('denied')
     );
@@ -330,7 +332,7 @@ describe('useSelfAccessReview', () => {
     );
 
     server.holding = true;
-    await passTime(REVIEW_REFRESH_INTERVAL_MS);
+    act(() => invalidateAuthorizationReviews('periodic'));
     await waitFor(() => expect(server.held).toHaveLength(1));
     // The policy changes while the refresh is answered from the old one.
     server.holding = false;
@@ -391,7 +393,7 @@ describe('useSelfAccessReview', () => {
     expect(result.current.review.state).toBe('answered');
   });
 
-  it('asks nothing again after a 403 that carries the current revision', async () => {
+  it('asks once after a 403, then deduplicates that same refusal', async () => {
     const { result } = renderReview();
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('allowed')
@@ -403,7 +405,7 @@ describe('useSelfAccessReview', () => {
       await passTime(REVISION_REVALIDATION_INTERVAL_MS);
     }
 
-    expect(server.requests).toBe(1);
+    expect(server.requests).toBe(2);
     expect(result.current.review).toMatchObject({ isRevalidating: false });
   });
 
@@ -488,6 +490,62 @@ describe('useSelfAccessReview', () => {
     );
   });
 
+  it('starts a new network question for fresh while an older one is in flight', async () => {
+    const { result } = renderReview();
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
+
+    server.holding = true;
+    act(() => invalidateAuthorizationReviews('periodic'));
+    await waitFor(() => expect(server.held).toHaveLength(1));
+
+    server.holding = false;
+    server.decision = 'denied';
+    let answer: SelfAccessReviewAnswer | undefined;
+    await act(async () => {
+      answer = await result.current.fresh(request);
+    });
+
+    expect(answer?.decision).toBe('denied');
+    expect(server.requests).toBe(3);
+  });
+
+  it('rechecks a chunk whose revision was rejected by compare-and-set', async () => {
+    server.nextRevisions = ['revision-a', 'revision-b', 'revision-a'];
+    const requests: OperationReviewRequest[] = Array.from(
+      { length: 257 },
+      (_, index) => ({
+        operation: 'getInstance',
+        params: {
+          cluster: 'main',
+          namespace: 'dev',
+          instance: `instance-${index}`,
+        },
+      })
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 0 } },
+    });
+    stopRevalidation = startSelfAccessReviewRevalidation(queryClient);
+    const { result } = renderHook(() => useSelfAccessReviews(requests), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
+
+    await waitFor(() =>
+      expect(result.current.every(({ state }) => state === 'answered')).toBe(
+        true
+      )
+    );
+    expect(server.requests).toBe(3);
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    await waitFor(() => expect(server.requests).toBe(3));
+  });
+
   it('is idle while disabled, even with an answer kept', async () => {
     const { result, rerender } = renderReview();
     await waitFor(() =>
@@ -507,13 +565,13 @@ describe('useSelfAccessReview', () => {
     expect(server.requests).toBe(3);
 
     server.itemError = undefined;
-    await passTime(REVIEW_REFRESH_INTERVAL_MS);
+    act(() => invalidateAuthorizationReviews('periodic'));
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('allowed')
     );
   });
 
-  it('does not retry an invalid question', async () => {
+  it('does not retry an invalid question on 403, but asks again on refresh', async () => {
     server.itemError = {
       reason: 'InvalidRequest',
       message: 'unknown operation',
@@ -522,5 +580,11 @@ describe('useSelfAccessReview', () => {
 
     await waitFor(() => expect(result.current.review.state).toBe('error'));
     expect(server.requests).toBe(1);
+
+    await forbidden();
+    expect(server.requests).toBe(1);
+
+    act(() => invalidateAuthorizationReviews('periodic'));
+    await waitFor(() => expect(server.requests).toBe(2));
   });
 });
