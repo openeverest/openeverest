@@ -67,12 +67,18 @@ export const buildSelectValidationSchema = (
   component: Component
 ): z.ZodTypeAny => {
   const isRequired = !!component.validation?.required;
+
+  // Fallback validation for selects without static options
+  const fallbackSchema = isRequired
+    ? z.string().min(1, { message: 'Field is required' })
+    : z.string().optional();
+
   if (
     component.uiType !== FieldType.Select ||
     !('options' in component.fieldParams)
   ) {
     // Fallback to basic string validation for no options case
-    return z.string();
+    return fallbackSchema;
   }
 
   const optionValues =
@@ -86,8 +92,8 @@ export const buildSelectValidationSchema = (
       : optionValues;
 
   if (allowedValues.length === 0) {
-    // Fallback to basic string validation for no options case
-    return z.string();
+    // Fallback to required aware validation for no options case
+    return fallbackSchema;
   }
 
   const enumSchema = z.enum(allowedValues as [string, ...string[]]);

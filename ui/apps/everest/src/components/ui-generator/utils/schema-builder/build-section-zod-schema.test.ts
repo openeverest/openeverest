@@ -123,4 +123,152 @@ describe('buildSectionZodSchema', () => {
       schema.safeParse({ spec: { components: { engine: {} } } }).success
     ).toBe(false);
   });
+  it('rejects empty values for required data-source selects', () => {
+    const sections: Record<string, Section> = {
+      basic: {
+        components: {
+          storageClass: {
+            uiType: FieldType.Select,
+            path: 'spec.storageClass',
+            fieldParams: {
+              label: 'Storage class',
+            },
+            dataSource: {
+              provider: 'storage-classes',
+            },
+            validation: {
+              required: true,
+            },
+          },
+        },
+      },
+    };
+
+    const { schema } = buildSectionZodSchema('basic', sections);
+
+    const result = schema.safeParse({
+      spec: { storageClass: '' },
+    });
+
+    expect(result.success).toBe(false);
+
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => issue.message)).toContain(
+        'Field is required'
+      );
+    }
+  });
+
+  it('accepts empty values for optional data-source selects', () => {
+    const sections: Record<string, Section> = {
+      basic: {
+        components: {
+          storageClass: {
+            uiType: FieldType.Select,
+            path: 'spec.storageClass',
+            fieldParams: {
+              label: 'Storage class',
+            },
+            dataSource: {
+              provider: 'storage-classes',
+            },
+            validation: {
+              required: false,
+            },
+          },
+        },
+      },
+    };
+
+    const { schema } = buildSectionZodSchema('basic', sections);
+
+    expect(
+      schema.safeParse({
+        spec: { storageClass: '' },
+      }).success
+    ).toBe(true);
+
+    expect(
+      schema.safeParse({
+        spec: {},
+      }).success
+    ).toBe(true);
+  });
+
+  it('enforces required validation when select options are empty', () => {
+    const sections: Record<string, Section> = {
+      basic: {
+        components: {
+          storageClass: {
+            uiType: FieldType.Select,
+            path: 'spec.storageClass',
+            fieldParams: {
+              label: 'Storage class',
+              options: [],
+            },
+            validation: {
+              required: true,
+            },
+          },
+        },
+      },
+    };
+
+    const { schema } = buildSectionZodSchema('basic', sections);
+
+    expect(
+      schema.safeParse({
+        spec: { storageClass: '' },
+      }).success
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        spec: { storageClass: 'standard' },
+      }).success
+    ).toBe(true);
+  });
+
+  it('preserves validation for selects with static options', () => {
+    const sections: Record<string, Section> = {
+      basic: {
+        components: {
+          storageClass: {
+            uiType: FieldType.Select,
+            path: 'spec.storageClass',
+            fieldParams: {
+              label: 'Storage class',
+              options: [
+                { label: 'Standard', value: 'standard' },
+                { label: 'Premium', value: 'premium' },
+              ],
+            },
+            validation: {
+              required: true,
+            },
+          },
+        },
+      },
+    };
+
+    const { schema } = buildSectionZodSchema('basic', sections);
+
+    expect(
+      schema.safeParse({
+        spec: { storageClass: 'standard' },
+      }).success
+    ).toBe(true);
+
+    expect(
+      schema.safeParse({
+        spec: { storageClass: '' },
+      }).success
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        spec: { storageClass: 'invalid' },
+      }).success
+    ).toBe(false);
+  });
 });
