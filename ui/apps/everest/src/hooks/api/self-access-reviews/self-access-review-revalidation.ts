@@ -98,6 +98,7 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
   let pendingPeriodic = false;
   let pendingForcedCancellation = false;
   let lastRunAt = Number.NEGATIVE_INFINITY;
+  let knownRevision = getAuthorizationRevisionSnapshot().revision;
   const recent403Keys = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -197,6 +198,7 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
       { cancelRefetch: false }
     );
     if (snapshot.kind === 'unknown') {
+      knownRevision = undefined;
       return;
     }
     if (snapshot.kind === 'invalidation') {
@@ -211,10 +213,13 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
       return;
     }
     recent403Keys.clear();
+    const isFirstKnownRevision = knownRevision === undefined;
+    knownRevision = snapshot.revision;
     // A review publishes the revision of its own answer. Its cache update is
     // enough to reconcile that answer. Other signals are clocked as a forced
-    // revision change.
-    if (snapshot.source !== 'review') {
+    // revision change. Learning the first revision is not a change: answers
+    // held for it are already current, and any others differ by revision.
+    if (snapshot.source !== 'review' && !isFirstKnownRevision) {
       forcedAt = advanceSelfAccessReviewClock();
     }
     schedule(false);
@@ -234,6 +239,7 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     pendingPeriodic = false;
     pendingForcedCancellation = false;
     forcedAt = advanceSelfAccessReviewClock();
+    knownRevision = undefined;
     recent403Keys.clear();
     queryClient.removeQueries({
       queryKey: [SELF_ACCESS_REVIEWS_QUERY_KEY],
