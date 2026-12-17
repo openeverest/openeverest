@@ -58,10 +58,6 @@ import {
   UserAuthStatus,
 } from './auth.context.types';
 import {
-  initializeAuthorizerFetchLoop,
-  stopAuthorizerFetchLoop,
-} from 'utils/rbac';
-import {
   logAuthError,
   isRunningInIframe,
   exchangeSsoToken,
@@ -133,7 +129,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         ) {
           return;
         }
-        setLoggedInStatus(username);
+        setLoggedInStatus();
       } catch (error) {
         if (error instanceof AxiosError) {
           const errorStatus = error.response?.status;
@@ -201,11 +197,10 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     setRedirect(route);
   };
 
-  const setLoggedInStatus = (username: string) => {
+  const setLoggedInStatus = () => {
     setAuthStatus('loggedIn');
     addApiErrorInterceptor();
     addApiAuthInterceptor();
-    initializeAuthorizerFetchLoop(username);
     startAuthorizationRevisionSync();
   };
 
@@ -233,7 +228,6 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         await userManager.clearStaleState();
         await userManager.removeUser();
       }
-      stopAuthorizerFetchLoop();
     },
     [isSsoEnabled, userManager]
   );
@@ -395,7 +389,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         if (!isReusableToken(token)) {
           const renewedToken = await silentlyRenewToken();
           if (renewedToken) {
-            setLoggedInStatus(jwtDecode(renewedToken).sub || '');
+            setLoggedInStatus();
           }
           return;
         }
@@ -405,7 +399,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         if (!user) {
           setLogoutStatus();
         } else {
-          setLoggedInStatus(jwtDecode(token).sub || '');
+          setLoggedInStatus();
         }
       } catch (error) {
         logout();
@@ -421,9 +415,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         try {
           const decoded = jwtDecode(accessToken);
           if (decoded.iss === EVEREST_JWT_ISSUER) {
-            const username =
-              decoded.sub?.substring(0, decoded.sub.indexOf(':')) || '';
-            setLoggedInStatus(username);
+            setLoggedInStatus();
             return;
           }
         } catch {

@@ -37,10 +37,6 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('hooks/rbac', () => {
-  const permissions = { canRead: true, isPermissionsLoading: false };
-  return { useRBACPermissions: () => permissions };
-});
 vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
   isOperationReviewAvailable: () => true,
   useOperationReview: () => ({

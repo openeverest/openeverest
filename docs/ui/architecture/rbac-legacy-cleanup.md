@@ -15,12 +15,12 @@ UI where active screens mix self-access reviews with browser-side Casbin.
 ## Result
 
 The projected head after #3959 has 15 production consumers of `hooks/rbac`
-outside tests and the hook itself. This cleanup removes 13 of them:
+outside tests and the hook itself. This cleanup removes all 15:
 
-- 13 in disabled, unreferenced or orphaned legacy surfaces are removed.
-- 2 form one orphaned but directly routable namespace/operator-upgrade flow.
-  That flow has no v2 API operation contract, so it needs a product/API
-  decision rather than an approximate operation-review migration.
+- 13 are in disabled, unreferenced or orphaned legacy surfaces.
+- 2 form the direct but unnavigable namespace/operator-upgrade route. The
+  route has no v2 operation contract and is removed rather than mapped to an
+  unrelated API operation.
 - None of the 15 have a direct v2 `operationId` equivalent.
 
 The absence of an operation ID is intentional. RBAC reviews must not guess a
@@ -34,61 +34,19 @@ This cleanup deletes:
 - the unrendered legacy overview details/resources cards;
 - disabled load-balancer, pod-scheduling and split-horizon settings pages;
 - the unused namespace operator column and the associated lazy-route exports.
+- the namespace/operator-upgrade route and its v1 database-engine /
+  database-cluster client subtree;
+- the browser-side Casbin authorizer, `/permissions` polling and auth
+  lifecycle wiring;
+- the `GET /permissions` OpenAPI operation, server handler chain and
+  generated clients.
 
 The active affinity form primitives are moved into the database-form
 pod-scheduling area before the old settings subtree is deleted.
 
-## Remaining inventory
-
-### Namespace and operator upgrade
-
-| Consumer                                                                                | Reachability                                                                      | Legacy RBAC/resource      | v2 equivalent                                      | Disposition                                                                                                               |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `ui/apps/everest/src/pages/settings/namespaces/namespace-details/namespace-details.tsx` | Direct route `/settings/namespaces/:namespace`; no current navigation entry       | `database-engines` update | None                                               | Product decision: remove the orphaned route and legacy operator-upgrade flow, or define a v2 operator lifecycle API first |
-| `ui/apps/everest/src/hooks/api/db-cluster/useDbCluster.ts`                              | Used only by the old namespace upgrade dialogs through the v1 conflict-retry hook | `database-clusters` read  | None; `getInstance` is not an equivalent operation | Delete with the legacy namespace operator UI, unless the v2 operator API is added                                         |
-
-The namespace list remains a live v2 screen and must stay. The audit only
-targets the direct detail route and its old `DatabaseCluster` mutation path.
-
-## Removal boundary
-
-After the final disposition decision, remove the following production
-boundaries:
-
-- `ui/apps/everest/src/hooks/rbac/`
-- `ui/apps/everest/src/utils/rbac.ts`
-- `ui/apps/everest/src/api/policies.ts`
-- `ui/apps/everest/src/api/__mocks__/policies.ts`
-- `ui/apps/everest/src/hooks/api/policies/`
-- `ui/apps/everest/src/static/model.conf`
-- `ui/apps/everest/src/authorizer/`
-- the `initializeAuthorizerFetchLoop` and `stopAuthorizerFetchLoop` lifecycle
-  in the auth provider
-- the `casbin.js` dependency and obsolete package-manager overrides
-- the namespace operator-upgrade route and legacy `database-engines` /
-  `database-clusters` subtree if no v2 contract is approved
-
-Keep the current namespace list and its v2 `listNamespaces` review path.
-
-## Follow-up PRs
-
-1. **Resolve namespace operator upgrades.**
-   Product decision:
-
-   - remove the orphaned direct route and legacy v1 upgrade UI, or
-   - define v2 operator/engine lifecycle operations and migrate the flow.
-
-2. **Remove the browser authorizer.**
-   After the previous consumers are gone, remove Casbin.js, `permissions`
-   polling, the model, the observable and auth-provider lifecycle wiring.
-
-3. **Remove the `/permissions` API.**
-   After the UI poller and all external clients are gone, remove the OpenAPI
-   operation and backend handler chain, then regenerate clients.
-
-4. **Guard against regression.**
-   Add a repository check or lint rule that rejects production UI imports from
-   `hooks/rbac`, `utils/rbac` and `api/policies` once they are removed.
+The namespace list remains as a live v2 screen backed by `listNamespaces`.
+There is no namespace detail/operator-upgrade route until a v2 product and
+operation contract is designed.
 
 ## Verification query
 
@@ -104,7 +62,12 @@ git grep -lE "from ['\"]hooks/rbac|from ['\"].*hooks/rbac" \
      ':!ui/apps/everest/src/**/*.spec.tsx'
 ```
 
-After this change, it must return only the two namespace/operator-upgrade
-consumers. The final removal criterion is an empty result plus removal of
-the `/permissions` fetch, Casbin runtime, policy model and auth-provider
-polling loop.
+After this change, it returns no production consumers. The `/permissions`
+fetch, Casbin runtime, policy model, auth-provider polling loop and backend
+operation are removed as well.
+
+## Regression guard
+
+A later guard should reject production imports from `hooks/rbac`,
+`utils/rbac`, `api/policies`, and API references to `/permissions`. The
+cleanup itself removes these boundaries before the guard is added.

@@ -39,11 +39,6 @@ const mocks = vi.hoisted(() => ({
   destinationsFailed: false,
 }));
 
-vi.mock('hooks/rbac', () => ({
-  useRBACPermissions: () => mocks.permissions,
-  useNamespacePermissionsForResource: () => mocks.secretPermissions,
-  useRBACCheck: () => mocks.canUseSecret,
-}));
 vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
   useNamespaceOperationReviews: () => ({
     allNamespaces: ['team-a'],

@@ -102,10 +102,6 @@ export const Namespaces = lazy(() =>
   }))
 );
 
-export const NamespaceDetails = lazy(
-  () => import('pages/settings/namespaces/namespace-details')
-);
-
 export const Restores = lazy(() => import('pages/db-cluster-details/restores'));
 
 export const LoginCallbackLoader = lazy(

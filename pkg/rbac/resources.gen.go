@@ -78,7 +78,6 @@ var skipPaths = []string{
 	"/auth/revoke",
 	"/auth/token",
 	"/authorization/revision",
-	"/permissions",
 	"/self-access-reviews",
 	"/settings",
 	"/version",

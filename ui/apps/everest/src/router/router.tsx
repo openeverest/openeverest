@@ -33,7 +33,6 @@ import {
   LoginCallbackLoader,
   Logout,
   MonitoringDestinations,
-  NamespaceDetails,
   Namespaces,
   NoMatch,
   Restores,
@@ -141,10 +140,6 @@ const router = createBrowserRouter([
       {
         path: 'plugin-developer',
         element: withSuspense(<UIGeneratorBuilder />),
-      },
-      {
-        path: '/settings/namespaces/:namespace',
-        element: withSuspense(<NamespaceDetails />),
       },
       {
         path: 'plugins/:pluginName/*',

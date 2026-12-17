@@ -61,7 +61,6 @@
     "@tanstack/react-query-devtools": "^5.24.0",
     "@xyflow/react": "^12.3.6",
     "axios": "^1.20.0",
-    "casbin.js": "^0.5.1",
     "cron-parser": "^4.9.0",
     "cron-time-generator": "^2.0.1",
     "css-mediaquery": "^0.1.2",
