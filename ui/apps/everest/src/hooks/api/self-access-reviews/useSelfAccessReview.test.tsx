@@ -15,12 +15,22 @@
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { api } from 'api/api';
+import {
+  AxiosError,
+  AxiosHeaders,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from 'axios';
+import {
+  addApiAuthInterceptor,
+  addApiErrorInterceptor,
+  api,
+  removeApiAuthInterceptor,
+  removeApiErrorInterceptor,
+} from 'api/api';
 import {
   getAuthorizationRevisionSnapshot,
-  invalidateAuthorizationReviews,
   resetAuthorizationRevision,
-  updateAuthorizationReviewRevision,
 } from 'api/authorization-revision-source';
 import type {
   SelfAccessReviewAnswer,
@@ -35,6 +45,7 @@ import {
 } from 'api/session-token';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import {
+  REVIEW_REFRESH_INTERVAL_MS,
   REVISION_REVALIDATION_INTERVAL_MS,
   startSelfAccessReviewRevalidation,
 } from './self-access-review-revalidation';
@@ -43,11 +54,11 @@ import {
   useSelfAccessReview,
 } from './useSelfAccessReview';
 
-vi.mock('api/api', () => ({ api: { post: vi.fn() } }));
+vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
 
 // These tests state spec 013 §4.10 at the boundary a consumer sees: the hook
-// on one side, the review endpoint on the other. Everything between them is
-// real.
+// on one side, a fake server behind the axios adapter on the other. The API
+// client, its interceptors and everything up to the hook are real.
 
 type Decision = 'allowed' | 'denied';
 
@@ -63,6 +74,7 @@ const server = {
   holding: false,
   // Lets a test play replicas that report different revisions.
   nextRevisions: [] as string[],
+  itemError: undefined as { reason: string; message: string } | undefined,
   requests: 0,
 };
 
@@ -80,25 +92,67 @@ const isReviewRequest = (value: unknown): value is SelfAccessReviewRequest =>
   'items' in value &&
   Array.isArray(value.items);
 
-const answerReview = (body: unknown) => {
-  if (!isReviewRequest(body)) {
-    throw new Error('Expected a self-access review request');
-  }
+const reviewData = (body: SelfAccessReviewRequest) => {
   server.requests++;
   // A response is answered from one snapshot: the decision and revision of
   // the moment the server answered it.
   const revision = server.nextRevisions.shift() ?? server.revision;
-  const decision = server.decision;
-  const data = {
+  const { decision, itemError } = server;
+  return {
     revision,
-    items: body.items.map((item) => answerFor(item, decision)),
+    items: body.items.map((item) =>
+      itemError === undefined
+        ? answerFor(item, decision)
+        : { id: item.id, decision: 'error', error: itemError }
+    ),
   };
-  if (!server.holding) {
-    return Promise.resolve({ data });
+};
+
+const respond = (
+  config: InternalAxiosRequestConfig,
+  status: number,
+  data: unknown,
+  revision: string | undefined
+): Promise<AxiosResponse> => {
+  const response: AxiosResponse = {
+    data,
+    status,
+    statusText: String(status),
+    headers: new AxiosHeaders(
+      revision === undefined ? {} : { 'everest-authz-revision': revision }
+    ),
+    config,
+  };
+  return status < 400
+    ? Promise.resolve(response)
+    : Promise.reject(
+        new AxiosError('failed', 'ERR_BAD_REQUEST', config, null, response)
+      );
+};
+
+// The fake server: the review endpoint, an ordinary endpoint whose response
+// carries the revision, and an endpoint that refuses with 403.
+const adapter = (config: InternalAxiosRequestConfig) => {
+  if (config.url === '/self-access-reviews') {
+    const body: unknown = JSON.parse(String(config.data));
+    if (!isReviewRequest(body)) {
+      throw new Error('Expected a self-access review request');
+    }
+    const data = reviewData(body);
+    if (!server.holding) {
+      return respond(config, 201, data, data.revision);
+    }
+    return new Promise<AxiosResponse>((resolve, reject) => {
+      server.held.push({
+        release: () => resolve(respond(config, 201, data, data.revision)),
+        fail: reject,
+      });
+    });
   }
-  return new Promise((resolve, reject) => {
-    server.held.push({ release: () => resolve({ data }), fail: reject });
-  });
+  if (config.url === '/forbidden') {
+    return respond(config, 403, { message: 'Forbidden' }, server.revision);
+  }
+  return respond(config, 200, {}, server.revision);
 };
 
 const jwt = (subject: string) =>
@@ -140,9 +194,20 @@ const renderReview = (enabled = true) => {
 const decisionOf = (review: ReturnType<typeof useSelfAccessReview>) =>
   review.state === 'answered' ? review.answer.decision : undefined;
 
-// A revision change arrives as the header of an ordinary API response.
-const headerRevision = (revision: string) =>
-  act(() => updateAuthorizationReviewRevision(revision, 'http-response'));
+// The server's revision reaches the client as the header of an ordinary
+// response, the way it does in the app.
+const headerRevision = async (revision: string) => {
+  server.revision = revision;
+  await act(async () => {
+    await api.get('/instances');
+  });
+};
+
+const forbidden = async () => {
+  await act(async () => {
+    await api.get('/forbidden').catch(() => undefined);
+  });
+};
 
 const passTime = (milliseconds: number) =>
   act(() => vi.advanceTimersByTimeAsync(milliseconds));
@@ -156,10 +221,12 @@ describe('useSelfAccessReview', () => {
       held: [],
       holding: false,
       nextRevisions: [],
+      itemError: undefined,
       requests: 0,
     });
-    vi.mocked(api.post).mockReset();
-    vi.mocked(api.post).mockImplementation((_url, body) => answerReview(body));
+    api.defaults.adapter = adapter;
+    addApiErrorInterceptor();
+    addApiAuthInterceptor();
     await clearAuthorizationSession();
     beginAuthorizationSession();
     signIn('alice');
@@ -168,6 +235,8 @@ describe('useSelfAccessReview', () => {
 
   afterEach(() => {
     stopRevalidation?.();
+    removeApiErrorInterceptor();
+    removeApiAuthInterceptor();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -191,12 +260,12 @@ describe('useSelfAccessReview', () => {
       expect(decisionOf(result.current.review)).toBe('allowed')
     );
 
-    headerRevision('revision-a');
+    await headerRevision('revision-a');
     await passTime(REVISION_REVALIDATION_INTERVAL_MS);
     expect(server.requests).toBe(1);
 
     Object.assign(server, { revision: 'revision-b', decision: 'denied' });
-    headerRevision('revision-b');
+    await headerRevision('revision-b');
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('denied')
     );
@@ -214,7 +283,7 @@ describe('useSelfAccessReview', () => {
       decision: 'denied',
       holding: true,
     });
-    headerRevision('revision-b');
+    await headerRevision('revision-b');
     await waitFor(() => expect(server.held).toHaveLength(1));
 
     expect(result.current.review).toMatchObject({
@@ -240,7 +309,7 @@ describe('useSelfAccessReview', () => {
     );
 
     server.holding = true;
-    headerRevision('revision-b');
+    await headerRevision('revision-b');
     await waitFor(() => expect(server.held).toHaveLength(1));
     await act(async () => server.held[0].fail(new Error('unreachable')));
 
@@ -261,35 +330,15 @@ describe('useSelfAccessReview', () => {
     );
 
     server.holding = true;
-    act(() => invalidateAuthorizationReviews());
+    await passTime(REVIEW_REFRESH_INTERVAL_MS);
     await waitFor(() => expect(server.held).toHaveLength(1));
-    // The policy changes while the revalidation is answered from the old one.
+    // The policy changes while the refresh is answered from the old one.
     server.holding = false;
-    Object.assign(server, { revision: 'revision-b', decision: 'denied' });
-    headerRevision('revision-b');
+    server.decision = 'denied';
+    await headerRevision('revision-b');
     await act(async () => server.held[0].release());
 
-    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
-    await waitFor(() =>
-      expect(decisionOf(result.current.review)).toBe('denied')
-    );
-  });
-
-  it('asks again an answer that was in flight when the revision changed', async () => {
-    const { result } = renderReview();
-    await waitFor(() =>
-      expect(decisionOf(result.current.review)).toBe('allowed')
-    );
-
-    server.holding = true;
-    act(() => invalidateAuthorizationReviews());
-    await waitFor(() => expect(server.held).toHaveLength(1));
-    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
-    server.holding = false;
-    Object.assign(server, { revision: 'revision-b', decision: 'denied' });
-    headerRevision('revision-b');
-    await act(async () => server.held[0].release());
-
+    expect(getAuthorizationRevisionSnapshot().revision).toBe('revision-b');
     await passTime(REVISION_REVALIDATION_INTERVAL_MS);
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('denied')
@@ -307,14 +356,14 @@ describe('useSelfAccessReview', () => {
       decision: 'denied',
       holding: true,
     });
-    headerRevision('revision-b');
+    await headerRevision('revision-b');
     await waitFor(() => expect(server.held).toHaveLength(1));
     Object.assign(server, {
       revision: 'revision-a',
       decision: 'allowed',
       holding: false,
     });
-    headerRevision('revision-a');
+    await headerRevision('revision-a');
     await act(async () => server.held[0].release());
 
     await passTime(REVISION_REVALIDATION_INTERVAL_MS);
@@ -332,7 +381,7 @@ describe('useSelfAccessReview', () => {
 
     // Ordinary responses alternate between two replicas for fifteen seconds.
     for (let tick = 0; tick < 30; tick++) {
-      headerRevision(tick % 2 === 0 ? 'revision-b' : 'revision-a');
+      await headerRevision(tick % 2 === 0 ? 'revision-b' : 'revision-a');
       await passTime(500);
     }
 
@@ -342,16 +391,33 @@ describe('useSelfAccessReview', () => {
     expect(result.current.review.state).toBe('answered');
   });
 
-  it('revalidates at once after a 403, whatever the revision limit', async () => {
+  it('asks nothing again after a 403 that carries the current revision', async () => {
     const { result } = renderReview();
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('allowed')
     );
-    headerRevision('revision-b');
+
+    // A page polls an endpoint the caller may not use.
+    for (let poll = 0; poll < 5; poll++) {
+      await forbidden();
+      await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    }
+
+    expect(server.requests).toBe(1);
+    expect(result.current.review).toMatchObject({ isRevalidating: false });
+  });
+
+  it('revalidates at once after a 403 that carries a new revision', async () => {
+    const { result } = renderReview();
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
+    await headerRevision('revision-b');
     await waitFor(() => expect(server.requests).toBe(2));
 
     server.decision = 'denied';
-    act(() => invalidateAuthorizationReviews());
+    server.revision = 'revision-c';
+    await forbidden();
 
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('denied')
@@ -366,9 +432,9 @@ describe('useSelfAccessReview', () => {
     );
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
 
-    headerRevision('revision-b');
-    act(() => invalidateAuthorizationReviews());
-    headerRevision('revision-c');
+    await headerRevision('revision-b');
+    await forbidden();
+    await headerRevision('revision-c');
     await passTime(2 * REVISION_REVALIDATION_INTERVAL_MS);
     expect(server.requests).toBe(1);
 
@@ -433,46 +499,25 @@ describe('useSelfAccessReview', () => {
     expect(result.current.review.state).toBe('idle');
   });
 
-  it('retries a retryable item error a bounded number of times', async () => {
-    vi.mocked(api.post).mockImplementation((_url, body) => {
-      if (!isReviewRequest(body)) {
-        throw new Error('Expected a self-access review request');
-      }
-      server.requests++;
-      return Promise.resolve({
-        data: {
-          revision: 'revision-a',
-          items: body.items.map(({ id }) => ({
-            id,
-            decision: 'error',
-            error: { reason: 'Unavailable', message: 'try later' },
-          })),
-        },
-      });
-    });
+  it('retries a failed answer a bounded number of times, then on the next refresh', async () => {
+    server.itemError = { reason: 'Unavailable', message: 'try later' };
     const { result } = renderReview();
 
     await waitFor(() => expect(result.current.review.state).toBe('error'));
     expect(server.requests).toBe(3);
+
+    server.itemError = undefined;
+    await passTime(REVIEW_REFRESH_INTERVAL_MS);
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
   });
 
   it('does not retry an invalid question', async () => {
-    vi.mocked(api.post).mockImplementation((_url, body) => {
-      if (!isReviewRequest(body)) {
-        throw new Error('Expected a self-access review request');
-      }
-      server.requests++;
-      return Promise.resolve({
-        data: {
-          revision: 'revision-a',
-          items: body.items.map(({ id }) => ({
-            id,
-            decision: 'error',
-            error: { reason: 'InvalidRequest', message: 'unknown operation' },
-          })),
-        },
-      });
-    });
+    server.itemError = {
+      reason: 'InvalidRequest',
+      message: 'unknown operation',
+    };
     const { result } = renderReview();
 
     await waitFor(() => expect(result.current.review.state).toBe('error'));

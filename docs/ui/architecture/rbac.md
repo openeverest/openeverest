@@ -69,9 +69,13 @@ current revision, and stale otherwise. Revisions are compared, never ordered.
 Chunks are independent: each is answered, possibly by another replica, with its
 own revision, and one chunk never waits for or holds back another.
 
-The transport is untrusted at runtime. Responses are parsed through schemas
-typed against the generated OpenAPI shapes before an answer reaches the cache
-or its revision reaches the source. A request that does not answer within a
+The transport is untrusted at runtime, and read as a tolerant reader. Responses
+are parsed through schemas typed against the generated OpenAPI shapes before an
+answer reaches the cache or its revision reaches the source. A field a newer
+server adds is dropped, so a rolling upgrade never breaks a client built before
+it; a known field with a wrong value, or on the wrong kind of answer, fails that
+answer alone, never the answers beside it. The review answer and the structured
+`403` share the cause schemas in `utils/authorization-schemas`. A request that does not answer within a
 bounded time fails, and a `429` waits at least for `Retry-After` and is retried
 once.
 
@@ -89,7 +93,13 @@ The review revalidation is the only policy:
 
 - A revision change asks again every answer held for another revision, at most
   once per five seconds per tab. Learning the first revision is not a change.
-- A `403` asks every answer again at once, whatever the five-second limit.
+- A `403` asks the stale answers again at once, whatever the five-second
+  limit. Answers held for the revision the `403` carries come from the rules
+  that refused it and would be answered alike, so a page that polls a refused
+  endpoint costs no review. With no revision known, every answer is asked again.
+- Every thirty seconds in a visible tab every answer is asked again, in one
+  batch: what a revision does not cover, such as the presets a create mode
+  reads, changes too, and a failed answer is asked again.
 - A hidden tab records that a revalidation is due and runs it once when visible.
 - A question already in flight when a signal arrives is not restarted; the next
   round checks the answer it brings back.

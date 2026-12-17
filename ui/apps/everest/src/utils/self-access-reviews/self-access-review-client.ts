@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type {
-  SelfAccessReviewAnswer,
-  SelfAccessReviewItem,
-} from 'api/self-access-reviews';
+import type { SelfAccessReviewItem } from 'api/self-access-reviews';
 import type {
   OperationReviewRequest,
   SelfAccessReviewClientOptions,
@@ -169,30 +166,25 @@ export class SelfAccessReviewClient {
       if (session !== this.getSessionGeneration()) {
         throw new SelfAccessReviewSessionError();
       }
-      const expected = new Set(chunk.map(({ item }) => item.id));
-      const response = parseSelfAccessReviewResponse(rawResponse, expected);
-      if (expected.size > 0) {
-        throw new SelfAccessReviewContractError(
-          `Missing access review answer for ${Array.from(expected).join(', ')}`
-        );
-      }
-      publishRevision?.(response.revision);
-      const answers = new Map<string, SelfAccessReviewAnswer>(
-        response.items.map((answer) => [answer.id, answer])
+      const { revision, answers } = parseSelfAccessReviewResponse(
+        rawResponse,
+        chunk.map(({ item }) => item.id)
       );
+      publishRevision?.(revision);
       chunk.forEach(({ item, waiters }) => {
         const answer = answers.get(item.id);
         waiters.forEach(({ resolve, reject }) => {
-          if (answer === undefined) {
+          if (answer === undefined || answer instanceof Error) {
             reject(
-              new SelfAccessReviewContractError(
-                `Missing access review answer for "${item.id}"`
-              )
+              answer ??
+                new SelfAccessReviewContractError(
+                  `Missing access review answer for "${item.id}"`
+                )
             );
           } else if (isSelfAccessReviewAnswerError(answer)) {
             reject(new SelfAccessReviewAnswerError(answer));
           } else {
-            resolve({ answer, revision: response.revision });
+            resolve({ answer, revision });
           }
         });
       });

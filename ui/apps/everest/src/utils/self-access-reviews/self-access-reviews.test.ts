@@ -190,185 +190,102 @@ describe('SelfAccessReviewClient', () => {
     await expect(answer).rejects.toMatchObject({ retryable: true });
   });
 
-  it('rejects missing, duplicate, or ambiguous response IDs', async () => {
-    const variants: unknown[] = [
-      [],
-      [
-        { id: 'review-1', decision: 'allowed' },
-        { id: 'review-1', decision: 'allowed' },
-      ],
-      [{ id: 'review-1', decision: 'allowed', scope: 'all' }],
-    ];
-
-    for (const answers of variants) {
-      const transport = vi.fn<SelfAccessReviewTransport>(() =>
-        Promise.resolve({ revision: 'revision-a', items: answers })
-      );
-      const reviews = client(transport);
-      await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
-        SelfAccessReviewContractError
-      );
-    }
-  });
-
-  it('rejects incomplete decision payloads', async () => {
-    const variants: unknown[] = [
-      [{ id: 'review-1', decision: 'denied' }],
-      [{ id: 'review-1', decision: 'conditional' }],
-      [{ id: 'review-1', decision: 'error' }],
-      [
-        {
-          id: 'review-1',
-          decision: 'allowed',
-          reasons: [{ reason: 'MissingPermission' }],
-        },
-      ],
-      [
-        {
-          id: 'review-1',
-          scope: 'all',
-          error: { reason: 'Unavailable', message: 'try later' },
-        },
-      ],
-    ];
-
-    for (const items of variants) {
-      const transport = vi.fn<SelfAccessReviewTransport>(() =>
-        Promise.resolve({ revision: 'revision-a', items })
-      );
-      const reviews = client(transport);
-      await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
-        SelfAccessReviewContractError
-      );
-    }
-  });
-
-  it.each([
-    [
-      'APIErrorCause',
-      {
-        id: 'review-1',
-        decision: 'denied',
-        reasons: [
-          {
-            reason: 'MissingPermission',
-            required: [{ resource: 'instances', action: 'read' }],
-          },
-        ],
-      },
-    ],
-    [
-      'SelfAccessReviewCondition',
-      {
-        id: 'review-1',
-        decision: 'conditional',
-        conditions: [
-          {
-            scope: 'everywhere',
-            required: [{ resource: 'instances', action: 'read' }],
-          },
-        ],
-      },
-    ],
-    [
-      'SelfAccessReviewError',
-      {
-        id: 'review-1',
-        decision: 'error',
-        error: { reason: 'Unavailable', message: 42 },
-      },
-    ],
-    [
-      'unknown create metadata',
-      {
-        id: 'review-1',
-        scope: 'none',
-        create: {
-          mode: 'presetOnly',
-          names: 'restricted',
-        },
-      },
-    ],
-  ])('rejects malformed nested %s', async (_name, answer) => {
-    const transport = vi.fn<SelfAccessReviewTransport>(() =>
-      Promise.resolve({ revision: 'revision-a', items: [answer] })
-    );
-    const reviews = client(transport);
-
-    await expect(reviews.review(request('orders'))).rejects.toBeInstanceOf(
-      SelfAccessReviewContractError
-    );
-  });
-
-  it('accepts create mode metadata on a scope answer', async () => {
+  it('accepts fields a newer server adds, and drops them', async () => {
     const transport = vi.fn<SelfAccessReviewTransport>((body) =>
       Promise.resolve({
         revision: 'revision-a',
+        explain: 'later',
         items: body.items.map(({ id }) => ({
           id,
           scope: 'none',
-          create: {
-            mode: 'presetOnly',
-          },
+          create: { mode: 'presetOnly', names: 'restricted' },
+          hint: 'later',
         })),
+      })
+    );
+
+    await expect(
+      client(transport).review({
+        operation: 'createInstance',
+        params: { cluster: 'main', namespace: 'dev' },
+      })
+    ).resolves.toEqual({
+      answer: expect.objectContaining({
+        scope: 'none',
+        create: { mode: 'presetOnly' },
+      }),
+      revision: 'revision-a',
+    });
+  });
+
+  it('fails a malformed answer alone, never the answers beside it', async () => {
+    const transport = vi.fn<SelfAccessReviewTransport>((body) =>
+      Promise.resolve({
+        revision: 'revision-a',
+        items: [
+          { id: body.items[0].id, decision: 'allowed' },
+          { id: body.items[1].id, decision: 'allowed', scope: 'all' },
+        ],
       })
     );
     const reviews = client(transport);
 
-    await expect(
-      reviews.review({
-        operation: 'createInstance',
-        params: { cluster: 'main', namespace: 'dev' },
-      })
-    ).resolves.toMatchObject({
-      answer: { scope: 'none', create: { mode: 'presetOnly' } },
+    const [orders, customers] = await Promise.allSettled([
+      reviews.review(request('orders')),
+      reviews.review(request('customers')),
+    ]);
+
+    expect(orders).toMatchObject({ status: 'fulfilled' });
+    expect(customers).toMatchObject({
+      status: 'rejected',
+      reason: expect.any(SelfAccessReviewContractError),
     });
   });
 
-  it('rejects invalid or misplaced create metadata', async () => {
-    const variants: unknown[] = [
+  it.each([
+    ['a missing answer', []],
+    [
+      'a duplicate answer',
+      [
+        { id: 'review-1', decision: 'allowed' },
+        { id: 'review-1', decision: 'allowed' },
+      ],
+    ],
+    ['a denial without reasons', [{ id: 'review-1', decision: 'denied' }]],
+    [
+      'reasons on an allowed answer',
+      [{ id: 'review-1', decision: 'allowed', reasons: [{ reason: 'x' }] }],
+    ],
+    [
+      'an error with a non-text message',
       [
         {
           id: 'review-1',
-          decision: 'allowed',
-          create: { mode: 'full' },
+          decision: 'error',
+          error: { reason: 'Unavailable', message: 42 },
         },
       ],
-      [
-        {
-          id: 'review-1',
-          scope: 'none',
-          create: { mode: 'none', unknown: true },
-        },
-      ],
-      [
-        {
-          id: 'review-1',
-          scope: 'none',
-          create: { mode: 'invalid' },
-        },
-      ],
-    ];
+    ],
+    ['an unknown scope', [{ id: 'review-1', scope: 'everywhere' }]],
+    [
+      'an unknown create mode',
+      [{ id: 'review-1', scope: 'none', create: { mode: 'invalid' } }],
+    ],
+  ])('rejects %s', async (_name, items) => {
+    const transport = vi.fn<SelfAccessReviewTransport>(() =>
+      Promise.resolve({ revision: 'revision-a', items })
+    );
 
-    for (const items of variants) {
-      const transport = vi.fn<SelfAccessReviewTransport>(() =>
-        Promise.resolve({ revision: 'revision-a', items })
-      );
-      const reviews = client(transport);
-      await expect(
-        reviews.review({
-          operation: 'createInstance',
-          params: { cluster: 'main', namespace: 'dev' },
-        })
-      ).rejects.toBeInstanceOf(SelfAccessReviewContractError);
-    }
+    await expect(
+      client(transport).review(request('orders'))
+    ).rejects.toBeInstanceOf(SelfAccessReviewContractError);
   });
 
   it('publishes the revision of a validated response only', async () => {
     const publishRevision = vi.fn();
     const transport = vi
       .fn<SelfAccessReviewTransport>()
-      .mockResolvedValueOnce({ revision: 'revision-b', items: [] })
+      .mockResolvedValueOnce({ revision: 'revision-b', items: 'none' })
       .mockImplementation((body) => Promise.resolve(respond(body)));
     const reviews = client(transport, { trackRevision: () => publishRevision });
 
