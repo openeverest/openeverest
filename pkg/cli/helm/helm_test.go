@@ -17,11 +17,14 @@ package helm
 import (
 	"context"
 	"io"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/action"
+	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	kubefake "helm.sh/helm/v3/pkg/kube/fake"
 )
@@ -66,6 +69,27 @@ func TestHelm_RenderTemplates(t *testing.T) {
 	crds, err := rendered.GetCRDs()
 	require.NoError(t, err)
 	assert.Len(t, crds, 2)
+}
+
+func TestHelm_RenderVendoredEverestChart(t *testing.T) {
+	moduleDir, err := exec.Command(
+		"go", "list", "-m", "-f", "{{.Dir}}",
+		"github.com/openeverest/helm-charts/charts/everest",
+	).Output()
+	require.NoError(t, err)
+
+	ch, err := loader.Load(strings.TrimSpace(string(moduleDir)))
+	require.NoError(t, err)
+
+	_, err = installDryRun(
+		context.Background(),
+		&action.Configuration{},
+		ch,
+		"everest",
+		"everest-system",
+		map[string]any{},
+	)
+	require.NoError(t, err)
 }
 
 func TestHelm_InstallOrUpgrade(t *testing.T) {
