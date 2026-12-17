@@ -41,6 +41,27 @@ vi.mock('hooks/rbac', () => {
   const permissions = { canRead: true, isPermissionsLoading: false };
   return { useRBACPermissions: () => permissions };
 });
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+  isOperationReviewAvailable: () => true,
+  useOperationReview: () => ({
+    isAllowed: true,
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['team-a'],
+    authorizedNamespaces: ['team-a'],
+    isLoading: false,
+    isError: false,
+  }),
+}));
+vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
+  reviewOperation: async () => ({ id: 'use-secret', decision: 'allowed' }),
+}));
 
 vi.mock('hooks/api/monitoring-classes', () => {
   const classes = {

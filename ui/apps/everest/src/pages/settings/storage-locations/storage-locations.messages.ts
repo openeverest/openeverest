@@ -15,6 +15,8 @@
 export const Messages = {
   add: 'Add storage',
   noData: 'No backup storage set up yet.',
+  authorizationUnavailable:
+    "Couldn't verify backup storage access. Please try again.",
   columns: {
     name: 'Name',
     namespace: 'Namespace',

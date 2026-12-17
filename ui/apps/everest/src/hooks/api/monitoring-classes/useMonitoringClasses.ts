@@ -14,7 +14,10 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { getMonitoringClassesFn } from 'api/monitoring-classes';
-import { useRBACPermissions } from 'hooks/rbac';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   MonitoringClass,
@@ -36,15 +39,26 @@ export const useMonitoringClassesForProvider = (
   options?: PerconaQueryOptions<MonitoringClassList, unknown, MonitoringClass[]>
 ) => {
   const cluster = useClusterName();
-  const { canRead } = useRBACPermissions('monitoring-classes');
+  const review = useOperationReview({
+    operation: 'listMonitoringClasses',
+    params: { cluster },
+  });
+  const canRead = isOperationReviewAvailable(review) || review.isError;
 
-  return useQuery<MonitoringClassList, unknown, MonitoringClass[]>({
+  const query = useQuery<MonitoringClassList, unknown, MonitoringClass[]>({
     queryKey: getMonitoringClassesQueryKey(cluster, provider),
     queryFn: () => getMonitoringClassesFn(cluster, provider),
-    select: ({ items = [] }) => items.filter(isMonitoringClassAccepted),
+    select: canRead
+      ? ({ items = [] }) => items.filter(isMonitoringClassAccepted)
+      : () => [],
     ...options,
     enabled: (options?.enabled ?? true) && canRead && !!provider,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : [],
+    isLoading: query.isLoading || review.isLoading,
+  };
 };
 
 // Every installed class, e.g. to name the class of each destination.
@@ -52,13 +66,22 @@ export const useMonitoringClasses = (
   options?: PerconaQueryOptions<MonitoringClassList, unknown, MonitoringClass[]>
 ) => {
   const cluster = useClusterName();
-  const { canRead } = useRBACPermissions('monitoring-classes');
+  const review = useOperationReview({
+    operation: 'listMonitoringClasses',
+    params: { cluster },
+  });
+  const canRead = isOperationReviewAvailable(review) || review.isError;
 
-  return useQuery<MonitoringClassList, unknown, MonitoringClass[]>({
+  const query = useQuery<MonitoringClassList, unknown, MonitoringClass[]>({
     queryKey: getMonitoringClassesQueryKey(cluster, ''),
     queryFn: () => getMonitoringClassesFn(cluster),
-    select: ({ items = [] }) => items,
+    select: canRead ? ({ items = [] }) => items : () => [],
     ...options,
     enabled: (options?.enabled ?? true) && canRead,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : [],
+    isLoading: query.isLoading || review.isLoading,
+  };
 };

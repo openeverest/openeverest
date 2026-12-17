@@ -13,10 +13,16 @@
 // limitations under the License.
 
 import { useMemo } from 'react';
-import { useNamespaces } from 'hooks/api/namespaces/useNamespaces';
 import { useProviders } from 'hooks/api/providers/useProviders';
 import { useInstancesForNamespaces } from 'hooks/api/db-instances/useDbInstanceList';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
+import {
+  isOperationCreateAvailable,
+  isOperationCreateDenied,
+  isOperationCreateUnknown,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { useExtensionCatalog } from 'hooks/api/extension-catalog';
 import { convertDbInstancesPayloadToTableFormat } from '../DbClusterView.utils';
 import { InstanceTableElement } from '../dbClusterView.types';
@@ -24,6 +30,7 @@ import { InstanceTableElement } from '../dbClusterView.types';
 export type DatabasesViewState =
   | { status: 'loading' }
   | { status: 'no-namespaces' }
+  | { status: 'error' }
   | { status: 'empty' }
   | { status: 'table'; rows: InstanceTableElement[] };
 
@@ -33,6 +40,7 @@ export type DatabasesView = {
   providersNamesFilter: { text: string; value: string }[];
   hasCreatePermission: boolean;
   canAddCluster: boolean;
+  hasAuthorizationError: boolean;
 };
 
 // Coordinates the five async sources this page depends on (namespaces,
@@ -41,19 +49,33 @@ export type DatabasesView = {
 // has settled, so the page transitions straight from a neutral skeleton to its
 // final form instead of flashing partial/stale states.
 export const useDatabasesView = (): DatabasesView => {
-  const { data: namespaces = [], isLoading: loadingNamespaces } = useNamespaces(
+  const cluster = useClusterName();
+  const namespaceVisibility = useOperationReview({
+    operation: 'listNamespaces',
+    params: { cluster },
+  });
+  const readReview = useNamespaceOperationReviews((cluster, namespace) => ({
+    operation: 'listInstances',
+    params: { cluster, namespace },
+  }));
+  const createReview = useNamespaceOperationReviews(
+    (cluster, namespace) => ({
+      operation: 'createInstance',
+      params: { cluster, namespace },
+    }),
     {
-      refetchInterval: 10 * 1000,
+      isAvailable: isOperationCreateAvailable,
+      isDenied: isOperationCreateDenied,
+      isUnknown: isOperationCreateUnknown,
     }
   );
-  const { data: providers = [], isLoading: loadingProviders } = useProviders();
-  const { canCreate, isPermissionsLoading } =
-    useNamespacePermissionsForResource('instances');
-  const { isLoading: catalogLoading } = useExtensionCatalog();
-
+  const readableNamespaces = readReview.authorizedNamespaces;
+  const creatableNamespaces = createReview.authorizedNamespaces;
   const instancesResults = useInstancesForNamespaces(
-    namespaces.map((ns) => ({ namespace: ns }))
+    readableNamespaces.map((namespace) => ({ namespace }))
   );
+  const { data: providers = [], isLoading: loadingProviders } = useProviders();
+  const { isLoading: catalogLoading } = useExtensionCatalog();
   const instancesLoading = instancesResults.some(
     (result) => result.queryResult.isLoading
   );
@@ -70,7 +92,7 @@ export const useDatabasesView = (): DatabasesView => {
     [instancesResults]
   );
 
-  const hasCreatePermission = canCreate.length > 0;
+  const hasCreatePermission = creatableNamespaces.length > 0;
   const canAddCluster = hasCreatePermission && providers.length > 0;
 
   const providersNamesFilter = providers.reduce<
@@ -82,12 +104,25 @@ export const useDatabasesView = (): DatabasesView => {
   }, []);
 
   let state: DatabasesViewState;
-  if (instancesLoading || loadingNamespaces) {
+  if (
+    instancesLoading ||
+    namespaceVisibility.isLoading ||
+    readReview.isLoading ||
+    createReview.isLoading
+  ) {
     state = { status: 'loading' };
+  } else if (
+    namespaceVisibility.isError ||
+    instancesResults.some((result) => result.queryResult.isError)
+  ) {
+    state = { status: 'error' };
   } else if (rows.length > 0) {
     state = { status: 'table', rows };
-  } else if (namespaces.length === 0) {
-    state = { status: 'no-namespaces' };
+  } else if (readReview.allNamespaces.length === 0) {
+    state =
+      namespaceVisibility.scope === 'none'
+        ? { status: 'empty' }
+        : { status: 'no-namespaces' };
   } else if (
     // Empty databases branch: hold the neutral skeleton until everything the
     // empty state needs to pick its final form (providers list, plugin-hub
@@ -95,8 +130,7 @@ export const useDatabasesView = (): DatabasesView => {
     // list is genuinely empty rather than a stale pre-create cache.
     !instancesFetchedAfterMount ||
     loadingProviders ||
-    catalogLoading ||
-    isPermissionsLoading
+    catalogLoading
   ) {
     state = { status: 'loading' };
   } else {
@@ -105,9 +139,11 @@ export const useDatabasesView = (): DatabasesView => {
 
   return {
     state,
-    namespaces,
+    namespaces: readableNamespaces,
     providersNamesFilter,
     hasCreatePermission,
     canAddCluster,
+    hasAuthorizationError:
+      readReview.isError || createReview.isError || namespaceVisibility.isError,
   };
 };

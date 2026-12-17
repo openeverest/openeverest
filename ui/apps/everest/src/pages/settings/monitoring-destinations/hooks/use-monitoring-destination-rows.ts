@@ -15,7 +15,7 @@
 import { useMonitoringBindingsForNamespaces } from 'hooks/api/monitoring-bindings';
 import { useMonitoringClasses } from 'hooks/api/monitoring-classes';
 import { useMonitoringDestinationsForNamespaces } from 'hooks/api/monitoring-destinations';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
 import { MonitoringClass } from 'shared-types/monitoring-destinations.types';
 import { toMonitoringDestinationRows } from '../monitoring-destinations.utils';
 
@@ -24,19 +24,26 @@ const NO_CLASSES: MonitoringClass[] = [];
 // The destinations of every namespace the user can read, with the instances
 // using each where the user can read the bindings.
 export const useMonitoringDestinationRows = () => {
-  const destinationPermissions = useNamespacePermissionsForResource(
-    'monitoring-destinations'
+  const destinationPermissions = useNamespaceOperationReviews(
+    (cluster, namespace) => ({
+      operation: 'listMonitoringDestinations',
+      params: { cluster, namespace },
+    })
   );
-  const bindingPermissions = useNamespacePermissionsForResource(
-    'monitoring-bindings'
+  const bindingPermissions = useNamespaceOperationReviews(
+    (cluster, namespace) => ({
+      operation: 'listMonitoringBindings',
+      params: { cluster, namespace },
+    })
   );
-  const { data: classes = NO_CLASSES } = useMonitoringClasses();
+  const { data: classes = NO_CLASSES, isError: classesError } =
+    useMonitoringClasses();
 
-  const readNamespaces = destinationPermissions.canRead;
+  const readNamespaces = destinationPermissions.authorizedNamespaces;
   const destinationResults =
     useMonitoringDestinationsForNamespaces(readNamespaces);
   const bindingResults = useMonitoringBindingsForNamespaces(
-    bindingPermissions.canRead
+    bindingPermissions.authorizedNamespaces
   );
 
   const rows = toMonitoringDestinationRows(
@@ -44,8 +51,9 @@ export const useMonitoringDestinationRows = () => {
       namespace,
       destinations: destinationResults[index]?.data ?? [],
       bindings:
-        bindingResults[bindingPermissions.canRead.indexOf(namespace)]?.data ??
-        [],
+        bindingResults[
+          bindingPermissions.authorizedNamespaces.indexOf(namespace)
+        ]?.data ?? [],
     })),
     classes
   );
@@ -54,7 +62,14 @@ export const useMonitoringDestinationRows = () => {
     rows,
     classes,
     isLoading:
-      destinationPermissions.isPermissionsLoading ||
+      destinationPermissions.isLoading ||
+      bindingPermissions.isLoading ||
       destinationResults.some((result) => result.isLoading),
+    isError:
+      destinationPermissions.isError ||
+      bindingPermissions.isError ||
+      classesError ||
+      destinationResults.some((result) => result.isError) ||
+      bindingResults.some((result) => result.isError),
   };
 };

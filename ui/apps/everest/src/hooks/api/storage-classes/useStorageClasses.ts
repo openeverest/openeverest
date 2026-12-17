@@ -19,6 +19,10 @@ import type {
   StorageClassList,
 } from 'shared-types/kubernetes.types';
 import { sortDefaultStorageClassesFirst } from './storage-classes.utils';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
 
 const getStorageClassesQueryKey = (clusterName: string) =>
   ['storage-classes', clusterName] as const;
@@ -26,12 +30,19 @@ const getStorageClassesQueryKey = (clusterName: string) =>
 const selectStorageClasses = ({ items }: StorageClassList) =>
   sortDefaultStorageClassesFirst(items);
 
-// Not gated on useRBACPermissions: it checks the `<cluster>/*` object, which a
-// role granted only specific classes does not match, while the API already
-// filters the list down to the classes the user may read.
-export const useStorageClassesList = (clusterName: string) =>
-  useQuery<StorageClassList, unknown, StorageClass[]>({
+export const useStorageClassesList = (clusterName: string) => {
+  const review = useOperationReview({
+    operation: 'listStorageClasses',
+    params: { cluster: clusterName },
+  });
+  const query = useQuery<StorageClassList, unknown, StorageClass[]>({
     queryKey: getStorageClassesQueryKey(clusterName),
     queryFn: () => getStorageClassesFn(clusterName),
-    select: selectStorageClasses,
+    select:
+      isOperationReviewAvailable(review) || review.isError
+        ? selectStorageClasses
+        : () => [],
+    enabled: isOperationReviewAvailable(review) || review.isError,
   });
+  return { ...query, isLoading: query.isLoading || review.isLoading };
+};

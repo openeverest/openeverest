@@ -20,6 +20,8 @@ const countInstances = (count: number) =>
 export const Messages = {
   add: 'Add destination',
   noData: 'No monitoring destinations yet',
+  authorizationUnavailable:
+    "Couldn't verify monitoring destination access. Please try again.",
   columns: {
     name: 'Name',
     namespace: 'Namespace',

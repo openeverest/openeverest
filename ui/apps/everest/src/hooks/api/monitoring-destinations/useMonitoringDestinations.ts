@@ -17,7 +17,10 @@ import {
   getMonitoringDestinationFn,
   getMonitoringDestinationsFn,
 } from 'api/monitoring-destinations';
-import { useRBACPermissions } from 'hooks/rbac';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   MonitoringDestination,
@@ -49,18 +52,28 @@ export const useMonitoringDestinations = (
   >
 ) => {
   const cluster = useClusterName();
-  const { canRead } = useRBACPermissions(
-    'monitoring-destinations',
-    `${namespace}/*`
-  );
+  const review = useOperationReview({
+    operation: 'listMonitoringDestinations',
+    params: { cluster, namespace },
+  });
+  const canRead = isOperationReviewAvailable(review) || review.isError;
 
-  return useQuery<MonitoringDestinationList, unknown, MonitoringDestination[]>({
+  const query = useQuery<
+    MonitoringDestinationList,
+    unknown,
+    MonitoringDestination[]
+  >({
     queryKey: getMonitoringDestinationsQueryKey(cluster, namespace),
     queryFn: () => getMonitoringDestinationsFn(cluster, namespace),
-    select: ({ items = [] }) => items,
+    select: canRead ? ({ items = [] }) => items : () => [],
     ...options,
     enabled: (options?.enabled ?? true) && canRead && !!namespace,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : undefined,
+    isLoading: query.isLoading || review.isLoading,
+  };
 };
 
 // The destinations of each namespace, refreshed to follow their status.
@@ -85,11 +98,24 @@ export const useMonitoringDestination = (
   options?: PerconaQueryOptions<MonitoringDestination>
 ) => {
   const cluster = useClusterName();
+  const review = useOperationReview(
+    {
+      operation: 'getMonitoringDestination',
+      params: { cluster, namespace, name },
+    },
+    { enabled: Boolean(namespace && name) }
+  );
+  const canRead = review.isAllowed || review.isError;
 
-  return useQuery<MonitoringDestination>({
+  const query = useQuery<MonitoringDestination>({
     queryKey: getMonitoringDestinationQueryKey(cluster, namespace, name),
     queryFn: () => getMonitoringDestinationFn(cluster, namespace, name),
     ...options,
-    enabled: (options?.enabled ?? true) && !!namespace && !!name,
+    enabled: (options?.enabled ?? true) && !!namespace && !!name && canRead,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : undefined,
+    isLoading: query.isLoading || review.isLoading,
+  };
 };

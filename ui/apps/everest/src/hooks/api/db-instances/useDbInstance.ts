@@ -14,6 +14,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { getDbInstanceFn } from 'api/instanceApi';
+import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { GetDbInstancePayload, Instance } from 'shared-types/api.types';
 
@@ -30,18 +31,27 @@ export const useDbInstance = (
   instanceName: string,
   options?: PerconaQueryOptions<GetDbInstancePayload, unknown, Instance>
 ) => {
-  // TODO implement RBAC
-  // const { canRead } = useRBACPermissions(
-  //     'database-clusters',
-  //     `${namespace}/${dbClusterName}`
-  //   );
-  // TODO change to global use of cluster name during implementing multicluster feature
   const clusterName = 'main';
-
-  return useQuery<GetDbInstancePayload, unknown, Instance>({
+  const review = useOperationReview(
+    {
+      operation: 'getInstance',
+      params: { cluster: clusterName, namespace, instance: instanceName },
+    },
+    { enabled: Boolean(namespace && instanceName) }
+  );
+  const requestEnabled =
+    (options?.enabled ?? true) && Boolean(namespace && instanceName);
+  const query = useQuery<GetDbInstancePayload, unknown, Instance>({
     queryKey: getDbInstanceQueryKey(namespace, instanceName, clusterName),
     queryFn: () => getDbInstanceFn(clusterName, namespace, instanceName),
-    enabled: options?.enabled ?? true /*&& canRead*/,
     ...options,
+    enabled: requestEnabled && (review.isAllowed || review.isError),
   });
+
+  return {
+    ...query,
+    data: review.isDenied ? undefined : query.data,
+    authorizationLoading: review.isLoading,
+    authorizationDenied: review.isDenied,
+  };
 };

@@ -14,7 +14,7 @@
 
 import { useMemo, useState } from 'react';
 import { Add } from '@mui/icons-material';
-import { Button } from '@mui/material';
+import { Alert, Button } from '@mui/material';
 import { Table } from '@percona/ui-lib';
 import { type MRT_ColumnDef } from 'material-react-table';
 import {
@@ -34,7 +34,7 @@ import { BackupStorageRow } from './storage-locations.types';
 type ModalState = { target?: BackupStorageTarget } | undefined;
 
 export const StorageLocations = () => {
-  const { rows, isLoading } = useStorageLocationRows();
+  const { rows, isLoading, isError } = useStorageLocationRows();
   const { createNamespaces } = useBackupStoragePermissions();
   const { mutate: deleteStorage, isPending: isDeleting } =
     useDeleteBackupStorage();
@@ -59,6 +59,11 @@ export const StorageLocations = () => {
 
   return (
     <>
+      {isError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {Messages.authorizationUnavailable}
+        </Alert>
+      )}
       <Table
         getRowId={(row) => `${row.namespace}/${row.name}`}
         tableName="storageLocations"

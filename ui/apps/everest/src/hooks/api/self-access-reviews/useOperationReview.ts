@@ -35,6 +35,8 @@ export interface OperationReview {
   answer?: SelfAccessReviewAnswer;
   decision?: NonNullable<SelfAccessReviewAnswer['decision']>;
   scope?: NonNullable<SelfAccessReviewAnswer['scope']>;
+  // How a createInstance scope lets the caller create, as its own answer.
+  createMode?: NonNullable<SelfAccessReviewAnswer['create']>['mode'];
   isAllowed: boolean;
   canOpenForm: boolean;
   isDenied: boolean;
@@ -56,6 +58,23 @@ export interface OperationReview {
 // needs isAllowed.
 export const isOperationReviewAvailable = (review: OperationReview) =>
   review.canOpenForm || review.scope === 'all' || review.scope === 'some';
+
+// A createInstance scope says how the caller may create: its create mode
+// enables a flow, from a preset only included, even on a none scope.
+export const isOperationCreateAvailable = (review: OperationReview) =>
+  review.createMode === undefined
+    ? isOperationReviewAvailable(review)
+    : review.createMode !== 'none';
+
+export const isOperationCreateDenied = (review: OperationReview) =>
+  review.isDenied || review.createMode === 'none';
+
+// A none scope without a create mode breaks the contract, so it is unknown.
+export const isOperationCreateUnknown = (review: OperationReview) =>
+  review.isError ||
+  (review.answerKind === 'scope' &&
+    review.scope === 'none' &&
+    review.createMode === undefined);
 
 export const toOperationReview = (
   review: SelfAccessReviewState,
@@ -82,6 +101,7 @@ export const toOperationReview = (
     answer,
     decision,
     scope: answer?.scope,
+    createMode: answer?.create?.mode,
     isAllowed: decision === 'allowed',
     canOpenForm: decision === 'allowed' || isConditional,
     isDenied: decision === 'denied',

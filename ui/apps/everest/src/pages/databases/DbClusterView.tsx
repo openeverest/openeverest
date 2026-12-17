@@ -14,7 +14,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Box, Card, CardContent, CardHeader, Stack } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Card,
+  CardContent,
+  CardHeader,
+  Stack,
+} from '@mui/material';
 import { Table } from '@percona/ui-lib';
 import { InstanceStatus } from 'components/instance-status';
 import { type MRT_ColumnDef } from 'material-react-table';
@@ -43,6 +50,7 @@ export const DbClusterView = () => {
     providersNamesFilter,
     hasCreatePermission,
     canAddCluster,
+    hasAuthorizationError,
   } = useDatabasesView();
 
   const columns = useMemo<MRT_ColumnDef<InstanceTableElement>[]>(
@@ -146,6 +154,10 @@ export const DbClusterView = () => {
     return <LoadingPageSkeleton />;
   }
 
+  if (state.status === 'error') {
+    return <Alert severity="error">{Messages.authorizationUnavailable}</Alert>;
+  }
+
   return (
     <Stack
       direction="column"
@@ -153,6 +165,11 @@ export const DbClusterView = () => {
         alignItems: 'center',
       }}
     >
+      {hasAuthorizationError && (
+        <Alert severity="warning" sx={{ mb: 2, width: '100%' }}>
+          {Messages.authorizationPartiallyUnavailable}
+        </Alert>
+      )}
       {dashboardWidgets.length > 0 && (
         <Box
           sx={{
@@ -191,7 +208,8 @@ export const DbClusterView = () => {
         </Box>
       )}
       <Box sx={{ width: '100%' }}>
-        {state.status === 'no-namespaces' ? (
+        {state.status === 'empty' &&
+        hasAuthorizationError ? null : state.status === 'no-namespaces' ? (
           <EmptyStateNamespaces />
         ) : state.status === 'empty' ? (
           <EmptyStateDatabases hasCreatePermission={hasCreatePermission} />

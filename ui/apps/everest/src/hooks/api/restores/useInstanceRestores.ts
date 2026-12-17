@@ -25,7 +25,7 @@ import {
   getInstanceRestoresFn,
 } from 'api/restores';
 import { generateShortUID } from 'utils/generateShortUID';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import {
   CreateRestorePayload,
@@ -76,12 +76,13 @@ export const useInstanceRestores = (
   instanceName: string,
   options?: PerconaQueryOptions<GetRestorePayload, unknown, Restore[]>
 ) => {
-  const { canRead } = useRBACPermissions(
-    'restores',
-    `${namespace}/${instanceName}`
-  );
+  const review = useOperationReview({
+    operation: 'listInstanceRestores',
+    params: { cluster: clusterName, namespace, instance: instanceName },
+  });
+  const canRead = review.isAllowed || review.isError;
 
-  return useQuery<GetRestorePayload, unknown, Restore[]>({
+  const query = useQuery<GetRestorePayload, unknown, Restore[]>({
     queryKey: getRestoresListQueryKey(clusterName, namespace, instanceName),
     queryFn: () => getInstanceRestoresFn(clusterName, namespace, instanceName),
     refetchInterval: 5 * 1000,
@@ -91,6 +92,11 @@ export const useInstanceRestores = (
     enabled: (options?.enabled ?? true) && canRead,
     select: canRead ? (data) => (data.items ?? []).map(mapRestore) : () => [],
   });
+  return {
+    ...query,
+    data: canRead ? query.data : [],
+    isLoading: query.isLoading || review.isLoading,
+  };
 };
 
 export const useDeleteRestore = (

@@ -24,8 +24,12 @@ import { useDatabasePageMode } from '../../../hooks/use-database-page-mode.js';
 import { StepHeader } from '../../steps-old/step-header/step-header.js';
 import { Messages } from './base-step.messages.js';
 import { ImportSourceBanner } from './import-source-banner';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
-import { useNamespaces } from 'hooks/index.ts';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import {
+  isOperationCreateAvailable,
+  isOperationCreateDenied,
+  isOperationCreateUnknown,
+} from 'hooks/api/self-access-reviews/useOperationReview';
 import { FormMode } from 'components/ui-generator/ui-generator.types.js';
 import { useDatabaseFormContext } from 'pages/database-form/database-form-context';
 import { useImportNavigationState } from 'pages/database-form/hooks/use-import-navigation-state';
@@ -38,10 +42,22 @@ import {
 export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   const mode = useDatabasePageMode();
   const importNavigation = useImportNavigationState();
-  // TODO probably we should show only list of available namespaces for provider, needs to be checked
-  const { data: namespaces = [] } = useNamespaces({
-    refetchInterval: 10 * 1000,
-  });
+  const namespaceReview = useNamespaceOperationReviews(
+    (cluster, namespace) => ({
+      operation: 'createInstance',
+      params: { cluster, namespace },
+    }),
+    {
+      enabled: mode !== FormMode.Edit,
+      isAvailable: isOperationCreateAvailable,
+      isDenied: isOperationCreateDenied,
+      isUnknown: isOperationCreateUnknown,
+    }
+  );
+  const namespaces =
+    mode === FormMode.Edit
+      ? namespaceReview.allNamespaces
+      : namespaceReview.authorizedNamespaces;
   const { topologies, hasMultipleTopologies, providerObject } =
     useDatabaseFormContext();
   const importPrefill =
@@ -95,8 +111,6 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   //   dbType === DbType.Mongo &&
   //   !!valid(dbEngineData?.operatorVersion) &&
   //   lt(dbEngineData?.operatorVersion || '', '1.17.0');
-
-  const { isLoading } = useNamespacePermissionsForResource('instances');
 
   // const filteredNamespaces = canCreate.filter((namespace) =>
   //   dbEnginesDataWithNamespaces?.find(
@@ -157,7 +171,7 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
           }}
           name={DbWizardFormFields.k8sNamespace}
           label={Messages.labels.k8sNamespace}
-          loading={isLoading}
+          loading={namespaceReview.isLoading}
           options={namespaces}
           // Restore and import seed from a backup in this namespace.
           disabled={

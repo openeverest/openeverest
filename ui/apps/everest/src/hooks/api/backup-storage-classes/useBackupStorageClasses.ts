@@ -14,7 +14,10 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { getBackupStorageClassesFn } from 'api/backupStorageClasses';
-import { useRBACPermissions } from 'hooks/rbac';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStorageClass } from 'shared-types/backupStorages.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
@@ -25,12 +28,21 @@ export const useBackupStorageClasses = (
   options?: PerconaQueryOptions<BackupStorageClass[]>
 ) => {
   const cluster = useClusterName();
-  const { canRead } = useRBACPermissions('backup-storage-classes');
+  const review = useOperationReview({
+    operation: 'listBackupStorageClasses',
+    params: { cluster },
+  });
+  const canRead = isOperationReviewAvailable(review) || review.isError;
 
-  return useQuery<BackupStorageClass[]>({
+  const query = useQuery<BackupStorageClass[]>({
     queryKey: [BACKUP_STORAGE_CLASSES_QUERY_KEY, cluster],
     queryFn: () => getBackupStorageClassesFn(cluster),
     ...options,
     enabled: (options?.enabled ?? true) && canRead,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : undefined,
+    isLoading: query.isLoading || review.isLoading,
+  };
 };

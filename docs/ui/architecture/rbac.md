@@ -186,12 +186,26 @@ enabled.
 - Scope questions are asked before per-object questions when `scope: some`.
   Review answers expose `decision` and `scope` as separate kinds; a scope is
   never converted into a single-object permission verdict.
+- List surfaces use one review per namespace. `all` and `some` enable the list;
+  the backend still filters its items for `some`, so the UI never reimplements
+  object matching. Create and route questions bind every available param.
+- `createInstance` namespace scopes also expose `create.mode`. `full` and
+  `presetOnly` enable their respective flows even when the ordinary scope is
+  `none`; `none` disables every create flow. Consumers must preserve this
+  operation-specific metadata.
+- Reads go through `useReviewedQuery`: the resource is fetched and rendered only
+  once its review makes it available, or failed. A pending or denied review
+  renders no data, cached or not.
 - Pending controls are never enabled. A stale answer is not pending: while it
   is revalidated, `useOperationReview` keeps acting on it (`isAllowed`,
   `canOpenForm`) and reports `isRevalidating`. Before opening a multi-step
   flow, call `ensureFresh` so the flow opens on a fresh answer only.
 - Denied controls are hidden.
-- A failed review does not trigger the no-access page.
+- A failed review does not trigger the no-access page. A read still proceeds,
+  since its endpoint remains the enforcement and filtering point: a namespace
+  whose list review failed is still fetched. A write control fails closed.
+- A page whose reviews deny the whole list shows one no-access message instead
+  of an empty state; a page with failed reviews warns and shows what it read.
 - `conditional` is form availability, not permission to execute an immediate
   mutation. A fully bound action uses a strict `allowed` decision; a form may
   open for `conditional` and map its conditions to the failed fields on submit.

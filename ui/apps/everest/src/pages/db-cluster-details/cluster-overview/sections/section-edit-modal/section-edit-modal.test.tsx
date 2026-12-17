@@ -58,6 +58,16 @@ const { mutate, mutationOptions, storageClasses } = vi.hoisted(() => {
 vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => storageClasses,
 }));
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+  isOperationReviewAvailable: () => true,
+  useOperationReview: () => ({
+    answerKind: 'scope',
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
 
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
   useUpdateDbInstanceWithConflictRetry: (

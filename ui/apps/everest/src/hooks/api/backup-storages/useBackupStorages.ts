@@ -40,8 +40,12 @@ import {
 } from 'shared-types/backupStorages.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { isSameJsonDocument } from 'utils/json-document';
-import { useNamespaces } from '../namespaces';
 import { useClusterName } from '../useClusterName';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
 
 export const BACKUP_STORAGES_QUERY_KEY = 'backupStorages';
 
@@ -58,16 +62,25 @@ export const getBackupStoragesQueryKey = (
 
 export const useBackupStorages = () => {
   const cluster = useClusterName();
-  const { data: namespaces = [] } = useNamespaces({
-    refetchInterval: 5 * 1000,
-  });
-  return useQueries({
-    queries: namespaces.map((namespace) => ({
+  const namespaceReview = useNamespaceOperationReviews(
+    (reviewCluster, namespace) => ({
+      operation: 'listBackupStorages',
+      params: { cluster: reviewCluster, namespace },
+    })
+  );
+  const queries = useQueries({
+    queries: namespaceReview.authorizedNamespaces.map((namespace) => ({
       queryKey: getBackupStoragesQueryKey(cluster, namespace),
       queryFn: () => getBackupStoragesFn(cluster, namespace),
       refetchInterval: 5 * 1000,
     })),
   });
+  return {
+    results: queries,
+    isLoading:
+      namespaceReview.isLoading || queries.some((query) => query.isLoading),
+    isError: namespaceReview.isError || queries.some((query) => query.isError),
+  };
 };
 
 export const useBackupStoragesByNamespace = (
@@ -76,11 +89,26 @@ export const useBackupStoragesByNamespace = (
   options?: PerconaQueryOptions<BackupStorageCRD[], unknown, BackupStorageCRD[]>
 ) => {
   const cluster = useClusterName();
-  return useQuery<BackupStorageCRD[], unknown, BackupStorageCRD[]>({
+  const review = useOperationReview(
+    {
+      operation: 'listBackupStorages',
+      params: { cluster, namespace },
+    },
+    { enabled: Boolean(namespace) }
+  );
+  const canRead = isOperationReviewAvailable(review) || review.isError;
+  const query = useQuery<BackupStorageCRD[], unknown, BackupStorageCRD[]>({
     queryKey: getBackupStoragesQueryKey(cluster, namespace, filter),
     queryFn: () => getBackupStoragesFn(cluster, namespace, filter),
     ...options,
+    select: canRead ? options?.select : () => [],
+    enabled: (options?.enabled ?? true) && canRead,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : undefined,
+    isLoading: query.isLoading || review.isLoading,
+  };
 };
 
 interface DeleteBackupStorageVariables {
@@ -109,12 +137,25 @@ export const useBackupStorage = (
   options?: PerconaQueryOptions<BackupStorageCRD>
 ) => {
   const cluster = useClusterName();
-  return useQuery<BackupStorageCRD>({
+  const review = useOperationReview(
+    {
+      operation: 'getBackupStorage',
+      params: { cluster, namespace, name },
+    },
+    { enabled: Boolean(namespace && name) }
+  );
+  const query = useQuery<BackupStorageCRD>({
     // Under the namespace's key, so a write to the namespace refreshes it.
     queryKey: [BACKUP_STORAGES_QUERY_KEY, cluster, namespace, name],
     queryFn: () => getBackupStorageFn(cluster, namespace, name),
     ...options,
+    enabled: (options?.enabled ?? true) && (review.isAllowed || review.isError),
   });
+  return {
+    ...query,
+    data: review.isAllowed || review.isError ? query.data : undefined,
+    isLoading: query.isLoading || review.isLoading,
+  };
 };
 
 export interface SaveBackupStorageRequest {

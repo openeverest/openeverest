@@ -33,6 +33,15 @@ vi.mock('hooks/api/namespaces/useNamespaces', () => ({
   })),
 }));
 
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['test-namespace', 'another-namespace'],
+    authorizedNamespaces: ['test-namespace', 'another-namespace'],
+    isLoading: false,
+    isError: false,
+  }),
+}));
+
 vi.mock('hooks/rbac', () => ({
   useRBACPermissions: vi.fn(() => ({
     canRead: true,

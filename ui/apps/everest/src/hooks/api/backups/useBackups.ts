@@ -35,6 +35,10 @@ import {
 } from 'shared-types/backups.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { useRBACPermissions } from 'hooks/rbac';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
 
 export const BACKUPS_QUERY_KEY = 'backups';
 
@@ -72,12 +76,16 @@ export const useBackupsList = (
   instanceName: string,
   options?: PerconaQueryOptions<BackupList, unknown, Backup[]>
 ) => {
-  const { canRead } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
+  const review = useOperationReview(
+    {
+      operation: 'listInstanceBackups',
+      params: { cluster: clusterName, namespace, instance: instanceName },
+    },
+    { enabled: Boolean(namespace && instanceName) }
   );
+  const canRead = isOperationReviewAvailable(review) || review.isError;
 
-  return useQuery<BackupList, unknown, Backup[]>({
+  const query = useQuery<BackupList, unknown, Backup[]>({
     queryKey: getBackupListQueryKey(clusterName, namespace, instanceName),
     queryFn: () => getBackupsListFn(clusterName, namespace, instanceName),
     select: canRead
@@ -88,9 +96,14 @@ export const useBackupsList = (
               backup.spec.origin.instanceRef?.name === instanceName
           )
       : () => [],
-    enabled: (options?.enabled ?? true) && canRead,
     ...options,
+    enabled: (options?.enabled ?? true) && canRead,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : [],
+    isLoading: query.isLoading || review.isLoading,
+  };
 };
 
 export const useNamespaceBackups = (
@@ -98,13 +111,26 @@ export const useNamespaceBackups = (
   namespace: string,
   filter: BackupListFilter,
   options?: PerconaQueryOptions<BackupList, unknown, Backup[]>
-) =>
-  useQuery<BackupList, unknown, Backup[]>({
+) => {
+  const review = useOperationReview({
+    operation: 'listBackups',
+    params: { cluster: clusterName, namespace },
+  });
+  const canRead = isOperationReviewAvailable(review) || review.isError;
+
+  const query = useQuery<BackupList, unknown, Backup[]>({
     queryKey: getNamespaceBackupsQueryKey(clusterName, namespace, filter),
     queryFn: () => getNamespaceBackupsFn(clusterName, namespace, filter),
-    select: ({ items = [] }) => items,
+    select: canRead ? ({ items = [] }) => items : () => [],
     ...options,
+    enabled: (options?.enabled ?? true) && canRead,
   });
+  return {
+    ...query,
+    data: canRead ? query.data : undefined,
+    isLoading: query.isLoading || review.isLoading,
+  };
+};
 
 export const useCreateBackupOnDemand = (
   clusterName: string,
@@ -166,14 +192,23 @@ export const useGetBackup = (
   backupName: string,
   options?: PerconaQueryOptions<GetBackupPayload, unknown, Backup>
 ) => {
-  const { canRead } = useRBACPermissions('backups', `${namespace}/*`);
+  const review = useOperationReview({
+    operation: 'getBackup',
+    params: {
+      cluster: clusterName,
+      namespace,
+      backup: backupName,
+    },
+  });
+  const canRead = isOperationReviewAvailable(review) || review.isError;
 
-  return useQuery<GetBackupPayload, unknown, Backup>({
+  const query = useQuery<GetBackupPayload, unknown, Backup>({
     queryKey: getBackupQueryKey(clusterName, namespace, backupName),
     queryFn: () => getBackupFn(clusterName, namespace, backupName),
-    enabled: (options?.enabled ?? true) && canRead,
     ...options,
+    enabled: (options?.enabled ?? true) && canRead,
   });
+  return { ...query, isLoading: query.isLoading || review.isLoading };
 };
 
 // TODO: PITR is not part of this task — uncomment when working on PITR feature.

@@ -18,14 +18,25 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DbClusterView } from './DbClusterView';
 vi.mock('hooks/api/db-instances/useDbInstanceList');
 
-// NOTE: the mocked hook must return a STABLE reference across renders, like
-// react-query does in production. `useNamespacePermissionsForResource` (used by
-// DbClusterView) derives a `useCallback` from `namespaces`; a fresh array on
-// every render would retrigger its effect -> setState -> re-render loop.
-vi.mock('hooks/api/namespaces/useNamespaces', () => {
-  const result = { data: ['default'], isLoading: false };
-  return { useNamespaces: () => result };
-});
+const scopeResult = vi.hoisted(() => ({
+  allNamespaces: ['default'],
+  authorizedNamespaces: ['default'],
+  isLoading: false,
+  isError: false,
+}));
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => scopeResult,
+}));
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+  isOperationCreateAvailable: () => true,
+  isOperationCreateDenied: () => false,
+  isOperationCreateUnknown: () => false,
+  useOperationReview: () => ({
+    scope: 'all',
+    isLoading: false,
+    isError: false,
+  }),
+}));
 
 vi.mock('hooks/api/providers/useProviders', () => ({
   useProviders: () => ({ data: [] }),

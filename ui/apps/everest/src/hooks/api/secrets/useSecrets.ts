@@ -17,6 +17,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { createSecretFn, deleteSecretFn, getSecretsFn } from 'api/secrets';
 import { Secret, SecretListFilter } from 'shared-types/api.types';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
 
 export const SECRETS_QUERY_KEY = 'secrets';
 
@@ -38,12 +42,25 @@ export const useSecrets = (
   namespace: string,
   filter: SecretListFilter,
   options?: { enabled?: boolean }
-) =>
-  useQuery({
-    ...secretsQuery(cluster, namespace, filter),
-    select: dropTerminating,
-    enabled: (options?.enabled ?? true) && !!cluster && !!namespace,
+) => {
+  const review = useOperationReview({
+    operation: 'listSecrets',
+    params: { cluster, namespace },
   });
+  const query = useQuery({
+    ...secretsQuery(cluster, namespace, filter),
+    select:
+      isOperationReviewAvailable(review) || review.isError
+        ? dropTerminating
+        : () => [],
+    enabled:
+      (options?.enabled ?? true) &&
+      !!cluster &&
+      !!namespace &&
+      (isOperationReviewAvailable(review) || review.isError),
+  });
+  return { ...query, isLoading: query.isLoading || review.isLoading };
+};
 
 // Lists secrets outside render through the useSecrets cache.
 export const useFetchSecrets = (cluster: string) => {

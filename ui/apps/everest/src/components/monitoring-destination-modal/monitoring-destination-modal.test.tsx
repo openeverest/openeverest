@@ -79,6 +79,50 @@ vi.mock('hooks/rbac', async (importOriginal) => {
     useRBACCheck: () => rbacMocks.check,
   };
 });
+const authorizedNamespaceReview = vi.hoisted(() => ({
+  allNamespaces: ['team-a'],
+  authorizedNamespaces: ['team-a'],
+  isLoading: false,
+  isError: false,
+}));
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => authorizedNamespaceReview,
+}));
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+  isOperationReviewAvailable: () => true,
+  useOperationReview: () => ({
+    isAllowed: true,
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
+// useCanUseSecret asks again right before a save.
+vi.mock(
+  'hooks/api/self-access-reviews/useSelfAccessReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useSelfAccessReview')
+    >()),
+    useFreshSelfAccessReview:
+      () =>
+      async (request: {
+        operation: string;
+        params?: { namespace?: string; name?: string };
+      }) => {
+        const allowed = await rbacMocks.check(
+          'use',
+          'secrets',
+          `${request.params?.namespace}/${request.params?.name}`
+        );
+        return {
+          id: request.operation,
+          decision: allowed ? 'allowed' : 'denied',
+        };
+      },
+  })
+);
 
 const conflict = new AxiosError('exists', '409', undefined, undefined, {
   status: 409,

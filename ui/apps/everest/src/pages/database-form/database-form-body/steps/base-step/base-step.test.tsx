@@ -32,17 +32,19 @@ import {
 } from 'pages/database-form/database-form-schema';
 import { z } from 'zod';
 
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['test-namespace', 'another-namespace'],
+    authorizedNamespaces: ['test-namespace', 'another-namespace'],
+    isLoading: false,
+    isError: false,
+  }),
+}));
+
 vi.mock('hooks/api/namespaces/useNamespaces', () => ({
   useNamespaces: vi.fn(() => ({
     data: ['test-namespace', 'another-namespace'],
     isLoading: false,
-  })),
-}));
-
-vi.mock('hooks/rbac', () => ({
-  useNamespacePermissionsForResource: vi.fn(() => ({
-    isLoading: false,
-    canCreate: ['test-namespace', 'another-namespace'],
   })),
 }));
 
