@@ -152,7 +152,7 @@ export interface paths {
          *     Any authenticated caller may ask about itself; no grant is needed.
          *     The answers are advisory: every request is still authorized when it is made.
          *
-         *     An item names an `operation`, an `operationId` of this API or one of the pseudo-operations for actions with no endpoint of their own (`useSecret`, `usePlugin`, `readEvents`), and its `params`:
+         *     An item names an `operation`, an `operationId` of this API or one of the pseudo-operations for actions with no endpoint of their own (`useSecret`, `usePlugin`, `createPlugin`, `readEvents`), and its `params`:
          *     - the operation's path parameters;
          *     - `name`, for a create;
          *     - the role-named body fields the operation declares: `instance`, or `storage` for an External backup, as the owner; `sourceInstance`, and `sourceBackup` when the source is a backup, as the source of a clone or restore; `instancePreset` or `clusterInstancePreset` for a preset.
@@ -1386,7 +1386,7 @@ export interface components {
              */
             id: string;
             /**
-             * @description An `operationId` of this API, or a pseudo-operation for an action with no endpoint of its own: `useSecret`, `usePlugin` or `readEvents`.
+             * @description An `operationId` of this API, or a pseudo-operation for an action with no endpoint of its own: `useSecret`, `usePlugin`, `createPlugin` or `readEvents`.
              *     An operation the server does not know is answered in place with `decision: error`.
              * @example deleteBackup
              */

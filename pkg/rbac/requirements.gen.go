@@ -1235,6 +1235,18 @@ var Operations = []Operation{
 //nolint:gochecknoglobals // generated table
 var PseudoOperations = []Operation{
 	{
+		ID:       "createPlugin",
+		Kind:     KindPseudoOperation,
+		Access:   AccessGranted,
+		Resource: "plugins",
+		Action:   "create",
+		Object:   ObjectTemplate{{Param: "cluster"}, {Param: "name"}},
+		Params: []Param{
+			{Name: "cluster", In: FromReview},
+			{Name: "name", In: FromReview},
+		},
+	},
+	{
 		ID:             "readEvents",
 		Kind:           KindPseudoOperation,
 		Access:         AccessGranted,

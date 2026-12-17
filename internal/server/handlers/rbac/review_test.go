@@ -25,9 +25,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
@@ -650,6 +652,179 @@ func TestReview_DelegatedToken(t *testing.T) {
 			t.Parallel()
 
 			got := r.review(t.Context(), api.SelfAccessReviewItem{Id: "item", Operation: tt.operation, Params: &tt.params})
+			assert.Equal(t, tt.want, gotAnswer(t, got.answer))
+		})
+	}
+}
+
+// TestReview_CreatePlugin checks createPlugin, which Plugin Hub asks with
+// only the cluster bound and installs only on an all scope: a grant on
+// every plugin of the cluster.
+func TestReview_CreatePlugin(t *testing.T) {
+	t.Parallel()
+
+	policy := newPolicy(
+		"p, role:admin, *, *, *",
+		"p, role:installer, plugins, create, prod/*",
+		"p, role:narrow, plugins, create, prod/foo",
+		"p, role:plugin-user, plugins, use, prod/*",
+		"p, role:staging, plugins, create, staging/*",
+		"g, admin, role:admin",
+		"g, installer, role:installer",
+		"g, narrow, role:narrow",
+		"g, plugin-user, role:plugin-user",
+		"g, staging, role:staging",
+	)
+	hub := func(subject string, declared ...plugintoken.Permission) rbac.User {
+		return rbac.User{Subject: subject, Kind: rbac.PrincipalDelegated, Actor: "plugin:main/plugin-hub", ActorPermissions: declared}
+	}
+	declaresCreate := plugintoken.Permission{Resource: rbac.ResourcePlugins, Verb: rbac.ActionCreate}
+	declaresUse := plugintoken.Permission{Resource: rbac.ResourcePlugins, Verb: rbac.ActionUse}
+	notDeclared := denied(handlers.Cause{
+		Reason:   handlers.ReasonPluginTokenDenied,
+		Message:  "plugin:main/plugin-hub does not declare plugins:create for the tokens it calls with",
+		Required: []handlers.Requirement{handlers.NewRequirement("plugins", "create", "prod/foo")},
+	})
+	tests := []struct {
+		name     string
+		user     rbac.User
+		disabled bool
+		params   map[string]string
+		want     wantAnswer
+	}{
+		{
+			name:   "admin, the cluster",
+			user:   rbac.User{Subject: "admin"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:   "a grant on every plugin of the cluster",
+			user:   rbac.User{Subject: "installer"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:   "a grant on one plugin, the cluster",
+			user:   rbac.User{Subject: "narrow"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeSome),
+		},
+		{
+			name:   "a grant on one plugin, that plugin",
+			user:   rbac.User{Subject: "narrow"},
+			params: params("cluster", "prod", "name", "foo"),
+			want:   allowed(),
+		},
+		{
+			name:   "a grant on one plugin, another plugin",
+			user:   rbac.User{Subject: "narrow"},
+			params: params("cluster", "prod", "name", "bar"),
+			want:   denied(missing("", "plugins", "create", "prod/bar")),
+		},
+		{
+			name:   "a grant in another cluster",
+			user:   rbac.User{Subject: "staging"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "use is not create",
+			user:   rbac.User{Subject: "plugin-user"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "no grant, the cluster",
+			user:   rbac.User{Subject: "nobody"},
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "no grant, a plugin",
+			user:   rbac.User{Subject: "nobody"},
+			params: params("cluster", "prod", "name", "foo"),
+			want:   denied(missing("", "plugins", "create", "prod/foo")),
+		},
+		{
+			name:   "a token declaring create, for an admin",
+			user:   hub("admin", declaresCreate),
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:   "a token declaring create, for a user with no grant",
+			user:   hub("nobody", declaresCreate),
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "a token not declaring create, for an admin",
+			user:   hub("admin", declaresUse),
+			params: params("cluster", "prod"),
+			want:   scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:   "a token not declaring create, for an admin, a plugin",
+			user:   hub("admin", declaresUse),
+			params: params("cluster", "prod", "name", "foo"),
+			want:   notDeclared,
+		},
+
+		// With RBAC disabled every user may do everything, but a token
+		// may still do only what its plugin declared.
+		{
+			name:     "RBAC disabled, no grant, the cluster",
+			user:     rbac.User{Subject: "nobody"},
+			disabled: true,
+			params:   params("cluster", "prod"),
+			want:     scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:     "RBAC disabled, no grant, a plugin",
+			user:     rbac.User{Subject: "nobody"},
+			disabled: true,
+			params:   params("cluster", "prod", "name", "foo"),
+			want:     allowed(),
+		},
+		{
+			name:     "RBAC disabled, a token declaring create",
+			user:     hub("nobody", declaresCreate),
+			disabled: true,
+			params:   params("cluster", "prod"),
+			want:     scoped(api.SelfAccessReviewAnswerScopeAll),
+		},
+		{
+			name:     "RBAC disabled, a token not declaring create",
+			user:     hub("nobody", declaresUse),
+			disabled: true,
+			params:   params("cluster", "prod"),
+			want:     scoped(api.SelfAccessReviewAnswerScopeNone),
+		},
+		{
+			name:     "RBAC disabled, a token not declaring create, a plugin",
+			user:     hub("nobody", declaresUse),
+			disabled: true,
+			params:   params("cluster", "prod", "name", "foo"),
+			want:     notDeclared,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cm := newConfigMapPolicy(policy)
+			if tt.disabled {
+				cm.Data["enabled"] = "false"
+			}
+			k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(
+				fakeclient.NewClientBuilder().WithScheme(kubernetes.CreateScheme()).WithObjects(cm).Build(),
+			)
+			authorizer, err := rbac.NewAuthorizer(t.Context(), k, zap.NewNop().Sugar())
+			require.NoError(t, err)
+			r := &reviewer{authorizer: authorizer, user: tt.user}
+
+			got := r.review(t.Context(), api.SelfAccessReviewItem{Id: "item", Operation: "createPlugin", Params: &tt.params})
 			assert.Equal(t, tt.want, gotAnswer(t, got.answer))
 		})
 	}
