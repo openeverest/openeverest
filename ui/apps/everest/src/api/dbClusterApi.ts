@@ -15,7 +15,6 @@
 // limitations under the License.
 import { DbCluster, GetDbClusterPayload } from 'shared-types/dbCluster.types';
 import { api } from './api';
-import { DBClusterComponentsList } from 'shared-types/components.types';
 
 export const updateDbClusterFn = async (
   dbClusterName: string,
@@ -61,16 +60,6 @@ export const deleteDbClusterFn = async (
   const params = deletionPolicy ? `?deletionPolicy=${deletionPolicy}` : '';
   const response = await api.delete<DbCluster>(
     `namespaces/${namespace}/database-clusters/${dbClusterName}${params}`
-  );
-  return response.data;
-};
-
-export const getDBClusterComponentsListFn = async (
-  namespace: string,
-  dbClusterName: string
-) => {
-  const response = await api.get<DBClusterComponentsList>(
-    `namespaces/${namespace}/database-clusters/${dbClusterName}/components`
   );
   return response.data;
 };

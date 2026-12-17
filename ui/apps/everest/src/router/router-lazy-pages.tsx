@@ -108,45 +108,8 @@ export const NamespaceDetails = lazy(
 
 export const Restores = lazy(() => import('pages/db-cluster-details/restores'));
 
-export const Components = lazy(
-  () => import('pages/db-cluster-details/components')
-);
-
-export const Logs = lazy(
-  () => import('pages/db-cluster-details/component-logs/component-logs')
-);
-
 export const LoginCallbackLoader = lazy(
   () => import('components/login-callback/LoginCallbackLoader')
 );
 
 export const Logout = lazy(() => import('pages/logout'));
-
-export const Policies = lazy(() => import('pages/settings/policies/policies'));
-
-export const PoliciesList = lazy(
-  () => import('pages/settings/policies/pod-scheduling-policies/policies-list')
-);
-
-export const PolicyDetails = lazy(
-  () => import('pages/settings/policies/pod-scheduling-policies/policy-details')
-);
-
-export const LoadBalancerConfiguration = lazy(
-  () => import('pages/settings/policies/load-balancer-configuration')
-);
-
-export const LoadBalancerConfigDetails = lazy(
-  () =>
-    import(
-      'pages/settings/policies/load-balancer-configuration/load-balancer-config-detials/load-balancer-config-detials'
-    )
-);
-
-export const SettingsPoliciesRouter = lazy(
-  () => import('pages/settings/settings-policies-router')
-);
-
-export const SplitHorizon = lazy(
-  () => import('pages/settings/policies/split-horizon')
-);

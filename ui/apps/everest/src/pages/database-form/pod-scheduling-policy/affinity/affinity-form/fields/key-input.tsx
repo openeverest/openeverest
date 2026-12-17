@@ -16,7 +16,7 @@ import { TextInput } from '@percona/ui-lib';
 import { SxProps, Theme } from '@mui/material';
 import { AffinityFormFields } from '../affinity-form.types';
 import { AffinityType } from 'shared-types/affinity.types';
-import { Messages } from '../../affinity-form-dialog.messages';
+import { Messages } from '../affinity-form.messages';
 
 interface KeyInputProps {
   affinityType: AffinityType;

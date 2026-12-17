@@ -24,30 +24,20 @@ import { DbInstanceContextProvider } from 'pages/db-cluster-details/dbCluster.co
 import {
   Backups,
   InstanceOverview,
-  // Components,
   DatabasePage,
   DatabaseImportPage,
   IdentityPage,
   DbDetails,
   DbClusterView,
-  // LoadBalancerConfigDetails,
-  // LoadBalancerConfiguration,
   Login,
   LoginCallbackLoader,
   Logout,
-  // Logs,
   MonitoringDestinations,
   NamespaceDetails,
   Namespaces,
   NoMatch,
-  // Policies,
-  // PoliciesList,
-  // PolicyDetails,
-  // Restores,
   Restores,
   Settings,
-  // SettingsPoliciesRouter,
-  // SplitHorizon,
   StorageLocations,
   UIGeneratorBuilder,
 } from './router-lazy-pages';
@@ -110,18 +100,10 @@ const router = createBrowserRouter([
             path: DBClusterDetailsTabs.overview,
             element: withSuspense(<InstanceOverview />),
           },
-          // {
-          //   path: DBClusterDetailsTabs.components,
-          //   element: withSuspense(<Components />),
-          // },
           {
             path: DBClusterDetailsTabs.restores,
             element: withSuspense(<Restores />),
           },
-          // {
-          //   path: DBClusterDetailsTabs.logs,
-          //   element: withSuspense(<Logs />),
-          // },
           // Catch-all for plugin-contributed clusterDetailTab extensions.
           {
             path: ':tabs',
@@ -149,10 +131,6 @@ const router = createBrowserRouter([
             path: SettingsTabs.namespaces,
             element: withSuspense(<Namespaces />),
           },
-          // {
-          //   path: SettingsTabs.policies,
-          //   element: withSuspense(<Policies />),
-          // },
           // Catch-all for plugin-contributed settingsPanel extensions.
           {
             path: ':tabs',
@@ -164,36 +142,6 @@ const router = createBrowserRouter([
         path: 'plugin-developer',
         element: withSuspense(<UIGeneratorBuilder />),
       },
-      // {
-      //   path: '/settings/policies/details',
-      //   element: withSuspense(<SettingsPoliciesRouter />),
-      //   children: [
-      //     {
-      //       path: 'pod-scheduling',
-      //       element: withSuspense(<PoliciesList />),
-      //     },
-      //     {
-      //       path: 'pod-scheduling/:name',
-      //       element: withSuspense(<PolicyDetails />),
-      //     },
-      //     {
-      //       path: 'load-balancer-configuration',
-      //       element: withSuspense(<LoadBalancerConfiguration />),
-      //     },
-      //     {
-      //       path: 'load-balancer-configuration/:configName',
-      //       element: withSuspense(<LoadBalancerConfigDetails />),
-      //     },
-      //     {
-      //       path: 'split-horizon',
-      //       element: withSuspense(<SplitHorizon />),
-      //     },
-      //     {
-      //       index: true,
-      //       element: <Navigate to="pod-scheduling" replace />,
-      //     },
-      //   ],
-      // },
       {
         path: '/settings/namespaces/:namespace',
         element: withSuspense(<NamespaceDetails />),
