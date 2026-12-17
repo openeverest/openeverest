@@ -51,6 +51,7 @@ func TestSentinelsAreInvalidReferences(t *testing.T) {
 		referents.ErrBackupClassIncompatible,
 		referents.ErrBackupStorageIncompatible,
 		referents.ErrBackupTargetUnsupported,
+		referents.ErrInstanceStopped,
 	} {
 		t.Run(sentinel.Error(), func(t *testing.T) {
 			t.Parallel()
@@ -60,6 +61,19 @@ func TestSentinelsAreInvalidReferences(t *testing.T) {
 			require.ErrorIs(t, err, sentinel)
 		})
 	}
+}
+
+func TestValidateInstanceNotStopped(t *testing.T) {
+	t.Parallel()
+
+	in := &corev1alpha1.Instance{}
+	in.Name = "db"
+	require.NoError(t, referents.ValidateInstanceNotStopped(in))
+
+	in.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
+	err := referents.ValidateInstanceNotStopped(in)
+	require.ErrorIs(t, err, referents.ErrInstanceStopped)
+	assert.Contains(t, err.Error(), "db")
 }
 
 func TestRestoreStreamInstanceName(t *testing.T) {
