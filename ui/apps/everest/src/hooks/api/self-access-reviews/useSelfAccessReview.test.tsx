@@ -279,6 +279,24 @@ describe('useSelfAccessReview', () => {
     expect(server.requests).toBe(2);
   });
 
+  it('does not ask again when it first learns the revision', async () => {
+    server.holding = true;
+    const { result } = renderReview();
+    await waitFor(() => expect(server.held).toHaveLength(1));
+
+    // An ordinary response tells the client its revision before the review
+    // that is already in flight comes back for that same revision.
+    server.holding = false;
+    await headerRevision('revision-a');
+    await act(async () => server.held[0].release());
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+
+    expect(server.requests).toBe(1);
+  });
+
   it('keeps a stale answer in effect while it is revalidated', async () => {
     const { result } = renderReview();
     await waitFor(() =>
