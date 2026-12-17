@@ -311,6 +311,67 @@ describe('FormDialog', () => {
     );
   });
 
+  it('allows retrying a valid form with only an authorization error', async () => {
+    const error = new AxiosError('Forbidden', '403', undefined, undefined, {
+      data: {
+        reason: 'Forbidden',
+        causes: [
+          {
+            reason: 'MissingPermission',
+            field: 'name',
+            message: 'You cannot save this name.',
+          },
+        ],
+      },
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+    const onSubmit = vi.fn();
+    const RetryDialog = () => {
+      const [submissionError, setSubmissionError] = useState<unknown>(error);
+      return (
+        <FormDialog
+          isOpen
+          closeModal={vi.fn()}
+          headerMessage="Edit"
+          onSubmit={() => {
+            onSubmit();
+            setSubmissionError(undefined);
+          }}
+          schema={schema}
+          defaultValues={defaultValues}
+        >
+          {(methods) => (
+            <>
+              <AuthorizationFormError
+                methods={methods}
+                error={submissionError}
+                fieldPaths={nameFieldPaths}
+              />
+              <TextInput name={DataFields.name} label="Name" isRequired />
+            </>
+          )}
+        </FormDialog>
+      );
+    };
+
+    render(<RetryDialog />);
+
+    expect(await screen.findByText('You cannot save this name.')).toBeVisible();
+    const submit = screen.getByTestId('form-dialog-create');
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(
+        screen.queryByText('You cannot save this name.')
+      ).not.toBeInTheDocument()
+    );
+  });
+
   it('shows an unmapped 403 at dialog level', async () => {
     const error = new AxiosError('Forbidden', '403', undefined, undefined, {
       data: {

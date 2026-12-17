@@ -88,6 +88,7 @@ import {
   buildPresetCreateArgs,
 } from './preset-selection';
 import { buildDatabaseFormAuthorizationError } from './authorization-error.utils';
+import { focusAuthorizationField } from 'components/form-dialog/authorization-form-error/authorization-form-error.utils';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -185,6 +186,8 @@ export const DatabasePage = () => {
   const latestDataRef = useRef<UnknownRecord | null>(null);
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [authorizationErrors, setAuthorizationErrors] = useState<string[]>([]);
+  const [authorizationFocusField, setAuthorizationFocusField] =
+    useState<Path<DbWizardType>>();
 
   const { mutate: createInstance, isPending: isCreating } =
     useCreateDbInstance();
@@ -415,6 +418,7 @@ export const DatabasePage = () => {
 
     clearErrors();
     setAuthorizationErrors(mapped.messages);
+    let firstRegisteredField: Path<DbWizardType> | undefined;
     mapped.fieldErrors.forEach(({ field, message }) => {
       const isRenderedField = (
         candidate: string
@@ -422,6 +426,7 @@ export const DatabasePage = () => {
       const registeredField = engine.targetToFieldMap[field] ?? field;
       if (isRenderedField(registeredField)) {
         methods.setError(registeredField, { type: 'server', message });
+        firstRegisteredField ??= registeredField;
       }
     });
 
@@ -431,7 +436,28 @@ export const DatabasePage = () => {
     if (errorStepIds[0]) {
       nav.goTo(errorStepIds[0]);
     }
+    setAuthorizationFocusField(firstRegisteredField);
   };
+
+  useEffect(() => {
+    if (
+      authorizationFocusField === undefined ||
+      engine.fieldToStepMap[authorizationFocusField] !== nav.activeStepId
+    ) {
+      return;
+    }
+    const frame = focusAuthorizationField(
+      authorizationFocusField,
+      methods.setFocus,
+      () => setAuthorizationFocusField(undefined)
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [
+    authorizationFocusField,
+    engine.fieldToStepMap,
+    methods.setFocus,
+    nav.activeStepId,
+  ]);
 
   // Error step routing
   const validStepIds = useMemo(
@@ -501,6 +527,7 @@ export const DatabasePage = () => {
   const onSubmit: SubmitHandler<DbWizardType> = (data) => {
     clearErrors();
     setAuthorizationErrors([]);
+    setAuthorizationFocusField(undefined);
     // Preset mode: create straight from the selected preset spec (one-click),
     // bypassing the wizard's field-by-field spec build. Never fall through to a
     // manual create while a preset is picked but its spec is not yet loaded.

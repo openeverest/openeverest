@@ -15,11 +15,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { FieldValues, Path, UseFormReturn } from 'react-hook-form';
 import { renderAuthorizationError } from 'utils/authorization-errors/authorization-errors';
-
-const findFieldAnchor = (field: string) =>
-  Array.from(
-    document.querySelectorAll<HTMLElement>('[data-authorization-field]')
-  ).find((element) => element.dataset.authorizationField === field);
+import { focusAuthorizationField } from './authorization-form-error.utils';
 
 interface UseAuthorizationFormErrorOptions<T extends FieldValues> {
   methods: UseFormReturn<T>;
@@ -92,18 +88,8 @@ export const useAuthorizationFormError = <T extends FieldValues>({
     ownedFields.current = nextOwnedFields;
     const firstField = authorizationError.fieldErrors[0]?.field;
     if (firstField) {
-      requestAnimationFrame(() => {
-        setFocus(firstField);
-        const anchor = findFieldAnchor(firstField);
-        if (
-          anchor &&
-          document.activeElement !== anchor &&
-          !anchor.contains(document.activeElement)
-        ) {
-          anchor.focus();
-          anchor.scrollIntoView?.({ block: 'center' });
-        }
-      });
+      const frame = focusAuthorizationField(firstField, setFocus);
+      return () => cancelAnimationFrame(frame);
     }
   }, [authorizationError, clearErrors, setError, setFocus]);
 
