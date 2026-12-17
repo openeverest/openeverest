@@ -192,6 +192,25 @@ describe('useOperationReview', () => {
     await waitFor(() => expect(result.current.isDenied).toBe(true));
   });
 
+  it('does not share a pre-open request with ensureFresh', async () => {
+    const { result } = renderOperationReview();
+    await waitFor(() => expect(result.current.isAllowed).toBe(true));
+
+    server.holding = true;
+    act(() => updateAuthorizationReviewRevision('revision-b', 'http-response'));
+    await waitFor(() => expect(server.held).toHaveLength(1));
+
+    server.holding = false;
+    server.answer = { decision: 'denied', reasons: [{ reason: 'Forbidden' }] };
+    let fresh: unknown;
+    await act(async () => {
+      fresh = await result.current.ensureFresh();
+    });
+
+    expect(fresh).toMatchObject({ decision: 'denied' });
+    expect(server.requests).toBe(3);
+  });
+
   it('treats an item error as unknown, not denied', async () => {
     server.answer = {
       decision: 'error',
