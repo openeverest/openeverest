@@ -13,8 +13,13 @@
 // limitations under the License.
 
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
+import { SelfAccessReviewAnswerError } from 'utils/self-access-reviews/self-access-reviews.errors';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
-import { useSelfAccessReview } from './useSelfAccessReview';
+import {
+  useFreshSelfAccessReview,
+  useSelfAccessReview,
+  type SelfAccessReviewState,
+} from './useSelfAccessReview';
 
 interface UseOperationReviewOptions {
   enabled?: boolean;
@@ -23,11 +28,10 @@ interface UseOperationReviewOptions {
 export type OperationReviewAnswerKind = 'none' | 'decision' | 'scope';
 
 export interface OperationReview {
-  state: 'idle' | 'loading' | 'revalidating' | 'authoritative' | 'error';
+  state: SelfAccessReviewState['state'];
   answerKind: OperationReviewAnswerKind;
+  // The answer in effect: fresh, or stale while it is revalidated.
   answer?: SelfAccessReviewAnswer;
-  previousAnswer?: SelfAccessReviewAnswer;
-  effectiveAnswer?: SelfAccessReviewAnswer;
   decision?: NonNullable<SelfAccessReviewAnswer['decision']>;
   scope?: NonNullable<SelfAccessReviewAnswer['scope']>;
   isAllowed: boolean;
@@ -37,8 +41,11 @@ export interface OperationReview {
   isLoading: boolean;
   isRevalidating: boolean;
   isError: boolean;
-  transportError?: Error;
-  answerError?: SelfAccessReviewAnswer['error'];
+  // The review failed, or its revalidation did while the stale answer stays.
+  error?: Error;
+  answerError?: NonNullable<SelfAccessReviewAnswer['error']>;
+  // Asks the server again; call it before opening a multi-step flow.
+  ensureFresh: () => Promise<SelfAccessReviewAnswer>;
 }
 
 export const useOperationReview = (
@@ -46,41 +53,41 @@ export const useOperationReview = (
   { enabled = true }: UseOperationReviewOptions = {}
 ): OperationReview => {
   const review = useSelfAccessReview(request, enabled);
-  const answer = review.state === 'authoritative' ? review.answer : undefined;
-  const previousAnswer =
-    review.state === 'revalidating' || review.state === 'error'
-      ? review.previousAnswer
-      : undefined;
-  const effectiveAnswer =
-    review.state === 'revalidating' ? previousAnswer : answer;
-  const answerKind: OperationReviewAnswerKind =
-    effectiveAnswer?.decision !== undefined
-      ? 'decision'
-      : effectiveAnswer?.scope !== undefined
-        ? 'scope'
-        : 'none';
-  const decision = effectiveAnswer?.decision;
-  const scope = effectiveAnswer?.scope;
-  const answerError = effectiveAnswer?.error;
-  const state = decision === 'error' ? 'error' : review.state;
+  const fresh = useFreshSelfAccessReview();
+  const answer = review.state === 'answered' ? review.answer : undefined;
+  const error =
+    review.state === 'error'
+      ? review.error
+      : review.state === 'answered'
+        ? review.revalidationError
+        : undefined;
+  const decision = answer?.decision;
   const isConditional = decision === 'conditional';
 
   return {
-    state,
-    answerKind,
+    state: review.state,
+    answerKind:
+      decision !== undefined
+        ? 'decision'
+        : answer?.scope !== undefined
+          ? 'scope'
+          : 'none',
     answer,
-    previousAnswer,
-    effectiveAnswer,
     decision,
-    scope,
+    scope: answer?.scope,
     isAllowed: decision === 'allowed',
     canOpenForm: decision === 'allowed' || isConditional,
     isDenied: decision === 'denied',
     isConditional,
-    isLoading: state === 'loading',
-    isRevalidating: state === 'revalidating',
-    isError: state === 'error',
-    transportError: review.state === 'error' ? review.error : undefined,
-    answerError: decision === 'error' ? answerError : undefined,
+    isLoading: review.state === 'loading',
+    isRevalidating: review.state === 'answered' && review.isRevalidating,
+    isError: review.state === 'error',
+    error,
+    answerError:
+      review.state === 'error' &&
+      review.error instanceof SelfAccessReviewAnswerError
+        ? review.error.answer.error
+        : undefined,
+    ensureFresh: () => fresh(request),
   };
 };
