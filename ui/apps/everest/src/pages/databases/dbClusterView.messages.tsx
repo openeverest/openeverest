@@ -17,6 +17,12 @@
 import { InstanceTone } from 'shared-types/instance.types';
 
 export const Messages = {
+  authorizationUnavailable:
+    "Couldn't verify instance access. Please try again.",
+  authorizationPartiallyUnavailable:
+    "Some namespaces couldn't be checked for access. The available data is still shown.",
+  noAccess:
+    "You don't have access to instances in any namespace. Ask your administrator for access.",
   createDatabase: 'Create',
   statusFilter: {
     error: 'Error',

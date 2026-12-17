@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { DbClusterDetails } from './db-cluster-details';
 import { DbInstanceContext } from './dbCluster.context';
@@ -23,6 +23,7 @@ import {
 } from './status-alert/status-alert.messages';
 import type { Instance } from 'shared-types/api.types';
 import type { InstanceCondition } from 'shared-types/instance.types';
+import { Messages } from './db-cluster-details.messages';
 
 vi.mock('components/db-actions/db-actions', () => ({
   default: () => <div data-testid="db-actions" />,
@@ -75,13 +76,17 @@ const crashLoop = (stalled: boolean) => [
   condition('NeedsAttention', 'True', 'CrashLoopBackOff', CRASH_LOOP_MESSAGE),
 ];
 
-const renderDetails = (instance: Instance) => {
+const renderDetails = (
+  instance: Instance,
+  context: Partial<DbInstanceContextProps> = {}
+) => {
   const value: DbInstanceContextProps = {
     instance,
     isLoading: false,
     instanceDeleted: false,
     canReadCredentials: true,
     isCredentialsPermissionLoading: false,
+    ...context,
   };
 
   return render(
@@ -103,6 +108,26 @@ const renderDetails = (instance: Instance) => {
 };
 
 describe('DbClusterDetails', () => {
+  it('does not render details when the getInstance review denies access', () => {
+    renderDetails(instanceWith([]), { authorizationDenied: true });
+
+    expect(screen.queryByTestId('db-actions')).not.toBeInTheDocument();
+    expect(screen.queryByText('Overview content')).not.toBeInTheDocument();
+  });
+
+  it('offers retry instead of NoMatch for a resource load failure', () => {
+    const reloadInstance = vi.fn();
+    renderDetails(instanceWith([]), {
+      instance: undefined,
+      resourceUnavailable: true,
+      reloadInstance,
+    });
+
+    expect(screen.getByText(Messages.instanceUnavailable)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: Messages.retry }));
+    expect(reloadInstance).toHaveBeenCalledTimes(1);
+  });
+
   it('says in the header that an Instance being upgraded is still available', () => {
     renderDetails(
       instanceWith([

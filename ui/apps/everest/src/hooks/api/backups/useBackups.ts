@@ -12,11 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {
-  useMutation,
-  UseMutationOptions,
-  useQuery,
-} from '@tanstack/react-query';
+import { useMutation, UseMutationOptions } from '@tanstack/react-query';
 import {
   createBackupOnDemandFn,
   deleteBackupFn,
@@ -35,6 +31,7 @@ import {
 } from 'shared-types/backups.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { useRBACPermissions } from 'hooks/rbac';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 
 export const BACKUPS_QUERY_KEY = 'backups';
 
@@ -72,25 +69,24 @@ export const useBackupsList = (
   instanceName: string,
   options?: PerconaQueryOptions<BackupList, unknown, Backup[]>
 ) => {
-  const { canRead } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
+  return useReviewedQuery<BackupList, unknown, Backup[]>(
+    {
+      operation: 'listInstanceBackups',
+      params: { cluster: clusterName, namespace, instance: instanceName },
+    },
+    {
+      queryKey: getBackupListQueryKey(clusterName, namespace, instanceName),
+      queryFn: () => getBackupsListFn(clusterName, namespace, instanceName),
+      select: ({ items = [] }) =>
+        items.filter(
+          (backup) =>
+            backup.spec.origin.type === 'Instance' &&
+            backup.spec.origin.instanceRef?.name === instanceName
+        ),
+      ...options,
+    },
+    { reviewEnabled: Boolean(namespace && instanceName) }
   );
-
-  return useQuery<BackupList, unknown, Backup[]>({
-    queryKey: getBackupListQueryKey(clusterName, namespace, instanceName),
-    queryFn: () => getBackupsListFn(clusterName, namespace, instanceName),
-    select: canRead
-      ? ({ items = [] }) =>
-          items.filter(
-            (backup) =>
-              backup.spec.origin.type === 'Instance' &&
-              backup.spec.origin.instanceRef?.name === instanceName
-          )
-      : () => [],
-    enabled: (options?.enabled ?? true) && canRead,
-    ...options,
-  });
 };
 
 export const useNamespaceBackups = (
@@ -98,13 +94,21 @@ export const useNamespaceBackups = (
   namespace: string,
   filter: BackupListFilter,
   options?: PerconaQueryOptions<BackupList, unknown, Backup[]>
-) =>
-  useQuery<BackupList, unknown, Backup[]>({
-    queryKey: getNamespaceBackupsQueryKey(clusterName, namespace, filter),
-    queryFn: () => getNamespaceBackupsFn(clusterName, namespace, filter),
-    select: ({ items = [] }) => items,
-    ...options,
-  });
+) => {
+  return useReviewedQuery<BackupList, unknown, Backup[]>(
+    {
+      operation: 'listBackups',
+      params: { cluster: clusterName, namespace },
+    },
+    {
+      queryKey: getNamespaceBackupsQueryKey(clusterName, namespace, filter),
+      queryFn: () => getNamespaceBackupsFn(clusterName, namespace, filter),
+      select: ({ items = [] }) => items,
+      ...options,
+    },
+    { reviewEnabled: Boolean(namespace) }
+  );
+};
 
 export const useCreateBackupOnDemand = (
   clusterName: string,
@@ -166,14 +170,18 @@ export const useGetBackup = (
   backupName: string,
   options?: PerconaQueryOptions<GetBackupPayload, unknown, Backup>
 ) => {
-  const { canRead } = useRBACPermissions('backups', `${namespace}/*`);
-
-  return useQuery<GetBackupPayload, unknown, Backup>({
-    queryKey: getBackupQueryKey(clusterName, namespace, backupName),
-    queryFn: () => getBackupFn(clusterName, namespace, backupName),
-    enabled: (options?.enabled ?? true) && canRead,
-    ...options,
-  });
+  return useReviewedQuery<GetBackupPayload, unknown, Backup>(
+    {
+      operation: 'getBackup',
+      params: { cluster: clusterName, namespace, backup: backupName },
+    },
+    {
+      queryKey: getBackupQueryKey(clusterName, namespace, backupName),
+      queryFn: () => getBackupFn(clusterName, namespace, backupName),
+      ...options,
+    },
+    { reviewEnabled: Boolean(namespace && backupName) }
+  );
 };
 
 // TODO: PITR is not part of this task — uncomment when working on PITR feature.

@@ -13,8 +13,9 @@
 // limitations under the License.
 
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
-import { toOperationReview } from '../useOperationReview';
+import { toOperationReview } from '../operation-review.utils';
 import type { OperationReview } from '../useOperationReview';
+import type { useNamespaceOperationReviews } from '../useNamespaceOperationReviews';
 
 // Reviews as the facade maps real answers, for mocking useOperationReview.
 // The server answers a review that binds every param of the operation's object
@@ -51,3 +52,41 @@ export const failedReview = (): OperationReview =>
     { state: 'error', error: new Error('review unavailable') },
     () => Promise.reject(new Error('review unavailable'))
   );
+
+interface NamespaceVerdicts {
+  authorized?: string[];
+  unknown?: string[];
+  denied?: string[];
+  isLoading?: boolean;
+}
+
+// What useNamespaceOperationReviews returns for namespaces whose reviews
+// allow, failed or deny. Build it once per test: a fresh result on every
+// render restarts the queries built from its arrays.
+export const namespaceReviews = ({
+  authorized = [],
+  unknown = [],
+  denied = [],
+  isLoading = false,
+}: NamespaceVerdicts = {}): ReturnType<typeof useNamespaceOperationReviews> => {
+  const allNamespaces = [...authorized, ...unknown, ...denied];
+  return {
+    allNamespaces,
+    authorizedNamespaces: authorized,
+    queryableNamespaces: [...authorized, ...unknown],
+    deniedNamespaces: denied,
+    unknownNamespaces: unknown,
+    namespaceReviews: allNamespaces.map((namespace) => ({
+      namespace,
+      review: authorized.includes(namespace)
+        ? scopeReview('all')
+        : unknown.includes(namespace)
+          ? failedReview()
+          : scopeReview('none'),
+    })),
+    isDenied:
+      allNamespaces.length > 0 && denied.length === allNamespaces.length,
+    isLoading,
+    isError: unknown.length > 0,
+  };
+};

@@ -44,6 +44,37 @@ vi.mock('hooks/rbac', () => ({
   useNamespacePermissionsForResource: () => mocks.secretPermissions,
   useRBACCheck: () => mocks.canUseSecret,
 }));
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['team-a'],
+    authorizedNamespaces: ['team-a'],
+    isLoading: false,
+    isError: false,
+  }),
+}));
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+  isOperationReviewAvailable: (review: { isAllowed: boolean }) =>
+    review.isAllowed,
+  useOperationReview: () => ({
+    isAllowed: mocks.permissions.canRead,
+    scope: mocks.permissions.canRead ? 'all' : 'none',
+    isLoading: mocks.permissions.isPermissionsLoading,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
+vi.mock(
+  'hooks/api/self-access-reviews/useSelfAccessReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useSelfAccessReview')
+    >()),
+    useFreshSelfAccessReview: () => async () => ({
+      id: 'use-secret',
+      decision: (await mocks.canUseSecret()) ? 'allowed' : 'denied',
+    }),
+  })
+);
 
 vi.mock('hooks/api/monitoring-classes', () => {
   const classes = [

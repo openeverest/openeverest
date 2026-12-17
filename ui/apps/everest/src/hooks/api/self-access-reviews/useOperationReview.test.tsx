@@ -29,7 +29,14 @@ import {
 } from 'api/session-token';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import { startSelfAccessReviewRevalidation } from './self-access-review-revalidation';
-import { useOperationReview, useOperationReviews } from './useOperationReview';
+import {
+  isOperationCreateAvailable,
+  isOperationCreateDenied,
+  isOperationCreateUnknown,
+  useOperationReview,
+  useOperationReviews,
+} from './useOperationReview';
+import { scopeReview } from './__mocks__/operation-review.fixtures';
 
 vi.mock('api/api', () => ({ api: { post: vi.fn() } }));
 
@@ -290,5 +297,29 @@ describe('useOperationReview', () => {
     await act(async () => {});
     expect(result.current.state).toBe('idle');
     expect(server.requests).toBe(0);
+  });
+});
+
+describe('create availability', () => {
+  it('opens a preset-only create flow on a none scope', () => {
+    const review = scopeReview('none', { create: { mode: 'presetOnly' } });
+
+    expect(review.createMode).toBe('presetOnly');
+    expect(isOperationCreateAvailable(review)).toBe(true);
+    expect(isOperationCreateDenied(review)).toBe(false);
+  });
+
+  it('denies every create flow for a none create mode', () => {
+    const review = scopeReview('some', { create: { mode: 'none' } });
+
+    expect(isOperationCreateAvailable(review)).toBe(false);
+    expect(isOperationCreateDenied(review)).toBe(true);
+  });
+
+  it('treats a none scope without a create mode as unknown', () => {
+    const review = scopeReview('none');
+
+    expect(isOperationCreateAvailable(review)).toBe(false);
+    expect(isOperationCreateUnknown(review)).toBe(true);
   });
 });

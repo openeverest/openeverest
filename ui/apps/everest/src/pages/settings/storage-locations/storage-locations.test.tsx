@@ -25,16 +25,14 @@ import { StorageLocations } from './storage-locations';
 
 const mocks = vi.hoisted(() => ({ deleteStorage: vi.fn() }));
 
-// Create is still granted through the legacy permission hook until scope
-// reviews are migrated.
-vi.mock('hooks/rbac', () => {
-  const classes = { canRead: true };
-  const namespacePermissions = { canCreate: ['team-a'] };
-  return {
-    useRBACPermissions: () => classes,
-    useNamespacePermissionsForResource: () => namespacePermissions,
-  };
-});
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['team-a'],
+    authorizedNamespaces: ['team-a'],
+    isLoading: false,
+    isError: false,
+  }),
+}));
 
 vi.mock('hooks/api/self-access-reviews/useOperationReview', () => {
   const available = { isAllowed: true, canOpenForm: true };
@@ -45,6 +43,8 @@ vi.mock('hooks/api/self-access-reviews/useOperationReview', () => {
     's3-old': { canUpdate: true, canDelete: true },
   };
   return {
+    isOperationReviewAvailable: (review: { isAllowed?: boolean }) =>
+      review.isAllowed ?? false,
     useOperationReview: (request: {
       operation: string;
       params?: { name?: string };
@@ -53,6 +53,9 @@ vi.mock('hooks/api/self-access-reviews/useOperationReview', () => {
         ? grants[request.params.name]
         : undefined;
       if (request.operation === 'getBackupStorageClass') {
+        return available;
+      }
+      if (request.operation === 'listBackupStorageClasses') {
         return available;
       }
       if (request.operation === 'updateBackupStorage') {
@@ -141,7 +144,11 @@ vi.mock('hooks/api/backup-storages', () => {
   ];
   const deletion = { mutate: mocks.deleteStorage, isPending: false };
   return {
-    useBackupStorages: () => results,
+    useBackupStorages: () => ({
+      results,
+      isLoading: false,
+      isError: false,
+    }),
     useDeleteBackupStorage: () => deletion,
   };
 });

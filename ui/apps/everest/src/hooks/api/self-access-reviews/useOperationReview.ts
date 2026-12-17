@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
-import { SelfAccessReviewAnswerError } from 'utils/self-access-reviews/self-access-reviews.errors';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import {
   useFreshSelfAccessReview,
@@ -21,6 +20,7 @@ import {
   useSelfAccessReviews,
   type SelfAccessReviewState,
 } from './useSelfAccessReview';
+import { toOperationReview } from './operation-review.utils';
 
 interface UseOperationReviewOptions {
   enabled?: boolean;
@@ -35,6 +35,8 @@ export interface OperationReview {
   answer?: SelfAccessReviewAnswer;
   decision?: NonNullable<SelfAccessReviewAnswer['decision']>;
   scope?: NonNullable<SelfAccessReviewAnswer['scope']>;
+  // How a createInstance scope lets the caller create, as its own answer.
+  createMode?: NonNullable<SelfAccessReviewAnswer['create']>['mode'];
   isAllowed: boolean;
   canOpenForm: boolean;
   isDenied: boolean;
@@ -57,47 +59,22 @@ export interface OperationReview {
 export const isOperationReviewAvailable = (review: OperationReview) =>
   review.canOpenForm || review.scope === 'all' || review.scope === 'some';
 
-export const toOperationReview = (
-  review: SelfAccessReviewState,
-  ensureFresh: () => Promise<SelfAccessReviewAnswer>
-): OperationReview => {
-  const answer = review.state === 'answered' ? review.answer : undefined;
-  const error =
-    review.state === 'error'
-      ? review.error
-      : review.state === 'answered'
-        ? review.revalidationError
-        : undefined;
-  const decision = answer?.decision;
-  const isConditional = decision === 'conditional';
+// A createInstance scope says how the caller may create: its create mode
+// enables a flow, from a preset only included, even on a none scope.
+export const isOperationCreateAvailable = (review: OperationReview) =>
+  review.createMode === undefined
+    ? isOperationReviewAvailable(review)
+    : review.createMode !== 'none';
 
-  return {
-    state: review.state,
-    answerKind:
-      decision !== undefined
-        ? 'decision'
-        : answer?.scope !== undefined
-          ? 'scope'
-          : 'none',
-    answer,
-    decision,
-    scope: answer?.scope,
-    isAllowed: decision === 'allowed',
-    canOpenForm: decision === 'allowed' || isConditional,
-    isDenied: decision === 'denied',
-    isConditional,
-    isLoading: review.state === 'loading',
-    isRevalidating: review.state === 'answered' && review.isRevalidating,
-    isError: review.state === 'error',
-    error,
-    answerError:
-      review.state === 'error' &&
-      review.error instanceof SelfAccessReviewAnswerError
-        ? review.error.answer.error
-        : undefined,
-    ensureFresh,
-  };
-};
+export const isOperationCreateDenied = (review: OperationReview) =>
+  review.isDenied || review.createMode === 'none';
+
+// A none scope without a create mode breaks the contract, so it is unknown.
+export const isOperationCreateUnknown = (review: OperationReview) =>
+  review.isError ||
+  (review.answerKind === 'scope' &&
+    review.scope === 'none' &&
+    review.createMode === undefined);
 
 export const useOperationReview = (
   request: OperationReviewRequest,

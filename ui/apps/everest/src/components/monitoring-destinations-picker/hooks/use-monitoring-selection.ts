@@ -17,7 +17,11 @@ import { useController, useFormContext } from 'react-hook-form';
 import { getByPath } from 'components/ui-generator/utils/object-path';
 import { useMonitoringClassesForProvider } from 'hooks/api/monitoring-classes';
 import { useMonitoringDestinations } from 'hooks/api/monitoring-destinations';
-import { useRBACPermissions } from 'hooks/rbac';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useClusterName } from 'hooks/api/useClusterName';
 import {
   InstanceMonitoringDestination,
   MonitoringDestination,
@@ -66,8 +70,16 @@ export const useMonitoringSelection = ({
     isSuccess: destinationsLoaded,
     isError: destinationsFailed,
   } = useMonitoringDestinations(namespaceName);
-  const { canRead: canReadDestinations, isPermissionsLoading } =
-    useRBACPermissions('monitoring-destinations', `${namespaceName}/*`);
+  const cluster = useClusterName();
+  const destinationReview = useOperationReview(
+    {
+      operation: 'listMonitoringDestinations',
+      params: { cluster, namespace: namespaceName },
+    },
+    { enabled: Boolean(namespaceName) }
+  );
+  const canReadDestinations =
+    isOperationReviewAvailable(destinationReview) || destinationReview.isError;
 
   const {
     field: { value, onChange },
@@ -221,7 +233,8 @@ export const useMonitoringSelection = ({
     namespace: namespaceName,
     groups,
     unavailableEntries,
-    isLoading: classesLoading || destinationsLoading || isPermissionsLoading,
+    isLoading:
+      classesLoading || destinationsLoading || destinationReview.isLoading,
     unavailableReason: getDestinationsUnavailableReason({
       canRead: canReadDestinations,
       loadFailed: classesFailed || destinationsFailed,
