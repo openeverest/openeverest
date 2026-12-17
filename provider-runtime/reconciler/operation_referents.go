@@ -21,6 +21,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -32,16 +33,25 @@ import (
 // reconcileWithoutInstance handles a Backup whose Instance does not exist. A
 // finished Backup is left alone, a running one fails once an uncached read
 // confirms the Instance is gone, and any other waits in Pending until the
-// Instance appears.
+// Instance appears. A deleting Backup loses its runtime finalizer only after
+// an uncached read confirms the Instance is gone.
 func (r *backupRuntimeReconciler) reconcileWithoutInstance(
 	ctx context.Context,
 	backup *backupv1alpha1.Backup,
 	bc *backupv1alpha1.BackupClass,
 ) (reconcile.Result, error) {
-	if !backup.DeletionTimestamp.IsZero() {
-		return reconcile.Result{}, nil
-	}
 	name := backup.Spec.Origin.InstanceRef.Name
+	if !backup.DeletionTimestamp.IsZero() {
+		if !controllerutil.ContainsFinalizer(backup, backupRuntimeFinalizer) {
+			return reconcile.Result{}, nil
+		}
+		gone, err := instanceGone(ctx, r.reader, backup.Namespace, name)
+		if err != nil || !gone {
+			return reconcile.Result{RequeueAfter: defaultBackupRequeue}, err
+		}
+		controllerutil.RemoveFinalizer(backup, backupRuntimeFinalizer)
+		return reconcile.Result{}, r.client.Update(ctx, backup)
+	}
 	switch {
 	case !backupUnfinished(backup):
 		return reconcile.Result{}, nil
