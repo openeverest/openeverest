@@ -242,6 +242,9 @@ enabled.
 - Form conditions are applied as field overrides, outside UI Generator render
   internals.
 
+The remaining browser-side authorizer consumers and their removal sequence are
+tracked in [the legacy RBAC cleanup audit](./rbac-legacy-cleanup.md).
+
 ## Metadata
 
 - Owner: UI
