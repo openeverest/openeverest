@@ -199,6 +199,10 @@ enabled.
 - Backup import reviews the complete namespace flow in one logical batch, then
   binds `storage` before enabling a scan. UI namespace discovery never derives
   grants from raw policy tuples.
+- A review that leaves a param of the operation's object unbound, such as a
+  list or a create with no name, is answered with a scope, never a decision.
+  Gates on such a review read `isOperationReviewAvailable`; `isAllowed` is
+  only for an immediate action on a fully bound object.
 - Item errors stay advisory. `InvalidRequest` is permanent; retryable review
   errors are attempted a bounded number of times while the observer is active,
   then become an explicit unknown state. They never become permission denial.

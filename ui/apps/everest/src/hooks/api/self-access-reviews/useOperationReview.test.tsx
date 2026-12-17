@@ -191,12 +191,12 @@ describe('useOperationReview', () => {
       {
         answerKind: 'decision',
         isAllowed: true,
-        effectiveAnswer: { decision: 'allowed' },
+        answer: { decision: 'allowed' },
       },
       {
         answerKind: 'decision',
         isAllowed: true,
-        effectiveAnswer: { decision: 'allowed' },
+        answer: { decision: 'allowed' },
       },
     ]);
   });

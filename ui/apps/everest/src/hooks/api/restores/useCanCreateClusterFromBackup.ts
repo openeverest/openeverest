@@ -55,7 +55,7 @@ export const useCanCreateClusterFromBackup = (
   const canReadDestinations = reviews
     .slice(1)
     .every((destinationReview) => destinationReview.isAllowed);
-  const hasSchedulableName = !review.effectiveAnswer?.conditions?.some(
+  const hasSchedulableName = !review.answer?.conditions?.some(
     (condition) =>
       condition.field === BACKUP_STORAGES_FIELD && condition.scope === 'none'
   );

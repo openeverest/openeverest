@@ -12,7 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import {
+  isOperationReviewAvailable,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews/useOperationReview';
+import type { OperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
 import { useImportBackupClasses } from 'hooks/api/backup-classes/useBackupClasses';
 import { useNamespaces } from 'hooks/api/namespaces';
 import { useClusterName } from 'hooks/api/useClusterName';
@@ -28,8 +32,8 @@ interface ImportNamespacePolicy {
 
 const IMPORT_OPERATIONS_PER_NAMESPACE = 5;
 
-const permitsScope = (scope?: 'all' | 'some' | 'none') =>
-  scope === 'all' || scope === 'some';
+const isAvailable = (review: OperationReview | undefined) =>
+  !!review && isOperationReviewAvailable(review);
 
 // Namespaces where the user may run the complete scan-to-instance flow.
 export const useImportNamespaces = () => {
@@ -78,12 +82,14 @@ export const useImportNamespaces = () => {
 
     return {
       namespace,
+      // The lists and the creates leave a name unbound, so they are answered
+      // with a scope.
       policy: {
-        canCreateImport: createImport?.isAllowed ?? false,
-        canReadImports: listImports?.isAllowed ?? false,
-        canReadBackups: listBackups?.isAllowed ?? false,
-        canCreateInstance: permitsScope(createInstance?.scope),
-        canCreateRestore: permitsScope(createRestore?.scope),
+        canCreateImport: isAvailable(createImport),
+        canReadImports: isAvailable(listImports),
+        canReadBackups: isAvailable(listBackups),
+        canCreateInstance: isAvailable(createInstance),
+        canCreateRestore: isAvailable(createRestore),
       } satisfies ImportNamespacePolicy,
     };
   });
@@ -94,9 +100,9 @@ export const useImportNamespaces = () => {
 
   return {
     namespaces,
+    // A revalidated answer stays in effect, so revalidation is not loading.
     isLoading:
-      namespaceQuery.isLoading ||
-      reviews.some((review) => review.isLoading || review.isRevalidating),
+      namespaceQuery.isLoading || reviews.some((review) => review.isLoading),
     isError: namespaceQuery.isError || reviews.some((review) => review.isError),
   };
 };

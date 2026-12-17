@@ -15,6 +15,13 @@
 import { renderHook } from '@testing-library/react';
 import { BackupClass } from 'shared-types/backups.types';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import {
+  decisionReview,
+  failedReview,
+  loadingReview,
+  scopeReview,
+} from 'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures';
 import {
   useImportAvailability,
   useImportNamespaces,
@@ -27,14 +34,7 @@ interface NamespacePolicy {
   canCreateInstance: boolean;
   canCreateRestore: boolean;
   isLoading?: boolean;
-}
-
-interface MockReview {
-  isAllowed: boolean;
-  scope?: 'all' | 'some' | 'none';
-  isLoading: boolean;
-  isRevalidating: boolean;
-  isError: boolean;
+  isRevalidating?: boolean;
 }
 
 const IMPORT_CLASS: BackupClass = {
@@ -80,70 +80,52 @@ vi.mock('hooks/api/namespaces', () => ({
 vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
   useImportBackupClasses: () => mocks.classes,
 }));
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
-  useOperationReviews: (requests: OperationReviewRequest[]) => {
-    mocks.requests(requests);
-    return requests.map<MockReview>((request) => {
-      const namespace =
-        request.params && 'namespace' in request.params
-          ? (request.params.namespace ?? '')
-          : '';
-      const policy = mocks.policies[namespace];
-      const loading = policy?.isLoading ?? false;
-      if (!policy) {
-        return {
-          isAllowed: false,
-          isLoading: loading,
-          isRevalidating: false,
-          isError: true,
-        };
-      }
-      if (request.operation === 'createBackupImport') {
-        return {
-          isAllowed: policy.canCreateImport,
-          isLoading: loading,
-          isRevalidating: false,
-          isError: false,
-        };
-      }
-      if (request.operation === 'listBackupImports') {
-        return {
-          isAllowed: policy.canReadImports,
-          isLoading: loading,
-          isRevalidating: false,
-          isError: false,
-        };
-      }
-      if (request.operation === 'listBackups') {
-        return {
-          isAllowed: policy.canReadBackups,
-          isLoading: loading,
-          isRevalidating: false,
-          isError: false,
-        };
-      }
-      if (request.operation === 'createInstance') {
-        return {
-          isAllowed: false,
-          scope: policy.canCreateInstance ? 'some' : 'none',
-          isLoading: loading,
-          isRevalidating: false,
-          isError: false,
-        };
-      }
-      if (request.operation === 'createRestore') {
-        return {
-          isAllowed: false,
-          scope: policy.canCreateRestore ? 'some' : 'none',
-          isLoading: loading,
-          isRevalidating: false,
-          isError: false,
-        };
-      }
-      throw new Error(`Unexpected operation review: ${request.operation}`);
-    });
-  },
-}));
+// The lists and the creates leave a name unbound, so the server answers them
+// with a scope; createBackupImport binds its whole object, so with a decision.
+const reviewFor = (request: OperationReviewRequest): OperationReview => {
+  const namespace =
+    request.params && 'namespace' in request.params
+      ? (request.params.namespace ?? '')
+      : '';
+  const policy = mocks.policies[namespace];
+  if (!policy) {
+    return failedReview();
+  }
+  if (policy.isLoading) {
+    return loadingReview();
+  }
+  const scope = (granted: boolean) => scopeReview(granted ? 'some' : 'none');
+  const review = (() => {
+    switch (request.operation) {
+      case 'createBackupImport':
+        return decisionReview(policy.canCreateImport ? 'allowed' : 'denied');
+      case 'listBackupImports':
+        return scope(policy.canReadImports);
+      case 'listBackups':
+        return scope(policy.canReadBackups);
+      case 'createInstance':
+        return scope(policy.canCreateInstance);
+      case 'createRestore':
+        return scope(policy.canCreateRestore);
+      default:
+        throw new Error(`Unexpected operation review: ${request.operation}`);
+    }
+  })();
+  return policy.isRevalidating ? { ...review, isRevalidating: true } : review;
+};
+
+vi.mock(
+  'hooks/api/self-access-reviews/useOperationReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useOperationReview')
+    >()),
+    useOperationReviews: (requests: OperationReviewRequest[]) => {
+      mocks.requests(requests);
+      return requests.map(reviewFor);
+    },
+  })
+);
 
 const configure = ({
   policies,
@@ -271,6 +253,18 @@ describe('useImportAvailability', () => {
     expect(renderHook(useImportAvailability).result.current.isLoading).toBe(
       true
     );
+  });
+
+  it('keeps offering import while its reviews revalidate', () => {
+    configure({
+      policies: { 'ns-a': { ...fullPolicy(), isRevalidating: true } },
+    });
+
+    expect(renderHook(useImportAvailability).result.current).toEqual({
+      canImport: true,
+      isLoading: false,
+      isError: false,
+    });
   });
 
   it("doesn't wait for classes when no namespace is available", () => {

@@ -19,7 +19,7 @@ interface Review {
   answerKind: 'none' | 'scope' | 'decision';
   scope?: 'all' | 'some' | 'none';
   isAllowed?: boolean;
-  effectiveAnswer?: {
+  answer?: {
     conditions?: Array<{
       field?: string;
       scope?: 'some' | 'none';
@@ -96,7 +96,7 @@ describe('useCanCreateClusterFromBackup', () => {
       {
         answerKind: 'scope',
         scope: 'some',
-        effectiveAnswer: {
+        answer: {
           conditions: [{ field: 'spec.backup.storages', scope: 'none' }],
         },
       },
@@ -116,7 +116,7 @@ describe('useCanCreateClusterFromBackup', () => {
       {
         answerKind: 'scope',
         scope: 'some',
-        effectiveAnswer: {
+        answer: {
           conditions: [{ field: 'spec.backup.storages', scope: 'some' }],
         },
       },

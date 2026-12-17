@@ -33,7 +33,6 @@ export interface OperationReview {
   answerKind: OperationReviewAnswerKind;
   // The answer in effect: fresh, or stale while it is revalidated.
   answer?: SelfAccessReviewAnswer;
-  effectiveAnswer?: SelfAccessReviewAnswer;
   decision?: NonNullable<SelfAccessReviewAnswer['decision']>;
   scope?: NonNullable<SelfAccessReviewAnswer['scope']>;
   isAllowed: boolean;
@@ -50,7 +49,15 @@ export interface OperationReview {
   ensureFresh: () => Promise<SelfAccessReviewAnswer>;
 }
 
-const toOperationReview = (
+// Whether the operation is available, whichever kind of answer the server
+// gave: a review that leaves a param of the operation's object unbound, such
+// as a list or a create with no name, gets a scope and never a decision. Use
+// it for reads and for opening a flow; an immediate action on a bound object
+// needs isAllowed.
+export const isOperationReviewAvailable = (review: OperationReview) =>
+  review.canOpenForm || review.scope === 'all' || review.scope === 'some';
+
+export const toOperationReview = (
   review: SelfAccessReviewState,
   ensureFresh: () => Promise<SelfAccessReviewAnswer>
 ): OperationReview => {
@@ -73,7 +80,6 @@ const toOperationReview = (
           ? 'scope'
           : 'none',
     answer,
-    effectiveAnswer: answer,
     decision,
     scope: answer?.scope,
     isAllowed: decision === 'allowed',
