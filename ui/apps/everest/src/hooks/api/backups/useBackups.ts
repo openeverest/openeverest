@@ -30,7 +30,6 @@ import {
   GetBackupPayload,
 } from 'shared-types/backups.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
-import { useRBACPermissions } from 'hooks/rbac';
 import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 
 export const BACKUPS_QUERY_KEY = 'backups';
@@ -120,16 +119,9 @@ export const useCreateBackupOnDemand = (
     unknown
   >
 ) => {
-  // TODO RBAC: resource name 'backups' needs additional testing with real v2 RBAC policies
-  const { canCreate } = useRBACPermissions('backups', `${namespace}/*`);
-
   return useMutation({
-    mutationFn: (payload: CreateBackupPayload) => {
-      if (!canCreate) {
-        throw new Error('Not enough permissions to create backups');
-      }
-      return createBackupOnDemandFn(clusterName, namespace, payload);
-    },
+    mutationFn: (payload: CreateBackupPayload) =>
+      createBackupOnDemandFn(clusterName, namespace, payload),
     ...options,
     meta: {
       ...(options?.meta ?? {}),
@@ -140,7 +132,7 @@ export const useCreateBackupOnDemand = (
 export const useDeleteBackup = (
   clusterName: string,
   namespace: string,
-  instanceName: string,
+  _instanceName: string,
   options?: UseMutationOptions<
     DeleteBackupPayload,
     unknown,
@@ -148,18 +140,9 @@ export const useDeleteBackup = (
     unknown
   >
 ) => {
-  const { canDelete } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
-  );
-
   return useMutation({
-    mutationFn: ({ backupName, deletionPolicy }: DeleteBackupArgType) => {
-      if (!canDelete) {
-        throw new Error('Not enough permissions to delete backups');
-      }
-      return deleteBackupFn(clusterName, namespace, backupName, deletionPolicy);
-    },
+    mutationFn: ({ backupName, deletionPolicy }: DeleteBackupArgType) =>
+      deleteBackupFn(clusterName, namespace, backupName, deletionPolicy),
     ...options,
   });
 };

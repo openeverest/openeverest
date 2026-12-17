@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { FormDialog } from 'components/form-dialog';
+import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
 import {
   getBackupListQueryKey,
   useBackupsList,
@@ -53,8 +54,12 @@ export const OnDemandBackupModal = () => {
     instanceName
   );
   const backupNames = backups.map((item) => item.metadata?.name ?? '');
-  const { mutate: createBackupOnDemand, isPending: creatingBackup } =
-    useCreateBackupOnDemand(clusterName, namespace);
+  const {
+    mutate: createBackupOnDemand,
+    isPending: creatingBackup,
+    error: createBackupError,
+    reset: resetCreateBackup,
+  } = useCreateBackupOnDemand(clusterName, namespace);
 
   const { openOnDemandModal, setOpenOnDemandModal, instance } =
     useContext(ScheduleModalContext);
@@ -75,8 +80,15 @@ export const OnDemandBackupModal = () => {
   );
   const { sections: backupSections } = useBackupClassUiSchema(defaultClass);
 
-  const { mutate: updateInstance, isPending: updatingInstance } =
-    useUpdateDbInstanceWithConflictRetry(instance);
+  const {
+    mutate: updateInstance,
+    isPending: updatingInstance,
+    error: updateInstanceError,
+    reset: resetUpdateInstance,
+  } = useUpdateDbInstanceWithConflictRetry(instance, {
+    suppressForbiddenNotifications: true,
+  });
+  const submissionError = updateInstanceError ?? createBackupError;
 
   // Wait for essential data before rendering the form.
   const dataReady = !loadingStorages && !loadingClasses;
@@ -139,6 +151,8 @@ export const OnDemandBackupModal = () => {
   };
 
   const handleSubmit = (data: BackupFormData) => {
+    resetCreateBackup();
+    resetUpdateInstance();
     const existingStorages = instance.spec?.backup?.storages ?? [];
     const alreadyRegistered = existingStorages.some(
       (s) => s.storageRef.name === data.storageName
@@ -191,16 +205,28 @@ export const OnDemandBackupModal = () => {
       size="XL"
       disableSubmit={!dataReady}
     >
-      {dataReady ? (
-        <>
-          <Typography variant="body1">
-            Select a backup class and storage to create an on-demand backup.
-          </Typography>
-          <OnDemandBackupFieldsWrapper />
-        </>
-      ) : (
-        <CircularProgress sx={{ display: 'block', mx: 'auto', my: 4 }} />
-      )}
+      {(methods) =>
+        dataReady ? (
+          <>
+            <AuthorizationFormError
+              methods={methods}
+              error={submissionError}
+              fieldPaths={['name', 'storageName', 'backupClassName']}
+              fieldAliases={{
+                'metadata.name': 'name',
+                'spec.storageRef.name': 'storageName',
+                'spec.classRef.name': 'backupClassName',
+              }}
+            />
+            <Typography variant="body1">
+              Select a backup class and storage to create an on-demand backup.
+            </Typography>
+            <OnDemandBackupFieldsWrapper />
+          </>
+        ) : (
+          <CircularProgress sx={{ display: 'block', mx: 'auto', my: 4 }} />
+        )
+      }
     </FormDialog>
   );
 };
