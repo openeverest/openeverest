@@ -21,13 +21,13 @@ export const useDestinationInstances = (
   namespace: string,
   name: string
 ): string[] => {
-  const { authorizedNamespaces } = useNamespaceOperationReviews(
+  const { queryableNamespaces } = useNamespaceOperationReviews(
     (cluster, candidateNamespace) => ({
       operation: 'listMonitoringBindings',
       params: { cluster, namespace: candidateNamespace },
     })
   );
-  const readable = authorizedNamespaces.includes(namespace);
+  const readable = queryableNamespaces.includes(namespace);
   const [bindings] = useMonitoringBindingsForNamespaces(
     readable ? [namespace] : []
   );

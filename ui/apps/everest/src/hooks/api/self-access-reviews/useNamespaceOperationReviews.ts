@@ -34,6 +34,19 @@ type NamespaceOperationRequestFactory = (
   namespace: string
 ) => OperationReviewRequest;
 
+// The same array while its namespaces are unchanged, so queries and memos
+// built from it don't restart on every render.
+const useStableNamespaces = (namespaces: string[]) => {
+  const ref = useRef<string[]>([]);
+  if (
+    ref.current.length !== namespaces.length ||
+    ref.current.some((namespace, index) => namespace !== namespaces[index])
+  ) {
+    ref.current = namespaces;
+  }
+  return ref.current;
+};
+
 export const useNamespaceOperationReviews = (
   buildRequest: NamespaceOperationRequestFactory,
   {
@@ -71,24 +84,28 @@ export const useNamespaceOperationReviews = (
   const unknownNamespaces = namespaceReviews
     .filter(({ review }) => review && isUnknown(review))
     .map(({ namespace }) => namespace);
-  const authorizedNamespacesRef = useRef<string[]>([]);
-  if (
-    authorizedNamespacesRef.current.length !==
-      nextAuthorizedNamespaces.length ||
-    authorizedNamespacesRef.current.some(
-      (namespace, index) => namespace !== nextAuthorizedNamespaces[index]
+  // Reads may also go to a namespace whose review failed: the endpoint
+  // enforces and filters on its own. A write control never uses this.
+  const nextQueryableNamespaces = namespaceReviews
+    .filter(
+      ({ review }) => review && (isAvailable(review) || isUnknown(review))
     )
-  ) {
-    authorizedNamespacesRef.current = nextAuthorizedNamespaces;
-  }
-  const authorizedNamespaces = authorizedNamespacesRef.current;
+    .map(({ namespace }) => namespace);
+  const authorizedNamespaces = useStableNamespaces(nextAuthorizedNamespaces);
+  const queryableNamespaces = useStableNamespaces(nextQueryableNamespaces);
 
   return {
     allNamespaces,
     authorizedNamespaces,
+    queryableNamespaces,
     deniedNamespaces,
     unknownNamespaces,
     namespaceReviews,
+    // Every namespace answered and none allows it: the page has no access,
+    // which is not the same as having nothing to show.
+    isDenied:
+      allNamespaces.length > 0 &&
+      deniedNamespaces.length === allNamespaces.length,
     isLoading:
       namespaceQuery.isLoading || reviews.some((review) => review.isLoading),
     isError: namespaceQuery.isError || unknownNamespaces.length > 0,

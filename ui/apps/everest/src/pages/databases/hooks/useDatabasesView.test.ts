@@ -14,16 +14,25 @@
 
 import { renderHook } from '@testing-library/react';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import {
+  namespaceReviews,
+  scopeReview,
+} from 'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures';
 import { useDatabasesView } from './useDatabasesView';
 
+type NamespaceReviews = ReturnType<typeof namespaceReviews>;
+
 const mocks = vi.hoisted(() => {
-  const createNamespaces: string[] = [];
+  const state: {
+    read?: NamespaceReviews;
+    create?: NamespaceReviews;
+    namespaceVisibility?: OperationReview;
+    fetchedNamespaces: string[];
+  } = { fetchedNamespaces: [] };
   return {
     operations: vi.fn<(request: OperationReviewRequest) => void>(),
-    readNamespaces: ['ns-a'],
-    createNamespaces,
-    reviewLoading: false,
-    reviewError: false,
+    state,
   };
 });
 
@@ -34,42 +43,20 @@ vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
     const request = buildRequest('main', 'ns-a');
     mocks.operations(request);
     return request.operation === 'listInstances'
-      ? {
-          allNamespaces: ['ns-a'],
-          authorizedNamespaces: mocks.readNamespaces,
-          isLoading: mocks.reviewLoading,
-          isError: mocks.reviewError,
-        }
-      : {
-          allNamespaces: ['ns-a'],
-          authorizedNamespaces: mocks.createNamespaces,
-          isLoading: mocks.reviewLoading,
-          isError: mocks.reviewError,
-        };
+      ? mocks.state.read
+      : mocks.state.create;
   },
 }));
 
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
-  isOperationCreateAvailable: (review: {
-    isAllowed?: boolean;
-    scope?: string;
-    createMode?: string;
-  }) =>
-    !!review.isAllowed ||
-    review.createMode === 'full' ||
-    review.createMode === 'presetOnly' ||
-    review.scope === 'all' ||
-    review.scope === 'some',
-  isOperationCreateDenied: (review: { createMode?: string }) =>
-    review.createMode === 'none',
-  isOperationCreateUnknown: (review: { scope?: string; createMode?: string }) =>
-    review.scope === 'none' && review.createMode === undefined,
-  useOperationReview: () => ({
-    scope: 'all',
-    isLoading: false,
-    isError: false,
-  }),
-}));
+vi.mock(
+  'hooks/api/self-access-reviews/useOperationReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useOperationReview')
+    >()),
+    useOperationReview: () => mocks.state.namespaceVisibility,
+  })
+);
 
 vi.mock('hooks/api/providers/useProviders', () => ({
   useProviders: () => ({
@@ -79,24 +66,41 @@ vi.mock('hooks/api/providers/useProviders', () => ({
 }));
 
 vi.mock('hooks/api/db-instances/useDbInstanceList', () => ({
-  useInstancesForNamespaces: () => [],
+  useInstancesForNamespaces: (queries: Array<{ namespace: string }>) => {
+    mocks.state.fetchedNamespaces = queries.map(({ namespace }) => namespace);
+    return [];
+  },
 }));
 
 vi.mock('hooks/api/extension-catalog', () => ({
   useExtensionCatalog: () => ({ isLoading: false }),
 }));
 
+const configure = ({
+  read,
+  create = namespaceReviews({ denied: ['ns-a'] }),
+  namespaceVisibility = scopeReview('all'),
+}: {
+  read: NamespaceReviews;
+  create?: NamespaceReviews;
+  namespaceVisibility?: OperationReview;
+}) => {
+  mocks.state.read = read;
+  mocks.state.create = create;
+  mocks.state.namespaceVisibility = namespaceVisibility;
+};
+
 describe('useDatabasesView RBAC', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.readNamespaces = ['ns-a'];
-    mocks.createNamespaces = [];
-    mocks.reviewLoading = false;
-    mocks.reviewError = false;
+    mocks.state.fetchedNamespaces = [];
   });
 
   it('allows creating with a createInstance scope review', () => {
-    mocks.createNamespaces = ['ns-a'];
+    configure({
+      read: namespaceReviews({ authorized: ['ns-a'] }),
+      create: namespaceReviews({ authorized: ['ns-a'] }),
+    });
 
     const { result } = renderHook(() => useDatabasesView());
 
@@ -108,30 +112,43 @@ describe('useDatabasesView RBAC', () => {
     expect(result.current.canAddCluster).toBe(true);
   });
 
-  it('lists instances only from readable namespaces', () => {
-    mocks.readNamespaces = [];
+  it('shows no access, not an empty list, when every namespace denies listing', () => {
+    configure({ read: namespaceReviews({ denied: ['ns-a'] }) });
 
     const { result } = renderHook(() => useDatabasesView());
 
-    expect(result.current.namespaces).toEqual([]);
+    expect(result.current.state).toEqual({ status: 'no-access' });
+    expect(mocks.state.fetchedNamespaces).toEqual([]);
+  });
+
+  it('shows no access when the user may see no namespace', () => {
+    configure({
+      read: namespaceReviews(),
+      namespaceVisibility: scopeReview('none'),
+    });
+
+    const { result } = renderHook(() => useDatabasesView());
+
+    expect(result.current.state).toEqual({ status: 'no-access' });
+  });
+
+  it('still lists a namespace whose review failed, and warns', () => {
+    configure({ read: namespaceReviews({ unknown: ['ns-a'] }) });
+
+    const { result } = renderHook(() => useDatabasesView());
+
+    expect(mocks.state.fetchedNamespaces).toEqual(['ns-a']);
+    expect(result.current.hasAuthorizationError).toBe(true);
     expect(result.current.state).toEqual({ status: 'empty' });
   });
 
   it('keeps the page neutral while reviews load', () => {
-    mocks.reviewLoading = true;
+    configure({
+      read: namespaceReviews({ authorized: ['ns-a'], isLoading: true }),
+    });
 
     const { result } = renderHook(() => useDatabasesView());
 
     expect(result.current.state).toEqual({ status: 'loading' });
-  });
-
-  it('keeps known data while only part of the namespace reviews fail', () => {
-    mocks.reviewError = true;
-
-    const { result } = renderHook(() => useDatabasesView());
-
-    expect(result.current.state).toEqual({ status: 'empty' });
-    expect(result.current.hasAuthorizationError).toBe(true);
-    expect(result.current.namespaces).toEqual(['ns-a']);
   });
 });

@@ -34,7 +34,8 @@ import { UsedByCell } from './used-by-cell/used-by-cell';
 type ModalState = { target?: MonitoringDestinationTarget } | undefined;
 
 export const MonitoringDestinations = () => {
-  const { rows, classes, isLoading, isError } = useMonitoringDestinationRows();
+  const { rows, classes, isDenied, isLoading, isError } =
+    useMonitoringDestinationRows();
   const permissions = useMonitoringDestinationPermissions();
   const { deletion, isDeleting, request, confirm, cancel } =
     useDestinationDeletion();
@@ -98,7 +99,7 @@ export const MonitoringDestinations = () => {
         data={rows}
         columns={columns}
         state={{ isLoading }}
-        noDataMessage={Messages.noData}
+        noDataMessage={isDenied ? Messages.noAccess : Messages.noData}
         enableRowActions
         renderTopToolbarCustomActions={() =>
           permissions.createNamespaces.length > 0 && (

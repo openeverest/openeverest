@@ -12,15 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import {
   getMonitoringDestinationFn,
   getMonitoringDestinationsFn,
 } from 'api/monitoring-destinations';
-import {
-  isOperationReviewAvailable,
-  useOperationReview,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   MonitoringDestination,
@@ -52,28 +49,21 @@ export const useMonitoringDestinations = (
   >
 ) => {
   const cluster = useClusterName();
-  const review = useOperationReview({
-    operation: 'listMonitoringDestinations',
-    params: { cluster, namespace },
-  });
-  const canRead = isOperationReviewAvailable(review) || review.isError;
-
-  const query = useQuery<
+  return useReviewedQuery<
     MonitoringDestinationList,
     unknown,
     MonitoringDestination[]
-  >({
-    queryKey: getMonitoringDestinationsQueryKey(cluster, namespace),
-    queryFn: () => getMonitoringDestinationsFn(cluster, namespace),
-    select: canRead ? ({ items = [] }) => items : () => [],
-    ...options,
-    enabled: (options?.enabled ?? true) && canRead && !!namespace,
-  });
-  return {
-    ...query,
-    data: canRead ? query.data : undefined,
-    isLoading: query.isLoading || review.isLoading,
-  };
+  >(
+    { operation: 'listMonitoringDestinations', params: { cluster, namespace } },
+    {
+      queryKey: getMonitoringDestinationsQueryKey(cluster, namespace),
+      queryFn: () => getMonitoringDestinationsFn(cluster, namespace),
+      select: ({ items = [] }) => items,
+      ...options,
+      enabled: (options?.enabled ?? true) && !!namespace,
+    },
+    { reviewEnabled: Boolean(namespace) }
+  );
 };
 
 // The destinations of each namespace, refreshed to follow their status.
@@ -98,24 +88,17 @@ export const useMonitoringDestination = (
   options?: PerconaQueryOptions<MonitoringDestination>
 ) => {
   const cluster = useClusterName();
-  const review = useOperationReview(
+  return useReviewedQuery<MonitoringDestination>(
     {
       operation: 'getMonitoringDestination',
       params: { cluster, namespace, name },
     },
-    { enabled: Boolean(namespace && name) }
+    {
+      queryKey: getMonitoringDestinationQueryKey(cluster, namespace, name),
+      queryFn: () => getMonitoringDestinationFn(cluster, namespace, name),
+      ...options,
+      enabled: (options?.enabled ?? true) && !!namespace && !!name,
+    },
+    { reviewEnabled: Boolean(namespace && name) }
   );
-  const canRead = review.isAllowed || review.isError;
-
-  const query = useQuery<MonitoringDestination>({
-    queryKey: getMonitoringDestinationQueryKey(cluster, namespace, name),
-    queryFn: () => getMonitoringDestinationFn(cluster, namespace, name),
-    ...options,
-    enabled: (options?.enabled ?? true) && !!namespace && !!name && canRead,
-  });
-  return {
-    ...query,
-    data: canRead ? query.data : undefined,
-    isLoading: query.isLoading || review.isLoading,
-  };
 };

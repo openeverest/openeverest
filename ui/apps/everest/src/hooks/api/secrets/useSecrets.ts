@@ -13,14 +13,11 @@
 // limitations under the License.
 
 import { useCallback } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { createSecretFn, deleteSecretFn, getSecretsFn } from 'api/secrets';
 import { Secret, SecretListFilter } from 'shared-types/api.types';
-import {
-  isOperationReviewAvailable,
-  useOperationReview,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 
 export const SECRETS_QUERY_KEY = 'secrets';
 
@@ -43,23 +40,15 @@ export const useSecrets = (
   filter: SecretListFilter,
   options?: { enabled?: boolean }
 ) => {
-  const review = useOperationReview({
-    operation: 'listSecrets',
-    params: { cluster, namespace },
-  });
-  const query = useQuery({
-    ...secretsQuery(cluster, namespace, filter),
-    select:
-      isOperationReviewAvailable(review) || review.isError
-        ? dropTerminating
-        : () => [],
-    enabled:
-      (options?.enabled ?? true) &&
-      !!cluster &&
-      !!namespace &&
-      (isOperationReviewAvailable(review) || review.isError),
-  });
-  return { ...query, isLoading: query.isLoading || review.isLoading };
+  return useReviewedQuery(
+    { operation: 'listSecrets', params: { cluster, namespace } },
+    {
+      ...secretsQuery(cluster, namespace, filter),
+      select: dropTerminating,
+      enabled: (options?.enabled ?? true) && !!cluster && !!namespace,
+    },
+    { reviewEnabled: Boolean(cluster && namespace) }
+  );
 };
 
 // Lists secrets outside render through the useSecrets cache.

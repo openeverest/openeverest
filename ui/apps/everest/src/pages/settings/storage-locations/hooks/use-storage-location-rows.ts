@@ -30,6 +30,7 @@ export const useStorageLocationRows = () => {
       storageResults.flatMap((result) => result.data ?? []),
       classes
     ),
+    isDenied: storageQuery.isDenied,
     isLoading: storageQuery.isLoading,
     isError: storageQuery.isError,
   };

@@ -12,9 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useQuery } from '@tanstack/react-query';
 import { getDbInstanceFn } from 'api/instanceApi';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { GetDbInstancePayload, Instance } from 'shared-types/api.types';
 
@@ -32,26 +31,23 @@ export const useDbInstance = (
   options?: PerconaQueryOptions<GetDbInstancePayload, unknown, Instance>
 ) => {
   const clusterName = 'main';
-  const review = useOperationReview(
+  const query = useReviewedQuery<GetDbInstancePayload, unknown, Instance>(
     {
       operation: 'getInstance',
       params: { cluster: clusterName, namespace, instance: instanceName },
     },
-    { enabled: Boolean(namespace && instanceName) }
+    {
+      queryKey: getDbInstanceQueryKey(namespace, instanceName, clusterName),
+      queryFn: () => getDbInstanceFn(clusterName, namespace, instanceName),
+      ...options,
+      enabled: (options?.enabled ?? true) && Boolean(namespace && instanceName),
+    },
+    { reviewEnabled: Boolean(namespace && instanceName) }
   );
-  const requestEnabled =
-    (options?.enabled ?? true) && Boolean(namespace && instanceName);
-  const query = useQuery<GetDbInstancePayload, unknown, Instance>({
-    queryKey: getDbInstanceQueryKey(namespace, instanceName, clusterName),
-    queryFn: () => getDbInstanceFn(clusterName, namespace, instanceName),
-    ...options,
-    enabled: requestEnabled && (review.isAllowed || review.isError),
-  });
 
   return {
     ...query,
-    data: review.isDenied ? undefined : query.data,
-    authorizationLoading: review.isLoading,
-    authorizationDenied: review.isDenied,
+    authorizationLoading: query.review.isLoading,
+    authorizationDenied: query.review.isDenied,
   };
 };

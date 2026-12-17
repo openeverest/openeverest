@@ -18,15 +18,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DbClusterView } from './DbClusterView';
 vi.mock('hooks/api/db-instances/useDbInstanceList');
 
-const scopeResult = vi.hoisted(() => ({
-  allNamespaces: ['default'],
-  authorizedNamespaces: ['default'],
-  isLoading: false,
-  isError: false,
-}));
-vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
-  useNamespaceOperationReviews: () => scopeResult,
-}));
+vi.mock(
+  'hooks/api/self-access-reviews/useNamespaceOperationReviews',
+  async () => {
+    const { namespaceReviews } = await import(
+      'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures'
+    );
+    const reviews = namespaceReviews({ authorized: ['default'] });
+    return { useNamespaceOperationReviews: () => reviews };
+  }
+);
 vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
   isOperationCreateAvailable: () => true,
   isOperationCreateDenied: () => false,

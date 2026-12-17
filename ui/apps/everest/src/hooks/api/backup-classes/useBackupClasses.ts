@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { getBackupClassFn, getBackupClassesListFn } from 'api/backups';
 import {
   BackupClass,
@@ -23,10 +22,7 @@ import {
 } from 'shared-types/backups.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { BackupClassUiSchemaSections } from 'shared-types/backups.types';
-import {
-  isOperationReviewAvailable,
-  useOperationReview,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { Instance } from 'shared-types/api.types';
 import type { Section } from 'components/ui-generator/ui-generator.types';
@@ -61,27 +57,19 @@ export const useBackupClassesList = (
     BackupClass[]
   >
 ) => {
-  const review = useOperationReview({
-    operation: 'listBackupClasses',
-    params: { cluster: clusterName },
-  });
-  const canRead = isOperationReviewAvailable(review) || review.isError;
   const hasFilters = filters?.provider !== undefined;
 
-  const query = useQuery<ListBackupClassesPayload, unknown, BackupClass[]>({
-    queryKey: hasFilters
-      ? getFilteredBackupClassesQueryKey(clusterName, filters ?? {})
-      : getBackupClassesQueryKey(clusterName),
-    queryFn: () => getBackupClassesListFn(clusterName, filters),
-    select: canRead ? ({ items = [] }) => items : () => [],
-    ...options,
-    enabled: (options?.enabled ?? true) && canRead,
-  });
-  return {
-    ...query,
-    data: canRead ? query.data : undefined,
-    isLoading: query.isLoading || review.isLoading,
-  };
+  return useReviewedQuery<ListBackupClassesPayload, unknown, BackupClass[]>(
+    { operation: 'listBackupClasses', params: { cluster: clusterName } },
+    {
+      queryKey: hasFilters
+        ? getFilteredBackupClassesQueryKey(clusterName, filters ?? {})
+        : getBackupClassesQueryKey(clusterName),
+      queryFn: () => getBackupClassesListFn(clusterName, filters),
+      select: ({ items = [] }) => items,
+      ...options,
+    }
+  );
 };
 
 export const useImportBackupClasses = (clusterName: string) => {
@@ -115,26 +103,18 @@ export const useGetBackupClass = (
   backupClassName: string,
   options?: PerconaQueryOptions<GetBackupClassPayload, unknown, BackupClass>
 ) => {
-  const review = useOperationReview(
+  return useReviewedQuery<GetBackupClassPayload, unknown, BackupClass>(
     {
       operation: 'getBackupClass',
       params: { cluster: clusterName, backupClass: backupClassName },
     },
-    { enabled: Boolean(backupClassName) }
+    {
+      queryKey: getBackupClassQueryKey(clusterName, backupClassName),
+      queryFn: () => getBackupClassFn(clusterName, backupClassName),
+      ...options,
+    },
+    { reviewEnabled: Boolean(backupClassName) }
   );
-  const canRead = isOperationReviewAvailable(review) || review.isError;
-
-  const query = useQuery<GetBackupClassPayload, unknown, BackupClass>({
-    queryKey: getBackupClassQueryKey(clusterName, backupClassName),
-    queryFn: () => getBackupClassFn(clusterName, backupClassName),
-    ...options,
-    enabled: (options?.enabled ?? true) && canRead,
-  });
-  return {
-    ...query,
-    data: canRead ? query.data : undefined,
-    isLoading: query.isLoading || review.isLoading,
-  };
 };
 
 export const useBackupClassUiSchema = (

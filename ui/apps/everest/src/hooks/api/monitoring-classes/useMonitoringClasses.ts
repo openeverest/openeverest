@@ -12,12 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useQuery } from '@tanstack/react-query';
 import { getMonitoringClassesFn } from 'api/monitoring-classes';
-import {
-  isOperationReviewAvailable,
-  useOperationReview,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   MonitoringClass,
@@ -39,26 +35,16 @@ export const useMonitoringClassesForProvider = (
   options?: PerconaQueryOptions<MonitoringClassList, unknown, MonitoringClass[]>
 ) => {
   const cluster = useClusterName();
-  const review = useOperationReview({
-    operation: 'listMonitoringClasses',
-    params: { cluster },
-  });
-  const canRead = isOperationReviewAvailable(review) || review.isError;
-
-  const query = useQuery<MonitoringClassList, unknown, MonitoringClass[]>({
-    queryKey: getMonitoringClassesQueryKey(cluster, provider),
-    queryFn: () => getMonitoringClassesFn(cluster, provider),
-    select: canRead
-      ? ({ items = [] }) => items.filter(isMonitoringClassAccepted)
-      : () => [],
-    ...options,
-    enabled: (options?.enabled ?? true) && canRead && !!provider,
-  });
-  return {
-    ...query,
-    data: canRead ? query.data : [],
-    isLoading: query.isLoading || review.isLoading,
-  };
+  return useReviewedQuery<MonitoringClassList, unknown, MonitoringClass[]>(
+    { operation: 'listMonitoringClasses', params: { cluster } },
+    {
+      queryKey: getMonitoringClassesQueryKey(cluster, provider),
+      queryFn: () => getMonitoringClassesFn(cluster, provider),
+      select: ({ items = [] }) => items.filter(isMonitoringClassAccepted),
+      ...options,
+      enabled: (options?.enabled ?? true) && !!provider,
+    }
+  );
 };
 
 // Every installed class, e.g. to name the class of each destination.
@@ -66,22 +52,13 @@ export const useMonitoringClasses = (
   options?: PerconaQueryOptions<MonitoringClassList, unknown, MonitoringClass[]>
 ) => {
   const cluster = useClusterName();
-  const review = useOperationReview({
-    operation: 'listMonitoringClasses',
-    params: { cluster },
-  });
-  const canRead = isOperationReviewAvailable(review) || review.isError;
-
-  const query = useQuery<MonitoringClassList, unknown, MonitoringClass[]>({
-    queryKey: getMonitoringClassesQueryKey(cluster, ''),
-    queryFn: () => getMonitoringClassesFn(cluster),
-    select: canRead ? ({ items = [] }) => items : () => [],
-    ...options,
-    enabled: (options?.enabled ?? true) && canRead,
-  });
-  return {
-    ...query,
-    data: canRead ? query.data : [],
-    isLoading: query.isLoading || review.isLoading,
-  };
+  return useReviewedQuery<MonitoringClassList, unknown, MonitoringClass[]>(
+    { operation: 'listMonitoringClasses', params: { cluster } },
+    {
+      queryKey: getMonitoringClassesQueryKey(cluster, ''),
+      queryFn: () => getMonitoringClassesFn(cluster),
+      select: ({ items = [] }) => items,
+      ...options,
+    }
+  );
 };

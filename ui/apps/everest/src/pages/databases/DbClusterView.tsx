@@ -21,6 +21,7 @@ import {
   CardContent,
   CardHeader,
   Stack,
+  Typography,
 } from '@mui/material';
 import { Table } from '@percona/ui-lib';
 import { InstanceStatus } from 'components/instance-status';
@@ -32,6 +33,7 @@ import { CreateDbButton } from 'components/create-db-button';
 import { ImportDbButton } from 'components/import-db-button';
 import EmptyStateDatabases from 'components/empty-state-databases/empty-state-databases';
 import EmptyStateNamespaces from 'components/empty-state-namespaces/empty-state-namespaces';
+import EmptyState from 'components/empty-state';
 import { DbActions } from 'components/db-actions/db-actions';
 import { InstanceTone } from 'shared-types/instance.types';
 import { usePlugins } from 'contexts/plugins';
@@ -208,8 +210,12 @@ export const DbClusterView = () => {
         </Box>
       )}
       <Box sx={{ width: '100%' }}>
-        {state.status === 'empty' &&
-        hasAuthorizationError ? null : state.status === 'no-namespaces' ? (
+        {state.status === 'no-access' ? (
+          <EmptyState
+            showCreationButton={false}
+            contentSlot={<Typography>{Messages.noAccess}</Typography>}
+          />
+        ) : state.status === 'no-namespaces' ? (
           <EmptyStateNamespaces />
         ) : state.status === 'empty' ? (
           <EmptyStateDatabases hasCreatePermission={hasCreatePermission} />

@@ -76,15 +76,14 @@ export const CredentialsFields = ({
     },
     { enabled: Boolean(keptSecret) }
   );
+  // A read may go ahead on a failed review, the endpoint checks it; an update
+  // is a write and needs an allowed answer.
   const exactPermissions = keptSecret
     ? {
         ...secretPermissions,
         canRead:
           keptReadReview.isAllowed || keptReadReview.isError ? [namespace] : [],
-        canUpdate:
-          keptUpdateReview.isAllowed || keptUpdateReview.isError
-            ? [namespace]
-            : [],
+        canUpdate: keptUpdateReview.isAllowed ? [namespace] : [],
       }
     : secretPermissions;
   const exactPermissionsLoading =

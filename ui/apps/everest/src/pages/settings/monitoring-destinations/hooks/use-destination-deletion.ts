@@ -32,7 +32,7 @@ export const useDestinationDeletion = () => {
   const [deletion, setDeletion] = useState<MonitoringDestinationDeletion>();
   const canDelete = useCanDeleteMonitoringDestination();
   const fetchBindings = useFetchMonitoringBindings();
-  const { authorizedNamespaces: bindingNamespaces } =
+  const { queryableNamespaces: bindingNamespaces } =
     useNamespaceOperationReviews((cluster, namespace) => ({
       operation: 'listMonitoringBindings',
       params: { cluster, namespace },

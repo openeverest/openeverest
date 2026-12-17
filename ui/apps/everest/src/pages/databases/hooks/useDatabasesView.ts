@@ -30,6 +30,7 @@ import { InstanceTableElement } from '../dbClusterView.types';
 export type DatabasesViewState =
   | { status: 'loading' }
   | { status: 'no-namespaces' }
+  | { status: 'no-access' }
   | { status: 'error' }
   | { status: 'empty' }
   | { status: 'table'; rows: InstanceTableElement[] };
@@ -69,7 +70,7 @@ export const useDatabasesView = (): DatabasesView => {
       isUnknown: isOperationCreateUnknown,
     }
   );
-  const readableNamespaces = readReview.authorizedNamespaces;
+  const readableNamespaces = readReview.queryableNamespaces;
   const creatableNamespaces = createReview.authorizedNamespaces;
   const instancesResults = useInstancesForNamespaces(
     readableNamespaces.map((namespace) => ({ namespace }))
@@ -111,18 +112,21 @@ export const useDatabasesView = (): DatabasesView => {
     createReview.isLoading
   ) {
     state = { status: 'loading' };
-  } else if (
-    namespaceVisibility.isError ||
-    instancesResults.some((result) => result.queryResult.isError)
-  ) {
+  } else if (instancesResults.some((result) => result.queryResult.isError)) {
     state = { status: 'error' };
   } else if (rows.length > 0) {
     state = { status: 'table', rows };
   } else if (readReview.allNamespaces.length === 0) {
+    // No namespace is visible: none exist, or the user may see none.
     state =
       namespaceVisibility.scope === 'none'
-        ? { status: 'empty' }
+        ? { status: 'no-access' }
         : { status: 'no-namespaces' };
+  } else if (
+    readReview.deniedNamespaces.length === readReview.allNamespaces.length &&
+    !hasCreatePermission
+  ) {
+    state = { status: 'no-access' };
   } else if (
     // Empty databases branch: hold the neutral skeleton until everything the
     // empty state needs to pick its final form (providers list, plugin-hub

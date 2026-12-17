@@ -14,22 +14,21 @@
 
 import { renderHook } from '@testing-library/react';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import {
+  isOperationCreateAvailable,
+  isOperationCreateDenied,
+  isOperationCreateUnknown,
+} from './useOperationReview';
 import type { OperationReview } from './useOperationReview';
+import {
+  failedReview,
+  loadingReview,
+  scopeReview,
+} from './__mocks__/operation-review.fixtures';
 import { useNamespaceOperationReviews } from './useNamespaceOperationReviews';
 
-interface Review {
-  isAllowed: boolean;
-  scope?: 'all' | 'some' | 'none';
-  createMode?: 'full' | 'presetOnly' | 'none';
-  state?: OperationReview['state'];
-  isDenied?: boolean;
-  isLoading: boolean;
-  isRevalidating: boolean;
-  isError: boolean;
-}
-
 const mocks = vi.hoisted(() => {
-  const reviews: Review[] = [];
+  const reviews: OperationReview[] = [];
   return {
     namespaces: {
       data: ['team-a', 'team-b'],
@@ -45,15 +44,21 @@ vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
 vi.mock('hooks/api/namespaces', () => ({
   useNamespaces: () => mocks.namespaces,
 }));
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
-  isOperationReviewAvailable: (review: Review) =>
-    review.isAllowed || review.scope === 'all' || review.scope === 'some',
-  useOperationReviews: (requests: OperationReviewRequest[]) => {
-    mocks.requests(requests);
-    return mocks.reviews;
-  },
-}));
+vi.mock(
+  'hooks/api/self-access-reviews/useOperationReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useOperationReview')
+    >()),
+    useOperationReviews: (requests: OperationReviewRequest[]) => {
+      mocks.requests(requests);
+      return mocks.reviews;
+    },
+  })
+);
 
+// listInstances with only a namespace leaves the instance unbound, so the
+// server answers each namespace with a scope.
 const buildRequest = (
   cluster: string,
   namespace: string
@@ -62,6 +67,12 @@ const buildRequest = (
   params: { cluster, namespace },
 });
 
+const createOptions = {
+  isAvailable: isOperationCreateAvailable,
+  isDenied: isOperationCreateDenied,
+  isUnknown: isOperationCreateUnknown,
+};
+
 describe('useNamespaceOperationReviews', () => {
   beforeEach(() => {
     mocks.namespaces = {
@@ -69,30 +80,15 @@ describe('useNamespaceOperationReviews', () => {
       isLoading: false,
       isError: false,
     };
-    mocks.reviews = [
-      {
-        isAllowed: true,
-        isLoading: false,
-        isRevalidating: false,
-        isError: false,
-      },
-      {
-        isAllowed: false,
-        scope: 'some',
-        isLoading: false,
-        isRevalidating: false,
-        isError: false,
-      },
-    ];
+    mocks.reviews = [scopeReview('all'), scopeReview('some')];
     mocks.requests.mockReset();
   });
 
-  it('keeps decision and scope-authorized namespaces', () => {
+  it('authorizes namespaces with an all or some scope', () => {
     const { result } = renderHook(() =>
       useNamespaceOperationReviews(buildRequest)
     );
 
-    expect(result.current.allNamespaces).toEqual(['team-a', 'team-b']);
     expect(result.current.authorizedNamespaces).toEqual(['team-a', 'team-b']);
     expect(mocks.requests).toHaveBeenCalledWith([
       {
@@ -106,122 +102,66 @@ describe('useNamespaceOperationReviews', () => {
     ]);
   });
 
-  it('fails closed for unknown and denied answers', () => {
-    mocks.reviews = [
-      {
-        isAllowed: false,
-        scope: 'none',
-        isLoading: false,
-        isRevalidating: false,
-        isError: false,
-      },
-      {
-        isAllowed: false,
-        isLoading: false,
-        isRevalidating: false,
-        isError: true,
-      },
-    ];
+  it('still reads a namespace whose review failed, but never authorizes it', () => {
+    mocks.reviews = [scopeReview('none'), failedReview()];
 
     const { result } = renderHook(() =>
       useNamespaceOperationReviews(buildRequest)
     );
 
     expect(result.current.authorizedNamespaces).toEqual([]);
+    expect(result.current.queryableNamespaces).toEqual(['team-b']);
+    expect(result.current.deniedNamespaces).toEqual(['team-a']);
+    expect(result.current.unknownNamespaces).toEqual(['team-b']);
+    expect(result.current.isDenied).toBe(false);
     expect(result.current.isError).toBe(true);
   });
 
-  it('keeps the namespace array reference while the verdicts are unchanged', () => {
+  it('is denied only once every namespace answered none', () => {
+    mocks.reviews = [scopeReview('none'), loadingReview()];
     const { result, rerender } = renderHook(() =>
       useNamespaceOperationReviews(buildRequest)
     );
-    const firstNamespaces = result.current.authorizedNamespaces;
+    expect(result.current.isDenied).toBe(false);
 
+    mocks.reviews = [scopeReview('none'), scopeReview('none')];
     rerender();
 
-    expect(result.current.authorizedNamespaces).toBe(firstNamespaces);
+    expect(result.current.isDenied).toBe(true);
   });
 
-  it('uses operation-specific availability for create scopes', () => {
+  it('keeps the namespace arrays while the verdicts are unchanged', () => {
+    const { result, rerender } = renderHook(() =>
+      useNamespaceOperationReviews(buildRequest)
+    );
+    const { authorizedNamespaces, queryableNamespaces } = result.current;
+
+    mocks.reviews = [scopeReview('all'), scopeReview('some')];
+    rerender();
+
+    expect(result.current.authorizedNamespaces).toBe(authorizedNamespaces);
+    expect(result.current.queryableNamespaces).toBe(queryableNamespaces);
+  });
+
+  it('uses createInstance create modes for create scopes', () => {
     mocks.reviews = [
-      {
-        isAllowed: false,
-        scope: 'none',
-        createMode: 'presetOnly',
-        state: 'answered',
-        isLoading: false,
-        isRevalidating: false,
-        isError: false,
-      },
-      {
-        isAllowed: false,
-        scope: 'none',
-        createMode: 'none',
-        state: 'answered',
-        isLoading: false,
-        isRevalidating: false,
-        isError: false,
-      },
+      scopeReview('none', { create: { mode: 'presetOnly' } }),
+      scopeReview('some', { create: { mode: 'none' } }),
     ];
-    const isAvailable = (review: OperationReview) =>
-      review.createMode === 'full' || review.createMode === 'presetOnly';
 
     const { result } = renderHook(() =>
-      useNamespaceOperationReviews(buildRequest, { isAvailable })
+      useNamespaceOperationReviews(buildRequest, createOptions)
     );
 
     expect(result.current.authorizedNamespaces).toEqual(['team-a']);
     expect(result.current.deniedNamespaces).toEqual(['team-b']);
-    expect(result.current.namespaceReviews).toHaveLength(2);
   });
 
-  it('exposes unknown namespaces separately from denied namespaces', () => {
-    mocks.reviews = [
-      {
-        isAllowed: true,
-        isLoading: false,
-        isRevalidating: false,
-        isError: false,
-      },
-      {
-        isAllowed: false,
-        isLoading: false,
-        isRevalidating: false,
-        isError: true,
-      },
-    ];
+  it('keeps a create scope without a create mode unknown, not denied', () => {
+    mocks.reviews = [scopeReview('none'), scopeReview('all')];
 
     const { result } = renderHook(() =>
-      useNamespaceOperationReviews(buildRequest)
-    );
-
-    expect(result.current.authorizedNamespaces).toEqual(['team-a']);
-    expect(result.current.deniedNamespaces).toEqual([]);
-    expect(result.current.unknownNamespaces).toEqual(['team-b']);
-  });
-
-  it('keeps an operation-specific unknown separate from denied', () => {
-    mocks.reviews = [
-      {
-        isAllowed: false,
-        scope: 'none',
-        state: 'answered',
-        isLoading: false,
-        isRevalidating: false,
-        isError: false,
-      },
-    ];
-    const isAvailable = () => false;
-    const isDenied = () => false;
-    const isUnknown = (review: OperationReview) =>
-      review.scope === 'none' && review.createMode === undefined;
-
-    const { result } = renderHook(() =>
-      useNamespaceOperationReviews(buildRequest, {
-        isAvailable,
-        isDenied,
-        isUnknown,
-      })
+      useNamespaceOperationReviews(buildRequest, createOptions)
     );
 
     expect(result.current.deniedNamespaces).toEqual([]);

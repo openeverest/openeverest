@@ -13,12 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import {
   createBackupStorageFn,
   deleteBackupStorageFn,
@@ -41,10 +36,7 @@ import {
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { isSameJsonDocument } from 'utils/json-document';
 import { useClusterName } from '../useClusterName';
-import {
-  isOperationReviewAvailable,
-  useOperationReview,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
 import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
 
 export const BACKUP_STORAGES_QUERY_KEY = 'backupStorages';
@@ -69,7 +61,7 @@ export const useBackupStorages = () => {
     })
   );
   const queries = useQueries({
-    queries: namespaceReview.authorizedNamespaces.map((namespace) => ({
+    queries: namespaceReview.queryableNamespaces.map((namespace) => ({
       queryKey: getBackupStoragesQueryKey(cluster, namespace),
       queryFn: () => getBackupStoragesFn(cluster, namespace),
       refetchInterval: 5 * 1000,
@@ -77,6 +69,7 @@ export const useBackupStorages = () => {
   });
   return {
     results: queries,
+    isDenied: namespaceReview.isDenied,
     isLoading:
       namespaceReview.isLoading || queries.some((query) => query.isLoading),
     isError: namespaceReview.isError || queries.some((query) => query.isError),
@@ -89,26 +82,15 @@ export const useBackupStoragesByNamespace = (
   options?: PerconaQueryOptions<BackupStorageCRD[], unknown, BackupStorageCRD[]>
 ) => {
   const cluster = useClusterName();
-  const review = useOperationReview(
+  return useReviewedQuery<BackupStorageCRD[], unknown, BackupStorageCRD[]>(
+    { operation: 'listBackupStorages', params: { cluster, namespace } },
     {
-      operation: 'listBackupStorages',
-      params: { cluster, namespace },
+      queryKey: getBackupStoragesQueryKey(cluster, namespace, filter),
+      queryFn: () => getBackupStoragesFn(cluster, namespace, filter),
+      ...options,
     },
-    { enabled: Boolean(namespace) }
+    { reviewEnabled: Boolean(namespace) }
   );
-  const canRead = isOperationReviewAvailable(review) || review.isError;
-  const query = useQuery<BackupStorageCRD[], unknown, BackupStorageCRD[]>({
-    queryKey: getBackupStoragesQueryKey(cluster, namespace, filter),
-    queryFn: () => getBackupStoragesFn(cluster, namespace, filter),
-    ...options,
-    select: canRead ? options?.select : () => [],
-    enabled: (options?.enabled ?? true) && canRead,
-  });
-  return {
-    ...query,
-    data: canRead ? query.data : undefined,
-    isLoading: query.isLoading || review.isLoading,
-  };
 };
 
 interface DeleteBackupStorageVariables {
@@ -137,25 +119,16 @@ export const useBackupStorage = (
   options?: PerconaQueryOptions<BackupStorageCRD>
 ) => {
   const cluster = useClusterName();
-  const review = useOperationReview(
+  return useReviewedQuery<BackupStorageCRD>(
+    { operation: 'getBackupStorage', params: { cluster, namespace, name } },
     {
-      operation: 'getBackupStorage',
-      params: { cluster, namespace, name },
+      // Under the namespace's key, so a write to the namespace refreshes it.
+      queryKey: [BACKUP_STORAGES_QUERY_KEY, cluster, namespace, name],
+      queryFn: () => getBackupStorageFn(cluster, namespace, name),
+      ...options,
     },
-    { enabled: Boolean(namespace && name) }
+    { reviewEnabled: Boolean(namespace && name) }
   );
-  const query = useQuery<BackupStorageCRD>({
-    // Under the namespace's key, so a write to the namespace refreshes it.
-    queryKey: [BACKUP_STORAGES_QUERY_KEY, cluster, namespace, name],
-    queryFn: () => getBackupStorageFn(cluster, namespace, name),
-    ...options,
-    enabled: (options?.enabled ?? true) && (review.isAllowed || review.isError),
-  });
-  return {
-    ...query,
-    data: review.isAllowed || review.isError ? query.data : undefined,
-    isLoading: query.isLoading || review.isLoading,
-  };
 };
 
 export interface SaveBackupStorageRequest {

@@ -34,7 +34,7 @@ import { BackupStorageRow } from './storage-locations.types';
 type ModalState = { target?: BackupStorageTarget } | undefined;
 
 export const StorageLocations = () => {
-  const { rows, isLoading, isError } = useStorageLocationRows();
+  const { rows, isDenied, isLoading, isError } = useStorageLocationRows();
   const { createNamespaces } = useBackupStoragePermissions();
   const { mutate: deleteStorage, isPending: isDeleting } =
     useDeleteBackupStorage();
@@ -68,7 +68,7 @@ export const StorageLocations = () => {
         getRowId={(row) => `${row.namespace}/${row.name}`}
         tableName="storageLocations"
         hideExpandAllIcon
-        noDataMessage={Messages.noData}
+        noDataMessage={isDenied ? Messages.noAccess : Messages.noData}
         data={rows}
         columns={columns}
         state={{ isLoading }}

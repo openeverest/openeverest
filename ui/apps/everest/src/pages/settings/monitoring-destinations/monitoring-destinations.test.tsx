@@ -39,15 +39,16 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-const namespaces = vi.hoisted(() => ['team-a']);
-vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
-  useNamespaceOperationReviews: () => ({
-    allNamespaces: namespaces,
-    authorizedNamespaces: namespaces,
-    isLoading: false,
-    isError: false,
-  }),
-}));
+vi.mock(
+  'hooks/api/self-access-reviews/useNamespaceOperationReviews',
+  async () => {
+    const { namespaceReviews } = await import(
+      'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures'
+    );
+    const reviews = namespaceReviews({ authorized: ['team-a'] });
+    return { useNamespaceOperationReviews: () => reviews };
+  }
+);
 vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
   isOperationReviewAvailable: () => true,
   useOperationReviews: () => [

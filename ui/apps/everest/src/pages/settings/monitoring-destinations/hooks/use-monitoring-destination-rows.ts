@@ -39,21 +39,18 @@ export const useMonitoringDestinationRows = () => {
   const { data: classes = NO_CLASSES, isError: classesError } =
     useMonitoringClasses();
 
-  const readNamespaces = destinationPermissions.authorizedNamespaces;
+  const readNamespaces = destinationPermissions.queryableNamespaces;
+  const bindingNamespaces = bindingPermissions.queryableNamespaces;
   const destinationResults =
     useMonitoringDestinationsForNamespaces(readNamespaces);
-  const bindingResults = useMonitoringBindingsForNamespaces(
-    bindingPermissions.authorizedNamespaces
-  );
+  const bindingResults = useMonitoringBindingsForNamespaces(bindingNamespaces);
 
   const rows = toMonitoringDestinationRows(
     readNamespaces.map((namespace, index) => ({
       namespace,
       destinations: destinationResults[index]?.data ?? [],
       bindings:
-        bindingResults[
-          bindingPermissions.authorizedNamespaces.indexOf(namespace)
-        ]?.data ?? [],
+        bindingResults[bindingNamespaces.indexOf(namespace)]?.data ?? [],
     })),
     classes
   );
@@ -61,6 +58,7 @@ export const useMonitoringDestinationRows = () => {
   return {
     rows,
     classes,
+    isDenied: destinationPermissions.isDenied,
     isLoading:
       destinationPermissions.isLoading ||
       bindingPermissions.isLoading ||
