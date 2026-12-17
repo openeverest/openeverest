@@ -225,6 +225,10 @@ enabled.
   then become an explicit unknown state. They never become permission denial.
 - Structured `403` responses explain failed operations after the backend
   enforcement point.
+- Backup actions bind the rendered operation: delete reviews name the exact
+  backup, instance and storage; create opens a form from a `createBackup`
+  review; schedule/PITR flows use `updateInstance`, with strict permission for
+  immediate mutations and form availability for edit dialogs.
 - Structured `403` causes with a matching form path become field errors. The
   remaining causes are rendered once at form or dialog level. Dialogs and the
   instance wizard share `useServerFieldErrors`: a field error survives full-form
