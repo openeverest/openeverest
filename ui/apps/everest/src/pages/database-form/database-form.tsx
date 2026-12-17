@@ -189,8 +189,9 @@ export const DatabasePage = () => {
   const [authorizationFocusField, setAuthorizationFocusField] =
     useState<Path<DbWizardType>>();
 
-  const { mutate: createInstance, isPending: isCreating } =
-    useCreateDbInstance();
+  const { mutate: createInstance, isPending: isCreating } = useCreateDbInstance(
+    { suppressForbiddenNotifications: true }
+  );
   const { mutate: submitPluginConfig } = useSubmitPluginInstanceConfig();
   const pluginConfigsRef = useRef<Record<string, Record<string, unknown>>>({});
 
