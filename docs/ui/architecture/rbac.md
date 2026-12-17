@@ -181,9 +181,17 @@ enabled.
 ## UI behavior
 
 - Scope questions are asked before per-object questions when `scope: some`.
-- Pending controls are never enabled. A stale answer is not pending.
+  Review answers expose `decision` and `scope` as separate kinds; a scope is
+  never converted into a single-object permission verdict.
+- Pending controls are never enabled. A stale answer is not pending: while it
+  is revalidated, `useOperationReview` keeps acting on it (`isAllowed`,
+  `canOpenForm`) and reports `isRevalidating`. Before opening a multi-step
+  flow, call `ensureFresh` so the flow opens on a fresh answer only.
 - Denied controls are hidden.
 - A failed review does not trigger the no-access page.
+- `conditional` is form availability, not permission to execute an immediate
+  mutation. A fully bound action uses a strict `allowed` decision; a form may
+  open for `conditional` and map its conditions to the failed fields on submit.
 - Item errors stay advisory. `InvalidRequest` is permanent; retryable review
   errors are attempted a bounded number of times while the observer is active,
   then become an explicit unknown state. They never become permission denial.

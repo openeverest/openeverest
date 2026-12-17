@@ -25,23 +25,44 @@ import { StorageLocations } from './storage-locations';
 
 const mocks = vi.hoisted(() => ({ deleteStorage: vi.fn() }));
 
-// Update and delete are granted per storage, not on whole namespaces.
+// Create is still granted through the legacy permission hook until scope
+// reviews are migrated.
 vi.mock('hooks/rbac', () => {
-  const editable = { canUpdate: true, canDelete: true };
-  const grants: Record<string, object> = {
-    'team-a/s3-prod': editable,
-    'team-a/s3-staging': { canDelete: true },
-    'team-a/s3-old': editable,
-  };
-  const none = {};
   const classes = { canRead: true };
   const namespacePermissions = { canCreate: ['team-a'] };
   return {
-    useRBACPermissions: (resource: string, object?: string) =>
-      resource === 'backup-storage-classes'
-        ? classes
-        : (object && grants[object]) || none,
+    useRBACPermissions: () => classes,
     useNamespacePermissionsForResource: () => namespacePermissions,
+  };
+});
+
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => {
+  const available = { isAllowed: true, canOpenForm: true };
+  const unavailable = { isAllowed: false, canOpenForm: false };
+  const grants: Record<string, { canUpdate: boolean; canDelete: boolean }> = {
+    's3-prod': { canUpdate: true, canDelete: true },
+    's3-staging': { canUpdate: false, canDelete: true },
+    's3-old': { canUpdate: true, canDelete: true },
+  };
+  return {
+    useOperationReview: (request: {
+      operation: string;
+      params?: { name?: string };
+    }) => {
+      const grant = request.params?.name
+        ? grants[request.params.name]
+        : undefined;
+      if (request.operation === 'getBackupStorageClass') {
+        return available;
+      }
+      if (request.operation === 'updateBackupStorage') {
+        return grant?.canUpdate ? available : unavailable;
+      }
+      if (request.operation === 'deleteBackupStorage') {
+        return grant?.canDelete ? available : unavailable;
+      }
+      throw new Error(`Unexpected operation review: ${request.operation}`);
+    },
   };
 });
 
