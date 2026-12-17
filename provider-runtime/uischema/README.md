@@ -94,6 +94,10 @@ They run on every map field `m` the UI renders (no [map rule](#map-rules) matche
 
 A key starting with `_` on any item under `components` (a field, a container or an item without `uiType`), at any depth, or on a map field's `itemTemplate` and the items under its `components`, is reserved: the UI derives such keys itself (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_renderOverrides`) and drops any a schema sets before reading it. One issue per item that sets at least one; `Field` is the item's key path, a group's included. An item template's key path is its map's followed by `itemTemplate`, e.g. `advanced.labels.itemTemplate.key`.
 
+## Static step rule: `static-step-collision`
+
+A section key can't be the id of a built-in wizard step (`import`, `backups`, `pod-scheduling`). The UI shows the built-in step instead of the section, so its fields can't be filled in while its validation rules still apply. One issue per such section; `Field` is the section key. `sectionsOrder` may list these ids to place the built-in step.
+
 ## CEL rule: `toggleable-cel-unguarded`
 
 While a valid toggleable `g` is off, the UI evaluates CEL with every `p ∈ P(g)` removed. A CEL rule that reads `p` without checking it first then fails with a CEL error and blocks submit. Rules on fields inside `g` are skipped while it is off.
@@ -117,14 +121,14 @@ Notes:
 
 ## Output
 
-- One `Issue{Rule, Topology, Group, Field, Message}` per map field that matched a map rule or a map option rule and per item with a reserved key (`Group` is empty, `Field` is the key path), per group that matched a group rule (`Field` is empty), and per (field, group) pair for `toggleable-cel-unguarded` (`Field` is the key path of the field carrying the CEL rule).
+- One `Issue{Rule, Topology, Group, Field, Message}` per map field that matched a map rule or a map option rule per item with a reserved key and per section that reuses a built-in step's id (`Group` is empty, `Field` is the key path or the section key), per group that matched a group rule (`Field` is empty), and per (field, group) pair for `toggleable-cel-unguarded` (`Field` is the key path of the field carrying the CEL rule).
 - Issues with the same topology, group and field keep the order the rules are listed in here.
 - Issues are sorted by topology, then group key path, then field key path.
 - `Message` is informational. Tests compare only `rule`, `topology`, `group` and `field`.
 
 ## Adding a case
 
-Add an entry to `cases` in the file of the rule's family, e.g. `testdata/map.yaml`, `testdata/map-options.yaml`, `testdata/reserved.yaml` or `testdata/toggleable.yaml`:
+Add an entry to `cases` in the file of the rule's family, e.g. `testdata/map.yaml`, `testdata/map-options.yaml`, `testdata/reserved.yaml`, `testdata/static-step.yaml` or `testdata/toggleable.yaml`:
 
 - `name`: a sentence describing the case;
 - `uiSchema`: the input schema;
