@@ -50,6 +50,7 @@ import {
   startSelfAccessReviewRevalidation,
 } from './self-access-review-revalidation';
 import {
+  SELF_ACCESS_REVIEWS_QUERY_KEY,
   useFreshSelfAccessReview,
   useSelfAccessReview,
   useSelfAccessReviews,
@@ -150,7 +151,7 @@ const adapter = (config: InternalAxiosRequestConfig) => {
       });
     });
   }
-  if (config.url === '/forbidden') {
+  if (config.url?.startsWith('/forbidden')) {
     return respond(config, 403, { message: 'Forbidden' }, server.revision);
   }
   return respond(config, 200, {}, server.revision);
@@ -176,7 +177,7 @@ const renderReview = (enabled = true) => {
     defaultOptions: { queries: { retryDelay: 0 } },
   });
   stopRevalidation = startSelfAccessReviewRevalidation(queryClient);
-  return renderHook(
+  const hook = renderHook(
     ({ isEnabled }) => ({
       review: useSelfAccessReview(request, isEnabled),
       fresh: useFreshSelfAccessReview(),
@@ -190,6 +191,7 @@ const renderReview = (enabled = true) => {
       ),
     }
   );
+  return { ...hook, queryClient };
 };
 
 const decisionOf = (review: ReturnType<typeof useSelfAccessReview>) =>
@@ -204,9 +206,12 @@ const headerRevision = async (revision: string) => {
   });
 };
 
-const forbidden = async () => {
+const forbidden = async (
+  url = '/forbidden',
+  params?: Record<string, string>
+) => {
   await act(async () => {
-    await api.get('/forbidden').catch(() => undefined);
+    await api.get(url, { params }).catch(() => undefined);
   });
 };
 
@@ -407,6 +412,101 @@ describe('useSelfAccessReview', () => {
 
     expect(server.requests).toBe(2);
     expect(result.current.review).toMatchObject({ isRevalidating: false });
+  });
+
+  it('deduplicates 403 keys across interleaved refusals', async () => {
+    renderReview();
+    await waitFor(() => expect(server.requests).toBe(1));
+
+    await forbidden('/forbidden-a');
+    await waitFor(() => expect(server.requests).toBe(2));
+    await forbidden('/forbidden-b');
+    await waitFor(() => expect(server.requests).toBe(3));
+    await forbidden('/forbidden-a');
+
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    expect(server.requests).toBe(3);
+  });
+
+  it('distinguishes 403 URLs with different query params', async () => {
+    renderReview();
+    await waitFor(() => expect(server.requests).toBe(1));
+
+    await forbidden('/forbidden', { scope: 'team-a' });
+    await waitFor(() => expect(server.requests).toBe(2));
+    await forbidden('/forbidden', { scope: 'team-b' });
+    await waitFor(() => expect(server.requests).toBe(3));
+  });
+
+  it('deduplicates 403 only within the current revision and refresh round', async () => {
+    renderReview();
+    await waitFor(() => expect(server.requests).toBe(1));
+
+    await forbidden();
+    await waitFor(() => expect(server.requests).toBe(2));
+    act(() => invalidateAuthorizationReviews('periodic'));
+    await waitFor(() => expect(server.requests).toBe(3));
+    await forbidden();
+    await waitFor(() => expect(server.requests).toBe(4));
+  });
+
+  it('clears 403 dedup when the revision changes and returns', async () => {
+    renderReview();
+    await waitFor(() => expect(server.requests).toBe(1));
+
+    await forbidden();
+    await waitFor(() => expect(server.requests).toBe(2));
+    await headerRevision('revision-b');
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    await waitFor(() => expect(server.requests).toBe(3));
+    await headerRevision('revision-a');
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    await waitFor(() => expect(server.requests).toBe(4));
+
+    await forbidden();
+    await waitFor(() => expect(server.requests).toBe(5));
+  });
+
+  it('cancels an in-flight review for a forced 403 round', async () => {
+    renderReview();
+    await waitFor(() => expect(server.requests).toBe(1));
+
+    server.holding = true;
+    act(() => invalidateAuthorizationReviews('periodic'));
+    await waitFor(() => expect(server.held).toHaveLength(1));
+    await forbidden();
+    await waitFor(() => expect(server.held).toHaveLength(2));
+    expect(server.requests).toBe(3);
+
+    await act(async () => {
+      server.held[0].release();
+      server.held[1].release();
+    });
+  });
+
+  it('does not cancel a normal revision recheck after an earlier 403', async () => {
+    const { queryClient, result } = renderReview();
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
+
+    await forbidden();
+    await waitFor(() => expect(server.requests).toBe(2));
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    server.decision = 'denied';
+    await headerRevision('revision-b');
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS);
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('denied')
+    );
+
+    const reviewCalls = invalidate.mock.calls.filter(
+      ([filters]) => filters?.queryKey?.[0] === SELF_ACCESS_REVIEWS_QUERY_KEY
+    );
+    expect(reviewCalls[reviewCalls.length - 1]?.[1]).toEqual({
+      cancelRefetch: false,
+    });
   });
 
   it('revalidates at once after a 403 that carries a new revision', async () => {

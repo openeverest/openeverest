@@ -147,11 +147,11 @@ const authorizationErrorKey = (
   headers?: AxiosResponse['headers']
 ) => {
   const revision = headers?.[AUTHORIZATION_REVISION_HEADER];
-  return [
-    config?.method ?? 'unknown',
-    config?.url ?? 'unknown',
-    typeof revision === 'string' ? revision : 'unknown',
-  ].join(':');
+  return JSON.stringify({
+    method: config?.method?.toUpperCase() ?? 'unknown',
+    url: config === undefined ? 'unknown' : api.getUri(config),
+    revision: typeof revision === 'string' ? revision : 'unknown',
+  });
 };
 const updateAuthorizationRevision = (
   headers: AxiosResponse['headers'],

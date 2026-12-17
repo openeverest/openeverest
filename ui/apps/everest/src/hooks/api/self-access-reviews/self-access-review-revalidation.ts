@@ -30,6 +30,7 @@ import {
 import { SELF_ACCESS_REVIEWS_QUERY_KEY } from './useSelfAccessReview';
 
 export const REVISION_REVALIDATION_INTERVAL_MS = 5_000;
+const MAX_RECENT_403_KEYS = 128;
 
 interface ReviewData {
   revision?: string;
@@ -95,8 +96,9 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
   let forcedAt = 0;
   let pending = false;
   let pendingPeriodic = false;
+  let pendingForcedCancellation = false;
   let lastRunAt = Number.NEGATIVE_INFINITY;
-  let last403Key: string | undefined;
+  const recent403Keys = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const clearTimer = () => {
@@ -114,6 +116,8 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     pending = false;
     const periodic = pendingPeriodic;
     pendingPeriodic = false;
+    const cancelRefetch = pendingForcedCancellation;
+    pendingForcedCancellation = false;
     const { revision } = getAuthorizationRevisionSnapshot();
     const filters = {
       queryKey: [
@@ -127,11 +131,12 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
       .some(
         (query) =>
           query.getObserversCount() > 0 &&
-          needsSelfAccessReview(query, {
-            currentRevision: revision,
-            forcedAt,
-            periodic,
-          })
+          ((cancelRefetch && query.state.fetchStatus === 'fetching') ||
+            needsSelfAccessReview(query, {
+              currentRevision: revision,
+              forcedAt,
+              periodic,
+            }))
       );
     if (!hasStaleAnswers) {
       return;
@@ -141,13 +146,14 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
       {
         ...filters,
         predicate: (query) =>
+          (cancelRefetch && query.state.fetchStatus === 'fetching') ||
           needsSelfAccessReview(query, {
             currentRevision: revision,
             forcedAt,
             periodic,
           }),
       },
-      { cancelRefetch: periodic || forcedAt > 0 }
+      { cancelRefetch }
     );
   };
 
@@ -167,7 +173,22 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
   const force = (periodic: boolean) => {
     forcedAt = advanceSelfAccessReviewClock();
     pendingPeriodic ||= periodic;
+    pendingForcedCancellation = true;
     schedule(true);
+  };
+
+  const remember403 = (key: string | undefined) => {
+    if (key === undefined || recent403Keys.has(key)) {
+      return key === undefined;
+    }
+    if (recent403Keys.size >= MAX_RECENT_403_KEYS) {
+      const oldest = recent403Keys.values().next().value;
+      if (oldest !== undefined) {
+        recent403Keys.delete(oldest);
+      }
+    }
+    recent403Keys.add(key);
+    return true;
   };
 
   const handleRevision = (snapshot: AuthorizationRevisionSnapshot) => {
@@ -180,17 +201,16 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     }
     if (snapshot.kind === 'invalidation') {
       if (snapshot.source === 'http-403') {
-        if (
-          snapshot.invalidationKey !== undefined &&
-          snapshot.invalidationKey === last403Key
-        ) {
+        if (!remember403(snapshot.invalidationKey)) {
           return;
         }
-        last403Key = snapshot.invalidationKey;
+      } else if (snapshot.source === 'periodic') {
+        recent403Keys.clear();
       }
       force(snapshot.source === 'periodic');
       return;
     }
+    recent403Keys.clear();
     // A review publishes the revision of its own answer. Its cache update is
     // enough to reconcile that answer. Other signals are clocked as a forced
     // revision change.
@@ -212,8 +232,9 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     clearTimer();
     pending = false;
     pendingPeriodic = false;
+    pendingForcedCancellation = false;
     forcedAt = advanceSelfAccessReviewClock();
-    last403Key = undefined;
+    recent403Keys.clear();
     queryClient.removeQueries({
       queryKey: [SELF_ACCESS_REVIEWS_QUERY_KEY],
       predicate: (query) => query.queryKey[1] !== session,
