@@ -168,6 +168,9 @@ enabled.
   revision. That check runs once, where a response is published.
 - A credential rotation is not a session change when issuer, subject and groups
   are unchanged; kept answers stay.
+- Every other cached query is removed when the session changes too: it was read
+  with the previous identity's access. Queries are removed, not reset, so a
+  logout never refetches without a token.
 - Async credential work uses the session-lifecycle fence of the session token
   module. A token refresh or SSO exchange commits only into the lifecycle that
   started it. Logout aborts and drains an internal refresh before revoking the
