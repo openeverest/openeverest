@@ -505,7 +505,7 @@ func TestPolicyAuthorizerGrants(t *testing.T) {
 	)
 	a := newTestAuthorizer(t, policy)
 
-	got, err := a.Grants(t.Context(), User{Subject: "alice", Groups: []string{"dba"}})
+	got, err := a.snapshot(t.Context()).grants(User{Subject: "alice", Groups: []string{"dba"}})
 	require.NoError(t, err)
 	assert.Equal(t, []Grant{
 		{Holder: "role:dev", Resource: ResourceBackups, Action: "*", Object: "prod/dev/*"},
@@ -513,7 +513,7 @@ func TestPolicyAuthorizerGrants(t *testing.T) {
 	}, got, "a rule held through the subject and a group is listed once, in canonical order",
 	)
 
-	got, err = a.Grants(t.Context(), delegated("alice",
+	got, err = a.snapshot(t.Context()).grants(delegated("alice",
 		plugintoken.Permission{Resource: ResourceBackups, Verb: ActionCreate},
 		plugintoken.Permission{Resource: ResourceInstances, Verb: ActionDelete},
 	))
@@ -580,7 +580,7 @@ func TestPolicyAuthorizerBindings(t *testing.T) {
 			require.NotNil(t, got.Rules)
 			assert.Equal(t, tt.wantRules, *got.Rules)
 
-			grants, err := a.Grants(t.Context(), tt.user)
+			grants, err := a.snapshot(t.Context()).grants(tt.user)
 			require.NoError(t, err)
 			assert.Len(t, grants, *got.Rules, "the rules counted are those Grants lists")
 		})

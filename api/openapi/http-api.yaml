@@ -236,83 +236,6 @@ paths:
             schema:
               $ref: '#/components/schemas/AuthRevokeRequest'
 
-  '/permissions':
-    get:
-      tags:
-        - Authentication & Authorization
-      summary: Get user permissions
-      description: |
-        This API returns a list of permissions for the user that is currently logged in.
-        
-        *Example:*
-        Assume the following RBAC policy, and users `alice` and `bob`:
-        ```
-        p, role:dev, namespaces, read, *
-        p, role:dev, database-engines, *, */*
-        p, role:dev, database-clusters, *, */*
-        p, bob, database-clusters, *, */*
-        g, alice, role:dev
-        ```
-        The API will return the following permissions for `alice`:
-        ```
-        {
-          "permissions": [
-            [
-                "alice",
-                "namespaces",
-                "read",
-                "*"
-            ],
-            [
-                "alice",
-                "database-engines",
-                "*",
-                "*/*"
-            ],
-            [
-                "alice",
-                "database-clusters",
-                "*",
-                "*/*"
-            ]
-          ]
-        }
-        ```
-        And the following permissions for `bob`:
-        ```
-        {
-          "permissions": [
-            [
-                "bob",
-                "database-clusters",
-                "*",
-                "*/*"
-            ]
-          ]
-        }
-        ```
-      operationId: getUserPermissions
-      x-everest-authz:
-        authenticated: true
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserPermissions'
-        '400':
-          description: Unsuccessful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   '/self-access-reviews':
     post:
       tags:
@@ -5299,19 +5222,6 @@ components:
       type: array
       items:
         type: string
-    UserPermissions:
-      type: object
-      properties:
-        enabled:
-          type: boolean
-        permissions:
-          type: array
-          items:
-            type: array
-            items:
-              type: string
-      required:
-        - enabled
     AuthTokenRequest:
       type: object
       description: OAuth 2.0-style token request (RFC 6749, JSON-encoded)

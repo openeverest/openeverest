@@ -69,74 +69,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/permissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get user permissions
-         * @description This API returns a list of permissions for the user that is currently logged in.
-         *
-         *     *Example:*
-         *     Assume the following RBAC policy, and users `alice` and `bob`:
-         *     ```
-         *     p, role:dev, namespaces, read, *
-         *     p, role:dev, database-engines, *, *\/*
-         *     p, role:dev, database-clusters, *, *\/*
-         *     p, bob, database-clusters, *, *\/*
-         *     g, alice, role:dev
-         *     ```
-         *     The API will return the following permissions for `alice`:
-         *     ```
-         *     {
-         *       "permissions": [
-         *         [
-         *             "alice",
-         *             "namespaces",
-         *             "read",
-         *             "*"
-         *         ],
-         *         [
-         *             "alice",
-         *             "database-engines",
-         *             "*",
-         *             "*\/*"
-         *         ],
-         *         [
-         *             "alice",
-         *             "database-clusters",
-         *             "*",
-         *             "*\/*"
-         *         ]
-         *       ]
-         *     }
-         *     ```
-         *     And the following permissions for `bob`:
-         *     ```
-         *     {
-         *       "permissions": [
-         *         [
-         *             "bob",
-         *             "database-clusters",
-         *             "*",
-         *             "*\/*"
-         *         ]
-         *       ]
-         *     }
-         *     ```
-         */
-        get: operations["getUserPermissions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/self-access-reviews": {
         parameters: {
             query?: never;
@@ -1717,10 +1649,6 @@ export interface components {
             items: components["schemas"]["Secret"][];
         };
         NamespaceList: string[];
-        UserPermissions: {
-            enabled: boolean;
-            permissions?: string[][];
-        };
         /** @description OAuth 2.0-style token request (RFC 6749, JSON-encoded) */
         AuthTokenRequest: {
             /** @enum {string} */
@@ -9388,44 +9316,6 @@ export interface operations {
             };
             /** @description Too many attempts */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Internal server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    getUserPermissions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful operation */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserPermissions"];
-                };
-            };
-            /** @description Unsuccessful operation */
-            400: {
                 headers: {
                     [name: string]: unknown;
                 };
