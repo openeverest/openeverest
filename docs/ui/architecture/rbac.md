@@ -1,0 +1,193 @@
+# RBAC in the Everest UI
+
+This document describes how the Everest host UI makes authorization decisions.
+The backend remains the enforcement point; UI reviews only decide what to show
+and which actions to offer.
+
+## Core rules
+
+```mermaid
+flowchart LR
+  C[UI consumer] -->|operation + params| R[Review client]
+  R -->|batched questions| A[POST /self-access-reviews]
+  A -->|decision, scope or condition| R
+  R --> C
+  C -->|user action| API[Resource API]
+  API -->|authorizes again| C
+```
+
+1. The UI asks about an **operation**, not a raw policy tuple.
+2. The backend answers with the same authorization table that enforces requests.
+3. Identity, SSO groups, roles and `/whoami` are diagnostics only. They never
+   authorize a control.
+4. A `denied` control is hidden. A failed review is not permission denial.
+5. The real write is always authorized again by the backend.
+
+## Terms
+
+| Term         | Meaning                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| Identity     | The authenticated subject and its diagnostic sign-in metadata.                                               |
+| Operation    | A generated operation ID such as `createInstance` or `deleteBackup`.                                         |
+| Review item  | One operation plus the parameters that identify its scope or object.                                         |
+| Decision     | `allowed`, `denied`, `conditional` or `error` for a fully bound item.                                        |
+| Scope        | `all`, `some` or `none` when a keyed parameter is intentionally left out.                                    |
+| Condition    | A field-scoped grant still required by a partially allowed form operation.                                   |
+| Revision     | An opaque value identifying the effective authorization snapshot. It supports equality checks, not ordering. |
+| Review batch | The questions asked in one task, sent together.                                                              |
+| HTTP chunk   | One API request inside a review batch, bounded to 256 items and answered on its own.                         |
+
+## Review lifecycle
+
+Three pieces, each with one job. Consumers do not call `/self-access-reviews`
+directly.
+
+| Piece                   | Owns                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| Review client (batcher) | Collecting the questions of one task into chunks and validating each response. |
+| TanStack Query          | Keeping `{answer, revision, askedAt}`, deduplication, retries and collection.  |
+| Review revalidation     | Reconciles current state with one `needsReview` predicate.                     |
+
+```mermaid
+flowchart LR
+  Q[Page and row questions] --> RQ[TanStack Query]
+  RQ --> B[Batcher: one task]
+  B --> H1[HTTP chunk 1]
+  B --> H2[HTTP chunk 2]
+  H1 -->|answers + revision| RQ
+  H2 -->|answers + revision| RQ
+  H1 --> S[Revision source]
+  H2 --> S
+  S --> RV[Review revalidation]
+  RV -->|invalidate stale answers| RQ
+```
+
+**An answer holds for the revision it carries.** The server answers every item
+of a response, and its `revision`, from one policy snapshot, so each answer is
+kept as `{answer, revision, askedAt}`. `askedAt` is a monotonic local clock
+value from the start of the request. An answer is current while its revision
+equals the current revision and its `askedAt` is not older than the latest
+forced refresh. Revisions are compared, never ordered.
+Chunks are independent: each is answered, possibly by another replica, with its
+own revision, and one chunk never waits for or holds back another.
+
+The transport is untrusted at runtime, and read as a tolerant reader. Responses
+are parsed through schemas typed against the generated OpenAPI shapes before an
+answer reaches the cache or its revision reaches the source. A field a newer
+server adds is dropped, so a rolling upgrade never breaks a client built before
+it; a known field with a wrong value, or on the wrong kind of answer, fails that
+answer alone, never the answers beside it. The review answer and the structured
+`403` share the cause schemas in `utils/authorization-schemas`. A request that does not answer within a
+bounded time fails, and a `429` waits at least for `Retry-After` and is retried
+once.
+
+## Revision and revalidation
+
+The revision source holds one value: the current revision of the signed-in
+subject. Ordinary response headers, review responses and the
+`/authorization/revision` snapshot publish into it. A missing header, `{}` or
+`304` is "no news". Every producer publishes with the source version from when
+its request left. The compare-and-set counter is `revisionVersion`, which
+changes only when the revision value changes. A `403` or an ordinary
+invalidation is an event, not a new revision. A response that started before the
+revision changed is ignored as revision input, while its answers still carry
+their own revision and can be reconciled when TanStack Query stores them.
+
+The review revalidation is level-triggered: revision signals, `403`, the
+periodic refresh and QueryCache updates all call the same reconciliation. It
+does not maintain a second state machine for in-flight answers.
+
+- A revision change asks again every answer held for another revision, at most
+  once per five seconds per tab. Learning the first revision is not a change.
+- A first `403` asks every answer again at once, whatever the five-second limit.
+  A repeated 403 with the same `method + URL + revision` is deduplicated.
+  Revision does not cover everything a decision depends on: presets can change
+  while the effective rules, and therefore the revision, stay the same.
+- Every thirty seconds in a visible tab the revision snapshot also forces every
+  answer to refresh: presets and namespaces can change, and failed answers get
+  another chance. Revision sync owns this timer; review responses update its
+  activity clock, so there is one periodic timer.
+- A hidden tab records that a revalidation is due and runs it once when visible.
+- A forced refresh cancels an in-flight review and starts a request after the
+  force. A normal revision reconciliation does not cancel it; when the result
+  lands, its `{revision, askedAt}` makes it eligible or current.
+- An answer that comes back stale again waits for the next round, so replicas
+  that disagree cost at most one round per five seconds, never a loop.
+- `InvalidRequest` is not retried for event signals, but is retried by the
+  30-second refresh during a rolling upgrade.
+
+The result of a `fresh`/`ensureFresh` call is never shared with a request that
+started before it: that query is cancelled, and the accepted result must have
+`askedAt` at or after the call.
+
+Open identity diagnostics (`/whoami`) are refetched by the same rounds.
+
+```mermaid
+sequenceDiagram
+  participant UI
+  participant Query as TanStack Query
+  participant Rev as Revalidation
+  participant API
+
+  UI->>Query: answer X (revision A), shown
+  API-->>Rev: header B
+  Rev->>Query: invalidate answers not held for B
+  Query->>API: ask X again
+  Note over UI,Query: X stays in effect while it is revalidated
+  API-->>Query: answer X' (revision B)
+  Query-->>UI: X'
+```
+
+### A -> B -> A
+
+One revision means one set of effective rules. Answers kept for A are correct
+again once the current revision is A again, and an answer for B that lands
+after that is stale and asked again in the next round. Nothing records the
+sequence.
+
+## Stale answers
+
+A stale answer stays in effect, shown and usable, while it is revalidated, and
+after a revalidation fails, with the page-level notice. The server enforces
+every request, so a stale answer can only offer a control that then answers
+`403`, which triggers a revalidation at once. Entering a multi-step flow asks
+the server again instead of using a kept answer (`useFreshSelfAccessReview`).
+Only a question with no answer yet is pending; a pending control is never
+enabled.
+
+## Ending a session
+
+- Answers are keyed by the authorization session (issuer, subject and groups).
+  When it changes, the answers of the previous session are removed, and a
+  response to a request of the previous session is discarded together with its
+  revision. That check runs once, where a response is published.
+- A credential rotation is not a session change when issuer, subject and groups
+  are unchanged; kept answers stay.
+- Async credential work uses the session-lifecycle fence of the session token
+  module. A token refresh or SSO exchange commits only into the lifecycle that
+  started it. Logout aborts and drains an internal refresh before revoking the
+  rotated cookie; a late SSO exchange is allowed to finish, but cannot restore a
+  cleared session. API responses and revision snapshots publish only for the
+  lifecycle in which their request started.
+- This client-side fence prevents stale writes in one tab. Revoking a refresh
+  that is rotated concurrently by another tab still depends on the server's
+  refresh-token revocation semantics.
+
+## UI behavior
+
+- Scope questions are asked before per-object questions when `scope: some`.
+- Pending controls are never enabled. A stale answer is not pending.
+- Denied controls are hidden.
+- A failed review does not trigger the no-access page.
+- Item errors stay advisory. `InvalidRequest` is permanent; retryable review
+  errors are attempted a bounded number of times while the observer is active,
+  then become an explicit unknown state. They never become permission denial.
+- Structured `403` responses explain failed operations after the backend
+  enforcement point.
+- Form conditions are applied as field overrides, outside UI Generator render
+  internals.
+
+## Metadata
+
+- Owner: UI
+- Last updated: 2026-12-17

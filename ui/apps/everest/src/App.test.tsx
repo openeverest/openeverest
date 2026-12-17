@@ -69,11 +69,23 @@ vi.mock('api/api', () => ({
 
 vi.mock('api/session-token', () => ({
   setAccessToken: vi.fn(),
+  commitSsoAccessToken: vi.fn(() => true),
   getAccessToken: vi.fn(() => null),
+  getAuthToken: vi.fn(() => null),
+  getAuthorizationLifecycleVersion: vi.fn(() => 0),
+  getAuthorizationSessionGeneration: vi.fn(() => 0),
+  clearAuthorizationSession: vi.fn(),
+  subscribeAuthorizationSession: vi.fn(() => vi.fn()),
   getAccessTokenExpiry: vi.fn(() => null),
   clearAccessToken: vi.fn(),
   refreshSession: mockRefreshSession,
   setSsoTokenRefresher: vi.fn(),
+}));
+
+vi.mock('api/authorization-revision-sync', () => ({
+  startAuthorizationRevisionSync: vi.fn(),
+  stopAuthorizationRevisionSync: vi.fn(),
+  refreshAuthorizationRevisionSnapshot: vi.fn(),
 }));
 
 vi.mock('utils/rbac', () => ({
@@ -82,6 +94,7 @@ vi.mock('utils/rbac', () => ({
 }));
 
 vi.mock('consts', () => ({
+  DEFAULT_CLUSTER_NAME: 'main',
   EVEREST_JWT_ISSUER: 'everest',
 }));
 
@@ -126,7 +139,14 @@ vi.mock('notistack', () => ({
 }));
 
 vi.mock('@tanstack/react-query', () => ({
-  QueryClient: class QueryClient {},
+  QueryClient: class QueryClient {
+    getQueryCache = () => ({
+      subscribe: vi.fn(() => vi.fn()),
+      findAll: vi.fn(() => []),
+    });
+    invalidateQueries = vi.fn();
+    removeQueries = vi.fn();
+  },
   QueryClientProvider: ({ children }: { children: ReactNode }) => (
     <>{children}</>
   ),
