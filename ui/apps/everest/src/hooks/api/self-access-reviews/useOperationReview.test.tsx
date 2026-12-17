@@ -17,8 +17,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from 'api/api';
 import {
-  invalidateAuthorizationReviews,
   resetAuthorizationRevision,
+  updateAuthorizationReviewRevision,
 } from 'api/authorization-revision-source';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
 import {
@@ -164,7 +164,7 @@ describe('useOperationReview', () => {
 
     server.holding = true;
     server.answer = { decision: 'denied', reasons: [{ reason: 'Forbidden' }] };
-    act(() => invalidateAuthorizationReviews());
+    act(() => updateAuthorizationReviewRevision('revision-b', 'http-response'));
     await waitFor(() => expect(server.held).toHaveLength(1));
 
     expect(result.current).toMatchObject({
