@@ -21,7 +21,7 @@ import {
   getDbInstanceQueryKey,
   useDbInstance,
 } from 'hooks/api/db-instances';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { DbInstanceContextProps } from './dbCluster.context.types';
 import { Instance } from 'shared-types/api.types';
 import { isInstanceDeleting } from 'utils/instance-status';

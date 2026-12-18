@@ -20,8 +20,8 @@ import {
   isOperationCreateDenied,
   isOperationCreateUnknown,
   useOperationReview,
-} from 'hooks/api/self-access-reviews/useOperationReview';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+} from 'hooks/api/self-access-reviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { useExtensionCatalog } from 'hooks/api/extension-catalog';
 import { convertDbInstancesPayloadToTableFormat } from '../DbClusterView.utils';

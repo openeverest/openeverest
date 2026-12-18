@@ -30,7 +30,7 @@ import {
   GetBackupPayload,
 } from 'shared-types/backups.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 
 export const BACKUPS_QUERY_KEY = 'backups';
 

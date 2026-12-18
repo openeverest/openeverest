@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 
 interface CanCreateClusterFromBackupOptions {
   hasSchedules?: boolean;

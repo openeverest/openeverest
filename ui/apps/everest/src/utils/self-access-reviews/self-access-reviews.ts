@@ -24,6 +24,7 @@ import { SelfAccessReviewClient } from './self-access-review-client';
 const selfAccessReviewClient = new SelfAccessReviewClient({
   transport: createSelfAccessReview,
   getSessionGeneration: getAuthorizationSessionGeneration,
+  getRevision: () => getAuthorizationRevisionSnapshot().revision,
   trackRevision: () => {
     const { revisionVersion } = getAuthorizationRevisionSnapshot();
     return (revision) => {

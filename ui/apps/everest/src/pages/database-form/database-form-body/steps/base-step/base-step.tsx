@@ -24,12 +24,12 @@ import { useDatabasePageMode } from '../../../hooks/use-database-page-mode.js';
 import { StepHeader } from '../../steps-old/step-header/step-header.js';
 import { Messages } from './base-step.messages.js';
 import { ImportSourceBanner } from './import-source-banner';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import {
   isOperationCreateAvailable,
   isOperationCreateDenied,
   isOperationCreateUnknown,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+} from 'hooks/api/self-access-reviews';
 import { FormMode } from 'components/ui-generator/ui-generator.types.js';
 import { useDatabaseFormContext } from 'pages/database-form/database-form-context';
 import { useImportNavigationState } from 'pages/database-form/hooks/use-import-navigation-state';

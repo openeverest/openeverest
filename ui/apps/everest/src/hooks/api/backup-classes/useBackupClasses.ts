@@ -22,7 +22,7 @@ import {
 } from 'shared-types/backups.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { BackupClassUiSchemaSections } from 'shared-types/backups.types';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { Instance } from 'shared-types/api.types';
 import type { Section } from 'components/ui-generator/ui-generator.types';

@@ -32,7 +32,8 @@ import {
 } from 'pages/database-form/database-form-schema';
 import { z } from 'zod';
 
-vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
   useNamespaceOperationReviews: () => ({
     allNamespaces: ['test-namespace', 'another-namespace'],
     authorizedNamespaces: ['test-namespace', 'another-namespace'],

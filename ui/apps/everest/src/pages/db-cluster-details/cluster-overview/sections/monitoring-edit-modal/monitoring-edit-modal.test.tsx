@@ -37,21 +37,20 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
   isOperationReviewAvailable: () => true,
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['team-a'],
+    authorizedNamespaces: ['team-a'],
+    isLoading: false,
+    isError: false,
+  }),
   useOperationReview: () => ({
     isAllowed: true,
     scope: 'all',
     isLoading: false,
     isRevalidating: false,
-    isError: false,
-  }),
-}));
-vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
-  useNamespaceOperationReviews: () => ({
-    allNamespaces: ['team-a'],
-    authorizedNamespaces: ['team-a'],
-    isLoading: false,
     isError: false,
   }),
 }));

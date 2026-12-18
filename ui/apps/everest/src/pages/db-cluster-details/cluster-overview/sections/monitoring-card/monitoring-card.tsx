@@ -16,7 +16,7 @@ import { useMemo, useState } from 'react';
 import { Stack } from '@mui/material';
 import { EditIconButton, OverviewCard } from '@percona/ui-lib';
 import { useMonitoringClassesForProvider } from 'hooks/api/monitoring-classes';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { MonitoringClass } from 'shared-types/monitoring-destinations.types';
 import OverviewSection from '../../overview-section';

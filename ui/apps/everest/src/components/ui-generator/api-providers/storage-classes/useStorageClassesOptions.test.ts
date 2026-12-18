@@ -42,7 +42,7 @@ vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => storageClassesQuery,
 }));
 
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   useOperationReview: () => review,
 }));
 

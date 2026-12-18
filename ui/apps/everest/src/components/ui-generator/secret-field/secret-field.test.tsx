@@ -52,7 +52,7 @@ vi.mock('hooks/api/useClusterName', () => ({
   useClusterName: () => 'main',
 }));
 
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   isOperationReviewAvailable: (review: { isAllowed: boolean }) =>
     review.isAllowed,
   useOperationReviews: () => [

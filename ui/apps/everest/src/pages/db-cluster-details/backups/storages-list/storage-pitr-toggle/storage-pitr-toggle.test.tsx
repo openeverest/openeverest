@@ -36,7 +36,7 @@ vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
   useActiveBackupClass: () => mockUseActiveBackupClass(),
   useBackupClassUiSchema: () => mockUseBackupClassUiSchema(),
 }));
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   useOperationReview: () => mockUseOperationReview(),
 }));
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({

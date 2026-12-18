@@ -17,7 +17,7 @@ import {
   getMonitoringDestinationFn,
   getMonitoringDestinationsFn,
 } from 'api/monitoring-destinations';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   MonitoringDestination,

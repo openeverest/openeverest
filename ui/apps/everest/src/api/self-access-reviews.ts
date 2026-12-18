@@ -22,6 +22,13 @@ export type RawSelfAccessReviewResponse =
 export type SelfAccessReviewItem =
   HttpApi.components['schemas']['SelfAccessReviewItem'];
 export type SelfAccessReviewAnswer = AuthzGen.ReviewAnswer;
+// One review question: an operation and the params that key it.
+export type OperationReviewRequest = {
+  [O in AuthzGen.ReviewOperation]: {
+    operation: O;
+    params?: AuthzGen.ReviewParams[O];
+  };
+}[AuthzGen.ReviewOperation];
 export type SelfAccessReviewResponse = Omit<
   RawSelfAccessReviewResponse,
   'items'

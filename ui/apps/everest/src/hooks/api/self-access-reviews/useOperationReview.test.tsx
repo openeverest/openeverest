@@ -27,7 +27,7 @@ import {
   commitAccessToken,
   getAuthorizationLifecycleVersion,
 } from 'api/session-token';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 import { startSelfAccessReviewRevalidation } from './self-access-review-revalidation';
 import {
   isOperationCreateAvailable,

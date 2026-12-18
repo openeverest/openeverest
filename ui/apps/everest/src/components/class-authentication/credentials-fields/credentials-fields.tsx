@@ -15,7 +15,7 @@
 import { Alert, Stack, Typography } from '@mui/material';
 import { RadioGroup, TextInput } from '@percona/ui-lib';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { UIGenerator } from 'components/ui-generator/ui-generator';
 import { FormMode } from 'components/ui-generator/ui-generator.types';

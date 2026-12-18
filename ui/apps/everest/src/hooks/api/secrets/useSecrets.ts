@@ -17,7 +17,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { createSecretFn, deleteSecretFn, getSecretsFn } from 'api/secrets';
 import { Secret, SecretListFilter } from 'shared-types/api.types';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 
 export const SECRETS_QUERY_KEY = 'secrets';
 
