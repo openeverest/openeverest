@@ -12,18 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { AuthzGen } from '@generated/api-types';
 import type {
   SelfAccessReviewAnswer,
   SelfAccessReviewRequest,
 } from 'api/self-access-reviews';
-
-export type OperationReviewRequest = {
-  [O in AuthzGen.ReviewOperation]: {
-    operation: O;
-    params?: AuthzGen.ReviewParams[O];
-  };
-}[AuthzGen.ReviewOperation];
 
 export type SelfAccessReviewTransport = (
   request: SelfAccessReviewRequest,
@@ -42,6 +34,9 @@ export interface SelfAccessReviewClientOptions {
   getSessionGeneration: () => number;
   // Called as a request leaves; publishes the revision of its response.
   trackRevision?: () => (revision: string | undefined) => void;
+  // The revision current as a request leaves. An item error the server
+  // returns without a revision is held for this one.
+  getRevision?: () => string | undefined;
   maxItems?: number;
   requestTimeoutMs?: number;
   wait?: (milliseconds: number) => Promise<void>;

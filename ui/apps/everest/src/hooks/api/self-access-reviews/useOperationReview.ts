@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import type { SelfAccessReviewAnswer } from 'api/self-access-reviews';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 import {
   useFreshSelfAccessReview,
   useSelfAccessReview,

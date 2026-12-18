@@ -28,7 +28,8 @@ vi.mock(
     return { useNamespaceOperationReviews: () => reviews };
   }
 );
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
   isOperationCreateAvailable: () => true,
   isOperationCreateDenied: () => false,
   isOperationCreateUnknown: () => false,

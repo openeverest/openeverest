@@ -18,7 +18,7 @@ import {
   useBackupClassUiSchema,
 } from 'hooks/api/backup-classes/useBackupClasses';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';

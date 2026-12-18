@@ -18,7 +18,7 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from '@tanstack/react-query';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 import {
   isOperationReviewAvailable,
   useOperationReview,

@@ -21,7 +21,7 @@ import {
   getInstanceRestoresFn,
 } from 'api/restores';
 import { generateShortUID } from 'utils/generateShortUID';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import {
   CreateRestorePayload,

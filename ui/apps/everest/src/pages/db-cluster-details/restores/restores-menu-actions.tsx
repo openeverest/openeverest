@@ -18,7 +18,7 @@ import { MenuItem } from '@mui/material';
 import { Restore } from 'shared-types/restores.types';
 import DeleteIcon from '@mui/icons-material/Delete';
 import TableActionsMenu from 'components/table-actions-menu';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 
 interface RestoreActionButtonsProps {

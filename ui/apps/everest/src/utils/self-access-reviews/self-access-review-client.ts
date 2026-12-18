@@ -12,9 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { SelfAccessReviewItem } from 'api/self-access-reviews';
 import type {
   OperationReviewRequest,
+  SelfAccessReviewItem,
+} from 'api/self-access-reviews';
+import type {
   SelfAccessReviewClientOptions,
   SelfAccessReviewResult,
 } from './self-access-reviews.types';
@@ -59,6 +61,7 @@ export class SelfAccessReviewClient {
   private readonly transport: SelfAccessReviewClientOptions['transport'];
   private readonly getSessionGeneration: SelfAccessReviewClientOptions['getSessionGeneration'];
   private readonly trackRevision: SelfAccessReviewClientOptions['trackRevision'];
+  private readonly getRevision: SelfAccessReviewClientOptions['getRevision'];
   private readonly maxItems: number;
   private readonly requestTimeoutMs: number;
   private readonly wait: (milliseconds: number) => Promise<void>;
@@ -71,6 +74,7 @@ export class SelfAccessReviewClient {
     this.transport = options.transport;
     this.getSessionGeneration = options.getSessionGeneration;
     this.trackRevision = options.trackRevision;
+    this.getRevision = options.getRevision;
     this.maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
     this.requestTimeoutMs =
       options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -173,6 +177,7 @@ export class SelfAccessReviewClient {
 
   private send = async (chunk: QueuedReview[], session: number) => {
     const publishRevision = this.trackRevision?.();
+    const askedRevision = this.getRevision?.();
     const controller = new AbortController();
     chunk.forEach((review) => {
       review.controller = controller;
@@ -220,7 +225,9 @@ export class SelfAccessReviewClient {
                 )
             );
           } else if (isSelfAccessReviewAnswerError(answer)) {
-            waiter.settle(new SelfAccessReviewAnswerError(answer));
+            waiter.settle(
+              new SelfAccessReviewAnswerError(answer, revision ?? askedRevision)
+            );
           } else {
             waiter.settle(undefined, {
               answer,

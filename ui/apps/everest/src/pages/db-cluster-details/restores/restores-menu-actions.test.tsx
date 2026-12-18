@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   reviewRequest: vi.fn(),
 }));
 
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   useOperationReview: (request: unknown) => {
     mocks.reviewRequest(request);
     return mocks.review;

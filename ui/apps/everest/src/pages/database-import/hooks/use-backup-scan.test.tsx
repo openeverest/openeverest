@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   isImportAllowed: true,
   operationReview: vi.fn(),
 }));
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   useOperationReview: (request: unknown, options: unknown) => {
     mocks.operationReview(request, options);
     return { isAllowed: mocks.isImportAllowed };

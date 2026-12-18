@@ -15,7 +15,7 @@
 import { useMonitoringBindingsForNamespaces } from 'hooks/api/monitoring-bindings';
 import { useMonitoringClasses } from 'hooks/api/monitoring-classes';
 import { useMonitoringDestinationsForNamespaces } from 'hooks/api/monitoring-destinations';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { MonitoringClass } from 'shared-types/monitoring-destinations.types';
 import { toMonitoringDestinationRows } from '../monitoring-destinations.utils';
 

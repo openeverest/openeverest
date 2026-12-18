@@ -18,7 +18,7 @@ import {
   useCanDeleteMonitoringDestination,
   useDeleteMonitoringDestination,
 } from 'hooks/api/monitoring-destinations';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { isDestinationInUseError } from 'utils/monitoring-destinations';
 import {
   DestinationUsage,

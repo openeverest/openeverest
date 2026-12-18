@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { getMonitoringClassesFn } from 'api/monitoring-classes';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   MonitoringClass,

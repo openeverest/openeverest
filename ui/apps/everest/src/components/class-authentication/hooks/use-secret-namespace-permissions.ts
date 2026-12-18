@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useMemo } from 'react';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { SecretNamespacePermissions } from '../class-authentication.types';
 
 export const useSecretNamespacePermissions = (): {

@@ -14,8 +14,8 @@
 
 import { renderHook } from '@testing-library/react';
 import { BackupClass } from 'shared-types/backups.types';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
-import type { OperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
+import type { OperationReview } from 'hooks/api/self-access-reviews';
 import {
   decisionReview,
   failedReview,

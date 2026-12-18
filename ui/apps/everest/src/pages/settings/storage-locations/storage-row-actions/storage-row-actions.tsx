@@ -15,7 +15,7 @@
 import { MenuItem } from '@mui/material';
 import { Delete, Edit } from '@mui/icons-material';
 import TableActionsMenu from 'components/table-actions-menu';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStorageState } from 'shared-types/backupStorages.types';
 import { Messages } from '../storage-locations.messages';

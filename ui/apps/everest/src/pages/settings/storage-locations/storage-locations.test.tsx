@@ -25,49 +25,45 @@ import { StorageLocations } from './storage-locations';
 
 const mocks = vi.hoisted(() => ({ deleteStorage: vi.fn() }));
 
-vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
   useNamespaceOperationReviews: () => ({
     allNamespaces: ['team-a'],
     authorizedNamespaces: ['team-a'],
     isLoading: false,
     isError: false,
   }),
+  isOperationReviewAvailable: (review: { isAllowed?: boolean }) =>
+    review.isAllowed ?? false,
+  useOperationReview: (request: {
+    operation: string;
+    params?: { name?: string };
+  }) => {
+    const available = { isAllowed: true, canOpenForm: true };
+    const unavailable = { isAllowed: false, canOpenForm: false };
+    const grants: Record<string, { canUpdate: boolean; canDelete: boolean }> = {
+      's3-prod': { canUpdate: true, canDelete: true },
+      's3-staging': { canUpdate: false, canDelete: true },
+      's3-old': { canUpdate: true, canDelete: true },
+    };
+    const grant = request.params?.name
+      ? grants[request.params.name]
+      : undefined;
+    if (request.operation === 'getBackupStorageClass') {
+      return available;
+    }
+    if (request.operation === 'listBackupStorageClasses') {
+      return available;
+    }
+    if (request.operation === 'updateBackupStorage') {
+      return grant?.canUpdate ? available : unavailable;
+    }
+    if (request.operation === 'deleteBackupStorage') {
+      return grant?.canDelete ? available : unavailable;
+    }
+    throw new Error(`Unexpected operation review: ${request.operation}`);
+  },
 }));
-
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => {
-  const available = { isAllowed: true, canOpenForm: true };
-  const unavailable = { isAllowed: false, canOpenForm: false };
-  const grants: Record<string, { canUpdate: boolean; canDelete: boolean }> = {
-    's3-prod': { canUpdate: true, canDelete: true },
-    's3-staging': { canUpdate: false, canDelete: true },
-    's3-old': { canUpdate: true, canDelete: true },
-  };
-  return {
-    isOperationReviewAvailable: (review: { isAllowed?: boolean }) =>
-      review.isAllowed ?? false,
-    useOperationReview: (request: {
-      operation: string;
-      params?: { name?: string };
-    }) => {
-      const grant = request.params?.name
-        ? grants[request.params.name]
-        : undefined;
-      if (request.operation === 'getBackupStorageClass') {
-        return available;
-      }
-      if (request.operation === 'listBackupStorageClasses') {
-        return available;
-      }
-      if (request.operation === 'updateBackupStorage') {
-        return grant?.canUpdate ? available : unavailable;
-      }
-      if (request.operation === 'deleteBackupStorage') {
-        return grant?.canDelete ? available : unavailable;
-      }
-      throw new Error(`Unexpected operation review: ${request.operation}`);
-    },
-  };
-});
 
 vi.mock('hooks/api/backup-storage-classes', () => {
   const classes = {

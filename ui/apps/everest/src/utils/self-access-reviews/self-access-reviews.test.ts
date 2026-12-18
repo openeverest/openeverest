@@ -15,6 +15,7 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { AxiosResponse } from 'axios';
 import type {
+  OperationReviewRequest,
   SelfAccessReviewAnswer,
   SelfAccessReviewItem,
   SelfAccessReviewRequest,
@@ -27,7 +28,6 @@ import {
 } from './self-access-reviews.errors';
 import { SelfAccessReviewClient } from './self-access-review-client';
 import type {
-  OperationReviewRequest,
   SelfAccessReviewClientOptions,
   SelfAccessReviewTransport,
 } from './self-access-reviews.types';

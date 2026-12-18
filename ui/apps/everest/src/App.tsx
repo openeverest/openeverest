@@ -40,8 +40,7 @@ import {
   commitSsoAccessToken,
   getAuthorizationLifecycleVersion,
 } from 'api/session-token';
-import { startSelfAccessReviewRevalidation } from 'hooks/api/self-access-reviews/self-access-review-revalidation';
-import { startSessionQueryCacheReset } from 'hooks/api/session-query-cache';
+import { startAuthorizationRuntime } from 'hooks/api/self-access-reviews';
 import LoadingPageSkeleton from 'components/loading-page-skeleton/LoadingPageSkeleton';
 import UpgradeEverestProvider from 'contexts/upgrade-everest/upgrade-everest.provider';
 import { PluginProvider } from 'contexts/plugins';
@@ -59,8 +58,7 @@ const queryClient = new QueryClient({
 const App = () => {
   const [configs, setConfigs] = useState<EverestConfig | undefined | null>();
 
-  useEffect(() => startSelfAccessReviewRevalidation(queryClient), []);
-  useEffect(() => startSessionQueryCacheReset(queryClient), []);
+  useEffect(() => startAuthorizationRuntime(queryClient), []);
 
   useEffect(() => {
     const loadConfigs = async () => {

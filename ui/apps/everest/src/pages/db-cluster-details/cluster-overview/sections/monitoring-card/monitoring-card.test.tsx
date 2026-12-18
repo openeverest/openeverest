@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('hooks/api/monitoring-classes', () => ({
   useMonitoringClassesForProvider: () => mocks.classes,
 }));
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   useOperationReview: () => mocks.operationReview,
 }));
 

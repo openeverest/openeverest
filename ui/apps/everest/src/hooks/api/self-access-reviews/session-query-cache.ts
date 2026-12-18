@@ -14,7 +14,7 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import { subscribeAuthorizationSession } from 'api/session-token';
-import { SELF_ACCESS_REVIEWS_QUERY_KEY } from 'hooks/api/self-access-reviews/useSelfAccessReview';
+import { SELF_ACCESS_REVIEWS_QUERY_KEY } from './useSelfAccessReview';
 
 // Cached resources were read with the previous identity's access, so a new
 // authorization session must never render them. Removed rather than reset:
