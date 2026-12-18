@@ -12,4 +12,4 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export { MapField } from './map-field';
+export { getListFieldCodec } from './list-field-codec';
