@@ -20,7 +20,7 @@ import type { OperationReview } from 'hooks/api/self-access-reviews';
 import { useImportBackupClasses } from 'hooks/api/backup-classes/useBackupClasses';
 import { useNamespaces } from 'hooks/api/namespaces';
 import { useClusterName } from 'hooks/api/useClusterName';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 
 interface ImportNamespacePolicy {
   canCreateImport: boolean;

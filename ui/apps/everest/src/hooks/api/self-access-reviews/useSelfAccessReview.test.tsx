@@ -37,13 +37,13 @@ import type {
   SelfAccessReviewItem,
   SelfAccessReviewRequest,
 } from 'api/self-access-reviews';
-import { getAuthorizationLifecycleVersion } from 'api/session-token';
 import {
   beginAuthorizationSession,
   clearAuthorizationSession,
   commitAccessToken,
-} from 'api/session-token-lifecycle';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+  getAuthorizationLifecycleVersion,
+} from 'api/session-token';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 import {
   REVISION_REVALIDATION_INTERVAL_MS,
   SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS,
@@ -77,6 +77,8 @@ const server = {
   // Lets a test play replicas that report different revisions.
   nextRevisions: [] as string[],
   itemError: undefined as { reason: string; message: string } | undefined,
+  // A server that computes no revision answers reviews without one.
+  reviewRevision: true,
   requests: 0,
 };
 
@@ -98,7 +100,9 @@ const reviewData = (body: SelfAccessReviewRequest) => {
   server.requests++;
   // A response is answered from one snapshot: the decision and revision of
   // the moment the server answered it.
-  const revision = server.nextRevisions.shift() ?? server.revision;
+  const revision = server.reviewRevision
+    ? (server.nextRevisions.shift() ?? server.revision)
+    : undefined;
   const { decision, itemError } = server;
   return {
     revision,
@@ -228,6 +232,7 @@ describe('useSelfAccessReview', () => {
       holding: false,
       nextRevisions: [],
       itemError: undefined,
+      reviewRevision: true,
       requests: 0,
     });
     api.defaults.adapter = adapter;
@@ -764,6 +769,25 @@ describe('useSelfAccessReview', () => {
     await waitFor(() =>
       expect(decisionOf(result.current.review)).toBe('allowed')
     );
+    expect(server.requests).toBe(2);
+  });
+
+  it('holds a revisionless NotImplemented for the revision it was asked under', async () => {
+    server.itemError = {
+      reason: 'NotImplemented',
+      message: 'unknown operation on this server version',
+    };
+    server.reviewRevision = false;
+    await headerRevision('revision-a');
+    const { result } = renderReview();
+
+    await waitFor(() => expect(result.current.review.state).toBe('error'));
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS * 3);
+    expect(server.requests).toBe(1);
+
+    await headerRevision('revision-b');
+    await waitFor(() => expect(server.requests).toBe(2));
+    await passTime(REVISION_REVALIDATION_INTERVAL_MS * 3);
     expect(server.requests).toBe(2);
   });
 });

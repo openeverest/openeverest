@@ -38,14 +38,19 @@ flowchart LR
   RV -->|"ask stale answers again"| Q
 ```
 
-| Module                                        | Owns                                                | Who may import         |
-| --------------------------------------------- | --------------------------------------------------- | ---------------------- |
-| `hooks/api/self-access-reviews` (`index.ts`)  | Operation hooks, `startAuthorizationRuntime`        | Any UI code            |
-| `hooks/api/self-access-reviews/*` (internals) | Query keys, revalidation, session cache reset       | The barrel only        |
-| `utils/self-access-reviews`                   | Batching, response parsing, retry, timeout          | The hooks only         |
-| `api/authorization-revision-source`, `-sync`  | The current revision, the snapshot fetch            | `api.ts`, revalidation |
-| `api/session-token`                           | Read the credential and lifecycle, subscribe, renew | Any UI code            |
-| `api/session-token-lifecycle`                 | `begin`, `commit`, `clear` a session                | Auth provider, SSO     |
+| Module                                          | Owns                                                 | Who may import              |
+| ----------------------------------------------- | ---------------------------------------------------- | --------------------------- |
+| `hooks/api/self-access-reviews` (`index.ts`)    | Operation hooks, `startAuthorizationRuntime`         | Any UI code                 |
+| `hooks/api/self-access-reviews/*` (internals)   | Query keys, revalidation, session cache reset        | The barrel only             |
+| `utils/self-access-reviews`                     | Batching, response parsing, retry, timeout           | The hooks only              |
+| `api/authorization-revision-source`, `-sync`    | The current revision, the snapshot fetch             | `api.ts`, revalidation      |
+| `api/session-token`: reads                      | Credential, lifecycle, subscriptions, refresh, renew | Any UI code                 |
+| `api/session-token`: `begin`, `commit`, `clear` | Starting and ending a session                        | Auth provider, SSO in `App` |
+
+ESLint (`no-restricted-imports` in `apps/everest/.eslintrc.cjs`) enforces the
+last column: deep imports of the review internals and session mutators outside
+their owners fail lint. Tests are exempt. Review request types
+(`OperationReviewRequest`) live in `api/self-access-reviews`.
 
 ## Asking: which hook
 
@@ -95,18 +100,18 @@ sequenceDiagram
 
 ## Problem situations
 
-| Situation                                        | What happens                                                  | Why it is safe                               |
-| ------------------------------------------------ | ------------------------------------------------------------- | -------------------------------------------- |
-| Replicas disagree, revision flips A ↔ B         | Each answer keeps its own revision; at most one round per 5 s | No convergence loop                          |
-| `A → B → A`                                      | Answers held for A are current again                          | One revision is one set of rules             |
-| Response left before a change, lands after it    | Its answers are stale; it does not set the current revision   | `revisionVersion` compare-and-set            |
-| Preset or namespace changes, revision does not   | Caught by the 30 s refresh or the next `403`                  | The backend enforces meanwhile               |
-| Plugin backend answers `403` without a revision  | No round: it says nothing about OpenEverest policy            | The proxy's own `plugins:use` denial has one |
-| `NotImplemented` (older server, rolling upgrade) | Asked again only when the revision changes                    | An upgrade changes the revision              |
-| `InvalidRequest`                                 | Never asked again unchanged                                   | No server version answers it                 |
-| Item error, 5xx, timeout (15 s)                  | Two retries, then unknown with a page notice                  | Unknown is not denied                        |
-| `429`                                            | Wait `Retry-After` (about 1 s if missing), retry once         | Server limit: 16 per user per replica        |
-| More than 256 questions                          | Several independent chunks                                    | A chunk never waits for another              |
+| Situation                                        | What happens                                                                                                            | Why it is safe                               |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Replicas disagree, revision flips A ↔ B         | Each answer keeps its own revision; at most one round per 5 s                                                           | No convergence loop                          |
+| `A → B → A`                                      | Answers held for A are current again                                                                                    | One revision is one set of rules             |
+| Response left before a change, lands after it    | Its answers are stale; it does not set the current revision                                                             | `revisionVersion` compare-and-set            |
+| Preset or namespace changes, revision does not   | Caught by the 30 s refresh or the next `403`                                                                            | The backend enforces meanwhile               |
+| Plugin backend answers `403` without a revision  | No round: it says nothing about OpenEverest policy                                                                      | The proxy's own `plugins:use` denial has one |
+| `NotImplemented` (older server, rolling upgrade) | Asked again only when the revision changes; one answered without a revision is held for the revision it was asked under | An upgrade changes the revision              |
+| `InvalidRequest`                                 | Never asked again unchanged                                                                                             | No server version answers it                 |
+| Item error, 5xx, timeout (15 s)                  | Two retries, then unknown with a page notice                                                                            | Unknown is not denied                        |
+| `429`                                            | Wait `Retry-After` (about 1 s if missing), retry once                                                                   | Server limit: 16 per user per replica        |
+| More than 256 questions                          | Several independent chunks                                                                                              | A chunk never waits for another              |
 
 ## Session
 

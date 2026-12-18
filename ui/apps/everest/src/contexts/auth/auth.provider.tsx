@@ -30,6 +30,11 @@ import {
 import {
   getAccessToken,
   getAccessTokenExpiry,
+  clearAccessToken,
+  clearAuthorizationSession,
+  beginAuthorizationSession,
+  commitAccessToken,
+  commitSsoAccessToken,
   getAuthorizationLifecycleVersion,
   isAuthorizationLifecycleCurrent,
   getAuthToken,
@@ -38,13 +43,6 @@ import {
   setSsoTokenRefresher,
   getAuthorizationSessionGeneration,
 } from 'api/session-token';
-import {
-  beginAuthorizationSession,
-  clearAccessToken,
-  clearAuthorizationSession,
-  commitAccessToken,
-  commitSsoAccessToken,
-} from 'api/session-token-lifecycle';
 import { enqueueSnackbar } from 'notistack';
 import AuthContext from './auth.context';
 import { EVEREST_JWT_ISSUER } from 'consts';

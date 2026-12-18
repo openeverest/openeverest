@@ -30,7 +30,7 @@ import {
 } from 'utils/self-access-reviews/self-access-review-clock';
 import { reviewOperationResult } from 'utils/self-access-reviews/self-access-reviews';
 import { isRetryableSelfAccessReviewTransportError } from 'utils/self-access-reviews/self-access-reviews.transport';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 
 const MAX_REVIEW_RETRIES = 2;
 export const SELF_ACCESS_REVIEWS_QUERY_KEY = 'self-access-reviews';

@@ -36,8 +36,10 @@ import router from 'router';
 import { useEffect, useState } from 'react';
 import { EverestConfig } from 'shared-types/configs.types';
 import { getEverestConfigs } from 'api/everestConfigs';
-import { getAuthorizationLifecycleVersion } from 'api/session-token';
-import { commitSsoAccessToken } from 'api/session-token-lifecycle';
+import {
+  commitSsoAccessToken,
+  getAuthorizationLifecycleVersion,
+} from 'api/session-token';
 import { startAuthorizationRuntime } from 'hooks/api/self-access-reviews';
 import LoadingPageSkeleton from 'components/loading-page-skeleton/LoadingPageSkeleton';
 import UpgradeEverestProvider from 'contexts/upgrade-everest/upgrade-everest.provider';

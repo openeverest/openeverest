@@ -21,13 +21,13 @@ import {
   updateAuthorizationReviewRevision,
 } from 'api/authorization-revision-source';
 import type { SelfAccessReviewRequest } from 'api/self-access-reviews';
-import { getAuthorizationLifecycleVersion } from 'api/session-token';
 import {
   beginAuthorizationSession,
   clearAuthorizationSession,
   commitAccessToken,
-} from 'api/session-token-lifecycle';
-import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
+  getAuthorizationLifecycleVersion,
+} from 'api/session-token';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 import { startSelfAccessReviewRevalidation } from './self-access-review-revalidation';
 import {
   isOperationCreateAvailable,

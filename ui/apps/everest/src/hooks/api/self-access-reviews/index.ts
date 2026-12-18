@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { QueryClient } from '@tanstack/react-query';
-import { startSelfAccessReviewRevalidation } from './self-access-review-revalidation';
-import { startSessionQueryCacheReset } from './session-query-cache';
-
+export { startAuthorizationRuntime } from './authorization-runtime';
 export { useNamespaceOperationReviews } from './useNamespaceOperationReviews';
 export {
   isOperationCreateAvailable,
@@ -28,12 +25,3 @@ export {
 export type { OperationReview } from './useOperationReview';
 export { useFreshSelfAccessReview } from './useSelfAccessReview';
 export { useReviewedQuery } from './useReviewedQuery';
-
-export const startAuthorizationRuntime = (queryClient: QueryClient) => {
-  const stopReviewRevalidation = startSelfAccessReviewRevalidation(queryClient);
-  const stopSessionQueryCacheReset = startSessionQueryCacheReset(queryClient);
-  return () => {
-    stopReviewRevalidation();
-    stopSessionQueryCacheReset();
-  };
-};

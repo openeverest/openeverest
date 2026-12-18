@@ -1,4 +1,54 @@
+// Authorization boundaries (docs/ui/architecture/rbac.md):
+// - consumers import review hooks from the `hooks/api/self-access-reviews`
+//   barrel, never its internals or the review transport in
+//   `utils/self-access-reviews`;
+// - only the auth provider and the SSO callback in App begin, commit or clear
+//   a session.
+const reviewInternals = {
+  group: ['hooks/api/self-access-reviews/*', 'utils/self-access-reviews/*'],
+  message:
+    'Import authorization reviews from the hooks/api/self-access-reviews barrel.',
+};
+const sessionLifecycle = {
+  name: 'api/session-token',
+  importNames: [
+    'beginAuthorizationSession',
+    'clearAccessToken',
+    'clearAuthorizationSession',
+    'commitAccessToken',
+    'commitSsoAccessToken',
+  ],
+  message: 'The session lifecycle is owned by the auth provider.',
+};
+
 module.exports = {
   root: true,
   extends: ['@percona/eslint-config-react'],
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      { paths: [sessionLifecycle], patterns: [reviewInternals] },
+    ],
+  },
+  overrides: [
+    {
+      files: [
+        'src/hooks/api/self-access-reviews/**',
+        'src/utils/self-access-reviews/**',
+      ],
+      rules: {
+        'no-restricted-imports': ['error', { paths: [sessionLifecycle] }],
+      },
+    },
+    {
+      files: ['src/contexts/auth/**', 'src/App.tsx'],
+      rules: {
+        'no-restricted-imports': ['error', { patterns: [reviewInternals] }],
+      },
+    },
+    {
+      files: ['**/*.test.ts', '**/*.test.tsx', '**/__mocks__/**'],
+      rules: { 'no-restricted-imports': 'off' },
+    },
+  ],
 };

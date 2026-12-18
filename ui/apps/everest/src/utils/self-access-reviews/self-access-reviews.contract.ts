@@ -15,11 +15,11 @@
 import type { HttpApi } from '@generated/api-types';
 import { z } from 'zod';
 import type {
+  OperationReviewRequest,
   SelfAccessReviewAnswer,
   SelfAccessReviewResponse,
 } from 'api/self-access-reviews';
 import { apiErrorCauseSchema } from 'utils/authorization-schemas/authorization-schemas';
-import type { OperationReviewRequest } from './self-access-reviews.types';
 import {
   SelfAccessReviewContractError,
   type SelfAccessReviewErrorAnswer,

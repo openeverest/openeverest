@@ -26,20 +26,18 @@ vi.mock('axios', () => ({
 const {
   refreshSession,
   renewSession,
+  beginAuthorizationSession,
   getAuthorizationLifecycleVersion,
+  commitAccessToken,
+  commitSsoAccessToken,
   setSsoTokenRefresher,
   getAccessToken,
+  clearAccessToken,
+  clearAuthorizationSession,
   getAuthorizationSessionGeneration,
   subscribeAuthorizationSession,
   subscribeAuthorizationCredential,
 } = await import('./session-token');
-const {
-  beginAuthorizationSession,
-  clearAccessToken,
-  clearAuthorizationSession,
-  commitAccessToken,
-  commitSsoAccessToken,
-} = await import('./session-token-lifecycle');
 
 const jwt = (claims: Record<string, unknown>) =>
   `${btoa(JSON.stringify({ alg: 'none' }))}.${btoa(
