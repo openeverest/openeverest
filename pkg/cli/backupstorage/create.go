@@ -18,7 +18,6 @@ package backupstorage
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -242,7 +241,7 @@ func getStorageClass(ctx context.Context, c *client.ClientWithResponses, cluster
 	case resp.StatusCode() == http.StatusNotFound:
 		return nil, fmt.Errorf("backup storage class %q not found", name)
 	case resp.StatusCode() != http.StatusOK || resp.JSON200 == nil:
-		if msg, ok := clienterr.Message(resp.JSON403, resp.JSONDefault); ok {
+		if msg, ok := clienterr.Message(clienterr.FromForbiddenError(resp.JSON403), resp.JSONDefault); ok {
 			return nil, fmt.Errorf("server error: %s", msg)
 		}
 		return nil, fmt.Errorf("unexpected response getting backup storage class %q: %s", name, resp.Status())
@@ -337,14 +336,14 @@ func (cr *CreateRunner) createBackupStorage(
 
 // createStorageError maps a non-201 response to an error.
 func createStorageError(resp *client.CreateBackupStorageResponse) error {
-	if msg, ok := clienterr.Message(resp.JSON400, resp.JSON403, resp.JSON404, clienterr.FromAPIError(resp.JSON422), resp.JSON500, resp.JSONDefault); ok {
+	if msg, ok := clienterr.Message(resp.JSON400, clienterr.FromForbiddenError(resp.JSON403), resp.JSON404, clienterr.FromAPIError(resp.JSON422), resp.JSON500, resp.JSONDefault); ok {
 		return fmt.Errorf("server error: %s", msg)
 	}
 	return fmt.Errorf("unexpected response creating backup storage: %s", resp.Status())
 }
 
 // emitCreated reports a successful create: success lines in pretty mode, or the
-// created backup storage in JSON mode (so `create --json` is parseable either way).
+// created backup storage in JSON mode (so `create -o json` is parseable either way).
 func (cr *CreateRunner) emitCreated(created *client.BackupStorage, name string, secrets []string) error {
 	if cr.config.Pretty {
 		for _, secret := range secrets {
@@ -353,15 +352,15 @@ func (cr *CreateRunner) emitCreated(created *client.BackupStorage, name string, 
 		_, _ = fmt.Fprint(os.Stdout, output.Success("Backup storage %q created", name))
 		return nil
 	}
-	return writeBackupStorageJSON(created)
+	return writeBackupStorage(created, cr.config.YAML)
 }
 
 // emitClientDryRun prints what create would send: the backup storage, as
 // YAML under the names and keys of the Secrets it would create (never their
-// values) in pretty mode, as JSON otherwise.
+// values) in pretty mode, as JSON/YAML otherwise.
 func (cr *CreateRunner) emitClientDryRun(opts CreateOptions, req createRequest) error {
 	if !cr.config.Pretty {
-		return writeBackupStorageJSON(&req.storage)
+		return writeBackupStorage(&req.storage, cr.config.YAML)
 	}
 	out, err := yaml.Marshal(req.storage)
 	if err != nil {
@@ -381,7 +380,7 @@ func (cr *CreateRunner) emitClientDryRun(opts CreateOptions, req createRequest) 
 
 // emitServerDryRun reports a create the server accepted without persisting
 // anything: a line per object in pretty mode, the backup storage it would
-// have stored in JSON mode.
+// have stored in JSON/YAML mode.
 func (cr *CreateRunner) emitServerDryRun(created *client.BackupStorage, name string, secrets []string) error {
 	if cr.config.Pretty {
 		for _, secret := range secrets {
@@ -390,11 +389,11 @@ func (cr *CreateRunner) emitServerDryRun(created *client.BackupStorage, name str
 		_, _ = fmt.Fprint(os.Stdout, output.Success("Dry run for backup storage %q accepted by the server, nothing created", name))
 		return nil
 	}
-	return writeBackupStorageJSON(created)
+	return writeBackupStorage(created, cr.config.YAML)
 }
 
-func writeBackupStorageJSON(bs *client.BackupStorage) error {
-	if err := json.NewEncoder(os.Stdout).Encode(bs); err != nil {
+func writeBackupStorage(bs *client.BackupStorage, asYAML bool) error {
+	if err := cli.Encode(os.Stdout, bs, asYAML); err != nil {
 		return fmt.Errorf("failed to encode backup storage: %w", err)
 	}
 	return nil

@@ -14,7 +14,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Box, Card, CardContent, CardHeader, Stack } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Card,
+  CardContent,
+  CardHeader,
+  Stack,
+  Typography,
+} from '@mui/material';
 import { Table } from '@percona/ui-lib';
 import { InstanceStatus } from 'components/instance-status';
 import { type MRT_ColumnDef } from 'material-react-table';
@@ -25,6 +33,7 @@ import { CreateDbButton } from 'components/create-db-button';
 import { ImportDbButton } from 'components/import-db-button';
 import EmptyStateDatabases from 'components/empty-state-databases/empty-state-databases';
 import EmptyStateNamespaces from 'components/empty-state-namespaces/empty-state-namespaces';
+import EmptyState from 'components/empty-state';
 import { DbActions } from 'components/db-actions/db-actions';
 import { InstanceTone } from 'shared-types/instance.types';
 import { usePlugins } from 'contexts/plugins';
@@ -43,6 +52,7 @@ export const DbClusterView = () => {
     providersNamesFilter,
     hasCreatePermission,
     canAddCluster,
+    hasAuthorizationError,
   } = useDatabasesView();
 
   const columns = useMemo<MRT_ColumnDef<InstanceTableElement>[]>(
@@ -146,6 +156,10 @@ export const DbClusterView = () => {
     return <LoadingPageSkeleton />;
   }
 
+  if (state.status === 'error') {
+    return <Alert severity="error">{Messages.authorizationUnavailable}</Alert>;
+  }
+
   return (
     <Stack
       direction="column"
@@ -153,6 +167,11 @@ export const DbClusterView = () => {
         alignItems: 'center',
       }}
     >
+      {hasAuthorizationError && (
+        <Alert severity="warning" sx={{ mb: 2, width: '100%' }}>
+          {Messages.authorizationPartiallyUnavailable}
+        </Alert>
+      )}
       {dashboardWidgets.length > 0 && (
         <Box
           sx={{
@@ -191,7 +210,12 @@ export const DbClusterView = () => {
         </Box>
       )}
       <Box sx={{ width: '100%' }}>
-        {state.status === 'no-namespaces' ? (
+        {state.status === 'no-access' ? (
+          <EmptyState
+            showCreationButton={false}
+            contentSlot={<Typography>{Messages.noAccess}</Typography>}
+          />
+        ) : state.status === 'no-namespaces' ? (
           <EmptyStateNamespaces />
         ) : state.status === 'empty' ? (
           <EmptyStateDatabases hasCreatePermission={hasCreatePermission} />

@@ -27,6 +27,7 @@ import (
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/contract"
 )
 
 func TestStatusHelpers(t *testing.T) {
@@ -161,20 +162,30 @@ func TestDeprecatedStatusHelpers(t *testing.T) {
 		"Provisioning": Provisioning,
 		"Initializing": Initializing,
 		"Updating":     Updating,
-		"Suspending":   Suspending,
-		"Resuming":     Resuming,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, Progressing("waiting"), helper("waiting"))
 		})
 	}
+}
 
-	suspended := Suspended()
-	assert.False(t, suspended.Converged)
-	assert.Equal(t, Unavailable, suspended.Available)
-	require.Len(t, suspended.Problems, 1)
-	assert.False(t, suspended.Problems[0].Terminal)
+func TestStopStatusHelpers(t *testing.T) {
+	t.Parallel()
+
+	stopping := Stopping("stopping")
+	assert.False(t, stopping.Converged)
+	assert.Equal(t, "stopping", stopping.Message)
+
+	stopped := Stopped()
+	assert.True(t, stopped.Converged)
+	assert.True(t, stopped.Stopped)
+	assert.Equal(t, Unavailable, stopped.Available)
+	assert.Empty(t, stopped.Problems)
+
+	starting := Starting("starting")
+	assert.False(t, starting.Converged)
+	assert.Equal(t, "starting", starting.Message)
 }
 
 func TestContext_PodLabels(t *testing.T) {
@@ -186,9 +197,9 @@ func TestContext_PodLabels(t *testing.T) {
 	assert.Empty(t, c.LabelledComponents())
 
 	want := map[string]string{
-		ProviderLabel:  "psmdb",
-		InstanceLabel:  "db",
-		ComponentLabel: "proxy",
+		contract.ProviderLabel: "psmdb",
+		InstanceLabel:          "db",
+		ComponentLabel:         "proxy",
 	}
 	assert.Equal(t, want, c.PodLabels("proxy"))
 	c.PodLabels("engine")

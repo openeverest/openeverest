@@ -42,6 +42,8 @@ import (
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
+	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/v2/contract/referents"
 	"github.com/openeverest/openeverest/v2/provider-runtime/internal/backupclass"
 )
 
@@ -81,6 +83,10 @@ type Context struct {
 	// pass because its retries were exhausted.
 	maintenanceBreakerHeld bool
 
+	// maintenanceStopHeld reports that at least one action was held this
+	// pass because the Instance is stopped.
+	maintenanceStopHeld bool
+
 	// maintenanceRequested reports that the provider invoked
 	// RequestMaintenance at least once this pass, so the staged pending set
 	// is authoritative even when Sync later fails.
@@ -106,6 +112,16 @@ type Context struct {
 	// backupStorageRejections holds the verdicts staged with
 	// RejectBackupStorage, keyed by BackupStorage name.
 	backupStorageRejections map[string]backupStorageRejection
+
+	// volumeSnapshot caches BackupVolumeSnapshot for the pass, and
+	// volumeSnapshotResolved says it was resolved; the reconciler reads the
+	// verdict back after Sync.
+	volumeSnapshot         *ResolvedVolumeSnapshot
+	volumeSnapshotResolved bool
+
+	// volumeSnapshotRejection holds the verdict staged with
+	// RejectVolumeSnapshot.
+	volumeSnapshotRejection *backupStorageRejection
 
 	// backupPathStyle is how the provider lays out backup paths, set by
 	// the runtime from BackupPathStyleProvider.
@@ -169,9 +185,9 @@ func (c *Context) PodLabels(component string) map[string]string {
 	c.labelledComponents[component] = struct{}{}
 
 	return map[string]string{
-		ProviderLabel:  c.providerName,
-		InstanceLabel:  c.Name(),
-		ComponentLabel: component,
+		contract.ProviderLabel: c.providerName,
+		InstanceLabel:          c.Name(),
+		ComponentLabel:         component,
 	}
 }
 
@@ -393,7 +409,7 @@ func (c *Context) ObjectMeta(name string) metav1.ObjectMeta {
 		Labels: map[string]string{
 			"app.kubernetes.io/managed-by": "everest",
 			"app.kubernetes.io/instance":   c.Name(),
-			ProviderLabel:                  c.providerName,
+			contract.ProviderLabel:         c.providerName,
 		},
 	}
 }
@@ -620,6 +636,9 @@ type Status struct {
 	// Converged is true when the engine runs what the Instance asks for and
 	// the provider has nothing left to do.
 	Converged bool
+	// Stopped reports that the engine has stopped. Providers set it only
+	// after the stop is observable.
+	Stopped bool
 	// Message says what the provider is waiting for while not converged.
 	Message string
 	// Available says whether clients can connect. Leave it unset if the
@@ -801,10 +820,9 @@ func Updating(message string) Status { return Progressing(message) }
 // Deprecated: use Progressing.
 func Suspending(message string) Status { return Progressing(message) }
 
-// Suspended reports an engine that is not running and not converging.
+// Suspended reports an engine that stopped outside OpenEverest.
 //
-// Deprecated: an Instance cannot ask to be suspended yet, so an engine found
-// stopped was stopped outside OpenEverest. Report that as a problem.
+// Deprecated: use Progressing with a problem, or Stopped for a requested stop.
 func Suspended() Status {
 	return Progressing("the engine is stopped").
 		WithUnavailable("Stopped", "the engine is stopped").
@@ -815,6 +833,32 @@ func Suspended() Status {
 //
 // Deprecated: use Progressing.
 func Resuming(message string) Status { return Progressing(message) }
+
+// =============================================================================
+// LIFECYCLE STATUS HELPERS
+// =============================================================================
+
+// Stopping reports that the provider is stopping the engine.
+func Stopping(message string) Status {
+	return Progressing(message)
+}
+
+// Stopped reports an engine that has stopped as requested.
+func Stopped() Status {
+	return Status{
+		Converged:        true,
+		Stopped:          true,
+		Message:          "the engine is stopped",
+		Available:        Unavailable,
+		AvailableReason:  v1alpha1.ReasonStopped,
+		AvailableMessage: "the engine is stopped",
+	}
+}
+
+// Starting reports that the provider is starting the engine.
+func Starting(message string) Status {
+	return Progressing(message)
+}
 
 // =============================================================================
 // WAIT HELPERS
@@ -1069,14 +1113,6 @@ const IndexBackupInstanceName = "spec.origin.instanceRef.name"
 
 // IndexRestoreInstanceName is the field index path used for Restore.spec.instanceRef.name.
 const IndexRestoreInstanceName = "spec.instanceRef.name"
-
-// ProviderLabel is the label key used to identify which provider
-// manages an Instance. Set automatically by the provider reconciler.
-const ProviderLabel = "core.openeverest.io/provider"
-
-// ProviderFinalizer is the finalizer the provider reconciler adds to an
-// Instance when it picks the Instance up, and removes once cleanup is done.
-const ProviderFinalizer = "everest.percona.com/provider-finalizer"
 
 // InstanceLabel and ComponentLabel identify the Instance and component a pod
 // belongs to. See Context.PodLabels.
@@ -1341,7 +1377,8 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 
 	// 3. Target Instance must register the same BackupStorage as the source so
 	// the provider can read the data. Only enforceable when the source pins a
-	// single storage; a point-in-time source named by Instance alone does not.
+	// single storage; a point-in-time source named by Instance alone does not,
+	// and a volume snapshot Backup names none.
 	if origin.storageName != "" &&
 		(c.in.Spec.Backup == nil || !hasInstanceStorage(c.in.Spec.Backup, origin.storageName)) {
 		s := DataSourceStatus{
@@ -1472,7 +1509,7 @@ func (c *Context) resolveBackupOrigin(
 		return nil, nil, fmt.Errorf("get source Backup %q: %w", backupName, err)
 	}
 
-	if vErr := ValidateBackupSucceeded(src); vErr != nil {
+	if vErr := referents.ValidateBackupSucceeded(src); vErr != nil {
 		// A backup that has not Succeeded is a state to wait in, not a
 		// reconcile failure, so the validation error becomes status. One
 		// that is still running finishes by itself; one that failed or is
@@ -1531,7 +1568,7 @@ func (c *Context) resolvePointInTimeOrigin(
 		}, nil
 	}
 
-	if vErr := ValidatePITRStorage(ds.PointInTime, srcInstance); vErr != nil {
+	if vErr := referents.ValidatePITRStorage(ds.PointInTime, srcInstance); vErr != nil {
 		// Terminal rather than a wait: requeueing cannot turn a storage that
 		// is not archiving into one that is, so this is reported as status.
 		failed := &DataSourceStatus{
@@ -1609,7 +1646,7 @@ func hasInstanceStorage(b *v1alpha1.InstanceBackupSpec, name string) bool {
 //	}
 func RequestsForInstancesMatching(ctx context.Context, c client.Client, providerName string, opts ...client.ListOption) ([]reconcile.Request, error) {
 	// Add label selector to opts for efficient server-side filtering
-	opts = append(opts, client.MatchingLabels{ProviderLabel: providerName})
+	opts = append(opts, client.MatchingLabels{contract.ProviderLabel: providerName})
 
 	list := &v1alpha1.InstanceList{}
 	if err := c.List(ctx, list, opts...); err != nil {

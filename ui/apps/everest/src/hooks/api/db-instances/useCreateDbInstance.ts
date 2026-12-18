@@ -70,14 +70,14 @@ const parseDbWizardCore = (
 //   dbName       -> the Instance name (metadata.name), set via createDbInstanceFn
 //   k8sNamespace -> the request namespace (URL path), not the body
 //   spec         -> merged in separately
-//   presetName   -> UI-only control, never sent
+//   presetId     -> UI-only control, never sent
 // Everything else on the form is a ui-generator-produced spec field.
 const NON_SPEC_FORM_FIELDS = new Set([
   'provider',
   'dbName',
   'k8sNamespace',
   'spec',
-  'presetName',
+  'presetId',
 ]);
 
 export const buildCreateInstanceSpec = (
@@ -100,28 +100,45 @@ export const buildCreateInstanceSpec = (
   };
 };
 
-export const useCreateDbInstance = (
-  options?: UseMutationOptions<
-    unknown,
-    unknown,
-    CreateInstanceHookArgType,
-    unknown
-  >
+type CreateMutationOptions = UseMutationOptions<
+  unknown,
+  unknown,
+  CreateInstanceHookArgType,
+  unknown
+> & {
+  // Only a caller that renders the refusal itself may silence the 403 toast.
+  suppressForbiddenNotifications?: boolean;
+};
+
+export const createDbInstance = (
+  clusterName: string,
+  { formValue, annotations }: CreateInstanceHookArgType,
+  suppressForbiddenNotifications = false
 ) => {
+  const { dbName, namespace } = parseDbWizardCore(formValue);
+
+  return createDbInstanceFn(
+    clusterName,
+    dbName,
+    namespace,
+    buildCreateInstanceSpec(formValue),
+    annotations,
+    {
+      disableNotifications: (error) =>
+        suppressForbiddenNotifications && error.response?.status === 403,
+    }
+  );
+};
+
+export const useCreateDbInstance = ({
+  suppressForbiddenNotifications = false,
+  ...options
+}: CreateMutationOptions = {}) => {
   const clusterName = useClusterName();
 
   return useMutation({
-    mutationFn: ({ formValue, annotations }: CreateInstanceHookArgType) => {
-      const { dbName, namespace } = parseDbWizardCore(formValue);
-
-      return createDbInstanceFn(
-        clusterName,
-        dbName,
-        namespace,
-        buildCreateInstanceSpec(formValue),
-        annotations
-      );
-    },
+    mutationFn: (args: CreateInstanceHookArgType) =>
+      createDbInstance(clusterName, args, suppressForbiddenNotifications),
     ...options,
   });
 };

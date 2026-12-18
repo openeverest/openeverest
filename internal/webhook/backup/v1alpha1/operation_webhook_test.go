@@ -58,9 +58,10 @@ func objects() []client.Object {
 		return &backupv1alpha1.BackupClass{
 			ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID("uid-" + name), Generation: 1},
 			Spec: backupv1alpha1.BackupClassSpec{
-				ExecutionMode:   backupv1alpha1.BackupExecutionModeProviderManaged,
-				ProviderManaged: &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "psmdb"}},
-				SupportsImport:  true,
+				ExecutionMode:        backupv1alpha1.BackupExecutionModeProviderManaged,
+				ProviderManaged:      &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "psmdb"}},
+				SupportsImport:       true,
+				BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: "s3"}},
 			},
 			Status: backupv1alpha1.BackupClassStatus{Providers: []backupv1alpha1.BackupClassProviderCompatibility{{
 				Name: "psmdb", Compatibility: c, Reason: reason, Message: "detail", ClassGeneration: 1,

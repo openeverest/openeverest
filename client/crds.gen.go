@@ -165,6 +165,24 @@ func (e BackupClassSpecExecutionMode) Valid() bool {
 	}
 }
 
+// Defines values for BackupClassSpecVolumeSnapshotClassName.
+const (
+	BackupClassSpecVolumeSnapshotClassNameNone      BackupClassSpecVolumeSnapshotClassName = "None"
+	BackupClassSpecVolumeSnapshotClassNameSupported BackupClassSpecVolumeSnapshotClassName = "Supported"
+)
+
+// Valid indicates whether the value is a known member of the BackupClassSpecVolumeSnapshotClassName enum.
+func (e BackupClassSpecVolumeSnapshotClassName) Valid() bool {
+	switch e {
+	case BackupClassSpecVolumeSnapshotClassNameNone:
+		return true
+	case BackupClassSpecVolumeSnapshotClassNameSupported:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BackupClassStatusConditionsStatus.
 const (
 	BackupClassStatusConditionsStatusFalse   BackupClassStatusConditionsStatus = "False"
@@ -312,6 +330,24 @@ func (e ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType) Valid() b
 	}
 }
 
+// Defines values for ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType.
+const (
+	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
+	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType enum.
+func (e ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
+		return true
+	case ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget.
 const (
 	ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget = "date"
@@ -366,6 +402,24 @@ func (e ClusterInstancePresetSpecDeletionPolicy) Valid() bool {
 	}
 }
 
+// Defines values for ClusterInstancePresetSpecLifecycleRunPolicy.
+const (
+	ClusterInstancePresetSpecLifecycleRunPolicyRunning ClusterInstancePresetSpecLifecycleRunPolicy = "Running"
+	ClusterInstancePresetSpecLifecycleRunPolicyStopped ClusterInstancePresetSpecLifecycleRunPolicy = "Stopped"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecLifecycleRunPolicy enum.
+func (e ClusterInstancePresetSpecLifecycleRunPolicy) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecLifecycleRunPolicyRunning:
+		return true
+	case ClusterInstancePresetSpecLifecycleRunPolicyStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClusterInstancePresetSpecMaintenanceAutoApproveUpTo.
 const (
 	ClusterInstancePresetSpecMaintenanceAutoApproveUpToDowntime       ClusterInstancePresetSpecMaintenanceAutoApproveUpTo = "Downtime"
@@ -396,6 +450,24 @@ const (
 func (e ClusterInstancePresetSpecMonitoringDestinationsDestinationRefKind) Valid() bool {
 	switch e {
 	case ClusterInstancePresetSpecMonitoringDestinationsDestinationRefKindMonitoringDestination:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClusterInstancePresetSpecMonitoringSourcesLogsPolicy.
+const (
+	ClusterInstancePresetSpecMonitoringSourcesLogsPolicyAlways   ClusterInstancePresetSpecMonitoringSourcesLogsPolicy = "Always"
+	ClusterInstancePresetSpecMonitoringSourcesLogsPolicyOnDemand ClusterInstancePresetSpecMonitoringSourcesLogsPolicy = "OnDemand"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecMonitoringSourcesLogsPolicy enum.
+func (e ClusterInstancePresetSpecMonitoringSourcesLogsPolicy) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecMonitoringSourcesLogsPolicyAlways:
+		return true
+	case ClusterInstancePresetSpecMonitoringSourcesLogsPolicyOnDemand:
 		return true
 	default:
 		return false
@@ -525,6 +597,24 @@ func (e InstanceSpecBackupStoragesSchedulesRetentionType) Valid() bool {
 	}
 }
 
+// Defines values for InstanceSpecBackupVolumeSnapshotSchedulesRetentionType.
+const (
+	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
+	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecBackupVolumeSnapshotSchedulesRetentionType enum.
+func (e InstanceSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
+	switch e {
+	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
+		return true
+	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceSpecDataSourcePointInTimeRecoveryTarget.
 const (
 	InstanceSpecDataSourcePointInTimeRecoveryTargetDate   InstanceSpecDataSourcePointInTimeRecoveryTarget = "date"
@@ -579,6 +669,24 @@ func (e InstanceSpecDeletionPolicy) Valid() bool {
 	}
 }
 
+// Defines values for InstanceSpecLifecycleRunPolicy.
+const (
+	InstanceSpecLifecycleRunPolicyRunning InstanceSpecLifecycleRunPolicy = "Running"
+	InstanceSpecLifecycleRunPolicyStopped InstanceSpecLifecycleRunPolicy = "Stopped"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecLifecycleRunPolicy enum.
+func (e InstanceSpecLifecycleRunPolicy) Valid() bool {
+	switch e {
+	case InstanceSpecLifecycleRunPolicyRunning:
+		return true
+	case InstanceSpecLifecycleRunPolicyStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceSpecMaintenanceAutoApproveUpTo.
 const (
 	InstanceSpecMaintenanceAutoApproveUpToDowntime       InstanceSpecMaintenanceAutoApproveUpTo = "Downtime"
@@ -609,6 +717,24 @@ const (
 func (e InstanceSpecMonitoringDestinationsDestinationRefKind) Valid() bool {
 	switch e {
 	case InstanceSpecMonitoringDestinationsDestinationRefKindMonitoringDestination:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceSpecMonitoringSourcesLogsPolicy.
+const (
+	InstanceSpecMonitoringSourcesLogsPolicyAlways   InstanceSpecMonitoringSourcesLogsPolicy = "Always"
+	InstanceSpecMonitoringSourcesLogsPolicyOnDemand InstanceSpecMonitoringSourcesLogsPolicy = "OnDemand"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecMonitoringSourcesLogsPolicy enum.
+func (e InstanceSpecMonitoringSourcesLogsPolicy) Valid() bool {
+	switch e {
+	case InstanceSpecMonitoringSourcesLogsPolicyAlways:
+		return true
+	case InstanceSpecMonitoringSourcesLogsPolicyOnDemand:
 		return true
 	default:
 		return false
@@ -711,6 +837,24 @@ func (e InstanceStatusMonitoringDestinationsMode) Valid() bool {
 	}
 }
 
+// Defines values for InstanceStatusMonitoringSourcesLogsFormat.
+const (
+	InstanceStatusMonitoringSourcesLogsFormatJSON InstanceStatusMonitoringSourcesLogsFormat = "JSON"
+	InstanceStatusMonitoringSourcesLogsFormatText InstanceStatusMonitoringSourcesLogsFormat = "Text"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStatusMonitoringSourcesLogsFormat enum.
+func (e InstanceStatusMonitoringSourcesLogsFormat) Valid() bool {
+	switch e {
+	case InstanceStatusMonitoringSourcesLogsFormatJSON:
+		return true
+	case InstanceStatusMonitoringSourcesLogsFormatText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceStatusMonitoringSourcesMetricsScheme.
 const (
 	InstanceStatusMonitoringSourcesMetricsSchemeHttp  InstanceStatusMonitoringSourcesMetricsScheme = "http"
@@ -789,6 +933,24 @@ func (e InstancePresetSpecBackupStoragesSchedulesRetentionType) Valid() bool {
 	}
 }
 
+// Defines values for InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType.
+const (
+	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
+	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType enum.
+func (e InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
+	switch e {
+	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
+		return true
+	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstancePresetSpecDataSourcePointInTimeRecoveryTarget.
 const (
 	InstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   InstancePresetSpecDataSourcePointInTimeRecoveryTarget = "date"
@@ -843,6 +1005,24 @@ func (e InstancePresetSpecDeletionPolicy) Valid() bool {
 	}
 }
 
+// Defines values for InstancePresetSpecLifecycleRunPolicy.
+const (
+	InstancePresetSpecLifecycleRunPolicyRunning InstancePresetSpecLifecycleRunPolicy = "Running"
+	InstancePresetSpecLifecycleRunPolicyStopped InstancePresetSpecLifecycleRunPolicy = "Stopped"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecLifecycleRunPolicy enum.
+func (e InstancePresetSpecLifecycleRunPolicy) Valid() bool {
+	switch e {
+	case InstancePresetSpecLifecycleRunPolicyRunning:
+		return true
+	case InstancePresetSpecLifecycleRunPolicyStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstancePresetSpecMaintenanceAutoApproveUpTo.
 const (
 	InstancePresetSpecMaintenanceAutoApproveUpToDowntime       InstancePresetSpecMaintenanceAutoApproveUpTo = "Downtime"
@@ -873,6 +1053,24 @@ const (
 func (e InstancePresetSpecMonitoringDestinationsDestinationRefKind) Valid() bool {
 	switch e {
 	case InstancePresetSpecMonitoringDestinationsDestinationRefKindMonitoringDestination:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePresetSpecMonitoringSourcesLogsPolicy.
+const (
+	InstancePresetSpecMonitoringSourcesLogsPolicyAlways   InstancePresetSpecMonitoringSourcesLogsPolicy = "Always"
+	InstancePresetSpecMonitoringSourcesLogsPolicyOnDemand InstancePresetSpecMonitoringSourcesLogsPolicy = "OnDemand"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecMonitoringSourcesLogsPolicy enum.
+func (e InstancePresetSpecMonitoringSourcesLogsPolicy) Valid() bool {
+	switch e {
+	case InstancePresetSpecMonitoringSourcesLogsPolicyAlways:
+		return true
+	case InstancePresetSpecMonitoringSourcesLogsPolicyOnDemand:
 		return true
 	default:
 		return false
@@ -1050,6 +1248,42 @@ func (e MonitoringDestinationStatusConditionsStatus) Valid() bool {
 	}
 }
 
+// Defines values for PluginSpecAccessDelegatedPermissionsVerb.
+const (
+	PluginSpecAccessDelegatedPermissionsVerbCreate           PluginSpecAccessDelegatedPermissionsVerb = "create"
+	PluginSpecAccessDelegatedPermissionsVerbCreateFromPreset PluginSpecAccessDelegatedPermissionsVerb = "create-from-preset"
+	PluginSpecAccessDelegatedPermissionsVerbDelete           PluginSpecAccessDelegatedPermissionsVerb = "delete"
+	PluginSpecAccessDelegatedPermissionsVerbRead             PluginSpecAccessDelegatedPermissionsVerb = "read"
+	PluginSpecAccessDelegatedPermissionsVerbReadConnection   PluginSpecAccessDelegatedPermissionsVerb = "read-connection"
+	PluginSpecAccessDelegatedPermissionsVerbReadEvents       PluginSpecAccessDelegatedPermissionsVerb = "read-events"
+	PluginSpecAccessDelegatedPermissionsVerbUpdate           PluginSpecAccessDelegatedPermissionsVerb = "update"
+	PluginSpecAccessDelegatedPermissionsVerbUse              PluginSpecAccessDelegatedPermissionsVerb = "use"
+)
+
+// Valid indicates whether the value is a known member of the PluginSpecAccessDelegatedPermissionsVerb enum.
+func (e PluginSpecAccessDelegatedPermissionsVerb) Valid() bool {
+	switch e {
+	case PluginSpecAccessDelegatedPermissionsVerbCreate:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbCreateFromPreset:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbDelete:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbRead:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbReadConnection:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbReadEvents:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbUpdate:
+		return true
+	case PluginSpecAccessDelegatedPermissionsVerbUse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginStatusConditionsStatus.
 const (
 	PluginStatusConditionsStatusFalse   PluginStatusConditionsStatus = "False"
@@ -1083,6 +1317,24 @@ func (e ProviderSpecMonitoringComponentTypesConnection) Valid() bool {
 	case ProviderSpecMonitoringComponentTypesConnectionNone:
 		return true
 	case ProviderSpecMonitoringComponentTypesConnectionSupported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProviderSpecMonitoringComponentTypesLogsSource.
+const (
+	ProviderSpecMonitoringComponentTypesLogsSourceNative  ProviderSpecMonitoringComponentTypesLogsSource = "Native"
+	ProviderSpecMonitoringComponentTypesLogsSourceSidecar ProviderSpecMonitoringComponentTypesLogsSource = "Sidecar"
+)
+
+// Valid indicates whether the value is a known member of the ProviderSpecMonitoringComponentTypesLogsSource enum.
+func (e ProviderSpecMonitoringComponentTypesLogsSource) Valid() bool {
+	switch e {
+	case ProviderSpecMonitoringComponentTypesLogsSourceNative:
+		return true
+	case ProviderSpecMonitoringComponentTypesLogsSourceSidecar:
 		return true
 	default:
 		return false
@@ -1343,7 +1595,8 @@ type Backup struct {
 		} `json:"origin"`
 
 		// Parameters Parameters is the backup-time structured configuration validated
-		// against the BackupClass's .spec.parametersSchema.
+		// against the BackupClass's .spec.parametersSchema. It is not used for
+		// volume snapshot backups.
 		Parameters *map[string]interface{} `json:"parameters,omitempty"`
 
 		// ScheduleName ScheduleName, when set, identifies the InstanceBackupSchedule that
@@ -1356,11 +1609,20 @@ type Backup struct {
 		// StorageRef StorageRef references a BackupStorage in the same namespace that
 		// defines where the backup data is written. For ProviderManaged classes
 		// the referenced storage must already be registered on the Instance via
-		// .spec.backup.storages so the engine can write to it.
-		StorageRef struct {
+		// .spec.backup.storages so the engine can write to it. Exactly one of
+		// storageRef and volumeSnapshot is set; External backups always set
+		// storageRef.
+		StorageRef *struct {
 			// Name Name of the referenced object.
 			Name string `json:"name"`
-		} `json:"storageRef"`
+		} `json:"storageRef,omitempty"`
+
+		// VolumeSnapshot VolumeSnapshot, when set, asks for the backup to be taken as CSI
+		// VolumeSnapshots of the Instance's volumes rather than written to a
+		// BackupStorage. The BackupClass must support volume snapshots
+		// (spec.volumeSnapshot), and the snapshots are taken as configured in
+		// the Instance's spec.backup.volumeSnapshot.
+		VolumeSnapshot *map[string]interface{} `json:"volumeSnapshot,omitempty"`
 	} `json:"spec"`
 
 	// Status BackupStatus defines the observed state of Backup.
@@ -1516,8 +1778,9 @@ type BackupClass struct {
 		// BackupStorageClasses BackupStorageClasses lists the BackupStorageClasses the class's executor
 		// can write to, each with the authentication modes it supports. A
 		// BackupStorage is usable with the class only when both its class and
-		// its authentication mode are listed.
-		BackupStorageClasses []struct {
+		// its authentication mode are listed. Optional for a class that takes
+		// only volume snapshots; a class needs this, volumeSnapshot, or both.
+		BackupStorageClasses *[]struct {
 			// AuthModes AuthModes are the authentication modes of that class the executor
 			// supports.
 			AuthModes []string `json:"authModes"`
@@ -1548,7 +1811,7 @@ type BackupClass struct {
 				// verification off, as spec.tls.insecureSkipVerify asks.
 				InsecureSkipVerify *BackupClassSpecBackupStorageClassesTlsInsecureSkipVerify `json:"insecureSkipVerify,omitempty"`
 			} `json:"tls,omitempty"`
-		} `json:"backupStorageClasses"`
+		} `json:"backupStorageClasses,omitempty"`
 
 		// Description Description is the description of the backup class.
 		Description *string `json:"description,omitempty"`
@@ -1650,6 +1913,19 @@ type BackupClass struct {
 		// recommended shape groups fields by the modal that renders them
 		// (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
 		UiSchema *map[string]interface{} `json:"uiSchema,omitempty"`
+
+		// VolumeSnapshot VolumeSnapshot, when set, means the class's executor can back up an
+		// Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+		// copied anywhere: the storage system keeps them next to the volumes. An
+		// Instance enables them under spec.backup.volumeSnapshot, and a Backup
+		// asks for one with spec.volumeSnapshot instead of spec.storageRef.
+		VolumeSnapshot *struct {
+			// ClassName ClassName is whether an Instance can choose the VolumeSnapshotClass
+			// with spec.backup.volumeSnapshot.className. None means the executor
+			// always uses the default VolumeSnapshotClass of each volume's CSI
+			// driver.
+			ClassName *BackupClassSpecVolumeSnapshotClassName `json:"className,omitempty"`
+		} `json:"volumeSnapshot,omitempty"`
 	} `json:"spec"`
 
 	// Status BackupClassStatus defines the observed state of BackupClass. It has two
@@ -1725,6 +2001,12 @@ type BackupClassSpecBackupStorageClassesTlsInsecureSkipVerify string
 // the only mode: the provider in providerManaged.providerRef executes
 // them.
 type BackupClassSpecExecutionMode string
+
+// BackupClassSpecVolumeSnapshotClassName ClassName is whether an Instance can choose the VolumeSnapshotClass
+// with spec.backup.volumeSnapshot.className. None means the executor
+// always uses the default VolumeSnapshotClass of each volume's CSI
+// driver.
+type BackupClassSpecVolumeSnapshotClassName string
 
 // BackupClassStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type BackupClassStatusConditionsStatus string
@@ -2232,8 +2514,8 @@ type ClusterInstancePreset struct {
 
 					// Name Name uniquely identifies the schedule. The provider uses it as the
 					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages on
-					// the Instance.
+					// on mirrored Backup CRs. Names must be unique across all storages and
+					// the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
 
 					// Parameters Parameters is schedule-specific structured configuration validated
@@ -2269,6 +2551,53 @@ type ClusterInstancePreset struct {
 					Name string `json:"name"`
 				} `json:"storageRef"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot enables volume snapshot backups, which keep the backup
+			// as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+			// to a BackupStorage. The BackupClass must support them
+			// (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+			// snapshot configuration as it was and reports why on BackupConfigured
+			// and status.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// ClassName ClassName is the VolumeSnapshotClass the snapshots are taken with.
+				// Empty means the default VolumeSnapshotClass of each volume's CSI
+				// driver. Setting it requires a BackupClass whose
+				// spec.volumeSnapshot.className is Supported.
+				ClassName *string `json:"className,omitempty"`
+
+				// Schedules Schedules registers recurring volume snapshot backups. Schedule names
+				// must be unique across these and the schedules of all storages.
+				Schedules *[]struct {
+					// Cron Cron is a standard 5-field cron expression. The provider may reject
+					// expressions the engine does not support.
+					Cron string `json:"cron"`
+
+					// Enabled Enabled toggles the schedule. A disabled schedule is removed from
+					// the engine without losing its definition on the Instance.
+					Enabled bool `json:"enabled"`
+
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
+					Name string `json:"name"`
+
+					// Retention Retention configures count-based or time-based backup retention for
+					// this schedule. Unset keeps all backups.
+					Retention *struct {
+						// Count Count is the number of recent backups to keep when Type is count.
+						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Omit Retention on the schedule to keep all backups.
+						Count *int32 `json:"count,omitempty"`
+
+						// Duration Duration is the recovery window when Type is time, in the form
+						// <positive-integer><unit> where unit is d (days), w (weeks), or m
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						Duration *string `json:"duration,omitempty"`
+
+						// Type Type selects count-based or time-based retention.
+						Type ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+					} `json:"retention,omitempty"`
+				} `json:"schedules,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components defines the component instances for this cluster.
@@ -3047,7 +3376,8 @@ type ClusterInstancePreset struct {
 		// must be in the same namespace, in Succeeded state, and its BackupClass
 		// must be executed by the Instance's provider. Instance must
 		// also have backup enabled and include a storage entry that matches the
-		// storage used by the source Backup so the provider can access the data.
+		// storage used by the source Backup so the provider can access the data,
+		// unless the source Backup is a volume snapshot.
 		DataSource *struct {
 			// Backup Backup identifies the backup to restore. Required when type=Backup.
 			Backup *struct {
@@ -3119,6 +3449,23 @@ type ClusterInstancePreset struct {
 		// itself.
 		DeletionPolicy *ClusterInstancePresetSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
+		// Lifecycle Lifecycle controls whether the Instance runs. Stopping it keeps its
+		// data. It is accepted only when the referenced Provider declares
+		// .spec.lifecycle.stop.
+		Lifecycle *struct {
+			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
+			// Running. Stopped asks the provider to stop the Instance through the
+			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+			// volumes and data. An Instance cannot be created with runPolicy Stopped.
+			//
+			// While the Instance is stopped, and on the update that stops it, no
+			// other spec field may change except deletionPolicy. A single update may
+			// start the Instance and change its spec. Disruptive maintenance is held
+			// until the start converges, scheduled backups do not run, and operations
+			// that need a running Instance wait until it starts.
+			RunPolicy *ClusterInstancePresetSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
+		} `json:"lifecycle,omitempty"`
+
 		// Maintenance Maintenance governs how disruptive actions raised against this
 		// Instance (e.g. the convergence step after a provider upgrade) are
 		// authorized. It does NOT govern the deliberate engine-version upgrade
@@ -3168,6 +3515,20 @@ type ClusterInstancePreset struct {
 			// Sources Sources configures the monitoring sources the Instance runs whether or
 			// not a destination needs them.
 			Sources *struct {
+				// Logs Logs configures the Instance's log streams.
+				Logs *struct {
+					// Policy Policy says when the provider runs the tailers that stream the
+					// file-based logs (logs.source: Sidecar) of the Instance's components.
+					// OnDemand runs them while a destination's class consumes logs. Always
+					// runs them without a destination, for log collectors that OpenEverest
+					// does not configure. Logs a component already writes to its containers'
+					// stdout (logs.source: Native) are published whatever the policy. Which
+					// logs the engine writes (e.g. the slow log) stays with the engine
+					// configuration. The streams being written are listed in
+					// status.monitoring.sources.logs.
+					Policy *ClusterInstancePresetSpecMonitoringSourcesLogsPolicy `json:"policy,omitempty"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics configures the Instance's OpenMetrics endpoints.
 				Metrics *struct {
 					// Policy Policy says when the provider runs the exporters and turns on the
@@ -3265,6 +3626,9 @@ type ClusterInstancePreset struct {
 // ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
 type ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType string
 
+// ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+type ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType string
+
 // ClusterInstancePresetSpecComponentsResourcesLimits0 defines model for .
 type ClusterInstancePresetSpecComponentsResourcesLimits0 = int
 
@@ -3328,6 +3692,18 @@ type ClusterInstancePresetSpecDataSourceType string
 // itself.
 type ClusterInstancePresetSpecDeletionPolicy string
 
+// ClusterInstancePresetSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
+// Running. Stopped asks the provider to stop the Instance through the
+// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+// volumes and data. An Instance cannot be created with runPolicy Stopped.
+//
+// While the Instance is stopped, and on the update that stops it, no
+// other spec field may change except deletionPolicy. A single update may
+// start the Instance and change its spec. Disruptive maintenance is held
+// until the start converges, scheduled backups do not run, and operations
+// that need a running Instance wait until it starts.
+type ClusterInstancePresetSpecLifecycleRunPolicy string
+
 // ClusterInstancePresetSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
 // below this impact applies automatically, anything above it is held on
 // status.pendingMaintenance. It is cause-agnostic — the tolerance applies
@@ -3336,6 +3712,17 @@ type ClusterInstancePresetSpecMaintenanceAutoApproveUpTo string
 
 // ClusterInstancePresetSpecMonitoringDestinationsDestinationRefKind Kind of the referenced object.
 type ClusterInstancePresetSpecMonitoringDestinationsDestinationRefKind string
+
+// ClusterInstancePresetSpecMonitoringSourcesLogsPolicy Policy says when the provider runs the tailers that stream the
+// file-based logs (logs.source: Sidecar) of the Instance's components.
+// OnDemand runs them while a destination's class consumes logs. Always
+// runs them without a destination, for log collectors that OpenEverest
+// does not configure. Logs a component already writes to its containers'
+// stdout (logs.source: Native) are published whatever the policy. Which
+// logs the engine writes (e.g. the slow log) stays with the engine
+// configuration. The streams being written are listed in
+// status.monitoring.sources.logs.
+type ClusterInstancePresetSpecMonitoringSourcesLogsPolicy string
 
 // ClusterInstancePresetSpecMonitoringSourcesMetricsPolicy Policy says when the provider runs the exporters and turns on the
 // optional metrics endpoints of the Instance's components. OnDemand runs
@@ -3583,8 +3970,8 @@ type Instance struct {
 
 					// Name Name uniquely identifies the schedule. The provider uses it as the
 					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages on
-					// the Instance.
+					// on mirrored Backup CRs. Names must be unique across all storages and
+					// the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
 
 					// Parameters Parameters is schedule-specific structured configuration validated
@@ -3620,6 +4007,53 @@ type Instance struct {
 					Name string `json:"name"`
 				} `json:"storageRef"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot enables volume snapshot backups, which keep the backup
+			// as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+			// to a BackupStorage. The BackupClass must support them
+			// (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+			// snapshot configuration as it was and reports why on BackupConfigured
+			// and status.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// ClassName ClassName is the VolumeSnapshotClass the snapshots are taken with.
+				// Empty means the default VolumeSnapshotClass of each volume's CSI
+				// driver. Setting it requires a BackupClass whose
+				// spec.volumeSnapshot.className is Supported.
+				ClassName *string `json:"className,omitempty"`
+
+				// Schedules Schedules registers recurring volume snapshot backups. Schedule names
+				// must be unique across these and the schedules of all storages.
+				Schedules *[]struct {
+					// Cron Cron is a standard 5-field cron expression. The provider may reject
+					// expressions the engine does not support.
+					Cron string `json:"cron"`
+
+					// Enabled Enabled toggles the schedule. A disabled schedule is removed from
+					// the engine without losing its definition on the Instance.
+					Enabled bool `json:"enabled"`
+
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
+					Name string `json:"name"`
+
+					// Retention Retention configures count-based or time-based backup retention for
+					// this schedule. Unset keeps all backups.
+					Retention *struct {
+						// Count Count is the number of recent backups to keep when Type is count.
+						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Omit Retention on the schedule to keep all backups.
+						Count *int32 `json:"count,omitempty"`
+
+						// Duration Duration is the recovery window when Type is time, in the form
+						// <positive-integer><unit> where unit is d (days), w (weeks), or m
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						Duration *string `json:"duration,omitempty"`
+
+						// Type Type selects count-based or time-based retention.
+						Type InstanceSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+					} `json:"retention,omitempty"`
+				} `json:"schedules,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components defines the component instances for this cluster.
@@ -4398,7 +4832,8 @@ type Instance struct {
 		// must be in the same namespace, in Succeeded state, and its BackupClass
 		// must be executed by the Instance's provider. Instance must
 		// also have backup enabled and include a storage entry that matches the
-		// storage used by the source Backup so the provider can access the data.
+		// storage used by the source Backup so the provider can access the data,
+		// unless the source Backup is a volume snapshot.
 		DataSource *struct {
 			// Backup Backup identifies the backup to restore. Required when type=Backup.
 			Backup *struct {
@@ -4470,6 +4905,23 @@ type Instance struct {
 		// itself.
 		DeletionPolicy *InstanceSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
+		// Lifecycle Lifecycle controls whether the Instance runs. Stopping it keeps its
+		// data. It is accepted only when the referenced Provider declares
+		// .spec.lifecycle.stop.
+		Lifecycle *struct {
+			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
+			// Running. Stopped asks the provider to stop the Instance through the
+			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+			// volumes and data. An Instance cannot be created with runPolicy Stopped.
+			//
+			// While the Instance is stopped, and on the update that stops it, no
+			// other spec field may change except deletionPolicy. A single update may
+			// start the Instance and change its spec. Disruptive maintenance is held
+			// until the start converges, scheduled backups do not run, and operations
+			// that need a running Instance wait until it starts.
+			RunPolicy *InstanceSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
+		} `json:"lifecycle,omitempty"`
+
 		// Maintenance Maintenance governs how disruptive actions raised against this
 		// Instance (e.g. the convergence step after a provider upgrade) are
 		// authorized. It does NOT govern the deliberate engine-version upgrade
@@ -4519,6 +4971,20 @@ type Instance struct {
 			// Sources Sources configures the monitoring sources the Instance runs whether or
 			// not a destination needs them.
 			Sources *struct {
+				// Logs Logs configures the Instance's log streams.
+				Logs *struct {
+					// Policy Policy says when the provider runs the tailers that stream the
+					// file-based logs (logs.source: Sidecar) of the Instance's components.
+					// OnDemand runs them while a destination's class consumes logs. Always
+					// runs them without a destination, for log collectors that OpenEverest
+					// does not configure. Logs a component already writes to its containers'
+					// stdout (logs.source: Native) are published whatever the policy. Which
+					// logs the engine writes (e.g. the slow log) stays with the engine
+					// configuration. The streams being written are listed in
+					// status.monitoring.sources.logs.
+					Policy *InstanceSpecMonitoringSourcesLogsPolicy `json:"policy,omitempty"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics configures the Instance's OpenMetrics endpoints.
 				Metrics *struct {
 					// Policy Policy says when the provider runs the exporters and turns on the
@@ -4627,6 +5093,18 @@ type Instance struct {
 				// configuration meanwhile.
 				Reason *string `json:"reason,omitempty"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot reports the volume snapshot configuration of
+			// spec.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// Message Message explains Reason.
+				Message *string `json:"message,omitempty"`
+
+				// Reason Reason is why the volume snapshot configuration is not applied to the
+				// engine as specified, empty when it is. The engine keeps its last
+				// configuration meanwhile.
+				Reason *string `json:"reason,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components reports how many pods each component has and how many are Ready.
@@ -4833,6 +5311,38 @@ type Instance struct {
 					Labels *map[string]string `json:"labels,omitempty"`
 				} `json:"identity,omitempty"`
 
+				// Logs Logs lists the log streams that are currently being written.
+				Logs *[]struct {
+					// Component Component is the Instance component name (e.g. "engine", "proxy").
+					Component string `json:"component"`
+
+					// Container Container is the name of the container whose stdout and stderr carry
+					// the stream.
+					Container string `json:"container"`
+
+					// Format Format is how each record is encoded: JSON or Text.
+					Format InstanceStatusMonitoringSourcesLogsFormat `json:"format"`
+
+					// Kind Kind is the kind of the component's type
+					// (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+					// A provider may leave it empty; a stream it computes with another kind
+					// is not published.
+					Kind string `json:"kind"`
+
+					// MultilineStart MultilineStart is a regular expression (RE2) matching the first line
+					// of a record, for Text records that span several lines. Empty means
+					// one record per line. Only allowed with format Text.
+					MultilineStart *string `json:"multilineStart,omitempty"`
+
+					// PodSelector PodSelector selects the pods writing the stream.
+					PodSelector map[string]string `json:"podSelector"`
+
+					// Types Types lists what the stream carries. Until records can split a
+					// container, destinations receive the entire stream and therefore need to
+					// accept every sensitive type it lists.
+					Types []string `json:"types"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics lists the OpenMetrics endpoints that are currently serving.
 				Metrics *[]struct {
 					// Auth Auth names the credential profile the scraper must authenticate with.
@@ -4944,6 +5454,9 @@ type Instance struct {
 // InstanceSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
 type InstanceSpecBackupStoragesSchedulesRetentionType string
 
+// InstanceSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+type InstanceSpecBackupVolumeSnapshotSchedulesRetentionType string
+
 // InstanceSpecComponentsResourcesLimits0 defines model for .
 type InstanceSpecComponentsResourcesLimits0 = int
 
@@ -5007,6 +5520,18 @@ type InstanceSpecDataSourceType string
 // itself.
 type InstanceSpecDeletionPolicy string
 
+// InstanceSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
+// Running. Stopped asks the provider to stop the Instance through the
+// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+// volumes and data. An Instance cannot be created with runPolicy Stopped.
+//
+// While the Instance is stopped, and on the update that stops it, no
+// other spec field may change except deletionPolicy. A single update may
+// start the Instance and change its spec. Disruptive maintenance is held
+// until the start converges, scheduled backups do not run, and operations
+// that need a running Instance wait until it starts.
+type InstanceSpecLifecycleRunPolicy string
+
 // InstanceSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
 // below this impact applies automatically, anything above it is held on
 // status.pendingMaintenance. It is cause-agnostic — the tolerance applies
@@ -5015,6 +5540,17 @@ type InstanceSpecMaintenanceAutoApproveUpTo string
 
 // InstanceSpecMonitoringDestinationsDestinationRefKind Kind of the referenced object.
 type InstanceSpecMonitoringDestinationsDestinationRefKind string
+
+// InstanceSpecMonitoringSourcesLogsPolicy Policy says when the provider runs the tailers that stream the
+// file-based logs (logs.source: Sidecar) of the Instance's components.
+// OnDemand runs them while a destination's class consumes logs. Always
+// runs them without a destination, for log collectors that OpenEverest
+// does not configure. Logs a component already writes to its containers'
+// stdout (logs.source: Native) are published whatever the policy. Which
+// logs the engine writes (e.g. the slow log) stays with the engine
+// configuration. The streams being written are listed in
+// status.monitoring.sources.logs.
+type InstanceSpecMonitoringSourcesLogsPolicy string
 
 // InstanceSpecMonitoringSourcesMetricsPolicy Policy says when the provider runs the exporters and turns on the
 // optional metrics endpoints of the Instance's components. OnDemand runs
@@ -5046,6 +5582,9 @@ type InstanceStatusMonitoringSourcesConnectionsPort1 = string
 type Instance_Status_Monitoring_Sources_Connections_Port struct {
 	union json.RawMessage
 }
+
+// InstanceStatusMonitoringSourcesLogsFormat Format is how each record is encoded: JSON or Text.
+type InstanceStatusMonitoringSourcesLogsFormat string
 
 // InstanceStatusMonitoringSourcesMetricsPort0 defines model for .
 type InstanceStatusMonitoringSourcesMetricsPort0 = int
@@ -5199,8 +5738,8 @@ type InstancePreset struct {
 
 					// Name Name uniquely identifies the schedule. The provider uses it as the
 					// schedule key on the engine and as the value of Backup.spec.scheduleName
-					// on mirrored Backup CRs. Names must be unique across all storages on
-					// the Instance.
+					// on mirrored Backup CRs. Names must be unique across all storages and
+					// the volume snapshot schedules of the Instance.
 					Name string `json:"name"`
 
 					// Parameters Parameters is schedule-specific structured configuration validated
@@ -5236,6 +5775,53 @@ type InstancePreset struct {
 					Name string `json:"name"`
 				} `json:"storageRef"`
 			} `json:"storages,omitempty"`
+
+			// VolumeSnapshot VolumeSnapshot enables volume snapshot backups, which keep the backup
+			// as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+			// to a BackupStorage. The BackupClass must support them
+			// (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+			// snapshot configuration as it was and reports why on BackupConfigured
+			// and status.backup.volumeSnapshot.
+			VolumeSnapshot *struct {
+				// ClassName ClassName is the VolumeSnapshotClass the snapshots are taken with.
+				// Empty means the default VolumeSnapshotClass of each volume's CSI
+				// driver. Setting it requires a BackupClass whose
+				// spec.volumeSnapshot.className is Supported.
+				ClassName *string `json:"className,omitempty"`
+
+				// Schedules Schedules registers recurring volume snapshot backups. Schedule names
+				// must be unique across these and the schedules of all storages.
+				Schedules *[]struct {
+					// Cron Cron is a standard 5-field cron expression. The provider may reject
+					// expressions the engine does not support.
+					Cron string `json:"cron"`
+
+					// Enabled Enabled toggles the schedule. A disabled schedule is removed from
+					// the engine without losing its definition on the Instance.
+					Enabled bool `json:"enabled"`
+
+					// Name Name uniquely identifies the schedule. Names must be unique across all
+					// storages and the volume snapshot schedules of the Instance.
+					Name string `json:"name"`
+
+					// Retention Retention configures count-based or time-based backup retention for
+					// this schedule. Unset keeps all backups.
+					Retention *struct {
+						// Count Count is the number of recent backups to keep when Type is count.
+						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Omit Retention on the schedule to keep all backups.
+						Count *int32 `json:"count,omitempty"`
+
+						// Duration Duration is the recovery window when Type is time, in the form
+						// <positive-integer><unit> where unit is d (days), w (weeks), or m
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						Duration *string `json:"duration,omitempty"`
+
+						// Type Type selects count-based or time-based retention.
+						Type InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+					} `json:"retention,omitempty"`
+				} `json:"schedules,omitempty"`
+			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
 		// Components Components defines the component instances for this cluster.
@@ -6014,7 +6600,8 @@ type InstancePreset struct {
 		// must be in the same namespace, in Succeeded state, and its BackupClass
 		// must be executed by the Instance's provider. Instance must
 		// also have backup enabled and include a storage entry that matches the
-		// storage used by the source Backup so the provider can access the data.
+		// storage used by the source Backup so the provider can access the data,
+		// unless the source Backup is a volume snapshot.
 		DataSource *struct {
 			// Backup Backup identifies the backup to restore. Required when type=Backup.
 			Backup *struct {
@@ -6086,6 +6673,23 @@ type InstancePreset struct {
 		// itself.
 		DeletionPolicy *InstancePresetSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
+		// Lifecycle Lifecycle controls whether the Instance runs. Stopping it keeps its
+		// data. It is accepted only when the referenced Provider declares
+		// .spec.lifecycle.stop.
+		Lifecycle *struct {
+			// RunPolicy RunPolicy controls whether the Instance is running. Omitted means
+			// Running. Stopped asks the provider to stop the Instance through the
+			// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+			// volumes and data. An Instance cannot be created with runPolicy Stopped.
+			//
+			// While the Instance is stopped, and on the update that stops it, no
+			// other spec field may change except deletionPolicy. A single update may
+			// start the Instance and change its spec. Disruptive maintenance is held
+			// until the start converges, scheduled backups do not run, and operations
+			// that need a running Instance wait until it starts.
+			RunPolicy *InstancePresetSpecLifecycleRunPolicy `json:"runPolicy,omitempty"`
+		} `json:"lifecycle,omitempty"`
+
 		// Maintenance Maintenance governs how disruptive actions raised against this
 		// Instance (e.g. the convergence step after a provider upgrade) are
 		// authorized. It does NOT govern the deliberate engine-version upgrade
@@ -6135,6 +6739,20 @@ type InstancePreset struct {
 			// Sources Sources configures the monitoring sources the Instance runs whether or
 			// not a destination needs them.
 			Sources *struct {
+				// Logs Logs configures the Instance's log streams.
+				Logs *struct {
+					// Policy Policy says when the provider runs the tailers that stream the
+					// file-based logs (logs.source: Sidecar) of the Instance's components.
+					// OnDemand runs them while a destination's class consumes logs. Always
+					// runs them without a destination, for log collectors that OpenEverest
+					// does not configure. Logs a component already writes to its containers'
+					// stdout (logs.source: Native) are published whatever the policy. Which
+					// logs the engine writes (e.g. the slow log) stays with the engine
+					// configuration. The streams being written are listed in
+					// status.monitoring.sources.logs.
+					Policy *InstancePresetSpecMonitoringSourcesLogsPolicy `json:"policy,omitempty"`
+				} `json:"logs,omitempty"`
+
 				// Metrics Metrics configures the Instance's OpenMetrics endpoints.
 				Metrics *struct {
 					// Policy Policy says when the provider runs the exporters and turns on the
@@ -6232,6 +6850,9 @@ type InstancePreset struct {
 // InstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
 type InstancePresetSpecBackupStoragesSchedulesRetentionType string
 
+// InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+type InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType string
+
 // InstancePresetSpecComponentsResourcesLimits0 defines model for .
 type InstancePresetSpecComponentsResourcesLimits0 = int
 
@@ -6295,6 +6916,18 @@ type InstancePresetSpecDataSourceType string
 // itself.
 type InstancePresetSpecDeletionPolicy string
 
+// InstancePresetSpecLifecycleRunPolicy RunPolicy controls whether the Instance is running. Omitted means
+// Running. Stopped asks the provider to stop the Instance through the
+// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+// volumes and data. An Instance cannot be created with runPolicy Stopped.
+//
+// While the Instance is stopped, and on the update that stops it, no
+// other spec field may change except deletionPolicy. A single update may
+// start the Instance and change its spec. Disruptive maintenance is held
+// until the start converges, scheduled backups do not run, and operations
+// that need a running Instance wait until it starts.
+type InstancePresetSpecLifecycleRunPolicy string
+
 // InstancePresetSpecMaintenanceAutoApproveUpTo AutoApproveUpTo is the standing disruption tolerance: any action at or
 // below this impact applies automatically, anything above it is held on
 // status.pendingMaintenance. It is cause-agnostic — the tolerance applies
@@ -6303,6 +6936,17 @@ type InstancePresetSpecMaintenanceAutoApproveUpTo string
 
 // InstancePresetSpecMonitoringDestinationsDestinationRefKind Kind of the referenced object.
 type InstancePresetSpecMonitoringDestinationsDestinationRefKind string
+
+// InstancePresetSpecMonitoringSourcesLogsPolicy Policy says when the provider runs the tailers that stream the
+// file-based logs (logs.source: Sidecar) of the Instance's components.
+// OnDemand runs them while a destination's class consumes logs. Always
+// runs them without a destination, for log collectors that OpenEverest
+// does not configure. Logs a component already writes to its containers'
+// stdout (logs.source: Native) are published whatever the policy. Which
+// logs the engine writes (e.g. the slow log) stays with the engine
+// configuration. The streams being written are listed in
+// status.monitoring.sources.logs.
+type InstancePresetSpecMonitoringSourcesLogsPolicy string
 
 // InstancePresetSpecMonitoringSourcesMetricsPolicy Policy says when the provider runs the exporters and turns on the
 // optional metrics endpoints of the Instance's components. OnDemand runs
@@ -6548,10 +7192,28 @@ type MonitoringClass struct {
 				// means any kind.
 				Kinds *[]string `json:"kinds,omitempty"`
 
+				// Logs Logs requires the component to publish log streams
+				// (logs.source: Native or Sidecar).
+				Logs *bool `json:"logs,omitempty"`
+
 				// Metrics Metrics requires the component to expose OpenMetrics
 				// (metrics: Native or Exporter).
 				Metrics *bool `json:"metrics,omitempty"`
 			} `json:"requires,omitempty"`
+
+			// Signals Signals lists the source signals this class consumes when a provider
+			// publishes them, in addition to those Requires names. When omitted,
+			// the signals are those Requires names. Put a signal in Requires
+			// instead only when the class cannot work without every eligible
+			// provider publishing it: a class that merely can use logs lists them
+			// here, or it drops every provider without logs.
+			Signals *struct {
+				// Logs Logs consumes container log streams.
+				Logs *map[string]interface{} `json:"logs,omitempty"`
+
+				// Metrics Metrics consumes OpenMetrics endpoints.
+				Metrics *map[string]interface{} `json:"metrics,omitempty"`
+			} `json:"signals,omitempty"`
 		} `json:"extensionManaged,omitempty"`
 
 		// InstanceParametersSchema InstanceParametersSchema validates
@@ -6830,6 +7492,23 @@ type Plugin struct {
 
 	// Spec PluginSpec defines the desired state of Plugin
 	Spec struct {
+		// Access Access declares what the plugin may do through the OpenEverest API.
+		Access *struct {
+			// Delegated Delegated declares what the plugin backend may do with a delegated user
+			// token. A request is allowed only if these permissions and the user's
+			// RBAC policy both allow it.
+			Delegated *struct {
+				// Permissions Permissions are exact RBAC action and resource pairs.
+				Permissions *[]struct {
+					// Resource Resource is the exact OpenEverest RBAC resource (e.g. "instances").
+					Resource string `json:"resource"`
+
+					// Verb Verb is the exact RBAC action.
+					Verb PluginSpecAccessDelegatedPermissionsVerb `json:"verb"`
+				} `json:"permissions,omitempty"`
+			} `json:"delegated,omitempty"`
+		} `json:"access,omitempty"`
+
 		// Backend Backend defines the optional backend contribution of the plugin.
 		Backend *struct {
 			// CredentialsSecretRef CredentialsSecretRef references a Secret in the same namespace as
@@ -6939,15 +7618,6 @@ type Plugin struct {
 		// Icon Icon is a URL to the plugin's icon image.
 		Icon *string `json:"icon,omitempty"`
 
-		// Permissions Permissions declares what OpenEverest API resources this plugin needs access to.
-		Permissions *[]struct {
-			// Resource Resource is the OpenEverest API resource (e.g. "database-clusters").
-			Resource string `json:"resource"`
-
-			// Verb Verb is the action (e.g. "read", "create", "update", "delete").
-			Verb string `json:"verb"`
-		} `json:"permissions,omitempty"`
-
 		// Vendor Vendor is the name of the plugin author or organisation.
 		Vendor *string `json:"vendor,omitempty"`
 
@@ -6986,6 +7656,9 @@ type Plugin struct {
 		} `json:"conditions,omitempty"`
 	} `json:"status,omitempty"`
 }
+
+// PluginSpecAccessDelegatedPermissionsVerb Verb is the exact RBAC action.
+type PluginSpecAccessDelegatedPermissionsVerb string
 
 // PluginStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type PluginStatusConditionsStatus string
@@ -7077,6 +7750,15 @@ type Provider struct {
 		// omits Spec.Version.
 		DefaultVersion *string `json:"defaultVersion,omitempty"`
 
+		// Lifecycle Lifecycle declares the lifecycle operations supported by the provider.
+		// Unset means the provider cannot stop Instances, and Instances asking
+		// to stop are rejected.
+		Lifecycle *struct {
+			// Stop Stop declares that the provider can stop and start Instances through
+			// Instance.spec.lifecycle.runPolicy.
+			Stop *map[string]interface{} `json:"stop,omitempty"`
+		} `json:"lifecycle,omitempty"`
+
 		// Monitoring Monitoring is the provider's monitoring contract: the operator-native
 		// integrations it renders itself and what each component type exposes.
 		Monitoring *struct {
@@ -7086,6 +7768,24 @@ type Provider struct {
 				// Connection Connection states whether monitoring agents can connect to the
 				// component over its native protocol, with the monitor credential.
 				Connection *ProviderSpecMonitoringComponentTypesConnection `json:"connection,omitempty"`
+
+				// Logs Logs describes the container log streams the component provides.
+				// Omitted when the component has none.
+				Logs *struct {
+					// Source Source states how the component's logs reach a container stream.
+					Source ProviderSpecMonitoringComponentTypesLogsSource `json:"source"`
+
+					// Types Types lists every kind of log that can appear in the component's
+					// streams. Consumers must explicitly select sensitive types.
+					Types []struct {
+						// Sensitive Sensitive excludes this type from an unfiltered destination.
+						Sensitive *bool `json:"sensitive,omitempty"`
+
+						// Type Type identifies the log using a shared name such as "audit", or an
+						// engine-specific name such as "postgresql/pgbackrest".
+						Type string `json:"type"`
+					} `json:"types"`
+				} `json:"logs,omitempty"`
 
 				// Metrics Metrics states how the component exposes OpenMetrics.
 				Metrics *ProviderSpecMonitoringComponentTypesMetrics `json:"metrics,omitempty"`
@@ -7250,12 +7950,29 @@ type Provider struct {
 			// Type type of condition in CamelCase or in foo.example.com/CamelCase.
 			Type string `json:"type"`
 		} `json:"conditions,omitempty"`
+
+		// ContractVersion ContractVersion is the contract version of the provider build that
+		// last started: the OpenEverest release that build was made against.
+		// The provider's runtime writes it from the version it links, once it
+		// is allowed to start. It is metadata for the compatibility checks,
+		// not something to set by hand.
+		//
+		// It states what actually runs, which the openeverest.io/contract-version
+		// annotation, written by the chart, cannot do when an image is
+		// overridden. It also tells a restart from a new rollout: a build with
+		// this version starts without a check, so a pod restart or a node drain
+		// never stops a provider that already runs, while a build with another
+		// version waits, unready, until the installed OpenEverest supports it.
+		ContractVersion *string `json:"contractVersion,omitempty"`
 	} `json:"status,omitempty"`
 }
 
 // ProviderSpecMonitoringComponentTypesConnection Connection states whether monitoring agents can connect to the
 // component over its native protocol, with the monitor credential.
 type ProviderSpecMonitoringComponentTypesConnection string
+
+// ProviderSpecMonitoringComponentTypesLogsSource Source states how the component's logs reach a container stream.
+type ProviderSpecMonitoringComponentTypesLogsSource string
 
 // ProviderSpecMonitoringComponentTypesMetrics Metrics states how the component exposes OpenMetrics.
 type ProviderSpecMonitoringComponentTypesMetrics string

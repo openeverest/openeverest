@@ -40,6 +40,8 @@ import (
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/contract"
+	contractsummary "github.com/openeverest/openeverest/v2/contract/summary"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	"github.com/openeverest/openeverest/v2/provider-runtime/summary"
 )
@@ -49,7 +51,8 @@ type readyTestProvider struct {
 	validateErrs field.ErrorList
 	status       controller.Status
 	// calls counts the calls of Validate.
-	calls int
+	calls    int
+	statuses int
 
 	// sync runs inside Sync, before syncErr is returned.
 	sync      func(*controller.Context)
@@ -87,6 +90,7 @@ func (p *readyTestProvider) Validate(controller.ValidationInput) controller.Vali
 }
 
 func (p *readyTestProvider) Status(*controller.Context) (controller.Status, error) {
+	p.statuses++
 	return p.status, p.statusErr
 }
 
@@ -96,7 +100,7 @@ func readyTestInstance(mutate func(*v1alpha1.Instance)) *v1alpha1.Instance {
 			Name:       "orders",
 			Namespace:  "team-a",
 			Generation: 2,
-			Labels:     map[string]string{controller.ProviderLabel: "test-provider"},
+			Labels:     map[string]string{contract.ProviderLabel: "test-provider"},
 			Finalizers: []string{finalizerName},
 		},
 		Spec: v1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: "test-provider"}},
@@ -166,6 +170,50 @@ func requireCondition(t *testing.T, in *v1alpha1.Instance, condType string, stat
 	assert.Equal(t, status, c.Status, condType)
 	assert.Equal(t, reason, c.Reason, condType)
 	return c
+}
+
+func TestReconcile_StoppedConditionLifecycle(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		previously  bool
+		wantPresent bool
+	}{
+		{name: "running instance never asked to stop"},
+		{
+			name:        "running instance previously stopped",
+			previously:  true,
+			wantPresent: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := readyTestInstance(func(in *v1alpha1.Instance) {
+				if tc.previously {
+					in.Status.Conditions = []metav1.Condition{{
+						Type:   v1alpha1.ConditionStopped,
+						Status: metav1.ConditionTrue,
+						Reason: v1alpha1.ReasonRequested,
+					}}
+				}
+			})
+			p := &readyTestProvider{status: controller.Ready()}
+			r := newReadyTestReconciler(p, readyTestProviderObject(), in)
+
+			got, err := reconcileAndGet(t, r)
+			require.NoError(t, err)
+
+			stopped := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionStopped)
+			if !tc.wantPresent {
+				assert.Nil(t, stopped)
+				return
+			}
+			require.NotNil(t, stopped)
+			assert.Equal(t, metav1.ConditionFalse, stopped.Status)
+			assert.Equal(t, v1alpha1.ReasonRunning, stopped.Reason)
+		})
+	}
 }
 
 // statusTest drives a reconciler whose clock the test moves, and records what
@@ -871,7 +919,7 @@ func TestReconcile_Problems(t *testing.T) {
 			got, _ := st.pass()
 
 			requireCondition(t, got, v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, v1alpha1.ReasonEngineError)
-			require.NoError(t, summary.CheckConditions(got.Status.Conditions), reserved)
+			require.NoError(t, contractsummary.CheckConditions(got.Status.Conditions), reserved)
 		}
 	})
 

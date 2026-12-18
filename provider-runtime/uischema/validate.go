@@ -15,9 +15,11 @@
 // Package uischema checks provider UI schemas (the `uiSchema` rendered by the
 // UI generator) against the rules documented in docs/ui/ui-generator.
 //
-// The UI applies the same rules at runtime (ui-generator utils/toggleable);
+// The UI applies the same rules at runtime (ui-generator utils/rows-field,
+// utils/toggleable and utils/preprocess, all run by preprocessSchema);
 // testdata/*.yaml is the shared contract both implementations are tested
-// against (see toggleable-shared-cases.test.ts in the UI), so keep them in sync.
+// against (see preprocess-shared-cases.test.ts in the UI), so keep them in
+// sync.
 package uischema
 
 import (
@@ -35,11 +37,28 @@ type Rule string
 
 // Rules checked by Validate; see README.md for their exact conditions.
 const (
-	RuleToggleableUnsafeKey    Rule = "toggleable-unsafe-key"
-	RuleToggleableNoFields     Rule = "toggleable-no-fields"
-	RuleToggleableNested       Rule = "toggleable-nested"
-	RuleToggleableOverlap      Rule = "toggleable-overlap"
-	RuleToggleableCELUnguarded Rule = "toggleable-cel-unguarded"
+	RuleMapUnsupported          Rule = "map-unsupported"
+	RuleMapMissingPath          Rule = "map-missing-path"
+	RuleMapMultiPath            Rule = "map-multi-path"
+	RuleMapOverlap              Rule = "map-overlap"
+	RuleMapIgnoredOption        Rule = "map-ignored-option"
+	RuleMapInvalidDefault       Rule = "map-invalid-default"
+	RuleMapInvalidLimits        Rule = "map-invalid-limits"
+	RuleMapUnsatisfiableLimits  Rule = "map-unsatisfiable-limits"
+	RuleListUnsupported         Rule = "list-unsupported"
+	RuleListMissingPath         Rule = "list-missing-path"
+	RuleListMultiPath           Rule = "list-multi-path"
+	RuleListOverlap             Rule = "list-overlap"
+	RuleListIgnoredOption       Rule = "list-ignored-option"
+	RuleListInvalidDefault      Rule = "list-invalid-default"
+	RuleListInvalidLimits       Rule = "list-invalid-limits"
+	RuleListUnsatisfiableLimits Rule = "list-unsatisfiable-limits"
+	RuleReservedKey             Rule = "reserved-key"
+	RuleToggleableUnsafeKey     Rule = "toggleable-unsafe-key"
+	RuleToggleableNoFields      Rule = "toggleable-no-fields"
+	RuleToggleableNested        Rule = "toggleable-nested"
+	RuleToggleableOverlap       Rule = "toggleable-overlap"
+	RuleToggleableCELUnguarded  Rule = "toggleable-cel-unguarded"
 )
 
 // Issue is a single problem found in a UI schema.
@@ -47,10 +66,11 @@ type Issue struct {
 	Rule     Rule
 	Topology string
 	// Group is the dotted key path of the toggleable group: section key followed
-	// by group keys, e.g. "advanced.monitoring".
+	// by group keys, e.g. "advanced.monitoring". Empty for map and list rules.
 	Group string
-	// Field is the dotted key path of the field whose CEL rule reads the group;
-	// empty for rules about the group itself.
+	// Field is the dotted key path of the field a map or list rule is about, of the
+	// component setting a reserved key, or of the field whose CEL rule reads
+	// the group; empty for rules about the group itself.
 	Field   string
 	Message string
 }
@@ -77,7 +97,7 @@ type Input struct {
 //	replicaset:              # topology
 //	  sections:
 //	    advanced:            # section key
-//	      components:        # walked by validateToggleables
+//	      components:        # walked by validateRowsFields and validateToggleables
 //	        monitoring: {...}
 //	sharded:
 //	  sections: {...}
@@ -89,7 +109,13 @@ func Validate(in Input) []Issue {
 		if !ok {
 			continue
 		}
-		issues = append(issues, validateToggleables(topology, sections)...)
+		// The UI drops these maps and lists before resolving toggleables, so
+		// the toggleable rules see them as writing nothing.
+		rowsIssues, dropped := validateRowsFields(topology, sections)
+		issues = append(issues, rowsIssues...)
+		issues = append(issues, lintFields(topology, sections, dropped)...)
+		issues = append(issues, validateToggleables(topology, sections, dropped)...)
+		issues = append(issues, validateReservedKeys(topology, sections)...)
 	}
 	slices.SortStableFunc(issues, func(a, b Issue) int {
 		return cmp.Or(
@@ -107,6 +133,130 @@ const (
 	groupTypeToggleable = "toggleable"
 	degradedSuffix      = "; the UI renders it as a bordered group"
 )
+
+// droppedSuffix ends the message of a rule that makes the UI drop a field.
+const droppedSuffix = "; the UI does not render it"
+
+// field is a field found by collectFields: its dotted key path, the item and
+// the API paths it writes.
+type field struct {
+	key   string
+	item  map[string]any
+	paths []string
+}
+
+// validateRowsFields mirrors resolveRowsFields in the UI. A field the UI edits
+// as rows, a map or a list, owns the whole value at its path, so the UI
+// renders only a shape it implements, with one path, and only when no other
+// field writes that path, a path inside it or one it sits in. It returns the
+// issues and the key paths of the fields the UI drops. A dropped field writes
+// nothing, so it never makes another one overlap.
+//
+// sections is one topology's `sections` map:
+//
+//	advanced:
+//	  components:
+//	    labels:                  # rendered: a key/value map owning spec.labels
+//	      uiType: map
+//	      path: spec.labels
+//	      itemTemplate:
+//	        uiType: group
+//	        groupType: line
+//	        components:
+//	          key: {uiType: text, path: key}
+//	          value: {uiType: text, path: value}
+//	    args:                    # rendered: a list of strings owning spec.args
+//	      uiType: list
+//	      path: spec.args
+//	      itemTemplate: {uiType: text}
+//	    users:                   # list-unsupported: an entry that isn't a text field
+//	      uiType: list
+//	      path: spec.users
+//	      itemTemplate: {uiType: group, components: {role: {uiType: text, path: role}}}
+func validateRowsFields(topology string, sections map[string]any) ([]Issue, map[string]bool) {
+	var issues []Issue
+	dropped := make(map[string]bool)
+	var writers []field
+	for _, key := range sortedKeys(sections) {
+		section, _ := sections[key].(map[string]any)
+		components, _ := section["components"].(map[string]any)
+		for _, f := range collectFields(components, []string{key}) {
+			if rule, msg := rowsDropRule(f); rule != "" {
+				dropped[f.key] = true
+				issues = append(issues, Issue{
+					Rule:     rule,
+					Topology: topology,
+					Field:    f.key,
+					Message:  msg + droppedSuffix,
+				})
+				continue
+			}
+			writers = append(writers, f)
+		}
+	}
+
+	for _, rows := range writers {
+		kind, ok := rowsKindOf(rows.item)
+		if !ok {
+			continue
+		}
+		if other, path := findOverlap(rows, writers); other != "" {
+			dropped[rows.key] = true
+			issues = append(issues, Issue{
+				Rule:     kind.rules.overlap,
+				Topology: topology,
+				Field:    rows.key,
+				Message: fmt.Sprintf("overlaps the path %q of field %q, while a %s field must own its value alone%s",
+					path, other, kind.uiType, droppedSuffix,
+				),
+			})
+		}
+	}
+	return issues, dropped
+}
+
+// rowsDropRule returns the rule a map or a list breaks on its own, with its
+// message, or "" when it has none (or is neither). The order matches
+// resolveRowsFields in the UI.
+func rowsDropRule(f field) (Rule, string) {
+	kind, ok := rowsKindOf(f.item)
+	if !ok {
+		return "", ""
+	}
+	if !kind.isSupported(f.item["itemTemplate"]) {
+		return kind.rules.unsupported, "has an itemTemplate other than " + kind.supportedItemTemplate
+	}
+	if len(f.paths) == 0 {
+		return kind.rules.missingPath, "has no API path, while a " + kind.uiType + " field needs exactly one"
+	}
+	if len(f.paths) > 1 {
+		return kind.rules.multiPath, fmt.Sprintf("has %d paths, while an edit reads only the first one, so the others would drift from it", len(f.paths))
+	}
+	return "", ""
+}
+
+// findOverlap returns the first other field writing a path that overlaps one
+// of the field's own paths, with that path, or "" when there is none.
+func findOverlap(f field, writers []field) (string, string) {
+	for _, other := range writers {
+		if other.key == f.key {
+			continue
+		}
+		for _, path := range other.paths {
+			if slices.ContainsFunc(f.paths, func(own string) bool { return pathsOverlap(path, own) }) {
+				return other.key, path
+			}
+		}
+	}
+	return "", ""
+}
+
+// pathsOverlap reports whether two paths are the same or one sits inside the
+// other: spec.labels overlaps spec.labels and spec.labels.team, but not
+// spec.labelsMode.
+func pathsOverlap(a, b string) bool {
+	return a == b || strings.HasPrefix(a, b+".") || strings.HasPrefix(b, a+".")
+}
 
 // Keys name the group's form-only switch; the UI rejects anything else.
 var switchKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -172,18 +322,18 @@ type celField struct {
 //	      validation:
 //	        celExpressions:
 //	          - celExpr: "!has(spec.monitoring.url) || spec.replicas > 1"
-func validateToggleables(topology string, sections map[string]any) []Issue {
+func validateToggleables(topology string, sections map[string]any, dropped map[string]bool) []Issue {
 	// pathWriters counts the fields writing each path across the topology.
 	pathWriters := make(map[string]int)
 	for _, key := range sortedKeys(sections) {
 		section, _ := sections[key].(map[string]any)
 		components, _ := section["components"].(map[string]any)
-		for _, p := range getPaths(components) {
+		for _, p := range getPaths(components, []string{key}, dropped) {
 			pathWriters[p]++
 		}
 	}
 
-	w := toggleableWalker{topology: topology, pathWriters: pathWriters}
+	w := toggleableWalker{topology: topology, pathWriters: pathWriters, dropped: dropped}
 	for _, key := range sortedKeys(sections) {
 		section, _ := sections[key].(map[string]any)
 		components, _ := section["components"].(map[string]any)
@@ -197,6 +347,8 @@ func validateToggleables(topology string, sections map[string]any) []Issue {
 type toggleableWalker struct {
 	topology    string
 	pathWriters map[string]int
+	// dropped holds the key paths of the maps and lists the UI doesn't render.
+	dropped map[string]bool
 
 	issues      []Issue
 	toggleables []toggleable
@@ -237,7 +389,10 @@ func (w *toggleableWalker) walk(components map[string]any, parent []string, pare
 		currentPath := slices.Concat(parent, []string{key})
 		uiType, _ := current["uiType"].(string)
 		if uiType != uiTypeGroup && uiType != uiTypeHidden {
-			w.recordCelExpressions(current, currentPath, parentToggleable)
+			// A dropped map or list isn't rendered, so its rules never run.
+			if !w.dropped[strings.Join(currentPath, ".")] {
+				w.recordCelExpressions(current, currentPath, parentToggleable)
+			}
 			continue
 		}
 		children, ok := current["components"].(map[string]any)
@@ -273,7 +428,7 @@ func (w *toggleableWalker) recordCelExpressions(item map[string]any, currentPath
 // degradeRule) is reported as an issue instead. isToggleable is whether the group
 // sits inside a working toggleable.
 func (w *toggleableWalker) recordToggleable(children map[string]any, currentPath []string, isToggleable bool) bool {
-	paths := getPaths(children)
+	paths := getPaths(children, currentPath, w.dropped)
 	groupKey := strings.Join(currentPath, ".")
 	if rule, msg := degradeRule(currentPath, paths, isToggleable, w.pathWriters); rule != "" {
 		w.issues = append(w.issues, Issue{
@@ -445,9 +600,9 @@ func pathWrittenOutside(groupPaths []string, topologyPaths map[string]int) strin
 	return ""
 }
 
-// getPaths returns the paths found in the given components. The uiType
-// `groups` and `hidden` are recursively searched if they contain
-// components.
+// getPaths returns the paths written by the fields under components (see
+// collectFields), except the maps and lists in dropped; parent is the key
+// path of components.
 //
 //	url:                         # -> [spec.monitoring.url]
 //	  uiType: text
@@ -460,8 +615,22 @@ func pathWrittenOutside(groupPaths []string, topologyPaths map[string]int) strin
 //	  components: {...}
 //	label:                       # no uiType: nothing
 //	  path: spec.label
-func getPaths(components map[string]any) []string {
+func getPaths(components map[string]any, parent []string, dropped map[string]bool) []string {
 	var paths []string
+	for _, f := range collectFields(components, parent) {
+		if !dropped[f.key] {
+			paths = append(paths, f.paths...)
+		}
+	}
+	return paths
+}
+
+// collectFields returns the fields under components in key order, depth
+// first, keyed under parent. The uiType `group` and `hidden` are containers,
+// searched recursively when they contain components; an item without uiType
+// is not a field.
+func collectFields(components map[string]any, parent []string) []field {
+	var fields []field
 	for _, key := range sortedKeys(components) {
 		item, _ := components[key].(map[string]any)
 		uiType, ok := item["uiType"]
@@ -469,16 +638,21 @@ func getPaths(components map[string]any) []string {
 			continue
 		}
 
+		keyPath := slices.Concat(parent, []string{key})
 		switch uiType {
 		case uiTypeGroup, uiTypeHidden:
 			if children, ok := item["components"].(map[string]any); ok {
-				paths = append(paths, getPaths(children)...)
+				fields = append(fields, collectFields(children, keyPath)...)
 			}
 		default:
-			paths = append(paths, normalizePaths(item["path"])...)
+			fields = append(fields, field{
+				key:   strings.Join(keyPath, "."),
+				item:  item,
+				paths: normalizePaths(item["path"]),
+			})
 		}
 	}
-	return paths
+	return fields
 }
 
 // normalizePaths normalizes a field's `path` based on its type,

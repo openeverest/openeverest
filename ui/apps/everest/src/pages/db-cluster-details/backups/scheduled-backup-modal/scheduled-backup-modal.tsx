@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useContext, useMemo } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ScheduleFormDialog } from 'components/schedule-form-dialog/schedule-form-dialog';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
@@ -24,7 +24,6 @@ import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleFormData } from 'components/schedule-form-dialog/schedule-form/schedule-form-schema';
 import { getSchedulesPayload } from 'components/schedule-form-dialog/schedule-form/schedule-form.utils';
 import { Instance } from 'shared-types/api.types';
-import { backupClassSupportsProvider } from 'utils/backup-classes';
 import { flattenSchedules, scheduleToApi } from 'utils/backup-schedules';
 import {
   applySchedulesToStorages,
@@ -32,6 +31,7 @@ import {
 } from '../backups.utils';
 
 export const ScheduledBackupModal = () => {
+  const [submissionError, setSubmissionError] = useState<unknown>();
   const {
     mode,
     setMode,
@@ -44,18 +44,11 @@ export const ScheduledBackupModal = () => {
 
   const clusterName = useClusterName();
   const { instanceName = '' } = useParams();
-  const { data: backupClasses = [] } = useBackupClassesList(clusterName);
   const classRef = instance.spec?.backup?.classRef?.name;
   const providerType = instance.spec?.providerRef?.name;
-
-  const availableBackupClasses = useMemo(
-    () =>
-      backupClasses.filter((bc) => {
-        // Schedules always require ProviderManaged execution mode.
-        if (bc.spec?.executionMode !== 'ProviderManaged') return false;
-        return !providerType || backupClassSupportsProvider(bc, providerType);
-      }),
-    [backupClasses, providerType]
+  const { data: availableBackupClasses = [] } = useBackupClassesList(
+    clusterName,
+    { provider: providerType }
   );
 
   const backupClass = useMemo(
@@ -68,6 +61,8 @@ export const ScheduledBackupModal = () => {
   const { mutate: updateInstance, isPending } =
     useUpdateDbInstanceWithConflictRetry(instance, {
       onSuccess: () => setOpenScheduleModal(false),
+      onError: (error) => setSubmissionError(error),
+      suppressForbiddenNotifications: true,
     });
 
   const namespace = instance.metadata?.namespace ?? '';
@@ -86,6 +81,7 @@ export const ScheduledBackupModal = () => {
   const schedules = useMemo(() => flattenSchedules(instance), [instance]);
 
   const handleSubmit = (data: ScheduleFormData) => {
+    setSubmissionError(undefined);
     const updatedSchedules = getSchedulesPayload({
       formData: data,
       mode,
@@ -144,6 +140,7 @@ export const ScheduledBackupModal = () => {
         handleSubmit,
         handleClose,
         isPending,
+        submissionError,
         selectedScheduleName,
         setSelectedScheduleName,
         openScheduleModal,

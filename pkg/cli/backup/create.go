@@ -18,7 +18,6 @@ package backup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -28,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
@@ -40,6 +40,7 @@ type CreateOptions struct {
 	Namespace      string
 	Class          string
 	Storage        string
+	VolumeSnapshot bool
 	Name           string
 	DeletionPolicy string
 	Cluster        string
@@ -84,13 +85,21 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 		Name string `json:"name"`
 	}{Name: opts.Instance}
 	backup.Spec.ClassRef.Name = opts.Class
-	backup.Spec.StorageRef.Name = opts.Storage
+	if opts.Storage != "" {
+		backup.Spec.StorageRef = &struct {
+			Name string `json:"name"`
+		}{Name: opts.Storage}
+	}
+	if opts.VolumeSnapshot {
+		volumeSnapshot := make(map[string]any)
+		backup.Spec.VolumeSnapshot = &volumeSnapshot
+	}
 	if opts.DeletionPolicy != "" {
 		policy := client.BackupSpecDeletionPolicy(opts.DeletionPolicy)
 		backup.Spec.DeletionPolicy = &policy
 	}
 
-	resp, err := c.CreateBackupWithResponse(ctx, opts.Cluster, opts.Namespace, backup)
+	resp, err := c.CreateBackupWithResponse(ctx, opts.Cluster, opts.Namespace, nil, backup)
 	if err != nil {
 		return fmt.Errorf("create backup request failed: %w", err)
 	}
@@ -115,13 +124,13 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 }
 
 // emitCreated reports a non-waiting create: a success line in pretty mode, or
-// the created backup in JSON mode (so `create --json` is parseable either way).
+// the created backup in JSON mode (so `create -o json` is parseable either way).
 func (cr *CreateRunner) emitCreated(created *client.Backup, name string) error {
 	if cr.config.Pretty {
 		_, _ = fmt.Fprint(os.Stdout, output.Success("Backup %q created", name))
 		return nil
 	}
-	return writeBackupJSON(created)
+	return writeBackup(created, cr.config.YAML)
 }
 
 // waitForBackup blocks until the backup reaches a terminal state, streaming
@@ -168,11 +177,11 @@ func (cr *CreateRunner) waitForBackup(
 		_, _ = fmt.Fprint(os.Stdout, output.Success("Backup %q completed", name))
 		return nil
 	}
-	return writeBackupJSON(final)
+	return writeBackup(final, cr.config.YAML)
 }
 
-func writeBackupJSON(b *client.Backup) error {
-	if err := json.NewEncoder(os.Stdout).Encode(b); err != nil {
+func writeBackup(b *client.Backup, asYAML bool) error {
+	if err := cli.Encode(os.Stdout, b, asYAML); err != nil {
 		return fmt.Errorf("failed to encode backup: %w", err)
 	}
 	return nil

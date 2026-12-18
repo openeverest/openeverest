@@ -24,8 +24,8 @@ const (
 	FlagKubeconfig = "kubeconfig"
 	// FlagVerbose is the name of the verbose flag.
 	FlagVerbose = "verbose"
-	// FlagJSON is the name of the json flag.
-	FlagJSON = "json"
+	// FlagOutput is the name of the -o/--output flag (json|yaml).
+	FlagOutput = "output"
 
 	// `install` flags.
 
@@ -157,6 +157,8 @@ const (
 	FlagBackupClass = "class"
 	// FlagBackupStorage is the name of the BackupStorage flag.
 	FlagBackupStorage = "storage"
+	// FlagBackupVolumeSnapshot is the name of the volume snapshot backup flag.
+	FlagBackupVolumeSnapshot = "volume-snapshot"
 	// FlagBackupName is the name of the backup name flag.
 	FlagBackupName = "name"
 	// FlagBackupDeletionPolicy is the name of the deletion-policy flag.

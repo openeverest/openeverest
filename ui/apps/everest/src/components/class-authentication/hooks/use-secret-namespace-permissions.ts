@@ -13,19 +13,41 @@
 // limitations under the License.
 
 import { useMemo } from 'react';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { SecretNamespacePermissions } from '../class-authentication.types';
 
 export const useSecretNamespacePermissions = (): {
   permissions: SecretNamespacePermissions;
   isPermissionsLoading: boolean;
 } => {
-  const { canCreate, canRead, canUpdate, isPermissionsLoading } =
-    useNamespacePermissionsForResource('secrets');
+  const createReview = useNamespaceOperationReviews((cluster, namespace) => ({
+    operation: 'createSecret',
+    params: { cluster, namespace },
+  }));
+  const readReview = useNamespaceOperationReviews((cluster, namespace) => ({
+    operation: 'listSecrets',
+    params: { cluster, namespace },
+  }));
+  const updateReview = useNamespaceOperationReviews((cluster, namespace) => ({
+    operation: 'patchSecret',
+    params: { cluster, namespace },
+  }));
   const permissions = useMemo(
-    () => ({ canCreate, canRead, canUpdate }),
-    [canCreate, canRead, canUpdate]
+    () => ({
+      canCreate: createReview.authorizedNamespaces,
+      canRead: readReview.authorizedNamespaces,
+      canUpdate: updateReview.authorizedNamespaces,
+    }),
+    [
+      createReview.authorizedNamespaces,
+      readReview.authorizedNamespaces,
+      updateReview.authorizedNamespaces,
+    ]
   );
 
-  return { permissions, isPermissionsLoading };
+  return {
+    permissions,
+    isPermissionsLoading:
+      createReview.isLoading || readReview.isLoading || updateReview.isLoading,
+  };
 };

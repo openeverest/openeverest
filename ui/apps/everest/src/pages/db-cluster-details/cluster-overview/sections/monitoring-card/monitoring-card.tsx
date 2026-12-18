@@ -16,7 +16,8 @@ import { useMemo, useState } from 'react';
 import { Stack } from '@mui/material';
 import { EditIconButton, OverviewCard } from '@percona/ui-lib';
 import { useMonitoringClassesForProvider } from 'hooks/api/monitoring-classes';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { MonitoringClass } from 'shared-types/monitoring-destinations.types';
 import OverviewSection from '../../overview-section';
 import OverviewSectionRow from '../../overview-section-row';
@@ -38,9 +39,14 @@ export const MonitoringCard = ({
   const { data: classes = NO_CLASSES } = useMonitoringClassesForProvider(
     instance.spec?.providerRef.name ?? ''
   );
-  const { canUpdate } = useRBACPermissions(
-    'instances',
-    `${namespace}/${instance.metadata?.name ?? ''}`
+  const cluster = useClusterName();
+  const instanceName = instance.metadata?.name;
+  const { canOpenForm: canUpdate } = useOperationReview(
+    {
+      operation: 'updateInstance',
+      params: { cluster, namespace, instance: instanceName },
+    },
+    { enabled: Boolean(instanceName) }
   );
   const { ready, entries } = useMemo(
     () => getMonitoringOverview(instance),

@@ -28,7 +28,7 @@ import (
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
+	contractmonitoring "github.com/openeverest/openeverest/v2/contract/monitoring"
 )
 
 const (
@@ -86,10 +86,10 @@ func monitoredInstance(entries ...string) *v1alpha1.Instance {
 func monitoringBinding(entry string, mode v1alpha1.MonitoringExecutionMode, class string, accepted metav1.ConditionStatus) *monitoringv1alpha1.MonitoringBinding {
 	b := &monitoringv1alpha1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:       monitoring.BindingName("orders", entry),
+			Name:       contractmonitoring.BindingName("orders", entry),
 			Namespace:  monitoringTestNamespace,
 			Generation: 3,
-			Labels:     monitoring.BindingLabels("orders", entry, entry+"-dest", class),
+			Labels:     contractmonitoring.BindingLabels("orders", entry, entry+"-dest", class),
 			OwnerReferences: []metav1.OwnerReference{{
 				APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: monitoringTestUID, Controller: new(true),
 			}},
@@ -332,6 +332,110 @@ func TestRequiredSources(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantMetrics, got.Metrics)
 			assert.Equal(t, tc.wantIntegrations, got.Integrations)
+		})
+	}
+}
+
+func TestRequiredSources_Logs(t *testing.T) {
+	t.Parallel()
+
+	logsClass := extensionManagedClass("loki", false)
+	logsClass.Spec.ExtensionManaged.Requires.Logs = true
+	metricsAndOptionalLogsClass := extensionManagedClass("grafana", true)
+	metricsAndOptionalLogsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+		Metrics: &monitoringv1alpha1.MetricsSignal{},
+		Logs:    &monitoringv1alpha1.LogsSignal{},
+	}
+	requiredMetricsOutsideSignalsClass := extensionManagedClass("otel", true)
+	requiredMetricsOutsideSignalsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+		Logs: &monitoringv1alpha1.LogsSignal{},
+	}
+	tests := []struct {
+		name        string
+		entries     []string
+		logsPolicy  v1alpha1.MonitoringSourcePolicy
+		objs        []client.Object
+		wantLogs    Requirement
+		wantMetrics Requirement
+	}{
+		{
+			name:        "the Always logs policy without entries does not require metrics",
+			logsPolicy:  v1alpha1.MonitoringSourcePolicyAlways,
+			wantLogs:    Required,
+			wantMetrics: NotRequired,
+		},
+		{
+			name:        "the Always logs policy wins over an unresolved entry",
+			entries:     []string{"pending"},
+			logsPolicy:  v1alpha1.MonitoringSourcePolicyAlways,
+			wantLogs:    Required,
+			wantMetrics: Unresolved,
+		},
+		{
+			name:    "an ExtensionManaged class that requires logs",
+			entries: []string{"loki"},
+			objs: []client.Object{
+				monitoringBinding("loki", v1alpha1.MonitoringExecutionModeExtensionManaged, "loki", metav1.ConditionTrue),
+				logsClass,
+			},
+			wantLogs:    Required,
+			wantMetrics: NotRequired,
+		},
+		{
+			name:    "an ExtensionManaged class that requires only metrics",
+			entries: []string{"prometheus"},
+			objs: []client.Object{
+				monitoringBinding("prometheus", v1alpha1.MonitoringExecutionModeExtensionManaged, "prometheus", metav1.ConditionTrue),
+				extensionManagedClass("prometheus", true),
+			},
+			wantLogs:    NotRequired,
+			wantMetrics: Required,
+		},
+		{
+			name:    "an ExtensionManaged class that uses optional logs",
+			entries: []string{"grafana"},
+			objs: []client.Object{
+				monitoringBinding("grafana", v1alpha1.MonitoringExecutionModeExtensionManaged, "grafana", metav1.ConditionTrue),
+				metricsAndOptionalLogsClass,
+			},
+			wantLogs:    Required,
+			wantMetrics: Required,
+		},
+		{
+			name:    "a required signal counts even when signals leaves it out",
+			entries: []string{"otel"},
+			objs: []client.Object{
+				monitoringBinding("otel", v1alpha1.MonitoringExecutionModeExtensionManaged, "otel", metav1.ConditionTrue),
+				requiredMetricsOutsideSignalsClass,
+			},
+			wantLogs:    Required,
+			wantMetrics: Required,
+		},
+		{
+			name:        "an unresolved entry holds the logs",
+			entries:     []string{"pending"},
+			wantLogs:    Unresolved,
+			wantMetrics: Unresolved,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := monitoredInstance(tc.entries...)
+			if tc.logsPolicy != "" {
+				if in.Spec.Monitoring == nil {
+					in.Spec.Monitoring = &v1alpha1.InstanceMonitoringSpec{}
+				}
+				in.Spec.Monitoring.Sources = &v1alpha1.InstanceMonitoringSources{
+					Logs: &v1alpha1.InstanceLogsSource{Policy: tc.logsPolicy},
+				}
+			}
+			c := monitoringTestContext(t, in, tc.objs...)
+
+			got, err := c.RequiredSources()
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantLogs, got.Logs)
+			assert.Equal(t, tc.wantMetrics, got.Metrics)
 		})
 	}
 }
