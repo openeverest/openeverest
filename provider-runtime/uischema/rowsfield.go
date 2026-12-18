@@ -230,13 +230,15 @@ func isStaticSelectParams(params map[string]any) bool {
 		}
 	}
 	options, _ := params["options"].([]any)
+	values := make(map[string]bool, len(options))
 	for _, option := range options {
 		o, _ := option.(map[string]any)
-		_, labelOK := o["label"].(string)
+		label, labelOK := o["label"].(string)
 		value, valueOK := o["value"].(string)
-		if !labelOK || !valueOK || value == "" {
+		if !labelOK || label == "" || !valueOK || value == "" || values[value] {
 			return false
 		}
+		values[value] = true
 	}
 	return len(options) > 0
 }

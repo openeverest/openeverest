@@ -139,6 +139,9 @@ flowchart TD
   map's row does applies: the field renders through the UI Generator with its scalar field's params
   and rules, but for `defaultValue`, badges, CEL, `dataSource` and component-level `modes`, which
   the row drops.
+- **Static select items have a closed option contract.** `options` is non-empty and shared across
+  modes; every `label` is a non-empty string and every `value` is a unique, non-empty string.
+  `optionsPath`, `optionsPathConfig` and `multiple: true` are not supported for list items.
 - **The form keeps rows of objects** (`[{ value }]`), since `useFieldArray` holds objects, and the
   codec turns them into the array of scalars and back. An empty row is not an entry.
 - **Duplicates are allowed**, as an argument list needs them. `validation.unique` forbids them,
@@ -390,4 +393,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-11
+- Last updated: 2026-12-18

@@ -106,8 +106,12 @@ cases:
               dynamic: { uiType: list, path: spec.dynamic, itemTemplate: { uiType: select, fieldParams: { optionsPath: spec.plugins } } }
               multiple: { uiType: list, path: spec.multiple, itemTemplate: { uiType: select, fieldParams: { multiple: true, options: [{ label: X, value: x }] } } }
               invalid: { uiType: list, path: spec.invalid, itemTemplate: { uiType: select, fieldParams: { options: [{ label: One, value: 1 }] } } }
+              emptyLabel: { uiType: list, path: spec.emptyLabel, itemTemplate: { uiType: select, fieldParams: { options: [{ label: "", value: x }] } } }
+              duplicateValue: { uiType: list, path: spec.duplicateValue, itemTemplate: { uiType: select, fieldParams: { options: [{ label: First, value: x }, { label: Second, value: x }] } } }
     issues:
+      - { rule: list-unsupported, topology: replicaSet, field: advanced.duplicateValue }
       - { rule: list-unsupported, topology: replicaSet, field: advanced.dynamic }
+      - { rule: list-unsupported, topology: replicaSet, field: advanced.emptyLabel }
       - { rule: list-unsupported, topology: replicaSet, field: advanced.invalid }
       - { rule: list-invalid-default, topology: replicaSet, field: advanced.label }
       - { rule: list-unsupported, topology: replicaSet, field: advanced.modeSwitch }

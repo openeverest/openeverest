@@ -58,7 +58,8 @@ to match what the API stores, not what the value looks like on screen:
 | [Select](select-field.md): a string enum | `{ uiType: select, fieldParams: { options: [{ label: Graph Data Science, value: gds }] } }` | `["gds"]` |
 
 A select offers one choice per row, from a non-empty static `options` array shared across modes.
-Labels are for display; defaults and stored selections use the non-empty string `value`s.
+Every label must be a non-empty string, and every value must be a unique, non-empty string.
+Labels are for display; defaults and stored selections use the `value`s.
 A number supports the same numeric constraints
 as a standalone number field. Use `int: true, safe: true` for integer IDs in JavaScript's safe
 integer range; this is not a lossless editor for the full `int64` range. Zero is a value,
@@ -95,6 +96,8 @@ shown, not sent, and an edit keeps its saved value.
 
 - An editor other than `text`, `number` or a static single `select`. Multi-selects and
   dynamic `optionsPath` / `optionsPathConfig` are not item templates.
+- A select option with an empty label, an empty value or a value repeated by another
+  option.
 - A group as the item, e.g. a name and a role: a list of objects.
 - An item with a `path` or an `id`.
 - A widget, or no `itemTemplate` at all.
@@ -322,4 +325,4 @@ additionalNames:
 
 Where the field works is listed in [Known Limitations](../known-limitations.md#maps-and-lists).
 
-Last updated: 2026-12-11
+Last updated: 2026-12-18

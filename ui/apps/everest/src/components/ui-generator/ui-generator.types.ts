@@ -473,16 +473,24 @@ const isStaticSelectParams = (params: unknown): boolean => {
   ) {
     return false;
   }
-  return params.options.every(
-    (option: unknown) =>
-      !!option &&
-      typeof option === 'object' &&
-      'label' in option &&
-      typeof option.label === 'string' &&
-      'value' in option &&
-      typeof option.value === 'string' &&
-      option.value !== ''
-  );
+  const values = new Set<string>();
+  return params.options.every((option: unknown) => {
+    if (
+      !option ||
+      typeof option !== 'object' ||
+      !('label' in option) ||
+      typeof option.label !== 'string' ||
+      option.label.length === 0 ||
+      !('value' in option) ||
+      typeof option.value !== 'string' ||
+      option.value.length === 0 ||
+      values.has(option.value)
+    ) {
+      return false;
+    }
+    values.add(option.value);
+    return true;
+  });
 };
 
 const isListItem = (template: unknown): boolean => {
