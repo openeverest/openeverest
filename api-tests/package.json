@@ -21,14 +21,14 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.6",
     "@types/shelljs": "^0.10.0",
-    "eslint": "^10.14.0",
+    "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "openapi-typescript": "^7.13.0"
   },
   "dependencies": {
     "@playwright/test": "^1.65.0",
-    "@typescript-eslint/eslint-plugin": "^8.72.1",
-    "@typescript-eslint/parser": "^8.65.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-playwright": "^2.12.2",
     "shelljs": "^0.10.0"
