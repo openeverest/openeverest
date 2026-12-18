@@ -36,8 +36,8 @@ import {
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import { isSameJsonDocument } from 'utils/json-document';
 import { useClusterName } from '../useClusterName';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 
 export const BACKUP_STORAGES_QUERY_KEY = 'backupStorages';
 

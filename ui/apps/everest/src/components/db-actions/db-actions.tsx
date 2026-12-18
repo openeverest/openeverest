@@ -35,7 +35,7 @@ import { DbActionsProps } from './db-actions.types';
 import { Messages } from './db-actions.messages';
 import { ArrowDropDownIcon } from '@mui/x-date-pickers/icons';
 import DbActionsModals from './db-actions-modals';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useDbInstanceActions } from 'hooks/api/db-instance';
 import { usePlugins } from 'contexts/plugins';
 import type { ClusterActionExtension } from '@openeverest/plugin-sdk';

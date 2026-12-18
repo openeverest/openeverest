@@ -37,12 +37,12 @@ import type {
   SelfAccessReviewItem,
   SelfAccessReviewRequest,
 } from 'api/self-access-reviews';
+import { getAuthorizationLifecycleVersion } from 'api/session-token';
 import {
   beginAuthorizationSession,
   clearAuthorizationSession,
   commitAccessToken,
-  getAuthorizationLifecycleVersion,
-} from 'api/session-token';
+} from 'api/session-token-lifecycle';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 import {
   REVISION_REVALIDATION_INTERVAL_MS,
@@ -729,7 +729,7 @@ describe('useSelfAccessReview', () => {
     );
   });
 
-  it('does not retry an invalid question on 403, but asks again on refresh', async () => {
+  it('never retries a request that is invalid for every server version', async () => {
     server.itemError = {
       reason: 'InvalidRequest',
       message: 'unknown operation',
@@ -743,6 +743,27 @@ describe('useSelfAccessReview', () => {
     expect(server.requests).toBe(1);
 
     await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
-    await waitFor(() => expect(server.requests).toBe(2));
+    expect(server.requests).toBe(1);
+  });
+
+  it('retries NotImplemented only after the authorization revision changes', async () => {
+    server.itemError = {
+      reason: 'NotImplemented',
+      message: 'unknown operation on this server version',
+    };
+    const { result } = renderReview();
+
+    await waitFor(() => expect(result.current.review.state).toBe('error'));
+    expect(server.requests).toBe(1);
+
+    await passTime(SELF_ACCESS_REVIEW_REFRESH_INTERVAL_MS);
+    expect(server.requests).toBe(1);
+
+    server.itemError = undefined;
+    await headerRevision('revision-b');
+    await waitFor(() =>
+      expect(decisionOf(result.current.review)).toBe('allowed')
+    );
+    expect(server.requests).toBe(2);
   });
 });

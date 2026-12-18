@@ -67,10 +67,6 @@ const mockCommitSsoAccessToken = vi.fn<
 >(() => true);
 
 vi.mock('api/session-token', () => ({
-  beginAuthorizationSession: vi.fn(() => 1),
-  commitAccessToken: vi.fn(() => true),
-  commitSsoAccessToken: (token: string, lifecycleVersion: number) =>
-    mockCommitSsoAccessToken(token, lifecycleVersion),
   getAccessToken: (...args: unknown[]) => mockGetAccessToken(...args),
   getAuthToken: () =>
     mockGetAccessToken() || localStorage.getItem('everestToken'),
@@ -79,12 +75,18 @@ vi.mock('api/session-token', () => ({
   getAuthorizationSessionGeneration: vi.fn(() => 0),
   getAccessTokenExpiry: (...args: unknown[]) =>
     mockGetAccessTokenExpiry(...args),
-  clearAccessToken: vi.fn(),
-  clearAuthorizationSession: () => mockClearAuthorizationSession(),
   refreshSession: (...args: unknown[]) => mockRefreshSession(...args),
   renewSession: vi.fn(() => Promise.resolve('everest-jwt')),
   setSsoTokenRefresher: vi.fn(),
   subscribeAuthorizationSession: vi.fn(() => vi.fn()),
+}));
+vi.mock('api/session-token-lifecycle', () => ({
+  beginAuthorizationSession: vi.fn(() => 1),
+  clearAccessToken: vi.fn(),
+  clearAuthorizationSession: () => mockClearAuthorizationSession(),
+  commitAccessToken: vi.fn(() => true),
+  commitSsoAccessToken: (token: string, lifecycleVersion: number) =>
+    mockCommitSsoAccessToken(token, lifecycleVersion),
 }));
 
 const mockStartAuthorizationRevisionSync = vi.fn();

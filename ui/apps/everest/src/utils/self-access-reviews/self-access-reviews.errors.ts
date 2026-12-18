@@ -35,13 +35,19 @@ export type SelfAccessReviewErrorAnswer = SelfAccessReviewAnswer & {
 
 export class SelfAccessReviewAnswerError extends Error {
   readonly answer: SelfAccessReviewErrorAnswer;
+  readonly revision: string | undefined;
   readonly retryable: boolean;
+  readonly retryOnRevisionChange: boolean;
 
-  constructor(answer: SelfAccessReviewErrorAnswer) {
+  constructor(answer: SelfAccessReviewErrorAnswer, revision?: string) {
     super(answer.error.message);
     this.name = 'SelfAccessReviewAnswerError';
     this.answer = answer;
-    this.retryable = answer.error.reason !== 'InvalidRequest';
+    this.revision = revision;
+    this.retryable =
+      answer.error.reason !== 'InvalidRequest' &&
+      answer.error.reason !== 'NotImplemented';
+    this.retryOnRevisionChange = answer.error.reason === 'NotImplemented';
   }
 }
 

@@ -33,7 +33,7 @@ vi.mock('hooks/api/namespaces/useNamespaces', () => ({
   })),
 }));
 
-vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   useNamespaceOperationReviews: () => ({
     allNamespaces: ['test-namespace', 'another-namespace'],
     authorizedNamespaces: ['test-namespace', 'another-namespace'],

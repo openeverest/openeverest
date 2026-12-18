@@ -220,7 +220,7 @@ export class SelfAccessReviewClient {
                 )
             );
           } else if (isSelfAccessReviewAnswerError(answer)) {
-            waiter.settle(new SelfAccessReviewAnswerError(answer));
+            waiter.settle(new SelfAccessReviewAnswerError(answer, revision));
           } else {
             waiter.settle(undefined, {
               answer,

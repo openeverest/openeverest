@@ -14,7 +14,7 @@
 
 import { useCallback } from 'react';
 import { useClusterName } from 'hooks/api/useClusterName';
-import { useFreshSelfAccessReview } from 'hooks/api/self-access-reviews/useSelfAccessReview';
+import { useFreshSelfAccessReview } from 'hooks/api/self-access-reviews';
 
 // Whether the user may use the Secret: what the server asks of every Secret
 // an object names, when the object is created or its spec changes. Checked

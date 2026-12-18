@@ -48,6 +48,18 @@ directly.
 | TanStack Query          | Keeping `{answer, revision, askedAt}`, deduplication, retries and collection.  |
 | Review revalidation     | Reconciles current state with one `needsReview` predicate.                     |
 
+UI consumers import the operation hooks from
+`hooks/api/self-access-reviews`. The folder's public barrel is the boundary;
+batching, parsing, retry clocks, revalidation and the review transport are
+implementation details. `App` starts the complete runtime once through
+`startAuthorizationRuntime`.
+
+`api/session-token` is read-only from the consumer's point of view: it exposes
+the current credential, lifecycle snapshots and subscriptions, refresh
+operations, and renewal. Session mutation belongs to
+`api/session-token-lifecycle` and is used only by the authentication owner and
+the SSO callback.
+
 ```mermaid
 flowchart LR
   Q[Page and row questions] --> RQ[TanStack Query]
@@ -118,8 +130,8 @@ does not maintain a second state machine for in-flight answers.
   lands, its `{revision, askedAt}` makes it eligible or current.
 - An answer that comes back stale again waits for the next round, so replicas
   that disagree cost at most one round per five seconds, never a loop.
-- `InvalidRequest` is not retried for event signals, but is retried by the
-  30-second refresh during a rolling upgrade.
+- `InvalidRequest` is permanent and never retried. `NotImplemented` is asked
+  again only after the server's authorization revision changes.
 
 The result of a `fresh`/`ensureFresh` call is never shared with a request that
 started before it: that query is cancelled, and the accepted result must have
@@ -198,8 +210,9 @@ enabled.
   renders no data, cached or not.
 - Pending controls are never enabled. A stale answer is not pending: while it
   is revalidated, `useOperationReview` keeps acting on it (`isAllowed`,
-  `canOpenForm`) and reports `isRevalidating`. Before opening a multi-step
-  flow, call `ensureFresh` so the flow opens on a fresh answer only.
+  `canOpenForm`) and reports `isRevalidating`. The facade exposes `ensureFresh`;
+  adopting it before each multi-step flow is a rollout requirement, not an
+  already-completed behavior.
 - Denied controls are hidden.
 - A failed review does not trigger the no-access page. A read still proceeds,
   since its endpoint remains the enforcement and filtering point: a namespace
@@ -208,7 +221,8 @@ enabled.
   of an empty state; a page with failed reviews warns and shows what it read.
 - `conditional` is form availability, not permission to execute an immediate
   mutation. A fully bound action uses a strict `allowed` decision; a form may
-  open for `conditional` and map its conditions to the failed fields on submit.
+  open for `conditional`. Mapping review conditions to field constraints is a
+  rollout follow-up.
 - Restore and clone launch gates review one server operation instead of
   composing policy tuples in the UI. A restore binds its target and source;
   a clone with no target name uses `scope`, then the server enforces the exact
@@ -220,9 +234,10 @@ enabled.
   list or a create with no name, is answered with a scope, never a decision.
   Gates on such a review read `isOperationReviewAvailable`; `isAllowed` is
   only for an immediate action on a fully bound object.
-- Item errors stay advisory. `InvalidRequest` is permanent; retryable review
-  errors are attempted a bounded number of times while the observer is active,
-  then become an explicit unknown state. They never become permission denial.
+- Item errors stay advisory. `InvalidRequest` is permanent; `NotImplemented`
+  waits for a revision change; transient review errors are attempted a bounded
+  number of times while the observer is active. They never become permission
+  denial.
 - Structured `403` responses explain failed operations after the backend
   enforcement point.
 - Backup actions bind the rendered operation: delete reviews name the exact
@@ -239,8 +254,6 @@ enabled.
 - A form that owns a structured `403` suppresses the global duplicate toast;
   unrelated mutations keep the standard error notification.
 - Field errors focus and scroll to the first affected control.
-- Form conditions are applied as field overrides, outside UI Generator render
-  internals.
 
 ## Metadata
 

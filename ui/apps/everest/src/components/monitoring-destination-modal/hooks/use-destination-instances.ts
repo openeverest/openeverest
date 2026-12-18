@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useMonitoringBindingsForNamespaces } from 'hooks/api/monitoring-bindings';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { groupInstancesByDestination } from 'utils/monitoring-destinations';
 
 // The Instances the user may read that send to the destination.

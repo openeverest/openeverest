@@ -47,6 +47,10 @@ const wrapperFor = (client: QueryClient) =>
   };
 
 describe('useMyIdentity', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('refetches open identity diagnostics when access is revalidated', async () => {
     vi.mocked(getWhoAmI)
       .mockResolvedValueOnce(firstIdentity)
@@ -67,6 +71,23 @@ describe('useMyIdentity', () => {
       expect(result.current.query.data?.effectiveRules).toBe(0)
     );
     expect(getWhoAmI).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('does not refetch identity diagnostics for a duplicate 403', async () => {
+    vi.mocked(getWhoAmI).mockResolvedValue(firstIdentity);
+    resetAuthorizationRevision();
+    const client = new QueryClient();
+    const stop = startSelfAccessReviewRevalidation(client);
+    renderHook(() => useMyIdentity(), {
+      wrapper: wrapperFor(client),
+    });
+
+    await waitFor(() => expect(getWhoAmI).toHaveBeenCalledTimes(1));
+    act(() => invalidateAuthorizationReviews('http-403', 'DELETE /same'));
+    act(() => invalidateAuthorizationReviews('http-403', 'DELETE /same'));
+
+    await waitFor(() => expect(getWhoAmI).toHaveBeenCalledTimes(2));
     stop();
   });
 });

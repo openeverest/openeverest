@@ -16,7 +16,7 @@ import { MenuItem } from '@mui/material';
 import { Delete, Edit } from '@mui/icons-material';
 import { MonitoringDestinationPermissions } from 'components/monitoring-destination-modal';
 import TableActionsMenu from 'components/table-actions-menu';
-import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { MonitoringDestinationState } from 'shared-types/monitoring-destinations.types';
 import { Messages } from './monitoring-destinations.messages';

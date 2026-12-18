@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { getBackupStorageClassesFn } from 'api/backupStorageClasses';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStorageClass } from 'shared-types/backupStorages.types';
 import { PerconaQueryOptions } from 'shared-types/query.types';

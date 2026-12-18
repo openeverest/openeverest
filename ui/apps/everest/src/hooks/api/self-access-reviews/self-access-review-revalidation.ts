@@ -61,22 +61,25 @@ export const needsSelfAccessReview = (
   {
     currentRevision,
     forcedAt,
-    periodic,
   }: {
     currentRevision?: string;
     forcedAt: number;
-    periodic: boolean;
   }
 ) => {
   if (query.state.fetchStatus === 'fetching') {
     return false;
   }
   if (query.state.error !== null) {
-    const permanent =
-      query.state.error instanceof SelfAccessReviewAnswerError &&
-      !query.state.error.retryable;
-    if (permanent && !periodic) {
-      return false;
+    if (query.state.error instanceof SelfAccessReviewAnswerError) {
+      if (query.state.error.retryOnRevisionChange) {
+        return (
+          currentRevision !== undefined &&
+          currentRevision !== query.state.error.revision
+        );
+      }
+      if (!query.state.error.retryable) {
+        return false;
+      }
     }
     return (selfAccessReviewErrorAskedAt(query.state.error) ?? -1) < forcedAt;
   }
@@ -96,7 +99,6 @@ export const needsSelfAccessReview = (
 export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
   let forcedAt = 0;
   let pending = false;
-  let pendingPeriodic = false;
   let pendingForcedCancellation = false;
   let lastRunAt = Number.NEGATIVE_INFINITY;
   let knownRevision = getAuthorizationRevisionSnapshot().revision;
@@ -119,10 +121,10 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     }
   };
 
-  const refreshIdentity = () =>
+  const refreshIdentity = (cancelRefetch: boolean) =>
     void queryClient.invalidateQueries(
       { queryKey: ['whoami'] },
-      { cancelRefetch: false }
+      { cancelRefetch }
     );
 
   const run = () => {
@@ -131,8 +133,6 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
       return;
     }
     pending = false;
-    const periodic = pendingPeriodic;
-    pendingPeriodic = false;
     const cancelRefetch = pendingForcedCancellation;
     pendingForcedCancellation = false;
     const { revision } = getAuthorizationRevisionSnapshot();
@@ -152,7 +152,6 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
             needsSelfAccessReview(query, {
               currentRevision: revision,
               forcedAt,
-              periodic,
             }))
       );
     if (!hasStaleAnswers) {
@@ -167,7 +166,6 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
           needsSelfAccessReview(query, {
             currentRevision: revision,
             forcedAt,
-            periodic,
           }),
       },
       { cancelRefetch }
@@ -187,9 +185,8 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
     }
   };
 
-  const force = (periodic: boolean) => {
+  const force = () => {
     forcedAt = advanceSelfAccessReviewClock();
-    pendingPeriodic ||= periodic;
     pendingForcedCancellation = true;
     schedule(true);
   };
@@ -227,13 +224,12 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
   function refresh() {
     lastRefreshAt = Date.now();
     recent403Keys.clear();
-    refreshIdentity();
-    force(true);
+    refreshIdentity(true);
+    force();
     scheduleRefresh();
   }
 
   const handleRevision = (snapshot: AuthorizationRevisionSnapshot) => {
-    refreshIdentity();
     if (snapshot.kind === 'unknown') {
       knownRevision = undefined;
       return;
@@ -245,10 +241,12 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
       ) {
         return;
       }
-      force(false);
+      refreshIdentity(true);
+      force();
       return;
     }
     recent403Keys.clear();
+    refreshIdentity(true);
     const isFirstKnownRevision = knownRevision === undefined;
     knownRevision = snapshot.revision;
     // A review publishes the revision of its own answer. Its cache update is
@@ -272,7 +270,6 @@ export const startSelfAccessReviewRevalidation = (queryClient: QueryClient) => {
   const unsubscribeSession = subscribeAuthorizationSession((session) => {
     clearTimer();
     pending = false;
-    pendingPeriodic = false;
     pendingForcedCancellation = false;
     forcedAt = advanceSelfAccessReviewClock();
     knownRevision = undefined;

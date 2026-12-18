@@ -20,7 +20,7 @@ import { useMonitoringDestinations } from 'hooks/api/monitoring-destinations';
 import {
   isOperationReviewAvailable,
   useOperationReview,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+} from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   InstanceMonitoringDestination,

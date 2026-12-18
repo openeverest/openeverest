@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { QueryClient } from '@tanstack/react-query';
-import { SELF_ACCESS_REVIEWS_QUERY_KEY } from 'hooks/api/self-access-reviews/useSelfAccessReview';
+import { SELF_ACCESS_REVIEWS_QUERY_KEY } from './useSelfAccessReview';
 import { startSessionQueryCacheReset } from './session-query-cache';
 
 const mocks = vi.hoisted(() => ({

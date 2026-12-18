@@ -47,7 +47,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { Instance } from 'shared-types/api.types';
 import { removeUnusedStorages } from '../backups.utils';
-import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useCanRestore } from 'hooks/api/restores/useCanRestore';
 import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateClusterFromBackup';
 

@@ -22,7 +22,7 @@ import { StoragesList } from '../../storages-list';
 import { ExpandableSectionToggle } from 'components/expandable-section-toggle';
 import { BackupListTableHeaderProps } from './backups-list-table-header.types';
 import { Messages } from './backups-list-table-header.messages';
-import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { useActiveBackupClass } from 'hooks/api/backup-classes/useBackupClasses';
 // TODO: v2 — uncomment when schedule limit checking is implemented

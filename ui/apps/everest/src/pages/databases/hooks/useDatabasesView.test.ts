@@ -14,7 +14,7 @@
 
 import { renderHook } from '@testing-library/react';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
-import type { OperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import type { OperationReview } from 'hooks/api/self-access-reviews';
 import {
   namespaceReviews,
   scopeReview,
@@ -36,7 +36,8 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
   useNamespaceOperationReviews: (
     buildRequest: (cluster: string, namespace: string) => OperationReviewRequest
   ) => {

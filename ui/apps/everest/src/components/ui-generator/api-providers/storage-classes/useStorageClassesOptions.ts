@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useMemo } from 'react';
-import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useStorageClassesList } from 'hooks/api/storage-classes/useStorageClasses';
 import { Messages } from '../providers.messages';
 import type { ProviderOptions, ProviderParams } from '../types';

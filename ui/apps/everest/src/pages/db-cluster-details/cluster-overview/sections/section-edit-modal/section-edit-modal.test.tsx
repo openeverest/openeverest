@@ -58,7 +58,7 @@ const { mutate, mutationOptions, storageClasses } = vi.hoisted(() => {
 vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => storageClasses,
 }));
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   isOperationReviewAvailable: () => true,
   useOperationReview: () => ({
     answerKind: 'scope',

@@ -68,18 +68,19 @@ vi.mock('api/api', () => ({
 }));
 
 vi.mock('api/session-token', () => ({
-  setAccessToken: vi.fn(),
-  commitSsoAccessToken: vi.fn(() => true),
   getAccessToken: vi.fn(() => null),
   getAuthToken: vi.fn(() => null),
   getAuthorizationLifecycleVersion: vi.fn(() => 0),
   getAuthorizationSessionGeneration: vi.fn(() => 0),
-  clearAuthorizationSession: vi.fn(),
   subscribeAuthorizationSession: vi.fn(() => vi.fn()),
   getAccessTokenExpiry: vi.fn(() => null),
-  clearAccessToken: vi.fn(),
   refreshSession: mockRefreshSession,
   setSsoTokenRefresher: vi.fn(),
+}));
+vi.mock('api/session-token-lifecycle', () => ({
+  clearAccessToken: vi.fn(),
+  clearAuthorizationSession: vi.fn(),
+  commitSsoAccessToken: vi.fn(() => true),
 }));
 
 vi.mock('api/authorization-revision-sync', () => ({

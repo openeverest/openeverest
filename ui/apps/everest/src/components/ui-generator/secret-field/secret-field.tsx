@@ -20,7 +20,7 @@ import { useClusterName } from 'hooks/api/useClusterName';
 import {
   isOperationReviewAvailable,
   useOperationReviews,
-} from 'hooks/api/self-access-reviews/useOperationReview';
+} from 'hooks/api/self-access-reviews';
 import UIComponent from '../ui-component/ui-component';
 import { useUiGeneratorContext } from '../ui-generator-context';
 import { Component, FieldType, FormMode } from '../ui-generator.types';

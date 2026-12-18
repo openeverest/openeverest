@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
-vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+vi.mock('hooks/api/self-access-reviews', () => ({
   useOperationReview: (request: unknown, options: unknown) => {
     mocks.reviewRequest(request);
     mocks.reviewOptions(options);

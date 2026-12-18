@@ -18,7 +18,7 @@ import type {
   StorageClassList,
 } from 'shared-types/kubernetes.types';
 import { sortDefaultStorageClassesFirst } from './storage-classes.utils';
-import { useReviewedQuery } from 'hooks/api/self-access-reviews/useReviewedQuery';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 
 const getStorageClassesQueryKey = (clusterName: string) =>
   ['storage-classes', clusterName] as const;
