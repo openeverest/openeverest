@@ -732,7 +732,7 @@ describe('useSelfAccessReview', () => {
   it('never retries a request that is invalid for every server version', async () => {
     server.itemError = {
       reason: 'InvalidRequest',
-      message: 'unknown operation',
+      message: 'a list item cannot bind row parameters',
     };
     const { result } = renderReview();
 
