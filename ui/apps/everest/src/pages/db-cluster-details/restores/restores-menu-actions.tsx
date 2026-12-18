@@ -14,37 +14,55 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { MRT_Row } from 'material-react-table';
 import { MenuItem } from '@mui/material';
 import { Restore } from 'shared-types/restores.types';
 import DeleteIcon from '@mui/icons-material/Delete';
-import { useRBACPermissions } from 'hooks/rbac';
+import TableActionsMenu from 'components/table-actions-menu';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 
-export const RestoreActionButtons = (
-  row: MRT_Row<Restore>,
-  handleDeleteRestore: (restoreName: string) => void,
-  namespace: string,
-  instanceName: string
-) => {
-  const { canDelete } = useRBACPermissions(
-    'restores',
-    `${namespace}/${instanceName}`
+interface RestoreActionButtonsProps {
+  restore: Restore;
+  handleDeleteRestore: (restoreName: string) => void;
+  namespace: string;
+  instanceName: string;
+}
+
+export const RestoreActionButtons = ({
+  restore,
+  handleDeleteRestore,
+  namespace,
+  instanceName,
+}: RestoreActionButtonsProps) => {
+  const cluster = useClusterName();
+  const { isAllowed: canDelete } = useOperationReview({
+    operation: 'deleteRestore',
+    params: {
+      cluster,
+      namespace,
+      instance: instanceName,
+      restore: restore.name,
+    },
+  });
+
+  return (
+    <TableActionsMenu
+      menuItems={[
+        ...(canDelete
+          ? [
+              <MenuItem
+                key={2}
+                onClick={() => {
+                  handleDeleteRestore(restore.name);
+                }}
+                sx={{ m: 0 }}
+              >
+                <DeleteIcon />
+                Delete
+              </MenuItem>,
+            ]
+          : []),
+      ]}
+    />
   );
-
-  return [
-    ...(canDelete
-      ? [
-          <MenuItem
-            key={2}
-            onClick={() => {
-              handleDeleteRestore(row.original.name);
-            }}
-            sx={{ m: 0 }}
-          >
-            <DeleteIcon />
-            Delete
-          </MenuItem>,
-        ]
-      : []),
-  ];
 };

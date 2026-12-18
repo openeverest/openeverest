@@ -24,8 +24,12 @@ import { useDatabasePageMode } from '../../../hooks/use-database-page-mode.js';
 import { StepHeader } from '../../steps-old/step-header/step-header.js';
 import { Messages } from './base-step.messages.js';
 import { ImportSourceBanner } from './import-source-banner';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
-import { useNamespaces } from 'hooks/index.ts';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
+import {
+  isOperationCreateAvailable,
+  isOperationCreateDenied,
+  isOperationCreateUnknown,
+} from 'hooks/api/self-access-reviews';
 import { FormMode } from 'components/ui-generator/ui-generator.types.js';
 import { useDatabaseFormContext } from 'pages/database-form/database-form-context';
 import { useImportNavigationState } from 'pages/database-form/hooks/use-import-navigation-state';
@@ -38,10 +42,22 @@ import {
 export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   const mode = useDatabasePageMode();
   const importNavigation = useImportNavigationState();
-  // TODO probably we should show only list of available namespaces for provider, needs to be checked
-  const { data: namespaces = [] } = useNamespaces({
-    refetchInterval: 10 * 1000,
-  });
+  const namespaceReview = useNamespaceOperationReviews(
+    (cluster, namespace) => ({
+      operation: 'createInstance',
+      params: { cluster, namespace },
+    }),
+    {
+      enabled: mode !== FormMode.Edit,
+      isAvailable: isOperationCreateAvailable,
+      isDenied: isOperationCreateDenied,
+      isUnknown: isOperationCreateUnknown,
+    }
+  );
+  const namespaces =
+    mode === FormMode.Edit
+      ? namespaceReview.allNamespaces
+      : namespaceReview.authorizedNamespaces;
   const { topologies, hasMultipleTopologies, providerObject } =
     useDatabaseFormContext();
   const importPrefill =
@@ -55,54 +71,7 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   const { status: presetStatus, presets } = usePresetSelectionContext();
   const { watch, setValue, getFieldState } = useFormContext();
 
-  // const dbType: DbType = watch(DbWizardFormFields.dbType);
-  // const dbNamespace = watch(DbWizardFormFields.k8sNamespace);
   const currentTopology = watch(DbWizardFormFields.topology);
-
-  // const [dbEnginesFoDbEngineTypes, dbEnginesFoDbEngineTypesFetching] =
-  //   useDBEnginesForDbEngineTypes(dbTypeToDbEngine(dbType));
-
-  // const dbEnginesDataWithNamespaces = useMemo(() => {
-  //   return !dbEnginesFoDbEngineTypesFetching
-  //     ? dbEnginesFoDbEngineTypes.map((item) => item?.dbEngines).flat(1)
-  //     : [];
-  // }, [dbEnginesFoDbEngineTypesFetching, dbEnginesFoDbEngineTypes]);
-
-  // const dbEngineData = useMemo(() => {
-  //   const dbEnginesArray = dbEnginesDataWithNamespaces
-  //     .filter((item) => item.namespace === dbNamespace)
-  //     .map((item) => item.dbEngine);
-  //   const dbEngine = dbEnginesArray ? dbEnginesArray[0] : undefined;
-  //   if (mode !== FormMode.New && dbEngine) {
-  //     const validVersions = filterAvailableDbVersionsForDbEngineEdition(
-  //       dbEngine,
-  //       defaultDbVersion,
-  //       mode
-  //     );
-  //     return {
-  //       ...dbEngine,
-  //       availableVersions: {
-  //         ...dbEngine.availableVersions,
-  //         engine: validVersions,
-  //       },
-  //     };
-  //   }
-  //   return dbEngine;
-  // }, [dbEnginesDataWithNamespaces, dbNamespace, mode, defaultDbVersion]);
-
-  //TODO know will it be includet to the api or not
-  // const notSupportedMongoOperatorVersionForSharding =
-  //   dbType === DbType.Mongo &&
-  //   !!valid(dbEngineData?.operatorVersion) &&
-  //   lt(dbEngineData?.operatorVersion || '', '1.17.0');
-
-  const { isLoading } = useNamespacePermissionsForResource('instances');
-
-  // const filteredNamespaces = canCreate.filter((namespace) =>
-  //   dbEnginesDataWithNamespaces?.find(
-  //     (dbEngine) => dbEngine.namespace === namespace
-  //   )
-  // );
 
   // setting the topology default value
   useEffect(() => {
@@ -157,7 +126,7 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
           }}
           name={DbWizardFormFields.k8sNamespace}
           label={Messages.labels.k8sNamespace}
-          loading={isLoading}
+          loading={namespaceReview.isLoading}
           options={namespaces}
           // Restore and import seed from a backup in this namespace.
           disabled={

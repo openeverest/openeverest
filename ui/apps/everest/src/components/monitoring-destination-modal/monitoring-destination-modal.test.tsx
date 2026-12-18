@@ -60,25 +60,73 @@ vi.mock('api/monitoring-bindings', () => ({
   getMonitoringBindingsFn: vi.fn().mockResolvedValue({ items: [] }),
 }));
 const rbacMocks = vi.hoisted(() => ({
+  patchSecretReviewFails: false,
   // Checks secrets:use on one Secret, as per-Secret grants allow it.
   check: vi.fn<
     (action: string, resource: string, object: string) => Promise<boolean>
   >(async () => true),
 }));
-vi.mock('hooks/rbac', async (importOriginal) => {
-  const secretPermissions = {
-    canCreate: ['team-a'],
-    canRead: ['team-a'],
-    canUpdate: ['team-a'],
-    canDelete: ['team-a'],
-    isPermissionsLoading: false,
-  };
-  return {
-    ...(await importOriginal<typeof import('hooks/rbac')>()),
-    useNamespacePermissionsForResource: () => secretPermissions,
-    useRBACCheck: () => rbacMocks.check,
-  };
-});
+vi.mock(
+  'hooks/api/self-access-reviews/useNamespaceOperationReviews',
+  async () => {
+    const { namespaceReviews } = await import(
+      'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures'
+    );
+    const reviews = namespaceReviews({ authorized: ['team-a'] });
+    return { useNamespaceOperationReviews: () => reviews };
+  }
+);
+vi.mock(
+  'hooks/api/self-access-reviews/useOperationReview',
+  async (importOriginal) => {
+    const { decisionReview, failedReview, scopeReview } = await import(
+      'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures'
+    );
+    // Lists leave a name unbound, so they get a scope; the rest a decision.
+    const allowed = {
+      list: scopeReview('all'),
+      item: decisionReview('allowed'),
+    };
+    const failed = failedReview();
+    return {
+      ...(await importOriginal<
+        typeof import('hooks/api/self-access-reviews/useOperationReview')
+      >()),
+      useOperationReview: ({ operation }: { operation: string }) =>
+        operation === 'patchSecret' && rbacMocks.patchSecretReviewFails
+          ? failed
+          : operation.startsWith('list')
+            ? allowed.list
+            : allowed.item,
+    };
+  }
+);
+
+// useCanUseSecret asks again right before a save.
+vi.mock(
+  'hooks/api/self-access-reviews/useSelfAccessReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useSelfAccessReview')
+    >()),
+    useFreshSelfAccessReview:
+      () =>
+      async (request: {
+        operation: string;
+        params?: { namespace?: string; name?: string };
+      }) => {
+        const allowed = await rbacMocks.check(
+          'use',
+          'secrets',
+          `${request.params?.namespace}/${request.params?.name}`
+        );
+        return {
+          id: request.operation,
+          decision: allowed ? 'allowed' : 'denied',
+        };
+      },
+  })
+);
 
 const conflict = new AxiosError('exists', '409', undefined, undefined, {
   status: 409,
@@ -197,6 +245,7 @@ const submit = async () => {
 
 describe('MonitoringDestinationModal', () => {
   beforeEach(() => {
+    rbacMocks.patchSecretReviewFails = false;
     rbacMocks.check.mockReset().mockResolvedValue(true);
     vi.mocked(createSecretFn).mockReset().mockResolvedValue({});
     vi.mocked(getSecretFn)
@@ -365,6 +414,19 @@ describe('MonitoringDestinationModal', () => {
     Reflect.set(stored.spec, 'parameters', { url: 'https://pmm.example.com' });
     return stored;
   };
+
+  it('offers no credentials update while the Secret update review failed', async () => {
+    rbacMocks.patchSecretReviewFails = true;
+    vi.mocked(getMonitoringDestinationFn).mockResolvedValue(storedPmm());
+    renderModal({ namespace: 'team-a', name: 'pmm-prod' });
+
+    expect(
+      await screen.findByLabelText('Keep pmm-credentials')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Enter new credentials')
+    ).not.toBeInTheDocument();
+  });
 
   it('updates the credentials in the Secret the destination uses', async () => {
     vi.mocked(getMonitoringDestinationFn).mockResolvedValue(storedPmm());

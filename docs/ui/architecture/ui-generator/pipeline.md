@@ -249,6 +249,11 @@ flowchart TD
     - has `dataSource` → `<ComponentErrorBoundary><DataSourceField><UIComponent/></DataSourceField></ComponentErrorBoundary>`
       (the wrapper loads options through `api-providers/registry` and sets a default via `useEffect`);
     - otherwise → `<ComponentErrorBoundary><UIComponent/></ComponentErrorBoundary>`.
+- **Field registry** — `buildSectionFieldRegistry` reads the normalized path metadata once and
+  exposes two views: `targetToField` maps every API target (including secondary multi-path
+  targets) to the field name registered in react-hook-form, while `fieldToStep` maps paths to
+  wizard steps for error routing. Consumers that need to attach a runtime error use the
+  registered field view; consumers that only navigate to a step use the step view.
 - **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
   while the switch is on; turning it on focuses the first field without validating untouched ones.
 - **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
@@ -544,7 +549,7 @@ components:
 | CEL validation             | `utils/schema-builder/cel-validation/`                      |
 | Defaults                   | `utils/default-values/`                                     |
 | Instance values            | `utils/default-values/extract-instance-values.ts`           |
-| Field codecs (form ↔ API)  | `utils/field-codecs/`                                       |
+| Field codecs (form ↔ API) | `utils/field-codecs/`                                       |
 | Quantity read / write      | `utils/quantity/`                                           |
 | Section editability        | `utils/section-editable/is-section-editable.ts`             |
 | Renderer                   | `utils/component-renderer/render-component.tsx`             |
@@ -575,4 +580,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-11
+- Last updated: 2026-12-17

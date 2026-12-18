@@ -29,6 +29,12 @@ import { DisruptionNotice } from './disruption-notice/disruption-notice';
 import { Messages } from './monitoring-edit-modal.messages';
 import { MonitoringEditModalProps } from './monitoring-edit-modal.types';
 import { withMonitoringDestinations } from './monitoring-edit-modal.utils';
+import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
+
+const MONITORING_AUTHORIZATION_FIELD_PATHS = [MONITORING_DESTINATIONS_FIELD];
+const MONITORING_AUTHORIZATION_FIELD_ALIASES = {
+  'spec.monitoring.destinations': MONITORING_DESTINATIONS_FIELD,
+};
 
 // Adds and removes the Instance's monitoring destinations with the wizard's
 // picker; the Instance is updated with a conflict retry.
@@ -39,6 +45,7 @@ export const MonitoringEditModal = ({
 }: MonitoringEditModalProps) => {
   const provider = instance.spec?.providerRef.name ?? '';
   const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<unknown>();
   const instanceForms = useMonitoringInstanceForms(namespace, provider);
   const schema = useMemo(
     () => buildMonitoringParametersSchema(instanceForms),
@@ -59,11 +66,16 @@ export const MonitoringEditModal = ({
       enqueueSnackbar(Messages.saved, { variant: 'success' });
       onClose();
     },
-    onError: () => setSubmitting(false),
+    onError: (error) => {
+      setSubmitting(false);
+      setSubmissionError(error);
+    },
+    suppressForbiddenNotifications: true,
   });
 
   const handleSubmit = (values: Record<string, unknown>) => {
     setSubmitting(true);
+    setSubmissionError(undefined);
     const entries = parseMonitoringDestinations(
       getByPath(values, MONITORING_DESTINATIONS_FIELD)
     );
@@ -88,17 +100,27 @@ export const MonitoringEditModal = ({
       dataTestId="monitoring-edit"
       size="XXXL"
     >
-      <MonitoringDestinationsPicker
-        namespace={namespace}
-        provider={provider}
-        pruneUnavailable={false}
-        instanceForms={instanceForms}
-      />
-      <DisruptionNotice
-        instance={instance}
-        namespace={namespace}
-        instanceForms={instanceForms}
-      />
+      {(methods) => (
+        <>
+          <AuthorizationFormError
+            methods={methods}
+            error={submissionError}
+            fieldPaths={MONITORING_AUTHORIZATION_FIELD_PATHS}
+            fieldAliases={MONITORING_AUTHORIZATION_FIELD_ALIASES}
+          />
+          <MonitoringDestinationsPicker
+            namespace={namespace}
+            provider={provider}
+            pruneUnavailable={false}
+            instanceForms={instanceForms}
+          />
+          <DisruptionNotice
+            instance={instance}
+            namespace={namespace}
+            instanceForms={instanceForms}
+          />
+        </>
+      )}
     </FormDialog>
   );
 };

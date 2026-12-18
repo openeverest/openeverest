@@ -12,7 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { TestWrapper } from 'utils/test';
 import type {
   Component,
@@ -30,19 +37,46 @@ import { Messages } from 'components/ui-generator/api-providers/data-source-fiel
 import { Messages as ProvidersMessages } from 'components/ui-generator/api-providers/providers.messages';
 import SectionEditModal from './section-edit-modal';
 
-const { mutate, storageClasses } = vi.hoisted(() => {
+const { mutate, mutationOptions, storageClasses } = vi.hoisted(() => {
   const storageClassesResult: {
     data?: { metadata: { name: string }; provisioner: string }[];
   } = {};
-  return { mutate: vi.fn(), storageClasses: storageClassesResult };
+  return {
+    mutate: vi.fn(),
+    mutationOptions: {
+      current: undefined as
+        | {
+            onError?: (error: unknown) => void;
+            suppressForbiddenNotifications?: boolean;
+          }
+        | undefined,
+    },
+    storageClasses: storageClassesResult,
+  };
 });
 
 vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => storageClasses,
 }));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  isOperationReviewAvailable: () => true,
+  useOperationReview: () => ({
+    answerKind: 'scope',
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
 
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
-  useUpdateDbInstanceWithConflictRetry: () => ({ mutate }),
+  useUpdateDbInstanceWithConflictRetry: (
+    _instance: unknown,
+    options: typeof mutationOptions.current
+  ) => {
+    mutationOptions.current = options;
+    return { mutate };
+  },
 }));
 
 const makeNumber = (
@@ -58,6 +92,56 @@ const makeNumber = (
   }) as Component;
 
 describe('SectionEditModal CEL validation', () => {
+  it('shows the structured 403 returned by the update mutation', async () => {
+    const sections: Record<string, Section> = {
+      resources: {
+        label: 'Resources',
+        components: {
+          replicas: makeNumber('spec.components.engine.replicas', 'Replicas'),
+        },
+      },
+    };
+    const instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: { components: { engine: { replicas: 3 } } },
+    } as unknown as Instance;
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="resources"
+          sections={sections}
+          instance={instance}
+          provider={{ spec: {} } as Provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    const error = new AxiosError('Forbidden', '403', undefined, undefined, {
+      data: {
+        reason: 'Forbidden',
+        causes: [
+          {
+            reason: 'MissingPermission',
+            field: 'spec.components.engine.replicas',
+            message: 'You cannot save replicas.',
+          },
+        ],
+      },
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+    act(() => mutationOptions.current?.onError?.(error));
+
+    expect(await screen.findByText('You cannot save replicas.')).toBeVisible();
+    expect(mutationOptions.current?.suppressForbiddenNotifications).toBe(true);
+  });
+
   it('revalidates config servers CEL when number of nodes changes', async () => {
     const sections: Record<string, Section> = {
       resources: {

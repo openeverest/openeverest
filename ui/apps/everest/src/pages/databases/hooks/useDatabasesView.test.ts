@@ -13,13 +13,51 @@
 // limitations under the License.
 
 import { renderHook } from '@testing-library/react';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
+import type { OperationReview } from 'hooks/api/self-access-reviews';
+import {
+  namespaceReviews,
+  scopeReview,
+} from 'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures';
 import { useDatabasesView } from './useDatabasesView';
 
-const mockUseNamespacePermissionsForResource = vi.fn();
+type NamespaceReviews = ReturnType<typeof namespaceReviews>;
 
-vi.mock('hooks/api/namespaces/useNamespaces', () => ({
-  useNamespaces: () => ({ data: ['ns-a'], isLoading: false }),
+const mocks = vi.hoisted(() => {
+  const state: {
+    read?: NamespaceReviews;
+    create?: NamespaceReviews;
+    namespaceVisibility?: OperationReview;
+    fetchedNamespaces: string[];
+  } = { fetchedNamespaces: [] };
+  return {
+    operations: vi.fn<(request: OperationReviewRequest) => void>(),
+    state,
+  };
+});
+
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
+  useNamespaceOperationReviews: (
+    buildRequest: (cluster: string, namespace: string) => OperationReviewRequest
+  ) => {
+    const request = buildRequest('main', 'ns-a');
+    mocks.operations(request);
+    return request.operation === 'listInstances'
+      ? mocks.state.read
+      : mocks.state.create;
+  },
 }));
+
+vi.mock(
+  'hooks/api/self-access-reviews/useOperationReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useOperationReview')
+    >()),
+    useOperationReview: () => mocks.state.namespaceVisibility,
+  })
+);
 
 vi.mock('hooks/api/providers/useProviders', () => ({
   useProviders: () => ({
@@ -29,42 +67,89 @@ vi.mock('hooks/api/providers/useProviders', () => ({
 }));
 
 vi.mock('hooks/api/db-instances/useDbInstanceList', () => ({
-  useInstancesForNamespaces: () => [],
+  useInstancesForNamespaces: (queries: Array<{ namespace: string }>) => {
+    mocks.state.fetchedNamespaces = queries.map(({ namespace }) => namespace);
+    return [];
+  },
 }));
 
 vi.mock('hooks/api/extension-catalog', () => ({
   useExtensionCatalog: () => ({ isLoading: false }),
 }));
 
-vi.mock('hooks/rbac', () => ({
-  useNamespacePermissionsForResource: (...args: unknown[]) =>
-    mockUseNamespacePermissionsForResource(...args),
-}));
-
-// Grants create only on the given v2 resources, mimicking a policy that has
-// no legacy v1 (database-clusters) permissions.
-const grantOnly = (resources: string[]) =>
-  mockUseNamespacePermissionsForResource.mockImplementation(
-    (resource: string) => ({
-      canCreate: resources.includes(resource) ? ['ns-a'] : [],
-      isPermissionsLoading: false,
-    })
-  );
+const configure = ({
+  read,
+  create = namespaceReviews({ denied: ['ns-a'] }),
+  namespaceVisibility = scopeReview('all'),
+}: {
+  read: NamespaceReviews;
+  create?: NamespaceReviews;
+  namespaceVisibility?: OperationReview;
+}) => {
+  mocks.state.read = read;
+  mocks.state.create = create;
+  mocks.state.namespaceVisibility = namespaceVisibility;
+};
 
 describe('useDatabasesView RBAC', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.state.fetchedNamespaces = [];
   });
 
-  it('allows creating with a v2-only policy (instances)', () => {
-    grantOnly(['instances']);
+  it('allows creating with a createInstance scope review', () => {
+    configure({
+      read: namespaceReviews({ authorized: ['ns-a'] }),
+      create: namespaceReviews({ authorized: ['ns-a'] }),
+    });
 
     const { result } = renderHook(() => useDatabasesView());
 
-    expect(mockUseNamespacePermissionsForResource).toHaveBeenCalledWith(
-      'instances'
-    );
+    expect(mocks.operations).toHaveBeenCalledWith({
+      operation: 'createInstance',
+      params: { cluster: 'main', namespace: 'ns-a' },
+    });
     expect(result.current.hasCreatePermission).toBe(true);
     expect(result.current.canAddCluster).toBe(true);
+  });
+
+  it('shows no access, not an empty list, when every namespace denies listing', () => {
+    configure({ read: namespaceReviews({ denied: ['ns-a'] }) });
+
+    const { result } = renderHook(() => useDatabasesView());
+
+    expect(result.current.state).toEqual({ status: 'no-access' });
+    expect(mocks.state.fetchedNamespaces).toEqual([]);
+  });
+
+  it('shows no access when the user may see no namespace', () => {
+    configure({
+      read: namespaceReviews(),
+      namespaceVisibility: scopeReview('none'),
+    });
+
+    const { result } = renderHook(() => useDatabasesView());
+
+    expect(result.current.state).toEqual({ status: 'no-access' });
+  });
+
+  it('still lists a namespace whose review failed, and warns', () => {
+    configure({ read: namespaceReviews({ unknown: ['ns-a'] }) });
+
+    const { result } = renderHook(() => useDatabasesView());
+
+    expect(mocks.state.fetchedNamespaces).toEqual(['ns-a']);
+    expect(result.current.hasAuthorizationError).toBe(true);
+    expect(result.current.state).toEqual({ status: 'empty' });
+  });
+
+  it('keeps the page neutral while reviews load', () => {
+    configure({
+      read: namespaceReviews({ authorized: ['ns-a'], isLoading: true }),
+    });
+
+    const { result } = renderHook(() => useDatabasesView());
+
+    expect(result.current.state).toEqual({ status: 'loading' });
   });
 });

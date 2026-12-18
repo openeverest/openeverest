@@ -36,6 +36,11 @@ import router from 'router';
 import { useEffect, useState } from 'react';
 import { EverestConfig } from 'shared-types/configs.types';
 import { getEverestConfigs } from 'api/everestConfigs';
+import {
+  commitSsoAccessToken,
+  getAuthorizationLifecycleVersion,
+} from 'api/session-token';
+import { startAuthorizationRuntime } from 'hooks/api/self-access-reviews';
 import LoadingPageSkeleton from 'components/loading-page-skeleton/LoadingPageSkeleton';
 import UpgradeEverestProvider from 'contexts/upgrade-everest/upgrade-everest.provider';
 import { PluginProvider } from 'contexts/plugins';
@@ -52,6 +57,8 @@ const queryClient = new QueryClient({
 
 const App = () => {
   const [configs, setConfigs] = useState<EverestConfig | undefined | null>();
+
+  useEffect(() => startAuthorizationRuntime(queryClient), []);
 
   useEffect(() => {
     const loadConfigs = async () => {
@@ -123,10 +130,17 @@ const App = () => {
                   onSignIn: async (user) => {
                     try {
                       if (user?.id_token) {
+                        const lifecycleVersion =
+                          getAuthorizationLifecycleVersion();
                         const everestToken = await exchangeSsoToken(
                           user.id_token
                         );
-                        localStorage.setItem('everestToken', everestToken);
+                        if (
+                          !commitSsoAccessToken(everestToken, lifecycleVersion)
+                        ) {
+                          window.location.href = '/login';
+                          return;
+                        }
                       }
                       const redirectTo = getSafeRedirectPath(
                         sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)
