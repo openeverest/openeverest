@@ -105,7 +105,7 @@ type EverestServer struct {
 	clock clock.WithTicker
 	// metrics are served by metricsServer, which is nil when disabled.
 	metrics       *apiMetrics
-	metricsServer *http.Server
+	metricsServer *metricsServer
 }
 
 var errFailedToReadRequestBody = errors.New("failed to read request body")
@@ -239,12 +239,8 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
 		metrics:          newAPIMetrics(),
 	}
-	if c.MetricsEnabled() {
-		e.metricsServer = &http.Server{
-			Addr:              c.MetricsBindAddress,
-			Handler:           e.metrics.handler(),
-			ReadHeaderTimeout: httpReadHeaderTimeout,
-		}
+	if e.metricsServer, err = newMetricsServer(c, e.metrics.handler(), kubeConnector.Config(), l); err != nil {
+		return nil, err
 	}
 	e.echo.HTTPErrorHandler = e.errorHandlerChain()
 
@@ -262,7 +258,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 func (e *EverestServer) Start(ctx context.Context) error {
 	// Periodically prune expired API token records.
 	go e.pruneExpiredTokens(ctx)
-	go e.serveMetrics()
+	go e.serveMetrics(ctx)
 
 	addr := fmt.Sprintf("0.0.0.0:%d", e.config.ListenPort)
 	if e.config.TLSCertsPath != "" {
@@ -274,7 +270,7 @@ func (e *EverestServer) Start(ctx context.Context) error {
 // Shutdown gracefully stops the Everest server.
 func (e *EverestServer) Shutdown(ctx context.Context) error {
 	if e.metricsServer != nil {
-		if err := e.metricsServer.Shutdown(ctx); err != nil {
+		if err := e.metricsServer.shutdown(ctx); err != nil {
 			e.l.Error(fmt.Errorf("could not shut down metrics server: %w", err))
 		}
 	}
@@ -289,12 +285,11 @@ func (e *EverestServer) Shutdown(ctx context.Context) error {
 }
 
 // serveMetrics serves the metrics until the server shuts down, if enabled.
-func (e *EverestServer) serveMetrics() {
+func (e *EverestServer) serveMetrics(ctx context.Context) {
 	if e.metricsServer == nil {
 		return
 	}
-	e.l.Infof("Serving metrics on %s/metrics", e.metricsServer.Addr)
-	if err := e.metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := e.metricsServer.serve(ctx); err != nil {
 		e.l.Error(fmt.Errorf("metrics server failed: %w", err))
 	}
 }

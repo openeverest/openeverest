@@ -78,10 +78,22 @@ type EverestConfig struct {
 	// connections a browser opens to a plain-HTTP origin, so a user at the limit can still make other
 	// requests. A plugin calling with a delegated token of the user has a limit of its own.
 	EventStreamsPerUser int `default:"5" envconfig:"EVENT_STREAMS_PER_USER"`
-	// MetricsBindAddress is the address the Prometheus metrics endpoint, /metrics, listens on in
-	// plain HTTP, such as :8082. It is separate from the API's listener so the metrics are not
-	// exposed wherever the API is. "0" or empty disables it.
+	// MetricsBindAddress is the address the Prometheus metrics endpoint, /metrics, listens on,
+	// such as :8443. It is separate from the API's listener so the metrics are not exposed
+	// wherever the API is. "0" or empty disables it.
 	MetricsBindAddress string `default:"0" envconfig:"METRICS_BIND_ADDRESS"`
+	// MetricsSecure serves the metrics over HTTPS, and allows a scrape only to a caller the
+	// Kubernetes API authenticates (TokenReview) and authorizes to get the /metrics non-resource
+	// URL (SubjectAccessReview), as the controller does (--metrics-secure). Set it to false to
+	// serve plain HTTP to anyone who can reach the port.
+	MetricsSecure bool `default:"true" envconfig:"METRICS_SECURE"`
+	// MetricsCertPath is the directory holding the metrics server's certificate and key, reloaded
+	// when they change. Empty serves a self-signed certificate.
+	MetricsCertPath string `envconfig:"METRICS_CERT_PATH"`
+	// MetricsCertName and MetricsCertKey are the files of the certificate and its key in
+	// MetricsCertPath.
+	MetricsCertName string `default:"tls.crt" envconfig:"METRICS_CERT_NAME"`
+	MetricsCertKey  string `default:"tls.key" envconfig:"METRICS_CERT_KEY"`
 	// TrustedProxies lists, comma separated, the CIDRs of proxies with public addresses whose
 	// X-Forwarded-For and X-Forwarded-Proto headers are trusted. Proxies on loopback, link-local
 	// and private addresses, such as an in-cluster ingress controller, are always trusted.
