@@ -135,6 +135,8 @@ const setup = (
         defaultTopology: topology,
         selectedTopology,
         defaultNamespace: undefined,
+        authorizedNamespaces: [],
+        namespaceReviewLoading: false,
         namespace: '',
         preset: NO_PRESET,
         reset: methods.reset,
@@ -149,16 +151,25 @@ const setup = (
 interface NamespaceProps {
   mode: FormMode;
   defaultNamespace: string | undefined;
+  authorizedNamespaces: string[];
+  namespaceReviewLoading: boolean;
 }
 
 const setupNamespace = (
   initialProps: NamespaceProps = {
     mode: FormMode.New,
     defaultNamespace: 'team-a',
+    authorizedNamespaces: ['team-a'],
+    namespaceReviewLoading: false,
   }
 ) =>
   renderHook(
-    ({ mode, defaultNamespace }: NamespaceProps) => {
+    ({
+      mode,
+      defaultNamespace,
+      authorizedNamespaces,
+      namespaceReviewLoading,
+    }: NamespaceProps) => {
       const methods = useForm<DbWizardType>({
         defaultValues: {
           dbName: 'my-db',
@@ -178,6 +189,8 @@ const setupNamespace = (
         defaultTopology: 'cluster',
         selectedTopology: 'cluster',
         defaultNamespace,
+        authorizedNamespaces,
+        namespaceReviewLoading,
         namespace: defaultNamespace ?? '',
         preset: NO_PRESET,
         reset: methods.reset,
@@ -271,12 +284,19 @@ describe('useDatabaseFormSync default namespace', () => {
     const { result, rerender } = setupNamespace({
       mode: FormMode.New,
       defaultNamespace: undefined,
+      authorizedNamespaces: [],
+      namespaceReviewLoading: true,
     });
     expect(
       result.current.methods.getValues(DbWizardFormFields.k8sNamespace)
     ).toBe('');
 
-    rerender({ mode: FormMode.New, defaultNamespace: 'team-a' });
+    rerender({
+      mode: FormMode.New,
+      defaultNamespace: 'team-a',
+      authorizedNamespaces: ['team-a'],
+      namespaceReviewLoading: false,
+    });
 
     expect(result.current.watchedNamespace).toBe('team-a');
   });
@@ -290,7 +310,12 @@ describe('useDatabaseFormSync default namespace', () => {
       );
     });
 
-    rerender({ mode: FormMode.New, defaultNamespace: 'another-team' });
+    rerender({
+      mode: FormMode.New,
+      defaultNamespace: 'another-team',
+      authorizedNamespaces: ['team-b', 'another-team'],
+      namespaceReviewLoading: false,
+    });
 
     expect(
       result.current.methods.getValues(DbWizardFormFields.k8sNamespace)
@@ -300,11 +325,42 @@ describe('useDatabaseFormSync default namespace', () => {
   it.each([FormMode.Restore, FormMode.Import])(
     'leaves the namespace to the source in %s mode',
     (mode) => {
-      const { result } = setupNamespace({ mode, defaultNamespace: 'team-a' });
+      const { result } = setupNamespace({
+        mode,
+        defaultNamespace: 'team-a',
+        authorizedNamespaces: ['team-a'],
+        namespaceReviewLoading: false,
+      });
 
       expect(
         result.current.methods.getValues(DbWizardFormFields.k8sNamespace)
       ).toBe('');
     }
   );
+
+  it('replaces a selected namespace that a review no longer authorizes', () => {
+    const { result, rerender } = setupNamespace();
+
+    rerender({
+      mode: FormMode.New,
+      defaultNamespace: 'team-b',
+      authorizedNamespaces: ['team-b'],
+      namespaceReviewLoading: false,
+    });
+
+    expect(result.current.watchedNamespace).toBe('team-b');
+  });
+
+  it('waits for reviews before replacing an existing namespace', () => {
+    const { result, rerender } = setupNamespace();
+
+    rerender({
+      mode: FormMode.New,
+      defaultNamespace: undefined,
+      authorizedNamespaces: [],
+      namespaceReviewLoading: true,
+    });
+
+    expect(result.current.watchedNamespace).toBe('team-a');
+  });
 });
