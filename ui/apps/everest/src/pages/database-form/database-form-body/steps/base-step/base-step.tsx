@@ -24,15 +24,10 @@ import { useDatabasePageMode } from '../../../hooks/use-database-page-mode.js';
 import { StepHeader } from '../../steps-old/step-header/step-header.js';
 import { Messages } from './base-step.messages.js';
 import { ImportSourceBanner } from './import-source-banner';
-import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
-import {
-  isOperationCreateAvailable,
-  isOperationCreateDenied,
-  isOperationCreateUnknown,
-} from 'hooks/api/self-access-reviews';
 import { FormMode } from 'components/ui-generator/ui-generator.types.js';
 import { useDatabaseFormContext } from 'pages/database-form/database-form-context';
 import { useImportNavigationState } from 'pages/database-form/hooks/use-import-navigation-state';
+import { useCreateInstanceNamespaceReview } from 'pages/database-form/hooks/useCreateInstanceNamespaceReview';
 import { getImportPrefill } from 'pages/database-form/utils/import-prefill';
 import {
   PresetSelectCards,
@@ -42,17 +37,8 @@ import {
 export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
   const mode = useDatabasePageMode();
   const importNavigation = useImportNavigationState();
-  const namespaceReview = useNamespaceOperationReviews(
-    (cluster, namespace) => ({
-      operation: 'createInstance',
-      params: { cluster, namespace },
-    }),
-    {
-      enabled: mode !== FormMode.Edit,
-      isAvailable: isOperationCreateAvailable,
-      isDenied: isOperationCreateDenied,
-      isUnknown: isOperationCreateUnknown,
-    }
+  const namespaceReview = useCreateInstanceNamespaceReview(
+    mode !== FormMode.Edit
   );
   const namespaces =
     mode === FormMode.Edit

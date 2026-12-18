@@ -18,7 +18,15 @@ import { CI_USER_STORAGE_STATE_FILE } from '@e2e/constants';
 // Restore incrementally together with the other release suites.
 // import { sessionProject } from './session/project.config';
 
-export const releaseProject: PlaywrightTestProject[] = [
+interface AuthWorkerOptions {
+  authUser: string;
+  authPassword: string;
+}
+
+export const releaseProject: PlaywrightTestProject<
+  object,
+  AuthWorkerOptions
+>[] = [
   {
     name: 'release',
     testMatch: /.^/,
@@ -30,6 +38,7 @@ export const releaseProject: PlaywrightTestProject[] = [
       'release:pitr',
       'release:restore-new-cluster',
       'release:presets',
+      'release:rbac',
     ],
   },
   {
@@ -67,6 +76,16 @@ export const releaseProject: PlaywrightTestProject[] = [
     dependencies: ['global:auth:ci:setup', 'global:backup-storage:setup'],
     use: {
       storageState: CI_USER_STORAGE_STATE_FILE,
+    },
+  },
+  {
+    name: 'release:rbac',
+    // The old release/rbac suite covers v1 resources. Restore that suite
+    // separately; this project runs the incrementally ported v2 scenarios.
+    testDir: './release/rbac-v2',
+    use: {
+      authUser: process.env.RBAC_USER ?? '',
+      authPassword: process.env.RBAC_PASSWORD ?? '',
     },
   },
   // ...sessionProject,
