@@ -327,6 +327,12 @@ importers:
 
   packages/eslint-config-react:
     dependencies:
+      '@eslint/eslintrc':
+        specifier: ^2.1.4
+        version: 2.1.4
+      '@eslint/js':
+        specifier: ^8.57.1
+        version: 8.57.1
       '@typescript-eslint/parser':
         specifier: ^6.0.0
         version: 6.21.0(eslint@8.57.1)(typescript@5.6.3)
