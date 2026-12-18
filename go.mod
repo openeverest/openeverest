@@ -29,7 +29,7 @@ require (
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/oapi-codegen/echo-middleware v1.2.1
 	github.com/oapi-codegen/runtime v1.10.0
-	github.com/openeverest/helm-charts/charts/everest v0.0.0-20261218143312-6bcd8e148671
+	github.com/openeverest/helm-charts/charts/everest v0.0.0-20261218175653-0af02c4f0ee7
 	github.com/operator-framework/api v0.47.1
 	github.com/percona/everest-operator v0.6.0-dev1.0.20260429065444-70caa52c384a
 	github.com/prometheus/client_golang v1.25.0
