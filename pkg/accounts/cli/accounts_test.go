@@ -22,7 +22,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rodaine/table"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -306,14 +305,9 @@ func TestSetPassword(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest // swaps table.DefaultWriter
 func TestListOutput(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-
-	var buf bytes.Buffer
-	orig := table.DefaultWriter
-	table.DefaultWriter = &buf
-	t.Cleanup(func() { table.DefaultWriter = orig })
 
 	mgr := newMemoryAccounts()
 	mgr.seed(
@@ -325,10 +319,12 @@ func TestListOutput(t *testing.T) {
 		true,
 	)
 	a := newTestAccounts(mgr)
+	a.config.Pretty = true
 
 	t.Run("default_columns_with_headers", func(t *testing.T) {
-		buf.Reset()
-		require.NoError(t, a.List(ctx, ListOptions{}))
+		t.Parallel()
+		var buf bytes.Buffer
+		require.NoError(t, a.list(ctx, ListOptions{}, &buf))
 		out := buf.String()
 		assert.Contains(t, out, "USER")
 		assert.Contains(t, out, "CAPABILITIES")
@@ -337,22 +333,48 @@ func TestListOutput(t *testing.T) {
 	})
 
 	t.Run("no_headers", func(t *testing.T) {
-		buf.Reset()
-		require.NoError(t, a.List(ctx, ListOptions{NoHeaders: true}))
+		t.Parallel()
+		var buf bytes.Buffer
+		require.NoError(t, a.list(ctx, ListOptions{NoHeaders: true}, &buf))
 		out := buf.String()
 		assert.NotContains(t, out, "USER")
 		assert.Contains(t, out, "alice")
 	})
 
 	t.Run("custom_columns", func(t *testing.T) {
-		buf.Reset()
-		require.NoError(t, a.List(ctx, ListOptions{Columns: []string{ColumnUser, ColumnEnabled}}))
+		t.Parallel()
+		var buf bytes.Buffer
+		require.NoError(t, a.list(ctx, ListOptions{Columns: []string{ColumnUser, ColumnEnabled}}, &buf))
 		out := buf.String()
 		assert.Contains(t, out, "USER")
 		assert.Contains(t, out, "ENABLED")
 		assert.NotContains(t, out, "CAPABILITIES")
 		assert.Contains(t, out, "alice")
 	})
+}
+
+func TestListStructuredOutput(t *testing.T) {
+	t.Parallel()
+	mgr := newMemoryAccounts()
+	a := newTestAccounts(mgr)
+	var buf bytes.Buffer
+	require.NoError(t, a.list(t.Context(), ListOptions{}, &buf))
+	assert.JSONEq(t, "[]", buf.String())
+
+	for _, user := range []string{"bob", "alice"} {
+		mgr.seed(user, &accounts.Account{
+			Enabled:      true,
+			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
+		}, true)
+	}
+	const expected = `[{"user":"alice","capabilities":["login"],"enabled":true},{"user":"bob","capabilities":["login"],"enabled":true}]`
+	buf.Reset()
+	require.NoError(t, a.list(t.Context(), ListOptions{}, &buf))
+	assert.JSONEq(t, expected, buf.String())
+	buf.Reset()
+	a.config.YAML = true
+	require.NoError(t, a.list(t.Context(), ListOptions{}, &buf))
+	assert.YAMLEq(t, expected, buf.String())
 }
 
 func TestGetInitAdminPassword(t *testing.T) {

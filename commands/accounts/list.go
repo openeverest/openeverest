@@ -58,6 +58,7 @@ func init() {
 func accountsListPreRun(cmd *cobra.Command, _ []string) {
 	// Copy global flags to config
 	accountsListCfg.Pretty = cli.IsPretty(cmd)
+	accountsListCfg.YAML = cli.IsYAML(cmd)
 	accountsListCfg.KubeconfigPath = cmd.Flag(cli.FlagKubeconfig).Value.String()
 }
 
