@@ -51,7 +51,7 @@ They run with the map rules, on every field `l` with `uiType = list`:
 
 | # | Rule | Condition |
 |---|------|-----------|
-| 1 | `list-unsupported` | `l.itemTemplate` is not one `text`, `number`, or static single `select` input without `components`, `path` or `id`. A select must declare non-empty `options` with string labels and non-empty string values, no `optionsPath` / `optionsPathConfig`, and no `multiple: true`. |
+| 1 | `list-unsupported` | `l.itemTemplate` is not one `text`, `number`, or static single `select` input without `components`, `path` or `id`. A select must declare non-empty `options` with non-empty string labels and unique non-empty string values, no `optionsPath` / `optionsPathConfig`, and no `multiple: true`. |
 | 2 | `list-missing-path` | `paths(l)` has no path |
 | 3 | `list-multi-path` | `paths(l)` has more than one path |
 | 4 | `list-overlap` | another field `f` (any field but `l` that the unsupported/missing/multi-path map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(l)` |
