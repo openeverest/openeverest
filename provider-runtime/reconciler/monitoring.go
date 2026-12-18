@@ -447,7 +447,7 @@ func (r *ProviderReconciler) applyStatusWithoutRejectedSources(ctx context.Conte
 			fmt.Sprintf("monitoring sources rejected by the API server, %s: %v", fallback.kept, rejected), metav1.NewTime(p.now),
 		)
 		settleConditions(p.stored.Conditions, in.Status.Conditions)
-		if err = r.applyStatus(ctx, in); err == nil || !apierrors.IsInvalid(err) {
+		if err = r.applyStatus(ctx, in); err == nil || !isRejectedStatus(err) {
 			return err
 		}
 	}

@@ -716,7 +716,7 @@ func (r *ProviderReconciler) writeStatus(ctx context.Context, p *pass) error {
 		return nil
 	}
 	if err := r.applyStatus(ctx, in); err != nil {
-		if !apierrors.IsInvalid(err) {
+		if !isRejectedStatus(err) {
 			return err
 		}
 		if err := r.applyStatusWithoutRejectedSources(ctx, p, err); err != nil {
@@ -726,6 +726,15 @@ func (r *ProviderReconciler) writeStatus(ctx context.Context, p *pass) error {
 	p.stored = *in.Status.DeepCopy()
 
 	return nil
+}
+
+// isRejectedStatus reports whether the API server refused the status for its
+// content. Server-side apply rejects duplicate keys in a set or map list
+// before validation, and reports that as an internal error rather than as
+// invalid, so it is told apart from a transient failure by its message.
+func isRejectedStatus(err error) bool {
+	return apierrors.IsInvalid(err) ||
+		(apierrors.IsInternalError(err) && strings.Contains(err.Error(), "duplicate entries for key"))
 }
 
 // settleConditions makes the conditions comparable with the stored ones. A
