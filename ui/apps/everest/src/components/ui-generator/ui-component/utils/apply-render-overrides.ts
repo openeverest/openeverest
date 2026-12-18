@@ -24,6 +24,19 @@ export const applyRenderOverrides = (
 ): MappedFieldProps => {
   if (!overrides) return props;
   const { accessibleName, autoFocus } = overrides;
+  if (props.selectFieldProps) {
+    return {
+      ...props,
+      selectFieldProps: {
+        ...props.selectFieldProps,
+        autoFocus,
+        SelectDisplayProps: {
+          ...props.selectFieldProps.SelectDisplayProps,
+          'aria-label': accessibleName,
+        },
+      },
+    };
+  }
   return {
     ...props,
     textFieldProps: {

@@ -12,25 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// TODO refactoring recheck chain of number fields changes, perhaps there is a more beautiful conversion method (could potentially be changed with an upgrade to mui-7 or older)
-export const coerceNumberInputValue = (value: unknown): unknown => {
-  if (value === undefined || value === null || value === '') {
-    return '';
-  }
+const FIELD_NAMES: Partial<Record<string, string>> = {
+  key: 'Key',
+  value: 'Value',
+};
 
-  if (typeof value === 'number') {
-    return value;
-  }
-
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return '';
-    }
-
-    const parsed = Number(trimmed);
-    return Number.isNaN(parsed) ? value : parsed;
-  }
-
-  return value;
+export const Messages = {
+  add: 'Add',
+  incompatibleList:
+    "The saved value doesn't match this list's item type. It is kept unchanged.",
+  remove: (row: number) => `Remove ${row}`,
+  // A row field without a label is named after what it holds in the row.
+  fieldName: (key: string) => FIELD_NAMES[key] ?? key,
 };

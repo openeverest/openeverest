@@ -172,7 +172,7 @@ export interface paths {
          *     An item that names a preset and leaves a keyed param out, such as before a name is typed, is answered from grants alone: the preset is not read. It is `none` when no copy can be allowed, and `some` otherwise, never `all`, because what a copy needs depends on the preset's spec. It lists no `conditions`: the bound item, with a `name`, answers the copy's decision and conditions.
          *     An item about a list asks whether the list may show anything, never whether one row is visible, which the list response decides: an item binding a row's params, such as `listInstances` with `name`, is answered `decision: error` with reason `InvalidRequest`.
          *     An operation refused to a plugin's delegated token whatever the user holds, such as `getWhoAmI`, is `denied` with `PluginTokenDenied` and no `required`.
-         *     An item the server can't answer, such as one naming an unknown operation or param, is answered in place with `decision: error`; the others are answered as usual.
+         *     An item the server can't answer is answered in place with `decision: error`; the others are answered as usual. One naming an operation, param or `expand` this server does not know has reason `NotImplemented`, so a client newer than the server can tell it apart from a mistake of its own.
          *     Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
          *
          *     *Example:* a caller with `instances:create` on `prod/dev/*`, `backups:create` on `prod/dev/team-*` and no `restores:create`:
@@ -1410,7 +1410,7 @@ export interface components {
                 [key: string]: string;
             };
             /**
-             * @description Reserved: every value is answered in place with `decision: error` and reason `InvalidRequest`. A client that needs an answer for each namespace lists the namespaces the caller may read (`listNamespaces`, filtered by `namespaces:read`) and asks one item per namespace.
+             * @description Reserved: every value is answered in place with `decision: error` and reason `NotImplemented`. A client that needs an answer for each namespace lists the namespaces the caller may read (`listNamespaces`, filtered by `namespaces:read`) and asks one item per namespace.
              *     At most 4 items of a request may set it.
              * @example namespace
              */
@@ -1484,9 +1484,11 @@ export interface components {
         /** @description Why an item could not be answered. */
         SelfAccessReviewError: {
             /**
-             * @description `InvalidRequest` for an item the server can't interpret, such as an unknown operation or param, or an `expand` it does not support: asking again unchanged gets the same answer.
-             *     Any other reason is a failure to answer, which may succeed if asked again: `NotImplemented` for an item this version of the server does not answer yet, `Unavailable` when an object the answer depends on, such as a preset, could not be read, or `InternalError` when the policy could not be evaluated. It is never a denial: a client renders what the item asks about as unknown, and asks again.
-             * @example InvalidRequest
+             * @description `InvalidRequest` for an item no version of the server answers, such as a list item binding a row's params: the client is wrong, and asking again unchanged gets the same answer.
+             *     `NotImplemented` for an item this version of the server does not answer, such as one naming an operation, param or `expand` it does not know: a newer server may answer it, and asking this one again gets the same answer.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `Unavailable` when an object the answer depends on, such as a preset, could not be read, or `InternalError` when the policy could not be evaluated.
+             *     No reason is a denial: a client renders what the item asks about as unknown.
+             * @example NotImplemented
              */
             reason: string;
             /** @example unknown operation "deleteBackups" */
@@ -3464,6 +3466,27 @@ export interface components {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -4891,6 +4914,27 @@ export interface components {
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -5187,6 +5231,18 @@ export interface components {
                  *     omits Spec.Version.
                  */
                 defaultVersion?: string;
+                /**
+                 * @description Lifecycle declares the lifecycle operations supported by the provider.
+                 *     Unset means the provider cannot stop Instances, and Instances asking
+                 *     to stop are rejected.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description Stop declares that the provider can stop and start Instances through
+                     *     Instance.spec.lifecycle.runPolicy.
+                     */
+                    stop?: Record<string, never>;
+                };
                 /**
                  * @description Monitoring is the provider's monitoring contract: the operator-native
                  *     integrations it renders itself and what each component type exposes.
@@ -6682,6 +6738,27 @@ export interface components {
                  * @enum {string}
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
+                /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
                 /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
