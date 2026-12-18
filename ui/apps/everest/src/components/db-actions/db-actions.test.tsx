@@ -17,7 +17,9 @@ import { Instance } from 'shared-types/api.types';
 import { DbActions } from './db-actions';
 
 const mocks = vi.hoisted(() => ({
-  review: { isAllowed: false },
+  review: { isAllowed: false, isLoading: false },
+  backups: { data: [] as unknown[], isLoading: false },
+  plugins: { plugins: [] as unknown[] },
   reviewRequest: vi.fn(),
   actions: {
     openRestoreDialog: false,
@@ -43,7 +45,7 @@ vi.mock('hooks/api/db-instance', () => ({
   useDbInstanceActions: () => mocks.actions,
 }));
 vi.mock('hooks/api/backups/useBackups', () => ({
-  useBackupsList: () => ({ data: [] }),
+  useBackupsList: () => mocks.backups,
 }));
 vi.mock('hooks/api/restores/useCanRestore', () => ({
   useCanRestore: () => false,
@@ -55,7 +57,7 @@ vi.mock('hooks/api/useClusterName', () => ({
   useClusterName: () => 'main',
 }));
 vi.mock('contexts/plugins', () => ({
-  usePlugins: () => ({ plugins: [] }),
+  usePlugins: () => mocks.plugins,
 }));
 vi.mock('./db-actions-modals', () => ({
   default: () => null,
@@ -70,16 +72,17 @@ const dbInstance: Instance = {
 
 describe('DbActions', () => {
   beforeEach(() => {
-    mocks.review = { isAllowed: false };
+    mocks.review = { isAllowed: false, isLoading: false };
+    mocks.backups = { data: [], isLoading: false };
+    mocks.plugins = { plugins: [] };
     mocks.reviewRequest.mockReset();
     mocks.actions.handleDeleteDbInstance.mockReset();
   });
 
-  it('hides delete when the exact instance is not allowed', () => {
+  it('renders no menu when the user may do nothing with the instance', () => {
     render(<DbActions dbInstance={dbInstance} />);
-    fireEvent.click(screen.getByTestId('actions-menu-button'));
 
-    expect(screen.queryByTestId('orders-db-delete')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('actions-menu-button')).not.toBeInTheDocument();
     expect(mocks.reviewRequest).toHaveBeenCalledWith({
       operation: 'deleteInstance',
       params: {
@@ -90,8 +93,43 @@ describe('DbActions', () => {
     });
   });
 
+  it('renders no Actions button on the instance page when nothing is allowed', () => {
+    render(<DbActions dbInstance={dbInstance} showStatusActions />);
+
+    expect(screen.queryByTestId('actions-button')).not.toBeInTheDocument();
+  });
+
+  it('holds a disabled trigger while the reviews are pending', () => {
+    mocks.review = { isAllowed: false, isLoading: true };
+    render(<DbActions dbInstance={dbInstance} />);
+
+    expect(screen.getByTestId('actions-menu-button')).toBeDisabled();
+  });
+
+  it('opens a menu with only a plugin action', () => {
+    mocks.plugins = {
+      plugins: [
+        {
+          name: 'proxysql',
+          extensions: [
+            {
+              type: 'clusterAction',
+              label: 'Add ProxySQL',
+              component: () => null,
+            },
+          ],
+        },
+      ],
+    };
+    render(<DbActions dbInstance={dbInstance} />);
+    fireEvent.click(screen.getByTestId('actions-menu-button'));
+
+    expect(screen.getByTestId('orders-db-plugin-proxysql')).toBeInTheDocument();
+    expect(screen.queryByTestId('orders-db-delete')).not.toBeInTheDocument();
+  });
+
   it('opens the allowed delete action', () => {
-    mocks.review = { isAllowed: true };
+    mocks.review = { isAllowed: true, isLoading: false };
     render(<DbActions dbInstance={dbInstance} />);
     fireEvent.click(screen.getByTestId('actions-menu-button'));
     fireEvent.click(screen.getByTestId('orders-db-delete'));
