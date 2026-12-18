@@ -17,13 +17,9 @@ package rbac
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
@@ -109,67 +105,4 @@ func TestEnforce_DelegatedToken(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
-}
-
-func TestGetUserPermissions_DelegatedTokenReportsDeclaredOnly(t *testing.T) {
-	t.Parallel()
-
-	user := rbac.User{
-		Subject:          "bob",
-		Kind:             rbac.PrincipalDelegated,
-		Actor:            "plugin:main/sql-explorer",
-		ActorPermissions: []plugintoken.Permission{{Verb: rbac.ActionRead, Resource: rbac.ResourceInstances}},
-	}
-	ctx := testUserContext(user)
-	policy := newPolicy(
-		"p, role:dev, instances, read, prod/*/*",
-		"p, role:dev, instances, delete, prod/*/*",
-		"g, bob, role:dev",
-	)
-	enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
-	require.NoError(t, err)
-	next := &handlers.MockHandler{}
-	next.On("GetUserPermissions", mock.Anything).Return(&api.UserPermissions{Enabled: true}, nil)
-	h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
-
-	perms, err := h.GetUserPermissions(ctx)
-	require.NoError(t, err)
-
-	require.NotNil(t, perms.Permissions)
-	assert.Equal(t, [][]string{{"bob", "instances", "read", "prod/*/*"}}, *perms.Permissions)
-}
-
-// An admin's rows grant "*" actions; the report narrows them to what the
-// plugin declared instead of dropping them.
-func TestGetUserPermissions_DelegatedTokenNarrowsWildcards(t *testing.T) {
-	t.Parallel()
-
-	user := rbac.User{
-		Subject: "bob",
-		Kind:    rbac.PrincipalDelegated,
-		Actor:   "plugin:main/sql-explorer",
-		ActorPermissions: []plugintoken.Permission{
-			{Verb: rbac.ActionRead, Resource: rbac.ResourceInstances},
-			{Verb: rbac.ActionReadConnection, Resource: rbac.ResourceInstances},
-		},
-	}
-	ctx := testUserContext(user)
-	policy := newPolicy("p, role:ops, instances, *, prod/*/*", "p, role:ops, *, read, staging/*/*", "g, bob, role:ops")
-	enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
-	require.NoError(t, err)
-	next := &handlers.MockHandler{}
-	next.On("GetUserPermissions", mock.Anything).Return(&api.UserPermissions{Enabled: true}, nil)
-	h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
-
-	perms, err := h.GetUserPermissions(ctx)
-	require.NoError(t, err)
-
-	require.NotNil(t, perms.Permissions)
-	assert.ElementsMatch(t, [][]string{
-		{"bob", "instances", "read", "prod/*/*"},
-		{"bob", "instances", "read-connection", "prod/*/*"},
-		{"bob", "instances", "read", "staging/*/*"},
-	},
-		*perms.Permissions,
-	)
 }

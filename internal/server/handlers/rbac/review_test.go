@@ -276,7 +276,7 @@ func TestReview(t *testing.T) {
 		// Operations open to every authenticated caller.
 		{
 			name:      "an operation that needs no grant",
-			operation: "getUserPermissions",
+			operation: "getSettings",
 			want:      allowed(),
 		},
 

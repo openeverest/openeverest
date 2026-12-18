@@ -325,9 +325,9 @@ func TestRevisionFollowsSubjectKind(t *testing.T) {
 	user := User{Subject: "alice"}
 	plugin := delegated("alice", plugintoken.Permission{Resource: ResourceInstances, Verb: ActionRead})
 
-	grants, err := a.Grants(t.Context(), plugin)
+	grants, err := a.snapshot(t.Context()).grants(plugin)
 	require.NoError(t, err)
-	userGrants, err := a.Grants(t.Context(), user)
+	userGrants, err := a.snapshot(t.Context()).grants(user)
 	require.NoError(t, err)
 	require.Equal(t, userGrants, grants, "the token holds what its user does")
 
