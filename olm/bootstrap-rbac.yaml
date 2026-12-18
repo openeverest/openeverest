@@ -1,0 +1,116 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: everest-controller-bootstrap
+  namespace: system
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+      - secrets
+    verbs:
+      - create
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: everest-controller-bootstrap
+  namespace: system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: everest-controller-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: everest-controller-manager
+    namespace: system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: openeverest-plugin-hub-installer
+rules:
+  - apiGroups:
+      - "*"
+    resources:
+      - "*"
+    verbs:
+      - "*"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: openeverest-plugin-hub-installer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: openeverest-plugin-hub-installer
+subjects:
+  - kind: ServiceAccount
+    name: openeverest-plugin-hub-installer
+    namespace: system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: everest-controller-builtin-manifests
+rules:
+  - apiGroups:
+      - admissionregistration.k8s.io
+    resources:
+      - validatingadmissionpolicies
+      - validatingadmissionpolicybindings
+    verbs:
+      - create
+      - get
+  - apiGroups:
+      - admissionregistration.k8s.io
+    resourceNames:
+      - lifecycle-actor-authoring.openeverest.io
+      - lifecycle-event-authoring.openeverest.io
+      - monitoringdestination-in-use.monitoring.openeverest.io
+      - secret-in-use.openeverest.io
+      - secret-reference.openeverest.io
+    resources:
+      - validatingadmissionpolicies
+      - validatingadmissionpolicybindings
+    verbs:
+      - patch
+  - apiGroups:
+      - admissionregistration.k8s.io
+    resourceNames:
+      - secret-in-use.openeverest.io
+    resources:
+      - validatingadmissionpolicybindings
+    verbs:
+      - delete
+  - apiGroups:
+      - backup.openeverest.io
+    resources:
+      - backupstorageclasses
+    verbs:
+      - create
+      - get
+  - apiGroups:
+      - backup.openeverest.io
+    resourceNames:
+      - s3
+    resources:
+      - backupstorageclasses
+    verbs:
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: everest-controller-builtin-manifests
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: everest-controller-builtin-manifests
+subjects:
+  - kind: ServiceAccount
+    name: everest-controller-manager
+    namespace: system

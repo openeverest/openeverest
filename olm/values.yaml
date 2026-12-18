@@ -1,0 +1,32 @@
+telemetry:
+  enabled: false
+
+controller:
+  replicas: 1
+
+server:
+  image:
+    pullPolicy: IfNotPresent
+
+plugins:
+  hub:
+    enabled: true
+
+plugin-hub:
+  installer:
+    enabled: true
+
+pmm:
+  enabled: false
+
+pmm3:
+  enabled: false
+
+kube-state-metrics:
+  enabled: false
+
+monitoring:
+  enabled: false
+
+upgrade:
+  preflightChecks: false
