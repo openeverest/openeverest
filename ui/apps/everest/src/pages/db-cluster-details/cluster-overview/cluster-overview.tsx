@@ -33,6 +33,9 @@ import { areInstanceEditsBlocked } from 'utils/instance-gating';
 import { usePlugins } from 'contexts/plugins';
 import type { ClusterCardExtension } from '@openeverest/plugin-sdk';
 import PluginErrorBoundary from 'components/plugin-host/PluginErrorBoundary';
+import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
+import { useClusterName } from 'hooks/api/useClusterName';
 
 export const ClusterOverview = () => {
   const {
@@ -52,6 +55,20 @@ export const ClusterOverview = () => {
   );
 
   const handleCloseModal = useCallback(() => setEditingSectionKey(null), []);
+  const cluster = useClusterName();
+  const updateReview = useOperationReview(
+    {
+      operation: 'updateInstance',
+      params: {
+        cluster,
+        namespace,
+        instance: instance?.metadata?.name,
+      },
+    },
+    { enabled: Boolean(instance?.metadata?.name) }
+  );
+  const { preflight: preflightEdit, isPreflighting } =
+    useOperationReviewPreflight(updateReview);
 
   // Collect plugin clusterCard extensions.
   const { plugins } = usePlugins();
@@ -104,6 +121,7 @@ export const ClusterOverview = () => {
           const section = sections[card.key];
           const editable =
             !actionsBlocked &&
+            updateReview.canOpenForm &&
             !!section &&
             isSectionEditable(section, FormMode.Edit);
           return (
@@ -112,7 +130,14 @@ export const ClusterOverview = () => {
               card={card}
               loading={isLoading}
               editable={editable}
-              onEdit={() => setEditingSectionKey(card.key)}
+              editDisabled={isPreflighting}
+              onEdit={() =>
+                preflightEdit((freshReview) => {
+                  if (freshReview.canOpenForm) {
+                    setEditingSectionKey(card.key);
+                  }
+                })
+              }
             />
           );
         })}

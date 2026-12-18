@@ -91,10 +91,26 @@ vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
     return {
       allNamespaces: ['team-a'],
       authorizedNamespaces: allowed ? ['team-a'] : [],
+      namespaceReviews: [
+        {
+          namespace: 'team-a',
+          review: {
+            isAllowed: allowed,
+            canOpenForm: allowed,
+          },
+        },
+      ],
       isLoading: rbacMocks.permissions.isPermissionsLoading,
       isError: false,
     };
   },
+}));
+vi.mock('hooks/api/self-access-reviews/useOperationReviewPreflight', () => ({
+  useOperationReviewsPreflight: () => ({
+    preflight: vi.fn(),
+    isPreflighting: false,
+    preflightError: null,
+  }),
 }));
 vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
   isOperationReviewAvailable: (review: { isAllowed: boolean }) =>

@@ -16,7 +16,12 @@ import { MenuItem } from '@mui/material';
 import { Delete, Edit } from '@mui/icons-material';
 import { MonitoringDestinationPermissions } from 'components/monitoring-destination-modal';
 import TableActionsMenu from 'components/table-actions-menu';
-import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import {
+  isOperationReviewAvailable,
+  useOperationReview,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewsPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { MonitoringDestinationState } from 'shared-types/monitoring-destinations.types';
 import { Messages } from './monitoring-destinations.messages';
@@ -54,6 +59,14 @@ export const MonitoringDestinationRowActions = ({
       },
     },
   ]);
+  const classesReview = useOperationReview({
+    operation: 'listMonitoringClasses',
+    params: { cluster },
+  });
+  const { preflight, isPreflighting } = useOperationReviewsPreflight([
+    updateReview,
+    classesReview,
+  ]);
   // Core is already deleting it; nothing left to change.
   if (row.status.state === MonitoringDestinationState.Deleting) {
     return <TableActionsMenu menuItems={[]} />;
@@ -64,7 +77,20 @@ export const MonitoringDestinationRowActions = ({
         ...(permissions.updateNamespaces.includes(row.namespace) &&
         updateReview.canOpenForm
           ? [
-              <MenuItem key="edit" onClick={() => onEdit(row)}>
+              <MenuItem
+                key="edit"
+                disabled={isPreflighting}
+                onClick={() =>
+                  preflight(([freshUpdateReview, freshClassesReview]) => {
+                    if (
+                      freshUpdateReview.canOpenForm &&
+                      isOperationReviewAvailable(freshClassesReview)
+                    ) {
+                      onEdit(row);
+                    }
+                  })
+                }
+              >
                 <Edit /> {Messages.edit}
               </MenuItem>,
             ]

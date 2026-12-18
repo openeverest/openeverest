@@ -37,6 +37,8 @@ interface BackupActionButtonsParams {
     canDelete: boolean;
   };
   isDeleting?: boolean;
+  isPreflightingRestore?: boolean;
+  isPreflightingCreateCluster?: boolean;
 }
 
 // Row-level backup actions: restore in place, clone into a new DB, and delete.
@@ -46,6 +48,8 @@ export const getBackupActionButtons = ({
   handlers,
   permissions,
   isDeleting = false,
+  isPreflightingRestore = false,
+  isPreflightingCreateCluster = false,
 }: BackupActionButtonsParams) => {
   const backupName = row.original.metadata?.name ?? '';
   const backupState = getBackupState(row.original);
@@ -55,7 +59,9 @@ export const getBackupActionButtons = ({
       ? [
           <MenuItem
             key="restore"
-            disabled={backupState !== BackupStatus.SUCCEEDED}
+            disabled={
+              backupState !== BackupStatus.SUCCEEDED || isPreflightingRestore
+            }
             onClick={() => handlers.onRestore(backupName)}
             sx={{ m: 0, gap: 1, px: 2, py: '10px' }}
           >
@@ -67,7 +73,10 @@ export const getBackupActionButtons = ({
       ? [
           <MenuItem
             key="restore-to-new"
-            disabled={backupState !== BackupStatus.SUCCEEDED}
+            disabled={
+              backupState !== BackupStatus.SUCCEEDED ||
+              isPreflightingCreateCluster
+            }
             onClick={() => handlers.onRestoreToNewDb(backupName)}
             sx={{ m: 0, gap: 1, px: 2, py: '10px' }}
           >

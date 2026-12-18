@@ -33,6 +33,8 @@ export const rowSx: SxProps<Theme> = {
   border: (theme) => `1px solid ${theme.palette.divider}`,
   textDecoration: 'none',
   color: 'inherit',
+  width: '100%',
+  textAlign: 'left',
   transition: 'border-color 0.15s, background-color 0.15s',
   '&:hover': {
     borderColor: (theme) => theme.palette.primary.main,

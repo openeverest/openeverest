@@ -13,9 +13,10 @@
 // limitations under the License.
 
 import { Box, Button } from '@mui/material';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { resolveProviderDisplay } from 'components/provider-identity';
 import { usePrefetchPresets } from 'hooks/api/instance-presets';
+import { useCreateInstancePreflight } from 'hooks/api/self-access-reviews/useCreateInstancePreflight';
 import type { ProviderPickerProps } from '../provider-picker.types';
 import { buttonSx, rowSx } from './provider-buttons.constants';
 
@@ -27,6 +28,8 @@ export const ProviderButtons = ({
   getProviderMeta,
 }: ProviderPickerProps) => {
   const prefetchPresets = usePrefetchPresets();
+  const navigate = useNavigate();
+  const { preflight, isPreflighting } = useCreateInstancePreflight();
 
   return (
     <Box sx={rowSx}>
@@ -39,9 +42,14 @@ export const ProviderButtons = ({
           <Button
             key={name}
             data-testid={`provider-tile-${name}`}
-            component={Link}
-            to="/databases/new"
-            state={{ selectedDbProvider: provider }}
+            disabled={isPreflighting}
+            onClick={() =>
+              preflight(() =>
+                navigate('/databases/new', {
+                  state: { selectedDbProvider: provider },
+                })
+              )
+            }
             onMouseEnter={() => prefetchPresets(provider)}
             onFocus={() => prefetchPresets(provider)}
             variant="outlined"

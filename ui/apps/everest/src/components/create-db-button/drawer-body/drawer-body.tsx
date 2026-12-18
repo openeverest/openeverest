@@ -12,20 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Box } from '@mui/material';
-import { Link } from 'react-router-dom';
+import { Box, ButtonBase } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
 import {
   ProviderIdentity,
   resolveProviderDisplay,
 } from 'components/provider-identity';
 import { useExtensionCatalog } from 'hooks/api/extension-catalog';
 import { usePrefetchPresets } from 'hooks/api/instance-presets';
+import { useCreateInstancePreflight } from 'hooks/api/self-access-reviews/useCreateInstancePreflight';
 import type { DrawerBodyProps } from './drawer-body.types';
 import { listSx, rowSx } from './drawer-body.constants';
 
 export const DrawerBody = ({ providers, onClose }: DrawerBodyProps) => {
   const { getProviderMeta } = useExtensionCatalog();
   const prefetchPresets = usePrefetchPresets();
+  const navigate = useNavigate();
+  const { preflight, isPreflighting } = useCreateInstancePreflight();
 
   return (
     <Box role="list" sx={listSx}>
@@ -38,10 +41,16 @@ export const DrawerBody = ({ providers, onClose }: DrawerBodyProps) => {
           <Box role="listitem" key={name}>
             <Box
               data-testid={`add-db-cluster-button-${name}`}
-              component={Link}
-              to="/databases/new"
-              state={{ selectedDbProvider: provider }}
-              onClick={onClose}
+              component={ButtonBase}
+              disabled={isPreflighting}
+              onClick={() =>
+                preflight(() => {
+                  onClose();
+                  navigate('/databases/new', {
+                    state: { selectedDbProvider: provider },
+                  });
+                })
+              }
               onMouseEnter={() => prefetchPresets(provider)}
               onFocus={() => prefetchPresets(provider)}
               sx={rowSx}

@@ -28,6 +28,7 @@ import { ArrowDropDownIcon } from '@mui/x-date-pickers/icons';
 import { useNavigate } from 'react-router-dom';
 import { useProviders } from 'hooks/api/providers';
 import { usePrefetchPresets } from 'hooks/api/instance-presets';
+import { useCreateInstancePreflight } from 'hooks/api/self-access-reviews/useCreateInstancePreflight';
 import { Messages } from './create-db-button.messages';
 import {
   buttonSx,
@@ -48,19 +49,22 @@ export const CreateDbButton = () => {
   const { data: providers = [], isLoading: providersLoading } = useProviders();
   const navigate = useNavigate();
   const prefetchPresets = usePrefetchPresets();
+  const { preflight, isPreflighting } = useCreateInstancePreflight();
 
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (providers.length > 1) {
-      event.stopPropagation();
-      setDrawerOpen(true);
-    } else {
-      prefetchPresets(providers[0]);
-      navigate('/databases/new', {
-        state: {
-          selectedDbProvider: providers[0],
-        },
-      });
-    }
+    event.stopPropagation();
+    preflight(() => {
+      if (providers.length > 1) {
+        setDrawerOpen(true);
+      } else {
+        prefetchPresets(providers[0]);
+        navigate('/databases/new', {
+          state: {
+            selectedDbProvider: providers[0],
+          },
+        });
+      }
+    });
   };
 
   const closeDrawer = () => {
@@ -97,6 +101,7 @@ export const CreateDbButton = () => {
         providers.length > 1 ? (drawerOpen ? 'true' : 'false') : undefined
       }
       onClick={handleClick}
+      disabled={isPreflighting}
       endIcon={providers.length > 1 && <ArrowDropDownIcon />}
     >
       {Messages.createDatabase}

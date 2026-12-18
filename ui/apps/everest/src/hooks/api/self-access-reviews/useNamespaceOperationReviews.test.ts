@@ -56,6 +56,13 @@ vi.mock(
     },
   })
 );
+vi.mock('hooks/api/self-access-reviews/useOperationReviewPreflight', () => ({
+  useOperationReviewsPreflight: () => ({
+    preflight: vi.fn(),
+    isPreflighting: false,
+    preflightError: null,
+  }),
+}));
 
 // listInstances with only a namespace leaves the instance unbound, so the
 // server answers each namespace with a scope.

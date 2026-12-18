@@ -29,8 +29,21 @@ vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
   useNamespaceOperationReviews: () => ({
     allNamespaces: ['team-a'],
     authorizedNamespaces: ['team-a'],
+    namespaceReviews: [
+      {
+        namespace: 'team-a',
+        review: { isAllowed: true, canOpenForm: true },
+      },
+    ],
     isLoading: false,
     isError: false,
+  }),
+}));
+vi.mock('hooks/api/self-access-reviews/useOperationReviewPreflight', () => ({
+  useOperationReviewsPreflight: () => ({
+    preflight: vi.fn(),
+    isPreflighting: false,
+    preflightError: null,
   }),
 }));
 

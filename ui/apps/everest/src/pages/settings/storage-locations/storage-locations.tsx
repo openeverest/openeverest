@@ -35,7 +35,8 @@ type ModalState = { target?: BackupStorageTarget } | undefined;
 
 export const StorageLocations = () => {
   const { rows, isDenied, isLoading, isError } = useStorageLocationRows();
-  const { createNamespaces } = useBackupStoragePermissions();
+  const { createNamespaces, preflightCreate, isCreatePreflighting } =
+    useBackupStoragePermissions();
   const { mutate: deleteStorage, isPending: isDeleting } =
     useDeleteBackupStorage();
   const [deletion, setDeletion] = useState<BackupStorageRow>();
@@ -80,7 +81,14 @@ export const StorageLocations = () => {
               startIcon={<Add />}
               data-testid="add-backup-storage"
               variant="outlined"
-              onClick={() => setModal({})}
+              disabled={isCreatePreflighting}
+              onClick={() =>
+                preflightCreate((freshNamespaces) => {
+                  if (freshNamespaces.length > 0) {
+                    setModal({});
+                  }
+                })
+              }
             >
               {Messages.add}
             </Button>

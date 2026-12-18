@@ -71,4 +71,6 @@ export interface MonitoringDestinationPermissions {
   createNamespaces: string[];
   updateNamespaces: string[];
   deleteNamespaces: string[];
+  preflightCreate: (onAvailable: (freshNamespaces: string[]) => void) => void;
+  isCreatePreflighting: boolean;
 }

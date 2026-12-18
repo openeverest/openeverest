@@ -88,5 +88,8 @@ export const namespaceReviews = ({
       allNamespaces.length > 0 && denied.length === allNamespaces.length,
     isLoading,
     isError: unknown.length > 0,
+    preflight: () => undefined,
+    isPreflighting: false,
+    preflightError: null,
   };
 };

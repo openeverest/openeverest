@@ -63,6 +63,13 @@ vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
     isError: false,
   }),
 }));
+vi.mock('hooks/api/self-access-reviews/useOperationReviewPreflight', () => ({
+  useOperationReviewsPreflight: () => ({
+    preflight: vi.fn(),
+    isPreflighting: false,
+    preflightError: null,
+  }),
+}));
 
 vi.mock('hooks/api/monitoring-classes', async (importOriginal) => {
   const classes = {

@@ -44,6 +44,13 @@ vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
     return mocks.reviews;
   },
 }));
+vi.mock('hooks/api/self-access-reviews/useOperationReviewPreflight', () => ({
+  useOperationReviewsPreflight: () => ({
+    preflight: vi.fn(),
+    isPreflighting: false,
+    preflightError: null,
+  }),
+}));
 
 describe('useCanCreateClusterFromBackup', () => {
   beforeEach(() => {
@@ -78,7 +85,9 @@ describe('useCanCreateClusterFromBackup', () => {
       useCanCreateClusterFromBackup('team-a', 'orders-db')
     );
 
-    expect(result.current).toBe(true);
+    expect(result.current).toEqual(
+      expect.objectContaining({ canCreateClusterFromBackup: true })
+    );
   });
 
   it('closes the clone flow when no target name is authorized', () => {
@@ -88,7 +97,9 @@ describe('useCanCreateClusterFromBackup', () => {
       useCanCreateClusterFromBackup('team-a', 'orders-db')
     );
 
-    expect(result.current).toBe(false);
+    expect(result.current).toEqual(
+      expect.objectContaining({ canCreateClusterFromBackup: false })
+    );
   });
 
   it('closes a scheduled clone when no target name can create backups', () => {
@@ -108,7 +119,9 @@ describe('useCanCreateClusterFromBackup', () => {
       })
     );
 
-    expect(result.current).toBe(false);
+    expect(result.current).toEqual(
+      expect.objectContaining({ canCreateClusterFromBackup: false })
+    );
   });
 
   it('keeps a scheduled clone open when some target names meet the condition', () => {
@@ -128,7 +141,9 @@ describe('useCanCreateClusterFromBackup', () => {
       })
     );
 
-    expect(result.current).toBe(true);
+    expect(result.current).toEqual(
+      expect.objectContaining({ canCreateClusterFromBackup: true })
+    );
   });
 
   it('fails closed when the review is not a scope answer', () => {
@@ -138,7 +153,9 @@ describe('useCanCreateClusterFromBackup', () => {
       useCanCreateClusterFromBackup('team-a', 'orders-db')
     );
 
-    expect(result.current).toBe(false);
+    expect(result.current).toEqual(
+      expect.objectContaining({ canCreateClusterFromBackup: false })
+    );
   });
 
   it('requires every inherited monitoring destination to be readable', () => {
@@ -154,7 +171,9 @@ describe('useCanCreateClusterFromBackup', () => {
       })
     );
 
-    expect(result.current).toBe(false);
+    expect(result.current).toEqual(
+      expect.objectContaining({ canCreateClusterFromBackup: false })
+    );
     expect(mocks.reviewRequests).toHaveBeenCalledWith(
       [
         {
