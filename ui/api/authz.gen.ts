@@ -17,6 +17,7 @@ export type ReviewOperation =
   | 'createInstance'
   | 'createInstancePreset'
   | 'createMonitoringDestination'
+  | 'createPlugin'
   | 'createRestore'
   | 'createSecret'
   | 'createSelfAccessReview'
@@ -88,6 +89,7 @@ export type ReviewOperation =
 
 /** The pseudo-operations: actions with no endpoint of their own. */
 export const pseudoOperations = [
+  'createPlugin',
   'readEvents',
   'usePlugin',
   'useSecret',
@@ -140,6 +142,10 @@ export interface ReviewParams {
   createMonitoringDestination: {
     cluster?: string;
     namespace?: string;
+    name?: string;
+  };
+  createPlugin: {
+    cluster?: string;
     name?: string;
   };
   createRestore: {
@@ -483,6 +489,7 @@ export const objectParamPaths: {
     namespace: ['metadata', 'namespace'],
     name: ['metadata', 'name'],
   },
+  createPlugin: {},
   createRestore: {
     namespace: ['metadata', 'namespace'],
     instance: ['spec', 'instanceRef', 'name'],
