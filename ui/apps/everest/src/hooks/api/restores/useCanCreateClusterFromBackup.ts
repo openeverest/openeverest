@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewsPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useClusterName } from 'hooks/api/useClusterName';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
 
@@ -23,6 +24,27 @@ interface CanCreateClusterFromBackupOptions {
 
 const BACKUP_STORAGES_FIELD = 'spec.backup.storages';
 const NO_DESTINATIONS: string[] = [];
+
+const canCreateFromReviews = (
+  reviews: ReturnType<typeof useOperationReviews>,
+  hasSchedules: boolean | undefined
+) => {
+  const [review, ...destinationReviews] = reviews;
+  const canReadDestinations = destinationReviews.every(
+    (destinationReview) => destinationReview.isAllowed
+  );
+  const hasSchedulableName = !review.answer?.conditions?.some(
+    (condition) =>
+      condition.field === BACKUP_STORAGES_FIELD && condition.scope === 'none'
+  );
+
+  return (
+    canReadDestinations &&
+    review.answerKind === 'scope' &&
+    (review.scope === 'all' || review.scope === 'some') &&
+    (!hasSchedules || hasSchedulableName)
+  );
+};
 
 // A clone form has no target name yet, so the review answers a scope. `some`
 // means the user may choose a name the selected operation can authorize.
@@ -51,19 +73,20 @@ export const useCanCreateClusterFromBackup = (
   const reviews = useOperationReviews(requests, {
     enabled: Boolean(namespace && instanceName),
   });
-  const review = reviews[0];
-  const canReadDestinations = reviews
-    .slice(1)
-    .every((destinationReview) => destinationReview.isAllowed);
-  const hasSchedulableName = !review.answer?.conditions?.some(
-    (condition) =>
-      condition.field === BACKUP_STORAGES_FIELD && condition.scope === 'none'
-  );
+  const reviewPreflight = useOperationReviewsPreflight(reviews);
 
-  return (
-    canReadDestinations &&
-    review.answerKind === 'scope' &&
-    (review.scope === 'all' || review.scope === 'some') &&
-    (!options.hasSchedules || hasSchedulableName)
-  );
+  return {
+    canCreateClusterFromBackup: canCreateFromReviews(
+      reviews,
+      options.hasSchedules
+    ),
+    preflight: (onAvailable: () => void) =>
+      reviewPreflight.preflight((freshReviews) => {
+        if (canCreateFromReviews(freshReviews, options.hasSchedules)) {
+          onAvailable();
+        }
+      }),
+    isPreflighting: reviewPreflight.isPreflighting,
+    preflightError: reviewPreflight.preflightError,
+  };
 };

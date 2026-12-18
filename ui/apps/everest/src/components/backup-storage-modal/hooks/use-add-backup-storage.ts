@@ -20,7 +20,8 @@ import { useBackupStoragePermissions } from './use-backup-storage-permissions';
 // through the same dialog.
 export const useAddBackupStorage = (namespace: string) => {
   const [isOpen, setIsOpen] = useState(false);
-  const { createNamespaces } = useBackupStoragePermissions();
+  const { createNamespaces, preflightCreate, isCreatePreflighting } =
+    useBackupStoragePermissions();
   const modalProps: BackupStorageModalProps = {
     namespace,
     onClose: () => setIsOpen(false),
@@ -29,7 +30,13 @@ export const useAddBackupStorage = (namespace: string) => {
   return {
     canAdd: createNamespaces.includes(namespace),
     isOpen,
-    open: () => setIsOpen(true),
+    isOpening: isCreatePreflighting,
+    open: () =>
+      preflightCreate((freshNamespaces) => {
+        if (freshNamespaces.includes(namespace)) {
+          setIsOpen(true);
+        }
+      }),
     modalProps,
   };
 };

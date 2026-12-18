@@ -17,4 +17,5 @@ export interface EditIconButtonProps {
   label: string;
   onClick: () => void;
   dataTestId?: string;
+  disabled?: boolean;
 }

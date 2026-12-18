@@ -70,12 +70,19 @@ export const BackupsList = () => {
   const monitoringDestinations =
     getInstanceMonitoringDestinationNames(instance);
 
-  const canRestore = useCanRestore(namespace, instanceName);
-  const canCreateClusterFromBackup = useCanCreateClusterFromBackup(
-    namespace,
-    instanceName,
-    { hasSchedules, monitoringDestinations }
-  );
+  const {
+    canRestore,
+    preflight: preflightRestore,
+    isPreflighting: isPreflightingRestore,
+  } = useCanRestore(namespace, instanceName);
+  const {
+    canCreateClusterFromBackup,
+    preflight: preflightCreateCluster,
+    isPreflighting: isPreflightingCreateCluster,
+  } = useCanCreateClusterFromBackup(namespace, instanceName, {
+    hasSchedules,
+    monitoringDestinations,
+  });
 
   const { data: backups = [] } = useBackupsList(
     clusterName,
@@ -117,15 +124,19 @@ export const BackupsList = () => {
   };
 
   const handleRestoreBackup = (backupName: string) => {
-    setSelectedRestoreBackup(backupName);
-    setIsNewClusterMode(false);
-    setOpenRestoreModal(true);
+    preflightRestore(() => {
+      setSelectedRestoreBackup(backupName);
+      setIsNewClusterMode(false);
+      setOpenRestoreModal(true);
+    });
   };
 
   const handleRestoreToNewDbBackup = (backupName: string) => {
-    setSelectedRestoreBackup(backupName);
-    setIsNewClusterMode(true);
-    setOpenRestoreModal(true);
+    preflightCreateCluster(() => {
+      setSelectedRestoreBackup(backupName);
+      setIsNewClusterMode(true);
+      setOpenRestoreModal(true);
+    });
   };
 
   const handleConfirmDelete = (data: CustomConfirmDialogType) => {
@@ -317,6 +328,8 @@ export const BackupsList = () => {
               isDeleting:
                 deletingBackup &&
                 selectedBackup === (row.original.metadata?.name ?? ''),
+              isPreflightingRestore,
+              isPreflightingCreateCluster,
             })}
           />
         )}

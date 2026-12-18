@@ -22,6 +22,7 @@ import { getFormValuesFromCronExpression } from 'components/time-selection/time-
 import { ScheduleModalContext } from '../../backups.context';
 import { Messages } from './backups-list-table-header.messages';
 import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useClusterName } from 'hooks/api/useClusterName';
@@ -120,6 +121,8 @@ const ScheduledBackupsList = () => {
   );
   const canEditSchedule = updateReview.canOpenForm;
   const canDeleteSchedule = updateReview.isAllowed;
+  const { preflight: preflightEdit, isPreflighting } =
+    useOperationReviewPreflight(updateReview);
 
   return (
     <Stack
@@ -187,7 +190,14 @@ const ScheduledBackupsList = () => {
               {canEditSchedule && (
                 <IconButton
                   color="primary"
-                  onClick={() => handleEdit(item.name)}
+                  onClick={() =>
+                    preflightEdit((freshReview) => {
+                      if (freshReview.canOpenForm) {
+                        handleEdit(item.name);
+                      }
+                    })
+                  }
+                  disabled={isPreflighting}
                   data-testid="edit-schedule-button"
                 >
                   <EditOutlinedIcon />

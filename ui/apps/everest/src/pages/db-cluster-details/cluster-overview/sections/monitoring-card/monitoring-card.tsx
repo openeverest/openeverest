@@ -17,6 +17,7 @@ import { Stack } from '@mui/material';
 import { EditIconButton, OverviewCard } from '@percona/ui-lib';
 import { useMonitoringClassesForProvider } from 'hooks/api/monitoring-classes';
 import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { MonitoringClass } from 'shared-types/monitoring-destinations.types';
 import OverviewSection from '../../overview-section';
@@ -41,13 +42,16 @@ export const MonitoringCard = ({
   );
   const cluster = useClusterName();
   const instanceName = instance.metadata?.name;
-  const { canOpenForm: canUpdate } = useOperationReview(
+  const updateReview = useOperationReview(
     {
       operation: 'updateInstance',
       params: { cluster, namespace, instance: instanceName },
     },
     { enabled: Boolean(instanceName) }
   );
+  const canUpdate = updateReview.canOpenForm;
+  const { preflight, isPreflighting } =
+    useOperationReviewPreflight(updateReview);
   const { ready, entries } = useMemo(
     () => getMonitoringOverview(instance),
     [instance]
@@ -69,8 +73,15 @@ export const MonitoringCard = ({
             (classes.length > 0 || entries.length > 0) ? (
               <EditIconButton
                 dataTestId="monitoring-edit-button"
-                onClick={() => setEditing(true)}
+                onClick={() =>
+                  preflight((freshReview) => {
+                    if (freshReview.canOpenForm) {
+                      setEditing(true);
+                    }
+                  })
+                }
                 label={Messages.edit}
+                disabled={isPreflighting}
               />
             ) : undefined,
         }}

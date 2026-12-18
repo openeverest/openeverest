@@ -21,12 +21,14 @@ export const EditIconButton = ({
   label,
   onClick,
   dataTestId,
+  disabled = false,
 }: EditIconButtonProps) => (
   <IconButton
     data-testid={dataTestId}
     size="small"
     onClick={onClick}
     aria-label={label}
+    disabled={disabled}
   >
     <EditOutlinedIcon fontSize="small" />
   </IconButton>

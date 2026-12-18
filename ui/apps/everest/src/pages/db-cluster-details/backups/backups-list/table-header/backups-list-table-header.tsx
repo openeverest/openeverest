@@ -23,6 +23,7 @@ import { ExpandableSectionToggle } from 'components/expandable-section-toggle';
 import { BackupListTableHeaderProps } from './backups-list-table-header.types';
 import { Messages } from './backups-list-table-header.messages';
 import { useOperationReviews } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewsPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { useActiveBackupClass } from 'hooks/api/backup-classes/useBackupClasses';
 // TODO: v2 — uncomment when schedule limit checking is implemented
@@ -68,13 +69,13 @@ const BackupListTableHeader = ({
   // const disableScheduleBackups = noStoragesAvailable || scheduleLimitExceeded;
 
   const handleNowClick = (handleClose: () => void) => {
-    onNowClick();
     handleClose();
+    preflightBackup(() => onNowClick());
   };
 
   const handleScheduleClick = (handleClose: () => void) => {
-    onScheduleClick();
     handleClose();
+    preflightSchedule(() => onScheduleClick());
   };
 
   const handleShowSchedules = () => {
@@ -105,6 +106,20 @@ const BackupListTableHeader = ({
   ]);
   const canCreateBackup = backupReview.canOpenForm;
   const canUpdateSchedule = scheduleReview.canOpenForm;
+  const { preflight: preflightReviews, isPreflighting } =
+    useOperationReviewsPreflight([backupReview, scheduleReview]);
+  const preflightBackup = (onAvailable: () => void) =>
+    preflightReviews(([freshBackupReview]) => {
+      if (freshBackupReview.canOpenForm) {
+        onAvailable();
+      }
+    });
+  const preflightSchedule = (onAvailable: () => void) =>
+    preflightReviews(([, freshScheduleReview]) => {
+      if (freshScheduleReview.canOpenForm) {
+        onAvailable();
+      }
+    });
 
   return (
     <>
@@ -141,7 +156,7 @@ const BackupListTableHeader = ({
           <MenuButton
             matchAnchorWidth
             buttonProps={{
-              disabled: restoring,
+              disabled: restoring || isPreflighting,
             }}
             buttonText="Create backup"
             children={(handleClose) => [
@@ -151,6 +166,7 @@ const BackupListTableHeader = ({
                       key="now"
                       data-testid="now-menu-item"
                       onClick={() => handleNowClick(handleClose)}
+                      disabled={isPreflighting}
                     >
                       {Messages.now}
                     </MenuItem>,
@@ -162,6 +178,7 @@ const BackupListTableHeader = ({
                       key="schedule"
                       data-testid="schedule-menu-item"
                       onClick={() => handleScheduleClick(handleClose)}
+                      disabled={isPreflighting}
                     >
                       {Messages.schedule}
                     </MenuItem>,

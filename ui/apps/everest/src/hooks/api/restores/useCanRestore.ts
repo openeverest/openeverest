@@ -13,13 +13,14 @@
 // limitations under the License.
 
 import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useClusterName } from 'hooks/api/useClusterName';
 
 // Reviews an in-place restore from the instance's own data. The operation owns
 // the compound restore/create and backup/read requirements.
 export const useCanRestore = (namespace: string, instanceName: string) => {
   const cluster = useClusterName();
-  const { isAllowed } = useOperationReview(
+  const review = useOperationReview(
     {
       operation: 'createRestore',
       params: {
@@ -32,5 +33,17 @@ export const useCanRestore = (namespace: string, instanceName: string) => {
     { enabled: Boolean(namespace && instanceName) }
   );
 
-  return isAllowed;
+  const reviewPreflight = useOperationReviewPreflight(review);
+
+  return {
+    canRestore: review.isAllowed,
+    preflight: (onAvailable: () => void) =>
+      reviewPreflight.preflight((freshReview) => {
+        if (freshReview.isAllowed) {
+          onAvailable();
+        }
+      }),
+    isPreflighting: reviewPreflight.isPreflighting,
+    preflightError: reviewPreflight.preflightError,
+  };
 };

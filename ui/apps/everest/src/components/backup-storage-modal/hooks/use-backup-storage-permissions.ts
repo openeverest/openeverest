@@ -17,6 +17,7 @@ import {
   useOperationReview,
 } from 'hooks/api/self-access-reviews/useOperationReview';
 import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews/useNamespaceOperationReviews';
+import { useOperationReviewsPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStoragePermissions } from '../backup-storage-modal.types';
 
@@ -36,9 +37,29 @@ export const useBackupStoragePermissions = (): BackupStoragePermissions => {
   });
   const canReadClasses =
     isOperationReviewAvailable(classesReview) || classesReview.isError;
+  const reviewPreflight = useOperationReviewsPreflight([
+    ...createReview.namespaceReviews.map(({ review }) => review),
+    classesReview,
+  ]);
 
   return {
     createNamespaces: canReadClasses ? createReview.authorizedNamespaces : [],
+    preflightCreate: (onAvailable) =>
+      reviewPreflight.preflight((freshReviews) => {
+        const freshClassesReview = freshReviews[freshReviews.length - 1];
+        const freshNamespaces = createReview.namespaceReviews.flatMap(
+          ({ namespace }, index) =>
+            isOperationReviewAvailable(freshReviews[index]) ? [namespace] : []
+        );
+        if (
+          freshClassesReview &&
+          isOperationReviewAvailable(freshClassesReview) &&
+          freshNamespaces.length > 0
+        ) {
+          onAvailable(freshNamespaces);
+        }
+      }),
+    isCreatePreflighting: reviewPreflight.isPreflighting,
     isLoading: createReview.isLoading || classesReview.isLoading,
   };
 };

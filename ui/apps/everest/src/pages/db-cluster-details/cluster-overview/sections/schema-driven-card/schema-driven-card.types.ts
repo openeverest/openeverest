@@ -18,5 +18,6 @@ export interface SchemaDrivenCardProps {
   card: SchemaSectionCard;
   loading: boolean;
   editable?: boolean;
+  editDisabled?: boolean;
   onEdit?: () => void;
 }

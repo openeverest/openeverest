@@ -23,7 +23,8 @@ import { Messages } from '../backups.messages';
 
 export const NoStoragesMessage = () => {
   const { namespace = '' } = useParams();
-  const { canAdd, isOpen, open, modalProps } = useAddBackupStorage(namespace);
+  const { canAdd, isOpen, isOpening, open, modalProps } =
+    useAddBackupStorage(namespace);
 
   return (
     <Box
@@ -45,7 +46,7 @@ export const NoStoragesMessage = () => {
         sx={{ my: 4 }}
         variant="contained"
         onClick={open}
-        disabled={!canAdd}
+        disabled={!canAdd || isOpening}
       >
         {Messages.addStorage}
       </Button>

@@ -108,7 +108,14 @@ export const MonitoringDestinations = () => {
               startIcon={<Add />}
               data-testid="add-monitoring-destination"
               variant="outlined"
-              onClick={() => setModal({})}
+              disabled={permissions.isCreatePreflighting}
+              onClick={() =>
+                permissions.preflightCreate((freshNamespaces) => {
+                  if (freshNamespaces.length > 0) {
+                    setModal({});
+                  }
+                })
+              }
             >
               {Messages.add}
             </Button>

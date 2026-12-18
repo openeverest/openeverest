@@ -18,6 +18,7 @@ import {
   useOperationReviews,
 } from 'hooks/api/self-access-reviews/useOperationReview';
 import type { OperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewsPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useNamespaces } from 'hooks/api/namespaces';
 import { useClusterName } from 'hooks/api/useClusterName';
 import type { OperationReviewRequest } from 'utils/self-access-reviews/self-access-reviews.types';
@@ -65,6 +66,8 @@ export const useNamespaceOperationReviews = (
   const reviews = useOperationReviews(requests, {
     enabled: enabled && allNamespaces.length > 0,
   });
+  const { preflight, isPreflighting, preflightError } =
+    useOperationReviewsPreflight(reviews);
   const namespaceReviews = allNamespaces.map((namespace, index) => ({
     namespace,
     review: reviews[index],
@@ -101,6 +104,9 @@ export const useNamespaceOperationReviews = (
     deniedNamespaces,
     unknownNamespaces,
     namespaceReviews,
+    preflight,
+    isPreflighting,
+    preflightError,
     // Every namespace answered and none allows it: the page has no access,
     // which is not the same as having nothing to show.
     isDenied:

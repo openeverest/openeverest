@@ -16,6 +16,7 @@ import { MenuItem } from '@mui/material';
 import { Delete, Edit } from '@mui/icons-material';
 import TableActionsMenu from 'components/table-actions-menu';
 import { useOperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewsPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStorageState } from 'shared-types/backupStorages.types';
 import { Messages } from '../storage-locations.messages';
@@ -35,7 +36,7 @@ export const StorageRowActions = ({
   onDelete,
 }: StorageRowActionsProps) => {
   const cluster = useClusterName();
-  const { canOpenForm: canUpdate } = useOperationReview({
+  const updateReview = useOperationReview({
     operation: 'updateBackupStorage',
     params: {
       cluster,
@@ -51,13 +52,19 @@ export const StorageRowActions = ({
       name: row.name,
     },
   });
-  const { isAllowed: canReadClasses } = useOperationReview({
+  const classesReview = useOperationReview({
     operation: 'getBackupStorageClass',
     params: {
       cluster,
       name: row.raw.spec.backupStorageClassRef.name,
     },
   });
+  const canUpdate = updateReview.canOpenForm;
+  const canReadClasses = classesReview.isAllowed;
+  const { preflight, isPreflighting } = useOperationReviewsPreflight([
+    updateReview,
+    classesReview,
+  ]);
   // Core is already deleting it; nothing left to change.
   if (row.status.state === BackupStorageState.Deleting) {
     return <TableActionsMenu menuItems={[]} />;
@@ -68,7 +75,20 @@ export const StorageRowActions = ({
       menuItems={[
         ...(canUpdate && canReadClasses
           ? [
-              <MenuItem key="edit" onClick={() => onEdit(row)}>
+              <MenuItem
+                key="edit"
+                disabled={isPreflighting}
+                onClick={() =>
+                  preflight(([freshUpdateReview, freshClassesReview]) => {
+                    if (
+                      freshUpdateReview.canOpenForm &&
+                      freshClassesReview.isAllowed
+                    ) {
+                      onEdit(row);
+                    }
+                  })
+                }
+              >
                 <Edit /> {Messages.edit}
               </MenuItem>,
             ]

@@ -126,6 +126,13 @@ vi.mock(
     },
   })
 );
+vi.mock('hooks/api/self-access-reviews/useOperationReviewPreflight', () => ({
+  useOperationReviewsPreflight: () => ({
+    preflight: vi.fn(),
+    isPreflighting: false,
+    preflightError: null,
+  }),
+}));
 
 const configure = ({
   policies,
@@ -161,12 +168,12 @@ describe('useImportAvailability', () => {
     const namespaceResult = renderHook(useImportNamespaces).result.current;
     const availabilityResult = renderHook(useImportAvailability).result.current;
 
-    expect(availabilityResult).toEqual({
+    expect(availabilityResult).toMatchObject({
       canImport: true,
       isLoading: false,
       isError: false,
     });
-    expect(namespaceResult).toEqual({
+    expect(namespaceResult).toMatchObject({
       namespaces: ['ns-a'],
       isLoading: false,
       isError: false,
@@ -209,7 +216,7 @@ describe('useImportAvailability', () => {
     policy[field] = false;
     configure({ policies: { 'ns-a': policy } });
 
-    expect(renderHook(useImportAvailability).result.current).toEqual({
+    expect(renderHook(useImportAvailability).result.current).toMatchObject({
       canImport: false,
       isLoading: false,
       isError: false,
@@ -222,7 +229,7 @@ describe('useImportAvailability', () => {
       classes: [],
     });
 
-    expect(renderHook(useImportAvailability).result.current).toEqual({
+    expect(renderHook(useImportAvailability).result.current).toMatchObject({
       canImport: false,
       isLoading: false,
       isError: false,
@@ -260,7 +267,7 @@ describe('useImportAvailability', () => {
       policies: { 'ns-a': { ...fullPolicy(), isRevalidating: true } },
     });
 
-    expect(renderHook(useImportAvailability).result.current).toEqual({
+    expect(renderHook(useImportAvailability).result.current).toMatchObject({
       canImport: true,
       isLoading: false,
       isError: false,
@@ -276,7 +283,7 @@ describe('useImportAvailability', () => {
       classesLoading: true,
     });
 
-    expect(renderHook(useImportAvailability).result.current).toEqual({
+    expect(renderHook(useImportAvailability).result.current).toMatchObject({
       canImport: false,
       isLoading: false,
       isError: false,
@@ -288,7 +295,7 @@ describe('useImportAvailability', () => {
     mocks.policies = {};
     mocks.classes = { data: [IMPORT_CLASS], isLoading: false };
 
-    expect(renderHook(useImportNamespaces).result.current).toEqual({
+    expect(renderHook(useImportNamespaces).result.current).toMatchObject({
       namespaces: [],
       isLoading: false,
       isError: true,

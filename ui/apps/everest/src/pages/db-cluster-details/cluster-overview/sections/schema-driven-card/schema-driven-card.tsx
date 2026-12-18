@@ -28,6 +28,7 @@ const SchemaDrivenCard = ({
   card,
   loading,
   editable,
+  editDisabled,
   onEdit,
 }: SchemaDrivenCardProps) => (
   <OverviewCard
@@ -41,6 +42,7 @@ const SchemaDrivenCard = ({
             dataTestId={`${card.key}-edit-button`}
             onClick={onEdit}
             label={`Edit ${card.title}`}
+            disabled={editDisabled}
           />
         ) : undefined,
     }}

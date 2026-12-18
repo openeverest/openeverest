@@ -13,13 +13,15 @@
 // limitations under the License.
 
 import { Button } from '@mui/material';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useImportAvailability } from 'hooks/api/backup-imports';
 import { Messages } from './import-db-button.messages';
 import { ImportDbButtonProps } from './import-db-button.types';
 
 export const ImportDbButton = ({ sx }: ImportDbButtonProps) => {
-  const { canImport, isLoading } = useImportAvailability();
+  const { canImport, isLoading, preflight, isPreflighting } =
+    useImportAvailability();
+  const navigate = useNavigate();
 
   if (!canImport && !isLoading) {
     return null;
@@ -27,13 +29,12 @@ export const ImportDbButton = ({ sx }: ImportDbButtonProps) => {
 
   return (
     <Button
-      component={Link}
-      to="/databases/import"
       size="small"
       variant="text"
-      disabled={isLoading}
+      disabled={isLoading || isPreflighting}
       sx={sx}
       data-testid="import-db-button"
+      onClick={() => preflight(() => navigate('/databases/import'))}
     >
       {Messages.importDatabase}
     </Button>

@@ -29,6 +29,13 @@ vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
     return mocks.review;
   },
 }));
+vi.mock('hooks/api/self-access-reviews/useOperationReviewPreflight', () => ({
+  useOperationReviewPreflight: () => ({
+    preflight: vi.fn(),
+    isPreflighting: false,
+    preflightError: null,
+  }),
+}));
 
 describe('useCanRestore', () => {
   beforeEach(() => {
@@ -59,7 +66,7 @@ describe('useCanRestore', () => {
 
     const { result } = renderHook(() => useCanRestore('team-a', 'orders-db'));
 
-    expect(result.current).toBe(expected);
+    expect(result.current.canRestore).toBe(expected);
   });
 
   it('does not request an incomplete restore review', () => {

@@ -17,6 +17,7 @@ import {
   useOperationReviews,
 } from 'hooks/api/self-access-reviews/useOperationReview';
 import type { OperationReview } from 'hooks/api/self-access-reviews/useOperationReview';
+import { useOperationReviewsPreflight } from 'hooks/api/self-access-reviews/useOperationReviewPreflight';
 import { useImportBackupClasses } from 'hooks/api/backup-classes/useBackupClasses';
 import { useNamespaces } from 'hooks/api/namespaces';
 import { useClusterName } from 'hooks/api/useClusterName';
@@ -34,6 +35,17 @@ const IMPORT_OPERATIONS_PER_NAMESPACE = 5;
 
 const isAvailable = (review: OperationReview | undefined) =>
   !!review && isOperationReviewAvailable(review);
+
+const hasAvailableNamespace = (
+  reviews: OperationReview[],
+  namespaceCount: number
+) =>
+  Array.from({ length: namespaceCount }).some((_, namespaceIndex) => {
+    const reviewOffset = namespaceIndex * IMPORT_OPERATIONS_PER_NAMESPACE;
+    return reviews
+      .slice(reviewOffset, reviewOffset + IMPORT_OPERATIONS_PER_NAMESPACE)
+      .every(isAvailable);
+  });
 
 // Namespaces where the user may run the complete scan-to-instance flow.
 export const useImportNamespaces = () => {
@@ -67,6 +79,7 @@ export const useImportNamespaces = () => {
   const reviews = useOperationReviews(requests, {
     enabled: namespaceNames.length > 0,
   });
+  const reviewPreflight = useOperationReviewsPreflight(reviews);
   const policies = namespaceNames.map((namespace, namespaceIndex) => {
     const reviewOffset = namespaceIndex * IMPORT_OPERATIONS_PER_NAMESPACE;
     const [
@@ -104,6 +117,14 @@ export const useImportNamespaces = () => {
     isLoading:
       namespaceQuery.isLoading || reviews.some((review) => review.isLoading),
     isError: namespaceQuery.isError || reviews.some((review) => review.isError),
+    preflight: (onAvailable: () => void) =>
+      reviewPreflight.preflight((freshReviews) => {
+        if (hasAvailableNamespace(freshReviews, namespaceNames.length)) {
+          onAvailable();
+        }
+      }),
+    isPreflighting: reviewPreflight.isPreflighting,
+    preflightError: reviewPreflight.preflightError,
   };
 };
 
@@ -113,6 +134,9 @@ export const useImportAvailability = () => {
     namespaces,
     isLoading: isNamespacesLoading,
     isError: isNamespacesError,
+    preflight,
+    isPreflighting,
+    preflightError,
   } = useImportNamespaces();
   const { data: importClasses, isLoading: isClassesLoading } =
     useImportBackupClasses(clusterName);
@@ -123,5 +147,8 @@ export const useImportAvailability = () => {
     // Without a namespace to import into, the classes don't matter.
     isLoading: isNamespacesLoading || (hasNamespaces && isClassesLoading),
     isError: isNamespacesError,
+    preflight,
+    isPreflighting,
+    preflightError,
   };
 };

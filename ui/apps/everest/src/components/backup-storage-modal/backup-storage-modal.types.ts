@@ -67,6 +67,8 @@ export interface BackupStorageFormProps
 export interface BackupStoragePermissions {
   // The namespaces the user may add storages in.
   createNamespaces: string[];
+  preflightCreate: (onAvailable: (freshNamespaces: string[]) => void) => void;
+  isCreatePreflighting: boolean;
   // Not known yet: the namespaces are none until it is.
   isLoading: boolean;
 }
