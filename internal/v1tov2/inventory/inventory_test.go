@@ -1,0 +1,596 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package inventory
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/storage/driver"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/yaml"
+)
+
+const (
+	systemNamespace = "everest-system"
+	releaseName     = "everest"
+	// dbNamespace is the DB namespace of the fixtures.
+	dbNamespace = "everest"
+)
+
+// fixture reads an object of ../testdata.
+func fixture(t *testing.T, name string) *unstructured.Unstructured {
+	t.Helper()
+	b, err := fs.ReadFile(os.DirFS(filepath.Join("..", "testdata")), name)
+	require.NoError(t, err)
+	u := &unstructured.Unstructured{}
+	require.NoError(t, yaml.Unmarshal(b, &u.Object))
+	// The fake client refuses to create objects with a resourceVersion.
+	u.SetResourceVersion("")
+	return u
+}
+
+// servedKinds are the kinds of a cluster v1 is installed on.
+func servedKinds() []schema.GroupVersionKind {
+	kinds := make([]schema.GroupVersionKind, 0, 2+len(Engines()))
+	kinds = append(kinds, DatabaseClusterGVK(), ClusterServiceVersionGVK())
+	for _, e := range Engines() {
+		gvk, _ := e.PerconaGVK()
+		kinds = append(kinds, gvk)
+	}
+	return kinds
+}
+
+// newClient returns a fake client of a cluster that serves kinds, besides
+// the built-in ones, and has objs.
+//
+//nolint:ireturn // the fake client is only a client.Client.
+func newClient(t *testing.T, kinds []schema.GroupVersionKind, objs ...client.Object) client.Client {
+	t.Helper()
+	s := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(s))
+	// The fake client serves every kind it is given unstructured; a cluster
+	// serves only the kinds of its CRDs.
+	served := func(obj runtime.Object) error {
+		if _, ok := obj.(runtime.Unstructured); !ok {
+			return nil
+		}
+		gvk := obj.GetObjectKind().GroupVersionKind()
+		gvk.Kind = strings.TrimSuffix(gvk.Kind, "List")
+		if slices.Contains(kinds, gvk) {
+			return nil
+		}
+		return &meta.NoKindMatchError{GroupKind: gvk.GroupKind(), SearchedVersions: []string{gvk.Version}}
+	}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if err := served(obj); err != nil {
+				return err
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if err := served(list); err != nil {
+				return err
+			}
+			return c.List(ctx, list, opts...)
+		},
+	}).Build()
+}
+
+func newHelmRelease(name string, revision int, status release.Status, chartVersion string) *release.Release {
+	return &release.Release{
+		Name:      name,
+		Namespace: systemNamespace,
+		Version:   revision,
+		Info:      &release.Info{Status: status},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{
+			Name: "everest", Version: chartVersion, AppVersion: chartVersion,
+		}},
+		Manifest: "# Source: everest/templates/everest-operator/deployment.yaml\n",
+	}
+}
+
+// releaseSecrets stores releases with Helm's own Secret driver, so that the
+// tests read Secrets as Helm writes them, and returns the Secrets.
+func releaseSecrets(t *testing.T, releases ...*release.Release) []client.Object {
+	t.Helper()
+	secrets := k8sfake.NewClientset().CoreV1().Secrets(systemNamespace)
+	d := driver.NewSecrets(secrets)
+	for _, r := range releases {
+		require.NoError(t, d.Create(fmt.Sprintf("sh.helm.release.v1.%s.v%d", r.Name, r.Version), r))
+	}
+	l, err := secrets.List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	objs := make([]client.Object, 0, len(l.Items))
+	for i := range l.Items {
+		l.Items[i].ResourceVersion = ""
+		objs = append(objs, &l.Items[i])
+	}
+	return objs
+}
+
+func namespace(name string, labels map[string]string) *corev1.Namespace {
+	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
+}
+
+// v1Objects returns the objects of the v1 1.17.1 installation of the
+// fixtures.
+func v1Objects(t *testing.T) []client.Object {
+	t.Helper()
+	objs := releaseSecrets(t,
+		newHelmRelease(releaseName, 1, release.StatusSuperseded, "1.17.0"),
+		newHelmRelease(releaseName, 2, release.StatusDeployed, "1.17.1"),
+	)
+	objs = append(objs,
+		namespace(systemNamespace, nil),
+		namespace(dbNamespace, map[string]string{DBNamespaceLabel: DBNamespaceLabelValue}),
+	)
+	for _, e := range []string{"pxc", "psmdb", "pg"} {
+		objs = append(objs, fixture(t, "dc-"+e+".yaml"), fixture(t, "cr-"+e+".yaml"), fixture(t, "csv-"+e+".yaml"))
+	}
+	return objs
+}
+
+const v1Inventory = `{
+  "namespace": "everest-system",
+  "release": {
+    "name": "everest",
+    "namespace": "everest-system",
+    "revision": 2,
+    "status": "deployed",
+    "chart": "everest",
+    "chartVersion": "1.17.1",
+    "appVersion": "1.17.1"
+  },
+  "dbNamespaces": ["everest"],
+  "operators": [
+    {"namespace": "everest", "engine": "postgresql", "name": "percona-postgresql-operator", "version": "3.1.0", "csv": "percona-postgresql-operator.v3.1.0", "phase": "Succeeded"},
+    {"namespace": "everest", "engine": "psmdb", "name": "percona-server-mongodb-operator", "version": "1.23.1", "csv": "percona-server-mongodb-operator.v1.23.1", "phase": "Succeeded"},
+    {"namespace": "everest", "engine": "pxc", "name": "percona-xtradb-cluster-operator", "version": "1.20.0", "csv": "percona-xtradb-cluster-operator.v1.20.0", "phase": "Succeeded"}
+  ],
+  "databases": [
+    {
+      "namespace": "everest",
+      "name": "mig-pg",
+      "engine": "postgresql",
+      "engineVersion": "17.11.1-3",
+      "crVersion": "3.1.0",
+      "paused": false,
+      "status": "ready",
+      "replicas": 1,
+      "resources": {"limits": {"cpu": "500m", "memory": "1G"}},
+      "storage": {"size": "2Gi"},
+      "userSecretsName": "everest-secrets-mig-pg",
+      "proxy": {"type": "pgbouncer", "replicas": 1, "resources": {"limits": {"cpu": "200m", "memory": "128M"}}, "exposeType": "ClusterIP"},
+      "backup": {"pitr": {"enabled": false}},
+      "percona": {"kind": "PerconaPGCluster", "state": "ready"}
+    },
+    {
+      "namespace": "everest",
+      "name": "mig-psmdb",
+      "engine": "psmdb",
+      "engineVersion": "7.0.43-23",
+      "crVersion": "1.23.1",
+      "paused": false,
+      "status": "ready",
+      "replicas": 1,
+      "resources": {"limits": {"cpu": "500m", "memory": "1G"}},
+      "storage": {"size": "2Gi"},
+      "userSecretsName": "everest-secrets-mig-psmdb",
+      "proxy": {"type": "mongos", "resources": {"limits": {"cpu": "0", "memory": "0"}}, "exposeType": "ClusterIP"},
+      "backup": {"pitr": {"enabled": false}},
+      "percona": {"kind": "PerconaServerMongoDB", "state": "ready"}
+    },
+    {
+      "namespace": "everest",
+      "name": "mig-pxc",
+      "engine": "pxc",
+      "engineVersion": "8.4.8-8.1",
+      "crVersion": "1.20.0",
+      "paused": false,
+      "status": "ready",
+      "replicas": 1,
+      "resources": {"limits": {"cpu": "600m", "memory": "1G"}},
+      "storage": {"size": "2Gi"},
+      "userSecretsName": "everest-secrets-mig-pxc",
+      "proxy": {"type": "haproxy", "replicas": 1, "resources": {"limits": {"cpu": "200m", "memory": "200M"}}, "exposeType": "ClusterIP"},
+      "backup": {"pitr": {"enabled": false}},
+      "percona": {"kind": "PerconaXtraDBCluster", "state": "ready"}
+    }
+  ]
+}`
+
+func TestDiscover(t *testing.T) {
+	t.Parallel()
+
+	inv, err := Discover(t.Context(), newClient(t, servedKinds(), v1Objects(t)...), systemNamespace, releaseName)
+	require.NoError(t, err)
+
+	got, err := json.Marshal(inv)
+	require.NoError(t, err)
+	assert.JSONEq(t, v1Inventory, string(got))
+
+	for _, db := range inv.Databases {
+		require.NotNil(t, db.Object, db.Key())
+		assert.Equal(t, db.Name, db.Object.GetName())
+		require.NotNil(t, db.Percona, db.Key())
+		require.NotNil(t, db.Percona.Object, db.Key())
+		assert.Equal(t, db.Percona.Kind, db.Percona.Object.GetKind())
+		assert.True(t, db.Ready(), db.Key())
+	}
+}
+
+func TestDiscoverInstallations(t *testing.T) {
+	t.Parallel()
+
+	withDB := func(name string, mutate func(u *unstructured.Unstructured)) func(t *testing.T) []client.Object {
+		return func(t *testing.T) []client.Object {
+			t.Helper()
+			u := fixture(t, name)
+			mutate(u)
+			return []client.Object{u}
+		}
+	}
+	testCases := []struct {
+		name string
+		// kinds are the kinds the cluster serves; servedKinds() if nil.
+		kinds []schema.GroupVersionKind
+		// objects are added to the v1 1.17.1 installation of the fixtures.
+		objects func(t *testing.T) []client.Object
+		// without are objects of the installation, by name, to leave out.
+		without []string
+		check   func(t *testing.T, inv *Inventory)
+	}{
+		{
+			name:    "no Helm release",
+			without: []string{"sh.helm.release.v1.everest.v1", "sh.helm.release.v1.everest.v2"},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				assert.Nil(t, inv.Release)
+				assert.Len(t, inv.Databases, 3)
+			},
+		},
+		{
+			name: "a Helm release of another name",
+			objects: func(t *testing.T) []client.Object {
+				t.Helper()
+				return releaseSecrets(t, newHelmRelease("everest-other", 3, release.StatusDeployed, "1.18.0"))
+			},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				require.NotNil(t, inv.Release)
+				assert.Equal(t, "everest", inv.Release.Name)
+				assert.Equal(t, "1.17.1", inv.Release.ChartVersion)
+			},
+		},
+		{
+			name: "a namespace that isn't a DB namespace",
+			objects: func(t *testing.T) []client.Object {
+				t.Helper()
+				dc := fixture(t, "dc-pxc.yaml")
+				dc.SetNamespace("other")
+				csv := fixture(t, "csv-pxc.yaml")
+				csv.SetNamespace("other")
+				return []client.Object{namespace("other", map[string]string{"team": "a"}), dc, csv}
+			},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				assert.Equal(t, []string{dbNamespace}, inv.DBNamespaces)
+				assert.Len(t, inv.Operators, 3)
+				assert.Len(t, inv.Databases, 3)
+			},
+		},
+		{
+			name: "a second DB namespace",
+			objects: func(t *testing.T) []client.Object {
+				t.Helper()
+				dc := fixture(t, "dc-pxc.yaml")
+				dc.SetNamespace("a-team")
+				csv := fixture(t, "csv-pxc.yaml")
+				csv.SetNamespace("a-team")
+				return []client.Object{namespace("a-team", map[string]string{DBNamespaceLabel: DBNamespaceLabelValue}), dc, csv}
+			},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				assert.Equal(t, []string{"a-team", dbNamespace}, inv.DBNamespaces)
+				require.Len(t, inv.Databases, 4)
+				assert.Equal(t, "a-team/mig-pxc", inv.Databases[0].Key())
+				assert.Nil(t, inv.Databases[0].Percona)
+				assert.Equal(t, "1.20.0", inv.Databases[0].CRVersion)
+				require.Len(t, inv.Operators, 4)
+				assert.Equal(t, "a-team", inv.Operators[0].Namespace)
+			},
+		},
+		{
+			name: "an operator being upgraded, and a copied ClusterServiceVersion",
+			objects: func(t *testing.T) []client.Object {
+				t.Helper()
+				next := fixture(t, "csv-pxc.yaml")
+				next.SetName("percona-xtradb-cluster-operator.v1.21.0")
+				require.NoError(t, unstructured.SetNestedField(next.Object, "1.21.0", "spec", "version"))
+				require.NoError(t, unstructured.SetNestedField(next.Object, "Installing", "status", "phase"))
+				copied := fixture(t, "csv-psmdb.yaml")
+				copied.SetName("percona-server-mongodb-operator.v1.22.0")
+				copied.SetLabels(map[string]string{olmCopiedFromLabel: "everest-olm"})
+				other := fixture(t, "csv-pg.yaml")
+				other.SetName("packageserver")
+				return []client.Object{next, copied, other}
+			},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				pxc := inv.OperatorsOf(EnginePXC)
+				require.Len(t, pxc, 2)
+				assert.Equal(t, "1.20.0", pxc[0].Version)
+				assert.Equal(t, "Succeeded", pxc[0].Phase)
+				assert.Equal(t, "1.21.0", pxc[1].Version)
+				assert.Equal(t, "Installing", pxc[1].Phase)
+				psmdb := inv.OperatorsOf(EnginePSMDB)
+				require.Len(t, psmdb, 1)
+				assert.Equal(t, "1.23.1", psmdb[0].Version)
+				assert.Len(t, inv.Operators, 4)
+			},
+		},
+		{
+			name:  "OLM isn't installed",
+			kinds: []schema.GroupVersionKind{DatabaseClusterGVK(), mustPerconaGVK(EnginePXC), mustPerconaGVK(EnginePSMDB), mustPerconaGVK(EnginePostgreSQL)},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				assert.Empty(t, inv.Operators)
+				assert.Len(t, inv.Databases, 3)
+			},
+		},
+		{
+			name:  "the PostgreSQL operator's CRDs aren't installed",
+			kinds: []schema.GroupVersionKind{DatabaseClusterGVK(), ClusterServiceVersionGVK(), mustPerconaGVK(EnginePXC), mustPerconaGVK(EnginePSMDB)},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				pg := inv.DatabasesOf(EnginePostgreSQL)
+				require.Len(t, pg, 1)
+				assert.Nil(t, pg[0].Percona)
+				assert.Equal(t, "3.1.0", pg[0].CRVersion)
+			},
+		},
+		{
+			name:    "a Percona custom resource is missing",
+			without: []string{"PerconaServerMongoDB/mig-psmdb"},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				psmdb := inv.DatabasesOf(EnginePSMDB)
+				require.Len(t, psmdb, 1)
+				assert.Nil(t, psmdb[0].Percona)
+				assert.Equal(t, "1.23.1", psmdb[0].CRVersion, "falls back to the DatabaseCluster's status")
+			},
+		},
+		{
+			name: "a crVersion v1 hasn't caught up with",
+			objects: withDB("cr-pxc.yaml", func(u *unstructured.Unstructured) {
+				_ = unstructured.SetNestedField(u.Object, "1.19.1", "spec", "crVersion")
+			}),
+			without: []string{"PerconaXtraDBCluster/mig-pxc"},
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				pxc := inv.DatabasesOf(EnginePXC)
+				require.Len(t, pxc, 1)
+				assert.Equal(t, "1.19.1", pxc[0].CRVersion, "the Percona custom resource's crVersion wins")
+			},
+		},
+		{
+			name: "an engine the tool doesn't know",
+			objects: withDB("dc-pxc.yaml", func(u *unstructured.Unstructured) {
+				u.SetName("mig-ps")
+				_ = unstructured.SetNestedField(u.Object, "mysql", "spec", "engine", "type")
+			}),
+			check: func(t *testing.T, inv *Inventory) {
+				t.Helper()
+				mysql := inv.DatabasesOf("mysql")
+				require.Len(t, mysql, 1)
+				assert.Nil(t, mysql[0].Percona)
+				assert.Equal(t, []Engine{"mysql", EnginePostgreSQL, EnginePSMDB, EnginePXC}, inv.EnginesInUse())
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			kinds := tc.kinds
+			if kinds == nil {
+				kinds = servedKinds()
+			}
+			var objs []client.Object
+			for _, o := range v1Objects(t) {
+				// A cluster has no objects of a kind it doesn't serve.
+				_, custom := o.(*unstructured.Unstructured)
+				if custom && !slices.Contains(kinds, o.GetObjectKind().GroupVersionKind()) || leftOut(o, tc.without) {
+					continue
+				}
+				objs = append(objs, o)
+			}
+			if tc.objects != nil {
+				objs = append(objs, tc.objects(t)...)
+			}
+			inv, err := Discover(t.Context(), newClient(t, kinds, objs...), systemNamespace, releaseName)
+			require.NoError(t, err)
+			tc.check(t, inv)
+		})
+	}
+}
+
+// leftOut reports whether o is named, as name or kind/name, in names.
+func leftOut(o client.Object, names []string) bool {
+	kind := o.GetObjectKind().GroupVersionKind().Kind
+	for _, n := range names {
+		if n == o.GetName() || n == kind+"/"+o.GetName() {
+			return true
+		}
+	}
+	return false
+}
+
+func mustPerconaGVK(e Engine) schema.GroupVersionKind {
+	gvk, ok := e.PerconaGVK()
+	if !ok {
+		panic("no Percona kind for " + string(e))
+	}
+	return gvk
+}
+
+func TestDiscoverErrors(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		objects func(t *testing.T) []client.Object
+		wantErr string
+	}{
+		{
+			name: "a release Secret without a revision",
+			objects: func(t *testing.T) []client.Object {
+				t.Helper()
+				objs := releaseSecrets(t, newHelmRelease(releaseName, 1, release.StatusDeployed, "1.17.1"))
+				objs[0].SetLabels(map[string]string{helmOwnerLabel: helmOwner, helmNameLabel: releaseName})
+				return objs
+			},
+			wantErr: "has no valid revision",
+		},
+		{
+			name: "a release Secret that isn't a release",
+			objects: func(t *testing.T) []client.Object {
+				t.Helper()
+				objs := releaseSecrets(t, newHelmRelease(releaseName, 1, release.StatusDeployed, "1.17.1"))
+				secret, ok := objs[0].(*corev1.Secret)
+				require.True(t, ok)
+				secret.Data[helmReleaseKey] = []byte("not base64")
+				return objs
+			},
+			wantErr: "decode Helm release Secret sh.helm.release.v1.everest.v1",
+		},
+		{
+			name: "a DatabaseCluster that isn't valid",
+			objects: func(t *testing.T) []client.Object {
+				t.Helper()
+				dc := fixture(t, "dc-pxc.yaml")
+				require.NoError(t, unstructured.SetNestedField(dc.Object, "three", "spec", "engine", "replicas"))
+				return []client.Object{namespace(dbNamespace, map[string]string{DBNamespaceLabel: DBNamespaceLabelValue}), dc}
+			},
+			wantErr: "decode DatabaseCluster everest/mig-pxc",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := Discover(t.Context(), newClient(t, servedKinds(), tc.objects(t)...), systemNamespace, releaseName)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
+
+func TestReadRelease(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		releases []*release.Release
+		want     *Release
+	}{
+		{
+			name: "the latest revision, by number",
+			releases: []*release.Release{
+				newHelmRelease(releaseName, 9, release.StatusSuperseded, "1.16.0"),
+				newHelmRelease(releaseName, 10, release.StatusDeployed, "1.17.1"),
+			},
+			want: &Release{
+				Name: releaseName, Namespace: systemNamespace, Revision: 10, Status: "deployed",
+				Chart: "everest", ChartVersion: "1.17.1", AppVersion: "1.17.1",
+			},
+		},
+		{
+			name: "a failed upgrade",
+			releases: []*release.Release{
+				newHelmRelease(releaseName, 1, release.StatusDeployed, "1.17.0"),
+				newHelmRelease(releaseName, 2, release.StatusFailed, "1.17.1"),
+			},
+			want: &Release{
+				Name: releaseName, Namespace: systemNamespace, Revision: 2, Status: "failed",
+				Chart: "everest", ChartVersion: "1.17.1", AppVersion: "1.17.1",
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := newClient(t, nil, releaseSecrets(t, tc.releases...)...)
+			got, err := readRelease(t.Context(), c, systemNamespace, releaseName)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDecodeRelease(t *testing.T) {
+	t.Parallel()
+
+	// Helm reads releases it didn't gzip, so the tool does too.
+	plain := `{"name":"everest","version":3,"info":{"status":"deployed"},"chart":{"metadata":{"name":"everest","version":"1.17.1"}}}`
+	got, err := decodeRelease([]byte(base64.StdEncoding.EncodeToString([]byte(plain))))
+	require.NoError(t, err)
+	assert.Equal(t, "everest", got.Name)
+	assert.Equal(t, 3, got.Version)
+	assert.Equal(t, "deployed", got.Info.Status)
+	assert.Equal(t, "1.17.1", got.Chart.Metadata.Version)
+
+	_, err = decodeRelease([]byte(base64.StdEncoding.EncodeToString([]byte("{"))))
+	require.Error(t, err)
+}
+
+func TestCompareVersions(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		a, b string
+		want int
+	}{
+		{a: "1.9.0", b: "1.10.0", want: -1},
+		{a: "1.20.0", b: "1.20.0", want: 0},
+		{a: "3.1.0", b: "1.23.1", want: 1},
+		{a: "latest", b: "1.0.0", want: 1},
+	}
+	for _, tc := range testCases {
+		assert.Equal(t, tc.want, compareVersions(tc.a, tc.b), "%s vs %s", tc.a, tc.b)
+	}
+}

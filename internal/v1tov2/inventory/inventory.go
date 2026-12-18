@@ -1,0 +1,240 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package inventory reads an OpenEverest v1 installation: its Helm release,
+// its DB namespaces, the Percona operators OLM installed in them, and every
+// DatabaseCluster with the Percona custom resource v1 rendered it into.
+//
+// It only reads. What the later phases decide on the inventory, e.g. what
+// blocks the upgrade, is theirs.
+package inventory
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	goversion "github.com/hashicorp/go-version"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+)
+
+const (
+	// DBNamespaceLabel is the label that marks the namespaces v1 manages
+	// databases in, with the value DBNamespaceLabelValue.
+	DBNamespaceLabel = "app.kubernetes.io/managed-by"
+	// DBNamespaceLabelValue is the value of DBNamespaceLabel.
+	DBNamespaceLabelValue = "everest"
+
+	// olmCopiedFromLabel marks the copies of a ClusterServiceVersion OLM
+	// makes in the namespaces an operator watches besides its own.
+	olmCopiedFromLabel = "olm.copiedFrom"
+)
+
+// Inventory is an OpenEverest v1 installation.
+type Inventory struct {
+	// Namespace is the namespace v1 is installed in.
+	Namespace string `json:"namespace"`
+	// Release is the v1 Helm release, nil when there is none, e.g. because
+	// v1 was installed another way or the release was already removed.
+	Release *Release `json:"release,omitempty"`
+	// DBNamespaces are the namespaces v1 manages databases in, sorted.
+	DBNamespaces []string `json:"dbNamespaces"`
+	// Operators are the Percona operators installed in the DB namespaces,
+	// sorted by namespace, engine and version.
+	Operators []Operator `json:"operators"`
+	// Databases are the DatabaseClusters of the DB namespaces, sorted by
+	// namespace and name.
+	Databases []Database `json:"databases"`
+}
+
+// Operator is a Percona operator OLM installed in a DB namespace: one of its
+// ClusterServiceVersions. While OLM upgrades an operator, its namespace has
+// a ClusterServiceVersion of each version.
+type Operator struct {
+	Namespace string `json:"namespace"`
+	Engine    Engine `json:"engine"`
+	// Name is the operator's name, e.g. percona-xtradb-cluster-operator.
+	Name string `json:"name"`
+	// Version is the operator's version, e.g. 1.20.0.
+	Version string `json:"version"`
+	// CSV is the name of the ClusterServiceVersion.
+	CSV string `json:"csv"`
+	// Phase is the ClusterServiceVersion's status.phase, Succeeded once the
+	// operator runs.
+	Phase string `json:"phase"`
+}
+
+// Discover reads the v1 installation in namespace, installed as the Helm
+// release named release.
+func Discover(ctx context.Context, c client.Reader, namespace, release string) (*Inventory, error) {
+	inv := &Inventory{Namespace: namespace, DBNamespaces: []string{}, Operators: []Operator{}, Databases: []Database{}}
+
+	rel, err := readRelease(ctx, c, namespace, release)
+	if err != nil && !errors.Is(err, errNoRelease) {
+		return nil, err
+	}
+	inv.Release = rel
+
+	if inv.DBNamespaces, err = dbNamespaces(ctx, c); err != nil {
+		return nil, err
+	}
+	for _, ns := range inv.DBNamespaces {
+		ops, err := operators(ctx, c, ns)
+		if err != nil {
+			return nil, err
+		}
+		inv.Operators = append(inv.Operators, ops...)
+
+		dbs, err := databases(ctx, c, ns)
+		if err != nil {
+			return nil, err
+		}
+		inv.Databases = append(inv.Databases, dbs...)
+	}
+	return inv, nil
+}
+
+// OperatorsOf returns the operators of engine e.
+func (inv *Inventory) OperatorsOf(e Engine) []Operator {
+	var out []Operator
+	for _, o := range inv.Operators {
+		if o.Engine == e {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// DatabasesOf returns the databases of engine e.
+func (inv *Inventory) DatabasesOf(e Engine) []Database {
+	var out []Database
+	for _, d := range inv.Databases {
+		if d.Engine == e {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// EnginesInUse returns the engines of the databases, sorted.
+func (inv *Inventory) EnginesInUse() []Engine {
+	out := make([]Engine, 0, len(inv.Databases))
+	for _, d := range inv.Databases {
+		out = append(out, d.Engine)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func dbNamespaces(ctx context.Context, c client.Reader) ([]string, error) {
+	var l corev1.NamespaceList
+	if err := c.List(ctx, &l, client.MatchingLabels{DBNamespaceLabel: DBNamespaceLabelValue}); err != nil {
+		return nil, fmt.Errorf("list the DB namespaces: %w", err)
+	}
+	out := make([]string, 0, len(l.Items))
+	for _, ns := range l.Items {
+		out = append(out, ns.Name)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func operators(ctx context.Context, c client.Reader, namespace string) ([]Operator, error) {
+	csvs, err := kube.List(ctx, c, ClusterServiceVersionGVK(), namespace)
+	if err != nil {
+		return nil, err
+	}
+	var out []Operator
+	for _, csv := range csvs {
+		if _, copied := csv.GetLabels()[olmCopiedFromLabel]; copied {
+			continue
+		}
+		if o, ok := newOperator(&csv); ok {
+			out = append(out, o)
+		}
+	}
+	slices.SortFunc(out, func(a, b Operator) int {
+		return cmp.Or(cmp.Compare(a.Engine, b.Engine), compareVersions(a.Version, b.Version), cmp.Compare(a.CSV, b.CSV))
+	})
+	return out, nil
+}
+
+// newOperator reads csv, a ClusterServiceVersion named
+// <operator>.v<version>. It returns false if csv isn't a Percona operator's.
+func newOperator(csv *unstructured.Unstructured) (Operator, bool) {
+	for _, e := range Engines() {
+		v, ok := strings.CutPrefix(csv.GetName(), e.OperatorName()+".v")
+		if !ok {
+			continue
+		}
+		if specVersion, _, _ := unstructured.NestedString(csv.Object, "spec", "version"); specVersion != "" {
+			v = specVersion
+		}
+		phase, _, _ := unstructured.NestedString(csv.Object, "status", "phase")
+		return Operator{
+			Namespace: csv.GetNamespace(),
+			Engine:    e,
+			Name:      e.OperatorName(),
+			Version:   v,
+			CSV:       csv.GetName(),
+			Phase:     phase,
+		}, true
+	}
+	return Operator{}, false
+}
+
+// compareVersions compares two versions semantically, or as strings if
+// either isn't a version.
+func compareVersions(a, b string) int {
+	va, errA := goversion.NewVersion(a)
+	vb, errB := goversion.NewVersion(b)
+	if errA != nil || errB != nil {
+		return cmp.Compare(a, b)
+	}
+	return va.Compare(vb)
+}
+
+func databases(ctx context.Context, c client.Reader, namespace string) ([]Database, error) {
+	dcs, err := kube.List(ctx, c, DatabaseClusterGVK(), namespace)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Database, 0, len(dcs))
+	for i := range dcs {
+		db, err := newDatabase(&dcs[i])
+		if err != nil {
+			return nil, err
+		}
+		if gvk, ok := db.Engine.PerconaGVK(); ok {
+			cr, err := kube.Get(ctx, c, gvk, db.Namespace, db.Name)
+			if err != nil && !apierrors.IsNotFound(err) && !kube.IsNoKind(err) {
+				return nil, fmt.Errorf("get %s %s: %w", gvk.Kind, db.Key(), err)
+			}
+			if err == nil {
+				db.setPercona(cr)
+			}
+		}
+		out = append(out, db)
+	}
+	slices.SortFunc(out, func(a, b Database) int { return cmp.Compare(a.Name, b.Name) })
+	return out, nil
+}
