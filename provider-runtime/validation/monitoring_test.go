@@ -107,7 +107,7 @@ func TestRun_LogsSourcePolicy(t *testing.T) {
 	t.Parallel()
 
 	const noEffect = "spec.monitoring.sources.logs.policy: Always has no effect: " +
-		"the provider publishes no logs for the components of this Instance"
+		"none of this Instance's components runs a log tailer"
 	withPolicy := func(in *v1alpha1.Instance, policy v1alpha1.MonitoringSourcePolicy) *v1alpha1.Instance {
 		in.Spec.Monitoring = &v1alpha1.InstanceMonitoringSpec{Sources: &v1alpha1.InstanceMonitoringSources{
 			Logs: &v1alpha1.InstanceLogsSource{Policy: policy},
@@ -129,6 +129,14 @@ func TestRun_LogsSourcePolicy(t *testing.T) {
 			instance: withPolicy(replicaSet(nil), v1alpha1.MonitoringSourcePolicyAlways),
 			monitoring: &v1alpha1.ProviderMonitoring{ComponentTypes: map[string]v1alpha1.MonitoringComponentType{
 				"mongod": {Metrics: v1alpha1.MetricsSourceNative},
+			}},
+			wantNote: true,
+		},
+		{
+			name:     "Always on a component whose logs are Native",
+			instance: withPolicy(replicaSet(nil), v1alpha1.MonitoringSourcePolicyAlways),
+			monitoring: &v1alpha1.ProviderMonitoring{ComponentTypes: map[string]v1alpha1.MonitoringComponentType{
+				"mongod": {Logs: &v1alpha1.MonitoringComponentLogs{Source: v1alpha1.LogsSourceNative}},
 			}},
 			wantNote: true,
 		},
