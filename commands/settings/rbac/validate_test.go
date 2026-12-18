@@ -16,6 +16,7 @@ package rbac
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -87,6 +88,25 @@ func TestPrintValidation(t *testing.T) {
 
 			validation, err := rbac.ValidatePolicy(t.Context(), nil, path)
 			var out bytes.Buffer
+			require.NoError(t, writeValidation(&out, validation, err, false))
+			var result validationResult
+			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			assert.Equal(t, tc.valid, result.Valid)
+			if err != nil {
+				assert.Equal(t, err.Error(), result.Error)
+			}
+			require.Len(t, result.Dropped, len(validation.Dropped))
+			for i, rule := range validation.Dropped {
+				assert.Equal(t, rule.String(), result.Dropped[i])
+			}
+			require.Len(t, result.Warnings, len(validation.Warnings))
+			for i, warning := range validation.Warnings {
+				assert.Equal(t, warning.String(), result.Warnings[i])
+			}
+			var yamlOut bytes.Buffer
+			require.NoError(t, writeValidation(&yamlOut, validation, err, true))
+			assert.YAMLEq(t, out.String(), yamlOut.String())
+			out.Reset()
 			assert.Equal(t, tc.valid, printValidation(&out, validation, err))
 			for _, line := range tc.wantLines {
 				assert.Contains(t, out.String(), line)
