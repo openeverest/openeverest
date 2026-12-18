@@ -83,6 +83,7 @@ export const releaseProject: PlaywrightTestProject<
     // The old release/rbac suite covers v1 resources. Restore that suite
     // separately; this project runs the incrementally ported v2 scenarios.
     testDir: './release/rbac-v2',
+    workers: 1,
     use: {
       authUser: process.env.RBAC_USER ?? '',
       authPassword: process.env.RBAC_PASSWORD ?? '',

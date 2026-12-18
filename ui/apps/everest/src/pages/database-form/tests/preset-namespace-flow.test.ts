@@ -102,6 +102,8 @@ const setup = () => {
       defaultTopology: 'replicaSet',
       selectedTopology: 'replicaSet',
       defaultNamespace: TEAM_A,
+      authorizedNamespaces: [TEAM_A, TEAM_B],
+      namespaceReviewLoading: false,
       namespace: selectedNamespace || '',
       preset: selection,
       reset,

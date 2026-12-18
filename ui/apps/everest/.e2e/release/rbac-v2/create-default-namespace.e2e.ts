@@ -13,46 +13,62 @@
 // limitations under the License.
 
 import { test, expect } from '@e2e/fixtures/auth';
-import { EVEREST_CI_CLUSTER, EVEREST_CI_NAMESPACES } from '@e2e/constants';
+import { EVEREST_CI_CLUSTER } from '@e2e/constants';
 import { openDbCreationForm } from '@e2e/utils/db-wizard';
 import { disableRBAC, setRBACUserPermissions } from '@e2e/utils/rbac-cmd-line';
 
 type Permission = [string, string, string];
 
-const namespace = EVEREST_CI_NAMESPACES.EVEREST_UI;
-const inNamespace = (name: string) =>
-  `${EVEREST_CI_CLUSTER}/${namespace}/${name}`;
 const inCluster = (name: string) => `${EVEREST_CI_CLUSTER}/${name}`;
+const inNamespace = (namespace: string, name: string) =>
+  `${EVEREST_CI_CLUSTER}/${namespace}/${name}`;
 
-const permissions: Permission[] = [
-  ['namespaces', 'read', inCluster('*')],
-  ['instances', 'read', inNamespace('*')],
-  ['instances', 'create', inNamespace('*')],
+const namespaceReadPermission: Permission = [
+  'namespaces',
+  'read',
+  inCluster('*'),
+];
+const permissionsForNamespace = (namespace: string): Permission[] => [
+  namespaceReadPermission,
+  ['instances', 'read', inNamespace(namespace, '*')],
+  ['instances', 'create', inNamespace(namespace, '*')],
   ['providers', 'read', inCluster('*')],
   ['backup-classes', 'read', inCluster('*')],
   ['backup-storage-classes', 'read', inCluster('*')],
   ['monitoring-classes', 'read', inCluster('*')],
   ['storage-classes', 'read', inCluster('*')],
-  ['backup-storages', 'read', inNamespace('*')],
-  ['monitoring-destinations', 'read', inNamespace('*')],
-  ['instance-presets', 'read', inNamespace('*')],
+  ['backup-storages', 'read', inNamespace(namespace, '*')],
+  ['monitoring-destinations', 'read', inNamespace(namespace, '*')],
+  ['instance-presets', 'read', inNamespace(namespace, '*')],
 ];
 
 test.describe.serial('Instance create RBAC', () => {
-  test.beforeAll(async () => setRBACUserPermissions(permissions));
+  test.beforeAll(async () => setRBACUserPermissions([namespaceReadPermission]));
   test.afterAll(async () => disableRBAC());
 
   test('selects the only namespace where instance creation is allowed', async ({
     page,
   }) => {
+    await page.goto('/settings/namespaces');
+    const namespaceRows = page.getByRole('table').locator('tbody tr');
+    await expect(namespaceRows.first()).toBeVisible();
+    const visibleNamespaces = (await namespaceRows.allInnerTexts())
+      .map((value) => value.trim())
+      .filter(Boolean);
+    expect(visibleNamespaces.length).toBeGreaterThan(1);
+    const allowedNamespace = visibleNamespaces[1];
+
+    await setRBACUserPermissions(permissionsForNamespace(allowedNamespace));
     await page.goto('/databases');
     await openDbCreationForm(page);
 
     const namespaceInput = page.getByRole('combobox', { name: 'Namespace' });
-    await expect(namespaceInput).toHaveValue(namespace);
+    await expect(namespaceInput).toHaveValue(allowedNamespace);
 
     await namespaceInput.click();
     await expect(page.getByRole('option')).toHaveCount(1);
-    await expect(page.getByRole('option', { name: namespace })).toBeVisible();
+    await expect(
+      page.getByRole('option', { name: allowedNamespace })
+    ).toBeVisible();
   });
 });

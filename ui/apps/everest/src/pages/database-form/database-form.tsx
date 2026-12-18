@@ -94,7 +94,6 @@ import {
   type ServerFieldError,
 } from 'hooks/utils/useServerFieldErrors';
 import { useCreateInstanceNamespaceReview } from './hooks/useCreateInstanceNamespaceReview';
-import { getCreateWizardDefaultNamespace } from './hooks/create-instance-namespace-review.utils';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -303,11 +302,10 @@ export const DatabasePage = () => {
     control,
     name: DbWizardFormFields.k8sNamespace,
   });
-  const defaultNamespace = getCreateWizardDefaultNamespace(
-    mode,
-    namespaces,
-    createNamespaceReview.authorizedNamespaces
-  );
+  const defaultNamespace =
+    mode === FormMode.Edit
+      ? namespaces[0]
+      : createNamespaceReview.authorizedNamespaces[0];
   // useDatabaseFormSync writes the default into the form right after mount;
   // for that first render the wizard already works in it.
   const namespace = selectedNamespace || defaultNamespace;
@@ -355,6 +353,8 @@ export const DatabasePage = () => {
     defaultTopology,
     selectedTopology,
     defaultNamespace,
+    authorizedNamespaces: createNamespaceReview.authorizedNamespaces,
+    namespaceReviewLoading: createNamespaceReview.isLoading,
     namespace: namespace || '',
     preset: {
       selectedPreset: presetSelection.selectedPreset,
