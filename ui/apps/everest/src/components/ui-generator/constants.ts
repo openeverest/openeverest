@@ -21,18 +21,6 @@ import StackWrapper from './ui-group-wrappers/stack-wrapper';
 import { ToggleableWrapper } from './ui-group-wrappers/toggleable-wrapper';
 import { z } from 'zod';
 
-export const UI_TYPE_DEFAULT_VALUE: Partial<Record<FieldType, unknown>> = {
-  [FieldType.Select]: '',
-  [FieldType.Text]: '',
-  [FieldType.Toggle]: false,
-  [FieldType.Hidden]: undefined,
-  [FieldType.Secret]: '',
-  // Rows start empty either way; a shape this version doesn't implement must
-  // not send an empty list in place of the value it can't edit.
-  [FieldType.Map]: undefined,
-  [FieldType.List]: undefined,
-};
-
 export const componentGroupMap: Record<
   GroupType,
   ComponentType<GroupWrapperProps>
