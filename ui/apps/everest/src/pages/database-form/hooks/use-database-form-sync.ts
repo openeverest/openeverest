@@ -45,6 +45,8 @@ interface UseDatabaseFormSyncArgs {
   defaultTopology: string;
   selectedTopology: string | undefined;
   defaultNamespace: string | undefined;
+  authorizedNamespaces: string[];
+  namespaceReviewLoading: boolean;
   namespace: string;
   preset: PresetSource;
   reset: UseFormReset<DbWizardType>;
@@ -68,23 +70,39 @@ export const useDatabaseFormSync = ({
   defaultTopology,
   selectedTopology,
   defaultNamespace,
+  authorizedNamespaces,
+  namespaceReviewLoading,
   namespace,
   preset,
   reset,
   getValues,
   setValue,
 }: UseDatabaseFormSyncArgs): DroppedPresetNotice => {
-  // Source 0 — default namespace: a new instance starts in the first
-  // namespace. Only an empty value is filled, so a namespace the user chose is
-  // never replaced when the list changes.
+  // Source 0 — default namespace: keep an authorized choice, but replace a
+  // value that an updated review no longer allows.
   useEffect(() => {
-    if (mode !== FormMode.New || !defaultNamespace) return;
-    if (getValues(DbWizardFormFields.k8sNamespace)) return;
+    if (mode !== FormMode.New || namespaceReviewLoading) return;
+    const currentNamespace = getValues(DbWizardFormFields.k8sNamespace);
+    if (
+      currentNamespace &&
+      authorizedNamespaces.includes(String(currentNamespace))
+    ) {
+      return;
+    }
+    const nextNamespace = defaultNamespace ?? '';
+    if (currentNamespace === nextNamespace) return;
 
-    setValue(DbWizardFormFields.k8sNamespace, defaultNamespace, {
+    setValue(DbWizardFormFields.k8sNamespace, nextNamespace, {
       shouldValidate: true,
     });
-  }, [mode, defaultNamespace, getValues, setValue]);
+  }, [
+    mode,
+    defaultNamespace,
+    authorizedNamespaces,
+    namespaceReviewLoading,
+    getValues,
+    setValue,
+  ]);
 
   // Source 1 — preset: populates the form from the selected preset and reverts
   // on clear, or when the pick stops being available. Owns topology while a preset is selected.
