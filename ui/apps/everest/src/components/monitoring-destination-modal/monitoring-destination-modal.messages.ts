@@ -24,6 +24,8 @@ export const Messages = {
   namespace: 'Namespace',
   monitoringClass: 'Type',
   required: 'Required',
+  skippedParameters: (names: string[]) =>
+    `Not editable here: ${names.join(', ')}. Set them through the API.`,
   authenticationNouns: {
     object: 'destination',
     class: 'monitoring class',

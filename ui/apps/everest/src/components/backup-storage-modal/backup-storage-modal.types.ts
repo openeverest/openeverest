@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import { AuthenticationFormValues } from 'components/class-authentication';
-import { OpenApiParameterFields } from 'components/openapi-parameters-fields';
 import { TlsConfigFormValues } from 'components/tls-config-fields';
 import { SectionForm } from 'components/ui-generator/utils/section-form';
 import {
@@ -28,15 +27,14 @@ export interface BackupStorageFormValues
   namespace: string;
   className: string;
   spec: Record<string, unknown>;
-  fallbackParameters: Record<string, unknown>;
 }
 
 // The forms a class renders for a storage, for the chosen auth mode.
 export interface StorageClassForms {
   location: SectionForm;
   storage?: SectionForm;
-  // Used when the class ships no storage form.
-  parameterFields: OpenApiParameterFields;
+  // Parameters the generated storage form can't edit, kept on save.
+  skippedParameters: string[];
   credentials?: SectionForm;
 }
 

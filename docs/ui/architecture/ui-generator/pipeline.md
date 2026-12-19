@@ -435,6 +435,14 @@ destination, credentials and Instance entry forms), goes through the same stages
 - **`getSectionFormZodSchema`** — `buildSectionZodSchema` for the section.
 - **`postprocessSectionForm`** — `postprocessSchemaData` for the section.
 
+When a class ships an OpenAPI `parametersSchema` but no UI section,
+`sectionFromOpenApiSchema` in `utils/openapi-section/` synthesizes the same
+public schema shape: `string` becomes `text`, a string map becomes `map`, and
+arrays of strings, numbers or static enums become `list`. Unsupported shapes
+are reported as skipped properties and kept out of the generated form. The
+monitoring-destination and backup-storage forms both use this adapter, so
+their fallback paths do not implement a second field runtime.
+
 ## Section forms
 
 **Files:** `utils/section-form/`
@@ -562,6 +570,7 @@ components:
 | Section forms              | `utils/section-form/section-form.ts`                        |
 | Field overrides            | `utils/field-overrides/field-overrides.ts`                  |
 | OpenAPI constraints        | `utils/openapi-constraints/openapi-constraints.ts`          |
+| OpenAPI schema → Section   | `utils/openapi-section/`                                    |
 | Rows fields (shared)       | `utils/rows-field/`                                         |
 | Map field (rows, map)      | `utils/map-field/`                                          |
 | List field (rows, list)    | `utils/list-field/`                                         |
@@ -580,4 +589,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-18

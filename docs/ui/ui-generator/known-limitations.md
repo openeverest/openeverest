@@ -46,8 +46,10 @@ rows of one input, see [List Field](components/list-field.md). Not supported yet
   entry and fails validation with `These entries can't be edited in this form`. A map or a list
   field the saved entry has no value for shows no row, only its Add button. Adding an entry
   works; only saved ones are affected.
-- **A class's parameters schema** checks a list as a whole (`required`): the entries, described
-  by `items`, are left to the server.
+- **An explicit list bound to a class parameters schema** checks the list as a whole
+  (`required`); the class contract does not inspect `items`. When no destination or storage
+  `uiSchema` exists, the OpenAPI fallback copies supported string, number and enum item rules
+  into a generated list before it renders.
 - **Paths into an array:** a `path` like `storages.0.name` — in a reusable section **or** in a
   main topology schema — will **not** bind. Arrays such as `storages[]` and `schedules[]` are
   managed by a host React component via `useFieldArray`, which renders one element's relative
@@ -59,4 +61,4 @@ rows of one input, see [List Field](components/list-field.md). Not supported yet
 
 **Before adding other map- or array-bound fields to a schema, discuss with the team.**
 
-Last updated: 2026-12-03
+Last updated: 2026-12-18

@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Typography } from '@mui/material';
 import { useFormContext, useWatch } from 'react-hook-form';
 import {
   AuthModeSelect,
   CredentialsFields,
   SecretNamespacePermissions,
 } from 'components/class-authentication';
-import { OpenApiParametersFields } from 'components/openapi-parameters-fields';
 import { UIGenerator } from 'components/ui-generator/ui-generator';
 import {
   BackupStorageClass,
@@ -67,7 +67,7 @@ export const ClassFields = ({
         namespace={namespace}
         formMode={formMode}
       />
-      {forms.storage ? (
+      {forms.storage && (
         <UIGenerator
           sectionKey={forms.storage.sectionKey}
           sections={forms.storage.sections}
@@ -75,11 +75,11 @@ export const ClassFields = ({
           namespace={namespace}
           formMode={formMode}
         />
-      ) : (
-        <OpenApiParametersFields
-          name={StorageFormFields.fallbackParameters}
-          parameterFields={forms.parameterFields}
-        />
+      )}
+      {forms.skippedParameters.length > 0 && (
+        <Typography variant="helperText" color="text.secondary" sx={{ mt: 2 }}>
+          {Messages.skippedParameters(forms.skippedParameters)}
+        </Typography>
       )}
       <AuthModeSelect contract={contract} />
       <CredentialsFields

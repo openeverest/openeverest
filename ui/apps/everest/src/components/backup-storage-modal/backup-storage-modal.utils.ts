@@ -19,12 +19,6 @@ import {
   toCredentialsForm,
 } from 'components/class-authentication';
 import {
-  getOpenApiParameterFields,
-  OpenApiParameterFields,
-  toOpenApiParameterFormValues,
-  toOpenApiParametersUpdate,
-} from 'components/openapi-parameters-fields';
-import {
   getTlsConfigFormValues,
   toTlsConfig,
 } from 'components/tls-config-fields';
@@ -34,6 +28,7 @@ import {
   deepMerge,
   isPlainObject,
 } from 'components/ui-generator/utils/object-path';
+import { sectionFromOpenApiSchema } from 'components/ui-generator/utils/openapi-section';
 import { getComponentSourcePath } from 'components/ui-generator/utils/preprocess/normalized-component';
 import { walkLeafComponents } from 'components/ui-generator/utils/schema-walker';
 import {
@@ -66,8 +61,6 @@ import {
   BackupStorageFormValues,
   StorageClassForms,
 } from './backup-storage-modal.types';
-
-const NO_PARAMETER_FIELDS: OpenApiParameterFields = { fields: [], skipped: [] };
 
 export const getFormMode = (original: BackupStorageCRD | undefined) =>
   original ? FormMode.Edit : FormMode.New;
@@ -102,6 +95,10 @@ export const getStorageClassForms = (
   const uiSchema = storageClass && getBackupStorageClassUiSchema(storageClass);
   const location = uiSchema?.location ?? DEFAULT_LOCATION_SECTION;
   const parametersSchema = storageClass?.spec.parametersSchema;
+  const generated = uiSchema?.storage
+    ? undefined
+    : sectionFromOpenApiSchema(parametersSchema?.openAPIV3Schema, 'parameters');
+  const storageSection = uiSchema?.storage ?? generated?.section;
 
   return {
     location: toSectionForm(LOCATION_SECTION_KEY, location, {
@@ -110,14 +107,12 @@ export const getStorageClassForms = (
       overrides: getLocationOverrides(location, formMode),
     }),
     storage:
-      uiSchema?.storage &&
-      toSectionForm(STORAGE_SECTION_KEY, uiSchema.storage, {
+      storageSection &&
+      toSectionForm(STORAGE_SECTION_KEY, storageSection, {
         formMode,
         contract: toParametersContract(parametersSchema),
       }),
-    parameterFields: uiSchema?.storage
-      ? NO_PARAMETER_FIELDS
-      : getOpenApiParameterFields(parametersSchema?.openAPIV3Schema),
+    skippedParameters: generated?.skippedProperties ?? [],
     credentials: toCredentialsForm(
       storageClass && toBackupStorageClassContract(storageClass),
       authMode
@@ -128,10 +123,7 @@ export const getStorageClassForms = (
 // The class-dependent fields of a new storage of the class.
 export const getNewStorageClassDefaults = (
   storageClass: BackupStorageClass | undefined
-): Pick<
-  BackupStorageFormValues,
-  'authMode' | 'spec' | 'fallbackParameters'
-> => {
+): Pick<BackupStorageFormValues, 'authMode' | 'spec'> => {
   const authModes = storageClass
     ? toBackupStorageClassContract(storageClass).authModes
     : [];
@@ -142,10 +134,6 @@ export const getNewStorageClassDefaults = (
     spec: deepMerge(
       getSectionFormDefaults(forms.location),
       forms.storage ? getSectionFormDefaults(forms.storage) : {}
-    ),
-    fallbackParameters: toOpenApiParameterFormValues(
-      undefined,
-      forms.parameterFields
     ),
   };
 };
@@ -165,7 +153,6 @@ export const getFormDefaults = ({
     className: '',
     ...getAuthenticationFormValues(undefined),
     spec: {},
-    fallbackParameters: {},
     ...getTlsConfigFormValues(undefined),
   };
   if (!original) {
@@ -192,10 +179,6 @@ export const getFormDefaults = ({
       getSectionFormValues(forms.location, original.spec),
       forms.storage ? getSectionFormValues(forms.storage, original.spec) : {}
     ),
-    fallbackParameters: toOpenApiParameterFormValues(
-      original.spec.parameters,
-      forms.parameterFields
-    ),
     ...getTlsConfigFormValues(original.spec.tls),
   };
 };
@@ -221,11 +204,8 @@ const toParameters = (
   original: BackupStorageCRD | undefined
 ): Record<string, unknown> => {
   if (!forms.storage) {
-    return toOpenApiParametersUpdate(
-      values.fallbackParameters,
-      forms.parameterFields,
-      original?.spec.parameters
-    );
+    const parameters = original?.spec.parameters;
+    return isPlainObject(parameters) ? parameters : {};
   }
   const { parameters } = getSectionFormUpdate(
     forms.storage,

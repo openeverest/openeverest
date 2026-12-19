@@ -42,7 +42,6 @@ export const RestartNotice = ({
   const { dirtyFields } = useFormState<MonitoringDestinationFormValues>({
     name: [
       DestinationFormFields.spec,
-      DestinationFormFields.fallbackParameters,
       AuthenticationFormFields.authMode,
       AuthenticationFormFields.existingSecretName,
       AuthenticationFormFields.credentials,
@@ -55,7 +54,6 @@ export const RestartNotice = ({
   const count = getAttachedInstancesCount(destination, readableInstances);
   const changesReachPods =
     !!dirtyFields.spec ||
-    !!dirtyFields.fallbackParameters ||
     !!dirtyFields.authMode ||
     !!dirtyFields.existingSecretName ||
     !!dirtyFields.credentials;

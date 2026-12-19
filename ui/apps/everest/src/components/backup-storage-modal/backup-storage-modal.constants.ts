@@ -29,9 +29,6 @@ export enum StorageFormFields {
   // Root of the class's location and storage forms, whose paths are relative
   // to the storage spec (e.g. location.objectStore.bucket).
   spec = 'spec',
-  // Root of the form generated from parametersSchema when the class ships no
-  // storage form.
-  fallbackParameters = 'fallbackParameters',
 }
 
 const BUCKET_PATH = 'location.objectStore.bucket';
