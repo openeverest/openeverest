@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/pflag"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
 
@@ -38,6 +39,10 @@ type Env struct {
 	Options Options
 	// Client is a client of the cluster.
 	Client client.Client
+	// Cluster is the cluster and the v1 installation the phase runs
+	// against, as its report records them. A phase that reads the report of
+	// an earlier one passes it to report.Read.
+	Cluster report.Cluster
 	// Out is where the phase writes its output for people.
 	Out io.Writer
 }
@@ -150,7 +155,7 @@ func (a *app) runPhase(cmd *cobra.Command, p phase) error {
 	if err != nil {
 		return err
 	}
-	r := report.New(toolVersion(), p.name, a.now())
+	r := report.New(toolVersion(), p.name, env.Cluster, a.now())
 	payload, runErr := p.run(cmd.Context(), env)
 	r.Finish(a.now(), payload, runErr)
 	path, err := report.Write(env.Options.Workdir, r)
@@ -163,16 +168,27 @@ func (a *app) runPhase(cmd *cobra.Command, p phase) error {
 
 func (a *app) env(cmd *cobra.Command) (*Env, error) {
 	opts := a.opts
+	endpoint, err := a.endpoint(opts.kube())
+	if err != nil {
+		return nil, err
+	}
 	if opts.Workdir == "" {
-		dir, err := defaultWorkdir(opts.kube())
-		if err != nil {
-			return nil, err
-		}
-		opts.Workdir = dir
+		opts.Workdir = defaultWorkdir(endpoint.Context)
 	}
 	c, err := a.newClient(opts.kube())
 	if err != nil {
 		return nil, err
 	}
-	return &Env{Options: opts, Client: c, Out: cmd.OutOrStdout()}, nil
+	uid, err := kube.ClusterUID(cmd.Context(), c)
+	if err != nil {
+		return nil, err
+	}
+	cluster := report.Cluster{
+		Context:   endpoint.Context,
+		Server:    endpoint.Server,
+		UID:       uid,
+		Namespace: opts.Namespace,
+		Release:   opts.Release,
+	}
+	return &Env{Options: opts, Client: c, Cluster: cluster, Out: cmd.OutOrStdout()}, nil
 }

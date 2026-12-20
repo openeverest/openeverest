@@ -34,6 +34,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
 // execute runs a with args and returns its output.
@@ -124,6 +125,23 @@ func TestPhasesNotImplemented(t *testing.T) {
 	}
 }
 
+// testEndpoint stands for the kubeconfig in tests that have none.
+func testEndpoint(kube.Options) (kube.Endpoint, error) {
+	return kube.Endpoint{Context: "k3d-everest", Server: "https://0.0.0.0:6443"}, nil
+}
+
+// testCluster is what the reports of the tests that use testEndpoint and
+// the fixtures' cluster record, with the default --namespace and --release.
+func testCluster() report.Cluster {
+	return report.Cluster{
+		Context:   "k3d-everest",
+		Server:    "https://0.0.0.0:6443",
+		UID:       v1test.ClusterUID,
+		Namespace: defaultNamespace,
+		Release:   defaultRelease,
+	}
+}
+
 // fakePayload is the payload of the phase testApp runs.
 type fakePayload struct {
 	Namespace string `json:"namespace"`
@@ -145,8 +163,9 @@ func testApp(runErr error) *app {
 		},
 	}}
 	a.newClient = func(kube.Options) (client.Client, error) {
-		return fake.NewClientBuilder().Build(), nil
+		return fake.NewClientBuilder().WithObjects(v1test.NewKubeSystem()).Build(), nil
 	}
+	a.endpoint = testEndpoint
 	start := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
 	a.now = func() time.Time {
 		start = start.Add(time.Second)
@@ -181,9 +200,12 @@ func TestRunPhase(t *testing.T) {
 			assert.Contains(t, out, "Wrote the assess report to "+filepath.Join(workdir, "assess.json"))
 
 			var payload fakePayload
-			r, err := report.Read(workdir, "assess", &payload)
+			cluster := testCluster()
+			cluster.Namespace = "everest-v1"
+			r, err := report.Read(workdir, "assess", cluster, &payload)
 			require.NoError(t, err)
 			assert.Equal(t, "assess", r.Phase)
+			assert.Equal(t, cluster, r.Cluster)
 			assert.Equal(t, Name, r.Tool.ProjectName)
 			assert.Equal(t, tc.wantResult, r.Result)
 			assert.Equal(t, time.Second, r.EndTime.Sub(r.StartTime))
@@ -202,6 +224,28 @@ func TestRunPhaseWithoutCluster(t *testing.T) {
 	}
 	_, err := execute(t, a, "assess", "--workdir", workdir)
 	require.EqualError(t, err, "no cluster")
+	assert.NoDirExists(t, workdir)
+}
+
+func TestRunPhaseNotAKubernetesCluster(t *testing.T) {
+	t.Parallel()
+
+	workdir := filepath.Join(t.TempDir(), "workdir")
+	a := testApp(nil)
+	a.newClient = func(kube.Options) (client.Client, error) {
+		return fake.NewClientBuilder().Build(), nil
+	}
+	_, err := execute(t, a, "assess", "--workdir", workdir)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "read namespace kube-system, to tell which cluster this is")
+	assert.NoDirExists(t, workdir)
+
+	a = testApp(nil)
+	a.endpoint = func(kube.Options) (kube.Endpoint, error) {
+		return kube.Endpoint{}, errors.New("load kubeconfig")
+	}
+	_, err = execute(t, a, "assess", "--workdir", workdir)
+	require.EqualError(t, err, "load kubeconfig")
 	assert.NoDirExists(t, workdir)
 }
 
@@ -267,7 +311,15 @@ func TestWorkdir(t *testing.T) {
 			t.Parallel()
 			a := newApp()
 			a.newClient = func(kube.Options) (client.Client, error) {
-				return fake.NewClientBuilder().Build(), nil
+				return fake.NewClientBuilder().WithObjects(v1test.NewKubeSystem()).Build(), nil
+			}
+			if tc.currentContext == "" {
+				// Without a current context, the kubeconfig selects no
+				// cluster, as when the tool runs in a Pod.
+				a.endpoint = func(o kube.Options) (kube.Endpoint, error) {
+					kubeContext, err := kube.CurrentContext(o)
+					return kube.Endpoint{Context: kubeContext, Server: "https://10.43.0.1:443"}, err
+				}
 			}
 			root := a.rootCommand()
 			args := append([]string{"--kubeconfig", writeKubeconfig(t, tc.currentContext)}, tc.args...)
@@ -276,6 +328,10 @@ func TestWorkdir(t *testing.T) {
 			env, err := a.env(root)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, env.Options.Workdir)
+			assert.Equal(t, v1test.ClusterUID, env.Cluster.UID)
+			if tc.currentContext != "" {
+				assert.Equal(t, "https://example.com", env.Cluster.Server)
+			}
 			if !slices.Contains(tc.args, "--workdir") {
 				assert.Empty(t, a.opts.Workdir, "resolving the default leaves the flag unset")
 			}

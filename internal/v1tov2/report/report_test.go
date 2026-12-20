@@ -37,6 +37,16 @@ func testTool() version.Info {
 	return version.Info{ProjectName: "everest-v1-to-v2", Version: "v2.0.0", FullCommit: "abc"}
 }
 
+func testCluster() Cluster {
+	return Cluster{
+		Context:   "k3d-everest",
+		Server:    "https://0.0.0.0:6443",
+		UID:       "6f0b6c1e-9a39-4c47-8a3c-2f1d0e7b5a11",
+		Namespace: "everest-system",
+		Release:   "everest",
+	}
+}
+
 func TestWriteRead(t *testing.T) {
 	t.Parallel()
 
@@ -54,8 +64,16 @@ func TestWriteRead(t *testing.T) {
 			payload:    payload{Databases: []string{"everest/mig-pxc"}},
 			wantResult: Succeeded,
 			wantJSON: `{
+				"schemaVersion": 1,
 				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
+				"cluster": {
+					"context": "k3d-everest",
+					"server": "https://0.0.0.0:6443",
+					"uid": "6f0b6c1e-9a39-4c47-8a3c-2f1d0e7b5a11",
+					"namespace": "everest-system",
+					"release": "everest"
+				},
 				"startTime": "2026-12-14T17:00:00Z",
 				"endTime": "2026-12-14T17:00:05Z",
 				"result": "succeeded",
@@ -69,8 +87,16 @@ func TestWriteRead(t *testing.T) {
 			wantResult: Failed,
 			wantError:  "list DatabaseCluster in everest-b: forbidden",
 			wantJSON: `{
+				"schemaVersion": 1,
 				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
+				"cluster": {
+					"context": "k3d-everest",
+					"server": "https://0.0.0.0:6443",
+					"uid": "6f0b6c1e-9a39-4c47-8a3c-2f1d0e7b5a11",
+					"namespace": "everest-system",
+					"release": "everest"
+				},
 				"startTime": "2026-12-14T17:00:00Z",
 				"endTime": "2026-12-14T17:00:05Z",
 				"result": "failed",
@@ -85,8 +111,16 @@ func TestWriteRead(t *testing.T) {
 			wantResult: Blocked,
 			wantError:  "the upgrade is blocked by 2 blockers",
 			wantJSON: `{
+				"schemaVersion": 1,
 				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
+				"cluster": {
+					"context": "k3d-everest",
+					"server": "https://0.0.0.0:6443",
+					"uid": "6f0b6c1e-9a39-4c47-8a3c-2f1d0e7b5a11",
+					"namespace": "everest-system",
+					"release": "everest"
+				},
 				"startTime": "2026-12-14T17:00:00Z",
 				"endTime": "2026-12-14T17:00:05Z",
 				"result": "blocked",
@@ -100,8 +134,16 @@ func TestWriteRead(t *testing.T) {
 			wantResult: Failed,
 			wantError:  "load kubeconfig",
 			wantJSON: `{
+				"schemaVersion": 1,
 				"tool": {"projectName": "everest-v1-to-v2", "version": "v2.0.0", "fullCommit": "abc"},
 				"phase": "assess",
+				"cluster": {
+					"context": "k3d-everest",
+					"server": "https://0.0.0.0:6443",
+					"uid": "6f0b6c1e-9a39-4c47-8a3c-2f1d0e7b5a11",
+					"namespace": "everest-system",
+					"release": "everest"
+				},
 				"startTime": "2026-12-14T17:00:00Z",
 				"endTime": "2026-12-14T17:00:05Z",
 				"result": "failed",
@@ -114,7 +156,7 @@ func TestWriteRead(t *testing.T) {
 			t.Parallel()
 			dir := filepath.Join(t.TempDir(), "workdir")
 
-			r := New(testTool(), "assess", start)
+			r := New(testTool(), "assess", testCluster(), start)
 			r.Finish(start.Add(5*time.Second), tc.payload, tc.err)
 			path, err := Write(dir, r)
 			require.NoError(t, err)
@@ -132,10 +174,12 @@ func TestWriteRead(t *testing.T) {
 			assert.Equal(t, os.FileMode(dirMode), info.Mode().Perm())
 
 			var p payload
-			got, err := Read(dir, "assess", &p)
+			got, err := Read(dir, "assess", testCluster(), &p)
 			require.NoError(t, err)
 			assert.Equal(t, testTool(), got.Tool)
 			assert.Equal(t, "assess", got.Phase)
+			assert.Equal(t, SchemaVersion, got.SchemaVersion)
+			assert.Equal(t, testCluster(), got.Cluster)
 			assert.Equal(t, start.UTC(), got.StartTime)
 			assert.Equal(t, start.Add(5*time.Second).UTC(), got.EndTime)
 			assert.Equal(t, tc.wantResult, got.Result)
@@ -156,14 +200,14 @@ func TestWriteReplaces(t *testing.T) {
 
 	dir := t.TempDir()
 	for _, dbs := range [][]string{{"a", "b"}, {"c"}} {
-		r := New(testTool(), "plan", time.Now())
+		r := New(testTool(), "plan", testCluster(), time.Now())
 		r.Finish(time.Now(), payload{Databases: dbs}, nil)
 		_, err := Write(dir, r)
 		require.NoError(t, err)
 	}
 
 	var p payload
-	_, err := Read(dir, "plan", &p)
+	_, err := Read(dir, "plan", testCluster(), &p)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"c"}, p.Databases)
 
@@ -177,12 +221,12 @@ func TestReadWithoutPayload(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	r := New(testTool(), "plan", time.Now())
+	r := New(testTool(), "plan", testCluster(), time.Now())
 	r.Finish(time.Now(), payload{Databases: []string{"a"}}, nil)
 	_, err := Write(dir, r)
 	require.NoError(t, err)
 
-	got, err := Read(dir, "plan", nil)
+	got, err := Read(dir, "plan", testCluster(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, Succeeded, got.Result)
 	assert.Nil(t, got.Payload)
@@ -192,23 +236,84 @@ func TestErrors(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	_, err := Read(dir, "switch", nil)
+	_, err := Read(dir, "switch", testCluster(), nil)
 	require.ErrorIs(t, err, fs.ErrNotExist)
 
 	_, err = Write(dir, &Report{})
 	require.Error(t, err)
 
-	r := New(testTool(), "plan", time.Now())
+	r := New(testTool(), "plan", testCluster(), time.Now())
 	r.Finish(time.Now(), func() {}, nil)
 	_, err = Write(dir, r)
 	require.Error(t, err, "a payload that isn't JSON")
 
 	require.NoError(t, os.WriteFile(Path(dir, "adopt"), []byte("{"), fileMode))
-	_, err = Read(dir, "adopt", nil)
+	_, err = Read(dir, "adopt", testCluster(), nil)
 	require.Error(t, err)
 
 	notADir := filepath.Join(dir, "file")
 	require.NoError(t, os.WriteFile(notADir, nil, fileMode))
-	_, err = Write(notADir, New(testTool(), "plan", time.Now()))
+	_, err = Write(notADir, New(testTool(), "plan", testCluster(), time.Now()))
 	require.Error(t, err)
+}
+
+func TestReadRefuses(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		// change changes the report before it is written.
+		change  func(r *Report)
+		wantErr error
+		wantMsg string
+	}{
+		{
+			name:    "another cluster",
+			change:  func(r *Report) { r.Cluster.UID = "0d3c3f7e-0000-4000-8000-000000000000" },
+			wantErr: ErrOtherCluster,
+			wantMsg: `is of the cluster with kube-system UID 0d3c3f7e-0000-4000-8000-000000000000 (context "k3d-everest", ` +
+				`server https://0.0.0.0:6443), not of the cluster with kube-system UID 6f0b6c1e-9a39-4c47-8a3c-2f1d0e7b5a11`,
+		},
+		{
+			name:    "another v1 namespace",
+			change:  func(r *Report) { r.Cluster.Namespace = "everest" },
+			wantErr: ErrOtherCluster,
+			wantMsg: "is of the v1 installation of Helm release everest in everest, not of release everest in everest-system",
+		},
+		{
+			name:    "another v1 release",
+			change:  func(r *Report) { r.Cluster.Release = "everest-2" },
+			wantErr: ErrOtherCluster,
+		},
+		{
+			name:    "another schema version",
+			change:  func(r *Report) { r.SchemaVersion = 2 },
+			wantErr: ErrSchemaVersion,
+			wantMsg: "is of schema version 2, and this build of the tool reads version 1",
+		},
+		{
+			name:    "no schema version",
+			change:  func(r *Report) { r.SchemaVersion = 0 },
+			wantErr: ErrSchemaVersion,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			r := New(testTool(), "prepare", testCluster(), time.Now())
+			r.Finish(time.Now(), payload{Databases: []string{"a"}}, nil)
+			tc.change(r)
+			_, err := Write(dir, r)
+			require.NoError(t, err)
+
+			var p payload
+			got, err := Read(dir, "prepare", testCluster(), &p)
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Contains(t, err.Error(), Path(dir, "prepare"))
+			assert.Contains(t, err.Error(), tc.wantMsg)
+			assert.Nil(t, got)
+			assert.Empty(t, p.Databases, "the payload of a refused report isn't decoded")
+		})
+	}
 }

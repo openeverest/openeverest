@@ -96,11 +96,12 @@ type app struct {
 	opts      Options
 	phases    []phase
 	newClient func(kube.Options) (client.Client, error)
+	endpoint  func(kube.Options) (kube.Endpoint, error)
 	now       func() time.Time
 }
 
 func newApp() *app {
-	return &app{phases: phases(), newClient: kube.NewClient, now: time.Now}
+	return &app{phases: phases(), newClient: kube.NewClient, endpoint: kube.EndpointOf, now: time.Now}
 }
 
 // Execute runs the tool with the command line arguments.

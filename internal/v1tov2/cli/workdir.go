@@ -14,29 +14,21 @@
 
 package cli
 
-import (
-	"strings"
-
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
-)
+import "strings"
 
 // inClusterContext stands for the kubeconfig context in the default work
 // directory when there is no kubeconfig, and the tool runs in a Pod.
 const inClusterContext = "in-cluster"
 
 // defaultWorkdir returns the work directory used when --workdir is unset:
-// ./everest-v1-to-v2-<context>, after the kubeconfig context o selects, so
-// that upgrading several clusters from one directory keeps their files
+// ./everest-v1-to-v2-<context>, after kubeContext, the kubeconfig context,
+// so that upgrading several clusters from one directory keeps their files
 // apart.
-func defaultWorkdir(o kube.Options) (string, error) {
-	kubeContext, err := kube.CurrentContext(o)
-	if err != nil {
-		return "", err
-	}
+func defaultWorkdir(kubeContext string) string {
 	if kubeContext == "" {
 		kubeContext = inClusterContext
 	}
-	return workdirFor(kubeContext), nil
+	return workdirFor(kubeContext)
 }
 
 // workdirFor returns the default work directory of kubeContext. Characters

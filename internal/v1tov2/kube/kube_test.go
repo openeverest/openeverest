@@ -23,8 +23,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -81,6 +83,10 @@ func TestKubeconfig(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantContext, kubeContext)
 
+			endpoint, err := EndpointOf(tc.opts)
+			require.NoError(t, err)
+			assert.Equal(t, Endpoint{Context: tc.wantContext, Server: tc.wantHost}, endpoint)
+
 			cfg, err := RESTConfig(tc.opts)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantHost, cfg.Host)
@@ -100,11 +106,35 @@ func TestKubeconfigErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `context "c" does not exist`)
 
+	_, err = EndpointOf(Options{Kubeconfig: kubeconfig, Context: "c"})
+	require.Error(t, err)
+
 	missing := filepath.Join(t.TempDir(), "missing")
 	_, err = CurrentContext(Options{Kubeconfig: missing})
 	require.Error(t, err)
+	_, err = EndpointOf(Options{Kubeconfig: missing})
+	require.Error(t, err)
 	_, err = NewClient(Options{Kubeconfig: missing})
 	require.Error(t, err)
+}
+
+func TestClusterUID(t *testing.T) {
+	t.Parallel()
+
+	s, err := NewScheme()
+	require.NoError(t, err)
+	kubeSystem := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: "6f0b6c1e"}}
+	uid, err := ClusterUID(t.Context(), fake.NewClientBuilder().WithScheme(s).WithObjects(kubeSystem).Build())
+	require.NoError(t, err)
+	assert.Equal(t, "6f0b6c1e", uid)
+
+	_, err = ClusterUID(t.Context(), fake.NewClientBuilder().WithScheme(s).Build())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "read namespace kube-system, to tell which cluster this is")
+
+	noUID := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system"}}
+	_, err = ClusterUID(t.Context(), fake.NewClientBuilder().WithScheme(s).WithObjects(noUID).Build())
+	require.EqualError(t, err, "namespace kube-system has no UID")
 }
 
 func TestListAndGet(t *testing.T) {

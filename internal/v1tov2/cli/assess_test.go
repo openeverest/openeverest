@@ -93,6 +93,7 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 	a.newClient = func(kube.Options) (client.Client, error) {
 		return readOnly(t, v1test.NewClient(t, nil, objs...), funcs), nil
 	}
+	a.endpoint = testEndpoint
 	return a
 }
 
@@ -176,7 +177,7 @@ func TestAssess(t *testing.T) {
 			assert.Equal(t, "Wrote the assess report to "+filepath.Join(workdir, "assess.json")+"\n", stderr)
 
 			var payload assess.Assessment
-			r, err := report.Read(workdir, "assess", &payload)
+			r, err := report.Read(workdir, "assess", testCluster(), &payload)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantResult, r.Result)
 			assert.Equal(t, tc.wantError, r.Error)
@@ -213,7 +214,7 @@ func TestAssessFails(t *testing.T) {
 	assert.Equal(t, ExitFailed, ExitStatus(err))
 	assert.Empty(t, stdout)
 
-	r, err := report.Read(workdir, "assess", nil)
+	r, err := report.Read(workdir, "assess", testCluster(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, report.Failed, r.Result)
 	assert.Contains(t, r.Error, forbidden.Error())

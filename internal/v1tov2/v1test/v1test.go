@@ -54,6 +54,9 @@ const (
 	DBNamespace = "everest"
 	// Version is the version of v1 the fixtures are from.
 	Version = "1.17.1"
+	// ClusterUID is the UID of the kube-system namespace of the fixtures'
+	// cluster.
+	ClusterUID = "6f0b6c1e-9a39-4c47-8a3c-2f1d0e7b5a11"
 )
 
 // dbNamespaceLabels are the labels of a namespace v1 manages databases in.
@@ -120,14 +123,22 @@ func NewNamespace(name string, labels map[string]string) *corev1.Namespace {
 	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
 }
 
+// NewKubeSystem returns the kube-system namespace of the fixtures' cluster,
+// whose UID tells the cluster apart.
+func NewKubeSystem() *corev1.Namespace {
+	ns := NewNamespace(metav1.NamespaceSystem, nil)
+	ns.UID = ClusterUID
+	return ns
+}
+
 // NewDBNamespace returns a namespace v1 manages databases in.
 func NewDBNamespace(name string) *corev1.Namespace {
 	return NewNamespace(name, dbNamespaceLabels())
 }
 
 // Installation returns the objects of the v1 1.17.1 installation of the
-// fixtures: the Helm release, upgraded from 1.17.0; the system and DB
-// namespaces; a PXC, a PSMDB and a PostgreSQL database, ready, with their
+// fixtures: the Helm release, upgraded from 1.17.0; the kube-system, system
+// and DB namespaces; a PXC, a PSMDB and a PostgreSQL database, ready, with their
 // operators; an S3 BackupStorage and a PMM 3 MonitoringConfig that no
 // database uses; and a backup, a restore and a data import, all finished.
 // Nothing in it blocks the upgrade.
@@ -137,7 +148,7 @@ func Installation(t *testing.T) []client.Object {
 		NewHelmRelease(ReleaseName, 1, release.StatusSuperseded, "1.17.0"),
 		NewHelmRelease(ReleaseName, 2, release.StatusDeployed, Version),
 	)
-	objs = append(objs, NewNamespace(SystemNamespace, nil), NewDBNamespace(DBNamespace))
+	objs = append(objs, NewKubeSystem(), NewNamespace(SystemNamespace, nil), NewDBNamespace(DBNamespace))
 	for _, e := range []string{"pxc", "psmdb", "pg"} {
 		objs = append(objs, Fixture(t, "dc-"+e+".yaml"), Fixture(t, "cr-"+e+".yaml"), Fixture(t, "csv-"+e+".yaml"))
 	}
