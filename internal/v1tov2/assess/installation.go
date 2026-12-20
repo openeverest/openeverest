@@ -40,6 +40,9 @@ const (
 	remedyV1TooOld    = "Upgrade v1 to " + MinV1Version + " or later with everestctl upgrade, " + remedyRunAgain
 	remedyNoDatabases = "Nothing to do: the upgrade replaces v1 with v2 all the same. If you expected databases, check that " +
 		"their namespaces have the label " + inventory.DBNamespaceLabel + "=" + inventory.DBNamespaceLabelValue + "."
+	remedyDatabaseOutsideDBNamespaces = "v1 manages these databases if its operator's DB_NAMESPACES lists %[1]s. Make %[1]s a DB " +
+		"namespace, so that the tool upgrades them with the others: kubectl label namespace %[1]s " +
+		inventory.DBNamespaceLabel + "=" + inventory.DBNamespaceLabelValue + ", " + remedyRunAgain
 	remedyUnusedAzureBackupStorage = "Nothing to do. To keep backups in v2, use S3 storage there."
 	remedyUnusedPMM2Monitoring     = "Nothing to do. To monitor databases in v2, upgrade the PMM server to PMM 3, or use another " +
 		"PMM 3 server there."
@@ -93,6 +96,28 @@ func checkDatabasesExist(in *Input) []Finding {
 	}
 	msg := fmt.Sprintf("v1 manages no databases. Its DB namespaces: %s.", namespaces)
 	return []Finding{warning(NoDatabases, msg, remedyNoDatabases)}
+}
+
+// checkDatabasesOutsideDBNamespaces blocks on DatabaseClusters outside the
+// DB namespaces, one finding per namespace.
+func checkDatabasesOutsideDBNamespaces(in *Input) []Finding {
+	byNamespace := make(map[string][]string)
+	var namespaces []string
+	for _, r := range in.Inventory.DatabasesOutsideDBNamespaces {
+		if _, ok := byNamespace[r.Namespace]; !ok {
+			namespaces = append(namespaces, r.Namespace)
+		}
+		byNamespace[r.Namespace] = append(byNamespace[r.Namespace], fmt.Sprintf("%s (%s)", r.Name, r.Engine))
+	}
+	out := make([]Finding, 0, len(namespaces))
+	for _, ns := range namespaces {
+		msg := fmt.Sprintf("Namespace %s has DatabaseClusters but isn't a DB namespace: it doesn't have the label %s=%s. "+
+			"The tool upgrades only the databases of the DB namespaces, and removing v1 would remove these: %s.",
+			ns, inventory.DBNamespaceLabel, inventory.DBNamespaceLabelValue, strings.Join(byNamespace[ns], ", "),
+		)
+		out = append(out, blocker(DatabaseOutsideDBNamespaces, msg, fmt.Sprintf(remedyDatabaseOutsideDBNamespaces, ns)))
+	}
+	return out
 }
 
 func checkUnusedAzureBackupStorages(in *Input) []Finding {

@@ -31,6 +31,12 @@ const (
 	V1VersionUnknown Code = "V1VersionUnknown"
 	// V1TooOld (blocker): v1 is older than MinV1Version.
 	V1TooOld Code = "V1TooOld"
+	// DatabaseOutsideDBNamespaces (blocker): a namespace that isn't a DB
+	// namespace has DatabaseClusters. v1's operator manages them if its
+	// DB_NAMESPACES lists the namespace, but the tool upgrades only the
+	// databases of the DB namespaces, and removing v1 would remove the
+	// others.
+	DatabaseOutsideDBNamespaces Code = "DatabaseOutsideDBNamespaces"
 	// NoDatabases (warning): v1 manages no databases.
 	NoDatabases Code = "NoDatabases"
 	// UnusedAzureBackupStorage (warning): a BackupStorage that no database

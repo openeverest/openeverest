@@ -2,6 +2,12 @@
   "blocked": true,
   "findings": [
     {
+      "code": "DatabaseOutsideDBNamespaces",
+      "severity": "blocker",
+      "message": "Namespace b-team has DatabaseClusters but isn't a DB namespace: it doesn't have the label app.kubernetes.io/managed-by=everest. The tool upgrades only the databases of the DB namespaces, and removing v1 would remove these: orders (pxc).",
+      "remedy": "v1 manages these databases if its operator's DB_NAMESPACES lists b-team. Make b-team a DB namespace, so that the tool upgrades them with the others: kubectl label namespace b-team app.kubernetes.io/managed-by=everest, then run assess again."
+    },
+    {
       "code": "UnusedAzureBackupStorage",
       "severity": "warning",
       "message": "BackupStorage everest/old-azure is Azure Blob Storage, which v2 doesn't support. No database uses it, so it isn't carried over to v2.",
@@ -28,14 +34,14 @@
     {
       "engine": "pxc",
       "operatorVersions": [
-        "1.19.1",
+        "1.19.0",
         "1.20.0"
       ],
       "findings": [
         {
           "code": "OperatorVersionsDiffer",
           "severity": "blocker",
-          "message": "percona-xtradb-cluster-operator runs different minor versions in the DB namespaces: 1.19.1 in a-team, 1.20.0 in everest. v2 runs one operator per engine for the whole cluster.",
+          "message": "percona-xtradb-cluster-operator runs different minor versions in the DB namespaces: 1.19.0 in a-team, 1.20.0 in everest. v2 runs one operator per engine for the whole cluster.",
           "remedy": "In v1, upgrade the operator in the namespaces that are behind, so that each DB namespace with databases of the engine runs the same minor version, then run assess again."
         }
       ],
@@ -137,8 +143,8 @@
         "namespace": "a-team",
         "engine": "pxc",
         "name": "percona-xtradb-cluster-operator",
-        "version": "1.19.1",
-        "csv": "percona-xtradb-cluster-operator.v1.19.1",
+        "version": "1.19.0",
+        "csv": "percona-xtradb-cluster-operator.v1.19.0",
         "phase": "Succeeded"
       },
       {
@@ -335,6 +341,13 @@
           "kind": "PerconaXtraDBCluster",
           "state": "ready"
         }
+      }
+    ],
+    "databasesOutsideDbNamespaces": [
+      {
+        "namespace": "b-team",
+        "name": "orders",
+        "engine": "pxc"
       }
     ],
     "backupStorages": [

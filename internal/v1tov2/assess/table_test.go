@@ -25,6 +25,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
 //nolint:gochecknoglobals // a test flag
@@ -58,7 +60,8 @@ func blockedInstallation(t *testing.T) objects {
 		set(t, "MonitoringConfig", "mig-pmm", "", "status", "pmmServerVersion").
 		set(t, "DatabaseClusterBackup", "mig-pxc-backup", "mig-azure", "spec", "backupStorageName").
 		with(azureStorage(t, "mig-azure"), azureStorage(t, "old-azure"), dataImport).
-		with(pxcIn(t, "a-team", "1.19.1")...)
+		with(pxcIn(t, "a-team", "1.19.0")...).
+		with(v1test.NewNamespace("b-team", nil), copyOf(t, "dc-pxc.yaml", "b-team", "orders"))
 }
 
 func TestWriteTable(t *testing.T) {

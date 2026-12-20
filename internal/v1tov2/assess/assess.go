@@ -140,6 +140,7 @@ func installationChecks() []installationCheck {
 		checkRelease,
 		checkV1Version,
 		checkDatabasesExist,
+		checkDatabasesOutsideDBNamespaces,
 		checkUnusedAzureBackupStorages,
 		checkUnusedPMM2Monitoring,
 		checkOrphanOperations,

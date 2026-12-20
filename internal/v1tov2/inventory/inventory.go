@@ -66,6 +66,10 @@ type Inventory struct {
 	// Databases are the DatabaseClusters of the DB namespaces, sorted by
 	// namespace and name.
 	Databases []Database `json:"databases"`
+	// DatabasesOutsideDBNamespaces are the DatabaseClusters of the other
+	// namespaces, sorted by namespace and name. The tool doesn't upgrade
+	// them, while removing v1 would remove them.
+	DatabasesOutsideDBNamespaces []DatabaseRef `json:"databasesOutsideDbNamespaces"`
 	// BackupStorages and MonitoringConfigs are those of the DB namespaces,
 	// sorted by namespace and name.
 	BackupStorages    []BackupStorage    `json:"backupStorages"`
@@ -76,6 +80,19 @@ type Inventory struct {
 	Backups     []DatabaseClusterBackup  `json:"backups"`
 	Restores    []DatabaseClusterRestore `json:"restores"`
 	DataImports []DataImportJob          `json:"dataImports"`
+}
+
+// DatabaseRef names a DatabaseCluster.
+type DatabaseRef struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	// Engine is spec.engine.type.
+	Engine Engine `json:"engine"`
+}
+
+// Key returns the database's namespace/name.
+func (r DatabaseRef) Key() string {
+	return r.Namespace + "/" + r.Name
 }
 
 // Operator is a Percona operator OLM installed in a DB namespace: one of its
@@ -99,15 +116,16 @@ type Operator struct {
 // release named release.
 func Discover(ctx context.Context, c client.Reader, namespace, release string) (*Inventory, error) {
 	inv := &Inventory{
-		Namespace:         namespace,
-		DBNamespaces:      []string{},
-		Operators:         []Operator{},
-		Databases:         []Database{},
-		BackupStorages:    []BackupStorage{},
-		MonitoringConfigs: []MonitoringConfig{},
-		Backups:           []DatabaseClusterBackup{},
-		Restores:          []DatabaseClusterRestore{},
-		DataImports:       []DataImportJob{},
+		Namespace:                    namespace,
+		DBNamespaces:                 []string{},
+		Operators:                    []Operator{},
+		Databases:                    []Database{},
+		DatabasesOutsideDBNamespaces: []DatabaseRef{},
+		BackupStorages:               []BackupStorage{},
+		MonitoringConfigs:            []MonitoringConfig{},
+		Backups:                      []DatabaseClusterBackup{},
+		Restores:                     []DatabaseClusterRestore{},
+		DataImports:                  []DataImportJob{},
 	}
 
 	rel, err := readRelease(ctx, c, namespace, release)
@@ -119,6 +137,16 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 	if inv.DBNamespaces, err = dbNamespaces(ctx, c); err != nil {
 		return nil, err
 	}
+	// The DatabaseClusters of every namespace, so that those outside the DB
+	// namespaces are found too.
+	dcs, err := kube.List(ctx, c, DatabaseClusterGVK(), "")
+	if err != nil {
+		return nil, err
+	}
+	byNamespace := make(map[string][]unstructured.Unstructured)
+	for _, dc := range dcs {
+		byNamespace[dc.GetNamespace()] = append(byNamespace[dc.GetNamespace()], dc)
+	}
 	for _, ns := range inv.DBNamespaces {
 		ops, err := operators(ctx, c, ns)
 		if err != nil {
@@ -126,7 +154,7 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 		}
 		inv.Operators = append(inv.Operators, ops...)
 
-		dbs, err := databases(ctx, c, ns)
+		dbs, err := databases(ctx, c, byNamespace[ns])
 		if err != nil {
 			return nil, err
 		}
@@ -135,7 +163,9 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 		if err := inv.discoverDBNamespace(ctx, c, ns); err != nil {
 			return nil, err
 		}
+		delete(byNamespace, ns)
 	}
+	inv.DatabasesOutsideDBNamespaces = databaseRefs(byNamespace)
 	return inv, nil
 }
 
@@ -274,11 +304,9 @@ func compareVersions(a, b string) int {
 	return va.Compare(vb)
 }
 
-func databases(ctx context.Context, c client.Reader, namespace string) ([]Database, error) {
-	dcs, err := kube.List(ctx, c, DatabaseClusterGVK(), namespace)
-	if err != nil {
-		return nil, err
-	}
+// databases reads dcs, the DatabaseClusters of a DB namespace, and their
+// Percona custom resources.
+func databases(ctx context.Context, c client.Reader, dcs []unstructured.Unstructured) ([]Database, error) {
 	out := make([]Database, 0, len(dcs))
 	for i := range dcs {
 		db, err := newDatabase(&dcs[i])
@@ -298,4 +326,20 @@ func databases(ctx context.Context, c client.Reader, namespace string) ([]Databa
 	}
 	slices.SortFunc(out, func(a, b Database) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// databaseRefs names the DatabaseClusters of byNamespace, sorted by
+// namespace and name.
+func databaseRefs(byNamespace map[string][]unstructured.Unstructured) []DatabaseRef {
+	out := []DatabaseRef{}
+	for _, dcs := range byNamespace {
+		for _, dc := range dcs {
+			engine, _, _ := unstructured.NestedString(dc.Object, "spec", "engine", "type")
+			out = append(out, DatabaseRef{Namespace: dc.GetNamespace(), Name: dc.GetName(), Engine: Engine(engine)})
+		}
+	}
+	slices.SortFunc(out, func(a, b DatabaseRef) int {
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+	})
+	return out
 }

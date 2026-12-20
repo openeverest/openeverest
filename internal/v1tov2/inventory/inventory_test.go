@@ -120,6 +120,7 @@ const v1Inventory = `{
       "percona": {"kind": "PerconaXtraDBCluster", "state": "ready"}
     }
   ],
+  "databasesOutsideDbNamespaces": [],
   "backupStorages": [
     {"namespace": "everest", "name": "mig-s3", "type": "s3", "bucket": "mig-backups"}
   ],
@@ -201,20 +202,36 @@ func TestDiscoverInstallations(t *testing.T) {
 			},
 		},
 		{
-			name: "a namespace that isn't a DB namespace",
+			name: "namespaces that aren't DB namespaces",
 			objects: func(t *testing.T) []client.Object {
 				t.Helper()
-				dc := v1test.Fixture(t, "dc-pxc.yaml")
-				dc.SetNamespace("other")
+				objs := []client.Object{v1test.NewNamespace("other", map[string]string{"team": "a"}), v1test.NewNamespace("b-team", nil)}
+				for _, f := range []struct{ file, namespace, name string }{
+					{"dc-pxc.yaml", "other", "mig-pxc"},
+					{"dc-pg.yaml", "other", "mig-pg"},
+					{"dc-psmdb.yaml", "b-team", "orders"},
+				} {
+					dc := v1test.Fixture(t, f.file)
+					dc.SetNamespace(f.namespace)
+					dc.SetName(f.name)
+					objs = append(objs, dc)
+				}
 				csv := v1test.Fixture(t, "csv-pxc.yaml")
 				csv.SetNamespace("other")
-				return []client.Object{v1test.NewNamespace("other", map[string]string{"team": "a"}), dc, csv}
+				return append(objs, csv)
 			},
 			check: func(t *testing.T, inv *Inventory) {
 				t.Helper()
 				assert.Equal(t, []string{dbNamespace}, inv.DBNamespaces)
 				assert.Len(t, inv.Operators, 3)
 				assert.Len(t, inv.Databases, 3)
+				want := []DatabaseRef{
+					{Namespace: "b-team", Name: "orders", Engine: EnginePSMDB},
+					{Namespace: "other", Name: "mig-pg", Engine: EnginePostgreSQL},
+					{Namespace: "other", Name: "mig-pxc", Engine: EnginePXC},
+				}
+				assert.Equal(t, want, inv.DatabasesOutsideDBNamespaces)
+				assert.Equal(t, "b-team/orders", inv.DatabasesOutsideDBNamespaces[0].Key())
 			},
 		},
 		{

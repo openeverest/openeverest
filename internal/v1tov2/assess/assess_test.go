@@ -266,6 +266,26 @@ func TestChecks(t *testing.T) {
 			message: "v1 manages no databases. Its DB namespaces: everest.",
 		},
 		{
+			name: "databases outside the DB namespaces",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).with(
+					v1test.NewNamespace("b-team", nil),
+					copyOf(t, "dc-pxc.yaml", "b-team", "orders"),
+					copyOf(t, "dc-pg.yaml", "b-team", "billing"),
+					v1test.NewNamespace("c-team", map[string]string{inventory.DBNamespaceLabel: "helm"}),
+					copyOf(t, "dc-psmdb.yaml", "c-team", "events"),
+				)
+			},
+			want: []found{
+				{installationScope, DatabaseOutsideDBNamespaces, Blocker},
+				{installationScope, DatabaseOutsideDBNamespaces, Blocker},
+			},
+			message: "Namespace b-team has DatabaseClusters but isn't a DB namespace: it doesn't have the label " +
+				"app.kubernetes.io/managed-by=everest. The tool upgrades only the databases of the DB namespaces, and removing v1 " +
+				"would remove these: billing (postgresql), orders (pxc).",
+		},
+		{
 			name: "an Azure BackupStorage no database uses",
 			objects: func(t *testing.T) objects {
 				t.Helper()
@@ -299,10 +319,10 @@ func TestChecks(t *testing.T) {
 			name: "DB namespaces on different operator minors",
 			objects: func(t *testing.T) objects {
 				t.Helper()
-				return installation(t).with(pxcIn(t, "a-team", "1.19.1")...)
+				return installation(t).with(pxcIn(t, "a-team", "1.19.0")...)
 			},
 			want:    []found{{pxcEngine, OperatorVersionsDiffer, Blocker}},
-			message: "percona-xtradb-cluster-operator runs different minor versions in the DB namespaces: 1.19.1 in a-team, 1.20.0 in everest.",
+			message: "percona-xtradb-cluster-operator runs different minor versions in the DB namespaces: 1.19.0 in a-team, 1.20.0 in everest.",
 		},
 		{
 			name: "DB namespaces on different operator patches",
@@ -315,8 +335,8 @@ func TestChecks(t *testing.T) {
 			name: "an operator on another minor in a namespace without databases of its engine",
 			objects: func(t *testing.T) objects {
 				t.Helper()
-				csv := copyOf(t, "csv-pxc.yaml", "a-team", "percona-xtradb-cluster-operator.v1.19.1")
-				require.NoError(t, unstructured.SetNestedField(csv.Object, "1.19.1", "spec", "version"))
+				csv := copyOf(t, "csv-pxc.yaml", "a-team", "percona-xtradb-cluster-operator.v1.19.0")
+				require.NoError(t, unstructured.SetNestedField(csv.Object, "1.19.0", "spec", "version"))
 				return installation(t).with(v1test.NewDBNamespace("a-team"), csv)
 			},
 		},
