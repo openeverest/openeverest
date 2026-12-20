@@ -28,18 +28,17 @@ export type ComponentModeOverrides = Partial<
   Record<FormMode, { uiType?: FieldType | 'hidden' }>
 >;
 
+interface FieldParamsModeOverride {
+  disabled?: boolean;
+  readOnly?: boolean;
+  label?: string;
+  helperText?: string;
+  defaultValue?: unknown;
+  autoFocus?: boolean;
+}
+
 export type FieldParamsModeOverrides = Partial<
-  Record<
-    FormMode,
-    {
-      disabled?: boolean;
-      readOnly?: boolean;
-      label?: string;
-      helperText?: string;
-      defaultValue?: unknown;
-      autoFocus?: boolean;
-    }
-  >
+  Record<FormMode, FieldParamsModeOverride>
 >;
 
 export type OpenAPIObjectProperties = {
@@ -63,6 +62,8 @@ export const FieldType = {
   Toggle: 'toggle',
   Hidden: 'hidden',
   Secret: 'secret',
+  Map: 'map',
+  List: 'list',
 } as const;
 export type FieldType = (typeof FieldType)[keyof typeof FieldType];
 
@@ -182,6 +183,33 @@ export interface TextFieldParams extends CommonFieldParams {
   margin?: 'none' | 'dense' | 'normal';
 }
 
+// What a field edited as rows lets the user do with them, besides editing.
+interface RowLocks {
+  // The Add button is disabled.
+  disableAdd?: boolean;
+  // The Remove button of a row the form opened with is disabled. A row added
+  // since can still be removed.
+  disableRemove?: boolean;
+}
+
+// A map and a list are both edited as rows, so they take the same params but
+// for the default, which each writes in its API shape.
+export interface RowsFieldParams extends CommonFieldParams, RowLocks {
+  addButtonLabel?: string;
+  // Only a rows field's modes take the row locks, so the other field types'
+  // don't.
+  modes?: Partial<Record<FormMode, FieldParamsModeOverride & RowLocks>>;
+}
+
+export interface MapFieldParams extends RowsFieldParams {
+  // In the API shape: a map of strings.
+  defaultValue?: Record<string, string>;
+}
+
+export interface ListFieldParams extends RowsFieldParams {
+  defaultValue?: string[] | number[];
+}
+
 // Toggles are always optional booleans, so `required` is unsupported. Typing it
 // as `never` forbids setting it (a compile error), while keeping the property
 // present so the generic validation pipeline can still read
@@ -201,11 +229,15 @@ export type FieldParamsMap = {
   toggle: ToggleFieldParams;
   hidden: CommonFieldParams;
   secret: SecretFieldParams;
+  map: MapFieldParams;
+  list: ListFieldParams;
 };
 
 type PathOrId =
   | { path: string | string[]; id?: never }
   | { id: string; path?: never };
+
+type WholeValuePath = { path: string; id?: never };
 
 export type CelExpression = {
   celExpr: string;
@@ -245,6 +277,26 @@ export type NumberValidation = CommonValidation & {
   safe?: boolean;
 };
 
+// The rules of a field edited as rows. `required` means at least one entry;
+// `min` / `max` count entries, the way a text field's count characters. A CEL
+// rule reads the field by its path. A pattern has no single text to match, so
+// `regex` is forbidden.
+export type RowsValidation = Omit<CommonValidation, 'regex'> & {
+  regex?: never;
+  min?: number;
+  max?: number;
+  // No value may be set twice.
+  unique?: boolean;
+};
+
+// A map holds a key once whatever its rules say, so it has no `unique` to set.
+export type MapValidation = RowsValidation & {
+  unique?: never;
+};
+
+// A list may hold a value twice, unless `unique` forbids it.
+export type ListValidation = RowsValidation;
+
 export type ValidationMap = {
   number: NumberValidation;
   quantity: NumberValidation;
@@ -253,26 +305,96 @@ export type ValidationMap = {
   toggle: ToggleValidation;
   hidden: CommonValidation;
   secret: CommonValidation;
+  map: MapValidation;
+  list: ListValidation;
 };
 
 type ComponentCommonFields = {
   techPreview?: boolean;
   modes?: ComponentModeOverrides;
   _normalized?: NormalizedPathMeta;
+  // Set by the engine on a field it renders itself, e.g. a map row's key or a
+  // list's entry.
+  _renderOverrides?: RenderOverrides;
   dataSource?: DataSource;
 };
+
+export interface RenderOverrides {
+  // Names an input shown without a visible label, e.g. "Key 2".
+  accessibleName?: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  // A value too long for its input is shown in full on hover.
+  showFullValueOnHover?: boolean;
+}
 
 export type ModeAwareValidation<T extends CommonValidation> = T & {
   modes?: Partial<Record<FormMode, T & { inheritShared?: boolean }>>;
 };
 
-type FieldComponent = {
-  [K in keyof FieldParamsMap]: ComponentCommonFields & {
+type FieldComponentOf<K extends keyof FieldParamsMap> =
+  ComponentCommonFields & {
     uiType: K;
     validation?: ModeAwareValidation<ValidationMap[K]>;
     fieldParams: FieldParamsMap[K];
   } & PathOrId;
-}[keyof FieldParamsMap];
+
+export type RowsFieldType = typeof FieldType.Map | typeof FieldType.List;
+
+type ScalarFieldType = Exclude<keyof FieldParamsMap, RowsFieldType>;
+
+type FieldComponent = {
+  [K in ScalarFieldType]: FieldComponentOf<K>;
+}[ScalarFieldType];
+
+// What a row's field holds, named by the `path` it writes in the row. A map's
+// row has both; a list's row has the value alone.
+export const ROW_ROLES = ['key', 'value'] as const;
+export type RowRole = (typeof ROW_ROLES)[number];
+
+export type MapComponent = Omit<
+  FieldComponentOf<typeof FieldType.Map>,
+  keyof PathOrId
+> &
+  WholeValuePath & {
+    // One row: a group of a text field at `key` and a text field at `value`.
+    itemTemplate: ComponentGroup;
+    // The row as the form draws it, prepared by preprocess.
+    _row?: ComponentGroup;
+  };
+
+type ScalarItem<
+  K extends
+    | typeof FieldType.Text
+    | typeof FieldType.Number
+    | typeof FieldType.Select,
+> = ComponentCommonFields & {
+  uiType: K;
+  fieldParams?: FieldParamsMap[K];
+  validation?: ModeAwareValidation<ValidationMap[K]>;
+  path?: never;
+  id?: never;
+};
+
+export type ListItemTemplate =
+  | ScalarItem<typeof FieldType.Text>
+  | ScalarItem<typeof FieldType.Number>
+  | (ScalarItem<typeof FieldType.Select> & {
+      fieldParams: { options: SelectOptionsItem[]; multiple?: false };
+    });
+
+export type ListComponent = Omit<
+  FieldComponentOf<typeof FieldType.List>,
+  keyof PathOrId
+> &
+  WholeValuePath & {
+    itemTemplate: ListItemTemplate;
+    // The row as the form draws it, prepared by preprocess.
+    _row?: ComponentGroup;
+  };
+
+// A field the form edits as rows the user adds and removes.
+export type RowsComponent = MapComponent | ListComponent;
 
 export interface WidgetTarget {
   // Display key, e.g. the Instance component the value belongs to.
@@ -291,10 +413,129 @@ export type WidgetComponent = ComponentCommonFields & {
   // A pure marker widget (e.g. podSchedulingPolicy) binds no value.
 } & (PathOrId | { path?: never; id?: never });
 
-export type Component = FieldComponent | WidgetComponent;
+export type Component =
+  | FieldComponent
+  | MapComponent
+  | ListComponent
+  | WidgetComponent;
 
 export const isWidgetComponent = (item: Component): item is WidgetComponent =>
   item.uiType === WIDGET_UI_TYPE;
+
+const isMapRowField = (item: unknown, role: RowRole): boolean =>
+  typeof item === 'object' &&
+  item !== null &&
+  !('components' in item) &&
+  'uiType' in item &&
+  item.uiType === FieldType.Text &&
+  'path' in item &&
+  item.path === role;
+
+// A row this version implements: a group, in a line or stacked, of exactly a
+// text field at `key` and a text field at `value`. A schema comes from YAML, so
+// the template may be anything.
+const isKeyValueRow = (template: ComponentGroup | undefined): boolean => {
+  if (typeof template !== 'object' || template === null) return false;
+  const { uiType, groupType, components } = template;
+  if (
+    uiType !== 'group' ||
+    typeof components !== 'object' ||
+    !components ||
+    Array.isArray(components)
+  ) {
+    return false;
+  }
+  if (groupType !== undefined && groupType !== GroupType.Line) return false;
+  const fields = Object.values(components);
+  return (
+    fields.length === ROW_ROLES.length &&
+    ROW_ROLES.every((role) =>
+      fields.some((field) => isMapRowField(field, role))
+    )
+  );
+};
+
+// Only the map shape this version implements. Preprocess drops any other
+// `uiType: map`, so the stages leave it alone like an unknown uiType.
+export const isMapComponent = (item: Component): item is MapComponent =>
+  item.uiType === FieldType.Map && isKeyValueRow(item.itemTemplate);
+
+const isStaticSelectParams = (params: unknown): boolean => {
+  if (
+    !params ||
+    typeof params !== 'object' ||
+    'optionsPath' in params ||
+    'optionsPathConfig' in params ||
+    ('multiple' in params && params.multiple !== false) ||
+    !('options' in params) ||
+    !Array.isArray(params.options) ||
+    !params.options.length
+  ) {
+    return false;
+  }
+  if (
+    'modes' in params &&
+    params.modes &&
+    typeof params.modes === 'object' &&
+    Object.values(params.modes).some(
+      (mode: unknown) =>
+        mode &&
+        typeof mode === 'object' &&
+        ('options' in mode ||
+          'optionsPath' in mode ||
+          'optionsPathConfig' in mode ||
+          'multiple' in mode)
+    )
+  ) {
+    return false;
+  }
+  const values = new Set<string>();
+  return params.options.every((option: unknown) => {
+    if (
+      !option ||
+      typeof option !== 'object' ||
+      !('label' in option) ||
+      typeof option.label !== 'string' ||
+      option.label.length === 0 ||
+      !('value' in option) ||
+      typeof option.value !== 'string' ||
+      option.value.length === 0 ||
+      values.has(option.value)
+    ) {
+      return false;
+    }
+    values.add(option.value);
+    return true;
+  });
+};
+
+const isListItem = (template: unknown): boolean => {
+  if (
+    !template ||
+    typeof template !== 'object' ||
+    !('uiType' in template) ||
+    'components' in template ||
+    'path' in template ||
+    'id' in template
+  ) {
+    return false;
+  }
+  if (template.uiType !== FieldType.Select) {
+    return (
+      template.uiType === FieldType.Text || template.uiType === FieldType.Number
+    );
+  }
+  return (
+    'fieldParams' in template && isStaticSelectParams(template.fieldParams)
+  );
+};
+
+export const isListComponent = (item: Component): item is ListComponent =>
+  item.uiType === FieldType.List && isListItem(item.itemTemplate);
+
+// A field edited as rows, in a shape this version implements.
+export const isRowsComponent = (item: Component): item is RowsComponent =>
+  isMapComponent(item) || isListComponent(item);
 
 // Narrows an opaque API payload (e.g. a CRD's uiSchema) to a section.
 export const isSection = (value: unknown): value is Section =>

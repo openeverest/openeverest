@@ -105,6 +105,8 @@ func (p *MyProvider) Status(c *controller.Context) (controller.Status, error) {
 |---|---|
 | `Ready()`, `ReadyWithConnectionDetails(...)` | `Ready=True` once every check passes. The engine runs what the Instance asks for and the provider has nothing left to do. |
 | `Progressing(message)` | `Ready=False`, `Reconciling=True`, with the message. The status word is `Creating` until the database has first been available and `ApplyingChanges` afterwards. A wait with no named operation is reported as `Stalled` after 30 minutes. |
+| `Stopping(message)`, `Starting(message)` | `Ready=False`, `Reconciling=True`, with `Stopping` or `Starting` as the status word. |
+| `Stopped()` | `Ready=True` with `Stopped` as the status word once `spec.lifecycle.runPolicy: Stopped` is fulfilled. `Available=False` because compute is stopped. The runtime reports an engine stopped without that request as a problem. |
 | `WithOperation(type, reason, message)` | The operation's condition (`Restoring`, `Upgrading`, `StorageResizing`) is True while reported, and its type is the status word. A named operation has no deadline, so name everything that can take long. |
 | `WithAvailable(...)`, `WithUnavailable(reason, message)` | The `Available` condition. A provider that does not say is assumed available once converged, not available until the database has first been available, and unknown otherwise. |
 | `WithProblem(reason, message)` | `EngineHealthy=False` and `NeedsAttention=True` at once, with the reason as the status word, and `Stalled=True` if the problem is still there after 10 minutes. |
@@ -147,4 +149,43 @@ func (p *MyProvider) Validate(in controller.ValidationInput) controller.Validati
 func (p *MyProvider) Sync(c *controller.Context) error { ... }
 func (p *MyProvider) Status(c *controller.Context) (controller.Status, error) { ... }
 func (p *MyProvider) Cleanup(c *controller.Context) error { ... }
+```
+
+## Starting on a compatible OpenEverest
+
+`reconciler.Start` holds a new build of the provider until the installed
+OpenEverest supports the contract version it links, `contract.Version`, before
+it starts the controllers and the admission webhook and metrics servers. The
+checks at install time and at admission miss some apply paths, such as
+manifests rendered ahead of time or an image overridden after install; a check
+in the build itself covers them all. It compares that version with the window
+core publishes on the `providers.core.openeverest.io` CRD, and honours an
+acknowledgement on the Provider (`openeverest.io/compatibility-acknowledged`) or
+in core's list on that CRD (`openeverest.io/acknowledged-extensions`). A core
+that publishes no window supports no build.
+
+- **Only a new rollout waits:** a build whose version differs from the
+  Provider's `status.contractVersion`, or one whose Provider has none yet. A
+  build with that version starts without the check, so a restart, a node drain
+  or a core rolled back underneath the provider never stops it.
+- **While it waits,** `/healthz` answers and `/readyz` does not, it logs why,
+  records a Warning Event on its Provider naming the OpenEverest it waits for,
+  and reads the CRD again every 15 seconds. It starts by itself once
+  OpenEverest is upgraded. Under the chart's default `RollingUpdate` the pods of
+  the previous build keep serving meanwhile; with `Recreate` the wait is
+  downtime. The chart's readiness probe must use the `/readyz` of
+  `reconciler.WithServer`: a pod with no readiness probe counts as ready while
+  it waits, and the rollout removes the previous build.
+- **Once it starts,** it writes its version to the Provider's
+  `status.contractVersion` with server-side apply, retrying until the Provider
+  exists.
+
+The gate needs these rules. The last one is among the base rules providers
+already declare; add the others to your `internal/provider/rbac.go`, with your
+Provider's name in `resourceNames`, and run `make generate`:
+
+```go
+// +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,resourceNames=providers.core.openeverest.io,verbs=get
+// +kubebuilder:rbac:groups=core.openeverest.io,resources=providers/status,resourceNames=<provider>,verbs=patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 ```

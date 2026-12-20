@@ -18,7 +18,7 @@ import {
   useCanDeleteMonitoringDestination,
   useDeleteMonitoringDestination,
 } from 'hooks/api/monitoring-destinations';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { isDestinationInUseError } from 'utils/monitoring-destinations';
 import {
   DestinationUsage,
@@ -32,9 +32,11 @@ export const useDestinationDeletion = () => {
   const [deletion, setDeletion] = useState<MonitoringDestinationDeletion>();
   const canDelete = useCanDeleteMonitoringDestination();
   const fetchBindings = useFetchMonitoringBindings();
-  const { canRead: bindingNamespaces } = useNamespacePermissionsForResource(
-    'monitoring-bindings'
-  );
+  const { queryableNamespaces: bindingNamespaces } =
+    useNamespaceOperationReviews((cluster, namespace) => ({
+      operation: 'listMonitoringBindings',
+      params: { cluster, namespace },
+    }));
   const { mutate: deleteDestination, isPending: isDeleting } =
     useDeleteMonitoringDestination();
 

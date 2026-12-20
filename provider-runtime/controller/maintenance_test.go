@@ -19,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 )
@@ -166,4 +167,47 @@ func TestRequestMaintenance_ApprovedTokensDeduplicated(t *testing.T) {
 	assert.True(t, c.RequestMaintenance("upgrade-to-0.3", "converge", MaintenanceRollingRestart))
 
 	assert.Equal(t, []string{"upgrade-to-0.3"}, c.GetApprovedMaintenance())
+}
+
+func TestRequestMaintenance_HeldWhileStopped(t *testing.T) {
+	t.Parallel()
+
+	c := maintenanceContext(t, &v1alpha1.MaintenanceSpec{
+		AutoApproveUpTo: v1alpha1.MaintenanceDowntime,
+		Approved:        "rotate-certs",
+	})
+	c.in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+
+	assert.True(t, c.RequestMaintenance("refresh-labels", "update labels", MaintenanceNonDisruptive))
+	assert.False(t, c.MaintenanceStopHeld(), "a non-disruptive action is never held")
+
+	assert.False(t, c.RequestMaintenance("upgrade-to-0.3", "converge", MaintenanceRollingRestart),
+		"held despite the tolerance",
+	)
+	assert.False(t, c.RequestMaintenance("rotate-certs", "rotate certificates", MaintenanceDowntime),
+		"held despite the approval",
+	)
+	assert.True(t, c.MaintenanceStopHeld())
+	assert.Empty(t, c.GetApprovedMaintenance())
+	require.Len(t, c.GetPendingMaintenance(), 2)
+}
+
+func TestRequestMaintenance_HeldUntilStartConverges(t *testing.T) {
+	t.Parallel()
+
+	for _, condition := range []metav1.Condition{
+		{Type: v1alpha1.ConditionStopped, Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonRequested},
+		{Type: v1alpha1.ConditionStopped, Status: metav1.ConditionFalse, Reason: v1alpha1.ReasonStarting},
+	} {
+		c := maintenanceContext(t, &v1alpha1.MaintenanceSpec{AutoApproveUpTo: v1alpha1.MaintenanceDowntime})
+		c.in.Status.Conditions = []metav1.Condition{condition}
+		assert.False(t, c.RequestMaintenance("upgrade", "upgrade", MaintenanceRollingRestart))
+		assert.True(t, c.MaintenanceStopHeld())
+	}
+
+	c := maintenanceContext(t, &v1alpha1.MaintenanceSpec{AutoApproveUpTo: v1alpha1.MaintenanceDowntime})
+	c.in.Status.Conditions = []metav1.Condition{{
+		Type: v1alpha1.ConditionStopped, Status: metav1.ConditionFalse, Reason: v1alpha1.ReasonRunning,
+	}}
+	assert.True(t, c.RequestMaintenance("upgrade", "upgrade", MaintenanceRollingRestart))
 }

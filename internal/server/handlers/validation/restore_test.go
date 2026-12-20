@@ -33,6 +33,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/contract/referents"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
@@ -292,7 +293,7 @@ func TestCreateRestore_Validation(t *testing.T) {
 			}
 
 			ctx, warnings := kubernetes.WithWarningCollector(ctx)
-			_, err := handler.CreateRestore(ctx, "prod", tt.restore)
+			_, err := handler.CreateRestore(ctx, k8shandler.ServedClusterName, tt.restore)
 			if tt.err == "" {
 				require.NoError(t, err)
 				assertWarnings(t, tt.wantWarnings, warnings.Warnings())

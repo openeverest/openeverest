@@ -29,6 +29,8 @@ export const Messages = {
     backup: 'Select a backup.',
   },
   noNamespaces: "You don't have permission to import backups in any namespace.",
+  authorizationUnavailable:
+    "Couldn't verify import permissions. Please try again.",
   noImportClasses: 'No backup class supports importing backups.',
   noStorages:
     'To import a database, add the backup storage that holds its backups.',

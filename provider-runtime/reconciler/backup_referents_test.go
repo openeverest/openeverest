@@ -15,6 +15,7 @@
 package reconciler
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -520,4 +521,103 @@ func TestBackupReferentMapping(t *testing.T) {
 	assert.ElementsMatch(t, []string{"team-a/uses-dev"},
 		names(r.instancesForBackupStorageSecret(t.Context(), testSecret("dev-keys"))),
 	)
+}
+
+// TestReconcile_VolumeSnapshot covers the verdict on spec.backup.volumeSnapshot:
+// like a storage entry, a configuration that cannot be rendered is held and
+// reported, and the provider is still called.
+func TestReconcile_VolumeSnapshot(t *testing.T) {
+	t.Parallel()
+
+	snapshotClass := func(className backupv1alpha1.VolumeSnapshotOptionSupport) func() client.Object {
+		return func() client.Object {
+			bc := compatibleBackupClass()
+			bc.Spec.BackupStorageClasses = nil
+			bc.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{ClassName: className}
+			return bc
+		}
+	}
+	withSnapshot := func(className string) func(*v1alpha1.Instance) {
+		return func(in *v1alpha1.Instance) {
+			in.Spec.Backup.VolumeSnapshot = &v1alpha1.InstanceBackupVolumeSnapshot{ClassName: className}
+		}
+	}
+
+	tests := []struct {
+		name        string
+		instance    func(*v1alpha1.Instance)
+		class       func() client.Object
+		reject      error
+		wantReason  string
+		wantMessage string
+	}{
+		{
+			name:     "class takes volume snapshots",
+			instance: instanceWith(withBackup(true), withSnapshot("")),
+			class:    snapshotClass(""),
+		},
+		{
+			name:     "className the class supports",
+			instance: instanceWith(withBackup(true), withSnapshot("csi-snap")),
+			class:    snapshotClass(backupv1alpha1.VolumeSnapshotOptionSupported),
+		},
+		{
+			name:        "class takes no volume snapshots",
+			instance:    instanceWith(withBackup(true), withSnapshot("")),
+			class:       func() client.Object { return compatibleBackupClass() },
+			wantReason:  v1alpha1.ReasonVolumeSnapshotUnsupported,
+			wantMessage: "backup class pbm does not take volume snapshots",
+		},
+		{
+			name:       "className the class does not support",
+			instance:   instanceWith(withBackup(true), withSnapshot("csi-snap")),
+			class:      snapshotClass(backupv1alpha1.VolumeSnapshotOptionNone),
+			wantReason: v1alpha1.ReasonVolumeSnapshotOptionUnsupported,
+		},
+		{
+			name:        "the provider rejects the configuration",
+			instance:    instanceWith(withBackup(true), withSnapshot("missing")),
+			class:       snapshotClass(backupv1alpha1.VolumeSnapshotOptionSupported),
+			reject:      errors.New(`VolumeSnapshotClass "missing" not found`),
+			wantReason:  v1alpha1.ReasonVolumeSnapshotRejected,
+			wantMessage: `volume snapshot: VolumeSnapshotClass "missing" not found`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &backupTestProvider{
+				readyTestProvider: readyTestProvider{status: controller.Ready()},
+				sync: func(c *controller.Context) {
+					if tc.reject != nil {
+						c.RejectVolumeSnapshot(tc.reject)
+					}
+				},
+			}
+			objs := []client.Object{
+				&v1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "test-provider"}},
+				readyTestInstance(tc.instance), tc.class(),
+			}
+			r := newReadyTestReconciler(p, objs...)
+
+			got, err := reconcileAndGet(t, r)
+			require.NoError(t, err)
+			assert.Equal(t, 1, p.calls, "the provider is called whatever its volume snapshot configuration")
+			require.NotNil(t, got.Status.Backup)
+			require.NotNil(t, got.Status.Backup.VolumeSnapshot)
+			assert.Equal(t, tc.wantReason, got.Status.Backup.VolumeSnapshot.Reason)
+			if tc.wantMessage != "" {
+				assert.Equal(t, tc.wantMessage, got.Status.Backup.VolumeSnapshot.Message)
+			}
+			if tc.wantReason == "" {
+				requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+				return
+			}
+			requireReady(t, got, metav1.ConditionFalse, tc.wantReason)
+			bc := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionBackupConfigured)
+			require.NotNil(t, bc)
+			assert.Equal(t, tc.wantReason, bc.Reason)
+		})
+	}
 }

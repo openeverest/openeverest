@@ -76,7 +76,7 @@ func TestK8s_ListMonitoringClasses_ProviderFilter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			list, err := h.ListMonitoringClasses(context.Background(), "prod", tc.provider)
+			list, err := h.ListMonitoringClasses(context.Background(), ServedClusterName, tc.provider)
 			require.NoError(t, err)
 			got := make([]string, 0, len(list.Items))
 			for _, c := range list.Items {

@@ -18,7 +18,8 @@ import {
   useBackupClassUiSchema,
 } from 'hooks/api/backup-classes/useBackupClasses';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
 import { PitrParameters } from 'components/pitr-config-modal/pitr-config-modal.types';
@@ -37,9 +38,17 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
   const { sections } = useBackupClassUiSchema(activeClass);
   const hasSchema = !!sections?.pitr;
 
-  const { canUpdate } = useRBACPermissions(
-    'instances',
-    `${instance.metadata?.namespace}/${instance.metadata?.name}`
+  const cluster = useClusterName();
+  const { isAllowed: canUpdate } = useOperationReview(
+    {
+      operation: 'updateInstance',
+      params: {
+        cluster,
+        namespace: instance.metadata?.namespace,
+        instance: instance.metadata?.name,
+      },
+    },
+    { enabled: Boolean(instance.metadata?.name) }
   );
 
   const storages = instance.spec?.backup?.storages ?? [];

@@ -131,7 +131,6 @@ func (e *HeldError) Error() string {
 	}
 	b.WriteString("Delete these objects, or the namespaces holding them, while OpenEverest is still running, " +
 		"so that it releases them, then uninstall again. " +
-		"`everestctl uninstall` does this for the database namespaces. " +
 		"An object being deleted is released once nothing uses it any more.\n")
 	fmt.Fprintf(&b, "To uninstall anyway, run `helm uninstall --no-hooks`, then remove the finalizers by hand: %s", DocsURL)
 	return b.String()

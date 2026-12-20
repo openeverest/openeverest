@@ -33,18 +33,13 @@ vi.mock('hooks/api/namespaces/useNamespaces', () => ({
   })),
 }));
 
-vi.mock('hooks/rbac', () => ({
-  useRBACPermissions: vi.fn(() => ({
-    canRead: true,
-    canUpdate: true,
-    canCreate: true,
-    canDelete: true,
-  })),
-  useNamespacePermissionsForResource: vi.fn(() => ({
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['test-namespace', 'another-namespace'],
+    authorizedNamespaces: ['test-namespace', 'another-namespace'],
     isLoading: false,
-    canCreate: ['test-namespace', 'another-namespace'],
-  })),
-  useRBACPermissionRoute: vi.fn(() => true),
+    isError: false,
+  }),
 }));
 
 vi.mock('../../../hooks/use-database-page-mode', () => ({

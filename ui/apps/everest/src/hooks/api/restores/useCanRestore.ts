@@ -12,18 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 
-// In-place restore of the instance's own backups: it keeps its own secret, so read-connection isn't needed.
+// Reviews an in-place restore from the instance's own data. The operation owns
+// the compound restore/create and backup/read requirements.
 export const useCanRestore = (namespace: string, instanceName: string) => {
-  const { canCreate } = useRBACPermissions(
-    'restores',
-    `${namespace}/${instanceName}`
-  );
-  const { canRead: canReadBackups } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
+  const cluster = useClusterName();
+  const { isAllowed } = useOperationReview(
+    {
+      operation: 'createRestore',
+      params: {
+        cluster,
+        namespace,
+        instance: instanceName,
+        sourceInstance: instanceName,
+      },
+    },
+    { enabled: Boolean(namespace && instanceName) }
   );
 
-  return canCreate && canReadBackups;
+  return isAllowed;
 };

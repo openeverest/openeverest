@@ -25,11 +25,15 @@ import { useDatabaseFormContext } from '../database-form-context';
 import { StepHeader } from './steps-old/step-header/step-header';
 import DatabaseFormStepControllers from './database-form-step-controllers';
 import { isSubmitDisabled } from './database-form-body.utils';
+import { Messages } from '../database-form.messages';
+import { AuthorizationErrorAlert } from 'components/form-dialog/authorization-form-error';
+import { hasOnlyServerErrors } from 'components/form-dialog/authorization-form-error/authorization-form-error.utils';
 
 const DatabaseFormBody = ({
   steps,
   activeStep,
   isSubmitting,
+  authorizationErrors = [],
   presetSelected,
   presetPending,
   onCancel,
@@ -42,8 +46,9 @@ const DatabaseFormBody = ({
   const mode = useDatabasePageMode();
   const { uiSchema, defaultTopology } = useDatabaseFormContext();
   const {
-    formState: { isValid },
+    formState: { errors, isValid },
   } = useFormContext();
+  const canSubmit = isValid || hasOnlyServerErrors(errors);
 
   const { dbClusterRequestStatus, isFetching: loadingDefaultsForEdition } =
     useDatabasePageDefaultValues(mode, uiSchema, defaultTopology);
@@ -52,6 +57,10 @@ const DatabaseFormBody = ({
 
   return (
     <form style={{ flexGrow: 1 }} onSubmit={onSubmit}>
+      <AuthorizationErrorAlert
+        messages={authorizationErrors}
+        title={Messages.authorization.title}
+      />
       {activeStep > 0 && currentStep?.description && (
         <StepHeader
           pageTitle={currentStep.label}
@@ -79,7 +88,7 @@ const DatabaseFormBody = ({
           isSubmitting,
           presetPending: presetPending ?? false,
           presetSelected: presetSelected ?? false,
-          isValid,
+          isValid: canSubmit,
         })}
         disableCancel={isSubmitting}
         showSubmit={isLastStep || isFirstStep}
