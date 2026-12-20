@@ -78,13 +78,13 @@ func (d *instanceDefaulting) Handle(ctx context.Context, req admission.Request) 
 // topology, and the defaults of each component that is required or that in
 // lists.
 func instanceDefaults(in *v1alpha1.Instance, provider *v1alpha1.ProviderSpec) map[string]any {
-	spec := map[string]any{}
+	spec := make(map[string]any)
 	topology := in.GetTopologyType()
 	if topology == "" && provider.DefaultTopology != "" {
 		topology = provider.DefaultTopology
 		spec["topology"] = map[string]any{"type": topology}
 	}
-	components := map[string]any{}
+	components := make(map[string]any)
 	for name, c := range provider.Topologies[topology].Components {
 		if _, listed := in.Spec.Components[name]; c.Defaults != nil && (listed || !c.Optional) {
 			components[name] = c.Defaults
