@@ -1,0 +1,180 @@
+---
+# The everest-v1-to-v2 e2e lanes (test/v1tov2/README.md):
+#
+#   * PR smoke  — smoke profile (PXC, PSMDB, PG in one namespace), v1 1.17.1
+#                 installed with everestctl. Runs on pull requests that touch
+#                 the tool or the suite, or that carry `v1-to-v2-e2e`.
+#   * Tier 1    — full profile, over how v1 is installed (everestctl, helm)
+#                 and the v1 versions the tool supports. Runs on pull
+#                 requests labelled `v1-to-v2-e2e-full`, nightly, and on
+#                 demand.
+#   * Drift     — daily: the newest v1 release against the provider releases
+#                 the tool would choose from the live Plugin Hub index.
+#
+# The release gate, which tests the published binary, lives in
+# release-e2e.yml. Every lane runs v1-to-v2-e2e-run.yml.
+#
+# Scheduled runs and the dispatch form only exist on the default branch.
+name: everest-v1-to-v2 e2e
+
+on:
+  pull_request:
+    types: [labeled, opened, ready_for_review, reopened, synchronize]
+  schedule:
+    # 03:30 UTC, after the 02:00 release e2e.
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch / tag / SHA of openeverest to test"
+        type: string
+        required: false
+        default: ""
+      lanes:
+        description: "Lanes to run"
+        type: choice
+        options: [smoke, tier1, drift, all]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  # Adding another label to a pull request starts a run with nothing to do;
+  # give it a group of its own so it doesn't cancel the lanes in progress.
+  group: >-
+    v1-to-v2-e2e-${{ github.event.pull_request.number || github.ref }}${{
+    github.event.action == 'labeled' && !startsWith(github.event.label.name, 'v1-to-v2-e2e')
+    && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  # Decides which lanes run. The labeler applies `v1-to-v2-e2e` to pull
+  # requests touching the tool, but a label added with the workflow token
+  # triggers no run, so the paths are checked here too.
+  prepare:
+    name: Prepare
+    runs-on: cncf-ubuntu-8-32-x86
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      smoke: ${{ steps.lanes.outputs.smoke }}
+      tier1: ${{ steps.lanes.outputs.tier1 }}
+      drift: ${{ steps.lanes.outputs.drift }}
+    steps:
+      - name: Choose the lanes
+        id: lanes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          LANES: ${{ inputs.lanes }}
+          PR: ${{ github.event.pull_request.number }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          SMOKE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'v1-to-v2-e2e') }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'v1-to-v2-e2e-full') }}
+        run: |
+          smoke=false; tier1=false; drift=false
+          case "$EVENT" in
+            schedule)
+              tier1=true; drift=true ;;
+            workflow_dispatch)
+              case "$LANES" in
+                all) smoke=true; tier1=true; drift=true ;;
+                smoke) smoke=true ;;
+                tier1) tier1=true ;;
+                drift) drift=true ;;
+              esac ;;
+            pull_request)
+              # Drift doesn't run here: it reports on the releases out
+              # there, not on the pull request.
+              if [ "$ACTION" = labeled ] && [[ "$LABEL" != v1-to-v2-e2e* ]]; then
+                echo "Labelled $LABEL: nothing to run"
+              elif [ "$FULL_LABEL" = true ]; then
+                # Tier 1 covers what smoke does.
+                tier1=true
+              elif [ "$SMOKE_LABEL" = true ]; then
+                smoke=true
+              elif [ "$DRAFT" != true ]; then
+                files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+                if grep -qE '^(cmd/everest-v1-to-v2/|internal/v1tov2/|test/v1tov2/|\.github/workflows/v1-to-v2-e2e)' <<< "$files"; then
+                  smoke=true
+                fi
+              fi ;;
+          esac
+          echo "smoke=$smoke tier1=$tier1 drift=$drift"
+          {
+            echo "smoke=$smoke"
+            echo "tier1=$tier1"
+            echo "drift=$drift"
+          } >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: PR smoke
+    needs: prepare
+    if: needs.prepare.outputs.smoke == 'true'
+    uses: ./.github/workflows/v1-to-v2-e2e-run.yml
+    with:
+      name: smoke
+      ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.ref }}
+      profile: smoke
+      source: everestctl
+      v1-version: "1.17.1"
+      timeout-minutes: 60
+
+  tier1:
+    name: Tier 1
+    needs: prepare
+    if: needs.prepare.outputs.tier1 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [everestctl, helm]
+        v1-version: ["1.17.1", "1.18.0"]
+    uses: ./.github/workflows/v1-to-v2-e2e-run.yml
+    with:
+      name: tier1-${{ matrix.source }}-${{ matrix.v1-version }}
+      ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.ref }}
+      profile: full
+      source: ${{ matrix.source }}
+      v1-version: ${{ matrix.v1-version }}
+      timeout-minutes: 120
+
+  drift:
+    name: Drift
+    needs: prepare
+    if: needs.prepare.outputs.drift == 'true'
+    runs-on: cncf-ubuntu-8-32-x86
+    timeout-minutes: 20
+    steps:
+      - name: Check out openeverest
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      - name: Compare the newest v1 release with the Hub
+        id: drift
+        env:
+          # Raises GitHub's rate limit for the list of v1 releases.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          go test -tags drift -count=1 -json ./test/v1tov2/drift \
+            | tee "$RUNNER_TEMP/drift.json" \
+            | jq --unbuffered -Rrj '(fromjson? // {Action: "output", Output: (. + "\n")}) | select(.Action == "output") | .Output'
+
+      - name: Write the job summary
+        if: always() && steps.drift.outcome != 'skipped'
+        run: |
+          go run ./test/v1tov2/cmd/e2e-summary -title "Drift: newest v1 release against the Plugin Hub" \
+            < "$RUNNER_TEMP/drift.json" >> "$GITHUB_STEP_SUMMARY"

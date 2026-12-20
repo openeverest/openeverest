@@ -3,3 +3,11 @@ ui:
       - any-glob-to-any-file:
           - "ui/!(api)"
           - "ui/!(api)/**"
+
+# Runs the everest-v1-to-v2 PR smoke lane (.github/workflows/v1-to-v2-e2e.yml).
+v1-to-v2-e2e:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "cmd/everest-v1-to-v2/**"
+          - "internal/v1tov2/**"
+          - "test/v1tov2/**"
