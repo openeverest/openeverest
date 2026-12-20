@@ -31,6 +31,14 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
+// pgAdoptionChanges are the fields of the PostgreSQL clusters the provider
+// changes on adoption, which the conversion reports: pgBackRest's image,
+// which isn't the catalog's default, and the requests the clusters leave
+// unset, which the provider sets to the limits.
+//
+//nolint:gochecknoglobals // shared test expectations
+var pgAdoptionChanges = []string{"backups.pgbackrest.image", "instances[0].resources", "proxy.pgBouncer.resources"}
+
 func TestConvert(t *testing.T) {
 	t.Parallel()
 
@@ -68,11 +76,11 @@ func TestConvert(t *testing.T) {
 				proxy := spec.Components[componentProxy]
 				assert.Equal(t, pxcHAProxy, proxy.Type)
 				assert.Equal(t, int32(1), *proxy.Replicas)
-				assert.Nil(t, proxy.Resources)
+				assert.Equal(t, resources("200m", "200M", "200m", "200M"), proxy.Resources, "not the provider's 200m and 256Mi")
+				assert.Nil(t, proxy.Storage, "HAProxy holds no data")
 				assert.Equal(t, liveString(t, in, "spec", "haproxy", "configuration"), configurationOf(t, proxy))
 				assert.Empty(t, proxy.Image)
 			},
-			dropped: []string{"PerconaXtraDBCluster everest/mig-pxc spec.haproxy.resources"},
 			changed: []string{"PerconaXtraDBCluster everest/mig-pxc spec.haproxy.affinity.antiAffinityTopologyKey"},
 			skip:    []string{"haproxy.affinity"},
 		},
@@ -89,7 +97,7 @@ func TestConvert(t *testing.T) {
 				assert.Len(t, spec.Components, 2)
 				engine := spec.Components[componentEngine]
 				assert.Equal(t, int32(1), *engine.Replicas)
-				assert.Equal(t, resources("500m", "1G", "", ""), engine.Resources)
+				assert.Equal(t, resources("600m", "1G", "", ""), engine.Resources, "raised from 500m in v1")
 				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi")}, engine.Storage)
 				assert.Equal(t, psmdbDefaultConfiguration, configurationOf(t, engine))
 				assert.Equal(t, corev1.ServiceTypeClusterIP, engine.Service.ServiceType)
@@ -117,13 +125,14 @@ func TestConvert(t *testing.T) {
 				assert.Empty(t, proxy.Type, "the provider's one proxy type")
 				assert.Equal(t, int32(1), *proxy.Replicas)
 				assert.Equal(t, resources("200m", "128M", "", ""), proxy.Resources)
-				assert.Equal(t, "percona/percona-pgbouncer:1.25.2-8", proxy.Image, "the bundle has PgBouncer 1.26.1-2")
+				assert.Empty(t, proxy.Image, "the bundle has the cluster's PgBouncer, 1.25.2-8")
 			},
 			changed: []string{
 				"PerconaPGCluster everest/mig-pg spec.backups.pgbackrest.image",
-				"PerconaPGCluster everest/mig-pg spec.proxy.pgBouncer.image",
-				"PerconaPGCluster everest/mig-pg spec.users[0].secretName",
+				"PerconaPGCluster everest/mig-pg spec.instances[0].resources.requests",
+				"PerconaPGCluster everest/mig-pg spec.proxy.pgBouncer.resources.requests",
 			},
+			skip: pgAdoptionChanges,
 		},
 		{
 			name:     "PXC with ProxySQL, custom users and certificates, a load balancer and a scheduling policy",
@@ -144,7 +153,8 @@ func TestConvert(t *testing.T) {
 				proxy := spec.Components[componentProxy]
 				assert.Equal(t, pxcProxySQL, proxy.Type)
 				assert.Equal(t, int32(2), *proxy.Replicas)
-				assert.Nil(t, proxy.Resources)
+				assert.Equal(t, resources("600m", "1G", "600m", "1G"), proxy.Resources)
+				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("2Gi"), StorageClass: new("fast")}, proxy.Storage)
 				assert.Equal(t, policyAffinity(t, in, "pxc", "proxy"), proxy.SchedulingPolicy.Affinity)
 				// The annotations as v1 rendered the config's template for
 				// the cluster.
@@ -159,10 +169,6 @@ func TestConvert(t *testing.T) {
 				assert.Equal(t, want, proxy.Service)
 			},
 			copies: []SecretCopy{{Namespace: "team-a", Source: "pxc-sql-users", Target: "everest-secrets-pxc-sql", Holds: holdsUsers}},
-			dropped: []string{
-				"PerconaXtraDBCluster team-a/pxc-sql spec.proxysql.resources",
-				"PerconaXtraDBCluster team-a/pxc-sql spec.proxysql.volumeSpec.persistentVolumeClaim",
-			},
 			changed: []string{
 				"DatabaseCluster team-a/pxc-sql spec.podSchedulingPolicyName",
 				"DatabaseCluster team-a/pxc-sql spec.proxy.expose.loadBalancerConfigName",
@@ -245,9 +251,11 @@ wal_level: logical
 				"DatabaseCluster team-c/pg-tuned spec.podSchedulingPolicyName",
 				"DatabaseCluster team-c/pg-tuned spec.proxy.expose.loadBalancerConfigName",
 				"PerconaPGCluster team-c/pg-tuned spec.backups.pgbackrest.image",
+				"PerconaPGCluster team-c/pg-tuned spec.instances[0].resources.requests",
 				"PerconaPGCluster team-c/pg-tuned spec.proxy.pgBouncer.image",
-				"PerconaPGCluster team-c/pg-tuned spec.users[0].secretName",
+				"PerconaPGCluster team-c/pg-tuned spec.proxy.pgBouncer.resources.requests",
 			},
+			skip: pgAdoptionChanges,
 		},
 	}
 	for _, tt := range tests {
@@ -307,13 +315,78 @@ func TestConvertRefuses(t *testing.T) {
 			name:    "the PXC provider can't keep HAProxy's image",
 			fixture: exportedPXC,
 			mutate:  setCR("spec.haproxy.image", "percona/haproxy:2.8.15"),
-			err:     "spec.haproxy.image is percona/haproxy:2.8.15",
+			err:     "spec.haproxy.image is percona/haproxy:2.8.15, but provider percona-xtradb-cluster runs the proxy with percona/haproxy:2.8.18-1 in version bundle 8.4.8 and can't keep another image: adopting would change it. If the cluster's crVersion upgrade is pending in v1, run it first",
 		},
 		{
 			name:    "the MongoDB provider can't keep the backup agent's image",
 			fixture: exportedPSMDB,
 			mutate:  setCR("spec.backup.image", "percona/percona-backup-mongodb:2.12.0"),
-			err:     "spec.backup.image is percona/percona-backup-mongodb:2.12.0, but provider percona-server-mongodb runs the backupAgent with percona/percona-backup-mongodb:2.15.0",
+			err:     "spec.backup.image is percona/percona-backup-mongodb:2.12.0, but provider percona-server-mongodb runs the backupAgent with percona/percona-backup-mongodb:2.15.0 in version bundle 7.0.43 and can't keep another image: adopting would change it, which restarts the database pods: the backup agent runs in them. If the cluster's crVersion upgrade is pending in v1",
+		},
+		{
+			name:    "a Provider that would replace a data-bearing field with its default",
+			fixture: exportedPXC,
+			mutate: func(_ *testing.T, in *Input) {
+				delete(in.Provider.Spec.Topologies[topologyCluster].Components[componentProxy].SupportedFields.OpenAPIV3Schema.Properties, "resources")
+			},
+			err: "the cluster topology of provider percona-xtradb-cluster doesn't take components[proxy].resources, so adopting would replace the cluster's spec.haproxy.resources with the provider's default",
+		},
+		{
+			name:    "MongoDB below the provider's minimum CPU",
+			fixture: exportedPSMDBAsIs,
+			mutate:  func(*testing.T, *Input) {},
+			err:     "spec.replsets[0].resources.limits.cpu is 500m, and provider percona-server-mongodb 0.7.0 admits at least 600m: raise the database's CPU to at least 600m in v1 first",
+		},
+		{
+			name:    "MongoDB below the minimum memory of an older provider release",
+			fixture: exportedPSMDB,
+			mutate: func(t *testing.T, in *Input) {
+				t.Helper()
+				in.Provider.Spec.Release.Version = "0.6.1"
+				setCR("spec.replsets[0].resources.limits.memory", "512M")(t, in)
+			},
+			err: "spec.replsets[0].resources.limits.memory is 512M, and provider percona-server-mongodb 0.6.1 admits at least 512Mi",
+		},
+		{
+			name:    "MongoDB without a memory limit",
+			fixture: exportedPSMDB,
+			mutate: func(t *testing.T, in *Input) {
+				t.Helper()
+				unstructured.RemoveNestedField(in.Database.Percona.Object.Object, "spec", "replsets")
+				setCR("spec.replsets", []any{map[string]any{
+					"name": "rs0", "size": int64(1), "resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
+					"volumeSpec": map[string]any{"persistentVolumeClaim": map[string]any{"resources": map[string]any{"requests": map[string]any{"storage": "2Gi"}}}},
+				}})(t, in)
+			},
+			err: "spec.replsets[0].resources.limits.memory is not set, and provider percona-server-mongodb 0.7.0 requires it, at least 512M",
+		},
+		{
+			name:    "MongoDB below the provider's minimum storage",
+			fixture: exportedPSMDB,
+			mutate:  setCR("spec.replsets[0].volumeSpec.persistentVolumeClaim.resources.requests.storage", "900M"),
+			err:     "spec.replsets[0].volumeSpec.persistentVolumeClaim.resources.requests.storage is 900M, and provider percona-server-mongodb 0.7.0 admits at least 1G: expand the database's storage to at least 1G in v1 first",
+		},
+		{
+			name:    "MongoDB with an even number of members",
+			fixture: exportedPSMDB,
+			mutate:  setCR("spec.replsets[0].size", int64(2)),
+			err:     "spec.replsets[0].size is 2, and provider percona-server-mongodb 0.7.0 admits an odd number of members: scale the database to 1 or 3 nodes in v1 first",
+		},
+		{
+			name:    "MongoDB with fewer than three config servers",
+			fixture: shardedPSMDB,
+			mutate:  setCR("spec.sharding.configsvrReplSet.size", int64(1)),
+			err:     "spec.sharding.configsvrReplSet.size is 1, and provider percona-server-mongodb 0.7.0 admits at least 3 config servers",
+		},
+		{
+			name:    "MongoDB with a name the provider refuses",
+			fixture: exportedPSMDB,
+			mutate: func(t *testing.T, in *Input) {
+				t.Helper()
+				in.Database.Name = "a-mongodb-name-too-long"
+				setCR("spec.secrets.sslInternal", in.Database.Name+"-ssl-internal")(t, in)
+			},
+			err: "provider percona-server-mongodb 0.7.0 admits a name of at most 22 characters, and a-mongodb-name-too-long has 23: restore a backup of the database into one with a shorter name in v1 first",
 		},
 		{
 			name:    "a volume that isn't a persistent volume claim",
@@ -484,12 +557,14 @@ func TestConvertTLS(t *testing.T) {
 				})(t, in)
 			},
 			want: `{"tls":{"mode":"requireTLS","certificateSecretName":"mine","internalCertificateSecretName":"mine-replication"}}`,
+			skip: pgAdoptionChanges,
 		},
 		{
 			name:    "PostgreSQL with its own root CA",
 			fixture: exportedPG,
 			mutate:  setCR("spec.secrets", map[string]any{"customRootCATLSSecret": map[string]any{"name": "root-ca"}}),
 			want:    `{"tls":{"rootCASecretName":"root-ca"}}`,
+			skip:    pgAdoptionChanges,
 		},
 	}
 	for _, tt := range tests {
@@ -707,8 +782,54 @@ func TestPrune(t *testing.T) {
 	}
 	kept, removed, err := prune(component, topology.Components[componentProxy].SupportedFields.OpenAPIV3Schema)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"resources", "schedulingPolicy.nodeSelector", "schedulingPolicy.tolerations", "storage"}, removed)
-	assert.Equal(t, corev1alpha1.ComponentSpec{Type: pxcHAProxy, Replicas: new(int32(2))}, kept)
+	assert.Equal(t, []string{"schedulingPolicy.nodeSelector", "schedulingPolicy.tolerations"}, removed)
+	want := component.DeepCopy()
+	want.SchedulingPolicy = nil
+	assert.Equal(t, *want, kept)
+}
+
+func TestConvertProxySQLStorage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		volume  map[string]any
+		want    *corev1alpha1.Storage
+		changed []string
+	}{
+		{
+			// v1 gives the claim the engine's storage class, unless the
+			// DatabaseCluster names another for the proxy.
+			name: "a claim smaller than the provider's default, with its own storage class",
+			volume: map[string]any{"persistentVolumeClaim": map[string]any{
+				"resources":        map[string]any{"requests": map[string]any{"storage": "1Gi"}},
+				"storageClassName": "slow",
+			}},
+			want: &corev1alpha1.Storage{Size: resource.MustParse("1Gi"), StorageClass: new("slow")},
+		},
+		{
+			name:    "an emptyDir",
+			volume:  map[string]any{"emptyDir": make(map[string]any)},
+			changed: []string{"spec.proxysql.volumeSpec.emptyDir"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := proxySQLPXC.input(t)
+			before, err := Convert(proxySQLPXC.input(t))
+			require.NoError(t, err)
+			setCR("spec.proxysql.volumeSpec", tt.volume)(t, &in)
+			res, err := Convert(in)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, res.Instance.Spec.Components[componentProxy].Storage)
+			assert.ElementsMatch(t, append(noteFields(before.Changed), qualified(in, tt.changed)...), noteFields(res.Changed))
+			assert.Empty(t, res.Dropped)
+			admit(t, res.Instance, in.Provider)
+			rendersLive(t, in, res)
+		})
+	}
 }
 
 // setCR returns a mutation setting a field of the custom resource.

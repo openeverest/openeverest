@@ -15,6 +15,7 @@
 package instance
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -104,8 +105,9 @@ func (c *converter) pinImages() error {
 			continue
 		}
 		if !c.supports(live.component, "image") {
-			return fmt.Errorf("%s is %s, but provider %s runs the %s with %s in version bundle %s and can't keep another image: adopting would change it",
-				live.field, live.image, c.provider.Name, live.component, want, c.bundle.Name,
+			return fmt.Errorf("%s is %s, but provider %s runs the %s with %s in version bundle %s and can't keep another image: adopting would change it%s. "+
+				"If the cluster's crVersion upgrade is pending in v1, run it first: it moves the cluster to the images of its operator's version",
+				live.field, live.image, c.provider.Name, live.component, want, c.bundle.Name, restartedBy(live.component),
 			)
 		}
 		component := c.spec.Components[live.component]
@@ -122,7 +124,8 @@ func (c *converter) pinImages() error {
 
 // pruneUnsupportedFields removes from each component the fields its topology
 // doesn't declare in supportedFields, which the provider's admission rejects,
-// and reports them.
+// and reports them. It refuses to remove a data-bearing field, which the
+// provider would replace with its default.
 func (c *converter) pruneUnsupportedFields() error {
 	topology := c.provider.Spec.Topologies[c.topology]
 	for _, name := range slices.Sorted(maps.Keys(c.spec.Components)) {
@@ -137,6 +140,13 @@ func (c *converter) pruneUnsupportedFields() error {
 		if err != nil {
 			return fmt.Errorf("components[%s]: %w", name, err)
 		}
+		for _, field := range removed {
+			if dataBearing(field) {
+				return fmt.Errorf("the %s topology of provider %s doesn't take components[%s].%s, so adopting would replace the cluster's %s with the provider's default: convert it for a release of the provider that takes it",
+					c.topology, c.provider.Name, name, field, cmp.Or(c.sourceOf(name, field), field),
+				)
+			}
+		}
 		c.spec.Components[name] = kept
 		for _, field := range removed {
 			c.droppedf(c.crRef, c.sourceOf(name, field),
@@ -146,6 +156,28 @@ func (c *converter) pruneUnsupportedFields() error {
 		}
 	}
 	return nil
+}
+
+// dataBearing reports whether a component field is one the provider renders
+// a default for when the Instance doesn't set it: dropping it would change
+// what runs, not leave it alone.
+func dataBearing(field string) bool {
+	top, _, _ := strings.Cut(field, ".")
+	switch top {
+	case "storage", "resources", "image":
+		return true
+	default:
+		return false
+	}
+}
+
+// restartedBy says what changing a component's image restarts, beyond the
+// component's own pods.
+func restartedBy(component string) string {
+	if component == componentBackupAgent {
+		return ", which restarts the database pods: the backup agent runs in them"
+	}
+	return ""
 }
 
 // sourceOf returns the field of the custom resource a component field, or the

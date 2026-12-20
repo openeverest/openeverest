@@ -78,36 +78,45 @@ func (c *converter) pxcProxy() error {
 	}
 	path := "spec." + typ
 	proxy := object(spec, typ)
-	err := c.component(componentProxy).
+	b := c.component(componentProxy).
 		typ(typ).
 		replicas(proxy, path, "size", 0).
 		resources(proxy, path).
 		configuration(str(proxy, "configuration")).
 		service(object(proxy, expose), path+"."+expose).
 		perconaAffinity(proxy, path, affinityOff).
-		image(str(proxy, "image"), path+".image").
-		done()
-	if err != nil {
+		image(str(proxy, "image"), path+".image")
+	if typ == pxcProxySQL {
+		c.proxySQLStorage(b, proxy, path)
+	}
+	if err := b.done(); err != nil {
 		return err
 	}
 
-	switch typ {
-	case pxcHAProxy:
-		if t := str(proxy, "exposeReplicas", "type"); t != "" && t != string(corev1.ServiceTypeClusterIP) {
-			c.droppedf(c.crRef, path+".exposeReplicas",
-				"provider %s doesn't render HAProxy's replicas Service, so the Instance can't carry its %s type",
-				c.provider.Name, t,
-			)
-		}
-	case pxcProxySQL:
-		if object(proxy, "volumeSpec", "persistentVolumeClaim") != nil {
-			c.droppedf(c.crRef, path+".volumeSpec.persistentVolumeClaim",
-				"provider %s gives ProxySQL an emptyDir volume instead (provider-percona-xtradb-cluster#83)",
-				c.provider.Name,
-			)
-		}
+	if t := str(proxy, "exposeReplicas", "type"); typ == pxcHAProxy && t != "" && t != string(corev1.ServiceTypeClusterIP) {
+		c.droppedf(c.crRef, path+".exposeReplicas",
+			"provider %s doesn't render HAProxy's replicas Service, so the Instance can't carry its %s type",
+			c.provider.Name, t,
+		)
 	}
 	return nil
+}
+
+// proxySQLStorage copies the size and class of ProxySQL's persistent volume
+// claim. Without them the provider would grow a smaller claim to its 2Gi
+// default, which fails on a storage class that can't expand. It keeps an
+// emptyDir volume as it is, whatever the Instance says.
+func (c *converter) proxySQLStorage(b *component, proxy map[string]any, path string) {
+	volume := path + ".volumeSpec"
+	switch {
+	case object(proxy, "volumeSpec", "persistentVolumeClaim") != nil:
+		b.storage(object(proxy, "volumeSpec", "persistentVolumeClaim"), volume+".persistentVolumeClaim")
+	case object(proxy, "volumeSpec", "emptyDir") != nil:
+		c.changedf(c.crRef, volume+".emptyDir",
+			"ProxySQL keeps its emptyDir volume: provider %s keeps one it finds, so components[proxy].storage has no effect on this cluster",
+			c.provider.Name,
+		)
+	}
 }
 
 // pxcTLS reads the cluster's TLS settings into the TLS parameters of the

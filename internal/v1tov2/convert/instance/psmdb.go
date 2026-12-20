@@ -80,7 +80,7 @@ func (c *converter) convertPSMDB() error {
 		return err
 	}
 	c.psmdbSecrets()
-	return nil
+	return c.checkPSMDBAdmission()
 }
 
 // psmdbReplsets checks that the provider renders the cluster's replica sets

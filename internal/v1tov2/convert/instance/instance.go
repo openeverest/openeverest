@@ -21,8 +21,9 @@
 // it adopts the cluster. What the provider can't render back is either
 // dropped and reported, or refused when dropping it would change what runs.
 //
-// Backups, monitoring and the custom resource's crVersion are converted
-// elsewhere.
+// Backups and monitoring are converted elsewhere. The custom resource's
+// crVersion needs no conversion: the providers keep the one the cluster runs
+// until its owner approves the upgrade.
 package instance
 
 import (
@@ -90,6 +91,12 @@ type Result struct {
 
 // SecretCopy is a Secret to copy, data and type, to the name the provider
 // reads.
+//
+// The copy must never replace a different Secret: when Target exists with
+// other data, adopting the cluster fails instead, before the Instance is
+// created. Keeping the stale Secret is no better than overwriting it. For
+// MongoDB's encryption key either one leaves the data unreadable, since it
+// is encrypted with the key in Source.
 type SecretCopy struct {
 	Namespace string `json:"namespace"`
 	// Source is the Secret the cluster uses.

@@ -4,17 +4,15 @@
 
 ## Providers
 
-`provider-<engine>.yaml` is the Provider each provider's chart installs, built from `charts/<chart>/generated/provider-spec.yaml` on the provider's `main` branch, without the UI schemas, which the conversion doesn't read:
+`provider-<engine>.yaml` is the Provider each provider's chart installs, built from `charts/<chart>/generated/provider-spec.yaml` at the provider's latest release, without the UI schemas, which the conversion doesn't read (`yq 'del(.. | select(tag=="!!map") | .uiSchema)'`). `metadata.name` is the chart's default `provider.name`.
 
-| File | Repository | Commit |
-|---|---|---|
-| `provider-pxc.yaml` | openeverest/provider-percona-xtradb-cluster | 9bbfb2d |
-| `provider-psmdb.yaml` | openeverest/provider-percona-server-mongodb | 9b69ef1 |
-| `provider-pg.yaml` | openeverest/provider-percona-postgresql | 9076ed9 |
+| File | Repository | Release | Commit |
+|---|---|---|---|
+| `provider-pxc.yaml` | openeverest/provider-percona-xtradb-cluster | v0.6.0 | a5301ac |
+| `provider-psmdb.yaml` | openeverest/provider-percona-server-mongodb | v0.7.0 | 1579250 |
+| `provider-pg.yaml` | openeverest/provider-percona-postgresql | v0.8.0 | 82d74d2 |
 
-`adoption_test.go` renders Instances into Percona custom resources the way those commits' `Sync` does. Refresh both together.
-
-The exported PostgreSQL cluster runs 17.11.1-3, which that catalog doesn't have yet (openeverest/provider-percona-postgresql#135): the tests add it.
+`adoption_test.go` renders Instances into Percona custom resources the way those releases' `Sync` does, and `psmdb_admission.go` carries the MongoDB provider's minimums by release. Refresh them together.
 
 ## Hand-written clusters
 

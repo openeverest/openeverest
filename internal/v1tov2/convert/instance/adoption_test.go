@@ -52,8 +52,8 @@ import (
 // on an Instance without the provider's own code or the cluster.
 //
 // rendersLive renders the Instance into the fields of the custom resource the
-// conversion copies, as each provider's Sync does on its main branch (the
-// commits are in testdata/README.md), and asserts the cluster has them
+// conversion copies, as each provider's Sync does in the release the Provider
+// fixture comes from (testdata/README.md), and asserts the cluster has them
 // already, once the operator's defaults apply to both. A change to one of the
 // providers' Sync for these fields needs the same change here.
 
@@ -116,14 +116,14 @@ func rendersLive(t *testing.T, in Input, res *Result, skip ...string) {
 	var effective func(map[string]any, string)
 	switch in.Database.Engine {
 	case inventory.EnginePXC:
-		rendered, fields = renderPXC(t, inst, in.Provider), pxcFields(inst)
+		rendered, fields = renderPXC(t, inst, in.Provider, live), pxcFields(inst)
 		secrets, effective = []string{"secretsName"}, effectivePXC
 	case inventory.EnginePSMDB:
 		rendered, fields = renderPSMDB(t, inst, in.Provider), psmdbFields(inst)
 		secrets = []string{"secrets.users", "secrets.encryptionKey", "secrets.keyFile"}
 		effective = effectivePSMDB
 	case inventory.EnginePostgreSQL:
-		rendered, fields, effective = renderPG(t, inst, in.Provider), pgFields(inst), effectivePG
+		rendered, fields, effective = renderPG(t, inst, in.Provider, live), pgFields(inst), effectivePG
 	default:
 		t.Fatalf("engine %s", in.Database.Engine)
 	}
@@ -164,20 +164,28 @@ func isSkipped(path string, skip []string) bool {
 func pxcFields(in *corev1alpha1.Instance) []string {
 	proxy := in.Spec.Components[componentProxy].Type
 	expose := map[string]string{pxcHAProxy: "exposePrimary", pxcProxySQL: "expose"}[proxy]
-	return []string{
+	fields := []string{
 		"pxc.size", "pxc.resources", "pxc.volumeSpec.persistentVolumeClaim.resources.requests.storage",
 		"pxc.volumeSpec.persistentVolumeClaim.storageClassName", "pxc.configuration", "pxc.image",
 		"pxc.expose.type", "pxc.expose.annotations", "pxc.expose.loadBalancerSourceRanges", "pxc.affinity",
-		proxy + ".enabled", proxy + ".size", proxy + ".image", proxy + ".configuration",
+		proxy + ".enabled", proxy + ".size", proxy + ".resources", proxy + ".image", proxy + ".configuration",
 		proxy + "." + expose + ".type", proxy + "." + expose + ".annotations",
 		proxy + "." + expose + ".loadBalancerSourceRanges", proxy + ".affinity",
 		"secretsName", "sslSecretName", "sslInternalSecretName", "tls.enabled", "tls.issuerConf", "tls.SANs",
 	}
+	if proxy == pxcProxySQL {
+		fields = append(fields,
+			"proxysql.volumeSpec.persistentVolumeClaim.resources.requests.storage",
+			"proxysql.volumeSpec.persistentVolumeClaim.storageClassName",
+		)
+	}
+	return fields
 }
 
 // renderPXC renders what provider-percona-xtradb-cluster's SyncPXC
-// (provider.go, scheduling.go, tls.go) renders of the fields pxcFields lists.
-func renderPXC(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider) map[string]any {
+// (provider.go, proxy_resources.go, scheduling.go, tls.go) renders of the
+// fields pxcFields lists, for the cluster whose spec is live.
+func renderPXC(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider, live map[string]any) map[string]any {
 	t.Helper()
 	engine, proxy := in.Spec.Components[componentEngine], in.Spec.Components[componentProxy]
 	tls := tlsOf(t, in)
@@ -214,7 +222,7 @@ func renderPXC(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider
 	if enabled {
 		names = tls.AdditionalNames
 	}
-	return map[string]any{
+	rendered := map[string]any{
 		"pxc": map[string]any{
 			"size":          replicasOr(engine.Replicas, 3),
 			"resources":     engine.Resources,
@@ -227,6 +235,7 @@ func renderPXC(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider
 		proxy.Type: map[string]any{
 			"enabled":       true,
 			"size":          replicasOr(proxy.Replicas, 2),
+			"resources":     cmp.Or(proxy.Resources, pxcDefaultProxyResources()),
 			"image":         proxyImage,
 			"configuration": configurationOf(t, proxy),
 			expose:          exposeOf(proxy.Service),
@@ -237,6 +246,55 @@ func renderPXC(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider
 		"sslInternalSecretName": cmp.Or(tls.InternalCertificateSecretName, in.Name+"-ssl-internal"),
 		"tls":                   map[string]any{"enabled": enabled, "issuerConf": issuer, "SANs": names},
 	}
+	if proxy.Type == pxcProxySQL {
+		set(rendered, "proxysql.volumeSpec", proxySQLVolume(t, proxy.Storage, engine.Storage, object(live, "proxysql", "volumeSpec")))
+	}
+	return rendered
+}
+
+// pxcDefaultProxyResources are the resources the PXC provider gives a proxy
+// whose component sets none.
+func pxcDefaultProxyResources() *corev1.ResourceRequirements {
+	list := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("256Mi")}
+	return &corev1.ResourceRequirements{Limits: list, Requests: list.DeepCopy()}
+}
+
+// proxySQLVolume renders ProxySQL's volume as the PXC provider's
+// proxySQLVolumeSpec does over the cluster's volume, existing: it keeps an
+// emptyDir, and keeps the claim but for its size, which only grows to the
+// component's or the 2Gi default, and its class, which it sets only when the
+// claim has none.
+func proxySQLVolume(t *testing.T, storage, engineStorage *corev1alpha1.Storage, existing map[string]any) map[string]any {
+	t.Helper()
+	if existing["emptyDir"] != nil {
+		return map[string]any{"emptyDir": make(map[string]any)}
+	}
+	claim := &corev1.PersistentVolumeClaimSpec{}
+	if raw := object(existing, "persistentVolumeClaim"); raw != nil {
+		require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(raw, claim))
+	}
+	if claim.Resources.Requests == nil {
+		claim.Resources.Requests = corev1.ResourceList{}
+	}
+	size := resource.MustParse("2Gi")
+	if storage != nil && !storage.Size.IsZero() {
+		size = storage.Size
+	}
+	if current, ok := claim.Resources.Requests[corev1.ResourceStorage]; ok && current.Cmp(size) > 0 {
+		size = current
+	}
+	claim.Resources.Requests[corev1.ResourceStorage] = size
+	if claim.StorageClassName == nil || *claim.StorageClassName == "" {
+		switch {
+		case storage != nil && storage.StorageClass != nil && *storage.StorageClass != "":
+			claim.StorageClassName = storage.StorageClass
+		case engineStorage != nil && engineStorage.StorageClass != nil && *engineStorage.StorageClass != "":
+			claim.StorageClassName = engineStorage.StorageClass
+		}
+	}
+	out, err := runtime.DefaultUnstructuredConverter.ToUnstructured(claim)
+	require.NoError(t, err)
+	return map[string]any{"persistentVolumeClaim": out}
 }
 
 // effectivePXC applies the defaults the Percona Operator for MySQL applies
@@ -396,6 +454,7 @@ func effectivePSMDB(spec map[string]any, name string) {
 
 func pgFields(*corev1alpha1.Instance) []string {
 	return []string{
+		"users[0].name", "users[0].secretName", "users[1]", "backups.pgbackrest.image",
 		"image", "postgresVersion", "instances[0].name", "instances[0].replicas", "instances[0].resources",
 		"instances[0].dataVolumeClaimSpec.resources.requests.storage", "instances[0].dataVolumeClaimSpec.storageClassName",
 		"instances[0].affinity", "patroni.dynamicConfiguration.postgresql.parameters",
@@ -408,9 +467,11 @@ func pgFields(*corev1alpha1.Instance) []string {
 }
 
 // renderPG renders what provider-percona-postgresql's Sync (provider.go,
-// engine_config.go, proxy_config.go, scheduling.go, tls.go) renders of the
-// fields pgFields lists.
-func renderPG(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider) map[string]any {
+// engine_config.go, gis.go, proxy_config.go, scheduling.go, tls.go) renders
+// of the fields pgFields lists, for the cluster whose spec is live. It leaves
+// out the databases of the postgres user, which v1 doesn't set: they only
+// grant it the postgres database, which it owns already.
+func renderPG(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider, live map[string]any) map[string]any {
 	t.Helper()
 	engine, proxy := in.Spec.Components[componentEngine], in.Spec.Components[componentProxy]
 	bundle := versionBundle(t, in, p)
@@ -430,7 +491,7 @@ func renderPG(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider)
 	set := map[string]any{
 		"name":                pgInstanceSet,
 		"replicas":            *engine.Replicas,
-		"resources":           engine.Resources,
+		"resources":           requestsFromLimits(engine.Resources),
 		"dataVolumeClaimSpec": claim,
 	}
 	if sp := engine.SchedulingPolicy; sp != nil && sp.Affinity != nil {
@@ -438,7 +499,7 @@ func renderPG(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider)
 	}
 	bouncer := map[string]any{
 		"replicas":  *proxy.Replicas,
-		"resources": proxy.Resources,
+		"resources": requestsFromLimits(proxy.Resources),
 		"image": cmp.Or(proxy.Image, controller.GetImageForVersion(&p.Spec, componentProxy, bundle[componentProxy]),
 			controller.GetDefaultImage(&p.Spec, "pgbouncer"),
 		),
@@ -474,6 +535,8 @@ func renderPG(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider)
 		"tlsOnly":         tls.Mode == tlsModeRequire,
 		"expose":          exposeOf(engine.Service),
 		"exposeReplicas":  exposeOf(engine.Service),
+		"backups":         map[string]any{"pgbackrest": map[string]any{"image": controller.GetDefaultImage(&p.Spec, pgBackRestType)}},
+		"users":           []any{map[string]any{"name": pgUser, "secretName": postgresSecretName(live)}},
 	}
 	if parameters := parsedYAML(t, configurationOf(t, engine)); parameters != nil {
 		spec["patroni"] = map[string]any{"dynamicConfiguration": map[string]any{"postgresql": map[string]any{"parameters": parameters}}}
@@ -490,6 +553,35 @@ func renderPG(t *testing.T, in *corev1alpha1.Instance, p *corev1alpha1.Provider)
 		spec["secrets"] = map[string]any{"customRootCATLSSecret": map[string]any{"name": tls.RootCASecretName}}
 	}
 	return spec
+}
+
+// requestsFromLimits sets the requests resources leaves unset to the limits,
+// as the PostgreSQL provider's defaultRequestsToLimits does.
+func requestsFromLimits(resources *corev1.ResourceRequirements) *corev1.ResourceRequirements {
+	if resources == nil {
+		return nil
+	}
+	out := resources.DeepCopy()
+	for name, limit := range out.Limits {
+		if _, ok := out.Requests[name]; !ok {
+			if out.Requests == nil {
+				out.Requests = corev1.ResourceList{}
+			}
+			out.Requests[name] = limit
+		}
+	}
+	return out
+}
+
+// postgresSecretName returns the Secret the cluster names for the postgres
+// user, which the PostgreSQL provider keeps.
+func postgresSecretName(live map[string]any) string {
+	for _, item := range list(live, "users") {
+		if user, _ := item.(map[string]any); str(user, "name") == pgUser {
+			return str(user, "secretName")
+		}
+	}
+	return ""
 }
 
 // effectivePG applies the defaults the Percona Operator for PostgreSQL
@@ -685,8 +777,9 @@ func defaults(spec map[string]any, values map[string]any) {
 }
 
 // normalized returns v as JSON decodes it, with the resources and storage
-// sizes in canonical form, requests defaulting to limits as they do in a
-// pod, and empty values left out.
+// sizes in canonical form and empty values left out. The resources are
+// compared as they are, not as a pod defaults them: a pod template whose
+// requests change restarts the pods.
 func normalized(t *testing.T, v map[string]any) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -741,14 +834,6 @@ func canonicalResources(t *testing.T, raw map[string]any) any {
 	t.Helper()
 	rr := &corev1.ResourceRequirements{}
 	require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(raw, rr))
-	for name, limit := range rr.Limits {
-		if _, ok := rr.Requests[name]; !ok {
-			if rr.Requests == nil {
-				rr.Requests = corev1.ResourceList{}
-			}
-			rr.Requests[name] = limit
-		}
-	}
 	out := make(map[string]any)
 	for kind, list := range map[string]corev1.ResourceList{"limits": rr.Limits, "requests": rr.Requests} {
 		values := make(map[string]any)

@@ -15,6 +15,7 @@
 package instance
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -74,10 +75,12 @@ func (c *converter) convertPostgreSQL() error {
 		return err
 	}
 	c.pgReplicasService()
+	c.pgRequestsFromLimits(componentEngine, path, "every PostgreSQL pod")
 
 	if err := c.pgBouncer(); err != nil {
 		return err
 	}
+	c.pgRequestsFromLimits(componentProxy, "spec.proxy.pgBouncer", "the PgBouncer pods")
 	if err := c.pgTLS(); err != nil {
 		return err
 	}
@@ -85,10 +88,35 @@ func (c *converter) convertPostgreSQL() error {
 
 	if live, want := str(c.cr, "spec", "backups", "pgbackrest", "image"), c.defaultImage(pgBackRestType); live != "" && want != "" && live != want {
 		c.changedf(c.crRef, "spec.backups.pgbackrest.image",
-			"provider %s runs pgBackRest from %s, its catalog's default, which the Instance can't change", c.provider.Name, want,
+			"provider %s runs pgBackRest from %s, its catalog's default, instead of %s, and the Instance can't keep it: pgBackRest runs in every PostgreSQL pod, so adopting restarts them all, one at a time",
+			c.provider.Name, want, live,
 		)
 	}
 	return nil
+}
+
+// pgRequestsFromLimits reports the requests the provider sets from the
+// limits, where the cluster leaves them unset: the pod template changes, so
+// the operator restarts the pods.
+func (c *converter) pgRequestsFromLimits(component, path, pods string) {
+	rr := c.spec.Components[component].Resources
+	if rr == nil {
+		return
+	}
+	var defaulted []string
+	for _, name := range slices.Sorted(maps.Keys(rr.Limits)) {
+		if _, ok := rr.Requests[name]; !ok {
+			limit := rr.Limits[name]
+			defaulted = append(defaulted, fmt.Sprintf("%s to %s", name, limit.String()))
+		}
+	}
+	if len(defaulted) == 0 {
+		return
+	}
+	c.changedf(c.crRef, path+".resources.requests",
+		"provider %s sets the requests the cluster leaves unset to the limits (%s), which changes the pod template: adopting restarts %s, one at a time",
+		c.provider.Name, strings.Join(defaulted, ", "), pods,
+	)
 }
 
 // pgReplicasService reports where the Service of the replicas differs from
@@ -221,20 +249,15 @@ func (c *converter) pgTLS() error {
 	return c.setTLS(tls)
 }
 
-// pgUsers reports what the provider doesn't render of the cluster's users.
+// pgUsers reports the users the provider doesn't render. It renders the
+// list whole, with only the postgres user, whose Secret it keeps.
 func (c *converter) pgUsers() {
 	for i, item := range list(c.cr, "spec", "users") {
 		user, _ := item.(map[string]any)
-		path := fmt.Sprintf("spec.users[%d]", i)
-		name := str(user, "name")
-		if name != pgUser {
-			c.droppedf(c.crRef, path, "provider %s renders only the %s user, so the Instance can't carry %s", c.provider.Name, pgUser, name)
-			continue
-		}
-		if secret := str(user, "secretName"); secret != "" && secret != c.db.Name+"-pguser-"+pgUser {
-			c.changedf(c.crRef, path+".secretName",
-				"provider %s doesn't render the Secret of the %s user: the cluster keeps its credentials in %s, and the Instance's connection details read %s-pguser-%s instead until provider-percona-postgresql#138",
-				c.provider.Name, pgUser, secret, c.db.Name, pgUser,
+		if name := str(user, "name"); name != pgUser {
+			c.droppedf(c.crRef, fmt.Sprintf("spec.users[%d]", i),
+				"provider %s renders only the %s user, so the operator deletes the Secret of %s, %s, on adoption; the role stays in PostgreSQL. Copy the Secret first if anything reads it",
+				c.provider.Name, pgUser, name, cmp.Or(str(user, "secretName"), c.db.Name+"-pguser-"+name),
 			)
 		}
 	}

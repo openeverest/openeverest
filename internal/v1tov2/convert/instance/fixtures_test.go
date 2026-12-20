@@ -15,7 +15,6 @@
 package instance
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,14 +34,21 @@ type fixture struct {
 	dc, cr   string
 	provider string
 	lbc, psp string
+	// cpu, when set, is the CPU limit of the first replica set, raised in v1
+	// as the conversion asks before it converts the cluster.
+	cpu string
 }
 
 //nolint:gochecknoglobals // shared test fixtures
 var (
-	exportedPXC   = fixture{dc: "../../testdata/dc-pxc.yaml", cr: "../../testdata/cr-pxc.yaml", provider: "pxc"}
-	exportedPSMDB = fixture{dc: "../../testdata/dc-psmdb.yaml", cr: "../../testdata/cr-psmdb.yaml", provider: "psmdb"}
-	exportedPG    = fixture{dc: "../../testdata/dc-pg.yaml", cr: "../../testdata/cr-pg.yaml", provider: "pg"}
-	proxySQLPXC   = fixture{
+	exportedPXC = fixture{dc: "../../testdata/dc-pxc.yaml", cr: "../../testdata/cr-pxc.yaml", provider: "pxc"}
+	// The exported MongoDB cluster has 500m of CPU, which the provider
+	// refuses (TestConvertRefuses): the other tests convert it raised to the
+	// provider's minimum.
+	exportedPSMDBAsIs = fixture{dc: "../../testdata/dc-psmdb.yaml", cr: "../../testdata/cr-psmdb.yaml", provider: "psmdb"}
+	exportedPSMDB     = fixture{dc: exportedPSMDBAsIs.dc, cr: exportedPSMDBAsIs.cr, provider: "psmdb", cpu: "600m"}
+	exportedPG        = fixture{dc: "../../testdata/dc-pg.yaml", cr: "../../testdata/cr-pg.yaml", provider: "pg"}
+	proxySQLPXC       = fixture{
 		dc: "testdata/dc-pxc-proxysql.yaml", cr: "testdata/cr-pxc-proxysql.yaml", provider: "pxc",
 		lbc: "testdata/lbc-internal-lb.yaml", psp: "testdata/psp-zones-pxc.yaml",
 	}
@@ -56,9 +62,7 @@ var (
 	}
 )
 
-// input reads the fixture into an Input. The exported PostgreSQL cluster runs
-// a build the provider's catalog doesn't have yet
-// (provider-percona-postgresql#135), so it is added.
+// input reads the fixture into an Input.
 func (f fixture) input(t *testing.T) Input {
 	t.Helper()
 	dc, cr := load(t, f.dc), load(t, f.cr)
@@ -69,8 +73,8 @@ func (f fixture) input(t *testing.T) Input {
 	if f.psp != "" {
 		in.PodSchedulingPolicy = load(t, f.psp)
 	}
-	if f == exportedPG {
-		withEngineBuild(in.Provider, "17.11.1-3", "percona/percona-distribution-postgresql:17.11.1-3")
+	if f.cpu != "" {
+		set(cr.Object, "spec.replsets[0].resources.limits.cpu", f.cpu)
 	}
 	return in
 }
@@ -115,22 +119,4 @@ func database(dc, cr *unstructured.Unstructured) *inventory.Database {
 		Percona:                 &inventory.PerconaCluster{Kind: cr.GetKind(), Object: cr},
 		Object:                  dc,
 	}
-}
-
-// withEngineBuild adds an engine build to the provider's catalog, in a bundle
-// of its own with the default bundle's other components.
-func withEngineBuild(p *corev1alpha1.Provider, build, image string) {
-	engineType := p.Spec.Components[componentEngine].Type
-	ct := p.Spec.ComponentTypes[engineType]
-	ct.Versions = append(ct.Versions, corev1alpha1.ComponentVersion{Version: build, Image: image})
-	p.Spec.ComponentTypes[engineType] = ct
-
-	bundle := corev1alpha1.VersionBundle{Name: build, Components: make(map[string]string)}
-	for _, b := range p.Spec.Versions {
-		if b.Name == p.Spec.DefaultVersion {
-			maps.Copy(bundle.Components, b.Components)
-		}
-	}
-	bundle.Components[componentEngine] = build
-	p.Spec.Versions = append(p.Spec.Versions, bundle)
 }

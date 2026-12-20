@@ -169,7 +169,7 @@ spec:
           type: object
       type: object
   release:
-    version: 0.5.0
+    version: 0.6.0
   topologies:
     cluster:
       components:
@@ -192,11 +192,13 @@ spec:
               properties:
                 replicas:
                   minimum: 1
+                resources: {}
                 schedulingPolicy:
                   properties:
                     affinity: {}
                     topologySpreadConstraints: {}
                 service: {}
+                storage: {}
                 type:
                   enum:
                     - haproxy

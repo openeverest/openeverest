@@ -38,6 +38,8 @@ spec:
           version: 1.25.2-1
         - image: percona/percona-pgbouncer:1.25.2-6
           version: 1.25.2-6
+        - image: percona/percona-pgbouncer:1.25.2-8
+          version: 1.25.2-8
         - image: percona/percona-pgbouncer:1.26.1-2
           version: 1.26.1-2
     pgbouncerExporter:
@@ -54,10 +56,6 @@ spec:
       defaultVersion: 18.7.1-2
       kind: postgresql
       versions:
-        - image: percona/percona-distribution-postgresql:18.7.1-2
-          version: 18.7.1-2
-        - image: percona/percona-distribution-postgresql:18.6.1-1
-          version: 18.6.1-1
         - image: percona/percona-distribution-postgresql:14.20-2
           version: 14.20-2
         - image: percona/percona-distribution-postgresql:14.22-1
@@ -66,6 +64,8 @@ spec:
           version: 14.23-1
         - image: percona/percona-distribution-postgresql:14.24-1
           version: 14.24-1
+        - image: percona/percona-distribution-postgresql:14.24-3
+          version: 14.24-3
         - image: percona/percona-distribution-postgresql:14.25-2
           version: 14.25-2
         - image: percona/percona-distribution-postgresql:15.15-2
@@ -76,6 +76,8 @@ spec:
           version: 15.18-1
         - image: percona/percona-distribution-postgresql:15.19-1
           version: 15.19-1
+        - image: percona/percona-distribution-postgresql:15.19-3
+          version: 15.19-3
         - image: percona/percona-distribution-postgresql:15.20-2
           version: 15.20-2
         - image: percona/percona-distribution-postgresql:16.11-2
@@ -86,6 +88,8 @@ spec:
           version: 16.14-1
         - image: percona/percona-distribution-postgresql:16.15-1
           version: 16.15-1
+        - image: percona/percona-distribution-postgresql:16.15-3
+          version: 16.15-3
         - image: percona/percona-distribution-postgresql:16.16-2
           version: 16.16-2
         - image: percona/percona-distribution-postgresql:17.7-2
@@ -96,6 +100,8 @@ spec:
           version: 17.10-1
         - image: percona/percona-distribution-postgresql:17.11.1-1
           version: 17.11.1-1
+        - image: percona/percona-distribution-postgresql:17.11.1-3
+          version: 17.11.1-3
         - image: percona/percona-distribution-postgresql:17.12.1-2
           version: 17.12.1-2
         - image: percona/percona-distribution-postgresql:18.1-3
@@ -104,6 +110,12 @@ spec:
           version: 18.3-1
         - image: percona/percona-distribution-postgresql:18.4-1
           version: 18.4-1
+        - image: percona/percona-distribution-postgresql:18.6.1-1
+          version: 18.6.1-1
+        - image: percona/percona-distribution-postgresql:18.6.1-3
+          version: 18.6.1-3
+        - image: percona/percona-distribution-postgresql:18.7.1-2
+          version: 18.7.1-2
         - image: percona/percona-distribution-postgresql:19.0.1-2
           version: 19.0.1-2
     postgresqlGis:
@@ -253,6 +265,7 @@ spec:
       pgbouncer:
         metrics: Exporter
       postgresql:
+        connection: Supported
         metrics: Exporter
     integrations:
       pmm:
@@ -340,7 +353,7 @@ spec:
           type: object
       type: object
   release:
-    version: 0.7.0
+    version: 0.8.0
   topologies:
     cluster:
       components:
@@ -366,14 +379,6 @@ spec:
           type: object
   versions:
     - components:
-        engine: 18.7.1-2
-        proxy: 1.26.1-2
-      name: 18.7.1-2
-    - components:
-        engine: 18.6.1-1
-        proxy: 1.26.1-2
-      name: 18.6.1-1
-    - components:
         engine: 14.20-2
         proxy: 1.26.1-2
       name: 14.20-2
@@ -389,6 +394,10 @@ spec:
         engine: 14.24-1
         proxy: 1.26.1-2
       name: 14.24-1
+    - components:
+        engine: 14.24-3
+        proxy: 1.25.2-8
+      name: 14.24-3
     - components:
         engine: 14.25-2
         proxy: 1.26.1-2
@@ -410,6 +419,10 @@ spec:
         proxy: 1.26.1-2
       name: 15.19-1
     - components:
+        engine: 15.19-3
+        proxy: 1.25.2-8
+      name: 15.19-3
+    - components:
         engine: 15.20-2
         proxy: 1.26.1-2
       name: 15.20-2
@@ -429,6 +442,10 @@ spec:
         engine: 16.15-1
         proxy: 1.26.1-2
       name: 16.15-1
+    - components:
+        engine: 16.15-3
+        proxy: 1.25.2-8
+      name: 16.15-3
     - components:
         engine: 16.16-2
         proxy: 1.26.1-2
@@ -450,6 +467,10 @@ spec:
         proxy: 1.26.1-2
       name: 17.11.1-1
     - components:
+        engine: 17.11.1-3
+        proxy: 1.25.2-8
+      name: 17.11.1-3
+    - components:
         engine: 17.12.1-2
         proxy: 1.26.1-2
       name: 17.12.1-2
@@ -465,6 +486,18 @@ spec:
         engine: 18.4-1
         proxy: 1.26.1-2
       name: 18.4-1
+    - components:
+        engine: 18.6.1-1
+        proxy: 1.26.1-2
+      name: 18.6.1-1
+    - components:
+        engine: 18.6.1-3
+        proxy: 1.25.2-8
+      name: 18.6.1-3
+    - components:
+        engine: 18.7.1-2
+        proxy: 1.26.1-2
+      name: 18.7.1-2
     - components:
         engine: 19.0.1-2
         proxy: 1.26.1-2
