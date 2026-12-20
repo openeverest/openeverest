@@ -1,4 +1,4 @@
-# OpenEverest Grafana dashboards
+# OpenEverest Grafana dashboard
 
 ## Resource inventory
 
