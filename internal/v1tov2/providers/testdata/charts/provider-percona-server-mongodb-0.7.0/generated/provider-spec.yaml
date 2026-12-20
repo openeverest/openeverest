@@ -1,5 +1,5 @@
-# Hypothetical: provider-percona-server-mongodb 0.6.1 moved to the PSMDB
-# operator 1.24.0, a release newer than what v1 runs.
+# Trimmed from oci://ghcr.io/openeverest/charts/provider-percona-server-mongodb:0.7.0 (sha256:cbeeb2d7ecbff313f3d19cee0706e447fcdb0f84d06a7e8b53f7a8330e56bdb1):
+# only the version catalog, the part of the Provider spec selection reads.
 spec:
   versions:
     - components:
@@ -8,6 +8,24 @@ spec:
         engine: 8.0.32-14
         proxy: 8.0.32-14
       name: 8.0.32
+    - components:
+        backupAgent: 2.15.0
+        configServer: 8.0.26-11
+        engine: 8.0.26-11
+        proxy: 8.0.26-11
+      name: 8.0.26
+    - components:
+        backupAgent: 2.15.0
+        configServer: 8.0.19-7
+        engine: 8.0.19-7
+        proxy: 8.0.19-7
+      name: 8.0.19
+    - components:
+        backupAgent: 2.15.0
+        configServer: 8.0.17-6
+        engine: 8.0.17-6
+        proxy: 8.0.17-6
+      name: 8.0.17
     - components:
         backupAgent: 2.12.0
         configServer: 8.0.12-4
@@ -33,6 +51,30 @@ spec:
         proxy: 7.0.43-23
       name: 7.0.43
     - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.37-20
+        engine: 7.0.37-20
+        proxy: 7.0.37-20
+      name: 7.0.37
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.30-16
+        engine: 7.0.30-16
+        proxy: 7.0.30-16
+      name: 7.0.30
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.28-15
+        engine: 7.0.28-15
+        proxy: 7.0.28-15
+      name: 7.0.28
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.24-13
+        engine: 7.0.24-13
+        proxy: 7.0.24-13
+      name: 7.0.24
+    - components:
         backupAgent: 2.12.0
         configServer: 7.0.18-11
         engine: 7.0.18-11
@@ -44,6 +86,18 @@ spec:
         engine: 6.0.29-23
         proxy: 6.0.29-23
       name: 6.0.29
+    - components:
+        backupAgent: 2.15.0
+        configServer: 6.0.27-21
+        engine: 6.0.27-21
+        proxy: 6.0.27-21
+      name: 6.0.27
+    - components:
+        backupAgent: 2.15.0
+        configServer: 6.0.25-20
+        engine: 6.0.25-20
+        proxy: 6.0.25-20
+      name: 6.0.25
     - components:
         backupAgent: 2.12.0
         configServer: 6.0.21-18

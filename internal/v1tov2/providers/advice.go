@@ -73,15 +73,29 @@ func (s *selector) adviseUnreachable(e Extension, info extensionInfo, evals []ev
 	if slices.ContainsFunc(evals, func(ev evaluation) bool { return !ev.breaks(RuleFloor) }) {
 		return advice
 	}
-	if f := s.floors[e]; f.Version == "" {
-		advice = append(advice, fmt.Sprintf(
-			"No release of %s has the fixes adoption needs yet: %s. Wait for one, and for a version of this tool that accepts it.",
-			info.entry, f.needs(),
-		))
-	} else {
+	switch f := s.floors[e]; {
+	case f.Version != "":
 		advice = append(advice, fmt.Sprintf("Wait for a release of %s at %s or later, the first release adoption works with.",
 			info.entry, f.Version,
 		))
+	default:
+		if needs := f.needs(false); needs != "" {
+			advice = append(advice, fmt.Sprintf(
+				"No release of %s has the fixes adoption needs yet: %s. Wait for one, and for a version of this tool that accepts it.",
+				info.entry, needs,
+			))
+		}
+		if needs := f.needs(true); needs != "" {
+			advice = append(advice, fmt.Sprintf(
+				"No release of %s can help yet: this version of the tool doesn't %s. Wait for a version of the tool that does.",
+				info.entry, needs,
+			))
+		}
+		if len(f.Needs) == 0 {
+			advice = append(advice, fmt.Sprintf("No release of %s is adoption-ready yet. Wait for one, and for a version of this tool that accepts it.",
+				info.entry,
+			))
+		}
 	}
 	// A pin bypasses the floor, which helps only a release that runs on the
 	// target core.
@@ -154,6 +168,7 @@ func (s *selector) operatorAdvice(e Extension, info extensionInfo, ev evaluation
 		)}
 	}
 	op := *ev.operator
+	skew := s.skew[e]
 	var advice []string
 	for _, g := range operatorGroups(s.inst.Engines[e]) {
 		where := namespaces(g.namespaces)
@@ -161,7 +176,7 @@ func (s *selector) operatorAdvice(e Extension, info extensionInfo, ev evaluation
 		switch {
 		case err != nil:
 			advice = append(advice, fmt.Sprintf("Find out which version of the %s operator runs in %s.", info.operator, where))
-		case minorOf(v) == minorOf(op) && v.LTE(op):
+		case operatorTakesOver(op, v, skew):
 		case v.GT(op):
 			advice = append(advice, fmt.Sprintf(
 				"Wait for a release of %s that bundles the %s operator %s at %s or later: %s runs %s, newer than the %s that %s bundles, and an operator can't be downgraded.",
@@ -175,14 +190,20 @@ func (s *selector) operatorAdvice(e Extension, info extensionInfo, ev evaluation
 }
 
 // upgradeAdvice advises namespaces whose operator v is behind the operator
-// op of a release rel.
+// op of a release rel, further than the skew this tool accepts.
 func (s *selector) upgradeAdvice(e Extension, info extensionInfo, rel string, op, v semver.Version, where string) string {
-	offer, ok := offering(s.v1Releases, e, s.inst.V1Version, op)
+	skew := s.skew[e]
+	offer, ok := offering(s.v1Releases, e, s.inst.V1Version, op, skew)
 	switch {
 	case !ok:
+		// v1 can't catch up with the provider, which won't go back to
+		// v1's operator: only a version of this tool that accepts a
+		// wider skew, or a v1 release with a newer operator, can help.
 		return fmt.Sprintf(
-			"Wait for a release of %s that bundles the %s operator %s at %s or later, which %s runs: no OpenEverest v1 release this tool knows offers the %s operator %s that %s bundles.",
-			info.entry, info.operator, minorOf(v), v, where, info.operator, op, rel,
+			"No release of %[1]s can take over %[2]s yet: %[3]s bundles the %[4]s operator %[5]s, %[2]s runs %[6]s, no "+
+				"OpenEverest v1 release offers an operator %[3]s takes over from, and %[7]s. Wait for a version of this tool "+
+				"that accepts %[3]s: %[8]s tracks it.",
+			info.entry, where, rel, info.operator, op, v, skewPolicy(skew), operatorSkewTracking,
 		)
 	case offer.line == lineOf(s.inst.V1Version):
 		return fmt.Sprintf(

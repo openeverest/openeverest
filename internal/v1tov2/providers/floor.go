@@ -37,6 +37,14 @@ type Floor struct {
 type Fix struct {
 	Issue   string `json:"issue"`
 	Summary string `json:"summary"`
+	// Tool is set when the change is this tool's to make, rather than the
+	// extension's: no release of the extension can make up for it.
+	Tool bool `json:"tool,omitempty"`
+}
+
+// String describes the fix, with its issue.
+func (f Fix) String() string {
+	return fmt.Sprintf("%s (%s)", f.Summary, f.Issue)
 }
 
 // DefaultFloors returns the adoption-ready floor of every extension. A floor
@@ -47,44 +55,37 @@ type Fix struct {
 func DefaultFloors() map[Extension]Floor {
 	return map[Extension]Floor{
 		PXC: {
-			Needs: []Fix{
-				{
-					Issue:   "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/84",
-					Summary: "keep an existing cluster's crVersion",
-				},
-				{
-					Issue:   "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/83",
-					Summary: "proxy resources and ProxySQL storage",
-				},
-			},
+			// provider-percona-xtradb-cluster#83 (proxy resources and
+			// ProxySQL storage), #84 (keep an existing cluster's
+			// crVersion), #85 and the contract stamp (#79) are all first
+			// in 0.6.0.
+			Version: "0.6.0",
+			Note:    "the first release that keeps an existing cluster's crVersion, proxy resources and ProxySQL storage",
 		},
 		PSMDB: {
-			// The release the proof of concept migrated end to end. The
-			// provider already keeps a cluster's crVersion. The builds v1
-			// supports (provider-percona-server-mongodb#187) are rule 4's
-			// business, and the resource minimums v1 accepted
-			// (provider-percona-server-mongodb#188) are checked per cluster
-			// by assess, so neither holds every cluster back.
-			Version: "0.6.1",
-			Note:    "the first release a v1 cluster was migrated onto end to end",
+			// provider-percona-server-mongodb#187 (the builds v1 runs) and
+			// #188 (the resource minimums v1 accepted) are first in 0.6.2;
+			// the contract stamp (#181) only in 0.7.0, so rule 1 excludes
+			// 0.6.x anyway.
+			Version: "0.6.2",
+			Note:    "the first release with the engine builds and the resource minimums of v1",
 		},
 		PostgreSQL: {
-			Needs: []Fix{
-				{
-					Issue:   "https://github.com/openeverest/provider-percona-postgresql/issues/136",
-					Summary: "keep an existing cluster's crVersion",
-				},
-				{
-					Issue:   "https://github.com/openeverest/provider-percona-postgresql/issues/138",
-					Summary: "read the postgres user's credentials from the Secret the cluster uses",
-				},
-			},
+			// provider-percona-postgresql#135 (the builds v1 runs), #136
+			// (keep an existing cluster's crVersion), #137, #138 (the
+			// postgres user's Secret) and the contract stamp (#118) are
+			// all first in 0.8.0.
+			Version: "0.8.0",
+			Note:    "the first release that keeps an existing cluster's crVersion and the postgres user's Secret",
 		},
 		PMM: {
+			// No release of monitoring-pmm can make up for what is
+			// missing: the tool doesn't convert PMM monitoring yet.
 			Needs: []Fix{
 				{
 					Issue:   "https://github.com/openeverest/openeverest/issues/3915",
 					Summary: "convert PMM 3 monitoring",
+					Tool:    true,
 				},
 			},
 		},
@@ -106,13 +107,14 @@ func (f Floor) check(version semver.Version) string {
 	return ""
 }
 
-func (f Floor) needs() string {
+// needs returns the fixes adoption needs of the extension, when tool is
+// false, or of this tool, joined.
+func (f Floor) needs(tool bool) string {
 	s := make([]string, 0, len(f.Needs))
 	for _, n := range f.Needs {
-		s = append(s, fmt.Sprintf("%s (%s)", n.Summary, n.Issue))
-	}
-	if len(s) == 0 {
-		return "fixes nobody has recorded"
+		if n.Tool == tool {
+			s = append(s, n.String())
+		}
 	}
 	return strings.Join(s, " and ")
 }

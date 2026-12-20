@@ -42,22 +42,32 @@ type minimumsSince struct {
 //
 // The PSMDB provider requires CPU and memory limits of at least 600m and
 // 512Mi and storage of at least 1Gi in every release from 0.2.0 to 0.6.1
-// (internal/provider/validate.go). v1 accepted 512M of memory and 1G of
-// storage; provider-percona-server-mongodb#188 proposes the same, and its
-// release gets an entry here. The PXC and PostgreSQL providers enforce no
-// minimums.
+// (internal/provider/validate.go). From 0.6.2 on, it admits the 512M of
+// memory and 1G of storage v1 accepted
+// (provider-percona-server-mongodb#188). The PXC and PostgreSQL providers
+// enforce no minimums.
 func minimumsOf(e Extension) []minimumsSince {
 	if e != PSMDB {
 		return nil
 	}
-	return []minimumsSince{{
-		Since: "0.0.0",
-		Minimums: Minimums{
-			CPU:     resource.MustParse("600m"),
-			Memory:  resource.MustParse("512Mi"),
-			Storage: resource.MustParse("1Gi"),
+	return []minimumsSince{
+		{
+			Since: "0.0.0",
+			Minimums: Minimums{
+				CPU:     resource.MustParse("600m"),
+				Memory:  resource.MustParse("512Mi"),
+				Storage: resource.MustParse("1Gi"),
+			},
 		},
-	}}
+		{
+			Since: "0.6.2",
+			Minimums: Minimums{
+				CPU:     resource.MustParse("600m"),
+				Memory:  resource.MustParse("512M"),
+				Storage: resource.MustParse("1G"),
+			},
+		},
+	}
 }
 
 // ResourceMinimums returns the minimums release version of e's provider

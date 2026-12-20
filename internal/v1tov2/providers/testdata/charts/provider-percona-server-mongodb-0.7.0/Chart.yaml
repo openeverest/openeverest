@@ -1,3 +1,5 @@
+annotations:
+  openeverest.io/contract-version: 2.0.0-alpha.2
 apiVersion: v2
 appVersion: 0.7.0
 dependencies:

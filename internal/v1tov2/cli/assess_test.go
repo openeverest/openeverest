@@ -103,9 +103,10 @@ func fixtureSources() []string {
 }
 
 // assessApp returns the tool, run against a read-only fake cluster with
-// objs, its reads intercepted by funcs. It chooses provider releases for
-// OpenEverest 2.0.0-alpha.1, which the fixture index's newest releases are
-// stamped for, as if the fixes adoption needs had shipped.
+// objs, its reads intercepted by funcs. It chooses provider releases with
+// the tool's defaults, but for OpenEverest 2.0.0-alpha.2, which the fixture
+// index's newest releases are stamped for, whatever the core it is built
+// from.
 func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app {
 	t.Helper()
 	a := newApp()
@@ -113,15 +114,7 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 		return readOnly(t, v1test.NewClient(t, nil, objs...), funcs), nil
 	}
 	a.endpoint = testEndpoint
-	a.selection = providers.Options{
-		Window: &contract.Window{Min: "2.0.0-alpha.1", Current: "2.0.0-alpha.1"},
-		Floors: map[providers.Extension]providers.Floor{
-			providers.PXC:        {Version: "0.5.0"},
-			providers.PSMDB:      {Version: "0.6.1"},
-			providers.PostgreSQL: {Version: "0.7.2"},
-			providers.PMM:        {Version: "0.1.0"},
-		},
-	}
+	a.selection = providers.Options{Window: &contract.Window{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"}}
 	return a
 }
 
@@ -148,17 +141,54 @@ func set(t *testing.T, objs []client.Object, name string, value any, path ...str
 	return objs
 }
 
-// ready is the installation of the fixtures, changed so that the fixture
-// provider releases can take it over.
+// ready is the installation of the fixtures without its MongoDB database:
+// no PSMDB release can take one over yet, as the only release built for
+// OpenEverest 2.0.0-alpha.2 bundles an operator a minor ahead of v1's.
 func ready(t *testing.T) []client.Object {
 	t.Helper()
-	objs := set(t, v1test.Installation(t), "mig-pg", "17.11.1-1", "spec", "engine", "version")
-	return set(t, objs, "mig-psmdb", "600m", "spec", "engine", "resources", "cpu")
+	return slices.DeleteFunc(v1test.Installation(t), func(o client.Object) bool {
+		u, ok := o.(*unstructured.Unstructured)
+		return ok && u.GetName() == "mig-psmdb"
+	})
 }
 
 func paused(t *testing.T) []client.Object {
 	t.Helper()
-	return set(t, ready(t), "mig-psmdb", true, "spec", "paused")
+	return set(t, ready(t), "mig-pxc", true, "spec", "paused")
+}
+
+// stampedIndex writes a copy of the index fixture in which the release
+// version of entry is stamped for 2.0.0-alpha.2, and returns its path.
+func stampedIndex(t *testing.T, entry, version string) string {
+	t.Helper()
+	b, err := os.ReadFile(indexFixture)
+	require.NoError(t, err)
+	var idx map[string]any
+	require.NoError(t, json.Unmarshal(b, &idx))
+	extensions, ok := idx["extensions"].([]any)
+	require.True(t, ok)
+	stamped := false
+	for _, e := range extensions {
+		ext, _ := e.(map[string]any)
+		if ext["name"] != entry {
+			continue
+		}
+		releases, _, err := unstructured.NestedSlice(ext, "artifacts", "chart", "channels", "stable", "releases")
+		require.NoError(t, err)
+		for _, r := range releases {
+			if rel, _ := r.(map[string]any); rel["version"] == version {
+				rel["contractVersion"] = "2.0.0-alpha.2"
+				stamped = true
+			}
+		}
+		require.NoError(t, unstructured.SetNestedSlice(ext, releases, "artifacts", "chart", "channels", "stable", "releases"))
+	}
+	require.True(t, stamped, "%s %s is in the index", entry, version)
+	b, err = json.Marshal(idx)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "index.json")
+	require.NoError(t, os.WriteFile(path, b, 0o600))
+	return path
 }
 
 func TestAssess(t *testing.T) {
@@ -173,8 +203,11 @@ func TestAssess(t *testing.T) {
 		wantStatus  int
 		wantBlocked bool
 		wantStdout  string
+		// index, if set, returns the index to read instead of the fixture.
+		index func(t *testing.T) string
 		// wantProviders are the releases chosen, by engine.
 		wantProviders map[inventory.Engine]string
+		wantDatabases int
 	}{
 		{
 			name:       "nothing blocks",
@@ -182,30 +215,34 @@ func TestAssess(t *testing.T) {
 			wantResult: report.Succeeded,
 			wantStdout: "Result: nothing blocks the upgrade.\n",
 			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.5.1", inventory.EnginePSMDB: "0.6.1", inventory.EnginePostgreSQL: "0.7.3",
+				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
 			},
+			wantDatabases: 2,
 		},
 		{
 			name:       "a pin below the floor",
 			objects:    ready,
-			args:       []string{"--provider", "psmdb=0.6.0", "--provider", "pxc=0.5.0"},
+			args:       []string{"--provider", "pxc=0.5.1"},
+			index:      func(t *testing.T) string { t.Helper(); return stampedIndex(t, "percona-xtradb-cluster", "0.5.1") },
 			wantResult: report.Succeeded,
 			wantStdout: "Result: nothing blocks the upgrade (0 blockers, 1 warning).\n",
 			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.5.0", inventory.EnginePSMDB: "0.6.0", inventory.EnginePostgreSQL: "0.7.3",
+				inventory.EnginePXC: "0.5.1", inventory.EnginePostgreSQL: "0.8.0",
 			},
+			wantDatabases: 2,
 		},
 		{
 			name:        "no provider release",
 			objects:     v1test.Installation,
 			wantResult:  report.Blocked,
-			wantError:   "the upgrade is blocked (3 blockers, 0 warnings)",
+			wantError:   "the upgrade is blocked (2 blockers, 0 warnings)",
 			wantStatus:  ExitBlocked,
 			wantBlocked: true,
-			wantStdout:  "Result: the upgrade is blocked (3 blockers, 0 warnings).\n",
+			wantStdout:  "Result: the upgrade is blocked (2 blockers, 0 warnings).\n",
 			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.5.1", inventory.EnginePSMDB: "0.6.1",
+				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
 			},
+			wantDatabases: 3,
 		},
 		{
 			name:        "blocked",
@@ -216,8 +253,9 @@ func TestAssess(t *testing.T) {
 			wantBlocked: true,
 			wantStdout:  "Result: the upgrade is blocked (1 blocker, 0 warnings).\n",
 			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.5.1", inventory.EnginePSMDB: "0.6.1", inventory.EnginePostgreSQL: "0.7.3",
+				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
 			},
+			wantDatabases: 2,
 		},
 		{
 			name:        "blocked, as JSON",
@@ -229,8 +267,9 @@ func TestAssess(t *testing.T) {
 			wantBlocked: true,
 			wantStdout:  "}\n",
 			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.5.1", inventory.EnginePSMDB: "0.6.1", inventory.EnginePostgreSQL: "0.7.3",
+				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
 			},
+			wantDatabases: 2,
 		},
 	}
 	for _, tc := range testCases {
@@ -238,7 +277,11 @@ func TestAssess(t *testing.T) {
 			t.Parallel()
 			workdir := filepath.Join(t.TempDir(), "workdir")
 
-			args := append(append([]string{"assess", "--workdir", workdir}, fixtureSources()...), tc.args...)
+			sources := fixtureSources()
+			if tc.index != nil {
+				sources = []string{"--index", tc.index(t), "--charts", chartsFixture}
+			}
+			args := append(append([]string{"assess", "--workdir", workdir}, sources...), tc.args...)
 			stdout, stderr, err := run(t, assessApp(t, tc.objects(t), interceptor.Funcs{}), args...)
 			if tc.wantError == "" {
 				require.NoError(t, err)
@@ -257,7 +300,7 @@ func TestAssess(t *testing.T) {
 			assert.Equal(t, tc.wantError, r.Error)
 			assert.Equal(t, tc.wantBlocked, payload.Blocked)
 			require.NotNil(t, payload.Inventory)
-			assert.Len(t, payload.Databases, 3)
+			assert.Len(t, payload.Databases, tc.wantDatabases)
 
 			for _, d := range payload.Databases {
 				if v := tc.wantProviders[d.Engine]; v != "" {
@@ -329,13 +372,13 @@ func TestAssessCannotChooseProviders(t *testing.T) {
 		{
 			name:      "a chart missing from --charts",
 			args:      []string{"--index", indexFixture, "--charts", t.TempDir()},
-			wantError: "choose a release of percona-xtradb-cluster: no chart oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster 0.5.1 in ",
+			wantError: "choose a release of percona-xtradb-cluster: no chart oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster 0.6.0 in ",
 			wantHint:  true,
 		},
 		{
 			name:      "an unreachable registry",
 			args:      []string{"--index", unreachable},
-			wantError: "choose a release of percona-xtradb-cluster: pull oci://127.0.0.1:1/openeverest/charts/provider-percona-xtradb-cluster 0.5.1: ",
+			wantError: "choose a release of percona-xtradb-cluster: pull oci://127.0.0.1:1/openeverest/charts/provider-percona-xtradb-cluster 0.6.0: ",
 			wantHint:  true,
 		},
 		{

@@ -77,6 +77,10 @@ type Options struct {
 	Floors map[Extension]Floor
 	// V1Releases defaults to DefaultV1Releases.
 	V1Releases []V1Release
+	// OperatorMinorSkew maps engines to how many operator minors ahead of
+	// v1's a release may bundle. It defaults to DefaultOperatorMinorSkew;
+	// an engine it leaves out gets 0.
+	OperatorMinorSkew map[Extension]int
 }
 
 // CoreWindow returns the contract window of the core this tool is built
@@ -166,6 +170,9 @@ type Selection struct {
 	// ProviderName is the name of the Provider object the chart installs.
 	ProviderName string `json:"providerName,omitempty"`
 	Floor        Floor  `json:"floor"`
+	// OperatorMinorSkew is how many operator minors ahead of v1's the
+	// release may bundle.
+	OperatorMinorSkew int `json:"operatorMinorSkew,omitempty"`
 	// Pin is the release --provider pinned.
 	Pin string `json:"pin,omitempty"`
 	// Chosen is the release chosen, or nil when none qualifies.
@@ -263,6 +270,7 @@ func Select(ctx context.Context, inst Installation, idx *Index, charts ChartSour
 		pins:       opts.Pins,
 		floors:     opts.Floors,
 		v1Releases: opts.V1Releases,
+		skew:       opts.OperatorMinorSkew,
 	}
 	if opts.Window != nil {
 		s.window = *opts.Window
@@ -272,6 +280,9 @@ func Select(ctx context.Context, inst Installation, idx *Index, charts ChartSour
 	}
 	if s.v1Releases == nil {
 		s.v1Releases = DefaultV1Releases()
+	}
+	if s.skew == nil {
+		s.skew = DefaultOperatorMinorSkew()
 	}
 
 	res := &Result{
@@ -308,6 +319,14 @@ func validate(inst Installation, opts Options) error {
 			errs = append(errs, fmt.Errorf("pin %s=%s: %w", e, v, err))
 		}
 	}
+	for e, n := range opts.OperatorMinorSkew {
+		if !e.isEngine() {
+			errs = append(errs, fmt.Errorf("operator minor skew of %q, which is not an engine", e))
+		}
+		if n < 0 {
+			errs = append(errs, fmt.Errorf("operator minor skew of %s is %d, below 0", e, n))
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -319,6 +338,7 @@ type selector struct {
 	pins       map[Extension]string
 	floors     map[Extension]Floor
 	v1Releases []V1Release
+	skew       map[Extension]int
 }
 
 func (s *selector) inUse(e Extension) bool {
@@ -352,7 +372,7 @@ func (ev *evaluation) reject(r Rule, reason string) {
 
 func (s *selector) selectOne(ctx context.Context, e Extension) Selection {
 	info, _ := e.info()
-	sel := Selection{Extension: e, Entry: info.entry, Floor: s.floors[e]}
+	sel := Selection{Extension: e, Entry: info.entry, Floor: s.floors[e], OperatorMinorSkew: s.skew[e]}
 	releases, ok := s.releasesOf(e, info, &sel)
 	if !ok {
 		return sel
@@ -501,7 +521,7 @@ func (s *selector) checkChart(ev *evaluation, e Extension, info extensionInfo, c
 	if err != nil {
 		ev.reject(RuleOperator, err.Error())
 	} else {
-		if why := operatorMismatch(info, eng, *ev.operator); why != "" {
+		if why := operatorMismatch(info, eng, *ev.operator, s.skew[e]); why != "" {
 			ev.reject(RuleOperator, why)
 		}
 		if why := crVersionsOutside(info, eng, *ev.operator); why != "" {
@@ -550,8 +570,8 @@ func operatorGroups(eng Engine) []operatorGroup {
 }
 
 // operatorMismatch says how the namespaces of eng break rule 2 for an
-// operator of version op, or returns "".
-func operatorMismatch(info extensionInfo, eng Engine, op semver.Version) string {
+// operator of version op, skew minors ahead of v1's at most, or returns "".
+func operatorMismatch(info extensionInfo, eng Engine, op semver.Version, skew int) string {
 	var problems []string
 	for _, g := range operatorGroups(eng) {
 		v, err := semver.ParseTolerant(g.version)
@@ -560,10 +580,11 @@ func operatorMismatch(info extensionInfo, eng Engine, op semver.Version) string 
 			problems = append(problems, fmt.Sprintf("the version v1 runs in %s is unknown", namespaces(g.namespaces)))
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("v1 runs %q in %s, which is not SemVer", g.version, namespaces(g.namespaces)))
-		case minorOf(v) != minorOf(op):
-			problems = append(problems, fmt.Sprintf("v1 runs %s in %s", g.version, namespaces(g.namespaces)))
-		case v.GT(op):
+		case operatorTakesOver(op, v, skew):
+		case minorOf(v) == minorOf(op):
 			problems = append(problems, fmt.Sprintf("v1 runs the later patch %s in %s", g.version, namespaces(g.namespaces)))
+		default:
+			problems = append(problems, fmt.Sprintf("v1 runs %s in %s", g.version, namespaces(g.namespaces)))
 		}
 	}
 	if len(problems) == 0 {

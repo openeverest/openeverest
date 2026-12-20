@@ -87,7 +87,7 @@ func TestWriteTable(t *testing.T) {
 			golden:    "blocked.txt",
 		},
 		{
-			name:      "today, before the providers are stamped",
+			name:      "today",
 			objects:   installation,
 			selection: &selection{today: true},
 			golden:    "today.txt",

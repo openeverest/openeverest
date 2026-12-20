@@ -139,7 +139,7 @@ func belowFloor(sel *providers.Selection) []Finding {
 	}
 	floor := fmt.Sprintf("%s is the oldest release adoption is known to work with", sel.Floor.Version)
 	if sel.Floor.Version == "" {
-		floor = "no release has the fixes adoption needs yet: " + fixes(sel.Floor.Needs)
+		floor = missing(sel.Floor.Needs)
 	}
 	msg := fmt.Sprintf("%s %s, pinned with --provider %s=%s, is below the adoption-ready floor: %s.",
 		sel.Entry, sel.Chosen.Version, sel.Extension, sel.Pin, floor,
@@ -147,12 +147,28 @@ func belowFloor(sel *providers.Selection) []Finding {
 	return []Finding{warning(ProviderPinBelowFloor, msg, remedyProviderPinBelowFloor)}
 }
 
-func fixes(fs []providers.Fix) string {
-	s := make([]string, 0, len(fs))
+// missing says what adoption still needs, when no release is adoption-ready:
+// fixes of the extension, and of this tool.
+func missing(fs []providers.Fix) string {
+	var extension, tool []string
 	for _, f := range fs {
-		s = append(s, fmt.Sprintf("%s (%s)", f.Summary, f.Issue))
+		if f.Tool {
+			tool = append(tool, f.String())
+		} else {
+			extension = append(extension, f.String())
+		}
 	}
-	return strings.Join(s, " and ")
+	var parts []string
+	if len(extension) > 0 {
+		parts = append(parts, "no release has the fixes adoption needs yet: "+strings.Join(extension, " and "))
+	}
+	if len(tool) > 0 {
+		parts = append(parts, "this version of the tool doesn't "+strings.Join(tool, " and "))
+	}
+	if len(parts) == 0 {
+		return "no release is adoption-ready yet"
+	}
+	return strings.Join(parts, "; ")
 }
 
 // whyNot says why no release qualifies: how each release considered breaks

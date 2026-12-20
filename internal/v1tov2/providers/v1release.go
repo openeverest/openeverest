@@ -75,10 +75,11 @@ type v1Offer struct {
 }
 
 // offering returns the oldest line of releases, at or after both installed
-// and MinimumV1Version, that offers an operator of e in the minor of
-// target, at target or before, and the newest such version on that line.
-// An installed version that does not parse counts as MinimumV1Version.
-func offering(releases []V1Release, e Extension, installed string, target semver.Version) (v1Offer, bool) {
+// and MinimumV1Version, that offers an operator of e that an operator of
+// version target takes over from, skew minors ahead at most, and the newest
+// such version on that line. An installed version that does not parse
+// counts as MinimumV1Version.
+func offering(releases []V1Release, e Extension, installed string, target semver.Version, skew int) (v1Offer, bool) {
 	from := semver.MustParse(MinimumV1Version)
 	if v, err := semver.ParseTolerant(installed); err == nil && v.GT(from) {
 		from = v
@@ -91,7 +92,7 @@ func offering(releases []V1Release, e Extension, installed string, target semver
 		var best *semver.Version
 		for _, s := range r.Operators[e] {
 			v, err := semver.ParseTolerant(s)
-			if err != nil || minorOf(v) != minorOf(target) || v.GT(target) {
+			if err != nil || !operatorTakesOver(target, v, skew) {
 				continue
 			}
 			if best == nil || v.GT(*best) {

@@ -101,14 +101,16 @@ func TestOCICharts(t *testing.T) {
 		if c := idx.Extensions[i].Artifacts.Chart; c != nil && idx.Extensions[i].Name == "percona-server-mongodb" {
 			stable := c.Channels["stable"]
 			stable.Ref = ref
-			stable.Releases = []providers.IndexRelease{{Version: "0.6.1", Digest: manifestDigest, ContractVersion: "2.0.0-alpha.1"}}
+			stable.Releases = []providers.IndexRelease{{Version: "0.6.1", Digest: manifestDigest, ContractVersion: "2.0.0-alpha.2"}}
 			c.Channels["stable"] = stable
 		}
 	}
 	inst := v117()
 	delete(inst.Engines, providers.PXC)
 	delete(inst.Engines, providers.PostgreSQL)
-	res, err := providers.Select(t.Context(), inst, idx, charts, providers.Options{Window: alpha1})
+	floors := providers.DefaultFloors()
+	floors[providers.PSMDB] = providers.Floor{Version: "0.6.1"}
+	res, err := providers.Select(t.Context(), inst, idx, charts, providers.Options{Window: alpha2, Floors: floors})
 	require.NoError(t, err)
 	require.NotNil(t, res.Selections[0].Chosen)
 	assert.Equal(t, "1.23.1", res.Selections[0].Chosen.OperatorVersion)

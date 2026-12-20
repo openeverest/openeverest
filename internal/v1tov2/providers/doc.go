@@ -24,7 +24,8 @@
 //  1. runs on the target core: its contractVersion is inside the contract
 //     window of the core this tool is built from (RuleContract);
 //  2. bundles the operator minor every DB namespace runs in v1, at the same
-//     patch or later (RuleOperator);
+//     patch or later, or a later minor no further ahead than the engine's
+//     operator minor skew, 0 by default (RuleOperator);
 //  3. keeps every cluster's crVersion inside that operator's window of three
 //     minors (RuleCRVersion);
 //  4. has a bundle for every engine build in use (RuleBuilds);

@@ -61,6 +61,7 @@ func TestOffering(t *testing.T) {
 		e         Extension
 		installed string
 		target    string
+		skew      int
 		want      v1Offer
 		wantOK    bool
 	}{
@@ -74,15 +75,59 @@ func TestOffering(t *testing.T) {
 		{name: "an unknown installed version", e: PSMDB, installed: "", target: "1.22.0", want: v1Offer{"1.17", "1.22.0"}, wantOK: true},
 		{name: "never below the minimum", e: PXC, installed: "1.16.2", target: "1.20.0", want: v1Offer{"1.17", "1.20.0"}, wantOK: true},
 		{name: "only below the minimum", e: PSMDB, installed: "1.16.2", target: "1.21.2"},
+		{name: "a minor behind, with a skew of 1", e: PSMDB, installed: "1.17.1", target: "1.24.0", skew: 1, want: v1Offer{"1.17", "1.23.1"}, wantOK: true},
+		{name: "two minors behind, with a skew of 1", e: PSMDB, installed: "1.17.1", target: "1.25.0", skew: 1},
+		{name: "the target's minor first, with a skew of 1", e: PXC, installed: "1.17.1", target: "1.20.0", skew: 1, want: v1Offer{"1.17", "1.20.0"}, wantOK: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, ok := offering(releases, tt.e, tt.installed, semver.MustParse(tt.target))
+			got, ok := offering(releases, tt.e, tt.installed, semver.MustParse(tt.target), tt.skew)
 			assert.Equal(t, tt.wantOK, ok)
 			assert.Equal(t, tt.want, got)
 		})
+	}
+}
+
+func TestOperatorTakesOver(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		op, v string
+		skew  int
+		want  bool
+	}{
+		{op: "1.23.1", v: "1.23.1", want: true},
+		{op: "1.23.1", v: "1.23.0", want: true},
+		{op: "1.23.0", v: "1.23.1"},
+		{op: "1.24.0", v: "1.23.1"},
+		{op: "1.24.0", v: "1.23.1", skew: 1, want: true},
+		{op: "1.24.0", v: "1.23.2", skew: 1, want: true},
+		{op: "1.25.0", v: "1.23.1", skew: 1},
+		{op: "1.25.0", v: "1.23.1", skew: 2, want: true},
+		{op: "1.22.0", v: "1.23.1", skew: 1},
+		{op: "3.0.0", v: "2.9.0", skew: 1},
+		{op: "1.24.0", v: "1.23.1", skew: -1},
+	}
+	for _, tt := range tests {
+		got := operatorTakesOver(semver.MustParse(tt.op), semver.MustParse(tt.v), tt.skew)
+		assert.Equal(t, tt.want, got, "%s over %s with a skew of %d", tt.op, tt.v, tt.skew)
+	}
+}
+
+func TestSkewPolicy(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "this version of the tool accepts only a provider whose operator is on the minor v1 runs", skewPolicy(0))
+	assert.Equal(t, "this version of the tool accepts a provider whose operator is at most one minor ahead of v1's", skewPolicy(1))
+	assert.Equal(t, "this version of the tool accepts a provider whose operator is at most 2 minors ahead of v1's", skewPolicy(2))
+
+	skews := DefaultOperatorMinorSkew()
+	for _, e := range Extensions() {
+		if e.isEngine() {
+			assert.Contains(t, skews, e)
+		}
 	}
 }
 
@@ -123,6 +168,7 @@ func TestDefaultFloors(t *testing.T) {
 			assert.NotEmpty(t, f.Needs, "%s: a floor without a release names the fixes it waits for", e)
 			continue
 		}
+		assert.NotEmpty(t, f.Note, "%s: a floor says why it is where it is", e)
 		_, err := semver.Parse(f.Version)
 		require.NoError(t, err, e)
 		assert.Empty(t, f.Needs, e)
@@ -132,6 +178,16 @@ func TestDefaultFloors(t *testing.T) {
 	assert.Equal(t, "older than 0.6.1, the first release adoption works with", Floor{Version: "0.6.1"}.check(semver.MustParse("0.6.0")))
 	assert.Equal(t, "no release is adoption-ready yet", Floor{}.check(semver.MustParse("9.0.0")))
 	assert.Equal(t, `the adoption-ready floor "next" is not a SemVer version`, Floor{Version: "next"}.check(semver.MustParse("9.0.0")))
+
+	f := Floor{Needs: []Fix{
+		{Issue: "https://example.com/1", Summary: "a fix"},
+		{Issue: "https://example.com/2", Summary: "convert it", Tool: true},
+		{Issue: "https://example.com/3", Summary: "another fix"},
+	}}
+	assert.Equal(t, "a fix (https://example.com/1) and another fix (https://example.com/3)", f.needs(false))
+	assert.Equal(t, "convert it (https://example.com/2)", f.needs(true))
+	assert.Empty(t, Floor{}.needs(true))
+	assert.True(t, floors[PMM].Needs[0].Tool, "what monitoring-pmm waits for is this tool's")
 }
 
 func TestOperatorVersion(t *testing.T) {
@@ -330,6 +386,15 @@ func TestResourceMinimums(t *testing.T) {
 	assert.Equal(t, "600m", m.CPU.String())
 	assert.Equal(t, "512Mi", m.Memory.String())
 	assert.Equal(t, "1Gi", m.Storage.String())
+
+	// provider-percona-server-mongodb#188 admits what v1 accepted.
+	for _, v := range []string{"0.6.2", "0.7.0"} {
+		m, ok = ResourceMinimums(PSMDB, v)
+		require.True(t, ok, v)
+		assert.Equal(t, "600m", m.CPU.String(), v)
+		assert.Equal(t, "512M", m.Memory.String(), v)
+		assert.Equal(t, "1G", m.Storage.String(), v)
+	}
 
 	_, ok = ResourceMinimums(PXC, "0.5.1")
 	assert.False(t, ok)
