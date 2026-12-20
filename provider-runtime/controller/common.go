@@ -279,6 +279,7 @@ func (c *Context) Apply(obj client.Object) error {
 			Namespace:        obj.GetNamespace(),
 			Name:             obj.GetName(),
 			Controller:       metav1.GetControllerOf(live),
+			instanceName:     c.in.Name,
 		}
 	}
 
@@ -335,12 +336,23 @@ type ResourceNotControlledError struct {
 	// Controller is the object's controller owner reference, nil when it has
 	// none.
 	Controller *metav1.OwnerReference
+
+	// instanceName is the name of the Instance that called Apply.
+	instanceName string
 }
 
 func (e *ResourceNotControlledError) Error() string {
 	object := fmt.Sprintf("%s %s/%s", e.GroupVersionKind.Kind, e.Namespace, e.Name)
 	if e.Controller == nil {
 		return object + " exists and this Instance does not control it; to hand it over, make the Instance its controller owner"
+	}
+
+	// An Instance deleted and recreated under the same name before the
+	// garbage collector removed what it controlled: the names match, the
+	// UIDs do not, so name the UID to tell the two Instances apart.
+	if e.Controller.APIVersion == v1alpha1.GroupVersion.String() && e.Controller.Kind == "Instance" &&
+		e.Controller.Name == e.instanceName {
+		return fmt.Sprintf("%s exists and is controlled by an earlier Instance %s (uid %s), not by this Instance", object, e.Controller.Name, e.Controller.UID)
 	}
 
 	return fmt.Sprintf("%s exists and is controlled by %s %s, not by this Instance", object, e.Controller.Kind, e.Controller.Name)

@@ -68,6 +68,11 @@ metadata:
     blockOwnerDeletion: true
 ```
 
+Use exactly that `apiVersion` and `kind`. When the provider watches the
+object's kind with `WatchOwned`, adding the reference enqueues the Instance and
+the handover takes effect at once; otherwise the next one-minute check picks it
+up.
+
 To write fields into an object that someone else creates and keeps, such as a
 key in a Secret the engine operator generates, use `c.ApplyShared(obj)`. It
 applies only the fields `obj` sets, with the same field manager as `Apply`, and

@@ -97,6 +97,12 @@ func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
 	operator := metav1.OwnerReference{
 		APIVersion: "apps/v1", Kind: "Deployment", Name: "operator", UID: "operator-uid", Controller: new(true),
 	}
+	earlier := metav1.OwnerReference{
+		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "earlier-uid", Controller: new(true),
+	}
+	other := metav1.OwnerReference{
+		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "other", UID: "other-uid", Controller: new(true),
+	}
 	tests := []struct {
 		name       string
 		owners     []metav1.OwnerReference
@@ -120,6 +126,18 @@ func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
 			controller: &operator,
 			message:    "ConfigMap db/cm exists and is controlled by Deployment operator, not by this Instance",
 		},
+		{
+			name:       "another Instance",
+			owners:     []metav1.OwnerReference{other},
+			controller: &other,
+			message:    "ConfigMap db/cm exists and is controlled by Instance other, not by this Instance",
+		},
+		{
+			name:       "an earlier Instance of the same name",
+			owners:     []metav1.OwnerReference{earlier},
+			controller: &earlier,
+			message:    "ConfigMap db/cm exists and is controlled by an earlier Instance inst (uid earlier-uid), not by this Instance",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,6 +157,7 @@ func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
 				Namespace:        applyTestNamespace,
 				Name:             "cm",
 				Controller:       tt.controller,
+				instanceName:     "inst",
 			}
 			assert.Equal(t, want, notControlled)
 			assert.Equal(t, tt.message, err.Error())
