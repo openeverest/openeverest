@@ -21,6 +21,8 @@
 package instanceprep
 
 import (
+	"slices"
+
 	v1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
@@ -41,7 +43,43 @@ func PrepareForSync(
 	if err != nil {
 		return nil, "", err
 	}
-	return prepared, bundleName, nil
+	return withSchedulesDisabledWhileStopped(prepared), bundleName, nil
+}
+
+// withSchedulesDisabledWhileStopped disables the backup schedules of a
+// stopped Instance, so the operator takes no scheduled backup of an engine
+// that is not running. The schedules, storages and PITR are otherwise kept as
+// they were, and the user's enabled flags apply again once it starts.
+func withSchedulesDisabledWhileStopped(in *v1alpha1.Instance) *v1alpha1.Instance {
+	if !in.StopRequested() || in.Spec.Backup == nil || !hasEnabledSchedules(in.Spec.Backup) {
+		return in
+	}
+	out := in.DeepCopy()
+	for i := range out.Spec.Backup.Storages {
+		for j := range out.Spec.Backup.Storages[i].Schedules {
+			out.Spec.Backup.Storages[i].Schedules[j].Enabled = false
+		}
+	}
+	if out.Spec.Backup.VolumeSnapshot != nil {
+		for i := range out.Spec.Backup.VolumeSnapshot.Schedules {
+			out.Spec.Backup.VolumeSnapshot.Schedules[i].Enabled = false
+		}
+	}
+	return out
+}
+
+func hasEnabledSchedules(backup *v1alpha1.InstanceBackupSpec) bool {
+	if slices.ContainsFunc(backup.Storages, hasEnabledSchedule) {
+		return true
+	}
+	return backup.VolumeSnapshot != nil &&
+		slices.ContainsFunc(backup.VolumeSnapshot.Schedules, func(sch v1alpha1.InstanceVolumeSnapshotSchedule) bool {
+			return sch.Enabled
+		})
+}
+
+func hasEnabledSchedule(s v1alpha1.InstanceBackupStorage) bool {
+	return slices.ContainsFunc(s.Schedules, func(sch v1alpha1.InstanceBackupSchedule) bool { return sch.Enabled })
 }
 
 // applyVersionBundle fills in each component's Version from the named bundle,

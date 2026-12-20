@@ -72,6 +72,12 @@ func testOperationInstance() *v1alpha1.Instance {
 	}
 }
 
+func testStoppedOperationInstance() *v1alpha1.Instance {
+	in := testOperationInstance()
+	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+	return in
+}
+
 func testBackup(state backupv1alpha1.BackupState) *backupv1alpha1.Backup {
 	return &backupv1alpha1.Backup{
 		ObjectMeta: metav1.ObjectMeta{
@@ -100,6 +106,8 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 	tests := []struct {
 		name        string
 		state       backupv1alpha1.BackupState
+		schedule    string
+		operatorRef bool
 		objs        func() []client.Object
 		wantState   backupv1alpha1.BackupState
 		wantMessage string
@@ -139,6 +147,49 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 			wantMessage: "backup storage s3-prod is not accepted: CredentialsNotFound: ",
 		},
 		{
+			name:        "stopped instance holds a backup that has not started",
+			objs:        func() []client.Object { return []client.Object{class(), testStoppedOperationInstance()} },
+			wantState:   backupv1alpha1.BackupStatePending,
+			wantMessage: "instance is stopped: 'orders'",
+		},
+		{
+			name:        "stopped instance holds a backup retrying an error",
+			state:       backupv1alpha1.BackupStateError,
+			objs:        func() []client.Object { return []client.Object{class(), testStoppedOperationInstance()} },
+			wantState:   backupv1alpha1.BackupStatePending,
+			wantMessage: "instance is stopped: 'orders'",
+		},
+		{
+			name:        "stopped instance leaves an operator-created backup to finish",
+			operatorRef: true,
+			objs: func() []client.Object {
+				return []client.Object{
+					class(), testStoppedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
+				}
+			},
+			wantSynced: true,
+		},
+		{
+			name:     "a scheduled backup is adopted while its instance is stopped",
+			schedule: "daily",
+			objs: func() []client.Object {
+				return []client.Object{
+					class(), testStoppedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
+				}
+			},
+			wantSynced: true,
+		},
+		{
+			name:  "a running backup is left to finish after its instance is stopped",
+			state: backupv1alpha1.BackupStateRunning,
+			objs: func() []client.Object {
+				return []client.Object{
+					class(), testStoppedOperationInstance(), testBackupStorage("s3-prod", "s3-keys", metav1.ConditionTrue), testSecret("s3-keys"),
+				}
+			},
+			wantSynced: true,
+		},
+		{
 			name: "every referent present",
 			objs: func() []client.Object {
 				return []client.Object{
@@ -152,7 +203,15 @@ func TestBackupReconcile_WaitsForReferents(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := newOperationTestClient(append(tc.objs(), testBackup(tc.state))...)
+			backup := testBackup(tc.state)
+			backup.Spec.ScheduleName = tc.schedule
+			if tc.operatorRef {
+				backup.Status.OperatorBackupRef = &common.TypedObjectRef{
+					Kind: "OperatorBackup",
+					Name: "nightly-operator",
+				}
+			}
+			c := newOperationTestClient(append(tc.objs(), backup)...)
 			p := &countingBackupProvider{}
 			r := &backupRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
 
@@ -210,6 +269,129 @@ func TestRestoreReconcile_WaitsForInstance(t *testing.T) {
 	assert.Equal(t, "rollback", reqs[0].Name)
 }
 
+func TestRestoreReconcile_StoppedInstance(t *testing.T) {
+	t.Parallel()
+
+	source := testBackup(backupv1alpha1.BackupStateSucceeded)
+	source.Name = "nightly-1"
+	restore := &backupv1alpha1.Restore{
+		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
+		Spec: backupv1alpha1.RestoreSpec{
+			InstanceRef: common.ObjectRef{Name: "orders"},
+			DataSource: backupv1alpha1.DataSource{
+				Type:   backupv1alpha1.DataSourceTypeBackup,
+				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
+			},
+		},
+	}
+	instance := testStoppedOperationInstance()
+	instance.Status.Conditions = []metav1.Condition{{
+		Type:   v1alpha1.ConditionStopped,
+		Status: metav1.ConditionTrue,
+		Reason: v1alpha1.ReasonRequested,
+	}}
+	c := newOperationTestClient(
+		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"), source, restore,
+		instance,
+	)
+	p := &countingBackupProvider{}
+	r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+
+	key := client.ObjectKeyFromObject(restore)
+	for range 2 { // the first pass adds the finalizer
+		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+		require.NoError(t, err)
+	}
+
+	got := &backupv1alpha1.Restore{}
+	require.NoError(t, c.Get(t.Context(), key, got))
+	assert.Equal(t, backupv1alpha1.RestoreStateFailed, got.Status.State)
+	assert.Equal(t, "InstanceStopped: instance is stopped: 'orders'", got.Status.Message)
+	assert.Zero(t, p.restores, "the provider must not be called while the instance is stopped")
+}
+
+func TestRestoreReconcile_StoppingInstance(t *testing.T) {
+	t.Parallel()
+
+	source := testBackup(backupv1alpha1.BackupStateSucceeded)
+	source.Name = "nightly-1"
+	restore := &backupv1alpha1.Restore{
+		ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
+		Spec: backupv1alpha1.RestoreSpec{
+			InstanceRef: common.ObjectRef{Name: "orders"},
+			DataSource: backupv1alpha1.DataSource{
+				Type:   backupv1alpha1.DataSourceTypeBackup,
+				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: common.ObjectRef{Name: "nightly-1"}},
+			},
+		},
+	}
+	c := newOperationTestClient(
+		testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider"),
+		source,
+		restore,
+		testStoppedOperationInstance(),
+	)
+	p := &countingBackupProvider{}
+	r := &restoreRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+	key := client.ObjectKeyFromObject(restore)
+
+	for range 2 {
+		_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, p.restores, "a stop request waits for a pending restore to finish")
+}
+
+func TestStopBlockedByOperation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		operation client.Object
+		want      string
+	}{
+		{
+			name: "pending restore",
+			operation: &backupv1alpha1.Restore{
+				ObjectMeta: metav1.ObjectMeta{Name: "rollback", Namespace: "team-a"},
+				Spec:       backupv1alpha1.RestoreSpec{InstanceRef: common.ObjectRef{Name: "orders"}},
+				Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStatePending},
+			},
+			want: "Waiting for restore rollback to finish before stopping",
+		},
+		{
+			name:      "running backup",
+			operation: testBackup(backupv1alpha1.BackupStateRunning),
+			want:      "Waiting for backup nightly to finish before stopping",
+		},
+		{
+			name:      "held pending backup",
+			operation: testBackup(backupv1alpha1.BackupStatePending),
+		},
+		{
+			name: "operator-created pending backup",
+			operation: func() *backupv1alpha1.Backup {
+				backup := testBackup(backupv1alpha1.BackupStatePending)
+				backup.Status.OperatorBackupRef = &common.TypedObjectRef{
+					Kind: "OperatorBackup",
+					Name: "nightly-operator",
+				}
+				return backup
+			}(),
+			want: "Waiting for backup nightly to finish before stopping",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newReadyTestReconciler(&backupTestProvider{}, tc.operation)
+			got, err := r.stopBlockedByOperation(t.Context(), testStoppedOperationInstance())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestBackupsForReferents(t *testing.T) {
 	t.Parallel()
 
@@ -240,4 +422,65 @@ func TestBackupsForReferents(t *testing.T) {
 	assert.ElementsMatch(t, []string{"other-storage"},
 		names(r.backupsForSecret(t.Context(), testSecret("dev-keys"))),
 	)
+}
+
+func TestBackupReconcile_Target(t *testing.T) {
+	t.Parallel()
+
+	storageClass := func() *backupv1alpha1.BackupClass {
+		return testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
+	}
+	snapshotClass := func() *backupv1alpha1.BackupClass {
+		bc := storageClass()
+		bc.Spec.BackupStorageClasses = nil
+		bc.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+		return bc
+	}
+	snapshot := func(b *backupv1alpha1.Backup) {
+		b.Spec.StorageRef.Name = ""
+		b.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
+	}
+	tests := []struct {
+		name        string
+		class       *backupv1alpha1.BackupClass
+		mutate      func(*backupv1alpha1.Backup)
+		wantMessage string
+	}{
+		{name: "class with volume snapshots syncs a volume snapshot backup", class: snapshotClass(), mutate: snapshot},
+		{
+			name: "class without storage fails a backup that names one", class: snapshotClass(),
+			wantMessage: `BackupClass "pbm" writes to no BackupStorage`,
+		},
+		{
+			name: "class without volume snapshots fails a volume snapshot backup", class: storageClass(), mutate: snapshot,
+			wantMessage: `BackupClass "pbm" does not take volume snapshots`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := testBackup("")
+			if tc.mutate != nil {
+				tc.mutate(b)
+			}
+			c := newOperationTestClient(tc.class, testOperationInstance(), b)
+			p := &countingBackupProvider{}
+			r := &backupRuntimeReconciler{client: c, reader: c, provider: p, providerName: "test-provider"}
+
+			key := client.ObjectKey{Namespace: "team-a", Name: "nightly"}
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+			require.NoError(t, err)
+
+			got := &backupv1alpha1.Backup{}
+			require.NoError(t, c.Get(t.Context(), key, got))
+			if tc.wantMessage == "" {
+				assert.Equal(t, 1, p.backups)
+				assert.Empty(t, got.Status.Path, "a volume snapshot backup has no path in a storage")
+				return
+			}
+			assert.Zero(t, p.backups, "the provider must not be called")
+			assert.Equal(t, backupv1alpha1.BackupStateFailed, got.Status.State)
+			assert.Contains(t, got.Status.Message, tc.wantMessage)
+		})
+	}
 }

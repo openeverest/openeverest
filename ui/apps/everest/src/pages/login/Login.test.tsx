@@ -14,7 +14,7 @@
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { enqueueSnackbar } from 'notistack';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { AuthContext } from 'contexts/auth';
 import { AuthContextProps } from 'contexts/auth/auth.context.types';
 import { SSO_LOGIN_ERROR_KEY } from 'contexts/auth/auth.utils';
@@ -43,13 +43,26 @@ const renderLogin = (auth: Partial<AuthContextProps> = {}) => {
       <AuthContext.Provider value={value}>
         <Routes>
           <Route path="/" element={<Login />} />
-          <Route path="/databases" element={<div>Databases page</div>} />
+          <Route
+            path="/databases"
+            element={
+              <>
+                <div>Databases page</div>
+                <CurrentLocation />
+              </>
+            }
+          />
         </Routes>
       </AuthContext.Provider>
     </TestWrapper>
   );
 
   return value;
+};
+
+const CurrentLocation = () => {
+  const { pathname, search } = useLocation();
+  return <div data-testid="current-location">{pathname + search}</div>;
 };
 
 describe('Login', () => {
@@ -120,10 +133,16 @@ describe('Login', () => {
     ).toBeDisabled();
   });
 
-  it('redirects to the stored route once logged in', () => {
-    renderLogin({ authStatus: 'loggedIn', redirectRoute: '/databases' });
+  it('redirects to the stored route including its query once logged in', () => {
+    renderLogin({
+      authStatus: 'loggedIn',
+      redirectRoute: '/databases?ns=default',
+    });
 
     expect(screen.getByText('Databases page')).toBeInTheDocument();
+    expect(screen.getByTestId('current-location')).toHaveTextContent(
+      '/databases?ns=default'
+    );
   });
 
   it('surfaces an SSO login error once and clears it', () => {

@@ -172,16 +172,16 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListBackupStorages(ctx, tc.cluster, tc.ns, nil)
 				require.NoError(t, err)
@@ -236,16 +236,16 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetBackupStorage(ctx, tc.cluster, "ns1", "s3-primary")
 				if tc.wantErr != nil {
@@ -328,16 +328,16 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.CreateBackupStorage(ctx, tc.cluster, referencingBackupStorage())
 				if tc.wantErr != nil {
@@ -439,16 +439,16 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockStoredBackupStorage()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				bs := storedBackupStorage()
 				bs.SetResourceVersion("")
@@ -581,16 +581,16 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockStoredBackupStorage()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.PatchBackupStorage(ctx, "prod", "ns1", "s3-primary", []byte(tc.patch))
 				if tc.wantErr != nil {
@@ -623,18 +623,18 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 		t.Parallel()
 
 		ctx := testUserContext(rbac.User{Subject: "bob"})
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		notFound := k8serrors.NewNotFound(backupv1alpha1.GroupVersion.WithResource("backupstorages").GroupResource(), "s3-primary")
 		next := &handlers.MockHandler{}
 		next.On("GetBackupStorage", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, notFound)
 
-		h := &rbacHandler{
+		h := replay(t, &rbacHandler{
 			next:       next,
 			log:        zap.NewNop().Sugar(),
-			enforcer:   enf,
+			authorizer: enf,
 			userGetter: testUserGetter,
-		}
+		})
 
 		_, err = h.PatchBackupStorage(ctx, "prod", "ns1", "s3-primary", []byte(`{"metadata":{"annotations":{"note":"x"}}}`))
 		require.True(t, k8serrors.IsNotFound(err))
@@ -676,16 +676,16 @@ func TestRBAC_BackupStorageV2(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockBackupStorages()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				err = h.DeleteBackupStorage(ctx, tc.cluster, "ns1", "s3-primary")
 				if tc.wantErr != nil {

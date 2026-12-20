@@ -139,6 +139,26 @@ export const formatQuantity = (
 };
 
 /**
+ * Display of a form value. The form keeps a quantity as an amount in `unit`, but a
+ * typed value arrives from the input as a string, which `formatQuantity` would
+ * read as the base unit (`"4"` in a Gi field would become 4 bytes).
+ */
+export const formatFormQuantity = (
+  formValue: unknown,
+  unit?: kubernetesUnit,
+  unitLabel?: string
+): string | undefined => {
+  if (typeof formValue === 'string' && formValue.trim() !== '') {
+    const typedAmount = Number(formValue);
+    if (Number.isFinite(typedAmount)) {
+      return formatQuantity(typedAmount, unit, unitLabel);
+    }
+  }
+
+  return formatQuantity(formValue, unit, unitLabel);
+};
+
+/**
  * True when the form number represents the same quantity as the stored API value,
  * so an untouched field can be written back as stored (e.g. `"10240Mi"` stays).
  */

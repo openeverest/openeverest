@@ -34,14 +34,34 @@ type Validator interface {
 	Validate(in controller.ValidationInput) controller.ValidationResult
 }
 
-// Run checks in.Instance against the parameter schemas, the supportedFields
-// and the catalog that in.Provider declares, then calls v.Validate only if
-// those found no errors, so Validate can rely on them.
+// Run checks in.Instance against the parameter schemas, the supportedFields,
+// the catalog and the stop support that in.Provider declares, and against
+// in.Old for the changes a stopped Instance forbids. It does not reject
+// stopped creation because existing objects can be revalidated while they
+// reconcile. Run calls v.Validate only if those checks found no errors, so
+// Validate can rely on them.
 func Run(ctx context.Context, v Validator, in controller.ValidationInput) controller.ValidationResult {
+	return run(ctx, v, in, false)
+}
+
+// RunAdmission applies the same checks as Run and rejects invalid create
+// requests that must never be revalidated while reconciling an existing
+// Instance.
+func RunAdmission(ctx context.Context, v Validator, in controller.ValidationInput) controller.ValidationResult {
+	return run(ctx, v, in, true)
+}
+
+func run(
+	ctx context.Context,
+	v Validator,
+	in controller.ValidationInput,
+	admission bool,
+) controller.ValidationResult {
 	spec := &in.Provider.Spec
 	errs := checkSchemas(ctx, in.Instance, spec)
 	catalogErrs, warnings := checkCatalog(in.Instance, spec)
 	errs = append(errs, catalogErrs...)
+	errs = append(errs, checkLifecycle(in.Instance, in.Old, spec, admission)...)
 	warnings = append(warnings, checkMonitoring(in.Instance, spec)...)
 	if len(errs) > 0 {
 		return controller.ValidationResult{Errors: errs, Warnings: warnings}

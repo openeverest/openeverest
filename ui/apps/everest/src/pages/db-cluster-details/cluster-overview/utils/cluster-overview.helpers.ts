@@ -19,6 +19,7 @@ import type {
 } from 'components/ui-generator/ui-generator.types';
 import {
   FieldType,
+  isRowsComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import type {
@@ -29,6 +30,12 @@ import {
   getByPath,
   formatDisplayValue,
 } from 'components/ui-generator/utils/object-path';
+import {
+  isPasswordField,
+  maskPasswordValue,
+} from 'components/ui-generator/utils/display-value';
+import { getRowsFieldDisplayEntries } from 'components/ui-generator/utils/rows-field';
+import type { RowsDisplayEntry } from 'components/ui-generator/utils/rows-field';
 import {
   getComponentSourcePath,
   getComponentTargetPaths,
@@ -49,6 +56,9 @@ export type SectionField = {
   label: string;
   path: string;
   value: string;
+  // The entries of a map or a list; the card shows them as a count opening a
+  // table.
+  entries?: RowsDisplayEntry[];
   // When set, the field renders its own read-only widget summary full-width
   // instead of the scalar `value` row.
   summary?: {
@@ -76,6 +86,9 @@ const formatFieldDisplayValue = (
   component: Component,
   rawValue: unknown
 ): string => {
+  if (isPasswordField(component) && typeof rawValue === 'string') {
+    return maskPasswordValue(component, rawValue);
+  }
   if (component.uiType === FieldType.Quantity) {
     return (
       formatQuantity(
@@ -155,6 +168,20 @@ export const collectSectionFields = (
     const paths = getComponentTargetPaths(component);
     const path = paths[0];
     if (!path) continue;
+
+    if (isRowsComponent(component)) {
+      const entries = getRowsFieldDisplayEntries(
+        getByPath(instance, path),
+        component
+      );
+      fields.push({
+        label: component.fieldParams?.label ?? key,
+        path,
+        value: entries.length > 0 ? '' : formatDisplayValue(undefined),
+        ...(entries.length > 0 && { entries }),
+      });
+      continue;
+    }
 
     fields.push({
       label: component.fieldParams?.label ?? key,

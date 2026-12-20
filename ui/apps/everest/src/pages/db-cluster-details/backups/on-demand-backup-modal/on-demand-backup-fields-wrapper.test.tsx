@@ -28,6 +28,7 @@ const mockBackupClasses = [
   {
     metadata: { name: 'class-limited' },
     spec: {
+      executionMode: 'ProviderManaged',
       displayName: 'Limited Class',
       providerManaged: {
         providerRef: { name: 'test-provider' },
@@ -38,6 +39,7 @@ const mockBackupClasses = [
   {
     metadata: { name: 'class-generous' },
     spec: {
+      executionMode: 'ProviderManaged',
       displayName: 'Generous Class',
       providerManaged: {
         providerRef: { name: 'test-provider' },

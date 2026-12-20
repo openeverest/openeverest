@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useQuery } from '@tanstack/react-query';
 import { getStorageClassesFn } from 'api/storageClassesApi';
 import type {
   StorageClass,
   StorageClassList,
 } from 'shared-types/kubernetes.types';
 import { sortDefaultStorageClassesFirst } from './storage-classes.utils';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 
 const getStorageClassesQueryKey = (clusterName: string) =>
   ['storage-classes', clusterName] as const;
@@ -26,12 +26,13 @@ const getStorageClassesQueryKey = (clusterName: string) =>
 const selectStorageClasses = ({ items }: StorageClassList) =>
   sortDefaultStorageClassesFirst(items);
 
-// Not gated on useRBACPermissions: it checks the `<cluster>/*` object, which a
-// role granted only specific classes does not match, while the API already
-// filters the list down to the classes the user may read.
-export const useStorageClassesList = (clusterName: string) =>
-  useQuery<StorageClassList, unknown, StorageClass[]>({
-    queryKey: getStorageClassesQueryKey(clusterName),
-    queryFn: () => getStorageClassesFn(clusterName),
-    select: selectStorageClasses,
-  });
+export const useStorageClassesList = (clusterName: string) => {
+  return useReviewedQuery<StorageClassList, unknown, StorageClass[]>(
+    { operation: 'listStorageClasses', params: { cluster: clusterName } },
+    {
+      queryKey: getStorageClassesQueryKey(clusterName),
+      queryFn: () => getStorageClassesFn(clusterName),
+      select: selectStorageClasses,
+    }
+  );
+};

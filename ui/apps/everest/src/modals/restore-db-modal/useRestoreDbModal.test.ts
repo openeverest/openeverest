@@ -13,10 +13,14 @@
 // limitations under the License.
 
 import { renderHook, waitFor } from '@testing-library/react';
-import { grantRBAC, resetRBAC } from 'api/__mocks__/policies';
 import { BackupStatus } from 'shared-types/backups.types';
 import { getRestoresListQueryKey } from 'hooks/api/restores/useInstanceRestores';
-import { stopAuthorizerFetchLoop } from 'utils/rbac';
+import type { OperationReview } from 'hooks/api/self-access-reviews';
+import {
+  decisionReview,
+  failedReview,
+  loadingReview,
+} from 'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures';
 import { Messages } from './restore-db-modal.messages';
 import { RestoreDbFields } from './restore-db-modal-schema';
 import { useRestoreDbModal } from './useRestoreDbModal';
@@ -33,7 +37,12 @@ const mockUseClusterName = vi.fn();
 const mockResolveRestoreAction = vi.fn();
 const mockEnqueueSnackbar = vi.fn();
 
-vi.mock('api/policies');
+interface StorageReviewRequest {
+  operation: string;
+  params?: { cluster?: string; namespace?: string; name?: string };
+}
+const mockUseOperationReviews =
+  vi.fn<(requests: StorageReviewRequest[]) => OperationReview[]>();
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => mockNavigate,
@@ -68,6 +77,12 @@ vi.mock('hooks/api/restores/useInstanceRestores', async () => {
       mockUseCreateInstanceRestore(...args),
   };
 });
+
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
+  useOperationReviews: (requests: StorageReviewRequest[]) =>
+    mockUseOperationReviews(requests),
+}));
 
 vi.mock('hooks/api/useClusterName', () => ({
   useClusterName: () => mockUseClusterName(),
@@ -116,14 +131,11 @@ describe('useRestoreDbModal', () => {
     mockUseClusterName.mockReturnValue('main-cluster');
     mockUseBackupsList.mockReturnValue({ data: [], isLoading: false });
     mockUseDbInstance.mockReturnValue({ data: undefined, isLoading: false });
+    mockUseOperationReviews.mockReturnValue([]);
     mockUseCreateInstanceRestore.mockReturnValue({
       mutate: mockMutate,
       isPending: false,
     });
-  });
-
-  afterEach(() => {
-    stopAuthorizerFetchLoop();
   });
 
   it('navigates to create-db flow for navigate-new action', async () => {
@@ -242,44 +254,55 @@ describe('useRestoreDbModal', () => {
   });
 });
 
-// Isolated: grantRBAC enables RBAC for alice and would leak into later tests
-// without resetRBAC.
-describe('useRestoreDbModal RBAC filtering', () => {
+const pitrInstance = (...storageNames: string[]) => ({
+  isLoading: false,
+  data: {
+    status: {
+      backup: {
+        storages: storageNames.map((name) => ({ name, pitr: availablePitr })),
+      },
+    },
+  },
+});
+
+const answerStorageReviews = (verdicts: Record<string, OperationReview>) =>
+  mockUseOperationReviews.mockImplementation((requests) =>
+    requests.map((request) => verdicts[request.params?.name ?? ''])
+  );
+
+describe('useRestoreDbModal PITR storage permissions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
     mockUseClusterName.mockReturnValue('main');
     mockUseBackupsList.mockReturnValue({ data: [], isLoading: false });
     mockUseDbInstance.mockReturnValue({ data: undefined, isLoading: false });
+    mockUseOperationReviews.mockReturnValue([]);
     mockUseCreateInstanceRestore.mockReturnValue({
       mutate: mockMutate,
       isPending: false,
     });
   });
 
-  afterEach(async () => {
-    await resetRBAC();
-    stopAuthorizerFetchLoop();
-  });
-
-  it('offers every PITR storage when RBAC is disabled', async () => {
-    await resetRBAC();
-    mockUseDbInstance.mockReturnValue({
-      isLoading: false,
-      data: {
-        status: {
-          backup: {
-            storages: [
-              { name: 'storage-a', pitr: availablePitr },
-              { name: 'storage-b', pitr: availablePitr },
-            ],
-          },
-        },
-      },
+  it('reviews read access to each PITR storage of the instance', async () => {
+    mockUseDbInstance.mockReturnValue(pitrInstance('storage-a', 'storage-b'));
+    answerStorageReviews({
+      'storage-a': decisionReview('allowed'),
+      'storage-b': decisionReview('allowed'),
     });
 
     const result = await renderRestoreHook();
 
+    expect(mockUseOperationReviews).toHaveBeenCalledWith([
+      {
+        operation: 'getBackupStorage',
+        params: { cluster: 'main', namespace: 'ns-a', name: 'storage-a' },
+      },
+      {
+        operation: 'getBackupStorage',
+        params: { cluster: 'main', namespace: 'ns-a', name: 'storage-b' },
+      },
+    ]);
     expect(result.current.pitrStorages).toEqual([
       { name: 'storage-a', window: availablePitrWindow },
       { name: 'storage-b', window: availablePitrWindow },
@@ -288,26 +311,13 @@ describe('useRestoreDbModal RBAC filtering', () => {
   });
 
   it('only offers PITR storages the user can read', async () => {
-    mockUseDbInstance.mockReturnValue({
-      isLoading: false,
-      data: {
-        status: {
-          backup: {
-            storages: [
-              {
-                name: 'readable-storage',
-                pitr: availablePitr,
-              },
-              {
-                name: 'unreadable-storage',
-                pitr: availablePitr,
-              },
-            ],
-          },
-        },
-      },
+    mockUseDbInstance.mockReturnValue(
+      pitrInstance('readable-storage', 'unreadable-storage')
+    );
+    answerStorageReviews({
+      'readable-storage': decisionReview('allowed'),
+      'unreadable-storage': decisionReview('denied'),
     });
-    await grantRBAC(['backup-storages', 'read', 'main/ns-a/readable-storage']);
 
     const result = await renderRestoreHook();
 
@@ -317,23 +327,26 @@ describe('useRestoreDbModal RBAC filtering', () => {
     expect(result.current.isPitrHiddenByPermissions).toBe(false);
   });
 
-  it('hides PITR when the instance has storages but none are readable', async () => {
-    mockUseDbInstance.mockReturnValue({
-      isLoading: false,
-      data: {
-        status: {
-          backup: {
-            storages: [
-              {
-                name: 'unreadable-storage',
-                pitr: availablePitr,
-              },
-            ],
-          },
-        },
-      },
+  it('keeps a storage whose review failed, since unknown is not denied', async () => {
+    mockUseDbInstance.mockReturnValue(
+      pitrInstance('unknown-storage', 'unreadable-storage')
+    );
+    answerStorageReviews({
+      'unknown-storage': failedReview(),
+      'unreadable-storage': decisionReview('denied'),
     });
-    await grantRBAC(['backup-storages', 'read', 'main/ns-a/other-storage']);
+
+    const result = await renderRestoreHook();
+
+    expect(result.current.pitrStorages).toEqual([
+      { name: 'unknown-storage', window: availablePitrWindow },
+    ]);
+    expect(result.current.isPitrHiddenByPermissions).toBe(false);
+  });
+
+  it('hides PITR when the instance has storages but none are readable', async () => {
+    mockUseDbInstance.mockReturnValue(pitrInstance('unreadable-storage'));
+    answerStorageReviews({ 'unreadable-storage': decisionReview('denied') });
 
     const result = await renderRestoreHook();
 
@@ -360,18 +373,12 @@ describe('useRestoreDbModal RBAC filtering', () => {
     expect(result.current.isPitrHiddenByPermissions).toBe(false);
   });
 
-  it('does not hide PITR while instance or permissions are still loading', async () => {
+  it('does not hide PITR while the instance or its storage reviews are loading', async () => {
     mockUseDbInstance.mockReturnValue({
+      ...pitrInstance('readable-storage'),
       isLoading: true,
-      data: {
-        status: {
-          backup: {
-            storages: [{ name: 'readable-storage', pitr: availablePitr }],
-          },
-        },
-      },
     });
-    await grantRBAC(['backup-storages', 'read', 'main/ns-a/readable-storage']);
+    answerStorageReviews({ 'readable-storage': loadingReview() });
 
     const { result, rerender } = renderHook(() =>
       useRestoreDbModal({
@@ -386,23 +393,18 @@ describe('useRestoreDbModal RBAC filtering', () => {
     expect(result.current.isLoading).toBe(true);
     expect(result.current.isPitrHiddenByPermissions).toBe(false);
 
-    mockUseDbInstance.mockReturnValue({
-      isLoading: false,
-      data: {
-        status: {
-          backup: {
-            storages: [{ name: 'readable-storage', pitr: availablePitr }],
-          },
-        },
-      },
-    });
+    mockUseDbInstance.mockReturnValue(pitrInstance('readable-storage'));
     rerender();
 
-    // Permissions may still be catching up to the new candidates — never hide yet.
+    // Instance is in but permissions have not answered: no empty list, no hide.
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.pitrStorages).toEqual([]);
     expect(result.current.isPitrHiddenByPermissions).toBe(false);
 
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    answerStorageReviews({ 'readable-storage': decisionReview('allowed') });
+    rerender();
 
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.pitrStorages).toEqual([
       { name: 'readable-storage', window: availablePitrWindow },
     ]);

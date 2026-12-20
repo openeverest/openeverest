@@ -22,8 +22,12 @@ import {
   getRestoresListQueryKey,
   useCreateInstanceRestore,
 } from 'hooks/api/restores/useInstanceRestores';
+import {
+  isOperationReviewAvailable,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
-import { useRBACAllowedObjects } from 'hooks/rbac';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 import { BackupStatus } from 'shared-types/backups.types';
 import {
   defaultValues,
@@ -89,21 +93,39 @@ export const useRestoreDbModal = ({
       ),
     [instance]
   );
-  const { allowedObjects, isPermissionsLoading } = useRBACAllowedObjects(
-    'read',
-    'backup-storages',
-    pitrCandidateStorages.map((storage) => `${namespace}/${storage.name}`)
+  const storageReviews = useOperationReviews(
+    pitrCandidateStorages.map<OperationReviewRequest>((storage) => ({
+      operation: 'getBackupStorage',
+      params: { cluster: clusterName, namespace, name: storage.name },
+    }))
+  );
+  const isPermissionsLoading = storageReviews.some(
+    (review) => review.isLoading
   );
 
+  // A failed review is unknown, not denied: the storage stays offered and the
+  // backend still enforces the read when the restore is submitted.
+  const readableStorageNames = pitrCandidateStorages
+    .filter((_, index) => {
+      const review = storageReviews[index];
+      return review && (isOperationReviewAvailable(review) || review.isError);
+    })
+    .map((storage) => storage.name);
+  // The reviews array is new on every render; keying on the names keeps
+  // pitrStorages, and the schema built from it, stable between reviews.
+  const readableStorageNamesKey = readableStorageNames.join('\0');
+
   const pitrStorages = useMemo<RestorePitrStorageOption[]>(() => {
-    const readable = new Set(allowedObjects);
+    const readable = new Set(
+      readableStorageNamesKey ? readableStorageNamesKey.split('\0') : []
+    );
     return pitrCandidateStorages
-      .filter((storage) => readable.has(`${namespace}/${storage.name}`))
+      .filter((storage) => readable.has(storage.name))
       .map((storage) => ({
         name: storage.name,
         window: resolvePitrWindow(storage.pitr),
       }));
-  }, [allowedObjects, namespace, pitrCandidateStorages]);
+  }, [pitrCandidateStorages, readableStorageNamesKey]);
 
   // Hide only after permissions settle: while the check catches up to new
   // candidates, pitrStorages is briefly empty and would flash the option away.

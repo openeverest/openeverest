@@ -40,6 +40,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/secretdefinition"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	"github.com/openeverest/openeverest/v2/pkg/oidc"
 )
@@ -145,9 +146,44 @@ func TestEverestErrorHandler_Forbidden(t *testing.T) {
 		want string
 	}{
 		{
-			name: "missing permission",
+			name: "denial without causes",
 			err:  rbachandler.ErrInsufficientPermissions,
-			want: `{"message": "insufficient permissions for performing the operation"}`,
+			want: `{"message": "insufficient permissions for performing the operation", "reason": "Forbidden"}`,
+		},
+		{
+			name: "missing grants",
+			err: fmt.Errorf("create: %w", rbachandler.NewDeniedError(
+				handlers.Cause{
+					Reason:   handlers.ReasonReferenceNotPermitted,
+					Message:  "missing providers:read:prod/postgresql",
+					Field:    "spec.providerRef.name",
+					Required: []handlers.Requirement{{Resource: "providers", Action: "read", Cluster: "prod", Name: "postgresql"}},
+				},
+				handlers.Cause{
+					Reason:   handlers.ReasonMissingPermission,
+					Message:  "missing backups:create:prod/dev/db",
+					Field:    "spec.backup.storages[0]",
+					Required: []handlers.Requirement{{Resource: "backups", Action: "create", Cluster: "prod", Namespace: "dev", Name: "db"}},
+				},
+			)),
+			want: `{
+				"message": "insufficient permissions for performing the operation: spec.providerRef.name: missing providers:read:prod/postgresql; spec.backup.storages[0]: missing backups:create:prod/dev/db",
+				"reason": "Forbidden",
+				"causes": [
+					{
+						"reason": "ReferenceNotPermitted",
+						"message": "missing providers:read:prod/postgresql",
+						"field": "spec.providerRef.name",
+						"required": [{"resource": "providers", "action": "read", "cluster": "prod", "name": "postgresql"}]
+					},
+					{
+						"reason": "MissingPermission",
+						"message": "missing backups:create:prod/dev/db",
+						"field": "spec.backup.storages[0]",
+						"required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "db"}]
+					}
+				]
+			}`,
 		},
 		{
 			name: "instance differs from its preset",
@@ -159,10 +195,10 @@ func TestEverestErrorHandler_Forbidden(t *testing.T) {
 			}),
 			want: `{
 				"message": "instance does not match ClusterInstancePreset \"small\": it changes spec.version and sets metadata.labels[team]. instances:create-from-preset allows only an exact copy of the preset; changes need instances:create",
-				"reason": "PresetMismatch",
+				"reason": "Forbidden",
 				"causes": [
-					{"reason": "FieldValueForbidden", "message": "differs from ClusterInstancePreset \"small\"", "field": "spec.version"},
-					{"reason": "FieldValueForbidden", "message": "not allowed on an instance created from a preset", "field": "metadata.labels[team]"}
+					{"reason": "PresetMismatch", "message": "differs from ClusterInstancePreset \"small\"", "field": "spec.version"},
+					{"reason": "PresetMismatch", "message": "not allowed on an instance created from a preset", "field": "metadata.labels[team]"}
 				]
 			}`,
 		},
@@ -181,6 +217,36 @@ func TestEverestErrorHandler_Forbidden(t *testing.T) {
 
 			require.Equal(t, http.StatusForbidden, rec.Code)
 			assert.JSONEq(t, tt.want, rec.Body.String())
+		})
+	}
+}
+
+// A request for a cluster the server does not serve is a 404 naming the
+// cluster, also when a handler wrapped the error (#3803).
+func TestEverestErrorHandler_ClusterNotFound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{name: "as returned", err: handlers.NewClusterNotFound("prod")},
+		{name: "wrapped", err: fmt.Errorf("ListInstances failed: %w", handlers.NewClusterNotFound("prod"))},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := echo.New()
+			rec := httptest.NewRecorder()
+			c := e.NewContext(httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil), rec)
+
+			handler := everestErrorHandler(e.DefaultHTTPErrorHandler)
+			handler(tt.err, c)
+
+			require.Equal(t, http.StatusNotFound, rec.Code)
+			assert.JSONEq(t, `{"message": "clusters \"prod\" not found"}`, rec.Body.String())
 		})
 	}
 }

@@ -88,6 +88,26 @@ func LimitErrors(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) fiel
 	return errs
 }
 
+// VolumeSnapshotIssue returns why the spec.backup.volumeSnapshot of in must
+// not be configured with bc: the class takes no volume snapshots, or in sets
+// an option the class does not support. It returns nothing when in has
+// backups off or no volumeSnapshot, or bc is nil or not ProviderManaged.
+func VolumeSnapshotIssue(in *corev1alpha1.Instance, bc *backupv1alpha1.BackupClass) (string, string) {
+	if !applies(in, bc) || in.Spec.Backup.VolumeSnapshot == nil {
+		return "", ""
+	}
+	support := bc.Spec.VolumeSnapshot
+	if support == nil {
+		return corev1alpha1.ReasonVolumeSnapshotUnsupported,
+			fmt.Sprintf("backup class %s does not take volume snapshots", bc.Name)
+	}
+	if in.Spec.Backup.VolumeSnapshot.ClassName != "" && support.ClassName != backupv1alpha1.VolumeSnapshotOptionSupported {
+		return corev1alpha1.ReasonVolumeSnapshotOptionUnsupported,
+			fmt.Sprintf("backup class %s does not support choosing the VolumeSnapshotClass: unset className", bc.Name)
+	}
+	return "", ""
+}
+
 // PITRErrors returns the per-storage PITR parameters that the
 // pitrParametersSchema of bc rejects. PITR parameters on a class without a
 // schema are rejected. It returns nothing when in has backups off or bc is

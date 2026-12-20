@@ -5,6 +5,10 @@ resources:
 # runtime. Be sure to update RoleBinding and ClusterRoleBinding
 # subjects if changing service account names.
 - service_account.yaml
+- bootstrap_role.yaml
+- bootstrap_role_binding.yaml
+- builtin_manifests_role.yaml
+- builtin_manifests_role_binding.yaml
 - role.yaml
 - role_binding.yaml
 - leader_election_role.yaml

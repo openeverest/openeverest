@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Box, Skeleton, Tab, Tabs } from '@mui/material';
+import { Alert, Box, Button, Skeleton, Tab, Tabs } from '@mui/material';
 import {
   Link,
   Navigate,
@@ -159,7 +159,13 @@ const WithPermissionDetails = ({
 
 export const DbClusterDetails = () => {
   const { instanceName = '' } = useParams();
-  const { instance, isLoading } = useContext(DbInstanceContext);
+  const {
+    instance,
+    isLoading,
+    authorizationDenied,
+    resourceUnavailable,
+    reloadInstance,
+  } = useContext(DbInstanceContext);
   const routeMatch = useMatch('/databases/:namespace/:instanceName/:tabs');
   const currentTab = routeMatch?.params?.tabs;
 
@@ -180,7 +186,18 @@ export const DbClusterDetails = () => {
     );
   }
 
-  if (!instance) {
+  if (resourceUnavailable) {
+    return (
+      <Alert
+        severity="error"
+        action={<Button onClick={reloadInstance}>{Messages.retry}</Button>}
+      >
+        {Messages.instanceUnavailable}
+      </Alert>
+    );
+  }
+
+  if (authorizationDenied || !instance) {
     return <NoMatch />;
   }
 
