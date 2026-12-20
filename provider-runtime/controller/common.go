@@ -31,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
@@ -58,6 +59,11 @@ type Context struct {
 	client       client.Client
 	in           *v1alpha1.Instance
 	providerName string
+
+	// apiReader reads the metadata Apply and ApplyShared check before they
+	// write. The runtime sets it to read the API server rather than a cache,
+	// so that no informer starts for every kind a provider applies.
+	apiReader client.Reader
 
 	// dataSourceStatus is staged by ReconcileDataSource so the reconciler can
 	// flush the corresponding condition onto the Instance after Sync. It is
@@ -130,7 +136,14 @@ type Context struct {
 
 // NewContext creates a new Context handle (used internally by the reconciler).
 func NewContext(ctx context.Context, c client.Client, in *v1alpha1.Instance, providerName string) *Context {
-	return &Context{ctx: ctx, client: c, in: in, providerName: providerName}
+	return &Context{ctx: ctx, client: c, apiReader: c, in: in, providerName: providerName}
+}
+
+// SetAPIReader sets the uncached reader Apply and ApplyShared read an
+// object's owner references with, which is the client until it is set. It is
+// set by the runtime; providers do not call it.
+func (c *Context) SetAPIReader(r client.Reader) {
+	c.apiReader = r
 }
 
 // Context returns the underlying context.Context.
@@ -217,7 +230,23 @@ func (c *Context) ProviderSpec() (*v1alpha1.ProviderSpec, error) {
 // RESOURCE OPERATIONS
 // =============================================================================
 
-// Apply server-side applies obj and sets the owner reference.
+// Apply server-side applies obj as an object the Instance controls: it makes
+// the Instance obj's controller owner, so the object is deleted with the
+// Instance.
+//
+// Apply never takes over an object the Instance does not control. When obj
+// exists already and the Instance is not its controller owner, Apply changes
+// nothing and returns a *ResourceNotControlledError, which the runtime
+// reports on the Instance's Synced condition with reason
+// ResourceNotControlled. An Instance named like an object created outside it,
+// such as a cluster of the same name, would otherwise take that object over
+// and delete it with the Instance. To hand such an object over, add an owner
+// reference to the Instance with controller set to true; the next Apply
+// applies over it. To write fields into an object that someone else created
+// and keeps, use ApplyShared.
+//
+// Before it writes, Apply reads the object's metadata from the API server,
+// which needs get permission on its kind.
 //
 // Rules:
 //   - Build the whole desired object every time. Fields you stop setting are
@@ -234,22 +263,147 @@ func (c *Context) ProviderSpec() (*v1alpha1.ProviderSpec, error) {
 //
 // obj is not updated with the server response; use Get to read it back.
 func (c *Context) Apply(obj client.Object) error {
-	// A Get result carries every field the operator wrote; force-applying it
-	// would claim them all and fight the operator on each reconcile.
-	if len(obj.GetManagedFields()) > 0 || obj.GetResourceVersion() != "" {
-		return errors.New("Apply expects a freshly built object; read state with Get, build desired state separately")
+	gvk, err := freshObjectKind("Apply", obj, c.client.Scheme())
+	if err != nil {
+		return err
+	}
+
+	live, err := readMetadata(c.ctx, c.apiReader, gvk, obj)
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return err
+	case !metav1.IsControlledBy(live, c.in):
+		return &ResourceNotControlledError{
+			GroupVersionKind: gvk,
+			Namespace:        obj.GetNamespace(),
+			Name:             obj.GetName(),
+			Controller:       metav1.GetControllerOf(live),
+			instanceName:     c.in.Name,
+		}
 	}
 
 	if err := controllerutil.SetControllerReference(c.in, obj, c.client.Scheme()); err != nil {
 		return fmt.Errorf("failed to set owner: %w", err)
 	}
 
-	gvk, err := apiutil.GVKForObject(obj, c.client.Scheme())
+	return serverSideApply(c.ctx, c.client, "provider-"+c.providerName, obj)
+}
+
+// ApplyShared server-side applies the fields obj sets to an object that
+// someone else created and keeps, typically the engine operator: a key in a
+// Secret the operator generates, for example. Apply every object the
+// provider creates itself with Apply.
+//
+// ApplyShared neither requires nor adds an owner reference, so the object is
+// not deleted with the Instance unless the Instance already owned it: an
+// owner reference to the Instance the object has is kept. ApplyShared never
+// creates the object. When obj does not exist it returns an error for which
+// apierrors.IsNotFound is true, so the provider can wait for the object, for
+// example with WaitFor.
+//
+// It applies with Apply's field manager and forces ownership of the fields
+// obj sets, and Apply's rules hold: fields you stop setting are removed, and
+// fields someone else set are left alone. Like Apply, it reads the object's
+// metadata from the API server first, which needs get permission on its
+// kind.
+func (c *Context) ApplyShared(obj client.Object) error {
+	gvk, err := freshObjectKind("ApplyShared", obj, c.client.Scheme())
 	if err != nil {
-		return fmt.Errorf("failed to resolve GVK for apply: %w", err)
+		return err
+	}
+
+	live, err := readMetadata(c.ctx, c.apiReader, gvk, obj)
+	if err != nil {
+		return err
+	}
+	// The field manager owns an owner reference it applied before, which
+	// leaving it out would remove.
+	keepOwnerReference(obj, live, c.in.UID)
+
+	return serverSideApply(c.ctx, c.client, "provider-"+c.providerName, obj)
+}
+
+// ResourceNotControlledError is returned by Apply when the object exists and
+// the Instance is not its controller owner. Apply changes nothing then. The
+// runtime reports the error on the Instance's Synced condition with reason
+// ResourceNotControlled; see Apply for how to hand the object over.
+type ResourceNotControlledError struct {
+	// GroupVersionKind, Namespace and Name identify the object.
+	GroupVersionKind schema.GroupVersionKind
+	Namespace        string
+	Name             string
+	// Controller is the object's controller owner reference, nil when it has
+	// none.
+	Controller *metav1.OwnerReference
+
+	// instanceName is the name of the Instance that called Apply.
+	instanceName string
+}
+
+func (e *ResourceNotControlledError) Error() string {
+	object := fmt.Sprintf("%s %s/%s", e.GroupVersionKind.Kind, e.Namespace, e.Name)
+	if e.Controller == nil {
+		return object + " exists and this Instance does not control it; to hand it over, make the Instance its controller owner"
+	}
+
+	// An Instance deleted and recreated under the same name before the
+	// garbage collector removed what it controlled: the names match, the
+	// UIDs do not, so name the UID to tell the two Instances apart.
+	if e.Controller.APIVersion == v1alpha1.GroupVersion.String() && e.Controller.Kind == "Instance" &&
+		e.Controller.Name == e.instanceName {
+		return fmt.Sprintf("%s exists and is controlled by an earlier Instance %s (uid %s), not by this Instance", object, e.Controller.Name, e.Controller.UID)
+	}
+
+	return fmt.Sprintf("%s exists and is controlled by %s %s, not by this Instance", object, e.Controller.Kind, e.Controller.Name)
+}
+
+// freshObjectKind checks that obj was freshly built, and sets and returns its
+// GroupVersionKind.
+func freshObjectKind(method string, obj client.Object, scheme *runtime.Scheme) (schema.GroupVersionKind, error) {
+	// A Get result carries every field the operator wrote; force-applying it
+	// would claim them all and fight the operator on each reconcile.
+	if len(obj.GetManagedFields()) > 0 || obj.GetResourceVersion() != "" {
+		return schema.GroupVersionKind{}, fmt.Errorf("%s expects a freshly built object; read state with Get, build desired state separately", method)
+	}
+
+	gvk, err := apiutil.GVKForObject(obj, scheme)
+	if err != nil {
+		return schema.GroupVersionKind{}, fmt.Errorf("failed to resolve GVK for apply: %w", err)
 	}
 	obj.GetObjectKind().SetGroupVersionKind(gvk)
 
+	return gvk, nil
+}
+
+// readMetadata reads the metadata of the object obj names.
+func readMetadata(ctx context.Context, r client.Reader, gvk schema.GroupVersionKind, obj client.Object) (*metav1.PartialObjectMetadata, error) {
+	live := &metav1.PartialObjectMetadata{}
+	live.SetGroupVersionKind(gvk)
+	if err := r.Get(ctx, client.ObjectKeyFromObject(obj), live); err != nil {
+		return nil, fmt.Errorf("failed to read %s %s/%s: %w", gvk.Kind, obj.GetNamespace(), obj.GetName(), err)
+	}
+
+	return live, nil
+}
+
+// keepOwnerReference adds to obj the owner reference to uid that live has,
+// unless obj sets one itself.
+func keepOwnerReference(obj client.Object, live metav1.Object, uid types.UID) {
+	refs := obj.GetOwnerReferences()
+	if slices.ContainsFunc(refs, func(ref metav1.OwnerReference) bool { return ref.UID == uid }) {
+		return
+	}
+	for _, ref := range live.GetOwnerReferences() {
+		if ref.UID == uid {
+			obj.SetOwnerReferences(append(refs, ref))
+			return
+		}
+	}
+}
+
+// serverSideApply applies obj, without its status, as fieldOwner.
+func serverSideApply(ctx context.Context, cl client.Client, fieldOwner string, obj client.Object) error {
 	// omitempty does not cover untagged fields, so nulls are pruned.
 	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
 	if err != nil {
@@ -258,9 +412,9 @@ func (c *Context) Apply(obj client.Object) error {
 	delete(raw, "status")
 	pruneNulls(raw)
 	pruneEmptyStructs(reflect.ValueOf(obj), raw)
-	return c.client.Apply(c.ctx,
+	return cl.Apply(ctx,
 		client.ApplyConfigurationFromUnstructured(&unstructured.Unstructured{Object: raw}),
-		client.FieldOwner("provider-"+c.providerName),
+		client.FieldOwner(fieldOwner),
 		client.ForceOwnership,
 	)
 }

@@ -17,18 +17,22 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 )
@@ -72,6 +76,211 @@ func TestApplyCreatesWithControllerReference(t *testing.T) {
 	require.Len(t, got.OwnerReferences, 1)
 	assert.Equal(t, "inst", got.OwnerReferences[0].Name)
 	assert.True(t, *got.OwnerReferences[0].Controller)
+}
+
+func TestApplyUpdatesAnObjectTheInstanceControls(t *testing.T) {
+	t.Parallel()
+	c := applyTestContext(t, interceptor.Funcs{})
+	existing := configMap(c, map[string]string{"a": "1"})
+	require.NoError(t, controllerutil.SetControllerReference(c.Instance(), existing, c.Client().Scheme()))
+	require.NoError(t, c.Client().Create(t.Context(), existing))
+
+	require.NoError(t, c.Apply(configMap(c, map[string]string{"a": "2"})))
+
+	got := getConfigMap(t, c)
+	assert.Equal(t, map[string]string{"a": "2"}, got.Data)
+	assert.True(t, metav1.IsControlledBy(got, c.Instance()))
+}
+
+func TestApplyRefusesAnObjectTheInstanceDoesNotControl(t *testing.T) {
+	t.Parallel()
+	operator := metav1.OwnerReference{
+		APIVersion: "apps/v1", Kind: "Deployment", Name: "operator", UID: "operator-uid", Controller: new(true),
+	}
+	earlier := metav1.OwnerReference{
+		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "earlier-uid", Controller: new(true),
+	}
+	other := metav1.OwnerReference{
+		APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "other", UID: "other-uid", Controller: new(true),
+	}
+	tests := []struct {
+		name       string
+		owners     []metav1.OwnerReference
+		controller *metav1.OwnerReference
+		message    string
+	}{
+		{
+			name:    "no owner",
+			message: "ConfigMap db/cm exists and this Instance does not control it; to hand it over, make the Instance its controller owner",
+		},
+		{
+			name: "the Instance as an owner that is not its controller",
+			owners: []metav1.OwnerReference{{
+				APIVersion: v1alpha1.GroupVersion.String(), Kind: "Instance", Name: "inst", UID: "inst-uid",
+			}},
+			message: "ConfigMap db/cm exists and this Instance does not control it; to hand it over, make the Instance its controller owner",
+		},
+		{
+			name:       "another controller",
+			owners:     []metav1.OwnerReference{operator},
+			controller: &operator,
+			message:    "ConfigMap db/cm exists and is controlled by Deployment operator, not by this Instance",
+		},
+		{
+			name:       "another Instance",
+			owners:     []metav1.OwnerReference{other},
+			controller: &other,
+			message:    "ConfigMap db/cm exists and is controlled by Instance other, not by this Instance",
+		},
+		{
+			name:       "an earlier Instance of the same name",
+			owners:     []metav1.OwnerReference{earlier},
+			controller: &earlier,
+			message:    "ConfigMap db/cm exists and is controlled by an earlier Instance inst (uid earlier-uid), not by this Instance",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := applyTestContext(t, interceptor.Funcs{})
+			require.NoError(t, c.Client().Create(t.Context(), &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: "cm", Namespace: applyTestNamespace, OwnerReferences: tt.owners},
+				Data:       map[string]string{"a": "theirs"},
+			}))
+
+			err := c.Apply(configMap(c, map[string]string{"a": "ours"}))
+
+			var notControlled *ResourceNotControlledError
+			require.ErrorAs(t, err, &notControlled)
+			want := &ResourceNotControlledError{
+				GroupVersionKind: corev1.SchemeGroupVersion.WithKind("ConfigMap"),
+				Namespace:        applyTestNamespace,
+				Name:             "cm",
+				Controller:       tt.controller,
+				instanceName:     "inst",
+			}
+			assert.Equal(t, want, notControlled)
+			assert.Equal(t, tt.message, err.Error())
+			got := getConfigMap(t, c)
+			assert.Equal(t, map[string]string{"a": "theirs"}, got.Data, "the object is left as it was")
+			assert.Equal(t, tt.owners, got.OwnerReferences)
+		})
+	}
+}
+
+func TestApplyAppliesOverAnObjectHandedOver(t *testing.T) {
+	t.Parallel()
+	c := applyTestContext(t, interceptor.Funcs{})
+	require.NoError(t, c.Client().Apply(t.Context(),
+		corev1ac.ConfigMap("cm", applyTestNamespace).WithData(map[string]string{"a": "theirs", "operator": "injected"}),
+		client.FieldOwner("engine-operator"),
+	))
+	var notControlled *ResourceNotControlledError
+	require.ErrorAs(t, c.Apply(configMap(c, map[string]string{"a": "ours"})), &notControlled)
+
+	// Whoever holds the object hands it over by making the Instance its
+	// controller.
+	existing := getConfigMap(t, c)
+	require.NoError(t, controllerutil.SetControllerReference(c.Instance(), existing, c.Client().Scheme()))
+	require.NoError(t, c.Client().Update(t.Context(), existing, client.FieldOwner("handover")))
+
+	require.NoError(t, c.Apply(configMap(c, map[string]string{"a": "ours"})))
+
+	got := getConfigMap(t, c)
+	assert.Equal(t, map[string]string{"a": "ours", "operator": "injected"}, got.Data)
+	assert.True(t, metav1.IsControlledBy(got, c.Instance()))
+}
+
+func TestApplyReadsOwnersWithTheAPIReader(t *testing.T) {
+	t.Parallel()
+	var cachedReads int
+	c := applyTestContext(t, interceptor.Funcs{
+		Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			cachedReads++
+			return cl.Get(ctx, key, obj, opts...)
+		},
+	})
+	apiServer := fake.NewClientBuilder().
+		WithScheme(c.Client().Scheme()).
+		WithObjects(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cm", Namespace: applyTestNamespace}}).
+		Build()
+	c.SetAPIReader(apiServer)
+
+	var notControlled *ResourceNotControlledError
+	require.ErrorAs(t, c.Apply(configMap(c, map[string]string{"a": "1"})), &notControlled)
+	assert.Zero(t, cachedReads, "the client, and so its cache, is not read")
+}
+
+func TestApplyStopsWhenTheOwnerCannotBeRead(t *testing.T) {
+	t.Parallel()
+	var applied bool
+	c := applyTestContext(t, interceptor.Funcs{
+		Get: func(_ context.Context, _ client.WithWatch, key client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
+			return apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, key.Name, errors.New("no get"))
+		},
+		Apply: func(ctx context.Context, cl client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			applied = true
+			return cl.Apply(ctx, obj, opts...)
+		},
+	})
+
+	for name, apply := range map[string]func(client.Object) error{"Apply": c.Apply, "ApplyShared": c.ApplyShared} {
+		err := apply(configMap(c, map[string]string{"a": "1"}))
+		assert.True(t, apierrors.IsForbidden(err), "%s: %v", name, err)
+	}
+	assert.False(t, applied)
+}
+
+func TestApplySharedWritesIntoAnObjectSomeoneElseCreated(t *testing.T) {
+	t.Parallel()
+	c := applyTestContext(t, interceptor.Funcs{})
+	require.NoError(t, c.Client().Apply(t.Context(),
+		corev1ac.Secret("users", applyTestNamespace).WithData(map[string][]byte{"USER": []byte("operator")}),
+		client.FieldOwner("engine-operator"),
+	))
+	users := func() *corev1.Secret {
+		t.Helper()
+		got := &corev1.Secret{}
+		require.NoError(t, c.Get(got, "users"))
+		return got
+	}
+
+	require.NoError(t, c.ApplyShared(&corev1.Secret{
+		ObjectMeta: c.ObjectMeta("users"),
+		Data:       map[string][]byte{"TOKEN": []byte("token")},
+	}))
+
+	got := users()
+	assert.Equal(t, map[string][]byte{"USER": []byte("operator"), "TOKEN": []byte("token")}, got.Data)
+	assert.Empty(t, got.OwnerReferences, "the Instance is not made an owner")
+
+	require.NoError(t, c.ApplyShared(&corev1.Secret{ObjectMeta: c.ObjectMeta("users")}))
+	assert.Equal(t, map[string][]byte{"USER": []byte("operator")}, users().Data, "only the key the provider stopped setting is removed")
+}
+
+func TestApplySharedDoesNotCreate(t *testing.T) {
+	t.Parallel()
+	c := applyTestContext(t, interceptor.Funcs{})
+
+	err := c.ApplyShared(&corev1.Secret{ObjectMeta: c.ObjectMeta("users"), Data: map[string][]byte{"TOKEN": []byte("token")}})
+
+	require.Error(t, err)
+	assert.True(t, apierrors.IsNotFound(err), "the provider can wait for the object: %v", err)
+	exists, err := c.Exists(&corev1.Secret{}, "users")
+	require.NoError(t, err)
+	assert.False(t, exists)
+}
+
+func TestApplySharedKeepsTheInstancesOwnerReference(t *testing.T) {
+	t.Parallel()
+	c := applyTestContext(t, interceptor.Funcs{})
+	require.NoError(t, c.Apply(configMap(c, map[string]string{"a": "1"})))
+
+	require.NoError(t, c.ApplyShared(configMap(c, map[string]string{"a": "2"})))
+
+	got := getConfigMap(t, c)
+	assert.Equal(t, map[string]string{"a": "2"}, got.Data)
+	assert.True(t, metav1.IsControlledBy(got, c.Instance()), "an object Apply created is still deleted with the Instance")
 }
 
 func TestApplyPreservesFieldsOwnedByAnotherManager(t *testing.T) {

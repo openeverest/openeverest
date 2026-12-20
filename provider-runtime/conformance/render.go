@@ -183,31 +183,33 @@ func render(
 		return obs, err
 	}
 
-	cl := fake.NewClientBuilder().
+	stored := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(instance, providerObject(cfg.Provider.Name(), spec)).
-		WithInterceptorFuncs(interceptor.Funcs{
-			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-				obs.requests = append(obs.requests, describe(scheme, obj)+"/"+key.Name)
-				return c.Get(ctx, key, obj, opts...)
-			},
-			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-				obs.applied = append(obs.applied, serialize(obj))
-				return c.Create(ctx, obj, opts...)
-			},
-			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-				obs.applied = append(obs.applied, serialize(obj))
-				return c.Update(ctx, obj, opts...)
-			},
-			Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
-				obs.applied = append(obs.applied, serialize(obj))
-				return c.Apply(ctx, obj, opts...)
-			},
-		}).
 		Build()
+	cl := interceptor.NewClient(stored, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			obs.requests = append(obs.requests, describe(scheme, obj)+"/"+key.Name)
+			return c.Get(ctx, key, obj, opts...)
+		},
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			obs.applied = append(obs.applied, serialize(obj))
+			return c.Create(ctx, obj, opts...)
+		},
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			obs.applied = append(obs.applied, serialize(obj))
+			return c.Update(ctx, obj, opts...)
+		},
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			obs.applied = append(obs.applied, serialize(obj))
+			return c.Apply(ctx, obj, opts...)
+		},
+	})
 
 	ctx := controller.NewContext(context.Background(), cl, instance, cfg.Provider.Name())
 	ctx.SetBackupPathStyle(controller.BackupPathStyleOf(cfg.Provider))
+	// The owner checks of Apply are the runtime's reads, not the provider's.
+	ctx.SetAPIReader(stored)
 	if err := cfg.Provider.Sync(ctx); err != nil {
 		return obs, fmt.Errorf("sync: %w", err)
 	}
