@@ -111,6 +111,9 @@ type Report struct {
 	Result Result `json:"result"`
 	// Error is why the phase failed, or what blocks the upgrade.
 	Error string `json:"error,omitempty"`
+	// Failure details Error in the terms of the error contract, when the
+	// phase failed in a step.
+	Failure *Failure `json:"failure,omitempty"`
 	// Payload is what the phase reports, in a shape of its own.
 	Payload any `json:"payload,omitempty"`
 }
@@ -127,6 +130,7 @@ func New(tool version.Info, phase string, cluster Cluster, start time.Time) *Rep
 func (r *Report) Finish(end time.Time, payload any, err error) {
 	r.EndTime = end.UTC()
 	r.Payload = payload
+	r.Failure = FailureOf(err)
 	switch {
 	case err == nil:
 		r.Result, r.Error = Succeeded, ""
