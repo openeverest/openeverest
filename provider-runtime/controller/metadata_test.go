@@ -116,6 +116,10 @@ func TestValidateProviderSpecDefaultVersion(t *testing.T) {
 			Versions: []v1alpha1.VersionBundle{
 				{Name: "8.0.12", Components: map[string]string{"engine": "8.0.12-4"}},
 			},
+			DefaultTopology: "replicaSet",
+			Topologies: map[string]v1alpha1.Topology{
+				"replicaSet": {Components: map[string]v1alpha1.TopologyComponent{"engine": {}}},
+			},
 		}
 	}
 
@@ -132,6 +136,7 @@ func TestValidateProviderSpecDefaultVersion(t *testing.T) {
 			name: "no defaults declared",
 			mutate: func(s *v1alpha1.ProviderSpec) {
 				s.DefaultVersion = ""
+				s.DefaultTopology = ""
 				s.ComponentTypes["mongod"] = v1alpha1.ComponentType{Versions: s.ComponentTypes["mongod"].Versions}
 			},
 		},
@@ -149,6 +154,11 @@ func TestValidateProviderSpecDefaultVersion(t *testing.T) {
 				}
 			},
 			wantErr: `componentTypes["mongod"]: defaultVersion "9.0.0-1" not found`,
+		},
+		{
+			name:    "defaultTopology names no topology",
+			mutate:  func(s *v1alpha1.ProviderSpec) { s.DefaultTopology = "sharded" },
+			wantErr: `defaultTopology: topology "sharded" not found`,
 		},
 	}
 

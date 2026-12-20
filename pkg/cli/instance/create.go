@@ -153,6 +153,9 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 	}
 
 	resolvedTopology := opts.Topology
+	if resolvedTopology == "" && prov.Spec.DefaultTopology != nil {
+		resolvedTopology = *prov.Spec.DefaultTopology
+	}
 	if resolvedTopology == "" {
 		resolvedTopology = firstTopology(prov)
 	} else if err := validateTopology(resolvedTopology, prov); err != nil {

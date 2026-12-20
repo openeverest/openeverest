@@ -46,9 +46,25 @@ type (
 	schemaEnvelope = struct {
 		OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"` //nolint:tagliatelle
 	}
+	componentDefaults = struct {
+		Replicas  *int32 `json:"replicas,omitempty"`
+		Resources *struct {
+			Claims *[]struct {
+				Name    string  `json:"name"`
+				Request *string `json:"request,omitempty"`
+			} `json:"claims,omitempty"`
+			Limits   *map[string]client.Provider_Spec_Topologies_Components_Defaults_Resources_Limits_AdditionalProperties   `json:"limits,omitempty"`
+			Requests *map[string]client.Provider_Spec_Topologies_Components_Defaults_Resources_Requests_AdditionalProperties `json:"requests,omitempty"`
+		} `json:"resources,omitempty"`
+		Storage *struct {
+			Size         *client.Provider_Spec_Topologies_Components_Defaults_Storage_Size `json:"size,omitempty"`
+			StorageClass *string                                                           `json:"storageClass,omitempty"`
+		} `json:"storage,omitempty"`
+	}
 	topologyComponent = struct {
-		Optional        *bool           `json:"optional,omitempty"`
-		SupportedFields *schemaEnvelope `json:"supportedFields,omitempty"`
+		Defaults        *componentDefaults `json:"defaults,omitempty"`
+		Optional        *bool              `json:"optional,omitempty"`
+		SupportedFields *schemaEnvelope    `json:"supportedFields,omitempty"`
 	}
 	topologySpec = struct {
 		Components       *map[string]topologyComponent `json:"components,omitempty"`
@@ -625,6 +641,28 @@ func TestRun_ServerDryRunSendsDryRunAll(t *testing.T) {
 	err := NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, cfgPath)
 	require.NoError(t, err)
 	assert.True(t, created.Load())
+}
+
+func TestRun_UsesDeclaredDefaultTopology(t *testing.T) {
+	t.Parallel()
+
+	provider := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"spec":{"defaultTopology":"standalone","topologies":{"replicaset":{},"standalone":{}}}}`))
+	}
+	var body []byte
+	srv := newRunServer(t, provider, func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		respondCreated(w)
+	})
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, newTestConfig(srv.URL).Save(cfgPath))
+
+	opts := CreateOptions{Name: "my-db", Namespace: "everest", Provider: "psmdb", Cluster: "main"}
+	require.NoError(t, NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, cfgPath))
+	assert.Contains(t, string(body), `"topology":{"type":"standalone"}`)
 }
 
 func TestRun_DryRunWithWaitRejected(t *testing.T) {
