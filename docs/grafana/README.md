@@ -17,9 +17,10 @@ data source that scrapes the OpenEverest controller.
 The dashboard requires Grafana 10 or newer and the Prometheus data source. It
 does not require a Grafana plugin.
 
-For multiple clusters, configure each Prometheus server (or its scrape/remote
-write path) to attach a stable `cluster` external label. The dashboard's
-**All** value works when the label is absent on a single-cluster Prometheus.
+For multiple clusters, attach a stable `cluster` label during scraping or in the
+remote-write path you query. Prometheus `external_labels` alone are not present
+in that Prometheus server's local query results. The dashboard's **All** value
+works when the label is absent on a single-cluster Prometheus.
 
 The resource panels use `openeverest_instance_resource_requests`, which is
 calculated from the Instance spec and configured replica counts. It is a lower
