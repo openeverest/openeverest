@@ -300,7 +300,15 @@ func convertPSMDBPITR(v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.Ba
 	params := make(map[string]any)
 	if sec := pitr.UploadIntervalSec; sec != nil {
 		params[psmdbOplogSpanMin] = strconv.Itoa(*sec / 60)
-		if *sec%60 != 0 {
+		switch {
+		case len(v1.Spec.Backup.Schedules) == 0:
+			// v1's operator sets oplogSpanMin only on a cluster with
+			// schedules, enabled or not.
+			n.changef(object, "spec.backup.pitr.uploadIntervalSec",
+				"v1 ignores the upload interval of a cluster without schedules, so PBM's default of 10 minutes applies;"+
+					" v2 applies it: the oplog is uploaded every %d whole minutes", *sec/60,
+			)
+		case *sec%60 != 0:
 			n.changef(object, "spec.backup.pitr.uploadIntervalSec",
 				"v1 uploads the oplog every %d whole minutes for %d seconds; so does v2", *sec/60, *sec,
 			)

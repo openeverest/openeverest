@@ -47,7 +47,20 @@ const (
 	defaultRegion = "us-east-1"
 	// gcsHost is the host of Google Cloud Storage's S3 interoperability API.
 	gcsHost = "storage.googleapis.com"
+
+	// The metadata that shows what applies an object from manifests.
+	lastAppliedAnnotation = "kubectl.kubernetes.io/last-applied-configuration"
+	argoCDPrefix          = "argocd.argoproj.io/"
+	helmReleaseAnnotation = "meta.helm.sh/release-name"
+	managedByLabel        = "app.kubernetes.io/managed-by"
+	instanceLabel         = "app.kubernetes.io/instance"
 )
+
+// fluxPrefixes are the prefixes of the labels Flux's controllers set on
+// what they apply.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var fluxPrefixes = []string{"kustomize.toolkit.fluxcd.io/", "helm.toolkit.fluxcd.io/"}
 
 // V1BackupStorageGVK returns the kind of v1's BackupStorage.
 func V1BackupStorageGVK() schema.GroupVersionKind {
@@ -71,6 +84,27 @@ type StoragesResult struct {
 // SecretChange is what a credentials Secret of v1 needs before v2 can use
 // it. It describes the change: the Secret's data stays as it is, and is
 // neither read nor copied.
+//
+// The Secret is the one copy of the storage's keys, and the user may no
+// longer have them, so the changes must be made in this order:
+//
+//  1. Scale v1's operator to 0 replicas. It makes a BackupStorage the
+//     controller of any credentials Secret nothing controls, so while it
+//     runs it puts back the owner reference step 2 removes.
+//  2. Remove the owner references in RemoveOwnerReferences, and only
+//     those: the controller reference whose UID matches.
+//  3. Set Labels.
+//  4. Create the v2 BackupStorage that references the Secret.
+//  5. Later, once nothing of v1 needs them, remove v1's
+//     everest.percona.com/in-use-protection finalizer from v1's
+//     BackupStorages and delete them.
+//
+// The garbage collector deletes a Secret as soon as the v1 BackupStorage
+// that controls it is deleted, which deleting v1's BackupStorage CRD does
+// too, and the secret-in-use admission policy, which exempts the garbage
+// collector, doesn't stop it: the v2 BackupStorage would lose its
+// credentials, and every backup with them. While the reference is there,
+// v2's API also refuses to rotate the Secret.
 type SecretChange struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
@@ -82,8 +116,9 @@ type SecretChange struct {
 	// matched by UID, if it has them: v1's operator makes a BackupStorage
 	// the controller of its credentials Secret when nothing else controls
 	// it. Remove them before v1's BackupStorages are deleted, or the garbage
-	// collector deletes the Secret with them. v2 puts no owner reference on
-	// a credentials Secret.
+	// collector deletes the Secret with them, and only after v1's operator
+	// is stopped, or it adds them back. v2 puts no owner reference on a
+	// credentials Secret.
 	RemoveOwnerReferences []metav1.OwnerReference `json:"removeOwnerReferences,omitempty"`
 	// Storages are the names of the v2 BackupStorages that reference the
 	// Secret, sorted.
@@ -108,12 +143,16 @@ type v1BackupStorage struct {
 // ConvertStorages converts v1's BackupStorages, of any namespace, to v2
 // BackupStorages of the s3 class core ships, in the same namespace and with
 // the same name, and describes the changes their credentials Secrets need.
+// secrets are the metadata of those Secrets, as read from the cluster, if
+// the caller has them: a Secret named after its storage gets the
+// openeverest.io/managed label unless its metadata shows that kubectl
+// apply, a GitOps tool or Helm manages it.
 //
 // An Azure storage is an error: v2 has no Azure class. Callers leave out the
 // Azure storages no database writes to, which aren't carried over. A
 // storage v2 would not accept is an error too. The errors of every storage
 // are returned together.
-func ConvertStorages(objs []*unstructured.Unstructured) (*StoragesResult, error) {
+func ConvertStorages(objs []*unstructured.Unstructured, secrets []metav1.Object) (*StoragesResult, error) {
 	sorted := slices.Clone(objs)
 	slices.SortFunc(sorted, func(a, b *unstructured.Unstructured) int {
 		return cmp.Or(cmp.Compare(a.GetNamespace(), b.GetNamespace()), cmp.Compare(a.GetName(), b.GetName()))
@@ -121,7 +160,11 @@ func ConvertStorages(objs []*unstructured.Unstructured) (*StoragesResult, error)
 
 	out := &StoragesResult{Storages: []backupv1alpha1.BackupStorage{}, Secrets: []SecretChange{}}
 	n := &notes{}
-	secrets := make(map[string]*SecretChange)
+	metas := make(map[string]metav1.Object, len(secrets))
+	for _, m := range secrets {
+		metas[m.GetNamespace()+"/"+m.GetName()] = m
+	}
+	changes := make(map[string]*SecretChange)
 	var errs []error
 	for _, obj := range sorted {
 		bs, err := convertStorage(obj, n)
@@ -130,14 +173,14 @@ func ConvertStorages(objs []*unstructured.Unstructured) (*StoragesResult, error)
 			continue
 		}
 		out.Storages = append(out.Storages, *bs)
-		addSecretChange(secrets, obj, bs)
+		addSecretChange(changes, metas, obj, bs, n)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 
-	for _, key := range slices.Sorted(maps.Keys(secrets)) {
-		out.Secrets = append(out.Secrets, *secrets[key])
+	for _, key := range slices.Sorted(maps.Keys(changes)) {
+		out.Secrets = append(out.Secrets, *changes[key])
 	}
 	out.Dropped, out.Changed = n.dropped, n.changed
 	return out, nil
@@ -330,11 +373,13 @@ func assumedCredentials(class *backupv1alpha1.BackupStorageClass, mode string) b
 	return backupcontroller.SecretContent{Found: true, Data: data}
 }
 
-// addSecretChange records the change the credentials Secret of bs needs.
-func addSecretChange(secrets map[string]*SecretChange, v1 *unstructured.Unstructured, bs *backupv1alpha1.BackupStorage) {
+// addSecretChange adds to changes what the credentials Secret of bs, the
+// conversion of v1, needs. metas holds the metadata of the Secrets the
+// caller read, by namespace/name.
+func addSecretChange(changes map[string]*SecretChange, metas map[string]metav1.Object, v1 *unstructured.Unstructured, bs *backupv1alpha1.BackupStorage, n *notes) {
 	name := bs.Spec.Authentication.CredentialsSecretRef.Name
 	key := bs.Namespace + "/" + name
-	change, ok := secrets[key]
+	change, ok := changes[key]
 	if !ok {
 		change = &SecretChange{
 			Namespace: bs.Namespace,
@@ -344,17 +389,67 @@ func addSecretChange(secrets map[string]*SecretChange, v1 *unstructured.Unstruct
 				pkgcommon.OpenEverestDefinitionLabel:         bs.Spec.Authentication.Mode,
 			},
 		}
-		secrets[key] = change
+		changes[key] = change
 	}
 	// v1's API names the Secret it creates for a storage after the storage.
 	if name == bs.Name {
-		change.Labels[pkgcommon.OpenEverestManagedLabel] = "true"
+		if manager := declarativeManager(metas[key]); manager != "" {
+			n.changef("Secret "+key, "metadata.labels["+pkgcommon.OpenEverestManagedLabel+"]",
+				"not set, though the Secret is named after its storage as v1's API names the Secrets it creates: %s manages it,"+
+					" and would undo what v2's API changes in it",
+				manager,
+			)
+		} else {
+			change.Labels[pkgcommon.OpenEverestManagedLabel] = "true"
+		}
 	}
 	change.RemoveOwnerReferences = append(change.RemoveOwnerReferences, metav1.OwnerReference{
 		APIVersion: V1BackupStorageGVK().GroupVersion().String(),
 		Kind:       V1BackupStorageGVK().Kind,
 		Name:       v1.GetName(),
 		UID:        v1.GetUID(),
+		Controller: new(true),
 	})
 	change.Storages = append(change.Storages, bs.Name)
+}
+
+// declarativeManager returns what, by the metadata of a Secret, applies it
+// from manifests: kubectl apply, Argo CD, Flux or Helm; "" if nothing
+// does, or meta is nil. v1's API sets none of these.
+func declarativeManager(meta metav1.Object) string {
+	if meta == nil {
+		return ""
+	}
+	annotations, labels := meta.GetAnnotations(), meta.GetLabels()
+	hasPrefix := func(m map[string]string, prefixes ...string) bool {
+		for k := range m {
+			for _, p := range prefixes {
+				if strings.HasPrefix(k, p) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch {
+	case annotations[lastAppliedAnnotation] != "":
+		return "kubectl apply"
+	case hasPrefix(annotations, argoCDPrefix) || hasPrefix(labels, argoCDPrefix):
+		return "Argo CD"
+	case hasPrefix(annotations, fluxPrefixes...) || hasPrefix(labels, fluxPrefixes...):
+		return "Flux"
+	case annotations[helmReleaseAnnotation] != "":
+		return "Helm"
+	case labels[managedByLabel] != "":
+		return labels[managedByLabel]
+	case labels[instanceLabel] != "":
+		// Argo CD's default tracking label, and Helm charts' instance.
+		return "Argo CD or Helm"
+	}
+	for _, f := range meta.GetManagedFields() {
+		if f.Operation == metav1.ManagedFieldsOperationApply {
+			return f.Manager + " (server-side apply)"
+		}
+	}
+	return ""
 }

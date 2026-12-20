@@ -31,7 +31,7 @@ func TestConvertStorages(t *testing.T) {
 	t.Parallel()
 
 	ownerRef := func(name, uid string) metav1.OwnerReference {
-		return metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: name, UID: types.UID(uid)}
+		return metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: name, UID: types.UID(uid), Controller: new(true)}
 	}
 	credentialsNote := func(storage, secret string) Note {
 		return Note{
@@ -254,7 +254,7 @@ func TestConvertStorages(t *testing.T) {
 				tc.mutate(t, objs)
 			}
 
-			r, err := ConvertStorages(objs)
+			r, err := ConvertStorages(objs, nil)
 			require.NoError(t, err)
 			require.Len(t, r.Storages, len(tc.fixtures))
 			if tc.params != "" {
@@ -273,7 +273,7 @@ func TestConvertStorages(t *testing.T) {
 func TestConvertStoragesNone(t *testing.T) {
 	t.Parallel()
 
-	r, err := ConvertStorages(nil)
+	r, err := ConvertStorages(nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, &StoragesResult{Storages: []backupv1alpha1.BackupStorage{}, Secrets: []SecretChange{}}, r)
 }
@@ -354,7 +354,7 @@ func TestConvertStoragesErrors(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(t, u)
 			}
-			_, err := ConvertStorages([]*unstructured.Unstructured{u})
+			_, err := ConvertStorages([]*unstructured.Unstructured{u}, nil)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.err)
 		})
@@ -366,12 +366,96 @@ func TestConvertStoragesReportsEveryError(t *testing.T) {
 
 	bad := storageFixture(t, "bs-aws.yaml")
 	set(t, bad, "-backups", "spec", "bucket")
-	r, err := ConvertStorages([]*unstructured.Unstructured{
-		storageFixture(t, "bs-minio.yaml"), storageFixture(t, "bs-azure.yaml"), bad,
-	})
+	objs := []*unstructured.Unstructured{storageFixture(t, "bs-minio.yaml"), storageFixture(t, "bs-azure.yaml"), bad}
+	r, err := ConvertStorages(objs, nil)
 	require.Error(t, err)
 	assert.Nil(t, r)
 	assert.Contains(t, err.Error(), "BackupStorage everest/aws: ")
 	assert.Contains(t, err.Error(), "BackupStorage everest/azure: ")
 	assert.NotContains(t, err.Error(), "everest/minio")
+}
+
+func TestConvertStoragesManagedLabel(t *testing.T) {
+	t.Parallel()
+	secret := func(mutate func(*metav1.ObjectMeta)) []metav1.Object {
+		meta := &metav1.ObjectMeta{Namespace: "everest", Name: "aws"}
+		if mutate != nil {
+			mutate(meta)
+		}
+		return []metav1.Object{meta}
+	}
+	tests := []struct {
+		name    string
+		secrets []metav1.Object
+		// manager is what the note names, empty when the label is set.
+		manager string
+	}{
+		{name: "no metadata", secrets: nil},
+		{name: "created by v1's API", secrets: secret(nil)},
+		{name: "another Secret's metadata", secrets: []metav1.Object{&metav1.ObjectMeta{
+			Namespace: "everest", Name: "minio",
+			Annotations: map[string]string{"kubectl.kubernetes.io/last-applied-configuration": "{}"},
+		}}},
+		{
+			name: "kubectl apply",
+			secrets: secret(func(m *metav1.ObjectMeta) {
+				m.Annotations = map[string]string{"kubectl.kubernetes.io/last-applied-configuration": "{}"}
+			}),
+			manager: "kubectl apply",
+		},
+		{
+			name: "Argo CD annotation tracking",
+			secrets: secret(func(m *metav1.ObjectMeta) {
+				m.Annotations = map[string]string{"argocd.argoproj.io/tracking-id": "app:/Secret:everest/aws"}
+			}),
+			manager: "Argo CD",
+		},
+		{
+			name:    "Argo CD label tracking",
+			secrets: secret(func(m *metav1.ObjectMeta) { m.Labels = map[string]string{"app.kubernetes.io/instance": "app"} }),
+			manager: "Argo CD or Helm",
+		},
+		{
+			name:    "Flux",
+			secrets: secret(func(m *metav1.ObjectMeta) { m.Labels = map[string]string{"kustomize.toolkit.fluxcd.io/name": "infra"} }),
+			manager: "Flux",
+		},
+		{
+			name:    "Helm",
+			secrets: secret(func(m *metav1.ObjectMeta) { m.Annotations = map[string]string{"meta.helm.sh/release-name": "storages"} }),
+			manager: "Helm",
+		},
+		{
+			name: "server-side apply",
+			secrets: secret(func(m *metav1.ObjectMeta) {
+				m.ManagedFields = []metav1.ManagedFieldsEntry{
+					{Manager: "everest", Operation: metav1.ManagedFieldsOperationUpdate},
+					{Manager: "tofu", Operation: metav1.ManagedFieldsOperationApply},
+				}
+			}),
+			manager: "tofu (server-side apply)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r, err := ConvertStorages([]*unstructured.Unstructured{storageFixture(t, "bs-aws.yaml")}, tt.secrets)
+			require.NoError(t, err)
+			require.Len(t, r.Secrets, 1)
+			note := Note{
+				Object: "Secret everest/aws",
+				Field:  "metadata.labels[openeverest.io/managed]",
+				Message: "not set, though the Secret is named after its storage as v1's API names the Secrets it creates: " + tt.manager +
+					" manages it, and would undo what v2's API changes in it",
+			}
+			if tt.manager == "" {
+				assert.Equal(t, "true", r.Secrets[0].Labels["openeverest.io/managed"])
+				assert.NotContains(t, r.Changed, note)
+				return
+			}
+			assert.NotContains(t, r.Secrets[0].Labels, "openeverest.io/managed")
+			assert.Contains(t, r.Changed, note)
+			assert.Equal(t, "s3", r.Secrets[0].Labels["openeverest.io/backup-storage-class"])
+		})
+	}
 }

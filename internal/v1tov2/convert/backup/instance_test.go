@@ -64,7 +64,7 @@ func v2Storages(t *testing.T) []backupv1alpha1.BackupStorage {
 		u.SetName(name)
 		objs = append(objs, u)
 	}
-	r, err := ConvertStorages(objs)
+	r, err := ConvertStorages(objs, nil)
 	require.NoError(t, err)
 	return r.Storages
 }
@@ -239,7 +239,11 @@ func TestConvertInstanceBackup(t *testing.T) {
 			},
 			opts: func(t *testing.T) Options {
 				t.Helper()
-				return Options{Class: classFixture(t, "backupclass-psmdb-0.6.1.yaml"), Storages: v2Storages(t)}
+				// Before provider-percona-server-mongodb 0.7.0, the class
+				// declared no PITR parameters.
+				class := classFixture(t, "backupclass-psmdb.yaml")
+				class.Spec.ProviderManaged.PITRParametersSchema = nil
+				return Options{Class: class, Storages: v2Storages(t)}
 			},
 			want: &corev1alpha1.InstanceBackupSpec{
 				Enabled:  true,
@@ -268,6 +272,32 @@ func TestConvertInstanceBackup(t *testing.T) {
 			},
 			changed: []Note{
 				{Object: "DatabaseCluster everest/" + psmdb, Field: "spec.backup.pitr.backupStorageName", Message: "v1 streams the oplog to the cluster's one storage, aws, not to minio; so does v2"},
+				chainNote(psmdb),
+			},
+		},
+		{
+			name:    "PSMDB: v1 ignores the upload interval without schedules",
+			fixture: "dc-psmdb.yaml",
+			mutate: func(t *testing.T, dc *unstructured.Unstructured) {
+				t.Helper()
+				withBackup(t, dc, map[string]any{"enabled": true, "backupStorageName": "aws", "uploadIntervalSec": int64(300)})
+				set(t, dc, "aws", "status", "activeStorage")
+			},
+			opts: func(t *testing.T) Options {
+				t.Helper()
+				return Options{Class: classFixture(t, "backupclass-psmdb.yaml"), Storages: v2Storages(t)}
+			},
+			want: &corev1alpha1.InstanceBackupSpec{
+				Enabled:  true,
+				ClassRef: common.ObjectRef{Name: "percona-backup-mongodb"},
+				Storages: []corev1alpha1.InstanceBackupStorage{{StorageRef: common.ObjectRef{Name: "aws"}, PITR: pitrOn(`{"oplogSpanMin":"5"}`)}},
+			},
+			changed: []Note{
+				{
+					Object:  "DatabaseCluster everest/" + psmdb,
+					Field:   "spec.backup.pitr.uploadIntervalSec",
+					Message: "v1 ignores the upload interval of a cluster without schedules, so PBM's default of 10 minutes applies; v2 applies it: the oplog is uploaded every 5 whole minutes",
+				},
 				chainNote(psmdb),
 			},
 		},
@@ -432,7 +462,7 @@ func TestConvertInstanceBackupErrors(t *testing.T) {
 				u := storageFixture(t, "bs-minio.yaml")
 				u.SetName("plain")
 				set(t, u, "http://minio.minio.svc.cluster.local:9000", "spec", "endpointURL")
-				r, err := ConvertStorages([]*unstructured.Unstructured{u})
+				r, err := ConvertStorages([]*unstructured.Unstructured{u}, nil)
 				require.NoError(t, err)
 				return Options{Class: classFixture(t, "backupclass-pg.yaml"), Storages: r.Storages}
 			},

@@ -4,7 +4,8 @@ apiVersion: backup.openeverest.io/v1alpha1
 kind: BackupClass
 metadata:
   annotations:
-    openeverest.io/provider-version: 0.7.0
+    openeverest.io/contract-version: 2.0.0-alpha.2
+    openeverest.io/provider-version: 0.8.0
   name: pg
 spec:
   backupStorageClasses:
@@ -102,6 +103,7 @@ spec:
         PgRestoreConfig describes the configuration accepted by Restore CRs that
         target this class (spec.parameters). Add fields the user can set per restore.
       type: object
+  supportsImport: true
   uiSchema:
     backup:
       components:
