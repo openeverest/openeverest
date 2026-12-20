@@ -1,0 +1,139 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package framework
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// Kept says what of a database must be the same in two snapshots.
+type Kept struct {
+	// Pods: no pod was replaced or restarted.
+	Pods bool
+	// Identity: the Percona custom resource, the PVCs and the Services
+	// weren't re-created, and the Services kept their addresses.
+	Identity bool
+	// Credentials: the users Secret has the same keys and values.
+	Credentials bool
+	// Rows: every row of the earlier snapshot reads back the same.
+	Rows bool
+}
+
+// KeptAll is what nothing but the upgrade's own changes may touch.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a struct type.
+var KeptAll = Kept{Pods: true, Identity: true, Credentials: true, Rows: true}
+
+// Diff returns what changed between two snapshots of the same databases,
+// among what keep says must not, one line per change. It is empty when
+// nothing did.
+func Diff(before, after *Snapshot, keep Kept) []string {
+	var out []string
+	for _, key := range slices.Sorted(maps.Keys(before.Databases)) {
+		b, a := before.Databases[key], after.Databases[key]
+		if a == nil {
+			out = append(out, key+": gone")
+			continue
+		}
+		for _, d := range diffDatabase(b, a, keep) {
+			out = append(out, key+": "+d)
+		}
+	}
+	return out
+}
+
+func diffDatabase(b, a *DatabaseSnapshot, keep Kept) []string {
+	var out []string
+	if keep.Identity {
+		out = append(out, diffIdentity(b, a)...)
+	}
+	if keep.Pods {
+		out = append(out, diffMap("pod", b.Pods, a.Pods, func(x, y PodID) string {
+			switch {
+			case x.UID != y.UID:
+				return "was replaced"
+			case y.Restarts != x.Restarts:
+				return fmt.Sprintf("restarted %d times", y.Restarts-x.Restarts)
+			}
+			return ""
+		})...)
+	}
+	if keep.Credentials {
+		out = append(out, diffMap("users Secret key", b.Credentials, a.Credentials, func(x, y string) string {
+			if x != y {
+				return "changed"
+			}
+			return ""
+		})...)
+	}
+	if keep.Rows {
+		for _, id := range slices.Sorted(maps.Keys(b.Rows)) {
+			if got, ok := a.Rows[id]; !ok || got != b.Rows[id] {
+				out = append(out, fmt.Sprintf("row %d reads %q, was %q", id, got, b.Rows[id]))
+			}
+		}
+	}
+	return out
+}
+
+func diffIdentity(b, a *DatabaseSnapshot) []string {
+	var out []string
+	if b.Upstream != a.Upstream {
+		out = append(out, fmt.Sprintf("the Percona custom resource was re-created (uid %s, was %s)", a.Upstream.UID, b.Upstream.UID))
+	}
+	if b.CRVersion != a.CRVersion {
+		out = append(out, fmt.Sprintf("crVersion is %s, was %s", a.CRVersion, b.CRVersion))
+	}
+	out = append(out, diffMap("PVC", b.PVCs, a.PVCs, func(x, y ObjectID) string {
+		if x != y {
+			return fmt.Sprintf("re-created (uid %s, was %s)", y.UID, x.UID)
+		}
+		return ""
+	})...)
+	out = append(out, diffMap("Service", b.Services, a.Services, func(x, y ServiceID) string {
+		switch {
+		case x.UID != y.UID:
+			return fmt.Sprintf("re-created (uid %s, was %s)", y.UID, x.UID)
+		case x.ClusterIP != y.ClusterIP || x.Type != y.Type:
+			return fmt.Sprintf("is %s %s, was %s %s", y.Type, y.ClusterIP, x.Type, x.ClusterIP)
+		}
+		return ""
+	})...)
+	return out
+}
+
+// diffMap reports the entries of b missing from a, those added to a, and
+// those that differ, as differ describes them.
+func diffMap[V any](what string, b, a map[string]V, differ func(b, a V) string) []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(b)) {
+		y, ok := a[k]
+		if !ok {
+			out = append(out, fmt.Sprintf("%s %s is gone", what, k))
+			continue
+		}
+		if d := differ(b[k], y); d != "" {
+			out = append(out, fmt.Sprintf("%s %s %s", what, k, d))
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(a)) {
+		if _, ok := b[k]; !ok {
+			out = append(out, fmt.Sprintf("%s %s is new", what, k))
+		}
+	}
+	return out
+}

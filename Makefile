@@ -360,6 +360,13 @@ test-integration-backup: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image depl
 test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
 	chainsaw test --config test/integration/.monitoring.yaml test/integration/monitoring
 
+# The everest-v1-to-v2 e2e suite: installs OpenEverest v1 on a k3d cluster
+# and upgrades it. Environment variables in test/v1tov2/framework/config.go;
+# E2E_RUN selects tests, as go test -run.
+.PHONY: test-v1-to-v2-e2e
+test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on k3d.
+	go test -tags e2e -timeout 110m -count=1 -v $(if $(E2E_RUN),-run '$(E2E_RUN)') ./test/v1tov2
+
 ##@ Deployment management
 
 DB_NAMESPACES = everest
