@@ -27,10 +27,10 @@ import (
 //
 //nolint:gochecknoglobals,gosec // immutable dictionary; "secret" and "credentials" are words in it, not values
 var labels = map[string]string{
-	"Ready":     "Ready",
-	"Suspended": "Stopped",
-	"Creating":  "Creating",
-	"Deleting":  "Deleting",
+	"Ready":    "Ready",
+	"Stopped":  "Stopped",
+	"Creating": "Creating",
+	"Deleting": "Deleting",
 
 	"ApplyingChanges": "Applying changes",
 	"Restoring":       "Restoring",

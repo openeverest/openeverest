@@ -227,6 +227,74 @@ func restoreUnfinished(rs *backupv1alpha1.Restore) bool {
 	return rs.Status.State != backupv1alpha1.RestoreStateSucceeded && rs.Status.State != backupv1alpha1.RestoreStateFailed
 }
 
+func instanceForBackup(_ context.Context, obj client.Object) []reconcile.Request {
+	backup, ok := obj.(*backupv1alpha1.Backup)
+	if !ok || backup.Spec.Origin.InstanceRef == nil {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: client.ObjectKey{
+		Namespace: backup.Namespace,
+		Name:      backup.Spec.Origin.InstanceRef.Name,
+	}}}
+}
+
+func instanceForRestore(_ context.Context, obj client.Object) []reconcile.Request {
+	restore, ok := obj.(*backupv1alpha1.Restore)
+	if !ok || restore.Spec.InstanceRef.Name == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: client.ObjectKey{
+		Namespace: restore.Namespace,
+		Name:      restore.Spec.InstanceRef.Name,
+	}}}
+}
+
+// stopBlockedByOperation orders a stop after operations that depend on the
+// engine running. Pending Backups are deliberately not included: the backup
+// reconciler holds them until the Instance starts again.
+func (r *ProviderReconciler) stopBlockedByOperation(ctx context.Context, in *corev1alpha1.Instance) (string, error) {
+	if !in.StopRequested() || !r.isBackupProvider() {
+		return "", nil
+	}
+	restores := &backupv1alpha1.RestoreList{}
+	if err := r.List(ctx, restores,
+		client.InNamespace(in.Namespace),
+		client.MatchingFields{controller.IndexRestoreInstanceName: in.Name},
+	); err != nil {
+		return "", fmt.Errorf("listing restores before stopping instance: %w", err)
+	}
+	for i := range restores.Items {
+		restore := &restores.Items[i]
+		if restore.GetDeletionTimestamp().IsZero() && restoreUnfinished(restore) {
+			return fmt.Sprintf("Waiting for restore %s to finish before stopping", restore.Name), nil
+		}
+	}
+
+	backups := &backupv1alpha1.BackupList{}
+	if err := r.List(ctx, backups,
+		client.InNamespace(in.Namespace),
+		client.MatchingFields{controller.IndexBackupInstanceName: in.Name},
+	); err != nil {
+		return "", fmt.Errorf("listing backups before stopping instance: %w", err)
+	}
+	for i := range backups.Items {
+		backup := &backups.Items[i]
+		if backup.GetDeletionTimestamp().IsZero() && backupInFlight(backup) {
+			return fmt.Sprintf("Waiting for backup %s to finish before stopping", backup.Name), nil
+		}
+	}
+	return "", nil
+}
+
+func backupInFlight(backup *backupv1alpha1.Backup) bool {
+	if !backupUnfinished(backup) {
+		return false
+	}
+	return backup.Status.State == backupv1alpha1.BackupStateRunning ||
+		backup.Status.StartedAt != nil ||
+		backup.Status.OperatorBackupRef != nil
+}
+
 // importsForClass enqueues the unfinished BackupImports that name the
 // BackupClass, so the runtime takes over an import that waited for its class.
 func (r *backupImportReconciler) importsForClass(ctx context.Context, obj client.Object) []reconcile.Request {

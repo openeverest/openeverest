@@ -15,6 +15,8 @@
 import { Alert, Stack, Typography } from '@mui/material';
 import { RadioGroup, TextInput } from '@percona/ui-lib';
 import { useFormContext, useWatch } from 'react-hook-form';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { UIGenerator } from 'components/ui-generator/ui-generator';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
 import {
@@ -58,9 +60,36 @@ export const CredentialsFields = ({
     ],
   });
   const values = { authMode, namespace, credentialsSource };
-  const sources = getCredentialsSources(values, saved, secretPermissions);
-  const source = getCredentialsSource(values, saved, secretPermissions);
   const keptSecret = getKeptCredentialsSecretName(authMode, saved) ?? '';
+  const cluster = useClusterName();
+  const keptReadReview = useOperationReview(
+    {
+      operation: 'getSecret',
+      params: { cluster, namespace, name: keptSecret },
+    },
+    { enabled: Boolean(keptSecret) }
+  );
+  const keptUpdateReview = useOperationReview(
+    {
+      operation: 'patchSecret',
+      params: { cluster, namespace, name: keptSecret },
+    },
+    { enabled: Boolean(keptSecret) }
+  );
+  // A read may go ahead on a failed review, the endpoint checks it; an update
+  // is a write and needs an allowed answer.
+  const exactPermissions = keptSecret
+    ? {
+        ...secretPermissions,
+        canRead:
+          keptReadReview.isAllowed || keptReadReview.isError ? [namespace] : [],
+        canUpdate: keptUpdateReview.isAllowed ? [namespace] : [],
+      }
+    : secretPermissions;
+  const exactPermissionsLoading =
+    keptReadReview.isLoading || keptUpdateReview.isLoading;
+  const sources = getCredentialsSources(values, saved, exactPermissions);
+  const source = getCredentialsSource(values, saved, exactPermissions);
   useResetStaleCredentials({
     namespace,
     className: contract.name,
@@ -75,7 +104,7 @@ export const CredentialsFields = ({
   return (
     <Stack sx={{ mt: 3 }}>
       <Typography variant="sectionHeading">{Messages.credentials}</Typography>
-      {!source && !secretPermissionsLoading && (
+      {!source && !secretPermissionsLoading && !exactPermissionsLoading && (
         <Alert severity="error" sx={{ mt: 1 }}>
           {Messages.noSecretAccess(namespace)}
         </Alert>

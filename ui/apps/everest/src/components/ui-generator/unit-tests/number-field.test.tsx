@@ -106,6 +106,25 @@ const FormWrapper = ({ children, schema, onSubmit }: FormWrapperProps) => {
 };
 
 describe('UIGenerator - Number Field Required Validation', () => {
+  it('should autofocus a number input from field params', async () => {
+    const schema = createTestSchema({ fieldParams: { autoFocus: true } });
+
+    render(
+      <TestWrapper>
+        <FormWrapper schema={schema} onSubmit={vi.fn()}>
+          <UIGenerator
+            sections={schema.testTopology!.sections}
+            sectionKey="basicInfo"
+          />
+        </FormWrapper>
+      </TestWrapper>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Test Number Field')).toHaveFocus()
+    );
+  });
+
   it('should enable submit button when number field is empty by default and optional', async () => {
     const mockSubmit = vi.fn();
     const schema = createTestSchema({});

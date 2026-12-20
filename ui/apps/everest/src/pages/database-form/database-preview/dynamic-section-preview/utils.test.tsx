@@ -20,9 +20,11 @@ import {
   ComponentGroup,
   FieldType,
   GroupType,
+  ListComponent,
   WIDGET_UI_TYPE,
   WidgetType,
 } from 'components/ui-generator/ui-generator.types';
+import { keyValueRow } from 'components/ui-generator/test-fixtures/key-value-row.fixture';
 import { TOGGLEABLE_SWITCHES_KEY } from 'components/ui-generator/utils/toggleable/toggleable';
 import { preprocessSchema } from 'components/ui-generator/utils/preprocess/preprocess-schema';
 import { TestWrapper } from 'utils/test';
@@ -173,6 +175,24 @@ describe('renderComponent - string values are shown correctly in preview', () =>
     expect(screen.getByText('Memory: 10 Gi')).toBeInTheDocument();
   });
 
+  it('renders a typed quantity in the field unit, not as bytes', () => {
+    const memory: Component = {
+      uiType: FieldType.Quantity,
+      path: 'spec.resources.memory',
+      fieldParams: { label: 'Memory', unit: 'Gi' },
+    };
+
+    render(
+      <TestWrapper>
+        {renderComponent('memory', memory, {
+          spec: { resources: { memory: '4' } },
+        })}
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Memory: 4 Gi')).toBeInTheDocument();
+  });
+
   it('uses first path from multipath field for preview lookup', () => {
     const component: Component = {
       uiType: FieldType.Text,
@@ -192,6 +212,158 @@ describe('renderComponent - string values are shown correctly in preview', () =>
     );
 
     expect(screen.getByText('Version: 8.0.41')).toBeInTheDocument();
+  });
+
+  it('masks a password value', () => {
+    const component: Component = {
+      uiType: FieldType.Text,
+      path: 'spec.token',
+      fieldParams: { label: 'Token', type: 'password' },
+    };
+
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('token', component, { spec: { token: 's3cr3t' } })}
+        </>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Token: ***************')).toBeInTheDocument();
+    expect(screen.queryByText(/s3cr3t/)).not.toBeInTheDocument();
+  });
+});
+
+describe('renderComponent - map field', () => {
+  const env: Component = {
+    uiType: FieldType.Map,
+    path: 'spec.env',
+    fieldParams: { label: 'Environment' },
+    itemTemplate: keyValueRow({
+      value: { fieldParams: { type: 'password' } },
+    }),
+  };
+
+  it('sums the rows up in a count; the dialog masks values like their inputs', () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('env', env, {
+            spec: {
+              env: [
+                { key: 'API_KEY', value: 'secret' },
+                { key: '', value: '' },
+                { key: 'TAGS', value: 'a,b' },
+              ],
+            },
+          })}
+        </>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Environment:')).toBeInTheDocument();
+    const toggle = screen.getByTestId('preview-map-field-toggle');
+    expect(toggle).toHaveTextContent('2 entries');
+
+    fireEvent.click(toggle);
+    expect(screen.getByText('API_KEY')).toBeInTheDocument();
+    expect(screen.getAllByText('***************')).toHaveLength(2);
+    expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
+    // A copy would hand over the mask, not the entry.
+    expect(screen.queryByRole('button', { name: 'Copy all' })).toBeNull();
+  });
+
+  it('shows a dash for a map with no entries', () => {
+    render(
+      <TestWrapper>
+        <>{renderComponent('env', env, { spec: { env: [] } })}</>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Environment: -')).toBeInTheDocument();
+  });
+});
+
+describe('renderComponent - list field', () => {
+  const sourceRanges: ListComponent = {
+    uiType: FieldType.List,
+    path: 'spec.sourceRanges',
+    fieldParams: { label: 'Source ranges' },
+    itemTemplate: { uiType: FieldType.Text },
+  };
+  const rows = [
+    { value: '10.0.0.0/8' },
+    { value: '' },
+    { value: '192.168.0.0/16' },
+  ];
+
+  it('sums the rows up in a count that opens the values alone, to copy as one', () => {
+    const writeText = vi.fn();
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('sourceRanges', sourceRanges, {
+            spec: { sourceRanges: rows },
+          })}
+        </>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Source ranges:')).toBeInTheDocument();
+    const toggle = screen.getByTestId('preview-list-field-toggle');
+    expect(toggle).toHaveTextContent('2 entries');
+
+    fireEvent.click(toggle);
+    expect(screen.getByText('192.168.0.0/16')).toBeInTheDocument();
+    // A list has no keys to show a column of.
+    expect(screen.getAllByRole('columnheader')).toHaveLength(1);
+    expect(screen.queryByText('Key')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy all' }));
+    expect(writeText).toHaveBeenCalledWith(
+      '- "10.0.0.0/8"\n- "192.168.0.0/16"'
+    );
+  });
+
+  it('masks the values of a password item, and offers no copy of the mask', () => {
+    const tokens: ListComponent = {
+      ...sourceRanges,
+      itemTemplate: {
+        uiType: FieldType.Text,
+        fieldParams: { type: 'password' },
+      },
+    };
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('tokens', tokens, {
+            spec: { sourceRanges: [{ value: 's3cr3t' }] },
+          })}
+        </>
+      </TestWrapper>
+    );
+
+    fireEvent.click(screen.getByTestId('preview-list-field-toggle'));
+    expect(screen.getByText('***************')).toBeInTheDocument();
+    expect(screen.queryByText(/s3cr3t/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy all' })).toBeNull();
+  });
+
+  it('shows a dash for a list with no entries', () => {
+    render(
+      <TestWrapper>
+        <>
+          {renderComponent('sourceRanges', sourceRanges, {
+            spec: { sourceRanges: [{ value: '' }] },
+          })}
+        </>
+      </TestWrapper>
+    );
+
+    expect(screen.getByText('Source ranges: -')).toBeInTheDocument();
   });
 });
 

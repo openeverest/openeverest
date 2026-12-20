@@ -27,34 +27,45 @@ import { getDbInstanceQueryKey, useDbInstance } from './useDbInstance';
 const UPDATE_RETRY_TIMEOUT_MS = 5000;
 const UPDATE_RETRY_DELAY_MS = 200;
 
+type UpdateMutationOptions = MutateOptions<
+  Instance,
+  AxiosError<unknown, unknown>,
+  Instance,
+  unknown
+> & {
+  suppressForbiddenNotifications?: boolean;
+};
+
 // TODO change to global use of cluster name during implementing multicluster feature
 const CLUSTER_NAME = 'main';
 
 export const updateDbInstance = (
   namespace: string,
   instanceName: string,
-  data: Instance
+  data: Instance,
+  suppressForbiddenNotifications = false
 ) =>
   updateDbInstanceFn(CLUSTER_NAME, namespace, instanceName, data, {
     // A 409 here is a resourceVersion conflict this hook retries with a fresh
     // copy, so suppress the interceptor's generic error toast for the transient
     // conflict and let the retry own the UX.
-    disableNotifications: (e) => e.status === 409,
+    disableNotifications: (e) => {
+      const status = e.response?.status ?? e.status;
+      return (
+        status === 409 || (suppressForbiddenNotifications && status === 403)
+      );
+    },
   });
 // TODO check cron converter during backups implementation
 
 export const useUpdateDbInstanceWithConflictRetry = (
   oldInstanceData: Instance,
-  mutationOptions?: MutateOptions<
-    Instance,
-    AxiosError<unknown, unknown>,
-    Instance,
-    unknown
-  >
+  mutationOptions?: UpdateMutationOptions
 ) => {
   const {
     onSuccess: ownOnSuccess = () => {},
     onError: ownOnError = () => {},
+    suppressForbiddenNotifications = false,
     ...restMutationOptions
   } = mutationOptions || {};
 
@@ -76,7 +87,12 @@ export const useUpdateDbInstanceWithConflictRetry = (
   const mutationMethods = useMutation<Instance, AxiosError, Instance, unknown>({
     mutationFn: (instance: Instance) => {
       dataToBeSent.current = instance;
-      return updateDbInstance(namespace, instanceName, instance);
+      return updateDbInstance(
+        namespace,
+        instanceName,
+        instance,
+        suppressForbiddenNotifications
+      );
     },
     onError: async (error, vars, ctx) => {
       const status = error.response?.status ?? error.status;

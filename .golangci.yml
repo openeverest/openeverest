@@ -44,6 +44,17 @@ linters:
           deny:
             - pkg: github.com/openeverest/openeverest/v2/provider-runtime
               desc: core must not import provider-runtime; move what both sides run to github.com/openeverest/openeverest/v2/contract/...
+        # pkg/rbac evaluates policies with its own evaluator (spec 013
+        # §4.11, openeverest#3806); everything else checks access through
+        # rbac.Authorizer. Casbin is kept only in tests, as the oracle the
+        # evaluator is checked against.
+        casbin:
+          files:
+            - $all
+            - '!$test'
+          deny:
+            - pkg: github.com/casbin
+              desc: use rbac.Authorizer; Casbin is only the evaluator's test oracle
     errcheck:
       exclude-functions:
         - fmt.Fprint

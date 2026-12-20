@@ -7,9 +7,6 @@ on:
 permissions:
   issues: write
 
-env:
-  MAX_OPEN_ISSUES: 2
-
 jobs:
   assign:
     # Keep command events independent. Issue-scoped concurrency can replace a
@@ -105,20 +102,8 @@ jobs:
               ? "- Nobody has triaged this yet, so we haven't agreed it should be fixed, or fixed this way. If it's more than a small, obvious fix, it's worth waiting for that decision before writing much code."
               : '';
 
-            // Maintainers bypass the gates below.
+            // Maintainers don't need the newcomer nudge below.
             if (!commenterIsMaintainer) {
-              const openIssues = await github.paginate(github.rest.issues.listForRepo, {
-                owner, repo, state: 'open', assignee: commenter, per_page: 100,
-              });
-              const cap = Number(process.env.MAX_OPEN_ISSUES);
-              const openCount = openIssues.filter((candidate) =>
-                !candidate.pull_request && candidate.number !== issue_number
-              ).length;
-              if (openCount >= cap) {
-                await reply(`@${commenter} you already have ${openCount} other open assigned issue(s), and the limit is ${cap}. Please finish or \`/unassign\` one first — holding several at once blocks work others could be doing.`);
-                return;
-              }
-
               if (labels.includes('good first issue')) {
                 const merged = await github.rest.search.issuesAndPullRequests({
                   q: `repo:${owner}/${repo} is:pr is:merged author:${commenter}`,

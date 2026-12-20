@@ -1,5 +1,7 @@
 # UI Generator
 
+Last updated: 2026-12-03
+
 ## Table of Contents
 
 - [What is UI Generator?](#what-is-ui-generator)
@@ -17,6 +19,8 @@
   - [FieldParams-level modes](#fieldparams-level-modes)
   - [Validation-level modes](#validation-level-modes)
 - Field Types
+  - [List Field](components/list-field.md) (Tech Preview)
+  - [Map Field](components/map-field.md) (Tech Preview)
   - [Number Field](components/number-field.md)
   - [Quantity Field](components/quantity-field.md)
   - [Secret Field](components/secret-field.md)
@@ -130,6 +134,10 @@ basicInfo:
 
 - **Key**: A unique identifier for the component (used for internal references)
 - **Value**: Either a single field or a group of nested fields or groups.
+
+Keys starting with `_` (e.g. `_row`, `_toggleable`) are reserved for the engine, which derives
+them while reading the schema. A component that sets one has it ignored, and
+`provider-sdk generate` rejects the schema (rule `reserved-key`).
 
 ### Component vs ComponentGroup
 
@@ -248,6 +256,9 @@ For now, the documented and supported `fieldParams.modes` overrides are:
 - `defaultValue`
 - `autoFocus`
 
+A [map field](components/map-field.md#locking-rows) and a
+[list field](components/list-field.md#locking-rows) also take `disableAdd` and `disableRemove`.
+
 ```yaml
 dbName:
   uiType: text
@@ -277,6 +288,9 @@ For [widgets](widgets.md), where the data lives is defined by each widget type.
   - Example: `"spec.replica.nodes"` → `{ spec: { replica: { nodes: value } } }`
   - **Use relative field names — never absolute paths, and never array segments (`[]`).**
     See [Path scoping](#path-scoping).
+  - It may be an array of dot-notation paths for one control that writes the same value to
+    multiple API targets. The first path is the registered form field; server-side runtime
+    errors on any target are routed back to that one control.
 - **`id`**: Custom identifier used when you don’t want to include field data in the final API request, but need it for validation or conditional rendering.
 
 ### Path scoping
@@ -304,7 +318,9 @@ Settings shows a destination's address only when the `destination` form writes `
 
 No absolute paths and no array segments (`[]`): an empty `[]` has no index to bind to, and
 an absolute path hard-codes the resource shape so the section can't be reused elsewhere.
-Array binding is not supported yet — see [Known Limitations](known-limitations.md).
+To edit a map, use a [map field](components/map-field.md); to edit a list of strings or numbers, a
+[list field](components/list-field.md). Binding into an array, e.g. to one field of a list of
+objects, is not supported yet — see [Known Limitations](known-limitations.md#maps-and-lists).
 
 ### Components Order
 
@@ -609,3 +625,9 @@ uiSchema:
       - resources
       - advanced
 ```
+
+## Metadata
+
+- Owner: UI
+- Status: current
+- Last updated: 2026-12-17

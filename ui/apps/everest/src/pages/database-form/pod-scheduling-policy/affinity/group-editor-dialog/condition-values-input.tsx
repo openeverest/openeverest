@@ -15,7 +15,7 @@
 import { useState } from 'react';
 import { SxProps, TextField, Theme } from '@mui/material';
 import { useController, useFormContext } from 'react-hook-form';
-import { AffinityFormFields } from 'pages/settings/policies/pod-scheduling-policies/affinity/affinity-form-dialog/affinity-form/affinity-form.types';
+import { AffinityFormFields } from 'pages/database-form/pod-scheduling-policy/affinity/affinity-form/affinity-form.types';
 import { Messages } from './group-editor-dialog.messages';
 
 interface ConditionValuesInputProps {

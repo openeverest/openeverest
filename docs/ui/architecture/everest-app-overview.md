@@ -70,9 +70,19 @@ sequenceDiagram
 
 2. **Provider stack** —
    Nested context providers that supply global state and services to the entire app:
+
    - _Theme + Localization + Snackbar_: MUI theme, i18n, toast notifications.
    - _React Query_: server-state cache, background refetching, optimistic updates.
    - _Auth Context_: JWT session, login/logout flow, token refresh.
+     Signed-in users can open the **Identity and access** page from the user menu to
+     diagnose the identity, groups and roles OpenEverest uses for access. It
+     reads `/v1/whoami` on demand, even for an account with no grants. The
+     SSO-only re-check renews the session before reading its groups again. The
+     dialog distinguishes confirmed zero access, unavailable role inventory,
+     offline requests, and failed refreshes from a last successful identity.
+     Local accounts omit SSO-only issuer and group details. Technical diagnostics such
+     as the authorization subject and role provenance are collapsed by default. Identity
+     diagnostics are never used to authorize UI actions.
    - _Drawer Context_: sidebar open/closed state.
    - _Plugin Provider_: loads plugin bundles, collects registered extensions, exposes them via `usePlugins()`.
    - _Upgrade Context_: detects available Everest upgrades and shows a banner.
@@ -110,6 +120,8 @@ sequenceDiagram
    React Query-based hooks that encapsulate REST calls to the Everest backend.
    Each resource (clusters, backups, restores, storages, namespaces, etc.) has
    a dedicated hook file with query keys, fetch functions, and mutations.
+   Authorization decisions use the separate server-side review client described
+   in [RBAC in the Everest UI](./rbac.md).
 
 8. **Shared types + utils** —
    Workspace packages `@percona/types` and `@percona/utils`.
@@ -119,4 +131,4 @@ sequenceDiagram
 ## Metadata
 
 - Owner: UI
-- Last updated: 2026-06-11
+- Last updated: 2026-12-12
