@@ -724,6 +724,7 @@ jobs:
         with:
           name: everest-v1-to-v2
           path: dist/everest-v1-to-v2-*
+          overwrite: true
           if-no-files-found: error
           retention-days: 7
 
