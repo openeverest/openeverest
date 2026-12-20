@@ -37,7 +37,9 @@ import (
 // unset, which the provider sets to the limits.
 //
 //nolint:gochecknoglobals // shared test expectations
-var pgAdoptionChanges = []string{"backups.pgbackrest.image", "instances[0].resources", "proxy.pgBouncer.resources"}
+var pgAdoptionChanges = []string{
+	"backups.pgbackrest.image", "instances[0].resources.requests", "proxy.pgBouncer.resources.requests",
+}
 
 func TestConvert(t *testing.T) {
 	t.Parallel()
@@ -828,6 +830,36 @@ func TestConvertProxySQLStorage(t *testing.T) {
 			assert.Empty(t, res.Dropped)
 			admit(t, res.Instance, in.Provider)
 			rendersLive(t, in, res)
+		})
+	}
+}
+
+// TestRendersLiveChecksPostgreSQLLimits checks that the oracle still compares
+// the PostgreSQL limits while it skips the requests the provider sets.
+func TestRendersLiveChecksPostgreSQLLimits(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		component string
+		field     string
+	}{
+		{componentEngine, "spec.instances[0].resources.limits"},
+		{componentProxy, "spec.proxy.pgBouncer.resources.limits"},
+	} {
+		t.Run(tt.component, func(t *testing.T) {
+			t.Parallel()
+			in := tunedPG.input(t)
+			res, err := Convert(in)
+			require.NoError(t, err)
+			differences, _ := renderedDifferences(t, in, res, pgAdoptionChanges...)
+			require.Empty(t, differences)
+
+			component := res.Instance.Spec.Components[tt.component]
+			delete(component.Resources.Limits, corev1.ResourceMemory)
+			res.Instance.Spec.Components[tt.component] = component
+			differences, _ = renderedDifferences(t, in, res, pgAdoptionChanges...)
+			require.Len(t, differences, 1)
+			assert.Contains(t, differences[0], tt.field+":")
 		})
 	}
 }

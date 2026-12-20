@@ -108,6 +108,15 @@ func (declaredOnly) Validate(controller.ValidationInput) controller.ValidationRe
 // fields in skip, which the conversion reports as changed.
 func rendersLive(t *testing.T, in Input, res *Result, skip ...string) {
 	t.Helper()
+	differences, compared := renderedDifferences(t, in, res, skip...)
+	assert.Empty(t, differences, "the provider renders what the cluster doesn't run")
+	assert.Positive(t, compared)
+}
+
+// renderedDifferences returns the fields the provider renders otherwise than
+// the cluster runs them, but for those in skip, and how many it compared.
+func renderedDifferences(t *testing.T, in Input, res *Result, skip ...string) ([]string, int) {
+	t.Helper()
 	live := object(in.Database.Percona.Object.Object, "spec")
 	require.NotNil(t, live)
 	inst := res.Instance
@@ -140,15 +149,18 @@ func rendersLive(t *testing.T, in Input, res *Result, skip ...string) {
 		}
 	}
 
+	var differences []string
 	compared := 0
 	for _, path := range fields {
 		if isSkipped(path, skip) {
 			continue
 		}
 		compared++
-		assert.Equal(t, lookup(live, path), lookup(rendered, path), "spec.%s", path)
+		if l, r := lookup(live, path), lookup(rendered, path); !assert.ObjectsAreEqual(l, r) {
+			differences = append(differences, fmt.Sprintf("spec.%s: the cluster runs %v, the provider renders %v", path, l, r))
+		}
 	}
-	assert.Positive(t, compared)
+	return differences, compared
 }
 
 // isSkipped reports whether path is one of skip, or holds or is held by one.
@@ -455,10 +467,12 @@ func effectivePSMDB(spec map[string]any, name string) {
 func pgFields(*corev1alpha1.Instance) []string {
 	return []string{
 		"users[0].name", "users[0].secretName", "users[1]", "backups.pgbackrest.image",
-		"image", "postgresVersion", "instances[0].name", "instances[0].replicas", "instances[0].resources",
+		"image", "postgresVersion", "instances[0].name", "instances[0].replicas",
+		"instances[0].resources.limits", "instances[0].resources.requests",
 		"instances[0].dataVolumeClaimSpec.resources.requests.storage", "instances[0].dataVolumeClaimSpec.storageClassName",
 		"instances[0].affinity", "patroni.dynamicConfiguration.postgresql.parameters",
-		"proxy.pgBouncer.replicas", "proxy.pgBouncer.resources", "proxy.pgBouncer.image",
+		"proxy.pgBouncer.replicas", "proxy.pgBouncer.image",
+		"proxy.pgBouncer.resources.limits", "proxy.pgBouncer.resources.requests",
 		"proxy.pgBouncer.expose.type", "proxy.pgBouncer.expose.annotations",
 		"proxy.pgBouncer.expose.loadBalancerSourceRanges", "proxy.pgBouncer.affinity", "proxy.pgBouncer.config.global",
 		"secrets.customTLSSecret.name", "secrets.customReplicationTLSSecret.name", "secrets.customRootCATLSSecret.name",
