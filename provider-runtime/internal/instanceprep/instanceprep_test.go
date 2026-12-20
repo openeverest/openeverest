@@ -105,3 +105,41 @@ func TestPrepareForSyncDoesNotMutateTheInput(t *testing.T) {
 
 	assert.Empty(t, in.Spec.Components["engine"].Version)
 }
+
+func TestPrepareForSyncDisablesSchedulesWhileStopped(t *testing.T) {
+	t.Parallel()
+
+	in := instanceWith(nil)
+	in.Spec.Backup = &v1alpha1.InstanceBackupSpec{
+		Enabled: true,
+		Storages: []v1alpha1.InstanceBackupStorage{{
+			Schedules: []v1alpha1.InstanceBackupSchedule{
+				{Name: "daily", Enabled: true, Cron: "0 0 * * *"},
+				{Name: "hourly", Cron: "0 * * * *"},
+			},
+			PITR: &v1alpha1.InstanceBackupStoragePITR{Enabled: true},
+		}},
+		VolumeSnapshot: &v1alpha1.InstanceBackupVolumeSnapshot{
+			Schedules: []v1alpha1.InstanceVolumeSnapshotSchedule{{
+				Name: "snapshot", Enabled: true, Cron: "0 1 * * *",
+			}},
+		},
+	}
+
+	running, _, err := instanceprep.PrepareForSync(&v1alpha1.ProviderSpec{}, in)
+	require.NoError(t, err)
+	assert.True(t, running.Spec.Backup.Storages[0].Schedules[0].Enabled)
+
+	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+	stopped, _, err := instanceprep.PrepareForSync(&v1alpha1.ProviderSpec{}, in)
+	require.NoError(t, err)
+
+	storage := stopped.Spec.Backup.Storages[0]
+	assert.False(t, storage.Schedules[0].Enabled)
+	assert.Equal(t, "0 0 * * *", storage.Schedules[0].Cron)
+	assert.False(t, storage.Schedules[1].Enabled)
+	assert.True(t, storage.PITR.Enabled, "PITR is left to the operator")
+	assert.False(t, stopped.Spec.Backup.VolumeSnapshot.Schedules[0].Enabled)
+	assert.True(t, in.Spec.Backup.Storages[0].Schedules[0].Enabled, "the stored Instance is not mutated")
+	assert.True(t, in.Spec.Backup.VolumeSnapshot.Schedules[0].Enabled, "volume snapshot schedules are not mutated")
+}

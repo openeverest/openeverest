@@ -17,6 +17,7 @@ package reconciler
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
@@ -238,6 +240,91 @@ func TestAPIServer_InstanceStatus(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), key, got))
 	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, coreCondition().Type), "core removes its own condition")
 	assert.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady))
+}
+
+// TestAPIServer_RejectedSourcesFallBack checks that monitoring sources the
+// installed Instance CRD rejects, as happens when a provider's runtime and
+// core disagree after an upgrade, do not stop the status write: the sources
+// last written are kept, or none are published, and MonitoringConfigured
+// reports the rejection.
+func TestAPIServer_RejectedSourcesFallBack(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+	ctx := t.Context()
+
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = "envtest-sources-provider"
+		in.Spec.Version = "7.0"
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+	})
+	require.NoError(t, c.Create(ctx, in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{
+		provider: &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: in.Spec.ProviderRef.Name},
+		Client:   c,
+	}
+	stream := v1alpha1.LogStream{
+		Component: "engine", Kind: "mysql", PodSelector: map[string]string{controller.InstanceLabel: in.Name},
+		Container: "pxc", Types: []string{"server"}, Format: v1alpha1.LogFormatText,
+	}
+	accepted := &v1alpha1.MonitoringSources{Logs: []v1alpha1.LogStream{stream}}
+	rejected := accepted.DeepCopy()
+	rejected.Logs[0].Container = strings.Repeat("c", 64)
+	configured := func(t *testing.T, got *v1alpha1.Instance, fallback string) {
+		t.Helper()
+		cond := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured)
+		require.NotNil(t, cond)
+		assert.Equal(t, metav1.ConditionFalse, cond.Status)
+		assert.Equal(t, v1alpha1.ReasonMonitoringSourcesRejected, cond.Reason)
+		assert.Contains(t, cond.Message, fallback)
+		assert.Contains(t, cond.Message, "logs[0].container")
+	}
+
+	// The first publication is rejected: there is nothing to keep.
+	in.Status.Version = "7.0.1"
+	in.Status.Monitoring = &v1alpha1.InstanceMonitoringStatus{Sources: rejected.DeepCopy()}
+	err := r.applyStatus(ctx, in)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	require.NoError(t, r.applyStatusWithoutRejectedSources(ctx, &pass{in: in, now: time.Now()}, err))
+	got := &v1alpha1.Instance{}
+	require.NoError(t, c.Get(ctx, key, got))
+	assert.Equal(t, "7.0.1", got.Status.Version, "the rest of the status is written")
+	require.NotNil(t, got.Status.Monitoring)
+	assert.Nil(t, got.Status.Monitoring.Sources)
+	configured(t, got, "publishing none")
+
+	// Sources the CRD accepts are published as usual.
+	in.Status.Monitoring.Sources = accepted.DeepCopy()
+	meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionMonitoringConfigured)
+	require.NoError(t, r.applyStatus(ctx, in))
+	require.NoError(t, c.Get(ctx, key, got))
+	assert.Equal(t, accepted, got.Status.Monitoring.Sources)
+	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionMonitoringConfigured))
+
+	// Rejected ones leave the published ones in place.
+	stored := *got.Status.DeepCopy()
+	in.Status.Version = "7.0.2"
+	in.Status.Monitoring.Sources = rejected.DeepCopy()
+	err = r.applyStatus(ctx, in)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	require.NoError(t, r.applyStatusWithoutRejectedSources(ctx, &pass{in: in, stored: stored, now: time.Now()}, err))
+	require.NoError(t, c.Get(ctx, key, got))
+	assert.Equal(t, "7.0.2", got.Status.Version, "the rest of the status is written")
+	assert.Equal(t, accepted, got.Status.Monitoring.Sources)
+	configured(t, got, "keeping the previously published ones")
+
+	// A status that is invalid for another reason is not retried.
+	in.Status.Monitoring.Sources = accepted.DeepCopy()
+	in.Status.Conditions = append(in.Status.Conditions, metav1.Condition{
+		Type: v1alpha1.ConditionReady, Status: "Maybe", Reason: "Invalid", LastTransitionTime: metav1.Now(),
+	})
+	err = r.applyStatus(ctx, in)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	err = r.applyStatusWithoutRejectedSources(ctx, &pass{in: in, stored: stored, now: time.Now()}, err)
+	require.True(t, apierrors.IsInvalid(err), "%v", err)
+	assert.Nil(t, in.Status.Monitoring.Sources, "both fallbacks were tried")
 }
 
 // TestAPIServer_InstanceStatusDefaults checks that an Instance no provider

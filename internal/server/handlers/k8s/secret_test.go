@@ -96,7 +96,7 @@ func TestCreateSecret(t *testing.T) {
 				log:           zap.NewNop().Sugar(),
 			}
 
-			result, err := handler.CreateSecret(ctx, "", namespace, tt.secret)
+			result, err := handler.CreateSecret(ctx, ServedClusterName, namespace, tt.secret)
 
 			require.NoError(t, err)
 			assert.Contains(t, tt.secret.Labels, "openeverest.io/managed")
@@ -146,7 +146,7 @@ func TestCreateSecretDropsOwnerReferencesFinalizersAndCounts(t *testing.T) {
 		StringData: map[string]string{"token": "glsa_token"},
 	}
 
-	_, err := handler.CreateSecret(ctx, "", namespace, secret)
+	_, err := handler.CreateSecret(ctx, ServedClusterName, namespace, secret)
 	require.NoError(t, err)
 
 	stored := &corev1.Secret{}
@@ -238,7 +238,7 @@ func TestGetSecret(t *testing.T) {
 				log:           zap.NewNop().Sugar(),
 			}
 
-			result, err := handler.GetSecret(ctx, "", namespace, tt.secret.Name)
+			result, err := handler.GetSecret(ctx, ServedClusterName, namespace, tt.secret.Name)
 
 			if tt.expectedError != "" {
 				require.ErrorContains(t, err, tt.expectedError)
@@ -310,7 +310,7 @@ func TestPatchSecret(t *testing.T) {
 			"data": {"orgID": null},
 			"stringData": {"token": "new"}
 		}`)
-		result, err := handler.PatchSecret(ctx, "", namespace, "pmm-credentials", patch)
+		result, err := handler.PatchSecret(ctx, ServedClusterName, namespace, "pmm-credentials", patch)
 		require.NoError(t, err)
 		assert.Nil(t, result.Data)
 		assert.Nil(t, result.StringData)
@@ -334,10 +334,10 @@ func TestPatchSecret(t *testing.T) {
 			return []byte(`{"metadata": {"resourceVersion": "` + current + `"}, "stringData": {"token": "` + token + `"}}`)
 		}
 
-		_, err := handler.PatchSecret(ctx, "", namespace, "pmm-credentials", patch("new"))
+		_, err := handler.PatchSecret(ctx, ServedClusterName, namespace, "pmm-credentials", patch("new"))
 		require.NoError(t, err)
 
-		_, err = handler.PatchSecret(ctx, "", namespace, "pmm-credentials", patch("newer"))
+		_, err = handler.PatchSecret(ctx, ServedClusterName, namespace, "pmm-credentials", patch("newer"))
 		require.True(t, k8serrors.IsConflict(err), "a stale resourceVersion must be refused, got %v", err)
 		assert.Equal(t, []byte("new"), get(t, c, "pmm-credentials").Data["token"])
 	})
@@ -346,7 +346,7 @@ func TestPatchSecret(t *testing.T) {
 		t.Parallel()
 
 		handler, c := newHandler(stored("pmm-credentials", labels))
-		_, err := handler.PatchSecret(ctx, "", namespace, "pmm-credentials", []byte(`{"stringData": {"token": "new"}}`))
+		_, err := handler.PatchSecret(ctx, ServedClusterName, namespace, "pmm-credentials", []byte(`{"stringData": {"token": "new"}}`))
 		require.ErrorIs(t, err, ErrInvalidRequest)
 		require.ErrorContains(t, err, "metadata.resourceVersion is required")
 		assert.Equal(t, []byte("old"), get(t, c, "pmm-credentials").Data["token"])
@@ -357,7 +357,7 @@ func TestPatchSecret(t *testing.T) {
 
 		handler, c := newHandler(stored("unmanaged", map[string]string{common.OpenEverestManagedLabel: "true"}))
 		current := get(t, c, "unmanaged").ResourceVersion
-		_, err := handler.PatchSecret(ctx, "", namespace, "unmanaged",
+		_, err := handler.PatchSecret(ctx, ServedClusterName, namespace, "unmanaged",
 			[]byte(`{"metadata": {"resourceVersion": "`+current+`"}, "stringData": {"token": "new"}}`),
 		)
 		require.True(t, k8serrors.IsNotFound(err), "got %v", err)
@@ -369,7 +369,7 @@ func TestPatchSecret(t *testing.T) {
 		t.Parallel()
 
 		handler, _ := newHandler()
-		_, err := handler.PatchSecret(ctx, "", namespace, "missing",
+		_, err := handler.PatchSecret(ctx, ServedClusterName, namespace, "missing",
 			[]byte(`{"metadata": {"resourceVersion": "1"}, "stringData": {"token": "new"}}`),
 		)
 		require.True(t, k8serrors.IsNotFound(err), "got %v", err)
@@ -595,7 +595,7 @@ func TestListSecrets(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			result, err := handler.ListSecrets(ctx, "", namespace, tt.filter)
+			result, err := handler.ListSecrets(ctx, ServedClusterName, namespace, tt.filter)
 			require.NoError(t, err)
 
 			names := make([]string, 0, len(result.Items))
@@ -747,21 +747,21 @@ func TestSecretResponsesShowOnlyTheView(t *testing.T) {
 		"create": func(t *testing.T) any {
 			t.Helper()
 			h, _ := newHandler(t)
-			res, err := h.CreateSecret(ctx, "", namespace, applied())
+			res, err := h.CreateSecret(ctx, ServedClusterName, namespace, applied())
 			require.NoError(t, err)
 			return res
 		},
 		"get": func(t *testing.T) any {
 			t.Helper()
 			h, _ := newHandler(t, applied())
-			res, err := h.GetSecret(ctx, "", namespace, "pmm-credentials")
+			res, err := h.GetSecret(ctx, ServedClusterName, namespace, "pmm-credentials")
 			require.NoError(t, err)
 			return res
 		},
 		"list": func(t *testing.T) any {
 			t.Helper()
 			h, _ := newHandler(t, applied())
-			res, err := h.ListSecrets(ctx, "", namespace, handlers.SecretFilter{})
+			res, err := h.ListSecrets(ctx, ServedClusterName, namespace, handlers.SecretFilter{})
 			require.NoError(t, err)
 			require.Len(t, res.Items, 1)
 			return res
@@ -769,7 +769,7 @@ func TestSecretResponsesShowOnlyTheView(t *testing.T) {
 		"patch": func(t *testing.T) any {
 			t.Helper()
 			h, version := newHandler(t, applied())
-			res, err := h.PatchSecret(ctx, "", namespace, "pmm-credentials",
+			res, err := h.PatchSecret(ctx, ServedClusterName, namespace, "pmm-credentials",
 				[]byte(`{"metadata": {"resourceVersion": "`+version+`"}, "stringData": {"token": "glsa_rotated"}}`),
 			)
 			require.NoError(t, err)
@@ -914,13 +914,13 @@ func TestSecretVerbsByManager(t *testing.T) {
 				return s
 			}
 
-			got, err := handler.GetSecret(ctx, "", namespace, secret.Name)
+			got, err := handler.GetSecret(ctx, ServedClusterName, namespace, secret.Name)
 			assertErr(t, tt.get, err)
 			if tt.get == nil {
 				assert.Equal(t, tt.owners, got.OwnerReferences, "owner references are shown")
 			}
 
-			list, err := handler.ListSecrets(ctx, "", namespace, handlers.SecretFilter{})
+			list, err := handler.ListSecrets(ctx, ServedClusterName, namespace, handlers.SecretFilter{})
 			require.NoError(t, err)
 			if tt.get == nil {
 				require.Len(t, list.Items, 1, "listed, since it can be read")
@@ -930,7 +930,7 @@ func TestSecretVerbsByManager(t *testing.T) {
 			}
 
 			version := stored(t).ResourceVersion
-			_, err = handler.PatchSecret(ctx, "", namespace, secret.Name,
+			_, err = handler.PatchSecret(ctx, ServedClusterName, namespace, secret.Name,
 				[]byte(`{"metadata": {"resourceVersion": "`+version+`"}, "stringData": {"token": "glsa_new"}}`),
 			)
 			assertErr(t, tt.patch, err)
@@ -940,7 +940,7 @@ func TestSecretVerbsByManager(t *testing.T) {
 			}
 			assert.Equal(t, want, string(stored(t).Data["token"]))
 
-			err = handler.DeleteSecret(ctx, "", namespace, secret.Name)
+			err = handler.DeleteSecret(ctx, ServedClusterName, namespace, secret.Name)
 			assertErr(t, tt.deleted, err)
 			err = c.Get(ctx, ctrlclient.ObjectKeyFromObject(secret), &corev1.Secret{})
 			if tt.deleted == nil {
@@ -963,7 +963,7 @@ func TestDeleteSecretNotFound(t *testing.T) {
 		log: zap.NewNop().Sugar(),
 	}
 
-	err := handler.DeleteSecret(context.Background(), "", "test-namespace", "missing")
+	err := handler.DeleteSecret(context.Background(), ServedClusterName, "test-namespace", "missing")
 	require.True(t, k8serrors.IsNotFound(err), "got %v", err)
 }
 
@@ -997,17 +997,17 @@ func TestUnlabelledSecretAnswersAsMissing(t *testing.T) {
 
 	verbs := map[string]func(h *k8sHandler) error{
 		"get": func(h *k8sHandler) error {
-			_, err := h.GetSecret(ctx, "", namespace, "db-credentials")
+			_, err := h.GetSecret(ctx, ServedClusterName, namespace, "db-credentials")
 			return err
 		},
 		"patch": func(h *k8sHandler) error {
-			_, err := h.PatchSecret(ctx, "", namespace, "db-credentials",
+			_, err := h.PatchSecret(ctx, ServedClusterName, namespace, "db-credentials",
 				[]byte(`{"metadata": {"resourceVersion": "1"}, "stringData": {"password": "new"}}`),
 			)
 			return err
 		},
 		"delete": func(h *k8sHandler) error {
-			return h.DeleteSecret(ctx, "", namespace, "db-credentials")
+			return h.DeleteSecret(ctx, ServedClusterName, namespace, "db-credentials")
 		},
 	}
 

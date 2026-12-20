@@ -12,7 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { TestWrapper } from 'utils/test';
 import type {
   Component,
@@ -23,25 +30,53 @@ import {
   FormMode,
   GroupType,
 } from 'components/ui-generator/ui-generator.types';
+import { keyValueRow } from 'components/ui-generator/test-fixtures/key-value-row.fixture';
 import type { Instance, Provider } from 'shared-types/api.types';
 import { preprocessSchema } from 'components/ui-generator/utils/preprocess/preprocess-schema';
 import { Messages } from 'components/ui-generator/api-providers/data-source-field/data-source-field.messages';
 import { Messages as ProvidersMessages } from 'components/ui-generator/api-providers/providers.messages';
 import SectionEditModal from './section-edit-modal';
 
-const { mutate, storageClasses } = vi.hoisted(() => {
+const { mutate, mutationOptions, storageClasses } = vi.hoisted(() => {
   const storageClassesResult: {
     data?: { metadata: { name: string }; provisioner: string }[];
   } = {};
-  return { mutate: vi.fn(), storageClasses: storageClassesResult };
+  return {
+    mutate: vi.fn(),
+    mutationOptions: {
+      current: undefined as
+        | {
+            onError?: (error: unknown) => void;
+            suppressForbiddenNotifications?: boolean;
+          }
+        | undefined,
+    },
+    storageClasses: storageClassesResult,
+  };
 });
 
 vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => storageClasses,
 }));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  isOperationReviewAvailable: () => true,
+  useOperationReview: () => ({
+    answerKind: 'scope',
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
 
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
-  useUpdateDbInstanceWithConflictRetry: () => ({ mutate }),
+  useUpdateDbInstanceWithConflictRetry: (
+    _instance: unknown,
+    options: typeof mutationOptions.current
+  ) => {
+    mutationOptions.current = options;
+    return { mutate };
+  },
 }));
 
 const makeNumber = (
@@ -57,6 +92,56 @@ const makeNumber = (
   }) as Component;
 
 describe('SectionEditModal CEL validation', () => {
+  it('shows the structured 403 returned by the update mutation', async () => {
+    const sections: Record<string, Section> = {
+      resources: {
+        label: 'Resources',
+        components: {
+          replicas: makeNumber('spec.components.engine.replicas', 'Replicas'),
+        },
+      },
+    };
+    const instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: { components: { engine: { replicas: 3 } } },
+    } as unknown as Instance;
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="resources"
+          sections={sections}
+          instance={instance}
+          provider={{ spec: {} } as Provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    const error = new AxiosError('Forbidden', '403', undefined, undefined, {
+      data: {
+        reason: 'Forbidden',
+        causes: [
+          {
+            reason: 'MissingPermission',
+            field: 'spec.components.engine.replicas',
+            message: 'You cannot save replicas.',
+          },
+        ],
+      },
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+    act(() => mutationOptions.current?.onError?.(error));
+
+    expect(await screen.findByText('You cannot save replicas.')).toBeVisible();
+    expect(mutationOptions.current?.suppressForbiddenNotifications).toBe(true);
+  });
+
   it('revalidates config servers CEL when number of nodes changes', async () => {
     const sections: Record<string, Section> = {
       resources: {
@@ -312,6 +397,160 @@ describe('SectionEditModal toggleable group', () => {
     expect(mutate.mock.calls[0][0].spec).toEqual({ other: 'kept' });
   });
 });
+
+describe('SectionEditModal map field', () => {
+  it('keeps the saved map of a map field the edit mode hides', async () => {
+    mutate.mockClear();
+    const { sections } = preprocessSchema({
+      replicaSet: {
+        sections: {
+          advanced: {
+            label: 'Advanced',
+            components: {
+              labels: {
+                uiType: FieldType.Map,
+                path: 'spec.labels',
+                fieldParams: { label: 'Labels' },
+                itemTemplate: keyValueRow(),
+                // Set on create only.
+                modes: { [FormMode.Edit]: { uiType: FieldType.Hidden } },
+              },
+              replicas: makeNumber('spec.replicas', 'Replicas'),
+            },
+          },
+        },
+      },
+    }).replicaSet;
+
+    const instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: { labels: { team: 'db' }, replicas: 3 },
+    } as unknown as Instance;
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="advanced"
+          sections={sections}
+          instance={instance}
+          provider={{ spec: {} } as Provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    fireEvent.change(screen.getByLabelText('Replicas'), {
+      target: { value: '5' },
+    });
+    const saveButton = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].spec).toEqual({
+      labels: { team: 'db' },
+      replicas: 5,
+    });
+  });
+});
+
+describe.each<[string, Component, string]>([
+  [
+    'map',
+    {
+      uiType: FieldType.Map,
+      path: 'spec.labels',
+      fieldParams: { label: 'Labels' },
+      itemTemplate: keyValueRow(),
+    },
+    'Key 1',
+  ],
+  [
+    'list',
+    {
+      uiType: FieldType.List,
+      path: 'spec.args',
+      fieldParams: { label: 'Arguments' },
+      itemTemplate: { uiType: FieldType.Text },
+    },
+    'Value 1',
+  ],
+])(
+  'SectionEditModal with a %s the instance holds no value for',
+  (_, field, input) => {
+    const { sections } = preprocessSchema({
+      replicaSet: {
+        sections: { advanced: { label: 'Advanced', components: { field } } },
+      },
+    }).replicaSet;
+    const instance: Instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        providerRef: { name: 'psmdb' },
+        topology: { type: 'replicaSet' },
+      },
+    };
+    const provider: Provider = { metadata: { name: 'psmdb' }, spec: {} };
+
+    const renderModal = () => {
+      const onClose = vi.fn();
+      render(
+        <TestWrapper>
+          <SectionEditModal
+            sectionKey="advanced"
+            sections={sections}
+            instance={instance}
+            provider={provider}
+            namespace="ns"
+            onClose={onClose}
+            onSuccess={vi.fn()}
+          />
+        </TestWrapper>
+      );
+      return onClose;
+    };
+
+    // A click outside closes the dialog only while the form is unchanged.
+    const clickOutside = () => {
+      const outside = document.querySelector('.MuiDialog-container');
+      if (!outside) throw new Error('The dialog is not open');
+      fireEvent.mouseDown(outside);
+      fireEvent.click(outside);
+    };
+
+    it('opens unchanged with its empty row, and saves the instance as it is', async () => {
+      mutate.mockClear();
+      const onClose = renderModal();
+
+      expect(screen.getByRole('textbox', { name: input })).toHaveValue('');
+
+      const saveButton = screen.getByTestId('form-dialog-save');
+      await waitFor(() => expect(saveButton).toBeEnabled());
+      fireEvent.click(saveButton);
+      await waitFor(() => expect(mutate).toHaveBeenCalled());
+      expect(mutate.mock.calls[0][0].spec).toEqual(instance.spec);
+
+      clickOutside();
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it('counts as changed once the user types in the row', async () => {
+      const onClose = renderModal();
+
+      fireEvent.change(screen.getByRole('textbox', { name: input }), {
+        target: { value: 'team' },
+      });
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: input })).toHaveValue('team')
+      );
+
+      clickOutside();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  }
+);
 
 describe('SectionEditModal dataSource field disabled on edit', () => {
   const { sections } = preprocessSchema({

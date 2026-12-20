@@ -20,7 +20,11 @@ import (
 )
 
 func (h *k8sHandler) ListNamespaces(ctx context.Context, cluster string) ([]string, error) {
-	nsList, err := h.kubeConnector.GetDBNamespaces(ctx)
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	nsList, err := kc.GetDBNamespaces(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to GetDBNamespaces: %w", err)
 	}

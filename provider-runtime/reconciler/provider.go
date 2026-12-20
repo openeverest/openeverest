@@ -94,6 +94,7 @@ type ProviderReconciler struct {
 	legacyFieldManager string
 
 	tracker          tracker
+	startupGate      startupGateOptions
 	problemDeadline  time.Duration
 	progressDeadline time.Duration
 	clock            func() time.Time         // time.Now unless a test sets it
@@ -132,6 +133,7 @@ type reconcilerOptions struct {
 	admissionCertDir   string // set by WithAdmission
 	problemDeadline    time.Duration
 	progressDeadline   time.Duration
+	startupGate        startupGateOptions
 }
 
 // WithProblemDeadline sets how long a problem that may clear by itself, such
@@ -314,6 +316,7 @@ func newReconciler(ctx context.Context, p providerAdapter, opts ...ReconcilerOpt
 		legacyFieldManager: defaultFieldManager(mgr.GetConfig().UserAgent),
 		problemDeadline:    options.problemDeadline,
 		progressDeadline:   options.progressDeadline,
+		startupGate:        options.startupGate,
 		Client:             mgr.GetClient(),
 	}
 
@@ -366,20 +369,27 @@ func (r *ProviderReconciler) GetManager() ctrl.Manager {
 }
 
 // Start starts the reconciler and server (blocking).
+//
+// The server starts first. A build of the provider that the installed
+// OpenEverest does not support then waits, alive and unready, until it does,
+// before the manager starts the controllers and the webhook and metrics
+// servers; a build with the contract version that last started is not
+// held, so a restart never waits. Start returns nil when ctx is done while
+// the build waits, as it does when ctx is done after the manager started.
 func (r *ProviderReconciler) Start(ctx context.Context) error {
 	if err := r.startServer(ctx); err != nil {
 		return err
 	}
+	if !r.awaitCompatibleCore(ctx) {
+		return nil
+	}
 	return r.manager.Start(ctx)
 }
 
-// StartWithSignalHandler starts the reconciler and server with OS signal handling.
+// StartWithSignalHandler starts the reconciler and server with OS signal
+// handling, as Start does.
 func (r *ProviderReconciler) StartWithSignalHandler() error {
-	ctx := ctrl.SetupSignalHandler()
-	if err := r.startServer(ctx); err != nil {
-		return err
-	}
-	return r.manager.Start(ctx)
+	return r.Start(ctrl.SetupSignalHandler())
 }
 
 func (r *ProviderReconciler) setup() error {
@@ -430,6 +440,14 @@ func (r *ProviderReconciler) setup() error {
 		// Engines that mirror a storage's Secrets re-mirror on any change.
 		b.WatchesMetadata(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.instancesForBackupStorageSecret),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
+		)
+		b.Watches(&backupv1alpha1.Backup{},
+			handler.EnqueueRequestsFromMapFunc(instanceForBackup),
+			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
+		)
+		b.Watches(&backupv1alpha1.Restore{},
+			handler.EnqueueRequestsFromMapFunc(instanceForRestore),
 			builder.WithPredicates(predicate.ResourceVersionChangedPredicate{}),
 		)
 	}
@@ -571,6 +589,29 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 	if ok, err := r.checkSpec(ctx, p, inCtx); !ok {
 		return err
 	}
+	blocked, err := r.stopBlockedByOperation(ctx, p.in)
+	if err != nil {
+		return err
+	}
+	if blocked != "" {
+		p.stoppingFor(blocked)
+		observeCtx, err := r.syncContext(ctx, p)
+		if err != nil {
+			return err
+		}
+		backupStorages, volumeSnapshot, err := r.judgeBackupConfiguration(observeCtx, p.in)
+		if err != nil {
+			return err
+		}
+		p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
+		if err := r.observe(ctx, p, observeCtx, p.storedLabelledComponents()); err != nil {
+			return err
+		}
+		// Observation reports the engine, while this pass still waits for the
+		// operation to finish before it asks the provider to stop it.
+		p.stoppingFor(blocked)
+		return nil
+	}
 	syncCtx, err := r.syncContext(ctx, p)
 	if err != nil {
 		return err
@@ -579,7 +620,7 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 		return err
 	}
 
-	return r.observe(ctx, p, syncCtx)
+	return r.observe(ctx, p, syncCtx, syncCtx.LabelledComponents())
 }
 
 // checkReferents reports whether the objects the Instance names exist and
@@ -718,19 +759,19 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 	}
 
 	// A pass that merely held a tripped action succeeds trivially; resetting
-	// then would un-trip the breaker and restart the failure bursts.
-	if !syncCtx.MaintenanceBreakerHeld() {
+	// then would un-trip the breaker and restart the failure bursts. Neither
+	// does a pass of a stopped Instance, which holds every action before
+	// the breaker is consulted, prove that an approved action now works.
+	if !syncCtx.MaintenanceBreakerHeld() && !in.StopRequested() {
 		r.breaker.reset(client.ObjectKeyFromObject(in))
 	}
-	backupStorages, err := r.judgedBackupStorages(syncCtx, in)
+	backupStorages, volumeSnapshot, err := r.judgeBackupConfiguration(syncCtx, in)
 	if err != nil {
-		log.FromContext(ctx).Error(err, "Judging the backup storages failed")
-
 		return false, err
 	}
-	p.backupStorages = backupStorages
+	p.backupStorages, p.volumeSnapshot = backupStorages, volumeSnapshot
 	if r.isBackupProvider() {
-		setBackupConfigured(p, backupStorages)
+		setBackupConfigured(p, backupStorages, volumeSnapshot)
 	}
 
 	// Flush the actions Context.RequestMaintenance held during Sync. The
@@ -752,6 +793,12 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 	if controller.IsWaitError(err) {
 		logger.Info("Sync waiting", "reason", err.Error())
 		p.wait(err)
+		switch {
+		case in.StopRequested():
+			p.transitioningFor(v1alpha1.ReasonStopping, p.message)
+		case lifecycleStarting(in):
+			p.transitioningFor(v1alpha1.ReasonStarting, p.message)
+		}
 
 		return nil
 	}
@@ -783,7 +830,12 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 
 // observe asks the provider what it observes about the engine and records
 // what the runtime observes itself.
-func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *controller.Context) error {
+func (r *ProviderReconciler) observe(
+	ctx context.Context,
+	p *pass,
+	syncCtx *controller.Context,
+	labelled []string,
+) error {
 	logger := log.FromContext(ctx)
 	in := p.in
 
@@ -791,11 +843,10 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 	status, err := r.provider.Status(syncCtx)
 	if err != nil {
 		logger.Error(err, "Status computation failed")
-
 		return err
 	}
-	p.reported(ctx, status)
-	labelled := syncCtx.LabelledComponents()
+	status, lifecycleReason := stopAwareStatus(in, status)
+	p.reported(ctx, status, lifecycleReason)
 	p.state.labelled = sets.New(labelled...)
 	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.now))
 	p.podsObserved = true
@@ -814,7 +865,7 @@ func (r *ProviderReconciler) observe(ctx context.Context, p *pass, syncCtx *cont
 		}
 	}
 	if reports || r.isBackupProvider() {
-		setBackupStatus(in, p.backupStorages, reported)
+		setBackupStatus(in, p.backupStorages, p.volumeSnapshot, reported)
 	}
 
 	// Freeze the effective bundle name in status so it remains stable across
@@ -1094,6 +1145,9 @@ func (r *ProviderReconciler) reconcileConnectionSecret(
 	now := metav1.Now()
 
 	if status.ConnectionDetails.IsEmpty() {
+		if status.Stopped {
+			return nil
+		}
 		if status.Converged {
 			setCondition(in, v1alpha1.ConditionConnectionDetailsReady, metav1.ConditionFalse,
 				"NotReported", "Provider did not report connection details", now)
@@ -1225,7 +1279,11 @@ func flushPendingMaintenance(syncCtx *controller.Context, in *v1alpha1.Instance)
 	if len(pending) > 0 {
 		reason := v1alpha1.ReasonAwaitingApproval
 		message := fmt.Sprintf("%d action(s) require approval to proceed", len(pending))
-		if syncCtx.MaintenanceBreakerHeld() {
+		switch {
+		case syncCtx.MaintenanceStopHeld():
+			reason = v1alpha1.ReasonStopped
+			message = fmt.Sprintf("%d action(s) held while the instance is stopped; they are evaluated again once it starts", len(pending))
+		case syncCtx.MaintenanceBreakerHeld():
 			reason = v1alpha1.ReasonRetriesExhausted
 			message = fmt.Sprintf(
 				"%d action(s) held; an approved action kept failing and is no longer retried — change spec.maintenance.approved (set it to the pending action's token, or clear and re-set it) to retry",

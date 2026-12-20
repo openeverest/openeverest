@@ -65,7 +65,7 @@ func TestK8s_StorageClasses(t *testing.T) {
 	t.Run("list returns every storage class as stored", func(t *testing.T) {
 		t.Parallel()
 
-		list, err := h.ListStorageClasses(context.Background(), "prod")
+		list, err := h.ListStorageClasses(context.Background(), ServedClusterName)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 2)
 		byName := make(map[string]storagev1.StorageClass, len(list.Items))
@@ -86,7 +86,7 @@ func TestK8s_StorageClasses(t *testing.T) {
 	t.Run("get returns the named storage class", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := h.GetStorageClass(context.Background(), "prod", "local-path")
+		got, err := h.GetStorageClass(context.Background(), ServedClusterName, "local-path")
 		require.NoError(t, err)
 		assert.Equal(t, "local-path", got.Name)
 		assert.Equal(t, "rancher.io/local-path", got.Provisioner)
@@ -95,7 +95,7 @@ func TestK8s_StorageClasses(t *testing.T) {
 	t.Run("get of a missing storage class is not found", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := h.GetStorageClass(context.Background(), "prod", "does-not-exist")
+		_, err := h.GetStorageClass(context.Background(), ServedClusterName, "does-not-exist")
 		require.Error(t, err)
 		assert.True(t, k8serrors.IsNotFound(err))
 	})

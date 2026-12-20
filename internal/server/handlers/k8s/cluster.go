@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -17,9 +18,10 @@ package k8s
 
 import (
 	"context"
-	"fmt"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // ListClusters returns a list of clusters.
@@ -38,17 +40,21 @@ func (h *k8sHandler) ListClusters(ctx context.Context) (*api.ClusterList, error)
 	return clustersList, nil
 }
 
+// ServedClusterName is the name of the only cluster this server serves: the
+// Kubernetes cluster it runs in.
+const ServedClusterName = common.LocalClusterName
+
 // GetCluster returns a cluster by name.
 func (h *k8sHandler) GetCluster(ctx context.Context, name string) (*api.Cluster, error) {
 	// For now, we only support a single cluster, which is the Kubernetes
 	// cluster where Everest is running. When we add support for multiple
 	// clusters, this will need to be updated.
-	if name != "main" {
-		return nil, fmt.Errorf("cluster not found: %s", name)
+	if name != ServedClusterName {
+		return nil, handlers.NewClusterNotFound(name)
 	}
 
 	return &api.Cluster{
-		Name:   "main",
+		Name:   ServedClusterName,
 		Server: "https://kubernetes.default.svc",
 	}, nil
 }

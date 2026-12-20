@@ -23,6 +23,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
 // GetRestore returns a specific restore.
@@ -36,7 +37,7 @@ func (e *EverestServer) GetRestore(c echo.Context, cluster string, namespace str
 }
 
 // CreateRestore creates a new restore.
-func (e *EverestServer) CreateRestore(c echo.Context, cluster string, namespace string) error {
+func (e *EverestServer) CreateRestore(c echo.Context, cluster string, namespace string, _ api.CreateRestoreParams) error {
 	restore := &backupv1alpha1.Restore{}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
@@ -58,7 +59,7 @@ func (e *EverestServer) CreateRestore(c echo.Context, cluster string, namespace 
 }
 
 // DeleteRestore deletes a restore.
-func (e *EverestServer) DeleteRestore(c echo.Context, cluster string, namespace string, restore string) error {
+func (e *EverestServer) DeleteRestore(c echo.Context, cluster string, namespace string, restore string, _ api.DeleteRestoreParams) error {
 	if err := e.handler.DeleteRestore(c.Request().Context(), cluster, namespace, restore); err != nil {
 		e.l.Errorf("DeleteRestore failed: %v", err)
 		return err

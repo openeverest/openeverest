@@ -17,11 +17,17 @@ import { generateFieldId } from './generate-field-id';
 import { getComponentTargetPaths } from '../preprocess/normalized-component';
 import { walkLeafComponents } from '../schema-walker';
 
-export const buildSectionFieldMap = (
+export interface SectionFieldRegistry {
+  fieldToStep: Record<string, string>;
+  targetToField: Record<string, string>;
+}
+
+export const buildSectionFieldRegistry = (
   sections: { [key: string]: Section },
   sectionsOrder: string[] | undefined
-): Record<string, string> => {
-  const map: Record<string, string> = {};
+): SectionFieldRegistry => {
+  const fieldToStep: Record<string, string> = {};
+  const targetToField: Record<string, string> = {};
 
   const orderedKeys = sectionsOrder || Object.keys(sections);
   orderedKeys.forEach((sectionKey) => {
@@ -30,31 +36,36 @@ export const buildSectionFieldMap = (
 
     walkLeafComponents(section.components, ({ component, generatedName }) => {
       const targetPaths = getComponentTargetPaths(component);
+      const registeredField = generateFieldId(component, generatedName);
 
       if (targetPaths.length > 0) {
         targetPaths.forEach((path) => {
           if (!path || typeof path !== 'string') return;
-
-          map[path] = sectionKey;
-          // Register ALL intermediate path prefixes so that Zod errors at parent
-          // nodes (e.g. when a nested object is undefined on topology switch) still
-          // map to the correct step, rather than falling back to the top-level key
-          // which may belong to a completely different step.
+          targetToField[path] = registeredField;
+          fieldToStep[path] = sectionKey;
           const parts = path.split('.');
           for (let i = 1; i < parts.length; i++) {
             const prefix = parts.slice(0, i).join('.');
-            if (!(prefix in map)) {
-              map[prefix] = sectionKey;
+            if (!(prefix in fieldToStep)) {
+              fieldToStep[prefix] = sectionKey;
             }
           }
         });
-
-        // For multipath fields RHF stores value under generated ID, so errors can
-        // be reported using this source field name as well.
-        map[generateFieldId(component, generatedName)] = sectionKey;
+        targetToField[registeredField] = registeredField;
+        fieldToStep[registeredField] = sectionKey;
       }
     });
   });
 
-  return map;
+  return { fieldToStep, targetToField };
 };
+
+export const buildSectionTargetFieldMap = (
+  sections: { [key: string]: Section },
+  sectionsOrder: string[] | undefined
+) => buildSectionFieldRegistry(sections, sectionsOrder).targetToField;
+
+export const buildSectionFieldMap = (
+  sections: { [key: string]: Section },
+  sectionsOrder: string[] | undefined
+) => buildSectionFieldRegistry(sections, sectionsOrder).fieldToStep;

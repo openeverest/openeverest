@@ -43,6 +43,10 @@ func (h *validateHandler) CreateConfigMap(ctx context.Context, cluster, namespac
 		return nil, errors.Join(ErrInvalidRequest, fmt.Errorf("missing %s label", common.OpenEverestProviderLabel))
 	}
 
+	if !readsCluster(cluster) {
+		return h.next.CreateConfigMap(ctx, cluster, namespace, configMap)
+	}
+
 	// Fetch the provider for validation.
 	provider, err := h.kubeConnector.GetProvider(ctx, ctrlclient.ObjectKey{Name: providerName})
 	if err != nil {
