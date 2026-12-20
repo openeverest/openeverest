@@ -79,17 +79,20 @@ type v1Resource struct {
 	v2 string
 	// gone says why v2 has no equivalent.
 	gone string
+	// checked are the actions v1 checks on it, nil for create, read,
+	// update and delete.
+	checked []string
 }
 
 // v1Resources returns v1's RBAC resources.
 func v1Resources() []v1Resource {
 	return []v1Resource{
-		{name: v1Namespaces, v2: rbac.ResourceNamespaces},
-		{name: v1DatabaseEngines, namespaced: true, v2: rbac.ResourceProviders},
+		{name: v1Namespaces, v2: rbac.ResourceNamespaces, checked: []string{rbac.ActionRead}},
+		{name: v1DatabaseEngines, namespaced: true, v2: rbac.ResourceProviders, checked: []string{rbac.ActionRead, rbac.ActionUpdate}},
 		{name: v1DatabaseClusters, namespaced: true, v2: rbac.ResourceInstances},
 		{name: v1DatabaseClusterBackups, namespaced: true, v2: rbac.ResourceBackups},
 		{name: v1DatabaseClusterRestores, namespaced: true, v2: rbac.ResourceRestores},
-		{name: v1DatabaseClusterCreds, namespaced: true, v2: rbac.ResourceInstances},
+		{name: v1DatabaseClusterCreds, namespaced: true, v2: rbac.ResourceInstances, checked: []string{rbac.ActionRead}},
 		{name: v1BackupStorages, namespaced: true, v2: rbac.ResourceBackupStorages},
 		{name: v1MonitoringInstances, namespaced: true, v2: rbac.ResourceMonitoringDestinations},
 		{name: v1PodSchedulingPolicies, gone: "v2 has no pod scheduling policies"},
@@ -110,6 +113,14 @@ func (r v1Resource) arity() int {
 // v1Actions returns the actions v1 checks.
 func v1Actions() []string {
 	return []string{rbac.ActionCreate, rbac.ActionRead, rbac.ActionUpdate, rbac.ActionDelete}
+}
+
+// checks returns the actions v1 checks on r.
+func (r v1Resource) checks() []string {
+	if r.checked != nil {
+		return r.checked
+	}
+	return v1Actions()
 }
 
 // policyLine is a line of a v1 policy.
@@ -214,6 +225,9 @@ type outcome struct {
 	grants []grant
 	// changes are what the user should know about grants.
 	changes []string
+	// lost are what v1 allowed and the grants don't, when the rule is
+	// translated but not all of it.
+	lost []string
 	// drop says why the rule is kept as a comment, when it is.
 	drop string
 	// redundant is set when a rule kept as a comment loses nothing.
@@ -231,7 +245,8 @@ type translation struct {
 	text    string
 	dropped []lineNote
 	changed []lineNote
-	// starActions is set when a '*' action was kept as it is.
+	// starActions is set when a '*' action was expanded into the actions
+	// it allowed in v1.
 	starActions bool
 }
 
@@ -254,15 +269,21 @@ type translator struct {
 //     doesn't have is kept as a comment;
 //   - the '*' resource, which v2 also has but which would grant every
 //     resource v2 added, becomes the v1 resources it covered, one by one;
-//   - an action pattern becomes the actions v1 checks that it matches, and
-//     one that matches them all becomes '*', except on instances, where
-//     v2's '*' also allows reading the credentials, which v1 granted on a
+//   - an action pattern becomes the actions v1 checks that it matches, one
+//     by one, and one that matches them all also allows read-events. It
+//     never becomes '*', which in v2 allows every action v2 has or adds
+//     later: on instances, reading the credentials, which v1 granted on a
 //     resource of its own;
+//   - on database-engines, only read is kept: v1's update upgraded an
+//     engine's operator in one namespace, and v2's providers are
+//     cluster-wide;
 //   - a rule that matched nothing in v1, or that v2's grammar can't express,
 //     such as one with two '*' in a segment, is kept as a comment.
 //
 // v2 also checks grants v1 didn't have, mostly reads of the classes an
-// object names. They are added next to the rule that needs them.
+// object names. They are added next to the rule that needs them, on
+// Secrets only as far as the rule names its objects: create, update and
+// delete on the Secrets a wildcard matches would reach other credentials.
 //
 // translatePolicy fails on a policy v1 rejects. Comments, empty lines and
 // role assignments are kept as written.
@@ -306,14 +327,38 @@ func (t *translator) translate(l policyLine) {
 	for _, c := range o.changes {
 		t.result.changed = append(t.result.changed, lineNote{line: l, message: c})
 	}
+	for _, c := range o.lost {
+		t.result.dropped = append(t.result.dropped, lineNote{line: l, message: c})
+	}
+	t.addFor(l, o.grants)
+}
+
+// addFor writes, after the grants a v1 rule l became, the grants v2 also
+// checks for what they allow and that aren't written yet, and notes them
+// and those it withholds.
+func (t *translator) addFor(l policyLine, grants []grant) {
 	var added []addition
-	for _, g := range o.grants {
-		for _, a := range additions(g) {
+	var withheld []string
+	for _, g := range grants {
+		adds, notAdded := additions(g)
+		for _, a := range adds {
 			if !t.emitted[a.grant] {
 				t.emitted[a.grant] = true
 				added = append(added, a)
 			}
 		}
+		for _, n := range notAdded {
+			if !slices.Contains(withheld, n.String()) {
+				withheld = append(withheld, n.String())
+			}
+		}
+	}
+	if len(withheld) > 0 {
+		t.result.dropped = append(t.result.dropped, lineNote{line: l, message: fmt.Sprintf(
+			"not added %s: on a wildcard object they would cover every labelled Secret it matches, monitoring credentials and CA bundles"+
+				" included, so only read and use are added; grant the Secrets this subject must create, update or delete by hand",
+			strings.Join(quoteAll(withheld), ", "),
+		)})
 	}
 	if len(added) == 0 {
 		return
@@ -372,10 +417,11 @@ func (t *translator) translateEveryResource(resources []v1Resource, subject stri
 		case ro.drop == "":
 			o.grants = append(o.grants, ro.grants...)
 			o.changes = append(o.changes, ro.changes...)
+			o.lost = append(o.lost, ro.lost...)
 		case r.gone != "":
 			gone = append(gone, r.name)
-		case r.name == v1DatabaseClusterCreds:
-			// Without read, the rule covered no credentials.
+		case len(intersect(actions, r.checks())) == 0:
+			// The rule covered no action v1 checks on r.
 		default:
 			partial = append(partial, r.name+": "+ro.drop)
 		}
@@ -416,12 +462,18 @@ func (t *translator) translateResource(r v1Resource, subject string, actions, se
 	default:
 		objects = []string{localCluster + "/" + segments[0] + "/" + segments[1]}
 	}
-	v2Actions, change := t.v2Actions(r, actions)
+	v2Actions, change, lost := t.v2Actions(r, actions)
 	if len(v2Actions) == 0 {
-		return outcome{drop: "v1 checks only read on " + v1DatabaseClusterCreds}
+		if lost != "" {
+			return outcome{drop: lost}
+		}
+		return outcome{drop: fmt.Sprintf("v1 checks only %s on %s", strings.Join(r.checks(), " and "), r.name)}
 	}
 	if change != "" {
 		o.changes = append(o.changes, change)
+	}
+	if lost != "" {
+		o.lost = append(o.lost, lost)
 	}
 	for _, object := range objects {
 		for _, action := range v2Actions {
@@ -432,25 +484,66 @@ func (t *translator) translateResource(r v1Resource, subject string, actions, se
 }
 
 // v2Actions returns the v2 actions of a rule on r that allows actions,
-// the v1 actions its pattern matches.
-func (t *translator) v2Actions(r v1Resource, actions []string) ([]string, string) {
+// the v1 actions its pattern matches; what to note about them; and what v1
+// allowed that they don't. They are never '*': in v2, '*' also allows
+// every action v2 adds, now or later.
+func (t *translator) v2Actions(r v1Resource, actions []string) ([]string, string, string) {
 	all := len(actions) == len(v1Actions())
-	switch {
-	case r.name == v1DatabaseClusterCreds:
-		if slices.Contains(actions, rbac.ActionRead) {
-			return []string{rbac.ActionReadConnection}, ""
-		}
-		return nil, ""
-	case r.name == v1DatabaseClusters && all:
-		return append(v1Actions(), rbac.ActionReadEvents), fmt.Sprintf("every action became %s and %s: on instances, v2's '*' also allows %s, which v1 granted on %s",
-			strings.Join(v1Actions(), ", "), rbac.ActionReadEvents, rbac.ActionReadConnection, v1DatabaseClusterCreds,
-		)
-	case all:
-		t.result.starActions = true
-		return []string{rbac.ActionAll}, ""
-	default:
-		return actions, ""
+	checked := intersect(actions, r.checks())
+	if len(checked) == 0 {
+		return nil, "", ""
 	}
+	switch r.name {
+	case v1DatabaseClusterCreds:
+		return []string{rbac.ActionReadConnection}, "", ""
+	case v1DatabaseEngines:
+		var out []string
+		if slices.Contains(checked, rbac.ActionRead) {
+			out = append(out, rbac.ActionRead)
+			if all {
+				t.result.starActions = true
+				out = append(out, rbac.ActionReadEvents)
+			}
+		}
+		var lost string
+		if slices.Contains(checked, rbac.ActionUpdate) {
+			lost = fmt.Sprintf("v1's update on %s upgraded an engine's operator in a namespace; v2 has no such action, and its providers are"+
+				" cluster-wide and installed with Helm, so only read is kept",
+				v1DatabaseEngines,
+			)
+		}
+		return out, "", lost
+	}
+	if !all {
+		return checked, "", ""
+	}
+	t.result.starActions = true
+	out := append(slices.Clone(checked), rbac.ActionReadEvents)
+	if r.name == v1DatabaseClusters {
+		return out, fmt.Sprintf("every action became %s: on instances, v2's '*' also allows %s, which v1 granted on %s",
+			strings.Join(out, ", "), rbac.ActionReadConnection, v1DatabaseClusterCreds,
+		), ""
+	}
+	return out, "", ""
+}
+
+// intersect returns the values of a that are in b, in a's order.
+func intersect(a, b []string) []string {
+	var out []string
+	for _, v := range a {
+		if slices.Contains(b, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func quoteAll(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		out = append(out, fmt.Sprintf("%q", v))
+	}
+	return out
 }
 
 // providerObjects returns the objects of the v2 providers that take over
@@ -564,13 +657,15 @@ type addition struct {
 	why   string
 }
 
-// additions returns the grants v2 also checks for what g allows.
-func additions(g grant) []addition {
+// additions returns the grants v2 also checks for what g allows, and
+// those it checks but that aren't added, on Secrets a wildcard matches.
+func additions(g grant) ([]addition, []grant) {
 	read := func(resource, why string) addition {
 		return addition{grant: grant{subject: g.subject, resource: resource, action: rbac.ActionRead, object: localCluster + "/*"}, why: why}
 	}
-	writes := g.action == rbac.ActionCreate || g.action == rbac.ActionUpdate || g.action == rbac.ActionAll
+	writes := g.action == rbac.ActionCreate || g.action == rbac.ActionUpdate
 	var out []addition
+	var withheld []grant
 	switch g.resource {
 	case rbac.ResourceInstances:
 		if writes {
@@ -580,48 +675,59 @@ func additions(g grant) []addition {
 			)
 		}
 	case rbac.ResourceBackups:
-		if g.action == rbac.ActionCreate || g.action == rbac.ActionAll {
+		if g.action == rbac.ActionCreate {
 			out = append(out, read(rbac.ResourceBackupClasses, "v2 checks it when a backup names a backup class, which v1 didn't have"))
 		}
 	case rbac.ResourceBackupStorages:
 		if writes {
 			out = append(out, read(rbac.ResourceBackupStorageClasses, "v2 checks it when a backup storage names its class, which v1 didn't have"))
 		}
-		out = append(out, credentials(g, "backup storage")...)
+		adds, w := credentials(g, "backup storage")
+		out, withheld = append(out, adds...), w
 	case rbac.ResourceMonitoringDestinations:
 		if writes {
 			out = append(out, read(rbac.ResourceMonitoringClasses, "v2 checks it when a monitoring destination names its class, which v1 didn't have"))
 		}
-		out = append(out, credentials(g, "monitoring destination")...)
+		adds, w := credentials(g, "monitoring destination")
+		out, withheld = append(out, adds...), w
 	}
-	return out
+	return out, withheld
 }
 
 // credentials returns the grants on Secrets that g, on a kind of object
-// that takes credentials, needs in v2. v1 took the credentials inline;
-// v2 keeps them in a labelled Secret the client writes and the object
-// references, so creating or changing such an object needs the Secret
-// too. The grants are on the same object, which for a v1 object carried
-// over is its own Secret, but they also cover any labelled Secret that
-// matches it.
-func credentials(g grant, kind string) []addition {
+// that takes credentials, needs in v2, and those it needs but that aren't
+// added. v1 took the credentials inline; v2 keeps them in a labelled
+// Secret the client writes and the object references, so creating or
+// changing such an object needs the Secret too. The grants are on the same
+// object, which for a v1 object carried over is its own Secret. On a
+// wildcard object they would cover every labelled Secret it matches,
+// monitoring credentials and CA bundles included, so there only read and
+// use are added, which is what it takes to keep pointing the objects at
+// their Secrets; create, update and delete are withheld.
+func credentials(g grant, kind string) ([]addition, []grant) {
 	var actions []string
 	switch g.action {
-	case rbac.ActionAll:
-		actions = []string{rbac.ActionAll}
 	case rbac.ActionCreate, rbac.ActionUpdate:
 		actions = []string{g.action, rbac.ActionRead, rbac.ActionUse}
 	case rbac.ActionDelete:
 		actions = []string{rbac.ActionDelete}
 	}
-	why := fmt.Sprintf("v2 keeps a %s's credentials in a Secret the client writes and the %s references, where v1 took them inline;"+
-		" the grant covers every labelled Secret its object matches", kind, kind,
-	)
-	out := make([]addition, 0, len(actions))
-	for _, action := range actions {
-		out = append(out, addition{grant: grant{subject: g.subject, resource: rbac.ResourceSecrets, action: action, object: g.object}, why: why})
+	why := fmt.Sprintf("v2 keeps a %s's credentials in a Secret the client writes and the %s references, where v1 took them inline", kind, kind)
+	wildcard := strings.Contains(g.object, "*")
+	if wildcard {
+		why += "; on a wildcard object only read and use, which cover every labelled Secret it matches"
 	}
-	return out
+	out := make([]addition, 0, len(actions))
+	var withheld []grant
+	for _, action := range actions {
+		s := grant{subject: g.subject, resource: rbac.ResourceSecrets, action: action, object: g.object}
+		if wildcard && action != rbac.ActionRead && action != rbac.ActionUse {
+			withheld = append(withheld, s)
+			continue
+		}
+		out = append(out, addition{grant: s, why: why})
+	}
+	return out, withheld
 }
 
 // convertRBAC converts the RBAC ConfigMap: its keys are copied, and its
@@ -655,7 +761,8 @@ func convertRBAC(ctx context.Context, in Input, res *Result) (*corev1.ConfigMap,
 	}
 	if t.starActions {
 		res.Changed = append(res.Changed, Note{Object: object, Field: policyField, Message: fmt.Sprintf(
-			"a '*' action also allows %s in v2, which reads the lifecycle events of the objects the rule covers; v1 had no such events", rbac.ActionReadEvents,
+			"a '*' action became the actions it allowed in v1, one by one, and %s, which reads the lifecycle events of the objects the rule"+
+				" covers and which v1 didn't have; v2's '*' would also allow every action v2 adds later", rbac.ActionReadEvents,
 		)})
 	}
 	for _, d := range validation.Dropped {

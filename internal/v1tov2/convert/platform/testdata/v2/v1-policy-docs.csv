@@ -7,8 +7,10 @@
 # and the g lines are added.
 
 # Admin role for a single namespace.
-p, role:namespaceAadmin, namespaces, *, main/namespace-a
-p, role:namespaceAadmin, providers, *, main/*
+p, role:namespaceAadmin, namespaces, read, main/namespace-a
+p, role:namespaceAadmin, namespaces, read-events, main/namespace-a
+p, role:namespaceAadmin, providers, read, main/*
+p, role:namespaceAadmin, providers, read-events, main/*
 p, role:namespaceAadmin, instances, create, main/namespace-a/*
 p, role:namespaceAadmin, instances, read, main/namespace-a/*
 p, role:namespaceAadmin, instances, update, main/namespace-a/*
@@ -17,14 +19,31 @@ p, role:namespaceAadmin, instances, read-events, main/namespace-a/*
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:namespaceAadmin, storage-classes, read, main/*
 p, role:namespaceAadmin, backup-classes, read, main/*
-p, role:namespaceAadmin, backups, *, main/namespace-a/*
-p, role:namespaceAadmin, restores, *, main/namespace-a/*
+p, role:namespaceAadmin, backups, create, main/namespace-a/*
+p, role:namespaceAadmin, backups, read, main/namespace-a/*
+p, role:namespaceAadmin, backups, update, main/namespace-a/*
+p, role:namespaceAadmin, backups, delete, main/namespace-a/*
+p, role:namespaceAadmin, backups, read-events, main/namespace-a/*
+p, role:namespaceAadmin, restores, create, main/namespace-a/*
+p, role:namespaceAadmin, restores, read, main/namespace-a/*
+p, role:namespaceAadmin, restores, update, main/namespace-a/*
+p, role:namespaceAadmin, restores, delete, main/namespace-a/*
+p, role:namespaceAadmin, restores, read-events, main/namespace-a/*
 p, role:namespaceAadmin, instances, read-connection, main/namespace-a/*
-p, role:namespaceAadmin, backup-storages, *, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, create, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, read, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, update, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, delete, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, read-events, main/namespace-a/*
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:namespaceAadmin, backup-storage-classes, read, main/*
-p, role:namespaceAadmin, secrets, *, main/namespace-a/*
-p, role:namespaceAadmin, monitoring-destinations, *, main/namespace-a/*
+p, role:namespaceAadmin, secrets, read, main/namespace-a/*
+p, role:namespaceAadmin, secrets, use, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, create, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, read, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, update, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, delete, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, read-events, main/namespace-a/*
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:namespaceAadmin, monitoring-classes, read, main/*
 # everest-v1-to-v2: v2 has no load balancer configs
@@ -60,7 +79,8 @@ p, role:readonlywithcreds, instances, read-connection, main/*/*
 # p, role:readonlywithcreds, pod-scheduling-policies, read, *
 
 # Database admin role with read access to certain resources.
-p, role:dbadmin, namespaces, *, main/*
+p, role:dbadmin, namespaces, read, main/*
+p, role:dbadmin, namespaces, read-events, main/*
 p, role:dbadmin, providers, read, main/*
 p, role:dbadmin, instances, create, main/*/*
 p, role:dbadmin, instances, read, main/*/*
@@ -70,14 +90,23 @@ p, role:dbadmin, instances, read-events, main/*/*
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:dbadmin, storage-classes, read, main/*
 p, role:dbadmin, backup-classes, read, main/*
-p, role:dbadmin, backups, *, main/*/*
-p, role:dbadmin, restores, *, main/*/*
+p, role:dbadmin, backups, create, main/*/*
+p, role:dbadmin, backups, read, main/*/*
+p, role:dbadmin, backups, update, main/*/*
+p, role:dbadmin, backups, delete, main/*/*
+p, role:dbadmin, backups, read-events, main/*/*
+p, role:dbadmin, restores, create, main/*/*
+p, role:dbadmin, restores, read, main/*/*
+p, role:dbadmin, restores, update, main/*/*
+p, role:dbadmin, restores, delete, main/*/*
+p, role:dbadmin, restores, read-events, main/*/*
 p, role:dbadmin, instances, read-connection, main/*/*
 p, role:dbadmin, backup-storages, read, main/*/*
 p, role:dbadmin, monitoring-destinations, read, main/*/*
 
 # Database admin role for a single database.
-p, role:dbadminDatabaseA, namespaces, *, main/namespace-a
+p, role:dbadminDatabaseA, namespaces, read, main/namespace-a
+p, role:dbadminDatabaseA, namespaces, read-events, main/namespace-a
 p, role:dbadminDatabaseA, providers, read, main/*
 p, role:dbadminDatabaseA, instances, create, main/namespace-a/database-a
 p, role:dbadminDatabaseA, instances, read, main/namespace-a/database-a
@@ -87,8 +116,16 @@ p, role:dbadminDatabaseA, instances, read-events, main/namespace-a/database-a
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:dbadminDatabaseA, storage-classes, read, main/*
 p, role:dbadminDatabaseA, backup-classes, read, main/*
-p, role:dbadminDatabaseA, backups, *, main/namespace-a/database-a
-p, role:dbadminDatabaseA, restores, *, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, create, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, read, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, update, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, delete, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, read-events, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, create, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, read, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, update, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, delete, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, read-events, main/namespace-a/database-a
 p, role:dbadminDatabaseA, instances, read-connection, main/namespace-a/database-a
 p, role:dbadminDatabaseA, backup-storages, read, main/namespace-a/*
 p, role:dbadminDatabaseA, monitoring-destinations, read, main/namespace-a/*
@@ -144,7 +181,11 @@ p, role:importer, instances, read-events, main/a2/*
 p, role:importer, storage-classes, read, main/*
 p, role:importer, backup-classes, read, main/*
 p, role:importer, backup-storages, read, main/a2/*
-p, role:importer, backups, *, main/a2/*
+p, role:importer, backups, create, main/a2/*
+p, role:importer, backups, read, main/a2/*
+p, role:importer, backups, update, main/a2/*
+p, role:importer, backups, delete, main/a2/*
+p, role:importer, backups, read-events, main/a2/*
 p, role:importer, monitoring-destinations, read, main/a2/*
 # everest-v1-to-v2: v2 has no data importers
 # p, role:importer, data-importers, read, everest-percona-pxc-operator

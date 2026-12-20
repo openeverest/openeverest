@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -240,10 +241,77 @@ func TestConvertPolicy(t *testing.T) {
 		Message: `line 46, "p, role:importer, data-import-jobs, *, dev/*": v2 has no data import jobs; kept as a comment`,
 	})
 	assert.Contains(t, res.Changed, Note{
-		Object:  "ConfigMap everest-system/everest-rbac",
-		Field:   "data[policy.csv]",
-		Message: "a '*' action also allows read-events in v2, which reads the lifecycle events of the objects the rule covers; v1 had no such events",
+		Object: "ConfigMap everest-system/everest-rbac",
+		Field:  "data[policy.csv]",
+		Message: "a '*' action became the actions it allowed in v1, one by one, and read-events, which reads the lifecycle events of the objects" +
+			" the rule covers and which v1 didn't have; v2's '*' would also allow every action v2 adds later",
 	})
+}
+
+func TestConvertServerTLS(t *testing.T) {
+	t.Parallel()
+	tlsData := func() map[string][]byte {
+		return map[string][]byte{corev1.TLSCertKey: []byte("cert-5e6f"), corev1.TLSPrivateKeyKey: []byte("key-7a8b")}
+	}
+	tests := map[string]struct {
+		tls *corev1.Secret
+		// want is the name of the Secret copied, empty if none is.
+		want    string
+		changed string
+	}{
+		"from the chart's values": {
+			tls:     &corev1.Secret{ObjectMeta: helmMeta(DefaultServerTLSSecretName, nil), Data: tlsData()},
+			want:    DefaultServerTLSSecretName,
+			changed: "install v2 with server.tls.enabled=true and server.tls.secret.name=everest-server-tls, and leave the Secret out of the release",
+		},
+		"named in the chart's values": {
+			tls:     &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "a-tls", Namespace: testNamespace}, Type: corev1.SecretTypeTLS, Data: tlsData()},
+			want:    "a-tls",
+			changed: "server.tls.secret.name=a-tls",
+		},
+		"issued by cert-manager": {
+			tls: &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        DefaultServerTLSSecretName,
+					Namespace:   testNamespace,
+					Annotations: map[string]string{"cert-manager.io/certificate-name": DefaultServerTLSSecretName},
+				},
+				Type: corev1.SecretTypeTLS,
+				Data: tlsData(),
+			},
+			changed: "cert-manager issues it for the Certificate everest-server-tls, so it is left as it is",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			in := testInput("g, admin, role:admin\n")
+			in.ServerTLS = tt.tls
+			res, err := Convert(t.Context(), in)
+			require.NoError(t, err)
+			names := make([]string, 0, len(res.Secrets))
+			for _, s := range res.Secrets {
+				names = append(names, s.Name)
+			}
+			assert.IsNonDecreasing(t, names)
+			require.Len(t, res.Changed, 1)
+			assert.Contains(t, res.Changed[0].Message, tt.changed)
+			assertNoSecretValue(t, fmt.Sprint(res.Changed))
+			if tt.want == "" {
+				assert.Len(t, res.Secrets, 3)
+				return
+			}
+			require.Len(t, res.Secrets, 4)
+			i := slices.Index(names, tt.want)
+			require.GreaterOrEqual(t, i, 0)
+			got := res.Secrets[i]
+			assert.Equal(t, tt.tls.Type, got.Type)
+			assert.Equal(t, tt.tls.Data, got.Data)
+			assert.Equal(t, testNamespace, got.Namespace)
+			assert.Empty(t, got.Labels)
+			assert.Equal(t, map[string]string{"helm.sh/resource-policy": "keep"}, got.Annotations)
+		})
+	}
 }
 
 func TestConvertErrors(t *testing.T) {
@@ -254,7 +322,16 @@ func TestConvertErrors(t *testing.T) {
 	}{
 		"no namespace": {
 			change: func(in *Input) { in.Namespace = "" },
-			err:    "the system namespace is required",
+			err:    `the system namespace is "", not everest-system: v1 hashes passwords with the UID of everest-system wherever it runs, so v2 must run in everest-system`,
+		},
+		"another system namespace": {
+			change: func(in *Input) {
+				in.Namespace = "everest"
+				for _, s := range []*corev1.Secret{in.Accounts, in.JWT, in.Blocklist} {
+					s.Namespace = "everest"
+				}
+			},
+			err: `the system namespace is "everest", not everest-system: v1 hashes passwords with the UID of everest-system wherever it runs, so v2 must run in everest-system`,
 		},
 		"another namespace": {
 			change: func(in *Input) { in.JWT.Namespace = "everest" },
@@ -277,6 +354,21 @@ func TestConvertErrors(t *testing.T) {
 		"no policy": {
 			change: func(in *Input) { delete(in.RBAC.Data, PolicyKey) },
 			err:    "the ConfigMap everest-system/everest-rbac has no key policy.csv, which v1 requires",
+		},
+		"a server certificate without a key": {
+			change: func(in *Input) {
+				in.ServerTLS = &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: DefaultServerTLSSecretName},
+					Data:       map[string][]byte{corev1.TLSCertKey: []byte("cert-5e6f")},
+				}
+			},
+			err: "the Secret everest-system/everest-server-tls has no key tls.key",
+		},
+		"a server certificate in another namespace": {
+			change: func(in *Input) {
+				in.ServerTLS = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: DefaultServerTLSSecretName, Namespace: "everest"}}
+			},
+			err: "Secret everest-server-tls is in namespace everest, not in the system namespace everest-system: v2 must run in the namespace v1 runs in",
 		},
 		"a policy v1 rejects": {
 			change: func(in *Input) { in.RBAC.Data[PolicyKey] = "p, role:dev, database-clusters, read, */*\n" },

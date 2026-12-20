@@ -12,12 +12,25 @@ p, role:team-a, instances, read-events, main/team-a/*
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:team-a, storage-classes, read, main/*
 p, role:team-a, backup-classes, read, main/*
-p, role:team-a, backups, *, main/team-a/*
-p, role:team-a, restores, *, main/team-a/*
-p, role:team-a, backup-storages, *, main/team-a/*
+p, role:team-a, backups, create, main/team-a/*
+p, role:team-a, backups, read, main/team-a/*
+p, role:team-a, backups, update, main/team-a/*
+p, role:team-a, backups, delete, main/team-a/*
+p, role:team-a, backups, read-events, main/team-a/*
+p, role:team-a, restores, create, main/team-a/*
+p, role:team-a, restores, read, main/team-a/*
+p, role:team-a, restores, update, main/team-a/*
+p, role:team-a, restores, delete, main/team-a/*
+p, role:team-a, restores, read-events, main/team-a/*
+p, role:team-a, backup-storages, create, main/team-a/*
+p, role:team-a, backup-storages, read, main/team-a/*
+p, role:team-a, backup-storages, update, main/team-a/*
+p, role:team-a, backup-storages, delete, main/team-a/*
+p, role:team-a, backup-storages, read-events, main/team-a/*
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:team-a, backup-storage-classes, read, main/*
-p, role:team-a, secrets, *, main/team-a/*
+p, role:team-a, secrets, read, main/team-a/*
+p, role:team-a, secrets, use, main/team-a/*
 p, role:team-a, monitoring-destinations, read, main/team-a/*
 p, role:team-a, instances, read, main/*/shared
 g, team-a-developers, role:team-a
@@ -33,7 +46,6 @@ p, role:auditor, instances, read-connection, main/*/*
 p, role:auditor, backup-storages, read, main/*/*
 p, role:auditor, monitoring-destinations, read, main/*/*
 p, role:auditor, namespaces, read, main/*
-p, role:writer, providers, create, main/*
 p, role:writer, instances, create, main/prod/*
 p, role:writer, backups, create, main/prod/*
 p, role:writer, restores, create, main/prod/*
@@ -43,7 +55,6 @@ p, role:writer, monitoring-destinations, create, main/prod/*
 p, role:writer, storage-classes, read, main/*
 p, role:writer, backup-classes, read, main/*
 p, role:writer, backup-storage-classes, read, main/*
-p, role:writer, secrets, create, main/prod/*
 p, role:writer, secrets, read, main/prod/*
 p, role:writer, secrets, use, main/prod/*
 p, role:writer, monitoring-classes, read, main/*
@@ -84,19 +95,22 @@ g, dave, role:mysql
 p, role:backup-operator, backup-storages, create, main/prod/s3-*
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:backup-operator, backup-storage-classes, read, main/*
-p, role:backup-operator, secrets, create, main/prod/s3-*
 p, role:backup-operator, secrets, read, main/prod/s3-*
 p, role:backup-operator, secrets, use, main/prod/s3-*
 p, role:backup-operator, backup-storages, update, main/prod/s3-*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
-p, role:backup-operator, secrets, update, main/prod/s3-*
 p, role:backup-operator, backup-storages, delete, main/prod/s3-*
-# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
-p, role:backup-operator, secrets, delete, main/prod/s3-*
-p, role:backup-operator, monitoring-destinations, *, main/prod/pmm
+p, role:backup-operator, monitoring-destinations, create, main/prod/pmm
+p, role:backup-operator, monitoring-destinations, read, main/prod/pmm
+p, role:backup-operator, monitoring-destinations, update, main/prod/pmm
+p, role:backup-operator, monitoring-destinations, delete, main/prod/pmm
+p, role:backup-operator, monitoring-destinations, read-events, main/prod/pmm
 # everest-v1-to-v2: added: v2 also checks these for what the rules above allow
 p, role:backup-operator, monitoring-classes, read, main/*
-p, role:backup-operator, secrets, *, main/prod/pmm
+p, role:backup-operator, secrets, create, main/prod/pmm
+p, role:backup-operator, secrets, read, main/prod/pmm
+p, role:backup-operator, secrets, use, main/prod/pmm
+p, role:backup-operator, secrets, update, main/prod/pmm
+p, role:backup-operator, secrets, delete, main/prod/pmm
 g, erin, role:backup-operator
 
 # Users named directly, including one only an IdP knows.

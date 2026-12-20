@@ -104,11 +104,26 @@ func subjects(policy string) []string {
 	return out
 }
 
+// assertNoActionAll checks that no rule of policy grants v2's '*' action,
+// which would also allow every action v2 adds later.
+func assertNoActionAll(t *testing.T, policy string) {
+	t.Helper()
+	for line := range strings.SplitSeq(policy, "\n") {
+		values := strings.Split(line, ",")
+		if len(values) == 5 && strings.TrimSpace(values[0]) == "p" { //nolint:mnd // p, subject, resource, action and object
+			assert.NotEqual(t, rbac.ActionAll, strings.TrimSpace(values[3]), "the translation grants v2's '*': %s", line)
+		}
+	}
+}
+
 // TestTranslatedPolicyAllowsWhatV1Allowed checks, for every subject of each
 // test policy, that v2's authorizer answers each request as v1's enforcer
-// answers the v1 request it corresponds to; that the grants added for v2
-// are held by exactly the subjects v1 allowed what they are for; and that
-// the resources v2 added are left to role:admin.
+// answers the v1 request it corresponds to, for the actions v1 checks;
+// that the actions v1 never checked are left to role:admin; that the
+// grants added for v2 are held by exactly the subjects v1 allowed what
+// they are for, except create, update and delete on Secrets, which no one
+// gets that v1 didn't allow to write the storage; and that the resources
+// v2 added are left to role:admin.
 func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 	t.Parallel()
 	namespaces := []string{"dev", "prod", "team-a", "namespace-a", "a2", "alice", "everest"}
@@ -132,6 +147,7 @@ func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 			require.NoError(t, err)
 			v1 := v1Enforcer(t, policy)
 			v2 := v2Authorizer(t, got.text)
+			assertNoActionAll(t, got.text)
 
 			for _, subject := range subjects(policy) {
 				v1Allows := func(resource, action, object string) bool {
@@ -153,6 +169,13 @@ func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 					}
 					assert.Equal(t, want, got, "%s: %s %s %s", subject, resource, action, object)
 				}
+				noWider := func(v1Allowed bool, resource, action, object string) {
+					t.Helper()
+					assert.False(t, v2Allows(resource, action, object) && !v1Allowed, "%s: v2 allows %s %s %s, which v1 didn't", subject, resource, action, object)
+				}
+				roles, err := v1.GetImplicitRolesForUser(subject)
+				require.NoError(t, err)
+				admin := slices.Contains(roles, common.EverestAdminRole)
 				anyV1 := func(resources, actions []string) bool {
 					for _, ns := range namespaces {
 						for _, n := range names {
@@ -170,8 +193,9 @@ func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 				writes := []string{rbac.ActionCreate, rbac.ActionUpdate}
 
 				for _, ns := range namespaces {
-					for _, action := range v1Actions() {
-						same(v1Allows(v1Namespaces, action, ns), rbac.ResourceNamespaces, action, localCluster+"/"+ns)
+					same(v1Allows(v1Namespaces, rbac.ActionRead, ns), rbac.ResourceNamespaces, rbac.ActionRead, localCluster+"/"+ns)
+					for _, action := range []string{rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete} {
+						same(admin, rbac.ResourceNamespaces, action, localCluster+"/"+ns)
 					}
 					for _, n := range names {
 						object := ns + "/" + n
@@ -191,21 +215,24 @@ func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 							}
 							return false
 						}
-						same(storage(rbac.ActionCreate), rbac.ResourceSecrets, rbac.ActionCreate, v2Object)
 						same(storage(writes...), rbac.ResourceSecrets, rbac.ActionRead, v2Object)
 						same(storage(writes...), rbac.ResourceSecrets, rbac.ActionUse, v2Object)
-						same(storage(rbac.ActionUpdate), rbac.ResourceSecrets, rbac.ActionUpdate, v2Object)
-						same(storage(rbac.ActionDelete), rbac.ResourceSecrets, rbac.ActionDelete, v2Object)
+						// Only on the storages a rule names: see TestTranslatePolicy.
+						noWider(admin || storage(rbac.ActionCreate), rbac.ResourceSecrets, rbac.ActionCreate, v2Object)
+						noWider(admin || storage(rbac.ActionUpdate), rbac.ResourceSecrets, rbac.ActionUpdate, v2Object)
+						noWider(admin || storage(rbac.ActionDelete), rbac.ResourceSecrets, rbac.ActionDelete, v2Object)
 					}
 				}
 
 				for engine, provider := range testProviders() {
-					for _, action := range v1Actions() {
-						inAny := false
-						for _, ns := range namespaces {
-							inAny = inAny || v1Allows(v1DatabaseEngines, action, ns+"/"+engine.OperatorName())
-						}
-						same(inAny, rbac.ResourceProviders, action, localCluster+"/"+provider)
+					inAny := false
+					for _, ns := range namespaces {
+						inAny = inAny || v1Allows(v1DatabaseEngines, rbac.ActionRead, ns+"/"+engine.OperatorName())
+					}
+					same(inAny, rbac.ResourceProviders, rbac.ActionRead, localCluster+"/"+provider)
+					// v1's update upgraded an engine's operator, which v2 has no action for.
+					for _, action := range []string{rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete} {
+						same(admin, rbac.ResourceProviders, action, localCluster+"/"+provider)
 					}
 				}
 
@@ -216,9 +243,6 @@ func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 				same(anyV1([]string{v1BackupStorages}, writes), rbac.ResourceBackupStorageClasses, rbac.ActionRead, localCluster+"/s3")
 				same(anyV1([]string{v1MonitoringInstances}, writes), rbac.ResourceMonitoringClasses, rbac.ActionRead, localCluster+"/pmm")
 
-				roles, err := v1.GetImplicitRolesForUser(subject)
-				require.NoError(t, err)
-				admin := slices.Contains(roles, common.EverestAdminRole)
 				for _, r := range []rbac.Request{
 					{Resource: rbac.ResourceConfigMaps, Action: rbac.ActionRead, Object: localCluster + "/dev/orders"},
 					{Resource: rbac.ResourceInstancePresets, Action: rbac.ActionRead, Object: localCluster + "/dev/small"},

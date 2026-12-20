@@ -14,22 +14,30 @@
 
 // Package platform converts the platform state OpenEverest v1 keeps in its
 // system namespace into what v2 reads there, under the same names: the
-// accounts, the key sessions are signed with and the sessions users logged
-// out of, copied as they are; the settings, copied as they are; and the
-// RBAC policy, translated to v2's resources and objects.
+// accounts, the key sessions are signed with, the sessions users logged
+// out of and the server's TLS certificate, copied as they are; the
+// settings, copied as they are; and the RBAC policy, translated to v2's
+// resources and objects.
 //
-// v2 must run in the namespace v1 ran in, the very same namespace object:
-// account passwords are hashed with the namespace's UID as the salt, so in
-// a namespace created again, or another one, no password verifies.
+// v2 must run in everest-system, the very same namespace object v1 ran
+// in: v1 hashes account passwords with the UID of everest-system as the
+// salt, wherever it runs, and v2 with the UID of the namespace it runs in,
+// so in a namespace created again, or another one, no password verifies.
 //
-// The objects are meant to exist before the v2 chart is installed, so the
-// server starts with them. The chart renders the accounts, JWT, settings
-// and RBAC objects on install only, and Helm refuses to install over an
-// object it doesn't own, or adopts one it owns and writes the chart's
-// values into it: a new JWT key, the RBAC policy and settings of the
-// chart's values. Only the accounts are looked up and kept. So the objects
-// carry none of Helm's ownership metadata, and the install must leave them
-// out of the release.
+// v1's objects of the same names are still there when v2 is installed:
+// v1's chart marks them helm.sh/resource-policy: keep, so removing v1's
+// release leaves them. The results replace them, by a Get and an Update
+// that also drops v1's Helm ownership metadata, before the v2 chart is
+// installed, so the server starts with them. The chart renders the
+// accounts, JWT, settings, RBAC and server TLS objects on install only,
+// and Helm refuses to install over an object it doesn't own, or adopts one
+// it owns and writes the chart's values into it: a new JWT key and TLS
+// certificate, the RBAC policy and settings of the chart's values. Only
+// the accounts are looked up and kept. So the results carry none of Helm's
+// ownership metadata, and the install must leave them out of the release.
+// Whatever isn't there by then, v2 creates with its defaults: the server
+// creates the JWT and accounts Secrets when it starts, and the controller
+// the RBAC ConfigMap, with RBAC off, and the settings ConfigMap.
 //
 // It converts in memory only. It never writes to a cluster, and never puts
 // the value of a Secret in a note or an error.
@@ -38,9 +46,9 @@ package platform
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -51,6 +59,9 @@ import (
 )
 
 const (
+	// SystemNamespace is the namespace v1 salts account passwords with,
+	// whatever namespace it runs in, and so the one v2 must run in.
+	SystemNamespace = "everest-system"
 	// JWTKeyFile is the key of the JWT Secret that holds the private key
 	// sessions are signed with.
 	JWTKeyFile = "id_rsa"
@@ -59,12 +70,18 @@ const (
 	// EnabledKey is the key of the RBAC ConfigMap that switches RBAC on
 	// when it is "true".
 	EnabledKey = "enabled"
+	// DefaultServerTLSSecretName is the name of the server's TLS Secret
+	// when the chart's server.tls.secret.name isn't set.
+	DefaultServerTLSSecretName = "everest-server-tls"
 
 	// resourcePolicyAnnotation tells Helm to keep an object when the
 	// release that created it no longer renders it. v2's chart sets it on
 	// the objects this package produces.
 	resourcePolicyAnnotation = "helm.sh/resource-policy"
 	resourcePolicyKeep       = "keep"
+	// certManagerCertificateAnnotation names, on a Secret cert-manager
+	// issues, the Certificate it is issued for.
+	certManagerCertificateAnnotation = "cert-manager.io/certificate-name"
 	// insecurePasswordAnnotationPrefix marks, on the accounts Secret, the
 	// users whose password is still the generated one.
 	insecurePasswordAnnotationPrefix = "insecure-password/"
@@ -85,7 +102,7 @@ type Note struct {
 // An object v1 doesn't have is nil, and nothing is produced for it.
 type Input struct {
 	// Namespace is the system namespace v1 runs in, which v2 must be
-	// installed in too.
+	// installed in too. It must be SystemNamespace.
 	Namespace string
 	// Accounts is the Secret everest-accounts: the built-in users and
 	// their password hashes.
@@ -100,19 +117,24 @@ type Input struct {
 	Settings *corev1.ConfigMap
 	// RBAC is the ConfigMap everest-rbac.
 	RBAC *corev1.ConfigMap
+	// ServerTLS is the Secret the server's certificate is in, named by
+	// v1's server.tls.secret.name, DefaultServerTLSSecretName by default;
+	// nil when v1 serves plain HTTP.
+	ServerTLS *corev1.Secret
 	// Providers names the v2 Provider that takes over each v1 engine. The
 	// rules on database-engines that name engines become rules on these
 	// Providers; a rule on an engine without one is dropped.
 	Providers map[inventory.Engine]string
 }
 
-// Result is the platform state to create in v2's system namespace before
-// the v2 chart is installed, so the server finds it when it starts.
+// Result is the platform state to write in v2's system namespace before
+// the v2 chart is installed, so the server finds it when it starts. Each
+// object replaces v1's object of the same name, which v1's chart keeps.
 type Result struct {
-	// Secrets are the Secrets to create, sorted by name. They hold
+	// Secrets are the Secrets to write, sorted by name. They hold
 	// credentials, so they are never part of a report.
 	Secrets []*corev1.Secret `json:"-"`
-	// ConfigMaps are the ConfigMaps to create, sorted by name.
+	// ConfigMaps are the ConfigMaps to write, sorted by name.
 	ConfigMaps []*corev1.ConfigMap `json:"configMaps"`
 	// Dropped are the v1 settings v2 won't keep.
 	Dropped []Note `json:"dropped,omitempty"`
@@ -125,8 +147,10 @@ type Result struct {
 // can't convert at all, such as an RBAC policy v1 itself rejects, and when
 // the translated RBAC policy doesn't pass v2's own validation.
 func Convert(ctx context.Context, in Input) (*Result, error) {
-	if in.Namespace == "" {
-		return nil, errors.New("the system namespace is required")
+	if in.Namespace != SystemNamespace {
+		return nil, fmt.Errorf("the system namespace is %q, not %s: v1 hashes passwords with the UID of %s wherever it runs,"+
+			" so v2 must run in %s", in.Namespace, SystemNamespace, SystemNamespace, SystemNamespace,
+		)
 	}
 	res := &Result{}
 
@@ -151,6 +175,12 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 		}
 		res.Secrets = append(res.Secrets, copySecret(in.Namespace, s.in))
 	}
+	if in.ServerTLS != nil {
+		if err := convertServerTLS(in.Namespace, in.ServerTLS, res); err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(res.Secrets, func(a, b *corev1.Secret) int { return strings.Compare(a.Name, b.Name) })
 
 	if in.RBAC != nil {
 		if err := checkSource(in.Namespace, common.EverestRBACConfigMapName, "ConfigMap", in.RBAC.ObjectMeta); err != nil {
@@ -172,6 +202,34 @@ func Convert(ctx context.Context, in Input) (*Result, error) {
 		res.ConfigMaps = append(res.ConfigMaps, cm)
 	}
 	return res, nil
+}
+
+// convertServerTLS adds to res the copy of the server's TLS Secret s,
+// unless cert-manager issues it, and notes how to install v2 for it.
+func convertServerTLS(namespace string, s *corev1.Secret, res *Result) error {
+	if err := checkSource(namespace, s.Name, "Secret", s.ObjectMeta); err != nil {
+		return err
+	}
+	for _, key := range []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey} {
+		if _, ok := s.Data[key]; !ok {
+			return fmt.Errorf("the Secret %s/%s has no key %s", namespace, s.Name, key)
+		}
+	}
+	object := "Secret " + namespace + "/" + s.Name
+	if certificate := s.Annotations[certManagerCertificateAnnotation]; certificate != "" {
+		res.Changed = append(res.Changed, Note{Object: object, Message: fmt.Sprintf(
+			"cert-manager issues it for the Certificate %s, so it is left as it is: install v2 with server.tls.enabled=true,"+
+				" server.tls.secret.name=%s and server.tls.certificate.create=true, with v1's server.tls.certificate values",
+			certificate, s.Name,
+		)})
+		return nil
+	}
+	res.Changed = append(res.Changed, Note{Object: object, Message: fmt.Sprintf(
+		"v1 serves HTTPS with it: install v2 with server.tls.enabled=true and server.tls.secret.name=%s, and leave the Secret out of the release",
+		s.Name,
+	)})
+	res.Secrets = append(res.Secrets, copySecret(namespace, s))
+	return nil
 }
 
 // checkSource rejects an object other than the one the Input field is
