@@ -24,6 +24,8 @@ import { schema } from 'components/schedule-form-dialog/schedule-form/schedule-f
 import { scheduleModalDefaultValues } from './schedule-form-dialog.utils';
 import { ScheduleFormWrapper } from './schedule-form-wrapper';
 import { WizardMode } from 'shared-types/wizard.types';
+import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
+import { ScheduleFormFields } from './schedule-form/schedule-form.types';
 
 export const ScheduleFormDialog = () => {
   const {
@@ -33,6 +35,7 @@ export const ScheduleFormDialog = () => {
     dbInstanceInfo,
     handleClose,
     isPending,
+    submissionError,
     handleSubmit,
   } = useContext(ScheduleFormDialogContext);
 
@@ -88,12 +91,24 @@ export const ScheduleFormDialog = () => {
       size="XXL"
       dataTestId={`${mode}-scheduled-backup`}
     >
-      {mode === WizardMode.New && (
-        <Typography variant="body1">
-          {Messages.createSchedule.subhead}
-        </Typography>
+      {(methods) => (
+        <>
+          <AuthorizationFormError
+            methods={methods}
+            error={submissionError}
+            fieldPaths={Object.values(ScheduleFormFields)}
+            fieldAliases={{
+              'spec.backup.storages': ScheduleFormFields.storageLocation,
+            }}
+          />
+          {mode === WizardMode.New && (
+            <Typography variant="body1">
+              {Messages.createSchedule.subhead}
+            </Typography>
+          )}
+          <ScheduleFormWrapper />
+        </>
       )}
-      <ScheduleFormWrapper />
     </FormDialog>
   );
 };

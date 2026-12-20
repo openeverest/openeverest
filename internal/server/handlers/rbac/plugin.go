@@ -24,25 +24,6 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
-// ListPlugins returns the enabled plugins filtered by RBAC permissions.
-func (h *rbacHandler) ListPlugins(ctx context.Context, cluster string) (api.PluginDescriptorList, error) {
-	list, err := h.next.ListPlugins(ctx, cluster)
-	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListPlugins failed: %w", err), api.PluginDescriptorList{}, cluster, rbac.ActionRead, rbac.ResourcePlugins)
-	}
-	filtered := make(api.PluginDescriptorList, 0, len(list))
-	for _, p := range list {
-		object := rbac.ClusterObjectName(cluster, p.Name)
-		if err := h.enforce(ctx, rbac.ResourcePlugins, rbac.ActionRead, object); errors.Is(err, ErrInsufficientPermissions) {
-			continue
-		} else if err != nil {
-			return nil, fmt.Errorf("enforce failed: %w", err)
-		}
-		filtered = append(filtered, p)
-	}
-	return filtered, nil
-}
-
 // GetPluginContext returns the plugin context. Fetching it is not gated on a
 // per-plugin object — any authenticated user may — but the namespace list is
 // filtered to those the caller can read (namespaces/read on cluster/namespace)

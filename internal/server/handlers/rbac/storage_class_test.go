@@ -80,7 +80,7 @@ func TestRBAC_StorageClasses(t *testing.T) {
 			ctx := testUserContext(rbac.User{Subject: "bob"})
 			enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 			require.NoError(t, err)
-			h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+			h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 			list, err := h.ListStorageClasses(ctx, "prod")
 			require.NoError(t, err)

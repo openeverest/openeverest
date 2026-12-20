@@ -425,7 +425,7 @@ describe('UIGenerator - map field', () => {
     );
   });
 
-  it("shows the map's own rule under its rows, and checks it again as a value changes", async () => {
+  it("checks the map's own rule again as a value changes", async () => {
     const ruledSchema: TopologyUISchemas = {
       replicaSet: {
         sections: {
