@@ -38,17 +38,20 @@ import (
 
 // Config is how a run of the suite is set up, from the environment.
 type Config struct {
-	// Cluster is the name of the k3d cluster. E2E_CLUSTER, by default
+	// Cluster is the name of the cluster. E2E_CLUSTER, by default
 	// v1tov2-e2e.
 	Cluster string
+	// ClusterProvider makes the cluster. E2E_CLUSTER_PROVIDER, k3d (the
+	// default) or kind.
+	ClusterProvider Provider
 	// ReuseCluster reuses the cluster when it exists, and what's installed
 	// on it: every fixture is idempotent. E2E_REUSE_CLUSTER=1.
 	ReuseCluster bool
 	// KeepCluster keeps the cluster at the end of the run. E2E_KEEP_CLUSTER=1,
 	// and implied by E2E_REUSE_CLUSTER.
 	KeepCluster bool
-	// K3dArgs are extra arguments of k3d cluster create, e.g. a registry
-	// mirror. E2E_K3D_ARGS, space-separated.
+	// K3dArgs are extra arguments of `k3d cluster create` or `kind create
+	// cluster`, e.g. a registry mirror. E2E_K3D_ARGS, space-separated.
 	K3dArgs []string
 	// V1Version is the v1 release to install. E2E_V1_VERSION, by default
 	// 1.17.1.
@@ -79,17 +82,18 @@ type Config struct {
 // ConfigFromEnv reads the Config from the environment.
 func ConfigFromEnv() *Config {
 	c := &Config{
-		Cluster:      env("E2E_CLUSTER", "v1tov2-e2e"),
-		ReuseCluster: os.Getenv("E2E_REUSE_CLUSTER") == "1",
-		KeepCluster:  os.Getenv("E2E_KEEP_CLUSTER") == "1",
-		K3dArgs:      strings.Fields(os.Getenv("E2E_K3D_ARGS")),
-		V1Version:    env("E2E_V1_VERSION", "1.17.1"),
-		Source:       Source(env("E2E_SOURCE", string(SourceEverestctl))),
-		Profile:      Profile(env("E2E_PROFILE", string(ProfileFull))),
-		PMM:          os.Getenv("E2E_PMM") != "0",
-		Tool:         os.Getenv("E2E_TOOL"),
-		ToolArgs:     strings.Fields(os.Getenv("E2E_TOOL_ARGS")),
-		Artifacts:    os.Getenv("E2E_ARTIFACTS"),
+		Cluster:         env("E2E_CLUSTER", "v1tov2-e2e"),
+		ClusterProvider: Provider(env("E2E_CLUSTER_PROVIDER", string(ProviderK3d))),
+		ReuseCluster:    os.Getenv("E2E_REUSE_CLUSTER") == "1",
+		KeepCluster:     os.Getenv("E2E_KEEP_CLUSTER") == "1",
+		K3dArgs:         strings.Fields(os.Getenv("E2E_K3D_ARGS")),
+		V1Version:       env("E2E_V1_VERSION", "1.17.1"),
+		Source:          Source(env("E2E_SOURCE", string(SourceEverestctl))),
+		Profile:         Profile(env("E2E_PROFILE", string(ProfileFull))),
+		PMM:             os.Getenv("E2E_PMM") != "0",
+		Tool:            os.Getenv("E2E_TOOL"),
+		ToolArgs:        strings.Fields(os.Getenv("E2E_TOOL_ARGS")),
+		Artifacts:       os.Getenv("E2E_ARTIFACTS"),
 	}
 	if c.ReuseCluster {
 		c.KeepCluster = true

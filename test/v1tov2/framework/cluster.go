@@ -17,78 +17,75 @@ package framework
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 )
 
-// Cluster is the Kubernetes cluster the suite runs on: a k3d cluster it
-// created or reuses.
+// Cluster is the Kubernetes cluster the suite runs on: a k3d or kind
+// cluster it created or reuses.
 type Cluster struct {
-	// Name is the k3d cluster's name.
+	// Name is the cluster's name.
 	Name string
 	// Context is its kubeconfig context.
 	Context string
 	// Kubeconfig is the path of a kubeconfig with the cluster alone.
 	Kubeconfig string
+	provider   Provider
 	// Client reads and writes the cluster. It knows the built-in types;
 	// everything else is unstructured.
 	Client client.Client
 }
 
-// EnsureCluster creates the k3d cluster cfg names, or reuses it when it
-// exists and cfg.ReuseCluster is set.
+// Provider is the tool that makes the cluster.
+type Provider string
+
+const (
+	// ProviderK3d makes the cluster with k3d, for local runs.
+	ProviderK3d Provider = "k3d"
+	// ProviderKind makes the cluster with kind, for CI: the repository's
+	// containerized runners run kind but not k3d's networking.
+	ProviderKind Provider = "kind"
+)
+
+// EnsureCluster creates the cluster cfg names, or reuses it when it exists
+// and cfg.ReuseCluster is set.
 func EnsureCluster(ctx context.Context, cfg *Config) (*Cluster, error) {
-	c := &Cluster{Name: cfg.Cluster, Context: "k3d-" + cfg.Cluster}
-	exists := clusterExists(ctx, cfg.Cluster)
+	c := &Cluster{Name: cfg.Cluster, provider: cfg.ClusterProvider}
+	switch c.provider {
+	case ProviderK3d:
+		c.Context = "k3d-" + cfg.Cluster
+	case ProviderKind:
+		c.Context = "kind-" + cfg.Cluster
+	default:
+		return nil, fmt.Errorf("unknown cluster provider %q", c.provider)
+	}
+	exists := c.exists(ctx)
 	switch {
 	case exists && cfg.ReuseCluster:
-		Logf("reusing k3d cluster %s", cfg.Cluster)
+		Logf("reusing %s", c)
 	default:
 		if exists {
-			Logf("deleting k3d cluster %s", cfg.Cluster)
-			if _, err := Run(ctx, "k3d", "cluster", "delete", cfg.Cluster); err != nil {
+			if err := c.Delete(ctx); err != nil {
 				return nil, err
 			}
 		}
-		Logf("creating k3d cluster %s", cfg.Cluster)
-		args := []string{
-			"cluster", "create", cfg.Cluster, "--servers", "1", "--agents", "0",
-			"--wait", "--timeout", "300s",
-			"--kubeconfig-update-default", "--kubeconfig-switch-context=false",
-		}
-		// Keep k3d usable on a nearly full disk, and leave out Traefik,
-		// which v1 doesn't use.
-		for _, arg := range []string{
-			"--disable=traefik",
-			"--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%",
-			"--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%",
-			"--kubelet-arg=image-gc-high-threshold=99",
-			"--kubelet-arg=image-gc-low-threshold=98",
-		} {
-			args = append(args, "--k3s-arg", arg+"@server:0")
-		}
-		args = append(args, cfg.K3dArgs...)
-		if _, err := Run(ctx, "k3d", args...); err != nil {
+		Logf("creating %s", c)
+		if err := c.create(ctx, cfg); err != nil {
 			return nil, err
 		}
 	}
-	// Make sure the default kubeconfig has the context, also when reusing a
-	// cluster, and write a kubeconfig of the cluster alone, for the tools
-	// that only take a kubeconfig, such as everestctl v1.
-	if _, err := Run(ctx, "k3d", "kubeconfig", "merge", cfg.Cluster,
-		"--kubeconfig-merge-default", "--kubeconfig-switch-context=false",
-	); err != nil {
+	if err := c.writeKubeconfig(ctx); err != nil {
 		return nil, err
 	}
-	out, err := Run(ctx, "k3d", "kubeconfig", "write", cfg.Cluster)
-	if err != nil {
-		return nil, err
-	}
-	c.Kubeconfig = strings.TrimSpace(out)
 	cl, err := kube.NewClient(kube.Options{Context: c.Context})
 	if err != nil {
 		return nil, err
@@ -100,26 +97,31 @@ func EnsureCluster(ctx context.Context, cfg *Config) (*Cluster, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if c.provider == ProviderKind {
+		go c.serveLoadBalancers(ctx)
+	}
 	return c, nil
 }
 
-func clusterExists(ctx context.Context, name string) bool {
-	out, err := Run(ctx, "k3d", "cluster", "list", "--no-headers")
-	if err != nil {
-		return false
+// kubeconfigDefault returns the kubeconfig kubectl and the tool use by
+// default: the first file of $KUBECONFIG, or ~/.kube/config.
+func kubeconfigDefault() string {
+	if k := os.Getenv("KUBECONFIG"); k != "" {
+		return filepath.SplitList(k)[0]
 	}
-	for line := range strings.SplitSeq(out, "\n") {
-		if f := strings.Fields(line); len(f) > 0 && f[0] == name {
-			return true
-		}
-	}
-	return false
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".kube", "config")
 }
 
-// Delete deletes the k3d cluster.
+// Delete deletes the cluster.
 func (c *Cluster) Delete(ctx context.Context) error {
-	Logf("deleting k3d cluster %s", c.Name)
-	_, err := Run(ctx, "k3d", "cluster", "delete", c.Name)
+	Logf("deleting %s", c)
+	var err error
+	if c.provider == ProviderKind {
+		_, err = Run(ctx, "kind", "delete", "cluster", "--name", c.Name, "--kubeconfig", kubeconfigDefault())
+	} else {
+		_, err = Run(ctx, "k3d", "cluster", "delete", c.Name)
+	}
 	return err
 }
 
@@ -154,5 +156,128 @@ func (c *Cluster) Exec(ctx context.Context, namespace, pod, container string, co
 
 // String returns the cluster's name.
 func (c *Cluster) String() string {
-	return fmt.Sprintf("k3d cluster %s", c.Name)
+	return fmt.Sprintf("%s cluster %s", c.provider, c.Name)
+}
+
+func (c *Cluster) exists(ctx context.Context) bool {
+	var out string
+	var err error
+	if c.provider == ProviderKind {
+		out, err = Run(ctx, "kind", "get", "clusters")
+	} else {
+		out, err = Run(ctx, "k3d", "cluster", "list", "--no-headers")
+	}
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] == c.Name {
+			return true
+		}
+	}
+	return false
+}
+
+// kindNodeImageRe finds the node image dev/kind_config.yaml pins, so that
+// the suite runs the Kubernetes the rest of CI runs.
+var kindNodeImageRe = regexp.MustCompile(`kindest/node:\S+`)
+
+func (c *Cluster) create(ctx context.Context, cfg *Config) error {
+	if c.provider == ProviderKind {
+		args := []string{"create", "cluster", "--name", c.Name, "--wait", "300s", "--kubeconfig", kubeconfigDefault()}
+		if raw, err := os.ReadFile(filepath.Join(cfg.RepoRoot, "dev", "kind_config.yaml")); err == nil {
+			if img := kindNodeImageRe.Find(raw); img != nil {
+				args = append(args, "--image", string(img))
+			}
+		}
+		_, err := Run(ctx, "kind", append(args, cfg.K3dArgs...)...)
+		return err
+	}
+	args := []string{
+		"cluster", "create", c.Name, "--servers", "1", "--agents", "0",
+		"--wait", "--timeout", "300s",
+		"--kubeconfig-update-default", "--kubeconfig-switch-context=false",
+	}
+	// Keep k3d usable on a nearly full disk, and leave out Traefik, which v1
+	// doesn't use.
+	for _, arg := range []string{
+		"--disable=traefik",
+		"--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%",
+		"--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%",
+		"--kubelet-arg=image-gc-high-threshold=99",
+		"--kubelet-arg=image-gc-low-threshold=98",
+	} {
+		args = append(args, "--k3s-arg", arg+"@server:0")
+	}
+	_, err := Run(ctx, "k3d", append(args, cfg.K3dArgs...)...)
+	return err
+}
+
+// writeKubeconfig makes sure the default kubeconfig has the cluster's
+// context, also when reusing a cluster, and writes a kubeconfig of the
+// cluster alone, for the tools that only take a kubeconfig, such as
+// everestctl v1.
+func (c *Cluster) writeKubeconfig(ctx context.Context) error {
+	if c.provider == ProviderKind {
+		raw, err := Run(ctx, "kind", "get", "kubeconfig", "--name", c.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := Run(ctx, "kind", "export", "kubeconfig", "--name", c.Name, "--kubeconfig", kubeconfigDefault()); err != nil {
+			return err
+		}
+		// Not in the artifacts, which CI uploads.
+		c.Kubeconfig = filepath.Join(os.TempDir(), "kubeconfig-"+c.Name)
+		if err := os.WriteFile(c.Kubeconfig, []byte(raw), 0o600); err != nil {
+			return fmt.Errorf("write the kubeconfig: %w", err)
+		}
+		return nil
+	}
+	if _, err := Run(ctx, "k3d", "kubeconfig", "merge", c.Name,
+		"--kubeconfig-merge-default", "--kubeconfig-switch-context=false",
+	); err != nil {
+		return err
+	}
+	out, err := Run(ctx, "k3d", "kubeconfig", "write", c.Name)
+	if err != nil {
+		return err
+	}
+	c.Kubeconfig = strings.TrimSpace(out)
+	return nil
+}
+
+// serveLoadBalancers gives every LoadBalancer Service an address until ctx
+// ends, as k3d's service load balancer does: kind has none, and the PSMDB
+// operator waits for the address of an exposed replica set. kube-proxy
+// routes the address inside the cluster, which is all the suite needs.
+func (c *Cluster) serveLoadBalancers(ctx context.Context) {
+	next := 1
+	for {
+		var svcs corev1.ServiceList
+		if err := c.Client.List(ctx, &svcs); err == nil {
+			for i := range svcs.Items {
+				svc := &svcs.Items[i]
+				key := types.NamespacedName{Namespace: svc.Namespace, Name: svc.Name}
+				if svc.Spec.Type != corev1.ServiceTypeLoadBalancer || len(svc.Status.LoadBalancer.Ingress) > 0 {
+					continue
+				}
+				// 198.18.0.0/15 is for benchmarks (RFC 2544): no network
+				// Docker or kind make uses it.
+				ip := fmt.Sprintf("198.18.255.%d", next)
+				patch := client.MergeFrom(svc.DeepCopy())
+				svc.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: ip}}
+				if err := c.Client.Status().Patch(ctx, svc, patch); err != nil {
+					Logf("give Service %s a load balancer address: %v", key, err)
+					continue
+				}
+				Logf("gave Service %s the load balancer address %s", key, ip)
+				next = next%254 + 1
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
 }

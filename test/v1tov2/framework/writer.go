@@ -81,6 +81,32 @@ func (ws *Writers) Stop() map[string]WriterStats {
 	return out
 }
 
+// WaitWrites waits until every writer has had one more write acknowledged
+// than when it was called. Call it before a phase, so that the writers are
+// known to be writing, and after it, so that every database is known to
+// take writes again.
+func (ws *Writers) WaitWrites(ctx context.Context, timeout time.Duration) error {
+	ws.mu.Lock()
+	since := make(map[string]int, len(ws.stats))
+	for k, v := range ws.stats {
+		since[k] = v.Writes
+	}
+	ws.mu.Unlock()
+	return Eventually(ctx, timeout, time.Second, "a write to every database", func() error {
+		ws.mu.Lock()
+		defer ws.mu.Unlock()
+		for k, v := range ws.stats {
+			if v.Writes <= since[k] {
+				if v.LastError != "" {
+					return fmt.Errorf("%s takes no write: %s", k, v.LastError)
+				}
+				return fmt.Errorf("%s took no write yet", k)
+			}
+		}
+		return nil
+	})
+}
+
 func (ws *Writers) write(ctx context.Context, w *Workload, d *Database, st *WriterStats, interval time.Duration) {
 	var failingSince time.Time
 	t := time.NewTicker(interval)

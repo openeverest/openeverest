@@ -57,6 +57,8 @@ func TestAssess(t *testing.T) {
 	tool := newTool(t)
 
 	writers := framework.StartWriters(ctx, cluster, installation.Databases, 2*time.Second)
+	t.Cleanup(func() { writers.Stop() })
+	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 	res, err := tool.Run(ctx, "assess", "--json")
 	require.NoError(t, err)
 	writeArtifact(t, "assess.json", res.Stdout)
@@ -129,6 +131,7 @@ func TestAssess(t *testing.T) {
 	})
 
 	t.Run("changed nothing", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 		stats := writers.Stop()
 		for key, st := range stats {
 			t.Logf("writer %s: %d writes, %d errors", key, st.Writes, st.Errors)
