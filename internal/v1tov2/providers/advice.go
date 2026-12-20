@@ -57,7 +57,7 @@ func (s *selector) advise(e Extension, info extensionInfo, evals []evaluation) [
 		advice = s.adviseUnreachable(e, info, evals)
 	}
 	if s.pins[e] != "" {
-		advice = append(advice, fmt.Sprintf("Or pin another release of %s, or drop --provider %s to let the tool choose.", info.entry, e))
+		advice = append(advice, fmt.Sprintf("Or pin another release of %s, or drop --provider %s to let the tool choose.", info.name, e))
 	}
 	return advice
 }
@@ -76,24 +76,24 @@ func (s *selector) adviseUnreachable(e Extension, info extensionInfo, evals []ev
 	switch f := s.floors[e]; {
 	case f.Version != "":
 		advice = append(advice, fmt.Sprintf("Wait for a release of %s at %s or later, the first release adoption works with.",
-			info.entry, f.Version,
+			info.name, f.Version,
 		))
 	default:
 		if needs := f.needs(false); needs != "" {
 			advice = append(advice, fmt.Sprintf(
 				"No release of %s has the fixes adoption needs yet: %s. Wait for one, and for a version of this tool that accepts it.",
-				info.entry, needs,
+				info.name, needs,
 			))
 		}
 		if needs := f.needs(true); needs != "" {
 			advice = append(advice, fmt.Sprintf(
 				"No release of %s can help yet: this version of the tool doesn't %s. Wait for a version of the tool that does.",
-				info.entry, needs,
+				info.name, needs,
 			))
 		}
 		if len(f.Needs) == 0 {
 			advice = append(advice, fmt.Sprintf("No release of %s is adoption-ready yet. Wait for one, and for a version of this tool that accepts it.",
-				info.entry,
+				info.name,
 			))
 		}
 	}
@@ -130,22 +130,22 @@ func (s *selector) contractAdvice(info extensionInfo, evals []evaluation) string
 	case newer != nil:
 		return fmt.Sprintf(
 			"Use the everest-v1-to-v2 of OpenEverest %s or later, which %s %s needs, or wait for a release of %s built for %s.",
-			newer.release.ContractVersion, info.entry, newer.release.Version, info.entry, s.coreName(),
+			newer.release.ContractVersion, info.name, newer.release.Version, info.name, s.coreName(),
 		)
 	case runs:
 		return ""
 	case !stamped && info.stamping != "":
 		return fmt.Sprintf(
 			"Wait for a release of %s built for %s: its releases predate contract stamping, which %s adds, so none declares the OpenEverest it runs on.",
-			info.entry, s.coreName(), info.stamping,
+			info.name, s.coreName(), info.stamping,
 		)
 	case !stamped:
 		return fmt.Sprintf(
 			"Wait for a release of %s built for %s: its releases predate contract stamping, so none declares the OpenEverest it runs on.",
-			info.entry, s.coreName(),
+			info.name, s.coreName(),
 		)
 	default:
-		return fmt.Sprintf("Wait for a release of %s built for %s.", info.entry, s.coreName())
+		return fmt.Sprintf("Wait for a release of %s built for %s.", info.name, s.coreName())
 	}
 }
 
@@ -161,10 +161,10 @@ func (ev *evaluation) breaks(r Rule) bool {
 }
 
 func (s *selector) operatorAdvice(e Extension, info extensionInfo, ev evaluation) []string {
-	rel := info.entry + " " + ev.release.Version
+	rel := info.name + " " + ev.release.Version
 	if ev.operator == nil {
 		return []string{fmt.Sprintf("Wait for a release of %s whose chart bundles the %s operator in a way this tool can read; %s doesn't.",
-			info.entry, info.operator, rel,
+			info.name, info.operator, rel,
 		)}
 	}
 	op := *ev.operator
@@ -180,7 +180,7 @@ func (s *selector) operatorAdvice(e Extension, info extensionInfo, ev evaluation
 		case v.GT(op):
 			advice = append(advice, fmt.Sprintf(
 				"Wait for a release of %s that bundles the %s operator %s at %s or later: %s runs %s, newer than the %s that %s bundles, and an operator can't be downgraded.",
-				info.entry, info.operator, minorOf(v), v, where, v, op, rel,
+				info.name, info.operator, minorOf(v), v, where, v, op, rel,
 			))
 		default:
 			advice = append(advice, s.upgradeAdvice(e, info, rel, op, v, where))
@@ -203,7 +203,7 @@ func (s *selector) upgradeAdvice(e Extension, info extensionInfo, rel string, op
 			"No release of %[1]s can take over %[2]s yet: %[3]s bundles the %[4]s operator %[5]s, %[2]s runs %[6]s, no "+
 				"OpenEverest v1 release offers an operator %[3]s takes over from, and %[7]s. Wait for a version of this tool "+
 				"that accepts %[3]s: %[8]s tracks it.",
-			info.entry, where, rel, info.operator, op, v, skewPolicy(skew), operatorSkewTracking,
+			info.name, where, rel, info.operator, op, v, skewPolicy(skew), operatorSkewTracking,
 		)
 	case offer.line == lineOf(s.inst.V1Version):
 		return fmt.Sprintf(
@@ -236,12 +236,12 @@ func crVersionAdvice(info extensionInfo, eng Engine, ev evaluation) []string {
 		case minorOf(v).less(oldest):
 			advice = append(advice, fmt.Sprintf(
 				"In OpenEverest v1, upgrade the CRD version of %s from %s, in the namespace's settings; the %s operator %s that %s %s bundles manages crVersion %s.",
-				c.key(), c.CRVersion, info.operator, op, info.entry, ev.release.Version, windowString(window),
+				c.key(), c.CRVersion, info.operator, op, info.name, ev.release.Version, windowString(window),
 			))
 		default:
 			advice = append(advice, fmt.Sprintf(
 				"Wait for a release of %s whose %s operator manages crVersion %s: %s is at %s, newer than the operator %s that %s %s bundles.",
-				info.entry, info.operator, minorOf(v), c.key(), c.CRVersion, op, info.entry, ev.release.Version,
+				info.name, info.operator, minorOf(v), c.key(), c.CRVersion, op, info.name, ev.release.Version,
 			))
 		}
 	}
@@ -249,9 +249,9 @@ func crVersionAdvice(info extensionInfo, eng Engine, ev evaluation) []string {
 }
 
 func buildsAdvice(info extensionInfo, eng Engine, ev evaluation) []string {
-	rel := info.entry + " " + ev.release.Version
+	rel := info.name + " " + ev.release.Version
 	if ev.builds == nil {
-		return []string{fmt.Sprintf("Wait for a release of %s that ships a version catalog this tool can read; %s doesn't.", info.entry, rel)}
+		return []string{fmt.Sprintf("Wait for a release of %s that ships a version catalog this tool can read; %s doesn't.", info.name, rel)}
 	}
 	var advice []string
 	for _, m := range buildsMissing(eng, ev.builds) {
@@ -262,12 +262,12 @@ func buildsAdvice(info extensionInfo, eng Engine, ev evaluation) []string {
 		}
 		newer := newerBuilds(info, m.build, ev.builds)
 		if len(newer) == 0 {
-			advice = append(advice, fmt.Sprintf("Wait for a release of %s with a bundle for %s, which %s runs.", info.entry, m.build, clusters))
+			advice = append(advice, fmt.Sprintf("Wait for a release of %s with a bundle for %s, which %s runs.", info.name, m.build, clusters))
 			continue
 		}
 		advice = append(advice, fmt.Sprintf(
 			"In OpenEverest v1, upgrade %s from %s to a build %s has a bundle for (%s), or wait for a release of %s with a bundle for %s.",
-			clusters, m.build, rel, strings.Join(newer, ", "), info.entry, m.build,
+			clusters, m.build, rel, strings.Join(newer, ", "), info.name, m.build,
 		))
 	}
 	return advice

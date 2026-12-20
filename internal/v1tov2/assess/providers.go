@@ -16,7 +16,6 @@ package assess
 
 import (
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 
@@ -86,7 +85,7 @@ func chosenRelease(res *providers.Result, e inventory.Engine) *ProviderRelease {
 	if sel == nil || sel.Chosen == nil {
 		return nil
 	}
-	return &ProviderRelease{Name: path.Base(sel.Chosen.Chart), Version: sel.Chosen.Version}
+	return &ProviderRelease{Name: sel.Name, Version: sel.Chosen.Version}
 }
 
 func checkUnusedProviderPins(in *Input) []Finding {
@@ -123,10 +122,10 @@ func checkProviderRelease(in *Input, e inventory.Engine) []Finding {
 	if sel.Chosen != nil {
 		return belowFloor(sel)
 	}
-	msg := fmt.Sprintf("No release of %s can take over the %s databases. %s", sel.Entry, e, whyNot(sel))
+	msg := fmt.Sprintf("No release of %s can take over the %s databases. %s", sel.Name, e, whyNot(sel))
 	if sel.Pin != "" && len(sel.Candidates) > 0 {
 		msg = fmt.Sprintf("%s %s, pinned with --provider %s=%s, can't take over the %s databases. %s",
-			sel.Entry, sel.Pin, sel.Extension, sel.Pin, e, whyNot(sel),
+			sel.Name, sel.Pin, sel.Extension, sel.Pin, e, whyNot(sel),
 		)
 	}
 	return []Finding{blocker(NoProviderRelease, msg, remedyOf(sel, ""))}
@@ -142,7 +141,7 @@ func belowFloor(sel *providers.Selection) []Finding {
 		floor = missing(sel.Floor.Needs)
 	}
 	msg := fmt.Sprintf("%s %s, pinned with --provider %s=%s, is below the adoption-ready floor: %s.",
-		sel.Entry, sel.Chosen.Version, sel.Extension, sel.Pin, floor,
+		sel.Name, sel.Chosen.Version, sel.Extension, sel.Pin, floor,
 	)
 	return []Finding{warning(ProviderPinBelowFloor, msg, remedyProviderPinBelowFloor)}
 }
@@ -213,7 +212,7 @@ func versionRange(cs []providers.Candidate) string {
 func remedyOf(sel *providers.Selection, more string) string {
 	parts := slices.Clone(sel.Advice)
 	if len(parts) == 0 {
-		parts = append(parts, fmt.Sprintf(remedyNoProviderRelease, sel.Entry))
+		parts = append(parts, fmt.Sprintf(remedyNoProviderRelease, sel.Name))
 	}
 	if more != "" {
 		parts = append(parts, more)
@@ -300,7 +299,7 @@ func checkResourceMinimums(in *Input, db *inventory.Database) []Finding {
 	if len(has) == 0 {
 		return nil
 	}
-	msg := fmt.Sprintf("%s %s admits an engine with %s; the database has %s.", sel.Entry, version, joinAnd(admits), joinAnd(has))
+	msg := fmt.Sprintf("%s %s admits an engine with %s; the database has %s.", sel.Name, version, joinAnd(admits), joinAnd(has))
 	remedy := "In v1, raise " + joinAnd(raise) + "."
 	if !m.Storage.IsZero() && db.Storage.Size.Cmp(m.Storage) < 0 {
 		remedy += " " + remedyStorageExpansion
@@ -317,7 +316,7 @@ func checkMonitoringRelease(in *Input, db *inventory.Database) []Finding {
 		return nil
 	}
 	msg := fmt.Sprintf("The database is monitored with MonitoringConfig %s, and no release of %s can take its monitoring over. %s",
-		db.MonitoringConfigName, sel.Entry, whyNot(sel),
+		db.MonitoringConfigName, sel.Name, whyNot(sel),
 	)
 	return []Finding{blocker(NoMonitoringRelease, msg, remedyOf(sel, remedyMonitoringOff))}
 }

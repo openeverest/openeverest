@@ -25,7 +25,7 @@ import (
 // clusterProblems returns the clusters of eng that keep the release of ev
 // from qualifying under rules 3 and 4, in the order of their keys.
 func clusterProblems(info extensionInfo, eng Engine, ev *evaluation) []ClusterProblem {
-	rel := info.entry + " " + ev.release.Version
+	rel := info.name + " " + ev.release.Version
 	var out []ClusterProblem
 	for _, c := range sortedClusters(eng.Clusters) {
 		if ev.operator != nil && ev.breaks(RuleCRVersion) {
@@ -72,7 +72,7 @@ func crVersionProblem(info extensionInfo, c Cluster, op semver.Version, rel stri
 		return fmt.Sprintf("Its crVersion, %s, is newer than the %s operator %s that %s bundles.",
 				c.CRVersion, info.operator, op, rel,
 			),
-			fmt.Sprintf("Wait for a release of %s whose %s operator manages crVersion %s.", info.entry, info.operator, minorOf(v))
+			fmt.Sprintf("Wait for a release of %s whose %s operator manages crVersion %s.", info.name, info.operator, minorOf(v))
 	}
 }
 
@@ -88,9 +88,9 @@ func buildProblem(info extensionInfo, c Cluster, builds map[string][]string, rel
 	reason := fmt.Sprintf("%s has no bundle for its engine build, %s.", rel, c.Build)
 	newer := newerBuilds(info, c.Build, builds)
 	if len(newer) == 0 {
-		return reason, fmt.Sprintf("Wait for a release of %s with a bundle for %s.", info.entry, c.Build)
+		return reason, fmt.Sprintf("Wait for a release of %s with a bundle for %s.", info.name, c.Build)
 	}
 	return reason, fmt.Sprintf("In OpenEverest v1, upgrade it to a build %s has a bundle for (%s), or wait for a release of %s with a bundle for %s.",
-		rel, strings.Join(newer, ", "), info.entry, c.Build,
+		rel, strings.Join(newer, ", "), info.name, c.Build,
 	)
 }

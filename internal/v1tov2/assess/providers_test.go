@@ -31,8 +31,8 @@ import (
 )
 
 // The Plugin Hub index and provider charts the providers package tests
-// with: the index of 2026-12-19, in which percona-xtradb-cluster 0.6.0,
-// percona-server-mongodb 0.7.0 and percona-postgresql 0.8.0 are stamped for
+// with: the index of 2026-12-19, in which provider-percona-xtradb-cluster 0.6.0,
+// provider-percona-server-mongodb 0.7.0 and provider-percona-postgresql 0.8.0 are stamped for
 // OpenEverest 2.0.0-alpha.2, and nothing else is.
 const (
 	indexFixture  = "../providers/testdata/index.json"
@@ -177,13 +177,13 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want: []found{{pxcEngine, OperatorVersionsDiffer, Blocker}, {pxcEngine, NoProviderRelease, Blocker}},
 			code: NoProviderRelease,
-			message: "No release of percona-xtradb-cluster can take over the pxc databases. 0.6.0: bundles the PXC operator " +
+			message: "No release of provider-percona-xtradb-cluster can take over the pxc databases. 0.6.0: bundles the PXC operator " +
 				"1.20.0, but v1 runs 1.19.0 in namespace a-team. 0.5.1 to 0.1.0 (8 releases): does not declare the " +
 				"OpenEverest it was built for: it predates contract stamping " +
 				"(https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79); older than 0.6.0, the first release " +
 				"adoption works with.",
 			remedy: "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) " +
-				"until the PXC operator is at 1.20.0; percona-xtradb-cluster 0.6.0 bundles 1.20.0. Then run assess again.",
+				"until the PXC operator is at 1.20.0; provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0. Then run assess again.",
 		},
 		{
 			name: "an engine build without a bundle",
@@ -193,9 +193,9 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want:    []found{{pgEngine, NoProviderRelease, Blocker}, {pg, EngineBuildNotBundled, Blocker}},
 			code:    EngineBuildNotBundled,
-			message: "percona-postgresql 0.8.0 has no bundle for its engine build, 17.5-1.",
-			remedy: "In OpenEverest v1, upgrade it to a build percona-postgresql 0.8.0 has a bundle for (17.7-2, 17.9-1, 17.10-1, " +
-				"17.11.1-1, 17.11.1-3, 17.12.1-2), or wait for a release of percona-postgresql with a bundle for 17.5-1. " +
+			message: "provider-percona-postgresql 0.8.0 has no bundle for its engine build, 17.5-1.",
+			remedy: "In OpenEverest v1, upgrade it to a build provider-percona-postgresql 0.8.0 has a bundle for (17.7-2, 17.9-1, 17.10-1, " +
+				"17.11.1-1, 17.11.1-3, 17.12.1-2), or wait for a release of provider-percona-postgresql with a bundle for 17.5-1. " +
 				"Then run assess again.",
 		},
 		{
@@ -206,7 +206,7 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want: []found{{psmdbEngine, NoProviderRelease, Blocker}, {psmdb, CRVersionOutsideWindow, Blocker}},
 			code: CRVersionOutsideWindow,
-			message: "Its crVersion, 1.21.0, is older than the crVersions the PSMDB operator 1.24.0 that percona-server-mongodb " +
+			message: "Its crVersion, 1.21.0, is older than the crVersions the PSMDB operator 1.24.0 that provider-percona-server-mongodb " +
 				"0.7.0 bundles manages: 1.22, 1.23, 1.24.",
 			remedy: "In OpenEverest v1, upgrade its CRD version, in the settings of its namespace. Then run assess again.",
 		},
@@ -218,7 +218,7 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want: []found{{psmdb, ResourcesBelowProviderMinimum, Blocker}},
 			code: ResourcesBelowProviderMinimum,
-			message: "percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M " +
+			message: "provider-percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M " +
 				"and a storage size of at least 1G; the database has a CPU limit of 500m.",
 			remedy: "In v1, raise its CPU limit to at least 600m. Then run assess again.",
 		},
@@ -267,7 +267,7 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want: []found{{psmdbEngine, ProviderPinBelowFloor, Warning}},
 			code: ProviderPinBelowFloor,
-			message: "percona-server-mongodb 0.6.1, pinned with --provider psmdb=0.6.1, is below the adoption-ready floor: " +
+			message: "provider-percona-server-mongodb 0.6.1, pinned with --provider psmdb=0.6.1, is below the adoption-ready floor: " +
 				"0.6.2 is the oldest release adoption is known to work with.",
 		},
 		{
@@ -279,7 +279,7 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want: []found{{psmdbEngine, NoProviderRelease, Blocker}},
 			code: NoProviderRelease,
-			message: "percona-server-mongodb 0.7.0, pinned with --provider psmdb=0.7.0, can't take over the psmdb databases. " +
+			message: "provider-percona-server-mongodb 0.7.0, pinned with --provider psmdb=0.7.0, can't take over the psmdb databases. " +
 				"0.7.0: bundles the PSMDB operator 1.24.0, but v1 runs 1.23.1 in namespace everest.",
 		},
 		{
@@ -288,7 +288,7 @@ func TestProviderChecks(t *testing.T) {
 			selection: selection{pins: map[providers.Extension]string{providers.PSMDB: "9.9.9"}},
 			want:      []found{{psmdbEngine, NoProviderRelease, Blocker}},
 			code:      NoProviderRelease,
-			message:   "No release of percona-server-mongodb can take over the psmdb databases. The pinned release 9.9.9 is not in the index.",
+			message:   "No release of provider-percona-server-mongodb can take over the psmdb databases. The pinned release 9.9.9 is not in the index.",
 		},
 		{
 			name:      "an unused pin",
@@ -353,7 +353,7 @@ func TestProviderChecks(t *testing.T) {
 				{psmdb, ResourcesBelowProviderMinimum, Blocker},
 			},
 			code: NoProviderRelease,
-			message: "No release of percona-server-mongodb can take over the psmdb databases. 0.7.0: bundles the PSMDB operator " +
+			message: "No release of provider-percona-server-mongodb can take over the psmdb databases. 0.7.0: bundles the PSMDB operator " +
 				"1.24.0, but v1 runs 1.23.1 in namespace everest. 0.6.2: does not declare the OpenEverest it was built for: it " +
 				"predates contract stamping (https://github.com/openeverest/provider-percona-server-mongodb/pull/181). 0.6.1 to " +
 				"0.2.0 (7 releases): does not declare the OpenEverest it was built for: it predates contract stamping " +

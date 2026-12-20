@@ -33,9 +33,9 @@ import (
 //   - testdata/index.json is the Plugin Hub index of 2026-12-19 trimmed to
 //     the entries the tool reads, plus one it doesn't. The newest release of
 //     each Percona provider is stamped for OpenEverest 2.0.0-alpha.2:
-//     percona-xtradb-cluster 0.6.0 (PXC operator 1.20.0),
-//     percona-server-mongodb 0.7.0 (PSMDB operator 1.24.0) and
-//     percona-postgresql 0.8.0 (PostgreSQL operator 3.1.1). The others, and
+//     provider-percona-xtradb-cluster 0.6.0 (PXC operator 1.20.0),
+//     provider-percona-server-mongodb 0.7.0 (PSMDB operator 1.24.0) and
+//     provider-percona-postgresql 0.8.0 (PostgreSQL operator 3.1.1). The others, and
 //     monitoring-pmm 0.1.0, predate the stamps. Tests that need other stamps
 //     set them on the index they load.
 //   - testdata/charts holds the charts of the releases tests read, trimmed to
@@ -186,8 +186,8 @@ func TestSelectV117(t *testing.T) {
 	}, pxc.Chosen,
 	)
 	assert.Equal(t, "the newest release, and it meets every rule", pxc.Reason)
-	assert.Equal(t, "percona-xtradb-cluster 0.6.0: the newest release, and it meets every rule", pxc.Summary())
-	assert.Equal(t, "percona-xtradb-cluster", pxc.ProviderName)
+	assert.Equal(t, "provider-percona-xtradb-cluster 0.6.0: the newest release, and it meets every rule", pxc.Summary())
+	assert.Equal(t, "provider-percona-xtradb-cluster", pxc.Name)
 	assert.Equal(t, providers.Floor{
 		Version: "0.6.0",
 		Note:    "the first release that keeps an existing cluster's crVersion, proxy resources and ProxySQL storage",
@@ -205,7 +205,7 @@ func TestSelectV117(t *testing.T) {
 		OperatorVersion: "3.1.1",
 	}, pg.Chosen,
 	)
-	assert.Equal(t, "provider-percona-postgresql", pg.ProviderName)
+	assert.Equal(t, "provider-percona-postgresql", pg.Name)
 
 	// 0.7.0 bundles the PSMDB operator 1.24.0, a minor ahead of v1's, and
 	// 0.6.2, the last release before it, isn't stamped.
@@ -228,10 +228,10 @@ func TestSelectV117(t *testing.T) {
 	assert.Equal(t, "0.7.0", psmdb.Basis)
 	assert.Empty(t, psmdb.Clusters)
 	assert.Equal(t, []string{
-		"No release of percona-server-mongodb can take over namespace everest yet: percona-server-mongodb 0.7.0 bundles " +
+		"No release of provider-percona-server-mongodb can take over namespace everest yet: provider-percona-server-mongodb 0.7.0 bundles " +
 			"the PSMDB operator 1.24.0, namespace everest runs 1.23.1, no OpenEverest v1 release offers an operator " +
-			"percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts only a provider whose " +
-			"operator is on the minor v1 runs. Wait for a version of this tool that accepts percona-server-mongodb 0.7.0: " +
+			"provider-percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts only a provider whose " +
+			"operator is on the minor v1 runs. Wait for a version of this tool that accepts provider-percona-server-mongodb 0.7.0: " +
 			psmdbTracking + " tracks it.",
 	}, psmdb.Advice,
 	)
@@ -321,7 +321,7 @@ func TestSelectTheNewestReleaseThatQualifies(t *testing.T) {
 			rejections(pg.Candidates[0]),
 		)
 		assert.Contains(t, rejections(pg.Candidates[1]), providers.RuleFloor)
-		assert.Equal(t, []string{"Wait for a release of percona-postgresql with a bundle for 13.20-1, which everest/mig-pg runs."},
+		assert.Equal(t, []string{"Wait for a release of provider-percona-postgresql with a bundle for 13.20-1, which everest/mig-pg runs."},
 			pg.Advice,
 		)
 	})
@@ -364,9 +364,9 @@ func TestSelectRules(t *testing.T) {
 				providers.RuleOperator: "bundles the PostgreSQL operator 3.1.0, but v1 runs the later patch 3.1.1 in namespace everest",
 			},
 			advice: []string{
-				"Wait for a release of percona-postgresql that bundles the PostgreSQL operator 3.1 at 3.1.1 or later: namespace " +
-					"everest runs 3.1.1, newer than the 3.1.0 that percona-postgresql 0.7.2 bundles, and an operator can't be downgraded.",
-				"Or pin another release of percona-postgresql, or drop --provider postgresql to let the tool choose.",
+				"Wait for a release of provider-percona-postgresql that bundles the PostgreSQL operator 3.1 at 3.1.1 or later: namespace " +
+					"everest runs 3.1.1, newer than the 3.1.0 that provider-percona-postgresql 0.7.2 bundles, and an operator can't be downgraded.",
+				"Or pin another release of provider-percona-postgresql, or drop --provider postgresql to let the tool choose.",
 			},
 		},
 		{
@@ -381,7 +381,7 @@ func TestSelectRules(t *testing.T) {
 			},
 			advice: []string{
 				"In OpenEverest v1, upgrade the operators of namespace team-b (Upgrade Operators, in the namespace's settings) " +
-					"until the PXC operator is at 1.20.0; percona-xtradb-cluster 0.6.0 bundles 1.20.0.",
+					"until the PXC operator is at 1.20.0; provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0.",
 			},
 		},
 		{
@@ -397,7 +397,7 @@ func TestSelectRules(t *testing.T) {
 			},
 			advice: []string{
 				"In OpenEverest v1, upgrade the operators of namespace team-b (Upgrade Operators, in the namespace's settings) " +
-					"until the PSMDB operator is at 1.23.1; percona-server-mongodb 0.7.0 bundles 1.24.0.",
+					"until the PSMDB operator is at 1.23.1; provider-percona-server-mongodb 0.7.0 bundles 1.24.0.",
 			},
 		},
 		{
@@ -420,7 +420,7 @@ func TestSelectRules(t *testing.T) {
 			advice: []string{
 				"Upgrade OpenEverest v1 to 1.17, the first release that offers the PXC operator 1.20.0, then upgrade the " +
 					"operators of namespace everest (Upgrade Operators, in the namespace's settings) until it is at 1.20.0; " +
-					"percona-xtradb-cluster 0.6.0 bundles 1.20.0.",
+					"provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0.",
 			},
 		},
 		{
@@ -440,7 +440,7 @@ func TestSelectRules(t *testing.T) {
 			advice: []string{
 				"Upgrade OpenEverest v1 to 1.17, the first release that offers the PSMDB operator 1.23.1, then upgrade the " +
 					"operators of namespaces everest, team-b (Upgrade Operators, in the namespace's settings) until it is at " +
-					"1.23.1; percona-server-mongodb 0.7.0 bundles 1.24.0.",
+					"1.23.1; provider-percona-server-mongodb 0.7.0 bundles 1.24.0.",
 			},
 		},
 		{
@@ -450,11 +450,11 @@ func TestSelectRules(t *testing.T) {
 				providers.RuleOperator: "bundles the PSMDB operator 1.24.0, but v1 runs 1.23.1 in namespace everest",
 			},
 			advice: []string{
-				"No release of percona-server-mongodb can take over namespace everest yet: percona-server-mongodb 0.7.0 " +
+				"No release of provider-percona-server-mongodb can take over namespace everest yet: provider-percona-server-mongodb 0.7.0 " +
 					"bundles the PSMDB operator 1.24.0, namespace everest runs 1.23.1, no OpenEverest v1 release offers an " +
-					"operator percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts only a " +
+					"operator provider-percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts only a " +
 					"provider whose operator is on the minor v1 runs. Wait for a version of this tool that accepts " +
-					"percona-server-mongodb 0.7.0: " + psmdbTracking + " tracks it.",
+					"provider-percona-server-mongodb 0.7.0: " + psmdbTracking + " tracks it.",
 			},
 		},
 		{
@@ -472,11 +472,11 @@ func TestSelectRules(t *testing.T) {
 				providers.RuleOperator: "bundles the PSMDB operator 1.24.0, but v1 runs 1.22.0 in namespace everest",
 			},
 			advice: []string{
-				"No release of percona-server-mongodb can take over namespace everest yet: percona-server-mongodb 0.7.0 " +
+				"No release of provider-percona-server-mongodb can take over namespace everest yet: provider-percona-server-mongodb 0.7.0 " +
 					"bundles the PSMDB operator 1.24.0, namespace everest runs 1.22.0, no OpenEverest v1 release offers an " +
-					"operator percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts a provider " +
+					"operator provider-percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts a provider " +
 					"whose operator is at most one minor ahead of v1's. Wait for a version of this tool that accepts " +
-					"percona-server-mongodb 0.7.0: " + psmdbTracking + " tracks it.",
+					"provider-percona-server-mongodb 0.7.0: " + psmdbTracking + " tracks it.",
 			},
 		},
 		{
@@ -488,9 +488,9 @@ func TestSelectRules(t *testing.T) {
 				providers.RuleContract: "needs OpenEverest 2.0.0-alpha.2 or later",
 			},
 			advice: []string{
-				"Use the everest-v1-to-v2 of OpenEverest 2.0.0-alpha.2 or later, which percona-server-mongodb 0.7.0 needs, " +
-					"or wait for a release of percona-server-mongodb built for OpenEverest 2.0.0-alpha.1.",
-				"Or pin another release of percona-server-mongodb, or drop --provider psmdb to let the tool choose.",
+				"Use the everest-v1-to-v2 of OpenEverest 2.0.0-alpha.2 or later, which provider-percona-server-mongodb 0.7.0 needs, " +
+					"or wait for a release of provider-percona-server-mongodb built for OpenEverest 2.0.0-alpha.1.",
+				"Or pin another release of provider-percona-server-mongodb, or drop --provider psmdb to let the tool choose.",
 			},
 		},
 		{
@@ -515,7 +515,7 @@ func TestSelectRules(t *testing.T) {
 			},
 			advice: []string{
 				"In OpenEverest v1, upgrade the CRD version of everest/mig-psmdb from 1.21.0, in the namespace's settings; the " +
-					"PSMDB operator 1.24.0 that percona-server-mongodb 0.7.0 bundles manages crVersion 1.22, 1.23, 1.24.",
+					"PSMDB operator 1.24.0 that provider-percona-server-mongodb 0.7.0 bundles manages crVersion 1.22, 1.23, 1.24.",
 			},
 		},
 		{
@@ -527,8 +527,8 @@ func TestSelectRules(t *testing.T) {
 				providers.RuleCRVersion: "the PSMDB operator 1.24.0 manages crVersion 1.22, 1.23, 1.24, but everest/mig-psmdb is at 1.25.0",
 			},
 			advice: []string{
-				"Wait for a release of percona-server-mongodb whose PSMDB operator manages crVersion 1.25: everest/mig-psmdb is " +
-					"at 1.25.0, newer than the operator 1.24.0 that percona-server-mongodb 0.7.0 bundles.",
+				"Wait for a release of provider-percona-server-mongodb whose PSMDB operator manages crVersion 1.25: everest/mig-psmdb is " +
+					"at 1.25.0, newer than the operator 1.24.0 that provider-percona-server-mongodb 0.7.0 bundles.",
 			},
 		},
 		{
@@ -569,7 +569,7 @@ func TestSelectRules(t *testing.T) {
 			},
 			advice: []string{
 				"In OpenEverest v1, upgrade the operators of namespace everest (Upgrade Operators, in the namespace's settings) " +
-					"until the PSMDB operator is at 1.23.1; percona-server-mongodb 0.7.0 bundles 1.24.0.",
+					"until the PSMDB operator is at 1.23.1; provider-percona-server-mongodb 0.7.0 bundles 1.24.0.",
 				"Find out which engine build everest/mig-psmdb runs.",
 			},
 		},
@@ -586,10 +586,10 @@ func TestSelectRules(t *testing.T) {
 				providers.RuleBuilds: "no bundle for 7.0.15-9 (everest/b, everest/mig-psmdb), 8.0.35-16 (everest/c)",
 			},
 			advice: []string{
-				"In OpenEverest v1, upgrade everest/b, everest/mig-psmdb from 7.0.15-9 to a build percona-server-mongodb 0.7.0 " +
+				"In OpenEverest v1, upgrade everest/b, everest/mig-psmdb from 7.0.15-9 to a build provider-percona-server-mongodb 0.7.0 " +
 					"has a bundle for (7.0.18-11, 7.0.24-13, 7.0.28-15, 7.0.30-16, 7.0.37-20, 7.0.43-23), or wait for a release " +
-					"of percona-server-mongodb with a bundle for 7.0.15-9.",
-				"Wait for a release of percona-server-mongodb with a bundle for 8.0.35-16, which everest/c runs.",
+					"of provider-percona-server-mongodb with a bundle for 7.0.15-9.",
+				"Wait for a release of provider-percona-server-mongodb with a bundle for 8.0.35-16, which everest/c runs.",
 			},
 		},
 	}
@@ -685,7 +685,7 @@ func TestSelectPins(t *testing.T) {
 		assert.True(t, psmdb.BelowFloor)
 		assert.Equal(t, "pinned with --provider psmdb=0.6.1", psmdb.Reason)
 		assert.Equal(t, []string{
-			"percona-server-mongodb 0.6.1 is pinned below the adoption-ready floor: older than 0.6.2, the first release " +
+			"provider-percona-server-mongodb 0.6.1 is pinned below the adoption-ready floor: older than 0.6.2, the first release " +
 				"adoption works with; adoption may fail or change the clusters",
 		}, psmdb.Warnings,
 		)
@@ -694,7 +694,7 @@ func TestSelectPins(t *testing.T) {
 		require.NotNil(t, pxc.Chosen)
 		assert.Equal(t, "0.5.1", pxc.Chosen.Version)
 		assert.Equal(t, []string{
-			"percona-xtradb-cluster 0.5.1 is pinned below the adoption-ready floor: older than 0.6.0, the first release " +
+			"provider-percona-xtradb-cluster 0.5.1 is pinned below the adoption-ready floor: older than 0.6.0, the first release " +
 				"adoption works with; adoption may fail or change the clusters",
 		}, pxc.Warnings,
 		)
@@ -789,7 +789,7 @@ func TestSelectMonitoring(t *testing.T) {
 		res := selectFixture(t, monitored, providers.Options{Window: alpha2})
 		pmm := selection(t, res, providers.PMM)
 		assert.Nil(t, pmm.Chosen)
-		assert.Empty(t, pmm.ProviderName)
+		assert.Equal(t, "monitoring-pmm", pmm.Name)
 		assert.Equal(t, map[providers.Rule]string{
 			providers.RuleContract: "does not declare the OpenEverest it was built for: it predates contract stamping " +
 				"(https://github.com/openeverest/monitoring-pmm/pull/22)",
@@ -831,14 +831,14 @@ func TestSelectChartError(t *testing.T) {
 
 	res, err := providers.Select(t.Context(), v117(), loadIndex(t), noCharts{}, providers.Options{Window: alpha2})
 	require.NoError(t, err)
-	require.EqualError(t, res.Errors(), "choose a release of percona-xtradb-cluster: registry unreachable\n"+
-		"choose a release of percona-server-mongodb: registry unreachable\n"+
-		"choose a release of percona-postgresql: registry unreachable",
+	require.EqualError(t, res.Errors(), "choose a release of provider-percona-xtradb-cluster: registry unreachable\n"+
+		"choose a release of provider-percona-server-mongodb: registry unreachable\n"+
+		"choose a release of provider-percona-postgresql: registry unreachable",
 	)
 
 	psmdb := selection(t, res, providers.PSMDB)
 	assert.Nil(t, psmdb.Chosen)
-	assert.Equal(t, "percona-server-mongodb 0.7.0 could not be checked", psmdb.Reason)
+	assert.Equal(t, "provider-percona-server-mongodb 0.7.0 could not be checked", psmdb.Reason)
 	assert.Equal(t, "registry unreachable", psmdb.Error)
 	assert.Empty(t, psmdb.Candidates, "the release that failed is not a candidate")
 }
@@ -886,7 +886,7 @@ func TestSelectBeforeContractStamping(t *testing.T) {
 			)
 		}
 		assert.Equal(t, []string{
-			"Wait for a release of " + s.Entry + " built for OpenEverest 2.0.0-alpha.2: its releases predate contract " +
+			"Wait for a release of " + s.Name + " built for OpenEverest 2.0.0-alpha.2: its releases predate contract " +
 				"stamping, which " + stamping[s.Extension] + " adds, so none declares the OpenEverest it runs on.",
 		}, s.Advice,
 		)
@@ -903,7 +903,7 @@ func TestSelectDevelopmentCore(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, selection(t, res, providers.PSMDB).Advice,
-		"Wait for a release of percona-server-mongodb built for the OpenEverest this tool installs: its releases "+
+		"Wait for a release of provider-percona-server-mongodb built for the OpenEverest this tool installs: its releases "+
 			"predate contract stamping, which https://github.com/openeverest/provider-percona-server-mongodb/pull/181 "+
 			"adds, so none declares the OpenEverest it runs on.")
 }
@@ -967,25 +967,25 @@ func TestSelectClusters(t *testing.T) {
 	assert.Equal(t, []providers.ClusterProblem{
 		{
 			Namespace: "everest", Name: "b", Rule: providers.RuleCRVersion,
-			Reason: "Its crVersion, 1.25.0, is newer than the PSMDB operator 1.24.0 that percona-server-mongodb 0.7.0 bundles.",
-			Remedy: "Wait for a release of percona-server-mongodb whose PSMDB operator manages crVersion 1.25.",
+			Reason: "Its crVersion, 1.25.0, is newer than the PSMDB operator 1.24.0 that provider-percona-server-mongodb 0.7.0 bundles.",
+			Remedy: "Wait for a release of provider-percona-server-mongodb whose PSMDB operator manages crVersion 1.25.",
 		},
 		{
 			Namespace: "everest", Name: "c", Rule: providers.RuleBuilds,
-			Reason: "percona-server-mongodb 0.7.0 has no bundle for its engine build, 8.0.35-16.",
-			Remedy: "Wait for a release of percona-server-mongodb with a bundle for 8.0.35-16.",
+			Reason: "provider-percona-server-mongodb 0.7.0 has no bundle for its engine build, 8.0.35-16.",
+			Remedy: "Wait for a release of provider-percona-server-mongodb with a bundle for 8.0.35-16.",
 		},
 		{
 			Namespace: "everest", Name: "mig-psmdb", Rule: providers.RuleCRVersion,
 			Reason: "Its crVersion, 1.21.0, is older than the crVersions the PSMDB operator 1.24.0 that " +
-				"percona-server-mongodb 0.7.0 bundles manages: 1.22, 1.23, 1.24.",
+				"provider-percona-server-mongodb 0.7.0 bundles manages: 1.22, 1.23, 1.24.",
 			Remedy: "In OpenEverest v1, upgrade its CRD version, in the settings of its namespace.",
 		},
 		{
 			Namespace: "everest", Name: "mig-psmdb", Rule: providers.RuleBuilds,
-			Reason: "percona-server-mongodb 0.7.0 has no bundle for its engine build, 7.0.15-9.",
-			Remedy: "In OpenEverest v1, upgrade it to a build percona-server-mongodb 0.7.0 has a bundle for (7.0.18-11, " +
-				"7.0.24-13, 7.0.28-15, 7.0.30-16, 7.0.37-20, 7.0.43-23), or wait for a release of percona-server-mongodb " +
+			Reason: "provider-percona-server-mongodb 0.7.0 has no bundle for its engine build, 7.0.15-9.",
+			Remedy: "In OpenEverest v1, upgrade it to a build provider-percona-server-mongodb 0.7.0 has a bundle for (7.0.18-11, " +
+				"7.0.24-13, 7.0.28-15, 7.0.30-16, 7.0.37-20, 7.0.43-23), or wait for a release of provider-percona-server-mongodb " +
 				"with a bundle for 7.0.15-9.",
 		},
 	}, psmdb.Clusters,

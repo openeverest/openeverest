@@ -156,7 +156,7 @@ func (r *Result) Errors() error {
 	var errs []error
 	for _, s := range r.Selections {
 		if s.Error != "" {
-			errs = append(errs, fmt.Errorf("choose a release of %s: %s", s.Entry, s.Error))
+			errs = append(errs, fmt.Errorf("choose a release of %s: %s", s.Name, s.Error))
 		}
 	}
 	return errors.Join(errs...)
@@ -165,11 +165,14 @@ func (r *Result) Errors() error {
 // Selection is the release chosen for an extension, and why.
 type Selection struct {
 	Extension Extension `json:"extension"`
-	// Entry is the extension's entry in the index.
+	// Name is the extension as users see it, whether a release is chosen
+	// or not: the name of its chart, e.g. provider-percona-xtradb-cluster.
+	// Every message of the selection names the extension so.
+	Name string `json:"name"`
+	// Entry is the extension's entry in the index, e.g.
+	// percona-xtradb-cluster.
 	Entry string `json:"entry"`
-	// ProviderName is the name of the Provider object the chart installs.
-	ProviderName string `json:"providerName,omitempty"`
-	Floor        Floor  `json:"floor"`
+	Floor Floor  `json:"floor"`
 	// OperatorMinorSkew is how many operator minors ahead of v1's the
 	// release may bundle.
 	OperatorMinorSkew int `json:"operatorMinorSkew,omitempty"`
@@ -204,9 +207,9 @@ type Selection struct {
 // Summary describes the selection in a line.
 func (s Selection) Summary() string {
 	if s.Chosen != nil {
-		return fmt.Sprintf("%s %s: %s", s.Entry, s.Chosen.Version, s.Reason)
+		return fmt.Sprintf("%s %s: %s", s.Name, s.Chosen.Version, s.Reason)
 	}
-	return fmt.Sprintf("%s: %s", s.Entry, s.Reason)
+	return fmt.Sprintf("%s: %s", s.Name, s.Reason)
 }
 
 // Release is a chosen release.
@@ -372,7 +375,7 @@ func (ev *evaluation) reject(r Rule, reason string) {
 
 func (s *selector) selectOne(ctx context.Context, e Extension) Selection {
 	info, _ := e.info()
-	sel := Selection{Extension: e, Entry: info.entry, Floor: s.floors[e], OperatorMinorSkew: s.skew[e]}
+	sel := Selection{Extension: e, Name: info.name, Entry: info.entry, Floor: s.floors[e], OperatorMinorSkew: s.skew[e]}
 	releases, ok := s.releasesOf(e, info, &sel)
 	if !ok {
 		return sel
@@ -382,7 +385,7 @@ func (s *selector) selectOne(ctx context.Context, e Extension) Selection {
 	for _, r := range releases {
 		ev, err := s.evaluate(ctx, e, info, r, sel.Pin != "")
 		if err != nil {
-			sel.Reason = fmt.Sprintf("%s %s could not be checked", info.entry, r.Version)
+			sel.Reason = fmt.Sprintf("%s %s could not be checked", info.name, r.Version)
 			sel.Error = err.Error()
 			return sel
 		}
@@ -430,10 +433,6 @@ func (s *selector) releasesOf(e Extension, info extensionInfo, sel *Selection) (
 		sel.Advice = []string{"Read an index that lists it with --index."}
 		return nil, false
 	}
-	if entry.Provider != nil {
-		sel.ProviderName = entry.Provider.ProviderName
-	}
-
 	releases := entry.releases(false)
 	if pin, pinned := s.pins[e]; pinned {
 		sel.Pin = pin
@@ -469,7 +468,7 @@ func (s *selector) evaluate(ctx context.Context, e Extension, info extensionInfo
 			ev.belowFloor = true
 			ev.warnings = append(ev.warnings, fmt.Sprintf(
 				"%s %s is pinned below the adoption-ready floor: %s; adoption may fail or change the clusters",
-				info.entry, r.Version, why,
+				info.name, r.Version, why,
 			))
 		} else {
 			ev.reject(RuleFloor, why)

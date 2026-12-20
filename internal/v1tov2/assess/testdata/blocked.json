@@ -55,8 +55,8 @@
         {
           "code": "NoProviderRelease",
           "severity": "blocker",
-          "message": "No release of percona-xtradb-cluster can take over the pxc databases. 0.6.0: bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team. 0.5.1 to 0.1.0 (8 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79); older than 0.6.0, the first release adoption works with.",
-          "remedy": "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; percona-xtradb-cluster 0.6.0 bundles 1.20.0. Then run assess again."
+          "message": "No release of provider-percona-xtradb-cluster can take over the pxc databases. 0.6.0: bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team. 0.5.1 to 0.1.0 (8 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79); older than 0.6.0, the first release adoption works with.",
+          "remedy": "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0. Then run assess again."
         }
       ],
       "blocked": true
@@ -115,7 +115,7 @@
         {
           "code": "ResourcesBelowProviderMinimum",
           "severity": "blocker",
-          "message": "percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M and a storage size of at least 1G; the database has a CPU limit of 500m.",
+          "message": "provider-percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M and a storage size of at least 1G; the database has a CPU limit of 500m.",
           "remedy": "In v1, raise its CPU limit to at least 600m. Then run assess again."
         }
       ],
@@ -169,8 +169,8 @@
     "selections": [
       {
         "extension": "pxc",
+        "name": "provider-percona-xtradb-cluster",
         "entry": "percona-xtradb-cluster",
-        "providerName": "percona-xtradb-cluster",
         "floor": {
           "version": "0.6.0",
           "note": "the first release that keeps an existing cluster's crVersion, proxy resources and ProxySQL storage"
@@ -295,13 +295,13 @@
         ],
         "basis": "0.6.0",
         "advice": [
-          "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; percona-xtradb-cluster 0.6.0 bundles 1.20.0."
+          "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0."
         ]
       },
       {
         "extension": "psmdb",
+        "name": "provider-percona-server-mongodb",
         "entry": "percona-server-mongodb",
-        "providerName": "percona-server-mongodb",
         "floor": {
           "version": "0.6.2",
           "note": "the first release with the engine builds and the resource minimums of v1"
@@ -325,8 +325,8 @@
       },
       {
         "extension": "postgresql",
+        "name": "provider-percona-postgresql",
         "entry": "percona-postgresql",
-        "providerName": "provider-percona-postgresql",
         "floor": {
           "version": "0.8.0",
           "note": "the first release that keeps an existing cluster's crVersion and the postgres user's Secret"
@@ -349,6 +349,7 @@
       },
       {
         "extension": "pmm",
+        "name": "monitoring-pmm",
         "entry": "monitoring-pmm",
         "floor": {
           "needs": [

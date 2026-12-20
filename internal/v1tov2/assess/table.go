@@ -17,7 +17,6 @@ package assess
 import (
 	"fmt"
 	"io"
-	"path"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -130,7 +129,7 @@ func (a *Assessment) writeProviders(w io.Writer) error {
 		}
 		chosen := noRelease
 		if sel.Chosen != nil {
-			chosen = path.Base(sel.Chosen.Chart) + " " + sel.Chosen.Version
+			chosen = sel.Name + " " + sel.Chosen.Version
 		}
 		fmt.Fprintf(tw, "  %s\t%s: %s.\n", sel.Extension, chosen, sel.Reason)
 	}

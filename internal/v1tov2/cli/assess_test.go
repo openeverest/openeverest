@@ -372,13 +372,13 @@ func TestAssessCannotChooseProviders(t *testing.T) {
 		{
 			name:      "a chart missing from --charts",
 			args:      []string{"--index", indexFixture, "--charts", t.TempDir()},
-			wantError: "choose a release of percona-xtradb-cluster: no chart oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster 0.6.0 in ",
+			wantError: "choose a release of provider-percona-xtradb-cluster: no chart oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster 0.6.0 in ",
 			wantHint:  true,
 		},
 		{
 			name:      "an unreachable registry",
 			args:      []string{"--index", unreachable},
-			wantError: "choose a release of percona-xtradb-cluster: pull oci://127.0.0.1:1/openeverest/charts/provider-percona-xtradb-cluster 0.6.0: ",
+			wantError: "choose a release of provider-percona-xtradb-cluster: pull oci://127.0.0.1:1/openeverest/charts/provider-percona-xtradb-cluster 0.6.0: ",
 			wantHint:  true,
 		},
 		{

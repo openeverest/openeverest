@@ -52,6 +52,10 @@ const componentEngine = "engine"
 
 // extensionInfo is what the tool knows about an extension.
 type extensionInfo struct {
+	// name is the extension as users see it: the name of its chart. The
+	// index's entry names and the Provider objects' names vary from one
+	// provider to another, so messages use this one.
+	name string
 	// entry is the name of the extension's entry in the hub index.
 	entry string
 	// entryType is the type of that entry.
@@ -79,6 +83,7 @@ func (e Extension) info() (extensionInfo, bool) {
 	switch e {
 	case PXC:
 		return extensionInfo{
+			name:            "provider-percona-xtradb-cluster",
 			entry:           "percona-xtradb-cluster",
 			entryType:       entryTypeProvider,
 			operator:        "PXC",
@@ -89,6 +94,7 @@ func (e Extension) info() (extensionInfo, bool) {
 		}, true
 	case PSMDB:
 		return extensionInfo{
+			name:            "provider-percona-server-mongodb",
 			entry:           "percona-server-mongodb",
 			entryType:       entryTypeProvider,
 			operator:        "PSMDB",
@@ -99,6 +105,7 @@ func (e Extension) info() (extensionInfo, bool) {
 		}, true
 	case PostgreSQL:
 		return extensionInfo{
+			name:            "provider-percona-postgresql",
 			entry:           "percona-postgresql",
 			entryType:       entryTypeProvider,
 			operator:        "PostgreSQL",
@@ -116,6 +123,7 @@ func (e Extension) info() (extensionInfo, bool) {
 		// the first to declare a contract version
 		// (openeverest/monitoring-pmm#27).
 		return extensionInfo{
+			name:      "monitoring-pmm",
 			entry:     "monitoring-pmm",
 			entryType: entryTypeIntegration,
 			stamping:  "https://github.com/openeverest/monitoring-pmm/pull/22",
