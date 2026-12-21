@@ -21,6 +21,8 @@
 // not run the tool against one cluster at once, hence the cluster.
 package state
 
+import "github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
+
 // Labels and annotations the tool puts on what it creates. Shared knowledge
 // of the phases lives here, since phase packages never import each other.
 const (
@@ -43,6 +45,7 @@ const (
 	// image switch pinned, with the pin as JSON.
 	InitImagePinAnnotation = annotationPrefix + "init-image-pin"
 	// AdoptedFromUIDAnnotation marks an Instance with the UID of the
-	// DatabaseCluster it adopts.
-	AdoptedFromUIDAnnotation = annotationPrefix + "adopted-from-uid"
+	// DatabaseCluster it adopts. It is the converter's key, which plan
+	// writes: one key, in one place.
+	AdoptedFromUIDAnnotation = instance.AnnotationAdoptedFromUID
 )
