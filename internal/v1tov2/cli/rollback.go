@@ -85,13 +85,9 @@ type RollbackResult struct {
 
 func runRollback(ctx context.Context, env *Env, f *rollbackFlags) (any, error) {
 	res := &RollbackResult{}
-	p, exp, err := beginRollback(ctx, env, res)
+	b, err := beginRollback(ctx, env, res)
 	if err != nil {
 		return res, err
-	}
-	var switchStarted time.Time
-	if ph := p.Phases[state.PhaseSwitch]; ph != nil && ph.StartedAt != nil {
-		switchStarted = ph.StartedAt.Time
 	}
 	if _, err := env.Progress.Update(ctx, func(p *state.Progress) error {
 		p.State = state.StateRollingBack
@@ -102,8 +98,9 @@ func runRollback(ctx context.Context, env *Env, f *rollbackFlags) (any, error) {
 	res.State = state.StateRollingBack
 	err = env.Engine(env.Steps()).Run(ctx, state.PhaseRollback, rollback.Steps(rollback.Options{
 		SystemNamespace: env.Options.Namespace,
-		Export:          exp,
-		SwitchStarted:   switchStarted,
+		Export:          b.exp,
+		SwitchStarted:   rollback.SwitchStarted(b.p, b.l),
+		OLMNamespaces:   len(b.l.OLM),
 		ReadyTimeout:    f.readyTimeout,
 		InstallTimeout:  f.installTimeout,
 	}))
@@ -123,29 +120,39 @@ func runRollback(ctx context.Context, env *Env, f *rollbackFlags) (any, error) {
 	return res, nil
 }
 
+// begun is what rollback read before its first change.
+type begun struct {
+	p   *state.Progress
+	l   *state.Ledger
+	exp *rollback.Export
+}
+
 // beginRollback checks, before any change, that rollback may run: the
-// phase order, the ledger and the export are there, and no database was
-// adopted. Then it asks to confirm.
-func beginRollback(ctx context.Context, env *Env, res *RollbackResult) (*state.Progress, *rollback.Export, error) {
+// phase order, the ledger and the export are there, no database was
+// adopted, and v2 holds nothing the migration didn't create. Then it asks to confirm.
+func beginRollback(ctx context.Context, env *Env, res *RollbackResult) (*begun, error) {
 	p, err := env.Begin(ctx, state.PhaseRollback, false)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	res.State = p.State
 	l, err := env.Steps().Ledger.Load(ctx)
 	if errors.Is(err, state.ErrNoLedger) {
-		return nil, nil, fmt.Errorf("%w: %w", report.ErrPrecondition, err)
+		return nil, fmt.Errorf("%w: %w", report.ErrPrecondition, err)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	exp, from, err := rollback.LoadExport(ctx, state.NewBlobStore(env.Client, env.Options.Namespace), env.Progress, p, env.Options.Workdir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	res.Export = from
 	if err := rollback.CheckNotAdopted(ctx, env.Client, l); err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+	if err := rollback.CheckNoUserV2Objects(ctx, env.Client); err != nil {
+		return nil, err
 	}
 	if len(l.V1Releases) > 0 {
 		res.V1 = l.V1Releases[0].Version
@@ -155,7 +162,7 @@ func beginRollback(ctx context.Context, env *Env, res *RollbackResult) (*state.P
 		lock = nil // rollback needs no work directory.
 	}
 	if err := env.Header(ctx, lock, lockSHA); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	env.Printer.Printf("Export    read from %s", from)
 	what := "rollback uninstalls OpenEverest v2 and the providers switch installed, and reinstalls OpenEverest v1"
@@ -163,7 +170,7 @@ func beginRollback(ctx context.Context, env *Env, res *RollbackResult) (*state.P
 		what += " " + res.V1
 	}
 	if err := env.Confirm(what + " as it was; the databases keep running"); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return p, exp, nil
+	return &begun{p: p, l: l, exp: exp}, nil
 }

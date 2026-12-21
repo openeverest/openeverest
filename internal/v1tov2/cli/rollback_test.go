@@ -84,12 +84,18 @@ func TestRollbackRefuses(t *testing.T) {
 	adopted.SetUID("cr-1")
 	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: "i-1", Controller: &controller}})
 	adoptedLedger := &state.Ledger{PerconaCRs: []state.PerconaCRRecord{{ObjRef: kube.RefOf(adopted)}}}
+	userStorage := &unstructured.Unstructured{}
+	userStorage.SetAPIVersion("backup.openeverest.io/v1alpha1")
+	userStorage.SetKind("BackupStorage")
+	userStorage.SetNamespace("db")
+	userStorage.SetName("s3-new")
 	exported := map[string]string{"namespaces/db.yaml": "kind: Namespace\nmetadata:\n  name: db\n"}
 
 	testCases := []struct {
 		name     string
 		ledger   *state.Ledger
 		export   map[string]string
+		objs     []client.Object
 		started  bool
 		terminal bool
 		yes      bool
@@ -99,12 +105,14 @@ func TestRollbackRefuses(t *testing.T) {
 		{name: "no ledger", started: true, export: exported, yes: true, wantErr: "no ledger recorded"},
 		{name: "no export", started: true, ledger: &state.Ledger{}, yes: true, wantErr: "no export of v1"},
 		{name: "a database adopted", started: true, ledger: adoptedLedger, export: exported, yes: true, wantErr: "an Instance controls the database of db/orders (Instance orders)"},
+		{name: "a storage created through v2", started: true, ledger: &state.Ledger{}, export: exported, yes: true, objs: []client.Object{userStorage}, wantErr: "BackupStorage db/s3-new"},
 		{name: "not confirmed", started: true, ledger: &state.Ledger{}, export: exported, wantErr: "pass --yes"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := v1test.NewClient(t, nil, v1test.NewKubeSystem(), v1test.NewNamespace(defaultNamespace, nil), adopted.DeepCopy())
+			objs := append([]client.Object{v1test.NewKubeSystem(), v1test.NewNamespace(defaultNamespace, nil), adopted.DeepCopy()}, tc.objs...)
+			c := v1test.NewClient(t, nil, objs...)
 			if tc.started {
 				startMigration(t, c, tc.ledger, tc.export)
 			}

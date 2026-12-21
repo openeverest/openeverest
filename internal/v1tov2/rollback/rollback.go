@@ -82,10 +82,13 @@ type Options struct {
 	SystemNamespace string
 	// Export is the export of v1 that prepare made.
 	Export *Export
-	// SwitchStarted is when switch first started: a Helm release that
-	// switch was installing when it was interrupted, before recording it,
-	// was created after it.
+	// SwitchStarted is when switch first started (see SwitchStarted): a
+	// Helm release that switch was installing when it was interrupted,
+	// before recording it, was created after it.
 	SwitchStarted time.Time
+	// OLMNamespaces is how many namespaces OLM reinstalls v1's operators
+	// in: the wait for them is sized by it.
+	OLMNamespaces int
 	// ReadyTimeout bounds the wait for the databases to be ready under v1
 	// again; DefaultReadyTimeout when 0.
 	ReadyTimeout time.Duration
