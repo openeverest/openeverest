@@ -61,10 +61,10 @@ type olmNamespace struct {
 }
 
 // approveInstallPlans has OLM install, in each DB namespace, the operators
-// at the versions v1 ran: it approves each pending InstallPlan whose CSVs
-// are all among those, and only those, as the DB namespaces' post-install
-// hook would, then waits for the CSVs to succeed, in every namespace at
-// once. Any other InstallPlan is left unapproved, and reported. It stops
+// at the versions v1 ran: while those CSVs haven't all succeeded, it
+// approves each pending InstallPlan whose CSVs are all among those, and
+// only those, as the DB namespaces' post-install hook would, and waits for
+// the CSVs to succeed, in every namespace at once. Any other InstallPlan is left unapproved, and reported. It stops
 // early when a Subscription says OLM can't resolve or reach its catalog,
 // or when OLM failed an InstallPlan of v1's operators: as it does when it
 // refuses to put a CRD back at v1's version, which would make custom
@@ -112,15 +112,17 @@ func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) e
 	return err
 }
 
-// install approves n's InstallPlans, and returns the CSVs of n that
-// haven't succeeded yet, "" for none. Its error stops the wait when OLM
-// can't install them.
+// install returns the CSVs of n that haven't succeeded yet, "" for none,
+// and approves n's InstallPlans while there are some. Once they all
+// have, it approves nothing: v1 may have left a pending InstallPlan for
+// the CSVs it runs, which OLM would replay, changing their RBAC. Its
+// error stops the wait when OLM can't install them.
 func (n *olmNamespace) install(ctx context.Context, sc *steps.Context) (string, error) {
-	if err := approvePlans(ctx, sc, n.rec.Namespace, n.expected, n.others); err != nil {
-		return "", err
-	}
 	pending, err := pendingCSVs(ctx, sc, n.rec.Namespace, n.expected)
 	if err != nil || len(pending) == 0 {
+		return "", err
+	}
+	if err := approvePlans(ctx, sc, n.rec.Namespace, n.expected, n.others); err != nil {
 		return "", err
 	}
 	if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {

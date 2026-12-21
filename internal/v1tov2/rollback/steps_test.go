@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -434,9 +435,25 @@ func TestApproveInstallPlans(t *testing.T) {
 		plan("install-ours", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
 		plan("install-newer", false, "pxc.v1.19.0"),
 		plan("install-old", true, "pxc.v1.17.0"),
-		csv("pxc.v1.18.0"), csv("psmdb.v1.21.0"),
 	)
-	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepApproveInstallPlans)(t.Context(), f))
+	watching, ok := f.c.(client.WithWatch)
+	require.True(t, ok)
+	f.sc.Client = interceptor.NewClient(watching, interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if err := c.Patch(ctx, o, p, opts...); err != nil {
+				return err
+			}
+			// OLM installs the CSVs of the approved plan.
+			if o.GetName() == "install-ours" {
+				for _, name := range []string{"pxc.v1.18.0", "psmdb.v1.21.0"} {
+					require.NoError(t, c.Create(ctx, csv(name)))
+				}
+			}
+			return nil
+		},
+	})
+	run := stepByID(t, (&fakeHelm{}).options(Options{}), StepApproveInstallPlans)
+	require.NoError(t, run(t.Context(), f))
 
 	approved := func(name string) bool {
 		b, _, _ := unstructured.NestedBool(f.get(t, kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "InstallPlan", Namespace: "db", Name: name}).Object, "spec", "approved")
@@ -445,6 +462,12 @@ func TestApproveInstallPlans(t *testing.T) {
 	assert.True(t, approved("install-ours"))
 	assert.False(t, approved("install-newer"), "v1 didn't run that version")
 	assert.Contains(t, f.out.String(), "left unapproved: InstallPlan db/install-newer for pxc.v1.19.0")
+
+	// Once v1's CSVs all succeeded, a pending InstallPlan for them, as v1
+	// may leave, is left alone: OLM would replay it.
+	require.NoError(t, f.c.Create(t.Context(), plan("install-again", false, "pxc.v1.18.0")))
+	require.NoError(t, run(t.Context(), f))
+	assert.False(t, approved("install-again"), "the CSVs it installs already run")
 }
 
 // TestApproveInstallPlansStuck: the wait stops when a Subscription has
