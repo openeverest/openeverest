@@ -314,7 +314,7 @@ func waitNamespacesDeleted(ctx context.Context, sc *steps.Context, rel *release.
 	var names []string
 	for _, o := range objs {
 		ns := o.GetNamespace()
-		if o.GetKind() == "Namespace" && o.GetAPIVersion() == "v1" {
+		if o.GetKind() == kindNamespace && o.GetAPIVersion() == "v1" {
 			ns = o.GetName()
 		}
 		if ns != "" && !slices.Contains(names, ns) {

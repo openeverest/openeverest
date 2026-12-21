@@ -17,6 +17,7 @@ package rollback
 import (
 	"bytes"
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -30,14 +31,17 @@ import (
 	"helm.sh/helm/v3/pkg/releaseutil"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -328,40 +332,96 @@ func TestReinstallFromRecord(t *testing.T) {
 	assert.NotEqual(t, pendingSecret.UID, recs[0].Secret.UID)
 }
 
-// TestRemovePinsOwnership checks, against an API server, that removing a
-// pin that switch applied as a provider's field manager leaves that
-// manager owning nothing: the provider would otherwise keep the field
-// after a later adoption.
+// TestRemovePinsOwnership: removing a pin drops the provider's ownership
+// of the field, and the parents the pin's apply created, so verify finds
+// nothing left of it.
 func TestRemovePinsOwnership(t *testing.T) {
 	t.Parallel()
 	cfg := kubetest.Config(t)
 	c := kubetest.Client(t, cfg)
-	ns := kubetest.Namespace(t, c)
 	ctx := t.Context()
+	crd := &apiextensionsv1.CustomResourceDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "pxcs.pins.example.com"},
+		Spec: apiextensionsv1.CustomResourceDefinitionSpec{
+			Group: "pins.example.com",
+			Scope: apiextensionsv1.NamespaceScoped,
+			Names: apiextensionsv1.CustomResourceDefinitionNames{Plural: "pxcs", Singular: "pxc", Kind: "PXC", ListKind: "PXCList"},
+			Versions: []apiextensionsv1.CustomResourceDefinitionVersion{{
+				Name: "v1", Served: true, Storage: true,
+				Schema: &apiextensionsv1.CustomResourceValidation{OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
+					Type: "object",
+					Properties: map[string]apiextensionsv1.JSONSchemaProps{"spec": {
+						Type: "object",
+						Properties: map[string]apiextensionsv1.JSONSchemaProps{
+							"size":          {Type: "integer"},
+							"initContainer": {Type: "object", Properties: map[string]apiextensionsv1.JSONSchemaProps{"image": {Type: "string"}}},
+						},
+					}},
+				}},
+			}},
+		},
+	}
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(crd)
+	require.NoError(t, err)
+	ucrd := &unstructured.Unstructured{Object: m}
+	ucrd.SetGroupVersionKind(apiextensionsv1.SchemeGroupVersion.WithKind("CustomResourceDefinition"))
+	require.NoError(t, c.Create(ctx, ucrd))
+	require.Eventually(t, func() bool {
+		return c.List(ctx, &unstructured.UnstructuredList{Object: map[string]any{"apiVersion": "pins.example.com/v1", "kind": "PXCList"}}) == nil
+	}, 30*time.Second, 100*time.Millisecond)
 
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "cluster"}, Data: map[string]string{"size": "3"}}
-	require.NoError(t, c.Create(ctx, cm))
-	pin := obj("v1", "ConfigMap", ns, "cluster", "")
-	pin.Object["data"] = map[string]any{"initImage": "percona/init:1"}
-	require.NoError(t, c.Apply(ctx, client.ApplyConfigurationFromUnstructured(pin), client.FieldOwner("provider-percona-xtradb-cluster"), client.ForceOwnership))
-	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(cm), cm))
+	testCases := []struct {
+		name, apiVersion, kind, field string
+		base, pinned                  map[string]any
+		want                          map[string]any
+	}{
+		{
+			name: "a ConfigMap", apiVersion: "v1", kind: "ConfigMap", field: "/data/initImage",
+			base:   map[string]any{"data": map[string]any{"size": "3"}},
+			pinned: map[string]any{"data": map[string]any{"initImage": "percona/init:1"}},
+			want:   map[string]any{"data": map[string]any{"size": "3"}},
+		},
+		{
+			name: "a nested field of a custom resource", apiVersion: "pins.example.com/v1", kind: "PXC", field: "/spec/initContainer/image",
+			base:   map[string]any{"spec": map[string]any{"size": int64(3)}},
+			pinned: map[string]any{"spec": map[string]any{"initContainer": map[string]any{"image": "percona/init:1"}}},
+			want:   map[string]any{"spec": map[string]any{"size": int64(3)}},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ns := kubetest.Namespace(t, c)
+			u := obj(tc.apiVersion, tc.kind, ns, "cluster", "")
+			maps.Copy(u.Object, tc.base)
+			require.NoError(t, c.Create(ctx, u))
+			pin := obj(tc.apiVersion, tc.kind, ns, "cluster", "")
+			maps.Copy(pin.Object, tc.pinned)
+			require.NoError(t, c.Apply(ctx, client.ApplyConfigurationFromUnstructured(pin), client.FieldOwner("provider-percona-xtradb-cluster"), client.ForceOwnership))
 
-	l := &state.Ledger{Pins: []state.PinRecord{{
-		Object: kube.ObjRef{APIVersion: "v1", Kind: "ConfigMap", Namespace: ns, Name: "cluster", UID: cm.UID},
-		Field:  "/data/initImage", Image: "percona/init:1",
-	}}}
-	progress := state.NewStore(c, ns)
-	ls := state.NewLedgerStore(state.NewBlobStore(c, ns), progress, "")
-	require.NoError(t, ls.Save(ctx, l))
-	var out bytes.Buffer
-	sc := &steps.Context{Client: c, REST: cfg, Ledger: ls, Progress: progress, Out: steps.NewPrinter(&out, false, nil)}
-	run := stepByID(t, Options{SystemNamespace: ns}, StepRemovePins)
-	require.NoError(t, run(ctx, &fixture{c: c, sc: sc, out: &out}), out.String())
+			l := &state.Ledger{Pins: []state.PinRecord{{
+				Object: kube.ObjRef{APIVersion: tc.apiVersion, Kind: tc.kind, Namespace: ns, Name: "cluster", UID: u.GetUID()},
+				Field:  tc.field, Image: "percona/init:1",
+			}}}
+			progress := state.NewStore(c, ns)
+			ls := state.NewLedgerStore(state.NewBlobStore(c, ns), progress, "")
+			require.NoError(t, ls.Save(ctx, l))
+			var out bytes.Buffer
+			sc := &steps.Context{Client: c, REST: cfg, Ledger: ls, Progress: progress, Out: steps.NewPrinter(&out, false, nil)}
+			r := &rollback{o: Options{SystemNamespace: ns, Export: &Export{}}}
+			require.ErrorIs(t, r.notRestored(ctx, sc, l), report.ErrVerification)
+			require.NoError(t, stepByID(t, r.o, StepRemovePins)(ctx, &fixture{c: c, sc: sc, out: &out}), out.String())
 
-	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(cm), cm))
-	assert.Equal(t, map[string]string{"size": "3"}, cm.Data)
-	for _, mf := range cm.ManagedFields {
-		assert.NotEqual(t, "provider-percona-xtradb-cluster", mf.Manager, "the provider still owns %s", mf.FieldsV1)
+			got, err := kube.Get(ctx, c, u.GroupVersionKind(), ns, "cluster")
+			require.NoError(t, err)
+			for k, v := range tc.want {
+				assert.Equal(t, v, got.Object[k])
+			}
+			for _, mf := range got.GetManagedFields() {
+				assert.NotEqual(t, "provider-percona-xtradb-cluster", mf.Manager, "the provider still owns %s", mf.FieldsV1)
+			}
+			require.NoError(t, r.notRestored(ctx, sc, l))
+		})
 	}
 }
 

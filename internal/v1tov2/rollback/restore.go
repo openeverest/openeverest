@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -65,16 +66,28 @@ func cleanObject(u *unstructured.Unstructured) *unstructured.Unstructured {
 // ConfigMap.
 var contentFields = []string{"data", "stringData", "binaryData"} //nolint:gochecknoglobals // a constant list.
 
-// restorePlatform replaces the platform objects of the system namespace,
-// which switch replaced with v2's, with the exported v1 ones, metadata
-// included, and deletes those switch created that v1 didn't have.
+// resourcePolicyAnnotation is the annotation switch sets on the platform
+// objects it keeps, for Helm not to delete them.
+const resourcePolicyAnnotation = "helm.sh/resource-policy"
+
+// handedOverMetadata are the labels and annotations switch changes on the
+// platform objects it keeps.
+var (
+	handedOverAnnotations = []string{helmReleaseNameAnnotation, helmReleaseNamespaceAnnotation, resourcePolicyAnnotation} //nolint:gochecknoglobals // a constant list.
+	handedOverLabels      = []string{managedByLabel}                                                                      //nolint:gochecknoglobals // a constant list.
+)
+
+// restorePlatform gives the platform objects of the system namespace back
+// to v1, and deletes those switch created that v1 didn't have. Switch kept
+// v1's accounts, JWT key, revoked sessions and certificate Secrets,
+// removing only Helm's ownership: their data may have changed under v2
+// since, e.g. a password, and stays; only that metadata is restored. The
+// Secrets switch created, and the settings and RBAC ConfigMaps, which
+// switch replaced with v2's, are restored whole from the export.
 func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error {
 	exported := make(map[string]bool)
 	for _, exp := range r.o.Export.Platform {
-		want := cleanObject(exp)
-		if want.GetNamespace() == "" {
-			want.SetNamespace(r.o.SystemNamespace)
-		}
+		want := r.exportedPlatform(exp)
 		exported[want.GetKind()+"/"+want.GetName()] = true
 		if err := upsertPlatform(ctx, sc, want); err != nil {
 			return err
@@ -105,8 +118,62 @@ func (r *rollback) restorePlatform(ctx context.Context, sc *steps.Context) error
 	return nil
 }
 
-// upsertPlatform makes the object want is as it is: its content, labels
-// and annotations.
+func (r *rollback) exportedPlatform(exp *unstructured.Unstructured) *unstructured.Unstructured {
+	want := cleanObject(exp)
+	if want.GetNamespace() == "" {
+		want.SetNamespace(r.o.SystemNamespace)
+	}
+	return want
+}
+
+// restoresWhole reports whether restore-platform restores live whole from
+// the export, or only the metadata switch changed.
+func restoresWhole(live *unstructured.Unstructured) bool {
+	return live.GetKind() == kindConfigMap || isOurs(live)
+}
+
+// platformRestored returns live as restore-platform makes it from want.
+func platformRestored(live, want *unstructured.Unstructured) *unstructured.Unstructured {
+	next := live.DeepCopy()
+	if restoresWhole(live) {
+		next.SetLabels(want.GetLabels())
+		next.SetAnnotations(want.GetAnnotations())
+		for _, f := range contentFields {
+			if v, ok := want.Object[f]; ok {
+				next.Object[f] = v
+			} else {
+				delete(next.Object, f)
+			}
+		}
+		return next
+	}
+	next.SetLabels(withKeys(live.GetLabels(), want.GetLabels(), handedOverLabels))
+	next.SetAnnotations(withKeys(live.GetAnnotations(), want.GetAnnotations(), handedOverAnnotations))
+	return next
+}
+
+// withKeys returns have with the keys of from as they are in from, absent
+// when they are absent from it.
+func withKeys(have, from map[string]string, keys []string) map[string]string {
+	out := maps.Clone(have)
+	for _, k := range keys {
+		if v, ok := from[k]; ok {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[k] = v
+		} else {
+			delete(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// upsertPlatform creates the object want, or restores it as
+// platformRestored says.
 func upsertPlatform(ctx context.Context, sc *steps.Context, want *unstructured.Unstructured) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		live, err := kube.Get(ctx, sc.Client, want.GroupVersionKind(), want.GetNamespace(), want.GetName())
@@ -120,30 +187,46 @@ func upsertPlatform(ctx context.Context, sc *steps.Context, want *unstructured.U
 		if err != nil {
 			return fmt.Errorf("read %s %s/%s: %w", want.GetKind(), want.GetNamespace(), want.GetName(), err)
 		}
-		if t, _, _ := unstructured.NestedString(want.Object, "type"); t != "" {
+		if t, _, _ := unstructured.NestedString(want.Object, "type"); t != "" && restoresWhole(live) {
 			if lt, _, _ := unstructured.NestedString(live.Object, "type"); lt != "" && lt != t {
 				return fmt.Errorf("%s is of type %s, v1's was of type %s: delete it, then run rollback again", kube.RefOf(live), lt, t)
 			}
 		}
-		next := live.DeepCopy()
-		next.SetLabels(want.GetLabels())
-		next.SetAnnotations(want.GetAnnotations())
-		for _, f := range contentFields {
-			if v, ok := want.Object[f]; ok {
-				next.Object[f] = v
-			} else {
-				delete(next.Object, f)
-			}
-		}
+		next := platformRestored(live, want)
 		if equality.Semantic.DeepEqual(live.Object, next.Object) {
 			return nil
 		}
 		if err := sc.Client.Update(ctx, next); err != nil {
 			return err //nolint:wrapcheck // RetryOnConflict tells conflicts by their type.
 		}
-		sc.Out.Actionf("restore %s from the export", kube.RefOf(live))
+		if restoresWhole(live) {
+			sc.Out.Actionf("restore %s from the export", kube.RefOf(live))
+		} else {
+			sc.Out.Actionf("give %s back to v1's release, keeping its data", kube.RefOf(live))
+		}
 		return nil
 	})
+}
+
+// platformNotRestored returns, for verify, the platform objects of the
+// export that aren't as restore-platform makes them.
+func (r *rollback) platformNotRestored(ctx context.Context, sc *steps.Context) ([]string, error) {
+	var out []string
+	for _, exp := range r.o.Export.Platform {
+		want := r.exportedPlatform(exp)
+		live, err := kube.Get(ctx, sc.Client, want.GroupVersionKind(), want.GetNamespace(), want.GetName())
+		if apierrors.IsNotFound(err) {
+			out = append(out, fmt.Sprintf("%s %s/%s is missing", want.GetKind(), want.GetNamespace(), want.GetName()))
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s %s/%s: %w", want.GetKind(), want.GetNamespace(), want.GetName(), err)
+		}
+		if !equality.Semantic.DeepEqual(live.Object, platformRestored(live, want).Object) {
+			out = append(out, kube.RefOf(live).String()+" isn't as v1 had it")
+		}
+	}
+	return out, nil
 }
 
 // removePins restores each init image switch pinned to its value before
@@ -160,23 +243,9 @@ func (r *rollback) removePins(ctx context.Context, sc *steps.Context) error {
 		if err != nil || !ok {
 			return err
 		}
-		ops := []map[string]any{testUID(u.GetUID())}
-		path := pointer(pin.Field)
-		cur, found, err := unstructured.NestedFieldNoCopy(u.Object, path...)
-		if err != nil {
-			return fmt.Errorf("read %s of %s: %w", pin.Field, pin.Object, err)
-		}
-		switch {
-		case pin.Previous == "" && found:
-			ops = append(ops, removeOp(pin.Field))
-		case pin.Previous != "" && cur != pin.Previous:
-			ops = append(ops, addOp(pin.Field, pin.Previous))
-		}
-		if _, ok := u.GetAnnotations()[state.InitImagePinAnnotation]; ok {
-			ops = append(ops, removeOp("/metadata/annotations/"+escapePointer(state.InitImagePinAnnotation)))
-		}
-		if len(ops) == 1 {
-			continue
+		ops, err := pinOps(u, pin)
+		if err != nil || len(ops) == 1 {
+			return err
 		}
 		if err := jsonPatch(ctx, sc, u, ops); err != nil {
 			return err
@@ -190,23 +259,91 @@ func (r *rollback) removePins(ctx context.Context, sc *steps.Context) error {
 	return nil
 }
 
+// pinOps returns the JSON patch that removes pin from u: a test of its UID
+// and nothing else when the pin is removed already. Removing a field the
+// pin added also removes the objects it leaves empty, e.g.
+// spec.initContainer of a PXC cluster: the pin's server-side apply created
+// them.
+func pinOps(u *unstructured.Unstructured, pin state.PinRecord) ([]map[string]any, error) {
+	ops := []map[string]any{testUID(u.GetUID())}
+	path := pointer(pin.Field)
+	cur, found, err := unstructured.NestedFieldNoCopy(u.Object, path...)
+	if err != nil {
+		return nil, fmt.Errorf("read %s of %s: %w", pin.Field, pin.Object, err)
+	}
+	switch {
+	case pin.Previous == "" && found:
+		// The outermost parent below spec that holds nothing else.
+		remove := len(path)
+		for remove > 2 {
+			parent, _, _ := unstructured.NestedMap(u.Object, path[:remove-1]...)
+			if len(parent) != 1 {
+				break
+			}
+			remove--
+		}
+		ops = append(ops, removeOp(joinPointer(path[:remove])))
+	case pin.Previous != "" && cur != pin.Previous:
+		ops = append(ops, addOp(pin.Field, pin.Previous))
+	}
+	if _, ok := u.GetAnnotations()[state.InitImagePinAnnotation]; ok {
+		ops = append(ops, removeOp("/metadata/annotations/"+escapePointer(state.InitImagePinAnnotation)))
+	}
+	return ops, nil
+}
+
+// pinManagers returns the field managers of v2's providers that still own
+// the field of pin in u.
+func pinManagers(u *unstructured.Unstructured, pin state.PinRecord) []string {
+	var out []string
+	for _, mf := range u.GetManagedFields() {
+		if !strings.HasPrefix(mf.Manager, "provider-") || mf.FieldsV1 == nil {
+			continue
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(mf.FieldsV1.GetRawBytes(), &fields); err != nil {
+			continue
+		}
+		owned := true
+		for _, t := range pointer(pin.Field) {
+			next, ok := fields["f:"+t].(map[string]any)
+			if !ok {
+				owned = false
+				break
+			}
+			fields = next
+		}
+		if owned {
+			out = append(out, mf.Manager)
+		}
+	}
+	return out
+}
+
 // getRecorded returns the object ref names, and false when it is gone or
 // another object has its name now: the step then has nothing to do with
 // it.
 func getRecorded(ctx context.Context, sc *steps.Context, ref kube.ObjRef) (*unstructured.Unstructured, bool, error) {
+	u, why, err := lookupRecorded(ctx, sc, ref)
+	if why != "" {
+		sc.Out.Actionf("skip %s: %s", ref, why)
+	}
+	return u, u != nil, err
+}
+
+// lookupRecorded returns the object ref names, or why there is none.
+func lookupRecorded(ctx context.Context, sc *steps.Context, ref kube.ObjRef) (*unstructured.Unstructured, string, error) {
 	u, err := kube.Get(ctx, sc.Client, ref.GroupVersionKind(), ref.Namespace, ref.Name)
 	if err != nil {
 		if ignoreGone(err) == nil {
-			sc.Out.Actionf("skip %s: gone", ref)
-			return nil, false, nil
+			return nil, "gone", nil
 		}
-		return nil, false, fmt.Errorf("read %s: %w", ref, err)
+		return nil, "", fmt.Errorf("read %s: %w", ref, err)
 	}
 	if ref.UID != "" && u.GetUID() != ref.UID {
-		sc.Out.Actionf("skip %s: another object has its name now (uid %s)", ref, u.GetUID())
-		return nil, false, nil
+		return nil, fmt.Sprintf("another object has its name now (uid %s)", u.GetUID()), nil
 	}
-	return u, true, nil
+	return u, "", nil
 }
 
 // JSON patch operations.
@@ -245,6 +382,15 @@ func pointer(p string) []string {
 	return tokens
 }
 
+// joinPointer joins unescaped tokens into a JSON pointer.
+func joinPointer(tokens []string) string {
+	var b strings.Builder
+	for _, t := range tokens {
+		b.WriteString("/" + escapePointer(t))
+	}
+	return b.String()
+}
+
 func escapePointer(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
 }
@@ -258,27 +404,31 @@ func (r *rollback) restoreOwnership(ctx context.Context, sc *steps.Context) erro
 		return err
 	}
 	for _, rec := range l.StrippedOwnerRefs {
-		if err := restoreOwnerRefs(ctx, sc, rec); err != nil {
+		if err := update(ctx, sc, rec.Object, ownerRefsMutation(ctx, sc, rec, sc.Out.Actionf)); err != nil {
 			return err
 		}
 	}
 	for _, rec := range l.StrippedFinalizers {
-		if err := restoreFinalizers(ctx, sc, rec); err != nil {
+		if err := update(ctx, sc, rec.Object, finalizersMutation(rec)); err != nil {
 			return err
 		}
 	}
 	for _, rec := range l.AddedLabels {
-		if err := removeAdded(ctx, sc, rec); err != nil {
+		if err := update(ctx, sc, rec.Object, addedMutation(rec)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// restoreFinalizers adds back the finalizers of rec, unless the object is
+// mutation changes an object, and returns what it changed, "" for
+// nothing.
+type mutation func(*unstructured.Unstructured) (string, error)
+
+// finalizersMutation adds back the finalizers of rec, unless the object is
 // being deleted.
-func restoreFinalizers(ctx context.Context, sc *steps.Context, rec state.FinalizerRecord) error {
-	return update(ctx, sc, rec.Object, func(u *unstructured.Unstructured) (string, error) {
+func finalizersMutation(rec state.FinalizerRecord) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
 		if u.GetDeletionTimestamp() != nil {
 			return "", nil
 		}
@@ -295,13 +445,13 @@ func restoreFinalizers(ctx context.Context, sc *steps.Context, rec state.Finaliz
 		}
 		u.SetFinalizers(have)
 		return "add the finalizers " + strings.Join(added, ", "), nil
-	})
+	}
 }
 
-// removeAdded removes the labels of rec that still have the value switch
+// addedMutation removes the labels of rec that still have the value switch
 // gave them, and the annotations v2 counts the users of a Secret with.
-func removeAdded(ctx context.Context, sc *steps.Context, rec state.LabelRecord) error {
-	return update(ctx, sc, rec.Object, func(u *unstructured.Unstructured) (string, error) {
+func addedMutation(rec state.LabelRecord) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
 		labels, annotations := u.GetLabels(), u.GetAnnotations()
 		var removed []string
 		for _, k := range slices.Sorted(maps.Keys(rec.Labels)) {
@@ -322,14 +472,14 @@ func removeAdded(ctx context.Context, sc *steps.Context, rec state.LabelRecord) 
 		u.SetLabels(labels)
 		u.SetAnnotations(annotations)
 		return "remove what v2 added: " + strings.Join(removed, ", "), nil
-	})
+	}
 }
 
-// restoreOwnerRefs adds back the owner references of rec whose owner still
-// exists.
-func restoreOwnerRefs(ctx context.Context, sc *steps.Context, rec state.OwnerRefRecord) error {
+// ownerRefsMutation adds back the owner references of rec whose owner
+// still exists, telling the others once to skipped.
+func ownerRefsMutation(ctx context.Context, sc *steps.Context, rec state.OwnerRefRecord, skipped func(format string, args ...any)) mutation {
 	var missing []metav1.OwnerReference
-	return update(ctx, sc, rec.Object, func(u *unstructured.Unstructured) (string, error) {
+	return func(u *unstructured.Unstructured) (string, error) {
 		have := u.GetOwnerReferences()
 		var added []string
 		for _, ref := range rec.OwnerRefs {
@@ -343,12 +493,12 @@ func restoreOwnerRefs(ctx context.Context, sc *steps.Context, rec state.OwnerRef
 			if !exists {
 				if !slices.ContainsFunc(missing, func(m metav1.OwnerReference) bool { return m.UID == ref.UID }) {
 					missing = append(missing, ref)
-					sc.Out.Actionf("skip the owner %s %s of %s: gone", ref.Kind, ref.Name, rec.Object)
+					skipped("skip the owner %s %s of %s: gone", ref.Kind, ref.Name, rec.Object)
 				}
 				continue
 			}
 			if isController(ref) && slices.ContainsFunc(have, isController) {
-				sc.Out.Actionf("skip the owner %s %s of %s: another controller owns it now", ref.Kind, ref.Name, rec.Object)
+				skipped("skip the owner %s %s of %s: another controller owns it now", ref.Kind, ref.Name, rec.Object)
 				continue
 			}
 			have = append(have, ref)
@@ -359,7 +509,7 @@ func restoreOwnerRefs(ctx context.Context, sc *steps.Context, rec state.OwnerRef
 		}
 		u.SetOwnerReferences(have)
 		return "add the owner references " + strings.Join(added, ", "), nil
-	})
+	}
 }
 
 func isController(ref metav1.OwnerReference) bool {
@@ -382,7 +532,7 @@ func ownerExists(ctx context.Context, sc *steps.Context, namespace string, ref m
 // update applies mutate to the object ref names, if it is still that
 // object, and writes it with an optimistic lock, retrying on conflicts.
 // mutate returns what it changed, "" for nothing.
-func update(ctx context.Context, sc *steps.Context, ref kube.ObjRef, mutate func(*unstructured.Unstructured) (string, error)) error {
+func update(ctx context.Context, sc *steps.Context, ref kube.ObjRef, mutate mutation) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		u, ok, err := getRecorded(ctx, sc, ref)
 		if err != nil || !ok {
@@ -409,36 +559,120 @@ func update(ctx context.Context, sc *steps.Context, ref kube.ObjRef, mutate func
 // and v1 finds its DB namespaces by the label app.kubernetes.io/managed-by.
 func (r *rollback) restoreHelmOwnership(ctx context.Context, sc *steps.Context) error {
 	for _, exp := range r.o.Export.Namespaces {
-		ref := kube.ObjRef{APIVersion: "v1", Kind: "Namespace", Name: exp.GetName()}
-		err := update(ctx, sc, ref, func(u *unstructured.Unstructured) (string, error) {
-			labels, annotations := u.GetLabels(), u.GetAnnotations()
-			if labels == nil {
-				labels = make(map[string]string)
-			}
-			if annotations == nil {
-				annotations = make(map[string]string)
-			}
-			var set []string
-			if v, ok := exp.GetLabels()[managedByLabel]; ok && labels[managedByLabel] != v {
-				labels[managedByLabel] = v
-				set = append(set, managedByLabel+"="+v)
-			}
-			for _, k := range []string{helmReleaseNameAnnotation, helmReleaseNamespaceAnnotation} {
-				if v, ok := exp.GetAnnotations()[k]; ok && annotations[k] != v {
-					annotations[k] = v
-					set = append(set, k+"="+v)
-				}
-			}
-			if len(set) == 0 {
-				return "", nil
-			}
-			u.SetLabels(labels)
-			u.SetAnnotations(annotations)
-			return "set " + strings.Join(set, ", "), nil
-		})
+		ref := kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: exp.GetName()}
+		err := update(ctx, sc, ref, helmOwnershipMutation(exp))
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// helmOwnershipMutation sets the Helm ownership metadata of the exported
+// namespace exp.
+func helmOwnershipMutation(exp *unstructured.Unstructured) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
+		labels, annotations := u.GetLabels(), u.GetAnnotations()
+		if labels == nil {
+			labels = make(map[string]string)
+		}
+		if annotations == nil {
+			annotations = make(map[string]string)
+		}
+		var set []string
+		if v, ok := exp.GetLabels()[managedByLabel]; ok && labels[managedByLabel] != v {
+			labels[managedByLabel] = v
+			set = append(set, managedByLabel+"="+v)
+		}
+		for _, k := range []string{helmReleaseNameAnnotation, helmReleaseNamespaceAnnotation} {
+			if v, ok := exp.GetAnnotations()[k]; ok && annotations[k] != v {
+				annotations[k] = v
+				set = append(set, k+"="+v)
+			}
+		}
+		if len(set) == 0 {
+			return "", nil
+		}
+		u.SetLabels(labels)
+		u.SetAnnotations(annotations)
+		return "set " + strings.Join(set, ", "), nil
+	}
+}
+
+// pinsNotRemoved returns, for verify, the pins still there, or whose field
+// a provider still owns.
+func pinsNotRemoved(ctx context.Context, sc *steps.Context, l *state.Ledger) ([]string, error) {
+	var diffs []string
+	for _, pin := range l.Pins {
+		u, _, err := lookupRecorded(ctx, sc, pin.Object)
+		if err != nil {
+			return nil, err
+		}
+		if u == nil {
+			continue
+		}
+		ops, err := pinOps(u, pin)
+		if err != nil {
+			return nil, err
+		}
+		if len(ops) > 1 {
+			diffs = append(diffs, fmt.Sprintf("%s: the pin %s=%s is still there", pin.Object, pin.Field, pin.Image))
+		}
+		if m := pinManagers(u, pin); len(m) > 0 {
+			diffs = append(diffs, fmt.Sprintf("%s: %s still owns %s", pin.Object, strings.Join(m, ", "), pin.Field))
+		}
+	}
+	return diffs, nil
+}
+
+// notRestored returns, for verify, what the restore steps would still
+// change: an error if anything, wrapping report.ErrVerification.
+func (r *rollback) notRestored(ctx context.Context, sc *steps.Context, l *state.Ledger) error {
+	var diffs []string
+	pending := func(ref kube.ObjRef, m mutation) error {
+		u, _, err := lookupRecorded(ctx, sc, ref)
+		if err != nil || u == nil {
+			return err
+		}
+		did, err := m(u)
+		if did != "" {
+			diffs = append(diffs, ref.String()+": would "+did)
+		}
+		return err
+	}
+	quiet := func(string, ...any) {}
+	pins, err := pinsNotRemoved(ctx, sc, l)
+	if err != nil {
+		return err
+	}
+	diffs = append(diffs, pins...)
+	for _, rec := range l.StrippedOwnerRefs {
+		if err := pending(rec.Object, ownerRefsMutation(ctx, sc, rec, quiet)); err != nil {
+			return err
+		}
+	}
+	for _, rec := range l.StrippedFinalizers {
+		if err := pending(rec.Object, finalizersMutation(rec)); err != nil {
+			return err
+		}
+	}
+	for _, rec := range l.AddedLabels {
+		if err := pending(rec.Object, addedMutation(rec)); err != nil {
+			return err
+		}
+	}
+	for _, exp := range r.o.Export.Namespaces {
+		if err := pending(kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: exp.GetName()}, helmOwnershipMutation(exp)); err != nil {
+			return err
+		}
+	}
+	platform, err := r.platformNotRestored(ctx, sc)
+	if err != nil {
+		return err
+	}
+	diffs = append(diffs, platform...)
+	if len(diffs) > 0 {
+		return fmt.Errorf("%w: what switch changed isn't all restored: %s", report.ErrVerification, strings.Join(diffs, "; "))
 	}
 	return nil
 }

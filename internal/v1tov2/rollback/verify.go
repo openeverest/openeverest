@@ -68,6 +68,9 @@ func (r *rollback) verify(ctx context.Context, sc *steps.Context) error {
 	if err := r.verifyKept(ctx, sc, l); err != nil {
 		return err
 	}
+	if err := r.notRestored(ctx, sc, l); err != nil {
+		return err
+	}
 	orphaned, err := orphanedWebhooks(ctx, sc.Client, l)
 	if err != nil {
 		return err

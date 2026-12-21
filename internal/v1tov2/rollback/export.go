@@ -173,7 +173,7 @@ func decodeObject(data []byte, kind string) (*unstructured.Unstructured, error) 
 			u.SetKind("ConfigMap")
 		case "namespace":
 			u.SetAPIVersion("v1")
-			u.SetKind("Namespace")
+			u.SetKind(kindNamespace)
 		default:
 			return nil, fmt.Errorf("no kind, and %s says none", kind)
 		}

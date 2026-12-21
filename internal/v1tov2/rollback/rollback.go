@@ -276,6 +276,7 @@ func Archive(p *state.Progress, now time.Time, host string) {
 const (
 	kindSecret    = "Secret"
 	kindConfigMap = "ConfigMap"
+	kindNamespace = "Namespace"
 )
 
 // schemaV1 returns the kind of the core API group named kind.

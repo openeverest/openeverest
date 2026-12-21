@@ -268,8 +268,14 @@ func TestRestoreOwnership(t *testing.T) {
 		AddedLabels:        []state.LabelRecord{{Object: kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: "db", Name: "s3", UID: "s-1"}, Labels: map[string]string{common.OpenEverestBackupStorageClassLabel: "s3"}}},
 	}
 	f := newFixture(t, l, storage, creds, backup, moved)
-	run := stepByID(t, (&fakeHelm{}).options(Options{}), StepRestoreOwnership)
+	o := (&fakeHelm{}).options(Options{})
+	run := stepByID(t, o, StepRestoreOwnership)
+	err := (&rollback{o: o}).notRestored(t.Context(), f.sc, l)
+	require.ErrorIs(t, err, report.ErrVerification)
+	assert.Contains(t, err.Error(), "would add the owner references BackupStorage")
+	assert.Contains(t, err.Error(), "would add the finalizers percona.com/delete-backup")
 	require.NoError(t, run(t.Context(), f))
+	require.NoError(t, (&rollback{o: o}).notRestored(t.Context(), f.sc, l), "verify finds it all restored")
 
 	got := &corev1.Secret{}
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(creds), got))
@@ -339,9 +345,20 @@ func TestRestorePlatform(t *testing.T) {
 	live.Type = corev1.SecretTypeOpaque
 	blocklist := secret(sysNS, "everest-blocklist", "bl-uid", map[string]string{state.ManagedByLabel: state.ManagedBy})
 	jwt := secret(sysNS, "everest-jwt", "jwt-uid", nil)
+	// switch kept v1's TLS Secret, removing only Helm's ownership; a user
+	// then changed a password under v2, in the accounts Secret it kept.
+	tls := secret(sysNS, "everest-server-tls", "tls-uid", map[string]string{"team": "a"})
+	tls.Annotations = map[string]string{resourcePolicyAnnotation: "keep", "note": "x"}
+	tls.Data = map[string][]byte{"tls.crt": []byte("renewed")}
+	exportedTLS := obj("v1", "Secret", sysNS, "everest-server-tls", "tls-uid")
+	exportedTLS.SetLabels(map[string]string{managedByLabel: "Helm"})
+	exportedTLS.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "everest-system", helmReleaseNamespaceAnnotation: sysNS})
+	exportedTLS.Object["data"] = map[string]any{"tls.crt": "djE="}
 
-	f := newFixture(t, nil, live, blocklist, jwt)
-	run := stepByID(t, (&fakeHelm{}).options(Options{Export: &Export{Platform: []*unstructured.Unstructured{exported, rbac}}}), StepRestorePlatform)
+	f := newFixture(t, nil, live, blocklist, jwt, tls)
+	o := (&fakeHelm{}).options(Options{Export: &Export{Platform: []*unstructured.Unstructured{exported, rbac, exportedTLS}}})
+	run := stepByID(t, o, StepRestorePlatform)
+	require.ErrorIs(t, stepByID(t, o, StepVerify)(t.Context(), f), report.ErrVerification, "not restored yet")
 	require.NoError(t, run(t.Context(), f))
 
 	got := &corev1.Secret{}
@@ -355,6 +372,13 @@ func TestRestorePlatform(t *testing.T) {
 	assert.Equal(t, "true", cm.Data["enabled"])
 	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(blocklist), got)), "switch created it")
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(jwt), got), "not the migration's")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(tls), got))
+	assert.Equal(t, []byte("renewed"), got.Data["tls.crt"], "what changed under v2 stays")
+	assert.Equal(t, map[string]string{managedByLabel: "Helm", "team": "a"}, got.Labels)
+	assert.Equal(t, map[string]string{helmReleaseNameAnnotation: "everest-system", helmReleaseNamespaceAnnotation: sysNS, "note": "x"}, got.Annotations)
+	notRestored, err := (&rollback{o: o}).platformNotRestored(t.Context(), f.sc)
+	require.NoError(t, err)
+	assert.Empty(t, notRestored)
 
 	n := len(f.writes.list())
 	require.NoError(t, run(t.Context(), f))
