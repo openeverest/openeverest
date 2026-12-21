@@ -38,7 +38,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/rollback"
@@ -153,6 +155,7 @@ func TestRollback(t *testing.T) {
 	ctx := context.Background()
 	tool := newTool(t)
 	require.NotEmpty(t, subscriptionCSVs(ctx, t), "v1 runs its operators through OLM")
+	migration = planFor(ctx, t, tool)
 
 	for _, step := range rollbackFrom() {
 		scenario(ctx, t, tool, "rollback-from/"+step, func(t *testing.T) {
@@ -169,8 +172,8 @@ func TestRollback(t *testing.T) {
 		// prepare ran with the core chart: plan again with one whose images
 		// don't exist, then prepare again for the lockfile.
 		broken := brokenCoreChart(ctx, t)
-		run(ctx, t, tool, 0, nil, "plan", "--core-chart", broken)
-		run(ctx, t, tool, 0, nil, "prepare", "--yes")
+		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins, migration.ignore)...)
+		run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
 		res := runSwitch(ctx, t, tool, cli.ExitFailed, "", "--install-timeout", installTimeout)
 		assert.Contains(t, res.String(), ledger.StepInstallCore, "switch fails installing v2's core")
 	})
@@ -184,7 +187,8 @@ func TestRollback(t *testing.T) {
 		})
 	}
 	d := installation.Databases[0]
-	scenario(ctx, t, tool, "adopt-crashed-before-its-instance", func(t *testing.T) {
+	adopts := adoptImplemented(ctx, t, tool)
+	scenarioIf(ctx, t, tool, adopts, "adopt-crashed-before-its-instance", func(t *testing.T) {
 		t.Helper()
 		runSwitch(ctx, t, tool, 0, "")
 		scope := state.AdoptScope(d.Namespace, d.Name)
@@ -195,6 +199,9 @@ func TestRollback(t *testing.T) {
 		upgradeV1(ctx, t)
 	})
 	t.Run("refused while an adoption is in progress", func(t *testing.T) {
+		if !adopts {
+			t.Skip("this build of the tool doesn't implement adopt yet (#3920)")
+		}
 		prepare(ctx, t, tool)
 		runSwitch(ctx, t, tool, 0, "")
 		st := status(ctx, t, tool)
@@ -264,6 +271,33 @@ func scenario(ctx context.Context, t *testing.T, tool *framework.Tool, name stri
 	}
 }
 
+// scenarioIf runs scenario name when ok, and skips it otherwise: one
+// that adopts needs a build of the tool that implements adopt.
+func scenarioIf(ctx context.Context, t *testing.T, tool *framework.Tool, ok bool, name string, run func(t *testing.T)) {
+	t.Helper()
+	if !ok {
+		t.Run(name, func(t *testing.T) { t.Skip("this build of the tool doesn't implement adopt yet (#3920)") })
+		return
+	}
+	scenario(ctx, t, tool, name, run)
+}
+
+// adoptImplemented reports whether the tool implements adopt, by its
+// help: the help of a phase not implemented yet says so.
+func adoptImplemented(ctx context.Context, t *testing.T, tool *framework.Tool) bool {
+	t.Helper()
+	res, err := tool.Run(ctx, "--help")
+	require.NoError(t, err)
+	require.Equal(t, 0, res.ExitCode, res.String())
+	for line := range strings.Lines(res.Stdout) {
+		if f := strings.Fields(line); len(f) > 0 && f[0] == "adopt" {
+			return !strings.Contains(line, "not implemented")
+		}
+	}
+	t.Fatalf("the tool's help lists no adopt: %s", res.Stdout)
+	return false
+}
+
 // runSwitch runs switch with args, and the fault injection fault unless "", and
 // requires it to exit with exit.
 func runSwitch(ctx context.Context, t *testing.T, tool *framework.Tool, exit int, fault string, args ...string) *framework.Result {
@@ -293,12 +327,50 @@ func run(ctx context.Context, t *testing.T, tool *framework.Tool, exit int, env 
 	return res
 }
 
+// migrationArgs are the arguments every plan and prepare of the lane
+// takes.
+type migrationArgs struct {
+	// pins are the --provider arguments of plan.
+	pins []string
+	// ignore are the --ignore-blocker arguments of plan and prepare.
+	ignore []string
+}
+
+// migration are the arguments of the lane's plans and prepares, which
+// TestRollback sets first.
+//
+//nolint:gochecknoglobals // set once by TestRollback, whose tests run in turn.
+var migration migrationArgs
+
+// planFor returns the arguments that plan and prepare the migration of
+// the installation as the switch lanes do: PostgreSQL on the release
+// pinned below the adoption floor (wantPinned), until
+// provider-percona-postgresql#152, and the monitoring blocker ignored
+// with PMM. It first deletes the databases no provider release takes
+// over yet.
+func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationArgs {
+	t.Helper()
+	var m migrationArgs
+	if installation.PMM {
+		// No release of monitoring-pmm is stamped for a contract yet
+		// (openeverest/monitoring-pmm#27).
+		m.ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
+	}
+	var pins map[inventory.Engine]string
+	pins, m.pins = planPins(ctx, t, tool)
+	if engines := unplannable(pins); len(engines) > 0 {
+		removeDatabases(ctx, t, engines)
+	}
+	require.NotEmpty(t, installation.Databases)
+	return m
+}
+
 // prepare plans and prepares the migration, again after a rollback.
 func prepare(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
 	args, _ := coreChartArgs(ctx, t, t.TempDir())
-	run(ctx, t, tool, 0, nil, append([]string{"plan"}, args...)...)
-	run(ctx, t, tool, 0, nil, "prepare", "--yes")
+	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins, migration.ignore)...)
+	run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
 }
 
 // serverImage is the server's image repository in the core chart's

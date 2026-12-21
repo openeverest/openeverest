@@ -54,7 +54,7 @@ var Lanes = map[string]string{
 	LaneSwitch:      "plan, prepare and switch, which leave v1 switched to v2",
 	LaneSwitchInterrupted: "plan, prepare, and switch crashed after each step and resumed, " +
 		"which leave v1 switched to v2",
-	LaneRollback: "switch and rollback, which upgrade v1 and leave a database adopted",
+	LaneRollback: "switch and rollback, which upgrade v1 and, once adopt exists, leave an adoption in progress",
 }
 
 // lanesRan counts the tests that ran in the selected lane.
