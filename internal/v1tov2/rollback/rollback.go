@@ -99,6 +99,9 @@ type Options struct {
 	// InstallTimeout bounds each Helm uninstall; DefaultInstallTimeout
 	// when 0.
 	InstallTimeout time.Duration
+	// OLMSettle is how long an InstallPlan must stay as it is before
+	// approve-installplans approves it; DefaultOLMSettle when 0.
+	OLMSettle time.Duration
 	// CRDFreezeTimeout bounds how long the deletion of v2's CRDs tries to
 	// prove each one's freeze; DefaultCRDFreezeTimeout when 0.
 	CRDFreezeTimeout time.Duration
@@ -119,6 +122,13 @@ func (o Options) installTimeout() time.Duration {
 		return DefaultInstallTimeout
 	}
 	return o.InstallTimeout
+}
+
+func (o Options) olmSettle() time.Duration {
+	if o.OLMSettle == 0 {
+		return DefaultOLMSettle
+	}
+	return o.OLMSettle
 }
 
 func (o Options) crdFreezeTimeout() time.Duration {

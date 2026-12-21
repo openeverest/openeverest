@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
@@ -42,6 +43,11 @@ const csvSucceeded = "Succeeded"
 // is for each DB namespace after the first.
 const olmNamespaceTimeout = 3 * time.Minute
 
+// DefaultOLMSettle is how long an InstallPlan must stay as it is before
+// approve-installplans approves it: OLM may still be updating it as the
+// last Subscriptions appear.
+const DefaultOLMSettle = 10 * time.Second
+
 // olmStuckAfter is how long a Subscription condition that says OLM can't
 // install has to hold before the wait stops: both hold for a while when
 // OLM's catalog is starting.
@@ -58,14 +64,20 @@ type olmNamespace struct {
 	rec      state.OLMRecord
 	expected []string
 	others   map[string][]string
+	// settle is how long the InstallPlan to approve must stay as it is.
+	settle time.Duration
+	// candidate is the InstallPlan to approve, by name and resource
+	// version, and since when it is.
+	candidate, candidateVersion string
+	candidateSince              time.Time
 }
 
 // approveInstallPlans has OLM install, in each DB namespace, the operators
 // at the versions v1 ran: while those CSVs haven't all succeeded, it
-// approves the InstallPlan the Subscriptions reference once they all
-// reference the same one, if its CSVs are all among those, as the DB
-// namespaces' post-install hook would, and waits for the CSVs to succeed,
-// in every namespace at once. Any other InstallPlan is left unapproved, and reported. It stops
+// approves, one at a time, the InstallPlan OLM made for all the
+// Subscriptions, if its CSVs are all among those, as the DB namespaces'
+// post-install hook would (see olmNamespace.approve), and waits for the
+// CSVs to succeed, in every namespace at once. Any other InstallPlan is left unapproved, and reported. It stops
 // early when a Subscription says OLM can't resolve or reach its catalog,
 // or when OLM failed an InstallPlan of v1's operators: as it does when it
 // refuses to put a CRD back at v1's version, which would make custom
@@ -85,7 +97,7 @@ func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) e
 		}
 		if len(expected) > 0 {
 			slices.Sort(expected)
-			namespaces = append(namespaces, &olmNamespace{rec: o, expected: expected, others: make(map[string][]string)})
+			namespaces = append(namespaces, &olmNamespace{rec: o, expected: expected, others: make(map[string][]string), settle: r.o.olmSettle()})
 		}
 	}
 	if len(namespaces) == 0 {
@@ -123,7 +135,7 @@ func (n *olmNamespace) install(ctx context.Context, sc *steps.Context) (string, 
 	if err != nil || len(pending) == 0 {
 		return "", err
 	}
-	if err := approvePlans(ctx, sc, n.rec, n.expected, n.others); err != nil {
+	if err := n.approve(ctx, sc); err != nil {
 		return "", err
 	}
 	if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {
@@ -210,67 +222,86 @@ func failedPlan(ctx context.Context, sc *steps.Context, namespace string, expect
 	return nil
 }
 
-// approvePlans approves the InstallPlan that every Subscription of rec
-// for v1's operators references, once they all reference the same one,
-// if its CSVs are all among expected. OLM resolves a namespace again as
-// each Subscription appears, and makes a new InstallPlan each time:
-// approving one it superseded installs CSVs that no Subscription
-// references, and OLM then fails to resolve the namespace for good. Any
-// pending InstallPlan with other CSVs is added to others.
-func approvePlans(ctx context.Context, sc *steps.Context, rec state.OLMRecord, expected []string, others map[string][]string) error {
-	current, err := currentPlan(ctx, sc, rec)
+// approve approves one InstallPlan of n at a time, as v1's hook does: once
+// no approved one is still running, the newest pending one whose CSVs are
+// all among n's expected, that every Subscription of n for v1's operators
+// owns, once it has stayed as it is for n.settle. OLM resolves a namespace
+// again as each Subscription appears, and makes a new InstallPlan each
+// time, and updates the current one: approving one it superseded, or one
+// it is still updating, installs CSVs that no Subscription references,
+// and OLM then fails to resolve the namespace for good. Any pending
+// InstallPlan with other CSVs is added to n.others.
+func (n *olmNamespace) approve(ctx context.Context, sc *steps.Context) error {
+	plans, err := kube.List(ctx, sc.Client, olmGVK("InstallPlan"), n.rec.Namespace)
 	if err != nil {
 		return err
 	}
-	plans, err := kube.List(ctx, sc.Client, olmGVK("InstallPlan"), rec.Namespace)
-	if err != nil {
-		return err
-	}
+	var candidate *unstructured.Unstructured
 	for i := range plans {
 		p := &plans[i]
+		phase, _, _ := unstructured.NestedString(p.Object, "status", "phase")
 		if approved, _, _ := unstructured.NestedBool(p.Object, "spec", "approved"); approved {
+			if phase != "Complete" && phase != "Failed" {
+				return nil // one at a time
+			}
 			continue
 		}
 		csvs, _, _ := unstructured.NestedStringSlice(p.Object, "spec", "clusterServiceVersionNames")
-		if len(csvs) == 0 || slices.ContainsFunc(csvs, func(c string) bool { return !slices.Contains(expected, c) }) {
-			others[p.GetName()] = csvs
+		if len(csvs) == 0 || slices.ContainsFunc(csvs, func(c string) bool { return !slices.Contains(n.expected, c) }) {
+			n.others[p.GetName()] = csvs
 			continue
 		}
-		if p.GetName() != current {
-			continue
+		if ownedByAll(p, n.rec) && (candidate == nil || newer(p, candidate)) {
+			candidate = p
 		}
-		if err := jsonPatch(ctx, sc, p, []map[string]any{testUID(p.GetUID()), addOp("/spec/approved", true)}); err != nil {
-			return err
-		}
-		sc.Out.Actionf("approve %s for %s", kube.RefOf(p), strings.Join(csvs, ", "))
 	}
+	if !n.settled(candidate) {
+		return nil
+	}
+	csvs, _, _ := unstructured.NestedStringSlice(candidate.Object, "spec", "clusterServiceVersionNames")
+	if err := jsonPatch(ctx, sc, candidate, []map[string]any{testUID(candidate.GetUID()), addOp("/spec/approved", true)}); err != nil {
+		return err
+	}
+	sc.Out.Actionf("approve %s for %s", kube.RefOf(candidate), strings.Join(csvs, ", "))
 	return nil
 }
 
-// currentPlan returns the InstallPlan that every Subscription of rec for
-// v1's operators references, "" while one doesn't exist yet, references
-// none, or they reference different ones.
-func currentPlan(ctx context.Context, sc *steps.Context, rec state.OLMRecord) (string, error) {
-	current := ""
+// settled reports whether the InstallPlan candidate, nil for none, has
+// stayed as it is for n.settle.
+func (n *olmNamespace) settled(candidate *unstructured.Unstructured) bool {
+	if candidate == nil {
+		n.candidate = ""
+		return false
+	}
+	if candidate.GetName() != n.candidate || candidate.GetResourceVersion() != n.candidateVersion {
+		n.candidate, n.candidateVersion, n.candidateSince = candidate.GetName(), candidate.GetResourceVersion(), time.Now()
+	}
+	return time.Since(n.candidateSince) >= n.settle
+}
+
+// ownedByAll reports whether every Subscription of rec for v1's operators
+// owns the InstallPlan p: OLM made it resolving them all.
+func ownedByAll(p *unstructured.Unstructured, rec state.OLMRecord) bool {
 	for _, s := range rec.Subscriptions {
 		if s.InstalledCSV == "" {
 			continue
 		}
-		sub, err := kube.Get(ctx, sc.Client, olmGVK("Subscription"), s.Namespace, s.Name)
-		if err != nil {
-			// One not created yet: OLM resolves the namespace again once it is.
-			return "", ignoreGone(err)
+		if !slices.ContainsFunc(p.GetOwnerReferences(), func(ref metav1.OwnerReference) bool {
+			return ref.Kind == "Subscription" && ref.Name == s.Name
+		}) {
+			return false
 		}
-		ref, _, _ := unstructured.NestedString(sub.Object, "status", "installPlanRef", "name")
-		if ref == "" {
-			ref, _, _ = unstructured.NestedString(sub.Object, "status", "installplan", "name")
-		}
-		if ref == "" || (current != "" && ref != current) {
-			return "", nil
-		}
-		current = ref
 	}
-	return current, nil
+	return true
+}
+
+// newer reports whether OLM made the InstallPlan a after b.
+func newer(a, b *unstructured.Unstructured) bool {
+	at, bt := a.GetCreationTimestamp(), b.GetCreationTimestamp()
+	if !at.Equal(&bt) {
+		return bt.Before(&at)
+	}
+	return a.GetName() > b.GetName()
 }
 
 // pendingCSVs returns the CSVs of csvs in namespace that haven't

@@ -217,6 +217,9 @@ func (h *fakeHelm) options(o Options) Options {
 	if o.Export == nil {
 		o.Export = &Export{}
 	}
+	if o.OLMSettle == 0 {
+		o.OLMSettle = time.Nanosecond
+	}
 	return o
 }
 

@@ -414,8 +414,15 @@ func TestRestoreHelmOwnership(t *testing.T) {
 func TestApproveInstallPlans(t *testing.T) {
 	t.Parallel()
 
-	plan := func(name string, approved bool, csvs ...string) *unstructured.Unstructured {
+	at := time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)
+	// plan returns an InstallPlan OLM made at at+age for the Subscriptions
+	// owners.
+	plan := func(name string, age int, approved bool, owners []string, csvs ...string) *unstructured.Unstructured {
 		u := obj("operators.coreos.com/v1alpha1", "InstallPlan", "db", name, types.UID(name))
+		u.SetCreationTimestamp(metav1.NewTime(at.Add(time.Duration(age) * time.Second)))
+		for _, o := range owners {
+			u.SetOwnerReferences(append(u.GetOwnerReferences(), metav1.OwnerReference{APIVersion: "operators.coreos.com/v1alpha1", Kind: "Subscription", Name: o, UID: types.UID("sub-" + o)}))
+		}
 		u.Object["spec"] = map[string]any{"approved": approved, "approval": "Manual", "clusterServiceVersionNames": toAny(csvs)}
 		return u
 	}
@@ -431,63 +438,71 @@ func TestApproveInstallPlans(t *testing.T) {
 		Namespace:     "db",
 		Subscriptions: []state.SubscriptionRecord{sub("pxc", "pxc.v1.18.0"), sub("psmdb", "psmdb.v1.21.0")},
 	}}}
-	liveSub := func(name, plan string) *unstructured.Unstructured {
-		u := obj("operators.coreos.com/v1alpha1", "Subscription", "db", name, types.UID("sub-"+name))
-		u.Object["status"] = map[string]any{"installPlanRef": map[string]any{"name": plan, "namespace": "db"}}
-		return u
-	}
-	f := newFixture(t, l,
-		plan("install-superseded", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
-		plan("install-ours", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
-		plan("install-newer", false, "pxc.v1.19.0"),
-		plan("install-old", true, "pxc.v1.17.0"),
-		liveSub("pxc", "install-ours"), liveSub("psmdb", "install-ours"),
-	)
-	watching, ok := f.c.(client.WithWatch)
-	require.True(t, ok)
-	f.sc.Client = interceptor.NewClient(watching, interceptor.Funcs{
-		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
-			if err := c.Patch(ctx, o, p, opts...); err != nil {
-				return err
-			}
-			// OLM installs the CSVs of the approved plan.
-			if o.GetName() == "install-ours" {
-				for _, name := range []string{"pxc.v1.18.0", "psmdb.v1.21.0"} {
+	both := []string{"pxc", "psmdb"}
+	// installs has OLM install the CSVs of the InstallPlan once approved.
+	installs := func(f *fixture) {
+		watching, ok := f.c.(client.WithWatch)
+		require.True(t, ok)
+		f.sc.Client = interceptor.NewClient(watching, interceptor.Funcs{
+			Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
+				if err := c.Patch(ctx, o, p, opts...); err != nil {
+					return err
+				}
+				u, ok := o.(*unstructured.Unstructured)
+				require.True(t, ok)
+				csvs, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "clusterServiceVersionNames")
+				for _, name := range csvs {
 					require.NoError(t, c.Create(ctx, csv(name)))
 				}
-			}
-			return nil
-		},
-	})
+				return nil
+			},
+		})
+	}
+	old := plan("install-old", 0, true, both, "pxc.v1.17.0")
+	old.Object["status"] = map[string]any{"phase": "Complete"}
+	f := newFixture(t, l,
+		plan("install-first", 0, false, []string{"pxc"}, "pxc.v1.18.0", "psmdb.v1.21.0"),
+		plan("install-ours", 5, false, both, "pxc.v1.18.0", "psmdb.v1.21.0"),
+		plan("install-older", 2, false, both, "pxc.v1.18.0", "psmdb.v1.21.0"),
+		plan("install-newer", 9, false, both, "pxc.v1.19.0"),
+		old,
+	)
+	installs(f)
 	run := stepByID(t, (&fakeHelm{}).options(Options{}), StepApproveInstallPlans)
 	require.NoError(t, run(t.Context(), f))
 
-	approved := func(name string) bool {
+	approved := func(f *fixture, name string) bool {
 		b, _, _ := unstructured.NestedBool(f.get(t, kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "InstallPlan", Namespace: "db", Name: name}).Object, "spec", "approved")
 		return b
 	}
-	assert.True(t, approved("install-ours"))
-	assert.False(t, approved("install-superseded"), "OLM superseded it: no Subscription references it")
-	assert.False(t, approved("install-newer"), "v1 didn't run that version")
+	assert.True(t, approved(f, "install-ours"), "the newest that every Subscription owns")
+	assert.False(t, approved(f, "install-first"), "OLM made it before the last Subscription appeared")
+	assert.False(t, approved(f, "install-older"), "OLM superseded it")
+	assert.False(t, approved(f, "install-newer"), "v1 didn't run that version")
 	assert.Contains(t, f.out.String(), "left unapproved: InstallPlan db/install-newer for pxc.v1.19.0")
 
 	// Once v1's CSVs all succeeded, a pending InstallPlan for them, as v1
 	// may leave, is left alone: OLM would replay it.
-	require.NoError(t, f.c.Create(t.Context(), plan("install-again", false, "pxc.v1.18.0")))
+	require.NoError(t, f.c.Create(t.Context(), plan("install-again", 20, false, both, "pxc.v1.18.0")))
 	require.NoError(t, run(t.Context(), f))
-	assert.False(t, approved("install-again"), "the CSVs it installs already run")
+	assert.False(t, approved(f, "install-again"), "the CSVs it installs already run")
 
-	// While the Subscriptions reference different InstallPlans, OLM is
-	// still resolving: none is approved.
-	f = newFixture(t, l,
-		plan("install-a", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
-		plan("install-b", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
-		liveSub("pxc", "install-a"), liveSub("psmdb", "install-b"),
-	)
+	// While an approved InstallPlan is still running, none other is
+	// approved; nor one OLM is still updating.
+	running := plan("install-running", 0, true, both, "pxc.v1.18.0")
+	running.Object["status"] = map[string]any{"phase": "Installing"}
+	f = newFixture(t, l, running, plan("install-next", 5, false, both, "pxc.v1.18.0", "psmdb.v1.21.0"))
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	require.Error(t, run(ctx, f))
-	assert.Empty(t, f.writes.list())
+	assert.False(t, approved(f, "install-next"))
+
+	f = newFixture(t, l, plan("install-changing", 5, false, both, "pxc.v1.18.0", "psmdb.v1.21.0"))
+	settling := (&fakeHelm{}).options(Options{OLMSettle: time.Hour})
+	ctx, cancel = context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	require.Error(t, stepByID(t, settling, StepApproveInstallPlans)(ctx, f))
+	assert.False(t, approved(f, "install-changing"), "it hasn't stayed as it is for long enough")
 }
 
 // TestApproveInstallPlansStuck: the wait stops when a Subscription has
