@@ -23,6 +23,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
@@ -211,6 +212,9 @@ func databasesNotReady(ctx context.Context, sc *steps.Context, l *state.Ledger) 
 	}
 	for _, cr := range l.PerconaCRs {
 		u, err := kube.Get(ctx, sc.Client, cr.GroupVersionKind(), cr.Namespace, cr.Name)
+		if apierrors.IsNotFound(err) {
+			return nil, steps.StopWaiting(fmt.Errorf("%w: the database %s %s is gone", report.ErrVerification, cr.Kind, cr.Key()))
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", cr, err)
 		}
