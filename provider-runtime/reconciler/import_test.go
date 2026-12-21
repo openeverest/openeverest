@@ -222,6 +222,121 @@ func TestBackupImportReconcile_Discovery(t *testing.T) {
 	}
 }
 
+// flatImporter is a fakeImporter for a provider that lays its backup paths
+// out flat.
+type flatImporter struct {
+	fakeImporter
+}
+
+func (*flatImporter) BackupPathStyle() backupv1alpha1.BackupPathStyle {
+	return backupv1alpha1.BackupPathFlat
+}
+
+func instanceBackup(storageName, statusPath string) *backupv1alpha1.Backup {
+	return &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testImportNamespace, Name: "db-backup"},
+		Spec: backupv1alpha1.BackupSpec{
+			ClassRef:   common.ObjectRef{Name: "class-1"},
+			StorageRef: common.ObjectRef{Name: storageName},
+			Origin: backupv1alpha1.BackupOrigin{
+				Type:        backupv1alpha1.BackupOriginTypeInstance,
+				InstanceRef: &common.ObjectRef{Name: "db"},
+			},
+		},
+		Status: backupv1alpha1.BackupStatus{Path: statusPath},
+	}
+}
+
+// An import must not re-import, as External Backups, the backups an
+// Instance in the namespace takes on the same storage.
+func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
+	t.Parallel()
+
+	importName := types.NamespacedName{Namespace: testImportNamespace, Name: "import-1"}
+	location := backupv1alpha1.BackupStorageLocation{
+		ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "bucket", Prefix: "prod"},
+	}
+	instanceDir := func(style backupv1alpha1.BackupPathStyle, storage string) string {
+		return backupv1alpha1.BackupPathFor(style, location, testImportNamespace, "db", "uid-1", storage)
+	}
+	// v1 wrote its backups outside the v2 layout.
+	v1Backup := externalBackup("import-v1", "storage-1", "db/2026-12-01T10:00:00Z")
+
+	tests := []struct {
+		name        string
+		flat        bool
+		existing    *backupv1alpha1.Backup
+		discovered  []*backupv1alpha1.Backup
+		wantCreated int
+	}{
+		{
+			name:     "own backup, nested layout",
+			existing: instanceBackup("storage-1", instanceDir(backupv1alpha1.BackupPathNested, "storage-1")),
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+		{
+			name:     "own backup, flat layout",
+			flat:     true,
+			existing: instanceBackup("storage-1", instanceDir(backupv1alpha1.BackupPathFlat, "storage-1")),
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups_default_db_uid-1_storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+		{
+			name:     "instance backs up to another storage",
+			existing: instanceBackup("storage-2", instanceDir(backupv1alpha1.BackupPathNested, "storage-1")),
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+		{
+			name:     "directory sharing a name prefix",
+			existing: instanceBackup("storage-1", instanceDir(backupv1alpha1.BackupPathNested, "s")),
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-other", "storage-1", "backups/default/db/uid-1/s2/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			storage := testStorage()
+			storage.Spec.Location = location
+			imp := backupImport(testImportNamespace, importName.Name, "class-1", storage.Name)
+			c := newImportFakeClient(imp, providerManagedBackupClass("class-1"), storage, tt.existing)
+
+			result := controller.BackupImportExecutionStatus{State: backupv1alpha1.BackupImportStateSucceeded}
+			for _, b := range tt.discovered {
+				result.Backups = append(result.Backups, b.DeepCopy())
+			}
+			var importer controller.BackupImporter = &fakeImporter{result: result}
+			if tt.flat {
+				importer = &flatImporter{fakeImporter{result: result}}
+			}
+
+			r := &backupImportReconciler{client: c, importer: importer, providerName: testImportProvider}
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: importName})
+			require.NoError(t, err)
+
+			bi := &backupv1alpha1.BackupImport{}
+			require.NoError(t, c.Get(t.Context(), importName, bi))
+			assert.Equal(t, backupv1alpha1.BackupImportStateSucceeded, bi.Status.State)
+			assert.EqualValues(t, len(tt.discovered), bi.Status.DiscoveredCount)
+			assert.EqualValues(t, tt.wantCreated, bi.Status.CreatedCount)
+		})
+	}
+}
+
 func TestBackupImportReconcile_Status(t *testing.T) {
 	t.Parallel()
 
