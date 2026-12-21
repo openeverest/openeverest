@@ -28,14 +28,31 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/pmm"
 )
 
+// forwarder forwards a local port to a Service of the cluster, with c and
+// the cluster's configuration.
+type forwarder func(context.Context, service) (addr string, stop func(), err error)
+
+// forwarder returns the forwarder of env's cluster.
+func (env *Env) forwarder(c client.Reader) forwarder {
+	return func(ctx context.Context, s service) (string, func(), error) {
+		cfg, err := env.app.restConfig(env.Options.kube())
+		if err != nil {
+			return "", nil, err
+		}
+		return env.app.portForward(ctx, cfg, c, s)
+	}
+}
+
 // askPMMServers asks the PMM server of each MonitoringConfig a database of
 // inv uses its version, with the API key of the MonitoringConfig's
 // credentials Secret, and returns the answers by namespace/name of the
-// MonitoringConfig. It reads the Secrets and writes nothing, to the cluster
-// or to the servers. A server that doesn't answer gets the reason, which
-// assess reports as a warning.
+// MonitoringConfig. A server whose URL names a Service of the cluster
+// (<name>.<namespace>.svc…), which resolves only there, is reached through
+// a port-forward to the Service, as kubectl port-forward does. It reads the
+// Secrets and writes nothing, to the cluster or to the servers. A server
+// that doesn't answer gets the reason, which assess reports as a warning.
 func askPMMServers(ctx context.Context, c client.Reader, inv *inventory.Inventory,
-	ask func(context.Context, pmm.Server) (string, error),
+	ask func(context.Context, pmm.Server) (string, error), forward forwarder,
 ) map[string]assess.PMMServer {
 	out := make(map[string]assess.PMMServer)
 	for i := range inv.MonitoringConfigs {
@@ -50,7 +67,7 @@ func askPMMServers(ctx context.Context, c client.Reader, inv *inventory.Inventor
 			out[mc.Key()] = assess.PMMServer{Error: err.Error()}
 			continue
 		}
-		v, err := ask(ctx, pmm.Server{URL: mc.URL, APIKey: key, VerifyTLS: mc.VerifyTLS})
+		v, err := askPMMServer(ctx, pmm.Server{URL: mc.URL, APIKey: key, VerifyTLS: mc.VerifyTLS}, ask, forward)
 		if err != nil {
 			out[mc.Key()] = assess.PMMServer{Error: err.Error()}
 			continue
@@ -58,6 +75,24 @@ func askPMMServers(ctx context.Context, c client.Reader, inv *inventory.Inventor
 		out[mc.Key()] = assess.PMMServer{Version: v}
 	}
 	return out
+}
+
+// askPMMServer asks s its version, through a port-forward when its URL
+// names a Service of the cluster.
+func askPMMServer(ctx context.Context, s pmm.Server,
+	ask func(context.Context, pmm.Server) (string, error), forward forwarder,
+) (string, error) {
+	svc, ok := serviceOf(s.URL)
+	if !ok {
+		return ask(ctx, s)
+	}
+	addr, stop, err := forward(ctx, svc)
+	if err != nil {
+		return "", fmt.Errorf("reach %s, in the cluster: %w", s.URL, err)
+	}
+	defer stop()
+	s.Address = addr
+	return ask(ctx, s)
 }
 
 // pmmAPIKey reads the API key of the PMM server of mc.

@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -118,6 +119,9 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 	a.selection = providers.Options{Window: &contract.Window{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"}}
 	a.pmmVersion = func(context.Context, pmm.Server) (string, error) {
 		return "", errors.New("no PMM server in this test")
+	}
+	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (string, func(), error) {
+		return "", nil, errors.New("no port-forward in this test")
 	}
 	return a
 }

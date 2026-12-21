@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -49,6 +50,11 @@ type Server struct {
 	// VerifyTLS is spec.verifyTLS: whether to verify the server's
 	// certificate.
 	VerifyTLS bool
+	// Address, when set, is the host:port to connect to instead of the
+	// URL's, without a proxy: the local end of a port-forward to a server
+	// inside the cluster. The request, and the verification of the
+	// server's certificate, still name the URL's host.
+	Address string
 }
 
 // ErrNoAPIKey is the error of Version for a Server without an API key.
@@ -57,18 +63,25 @@ var ErrNoAPIKey = errors.New("no API key")
 // Version asks s its version, e.g. 3.4.1: GET <url>/v1/version, with the
 // API key as a bearer token, as v1 does. It only reads. It honours the
 // proxy environment variables (HTTPS_PROXY, HTTP_PROXY, NO_PROXY), and
-// gives up after Timeout.
+// gives up after Timeout. With s.Address, it connects there instead.
 func Version(ctx context.Context, s Server) (string, error) {
-	return version(ctx, newClient(s.VerifyTLS), s)
+	return version(ctx, newClient(s), s)
 }
 
-func newClient(verifyTLS bool) *http.Client {
+func newClient(s Server) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // the standard library's
 	transport.Proxy = http.ProxyFromEnvironment
 	transport.TLSClientConfig = &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		// v1 skips verification when the MonitoringConfig says so.
-		InsecureSkipVerify: !verifyTLS, //nolint:gosec // as the v1 MonitoringConfig is set up
+		InsecureSkipVerify: !s.VerifyTLS, //nolint:gosec // as the v1 MonitoringConfig is set up
+	}
+	if s.Address != "" {
+		transport.Proxy = nil
+		dialer := &net.Dialer{Timeout: Timeout}
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, s.Address)
+		}
 	}
 	return &http.Client{Timeout: Timeout, Transport: transport}
 }

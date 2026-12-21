@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -99,6 +100,27 @@ func TestVersion(t *testing.T) {
 		})
 	}
 
+	t.Run("through a port-forward", func(t *testing.T) {
+		t.Parallel()
+		// The URL names a Service of the cluster, which doesn't resolve
+		// here; Address is the local end of the port-forward.
+		got, err := Version(t.Context(), Server{
+			URL: "https://monitoring-service.pmm.svc.cluster.local", APIKey: apiKey, VerifyTLS: true,
+			Address: strings.TrimPrefix(tlsServer.URL, "https://"),
+		})
+		// The test server's certificate names 127.0.0.1 and example.com,
+		// not the Service: verification still names the URL's host.
+		require.ErrorContains(t, err, "monitoring-service.pmm.svc.cluster.local")
+		assert.Empty(t, got)
+
+		got, err = Version(t.Context(), Server{
+			URL: "https://monitoring-service.pmm.svc.cluster.local", APIKey: apiKey,
+			Address: strings.TrimPrefix(tlsServer.URL, "https://"),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "3.4.1", got)
+	})
+
 	t.Run("reads only", func(t *testing.T) {
 		t.Parallel()
 		s := &pmmServer{version: "3.4.1"}
@@ -125,7 +147,7 @@ func TestVersionGivesUp(t *testing.T) {
 	t.Cleanup(func() { close(release); srv.Close() })
 
 	// A short timeout of the client stands in for Timeout.
-	client := newClient(true)
+	client := newClient(Server{VerifyTLS: true})
 	client.Timeout = 50 * time.Millisecond
 	start := time.Now()
 	_, err := version(t.Context(), client, Server{URL: srv.URL, APIKey: apiKey})
@@ -141,8 +163,12 @@ func TestVersionGivesUp(t *testing.T) {
 func TestNewClient(t *testing.T) {
 	t.Parallel()
 
+	forwarded := newClient(Server{Address: "127.0.0.1:1"})
+	tr, ok := forwarded.Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.Nil(t, tr.Proxy, "a port-forward is reached directly")
 	for _, verify := range []bool{true, false} {
-		c := newClient(verify)
+		c := newClient(Server{VerifyTLS: verify})
 		assert.Equal(t, Timeout, c.Timeout)
 		tr, ok := c.Transport.(*http.Transport)
 		require.True(t, ok)

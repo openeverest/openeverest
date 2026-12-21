@@ -162,21 +162,24 @@ type app struct {
 	pull func(ctx context.Context, workdir string, c planfile.ChartLock) error
 	// pmmVersion asks a PMM server its version.
 	pmmVersion func(context.Context, pmm.Server) (string, error)
+	// portForward forwards a local port to a Service of the cluster.
+	portForward func(context.Context, *rest.Config, client.Reader, service) (string, func(), error)
 }
 
 func newApp() *app {
 	return &app{
-		phases:     phases(),
-		newClient:  kube.NewClient,
-		restConfig: kube.RESTConfig,
-		clientFor:  kube.NewClientFor,
-		endpoint:   kube.EndpointOf,
-		now:        time.Now,
-		terminal:   isTerminal,
-		faults:     steps.FaultsFromEnv,
-		exit:       os.Exit,
-		pull:       pullChart,
-		pmmVersion: pmm.Version,
+		phases:      phases(),
+		newClient:   kube.NewClient,
+		restConfig:  kube.RESTConfig,
+		clientFor:   kube.NewClientFor,
+		endpoint:    kube.EndpointOf,
+		now:         time.Now,
+		terminal:    isTerminal,
+		faults:      steps.FaultsFromEnv,
+		exit:        os.Exit,
+		pull:        pullChart,
+		pmmVersion:  pmm.Version,
+		portForward: portForward,
 	}
 }
 

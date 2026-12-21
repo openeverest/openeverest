@@ -46,7 +46,10 @@ a remedy. assess changes nothing.
 
 It asks the PMM server of each MonitoringConfig in use its version
 (GET /v1/version, with the MonitoringConfig's API key), to tell PMM 2,
-which v2 doesn't support, from PMM 3; it only reads.
+which v2 doesn't support, from PMM 3; it only reads. A server whose URL
+names a Service of the cluster (<name>.<namespace>.svc...) is reached
+through a port-forward to the Service, as kubectl port-forward does, which
+needs permission to create pods/portforward in its namespace.
 
 It chooses the provider release that takes over each engine in use: the
 newest in the Plugin Hub index that runs on the OpenEverest this tool
@@ -97,7 +100,7 @@ func runAssess(ctx context.Context, c client.Reader, env *Env, o *assessOptions)
 		ReleaseName: opts.Release,
 		Providers:   chosen,
 		Ignore:      env.IgnoreBlockers,
-		PMMServers:  askPMMServers(ctx, c, inv, env.app.pmmVersion),
+		PMMServers:  askPMMServers(ctx, c, inv, env.app.pmmVersion, env.forwarder(c)),
 	})
 	if opts.JSON {
 		err = writeJSON(out, a)

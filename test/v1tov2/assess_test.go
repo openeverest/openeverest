@@ -19,6 +19,7 @@ package v1tov2_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,19 +54,42 @@ var wantProviders = map[inventory.Engine]string{
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var wantChosen = map[inventory.Engine]string{
-	inventory.EnginePXC:        "0.6.0",
-	inventory.EnginePostgreSQL: "0.8.0",
+	inventory.EnginePXC: "0.6.0",
 	// TODO(#2467 E3): PSMDB 0.7.0 bundles operator 1.24 and v1 runs 1.23.
 	// Expect it once the switch PR allows PSMDB one operator minor of skew
 	// (D1); its NoProviderRelease blocker then goes away by itself.
+	//
+	// PostgreSQL: see wantHeldBack and wantPinned.
+}
+
+// wantHeldBack holds, per engine that no release takes over although one
+// otherwise would, what its NoProviderRelease blocker must name: the issue
+// that holds every release back.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a map.
+var wantHeldBack = map[inventory.Engine]string{
+	// Adoption with 0.8.0 creates a postgres schema that shadows public.
+	// TODO(provider-percona-postgresql#152): expect the release that fixes
+	// it in wantChosen once the tool's floor names it.
+	inventory.EnginePostgreSQL: "https://github.com/openeverest/provider-percona-postgresql/issues/152",
+}
+
+// wantPinned holds, per engine, the release a user may pin with --provider
+// although it is below the adoption floor, taking the risk the
+// ProviderPinBelowFloor warning gives.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a map.
+var wantPinned = map[inventory.Engine]string{
+	inventory.EnginePostgreSQL: "0.8.0",
 }
 
 // wantBlockers returns the blockers assess must report, by scope (as
-// allFindings names them), and no others.
-func wantBlockers() map[string][]assess.Code {
+// allFindings names them), and no others, when it chooses the releases of
+// chosen.
+func wantBlockers(chosen map[inventory.Engine]string) map[string][]assess.Code {
 	want := make(map[string][]assess.Code)
 	for _, d := range installation.Databases {
-		if _, ok := wantChosen[inventory.Engine(d.Engine)]; !ok {
+		if _, ok := chosen[inventory.Engine(d.Engine)]; !ok {
 			want["engine "+string(d.Engine)] = []assess.Code{assess.NoProviderRelease}
 		}
 		// TODO(#3915): drop once the tool converts PMM monitoring, and the
@@ -80,9 +104,10 @@ func wantBlockers() map[string][]assess.Code {
 // TestAssess assesses the whole installation, with the Plugin Hub index of
 // the lane (E2E_INDEX: pinned on pull requests, live at night). It expects
 // every database in the inventory and ready, the provider releases of
-// wantChosen chosen, exactly the blockers of wantBlockers, and that assess
-// changed nothing: no object of the cluster, no database, no acknowledged
-// write.
+// wantChosen chosen, exactly the blockers of wantBlockers, the PMM server
+// asked its version and answering 3.x, and that assess changed nothing: no
+// object of the cluster, no database, no acknowledged write. It then pins
+// the releases of wantPinned, and expects them chosen with a warning.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestAssess(t *testing.T) {
@@ -122,55 +147,56 @@ func TestAssess(t *testing.T) {
 	})
 
 	t.Run("providers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
-		require.NotNil(t, a.Providers, "no provider selection in the assessment")
-		t.Logf("Plugin Hub index %s, generated %s; contract window %s..%s",
-			a.Providers.Index.Source, a.Providers.Index.GeneratedAt,
-			a.Providers.Contract.Min, a.Providers.Contract.Current,
-		)
-		for _, s := range a.Providers.Selections {
-			t.Logf("%s: %s", s.Extension, describeSelection(&s))
-		}
-		chosen := make(map[inventory.Engine]*assess.ProviderRelease)
+		checkProviders(t, a, wantChosen)
 		for _, e := range a.Engines {
-			chosen[e.Engine] = e.Provider
-			want, ok := wantChosen[e.Engine]
+			issue, ok := wantHeldBack[e.Engine]
 			if !ok {
-				assert.Nil(t, e.Provider, "%s: no release should take it over yet", e.Engine)
 				continue
 			}
-			if assert.NotNil(t, e.Provider, "no provider release takes over %s", e.Engine) {
-				assert.Equal(t, wantProviders[e.Engine], e.Provider.Name, "provider of %s", e.Engine)
-				got, err := semver.Parse(e.Provider.Version)
-				if assert.NoError(t, err, "%s: version of %s", e.Engine, e.Provider.Name) {
-					assert.True(t, got.GTE(semver.MustParse(want)),
-						"%s: chose %s %s, older than %s", e.Engine, e.Provider.Name, e.Provider.Version, want,
-					)
+			var held []string
+			for _, f := range e.Findings {
+				if f.Code == assess.NoProviderRelease {
+					held = append(held, f.Message+" "+f.Remedy)
 				}
 			}
-		}
-		for _, d := range a.Databases {
-			assert.Equal(t, chosen[d.Engine], d.Provider, "provider release of %s", d.Key())
+			if assert.Len(t, held, 1, "%s: a NoProviderRelease blocker", e.Engine) {
+				assert.Contains(t, held[0], issue, "%s: the blocker names what holds every release back", e.Engine)
+			}
 		}
 	})
 
 	t.Run("blockers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
-		got := make(map[string][]assess.Code)
-		for _, f := range allFindings(a) {
-			switch f.Severity {
-			case assess.Blocker:
-				got[f.scope] = append(got[f.scope], f.Code)
-			case assess.Warning:
-				t.Logf("warning %s", f)
+		checkBlockers(t, a, res, wantBlockers(wantChosen))
+	})
+
+	t.Run("PMM server", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		monitored := make(map[string]bool)
+		for _, d := range installation.Databases {
+			if d.MonitoringConfig != "" {
+				monitored[d.Namespace+"/"+d.MonitoringConfig] = true
 			}
 		}
-		want := wantBlockers()
-		assert.Equal(t, want, got, "blockers:\n%s", describeFindings(a))
-		wantExit := 0
-		if len(want) > 0 {
-			wantExit = 2
+		if len(monitored) == 0 {
+			t.Skip("no database is monitored in this profile")
 		}
-		assert.Equal(t, wantExit, res.ExitCode, res.String())
-		assert.Equal(t, wantExit != 0, a.Blocked)
+		// The MonitoringConfigs name the PMM server by its Service, which
+		// only resolves in the cluster: assess reaches it through a
+		// port-forward.
+		got := make(map[string]bool)
+		for key, s := range a.PMMServers {
+			got[key] = true
+			if !assert.Empty(t, s.Error, "%s: assess couldn't ask the PMM server", key) {
+				continue
+			}
+			v, err := semver.ParseTolerant(s.Version)
+			if assert.NoError(t, err, "%s: version %q", key, s.Version) {
+				assert.Equal(t, uint64(3), v.Major, "%s: the e2e PMM server is PMM 3", key)
+			}
+		}
+		assert.Equal(t, monitored, got, "the MonitoringConfigs asked")
+		for _, f := range allFindings(a) {
+			assert.NotContains(t, []assess.Code{assess.PMMVersionUnknown, assess.PMM2Monitoring}, f.Code, f.String())
+		}
 	})
 
 	t.Run("report", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
@@ -187,6 +213,34 @@ func TestAssess(t *testing.T) {
 		for _, d := range installation.Databases {
 			assert.Contains(t, table.Stdout, d.Key())
 		}
+	})
+
+	t.Run("pinned below the floor", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		args := make([]string, 0, 2+2*len(wantPinned))
+		args = append(args, "assess", "--json")
+		for _, e := range slices.Sorted(maps.Keys(wantPinned)) {
+			args = append(args, "--provider", string(e)+"="+wantPinned[e])
+		}
+		pinned, err := newTool(t).Run(ctx, args...)
+		require.NoError(t, err)
+		writeArtifact(t, "assess.json", pinned.Stdout)
+		p := &assess.Assessment{}
+		require.NoError(t, pinned.DecodeJSON(p), pinned.String())
+
+		chosen := maps.Clone(wantChosen)
+		maps.Copy(chosen, wantPinned)
+		checkProviders(t, p, chosen)
+		for _, e := range p.Engines {
+			version, ok := wantPinned[e.Engine]
+			if !ok {
+				continue
+			}
+			if assert.NotNil(t, e.Provider, "%s: the pin isn't chosen", e.Engine) {
+				assert.Equal(t, version, e.Provider.Version, "%s: the release pinned", e.Engine)
+			}
+			assert.Contains(t, codes(e.Findings), assess.ProviderPinBelowFloor, "%s: a pin below the floor warns", e.Engine)
+		}
+		checkBlockers(t, p, pinned, wantBlockers(chosen))
 	})
 
 	t.Run("changed nothing", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
@@ -227,6 +281,63 @@ func TestAssessBlocksPausedDatabase(t *testing.T) {
 	assert.True(t, paused.Blocked)
 	assert.Contains(t, codes(paused.Findings), assess.Paused)
 	assert.NotContains(t, codes(paused.Findings), assess.NotReady, "Paused replaces NotReady")
+}
+
+// checkProviders checks that assess chose, per engine, the provider
+// release of want or a newer one, and none for an engine missing from want.
+func checkProviders(t *testing.T, a *assess.Assessment, want map[inventory.Engine]string) {
+	t.Helper()
+	require.NotNil(t, a.Providers, "no provider selection in the assessment")
+	t.Logf("Plugin Hub index %s, generated %s; contract window %s..%s",
+		a.Providers.Index.Source, a.Providers.Index.GeneratedAt,
+		a.Providers.Contract.Min, a.Providers.Contract.Current,
+	)
+	for _, s := range a.Providers.Selections {
+		t.Logf("%s: %s", s.Extension, describeSelection(&s))
+	}
+	chosen := make(map[inventory.Engine]*assess.ProviderRelease)
+	for _, e := range a.Engines {
+		chosen[e.Engine] = e.Provider
+		version, ok := want[e.Engine]
+		if !ok {
+			assert.Nil(t, e.Provider, "%s: no release should take it over yet", e.Engine)
+			continue
+		}
+		if assert.NotNil(t, e.Provider, "no provider release takes over %s", e.Engine) {
+			assert.Equal(t, wantProviders[e.Engine], e.Provider.Name, "provider of %s", e.Engine)
+			got, err := semver.Parse(e.Provider.Version)
+			if assert.NoError(t, err, "%s: version of %s", e.Engine, e.Provider.Name) {
+				assert.True(t, got.GTE(semver.MustParse(version)),
+					"%s: chose %s %s, older than %s", e.Engine, e.Provider.Name, e.Provider.Version, version,
+				)
+			}
+		}
+	}
+	for _, d := range a.Databases {
+		assert.Equal(t, chosen[d.Engine], d.Provider, "provider release of %s", d.Key())
+	}
+}
+
+// checkBlockers checks that assess reported exactly the blockers of want,
+// and exited as they say.
+func checkBlockers(t *testing.T, a *assess.Assessment, res *framework.Result, want map[string][]assess.Code) {
+	t.Helper()
+	got := make(map[string][]assess.Code)
+	for _, f := range allFindings(a) {
+		switch f.Severity {
+		case assess.Blocker:
+			got[f.scope] = append(got[f.scope], f.Code)
+		case assess.Warning:
+			t.Logf("warning %s", f)
+		}
+	}
+	assert.Equal(t, want, got, "blockers:\n%s", describeFindings(a))
+	wantExit := 0
+	if len(want) > 0 {
+		wantExit = 2
+	}
+	assert.Equal(t, wantExit, res.ExitCode, res.String())
+	assert.Equal(t, wantExit != 0, a.Blocked)
 }
 
 func patchPaused(t *testing.T, d *framework.Database, paused bool) {
