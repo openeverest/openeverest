@@ -439,6 +439,13 @@ func (a *actions) finalize() {
 			a.add(state.PhaseFinalize, StepDeleteV1CRDs, planfile.VerbDelete, ref, "a CRD of v1, once it has no objects")
 		}
 		if s.OLMInstalledByV1 {
+			for _, rec := range a.l.OLM {
+				for _, ref := range rec.Operators {
+					a.add(state.PhaseFinalize, StepRemoveOLMCRDs, planfile.VerbDelete, ref,
+						"the Operator object OLM made for a v1 operator, which outlives its Subscription: only with --remove-olm-crds",
+					)
+				}
+			}
 			a.add(state.PhaseFinalize, StepRemoveOLMCRDs, planfile.VerbDelete,
 				kube.ObjRef{APIVersion: "apiextensions.k8s.io/v1", Kind: kindCRD, Name: "*." + olmGroup},
 				"OLM's CRDs, which v1 installed: only with --remove-olm-crds, and once nothing else uses OLM",

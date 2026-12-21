@@ -84,6 +84,10 @@ type Options struct {
 	RemoveOLMCRDs bool
 	// OLMInstalledByV1 is whether v1 installed OLM, as the lockfile says.
 	OLMInstalledByV1 bool
+	// OLMOperators are the OLM Operator objects the ledger records for
+	// v1's Subscriptions: OLM's own bookkeeping, which --remove-olm-crds
+	// deletes rather than refuses over.
+	OLMOperators []kube.ObjRef
 	// KeepExport keeps the export of v1 and the ledger in the cluster.
 	KeepExport bool
 	// Timeout bounds each wait for objects to go; Poll is its interval.
@@ -168,7 +172,7 @@ func Check(ctx context.Context, c client.Reader, o Options) (*Readiness, error) 
 	if o.RemoveOLMCRDs {
 		if !o.OLMInstalledByV1 {
 			refusals = append(refusals, "--remove-olm-crds: v1 didn't install OLM, so its CRDs aren't v1's to remove")
-		} else if left, err := olmObjects(ctx, c); err != nil {
+		} else if left, err := olmObjects(ctx, c, o.OLMOperators); err != nil {
 			return nil, err
 		} else if len(left) > 0 {
 			refusals = append(refusals, "--remove-olm-crds: OLM objects remain, which something else uses: "+strings.Join(left, ", "))
@@ -285,8 +289,8 @@ func objects(ctx context.Context, c client.Reader, cs []crd) ([]unstructured.Uns
 	return out, nil
 }
 
-// olmObjects names the objects of OLM's CRDs.
-func olmObjects(ctx context.Context, c client.Reader) ([]string, error) {
+// olmObjects names the objects of OLM's CRDs, but those of v1's, by UID.
+func olmObjects(ctx context.Context, c client.Reader, v1s []kube.ObjRef) ([]string, error) {
 	cs, err := crds(ctx, c, olmGroup)
 	if err != nil {
 		return nil, err
@@ -297,6 +301,9 @@ func olmObjects(ctx context.Context, c client.Reader) ([]string, error) {
 	}
 	names := make([]string, 0, len(objs))
 	for i := range objs {
+		if slices.ContainsFunc(v1s, func(r kube.ObjRef) bool { return r.UID == objs[i].GetUID() }) {
+			continue
+		}
 		names = append(names, describe(&objs[i]))
 	}
 	return names, nil

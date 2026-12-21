@@ -15,6 +15,7 @@
 package ledger
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -368,4 +369,40 @@ func TestOperatorLeftoversWithoutOLM(t *testing.T) {
 	for _, rec := range s.Ledger.OLM {
 		assert.Empty(t, rec.Leftovers, "without an operator OLM ran in %s, nothing there is v1's operator's", rec.Namespace)
 	}
+}
+
+func TestOLMOperators(t *testing.T) {
+	t.Parallel()
+	ns := v1test.DBNamespace
+	sub := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"name": "percona-xtradb-cluster-operator"}}}
+	sub.SetGroupVersionKind(SubscriptionGVK)
+	sub.SetNamespace(ns)
+	sub.SetName("percona-xtradb-cluster-operator")
+	operator := func(name string) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
+		u.SetGroupVersionKind(OperatorGVK)
+		u.SetName(name)
+		u.SetUID(types.UID("op-" + name))
+		return u
+	}
+	objs := append(v1test.Rendered(t), sub,
+		operator("percona-xtradb-cluster-operator."+ns),
+		// Another OLM's, for a namespace v1 doesn't use.
+		operator("my-operator.elsewhere"),
+	)
+	s := survey(t, objs...)
+	var ops []kube.ObjRef
+	for _, rec := range s.Ledger.OLM {
+		ops = append(ops, rec.Operators...)
+	}
+	require.Len(t, ops, 1)
+	assert.Equal(t, "percona-xtradb-cluster-operator."+ns, ops[0].Name)
+	assert.Equal(t, types.UID("op-percona-xtradb-cluster-operator."+ns), ops[0].UID)
+
+	s.OLMInstalledByV1 = true
+	actions := Actions(ActionsInput{Survey: s, SystemNamespace: v1test.SystemNamespace, DBNamespaces: []string{ns}})
+	listed := slices.ContainsFunc(actions, func(a planfile.Action) bool {
+		return a.Step == StepRemoveOLMCRDs && a.Object.Kind == "Operator" && a.Object.Name == ops[0].Name
+	})
+	assert.True(t, listed, "the plan lists the Operator's deletion")
 }

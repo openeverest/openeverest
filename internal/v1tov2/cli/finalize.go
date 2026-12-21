@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/finalize"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -95,14 +96,9 @@ func runFinalize(ctx context.Context, env *Env, o *finalizeOptions) (any, error)
 	if err := env.Header(ctx, lock, lockSHA); err != nil {
 		return nil, err
 	}
-	opts := finalize.Options{
-		SystemNamespace: env.Options.Namespace,
-		DropUnadopted:   o.dropUnadopted,
-		RemoveOLMCRDs:   o.removeOLMCRDs,
-		KeepExport:      o.keepExport,
-	}
-	if lock != nil {
-		opts.OLMInstalledByV1 = lock.V1.OLMInstalledByV1
+	opts, err := o.options(ctx, env, lock)
+	if err != nil {
+		return nil, err
 	}
 	res := &FinalizeResult{}
 	if res.Readiness, err = finalize.Check(ctx, env.Client, opts); err != nil {
@@ -140,4 +136,42 @@ func resuming(p *state.Progress, scope string) bool {
 	}
 	ph, ok := p.Phases[scope]
 	return ok && (ph.State == state.StepRunning || ph.State == state.StepFailed)
+}
+
+// options returns the options of finalize, by its flags, the lockfile, nil
+// when there is none, and the ledger.
+func (o *finalizeOptions) options(ctx context.Context, env *Env, lock *planfile.Lock) (finalize.Options, error) {
+	opts := finalize.Options{
+		SystemNamespace: env.Options.Namespace,
+		DropUnadopted:   o.dropUnadopted,
+		RemoveOLMCRDs:   o.removeOLMCRDs,
+		KeepExport:      o.keepExport,
+	}
+	if lock != nil {
+		opts.OLMInstalledByV1 = lock.V1.OLMInstalledByV1
+	}
+	if o.removeOLMCRDs {
+		var err error
+		if opts.OLMOperators, err = olmOperators(ctx, env); err != nil {
+			return opts, err
+		}
+	}
+	return opts, nil
+}
+
+// olmOperators returns the OLM Operator objects the ledger records for
+// v1's Subscriptions, which --remove-olm-crds deletes.
+func olmOperators(ctx context.Context, env *Env) ([]kube.ObjRef, error) {
+	l, err := env.Steps().Ledger.Load(ctx)
+	if errors.Is(err, state.ErrNoLedger) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []kube.ObjRef
+	for _, rec := range l.OLM {
+		out = append(out, rec.Operators...)
+	}
+	return out, nil
 }

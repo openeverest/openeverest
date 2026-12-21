@@ -163,6 +163,17 @@ func TestCheck(t *testing.T) {
 			opts: Options{RemoveOLMCRDs: true, OLMInstalledByV1: true},
 			err:  "OLM objects remain, which something else uses: Subscription db-a/other-operator",
 		},
+		{
+			name: "OLM's CRDs, with only the Operators OLM made for v1",
+			objs: []client.Object{newCRD(operatorGVK, "operators"), olmOperator(v1Operator)},
+			opts: Options{RemoveOLMCRDs: true, OLMInstalledByV1: true, OLMOperators: []kube.ObjRef{v1OperatorRef()}},
+		},
+		{
+			name: "OLM's CRDs, with an Operator the ledger doesn't record",
+			objs: []client.Object{newCRD(operatorGVK, "operators"), olmOperator("other.elsewhere")},
+			opts: Options{RemoveOLMCRDs: true, OLMInstalledByV1: true, OLMOperators: []kube.ObjRef{v1OperatorRef()}},
+			err:  "OLM objects remain, which something else uses: Operator other.elsewhere",
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -455,6 +466,87 @@ func TestRemoveOLMCRDsDeletesOLMClusterRoles(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Name: "everest-admin-cluster-role"}, &rbacv1.ClusterRole{}),
 		"a ClusterRole OLM didn't create is kept",
 	)
+}
+
+// v1Operator is the OLM Operator object of v1's PXC operator in testNS.
+const v1Operator = "percona-xtradb-cluster-operator." + testNS
+
+//nolint:gochecknoglobals // a constant.
+var operatorGVK = schema.GroupVersionKind{Group: olmGroup, Version: "v1", Kind: "Operator"}
+
+// olmOperator returns the cluster-scoped OLM Operator name.
+func olmOperator(name string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
+	u.SetGroupVersionKind(operatorGVK)
+	u.SetName(name)
+	u.SetUID(types.UID("op-" + name))
+	return u
+}
+
+// v1OperatorRef is the ledger's record of v1Operator.
+func v1OperatorRef() kube.ObjRef {
+	return kube.ObjRef{APIVersion: operatorGVK.GroupVersion().String(), Kind: "Operator", Name: v1Operator, UID: "op-" + v1Operator}
+}
+
+func TestRemoveOLMCRDsDeletesTheOperatorsOLMMadeForV1(t *testing.T) {
+	t.Parallel()
+
+	label := olmGroup + "/" + v1Operator
+	perconaCRD := newCRD(pxcGVK, "perconaxtradbclusters")
+	perconaCRD.SetLabels(map[string]string{label: "", ledger.OLMManagedLabel: "true"})
+	recreated := olmOperator("percona-server-mongodb-operator." + testNS)
+	testCases := []struct {
+		name string
+		objs []client.Object
+		err  string
+	}{
+		{name: "recorded", objs: []client.Object{olmOperator(v1Operator)}},
+		{name: "gone already"},
+		{
+			name: "created again since prepare",
+			objs: []client.Object{olmOperator(v1Operator), recreated},
+			err:  "OLM objects remain, which something else uses: Operator " + recreated.GetName(),
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := &deletes{opts: make(map[string]*client.DeleteOptions)}
+			objs := append([]client.Object{newCRD(operatorGVK, "operators"), perconaCRD.DeepCopy()}, tc.objs...)
+			c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), d.funcs())
+			sc, _ := newContext(t, c)
+			// The ledger records the recreated one with another UID.
+			stale := v1OperatorRef()
+			stale.Name, stale.UID = recreated.GetName(), "op-before"
+			require.NoError(t, sc.Ledger.Save(t.Context(), &state.Ledger{SystemNamespaceUID: "system-uid", OLM: []state.OLMRecord{{
+				Namespace: testNS, Operators: []kube.ObjRef{v1OperatorRef(), stale},
+			}}}))
+			res := &Result{}
+			o := Options{SystemNamespace: systemNS, RemoveOLMCRDs: true, OLMInstalledByV1: true, Timeout: time.Second, Poll: 10 * time.Millisecond}
+			f := &finalizer{opts: o.withDefaults(), res: res}
+			err := f.removeOLMCRDs(t.Context(), sc)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				_, err = kube.Get(t.Context(), c, operatorGVK, "", recreated.GetName())
+				require.NoError(t, err, "an Operator the ledger doesn't record by its UID is kept")
+				return
+			}
+			require.NoError(t, err)
+			_, err = kube.Get(t.Context(), c, operatorGVK, "", v1Operator)
+			assert.True(t, apierrors.IsNotFound(err), "the Operator is deleted")
+			if len(tc.objs) > 0 {
+				do := d.opts["Operator/"+v1Operator]
+				require.NotNil(t, do)
+				assert.Equal(t, metav1.DeletePropagationOrphan, *do.PropagationPolicy)
+				assert.Equal(t, types.UID("op-"+v1Operator), *do.Preconditions.UID)
+				assert.Contains(t, res.Deleted, "Operator "+v1Operator)
+			}
+			got, err := kube.Get(t.Context(), c, crdGVK, "", perconaCRD.GetName())
+			require.NoError(t, err, "the Percona CRD stays")
+			assert.NotContains(t, got.GetLabels(), label, "OLM's label goes, so that a later OLM doesn't make the Operator again")
+			assert.Contains(t, res.CRDs, "operators.operators.coreos.com")
+		})
+	}
 }
 
 func TestRemoveOLMCRDsKeepsClusterRolesWithoutTheFlag(t *testing.T) {

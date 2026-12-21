@@ -87,7 +87,7 @@ func Steps(o Options, r *Readiness, res *Result) []steps.Step {
 			Run: f.deleteCRDs,
 		},
 		{
-			ID: StepRemoveOLMCRDs, Title: "Delete OLM's CRDs and the ClusterRoles it created",
+			ID: StepRemoveOLMCRDs, Title: "Delete OLM's CRDs, and what OLM made for v1's operators",
 			Timeout: o.Timeout + time.Minute, Impact: impactGone,
 			Run: f.removeOLMCRDs,
 		},
@@ -421,7 +421,20 @@ func (f *finalizer) removeOLMCRDs(ctx context.Context, sc *steps.Context) error 
 	if !f.opts.OLMInstalledByV1 {
 		return fmt.Errorf("%w: v1 didn't install OLM, so its CRDs aren't v1's to remove", report.ErrPrecondition)
 	}
-	left, err := olmObjects(ctx, sc.Client)
+	l, err := sc.Ledger.Load(ctx)
+	if err != nil && !errors.Is(err, state.ErrNoLedger) {
+		return err
+	}
+	if l != nil {
+		for _, rec := range l.OLM {
+			for _, ref := range rec.Operators {
+				if err := f.deleteOLMOperator(ctx, sc, ref); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	left, err := olmObjects(ctx, sc.Client, nil)
 	if err != nil {
 		return err
 	}
@@ -432,6 +445,69 @@ func (f *finalizer) removeOLMCRDs(ctx context.Context, sc *steps.Context) error 
 		return err
 	}
 	return f.deleteOLMClusterRoles(ctx, sc)
+}
+
+// deleteOLMOperator deletes the OLM Operator object ref, which OLM made
+// for a v1 Subscription, with orphan propagation and the UID the ledger
+// records. It first removes the label OLM selects the Operator's
+// components with from the CRDs that carry it, so that an OLM installed
+// later doesn't make the Operator again. An Operator created again since
+// prepare is kept: the check that follows refuses over it.
+func (f *finalizer) deleteOLMOperator(ctx context.Context, sc *steps.Context, ref kube.ObjRef) error {
+	live, err := kube.Get(ctx, sc.Client, ref.GroupVersionKind(), "", ref.Name)
+	gone := apierrors.IsNotFound(err)
+	switch {
+	case gone:
+	case err != nil:
+		return fmt.Errorf("read %s %s: %w", ref.Kind, ref.Name, err)
+	case live.GetUID() != ref.UID:
+		sc.Out.Actionf("kept %s %s: it was created again since prepare recorded it", ref.Kind, ref.Name)
+		return nil
+	}
+	if err := f.unlabelCRDs(ctx, sc, olmGroup+"/"+ref.Name); err != nil {
+		return err
+	}
+	if gone {
+		return nil
+	}
+	obj := &unstructured.Unstructured{}
+	obj.SetAPIVersion(ref.APIVersion)
+	obj.SetKind(ref.Kind)
+	obj.SetName(ref.Name)
+	uid := ref.UID
+	err = sc.Client.Delete(ctx, obj, client.Preconditions{UID: &uid}, client.PropagationPolicy(metav1.DeletePropagationOrphan))
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil
+	case apierrors.IsConflict(err):
+		sc.Out.Actionf("kept %s %s: it was created again since prepare recorded it", ref.Kind, ref.Name)
+		return nil
+	case err != nil:
+		return fmt.Errorf("delete %s %s: %w", ref.Kind, ref.Name, err)
+	}
+	sc.Out.Actionf("delete %s %s (uid %s), which OLM made for a v1 operator", ref.Kind, ref.Name, uid)
+	f.res.Deleted = append(f.res.Deleted, ref.Kind+" "+ref.Name)
+	return nil
+}
+
+// unlabelCRDs removes the label key from every CRD that has it.
+func (f *finalizer) unlabelCRDs(ctx context.Context, sc *steps.Context, key string) error {
+	l := &unstructured.UnstructuredList{}
+	l.SetGroupVersionKind(crdGVK.GroupVersion().WithKind(crdGVK.Kind + "List"))
+	if err := sc.Client.List(ctx, l, client.HasLabels{key}); err != nil {
+		return fmt.Errorf("list the CRDs labelled %s: %w", key, err)
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"labels": map[string]any{key: nil}}})
+	if err != nil {
+		return err
+	}
+	for i := range l.Items {
+		if err := sc.Client.Patch(ctx, &l.Items[i], client.RawPatch(types.MergePatchType, patch)); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("remove the label %s from the CRD %s: %w", key, l.Items[i].GetName(), err)
+		}
+		sc.Out.Actionf("remove the label %s from CustomResourceDefinition %s", key, l.Items[i].GetName())
+	}
+	return nil
 }
 
 // deleteOLMClusterRoles deletes the ClusterRoles OLM created, such as

@@ -119,6 +119,11 @@ type OLMRecord struct {
 	// leader-election Leases and the PXC operator's webhook certificate.
 	// Finalize deletes them.
 	Leftovers []kube.ObjRef `json:"leftovers,omitempty"`
+	// Operators are the cluster-scoped OLM Operator objects, named
+	// <package>.<namespace>, that OLM made for the Subscriptions of the
+	// namespace. Nothing deletes them with the Subscriptions; finalize
+	// --remove-olm-crds does, before OLM's CRDs.
+	Operators []kube.ObjRef `json:"operators,omitempty"`
 }
 
 // SubscriptionRecord is an OLM Subscription.

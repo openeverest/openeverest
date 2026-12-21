@@ -394,6 +394,13 @@ func (b *builder) olm(ctx context.Context) error {
 			rec.Subscriptions = append(rec.Subscriptions, state.SubscriptionRecord{
 				ObjRef: kube.RefOf(s), Channel: channel, Source: source, InstalledCSV: csv,
 			})
+			op, err := b.olmOperator(ctx, s)
+			if err != nil {
+				return err
+			}
+			if op != nil {
+				rec.Operators = append(rec.Operators, *op)
+			}
 		}
 		for _, k := range []struct {
 			gvk  schema.GroupVersionKind
@@ -430,11 +437,30 @@ func (b *builder) olm(ctx context.Context) error {
 			return err
 		}
 		rec.Leftovers = leftovers
-		if len(rec.Subscriptions)+len(rec.CSVs)+len(rec.InstallPlans)+len(rec.OperatorGroups)+len(rec.Deployments)+len(rec.Leftovers) > 0 {
+		if len(rec.Subscriptions)+len(rec.CSVs)+len(rec.InstallPlans)+len(rec.OperatorGroups)+len(rec.Deployments)+
+			len(rec.Leftovers)+len(rec.Operators) > 0 {
 			b.s.Ledger.OLM = append(b.s.Ledger.OLM, rec)
 		}
 	}
 	return nil
+}
+
+// olmOperator returns the cluster-scoped Operator object OLM made for the
+// Subscription sub, named <package>.<namespace>, or nil when there is none.
+func (b *builder) olmOperator(ctx context.Context, sub *unstructured.Unstructured) (*kube.ObjRef, error) {
+	pkg, _, _ := unstructured.NestedString(sub.Object, "spec", "name")
+	if pkg == "" {
+		return nil, nil //nolint:nilnil // a Subscription without a package has no Operator.
+	}
+	op, err := kube.Get(ctx, b.c, OperatorGVK, "", pkg+"."+sub.GetNamespace())
+	if apierrors.IsNotFound(err) || kube.IsNoKind(err) {
+		return nil, nil //nolint:nilnil // none.
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the OLM Operator %s.%s: %w", pkg, sub.GetNamespace(), err)
+	}
+	ref := kube.RefOf(op)
+	return &ref, nil
 }
 
 // apiServices records the APIServices served from namespaces the v1
