@@ -303,7 +303,11 @@ func verifyWrites(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 				return fmt.Errorf("writes %v are in no schema: data loss (%w)", missing, err)
 			}
 			if len(misplaced) > 0 {
-				return fmt.Errorf("writes %v are in a schema the writer didn't write them to (reading back: %v)", misplaced, err)
+				msg := fmt.Sprintf("writes %v are in a schema the writer didn't write them to", misplaced)
+				if err != nil {
+					return fmt.Errorf("%s (reading back: %w)", msg, err)
+				}
+				return errors.New(msg)
 			}
 			// Every write read as lost is in public, where it was written.
 			return fmt.Errorf("%w: %w", errSchema, err)
