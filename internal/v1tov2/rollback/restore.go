@@ -426,7 +426,9 @@ func (r *rollback) restoreOwnership(ctx context.Context, sc *steps.Context) erro
 type mutation func(*unstructured.Unstructured) (string, error)
 
 // finalizersMutation adds back the finalizers of rec, unless the object is
-// being deleted.
+// being deleted. They go first: they were there before switch, and any
+// other is one an operator added since, e.g. PSMDB's release lock on a
+// backup.
 func finalizersMutation(rec state.FinalizerRecord) mutation {
 	return func(u *unstructured.Unstructured) (string, error) {
 		if u.GetDeletionTimestamp() != nil {
@@ -436,14 +438,13 @@ func finalizersMutation(rec state.FinalizerRecord) mutation {
 		var added []string
 		for _, f := range rec.Finalizers {
 			if !slices.Contains(have, f) {
-				have = append(have, f)
 				added = append(added, f)
 			}
 		}
 		if len(added) == 0 {
 			return "", nil
 		}
-		u.SetFinalizers(have)
+		u.SetFinalizers(append(slices.Clone(added), have...))
 		return "add the finalizers " + strings.Join(added, ", "), nil
 	}
 }

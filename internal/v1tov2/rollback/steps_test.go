@@ -253,6 +253,7 @@ func TestRestoreOwnership(t *testing.T) {
 	creds := secret("db", "s3", "s-1", map[string]string{common.OpenEverestBackupStorageClassLabel: "s3", "keep": "me"})
 	creds.Annotations = map[string]string{common.AttachedStoragesAnnotation: "0"}
 	backup := obj("pxc.percona.com/v1", "PerconaXtraDBClusterBackup", "db", "b-1", "pb-1")
+	backup.SetFinalizers([]string{"internal.percona.com/release-lock"}) // the operator's, since switch
 	moved := secret("db", "moved", "s-2", nil)
 
 	controller := true
@@ -284,7 +285,7 @@ func TestRestoreOwnership(t *testing.T) {
 	assert.Empty(t, got.Annotations)
 
 	b := f.get(t, ref(backup))
-	assert.Equal(t, []string{"percona.com/delete-backup"}, b.GetFinalizers())
+	assert.Equal(t, []string{"percona.com/delete-backup", "internal.percona.com/release-lock"}, b.GetFinalizers(), "v1's first, as before switch")
 	assert.Empty(t, b.GetOwnerReferences(), "its owner is gone")
 	assert.Contains(t, f.out.String(), "skip the owner DatabaseClusterBackup b-1")
 
