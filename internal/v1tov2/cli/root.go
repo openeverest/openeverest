@@ -30,6 +30,7 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
 
@@ -98,6 +99,8 @@ type app struct {
 	newClient func(kube.Options) (client.Client, error)
 	endpoint  func(kube.Options) (kube.Endpoint, error)
 	now       func() time.Time
+	// selection holds the defaults of provider selection.
+	selection providers.Options
 }
 
 func newApp() *app {

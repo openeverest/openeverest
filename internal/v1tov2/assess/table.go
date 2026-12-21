@@ -20,17 +20,26 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
-// none stands for an empty cell of a table.
-const none = "-"
+const (
+	// none stands for an empty cell of a table.
+	none = "-"
+	// noRelease stands for an extension no release can take over.
+	noRelease = "none"
+)
 
 // WriteTable writes a for people: the v1 installation, a table of its
-// engines and one of its databases, each finding with its remedy, and the
-// result.
+// engines, the provider releases chosen and why, a table of its databases,
+// each finding with its remedy, and the result.
 func (a *Assessment) WriteTable(w io.Writer) error {
 	a.writeInstallation(w)
 	if err := a.writeEngines(w); err != nil {
+		return err
+	}
+	if err := a.writeProviders(w); err != nil {
 		return err
 	}
 	if err := a.writeDatabases(w); err != nil {
@@ -63,14 +72,66 @@ func (a *Assessment) writeEngines(w io.Writer) error {
 	}
 	fmt.Fprintln(w)
 	tw := newTabWriter(w)
-	fmt.Fprintln(tw, "ENGINE\tOPERATOR\tDATABASES\tBLOCKERS\tWARNINGS")
+	fmt.Fprintln(tw, "ENGINE\tOPERATOR\tPROVIDER\tDATABASES\tBLOCKERS\tWARNINGS")
 	for _, e := range a.Engines {
 		versions := none
 		if len(e.OperatorVersions) > 0 {
 			versions = strings.Join(e.OperatorVersions, ", ")
 		}
 		databases := len(a.Inventory.DatabasesOf(e.Engine))
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\n", e.Engine, versions, databases, count(e.Findings, Blocker), count(e.Findings, Warning))
+		provider := a.providerCell(providers.Extension(e.Engine), e.Provider)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%d\n",
+			e.Engine, versions, provider, databases, count(e.Findings, Blocker), count(e.Findings, Warning),
+		)
+	}
+	return tw.Flush()
+}
+
+// providerCell shows the release chosen for e: none when no release
+// qualifies, and - when nothing was chosen for e.
+func (a *Assessment) providerCell(e providers.Extension, p *ProviderRelease) string {
+	switch {
+	case p != nil:
+		return p.Name + " " + p.Version
+	case a.Providers.Selection(e) != nil:
+		return noRelease
+	default:
+		return none
+	}
+}
+
+// writeProviders writes, for each engine and monitoring-pmm, the release
+// chosen and why. The findings say why a release that wasn't chosen breaks
+// the rules.
+func (a *Assessment) writeProviders(w io.Writer) error {
+	res := a.Providers
+	if res == nil || len(res.Selections) == 0 {
+		return nil
+	}
+	index := res.Index.Source
+	if res.Index.GeneratedAt != "" {
+		index += ", generated " + res.Index.GeneratedAt
+	}
+	fmt.Fprintf(w, "\nProvider releases, from the index %s, for OpenEverest contract versions %s to %s:\n",
+		index, res.Contract.Min, res.Contract.Current,
+	)
+	// The engines in the order of the table of engines, then monitoring.
+	order := make([]providers.Extension, 0, len(a.Engines)+1)
+	for _, e := range a.Engines {
+		order = append(order, providers.Extension(e.Engine))
+	}
+	order = append(order, providers.PMM)
+	tw := newTabWriter(w)
+	for _, e := range order {
+		sel := res.Selection(e)
+		if sel == nil {
+			continue
+		}
+		chosen := noRelease
+		if sel.Chosen != nil {
+			chosen = sel.Name + " " + sel.Chosen.Version
+		}
+		fmt.Fprintf(tw, "  %s\t%s: %s.\n", sel.Extension, chosen, sel.Reason)
 	}
 	return tw.Flush()
 }
@@ -84,10 +145,7 @@ func (a *Assessment) writeDatabases(w io.Writer) error {
 	tw := newTabWriter(w)
 	fmt.Fprintln(tw, "DATABASE\tENGINE\tVERSION\tCRVERSION\tSTATUS\tPROVIDER\tBLOCKERS\tWARNINGS")
 	for _, d := range a.Databases {
-		provider := none
-		if p := d.Provider; p != nil {
-			provider = p.Name + " " + p.Version
-		}
+		provider := a.providerCell(providers.Extension(d.Engine), d.Provider)
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\n",
 			d.Key(), d.Engine, cell(d.EngineVersion), cell(d.CRVersion), cell(d.Status), provider,
 			count(d.Findings, Blocker), count(d.Findings, Warning),

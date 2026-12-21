@@ -29,7 +29,8 @@ const (
 	// V1VersionUnknown (blocker): the chart version of the v1 Helm release
 	// isn't a version.
 	V1VersionUnknown Code = "V1VersionUnknown"
-	// V1TooOld (blocker): v1 is older than MinV1Version.
+	// V1TooOld (blocker): v1 is older than providers.MinimumV1Version, which
+	// the advice about provider releases never goes below either.
 	V1TooOld Code = "V1TooOld"
 	// DatabaseOutsideDBNamespaces (blocker): a namespace that isn't a DB
 	// namespace has DatabaseClusters. v1's operator manages them if its
@@ -47,6 +48,10 @@ const (
 	// uses is of a PMM 2 server, which v2 doesn't support. It isn't carried
 	// over.
 	UnusedPMM2Monitoring Code = "UnusedPMM2Monitoring"
+	// UnusedProviderPin (warning): --provider pins the release of an engine
+	// no database uses, or of monitoring-pmm while no database is
+	// monitored. The pin is ignored.
+	UnusedProviderPin Code = "UnusedProviderPin"
 )
 
 // Findings about an engine, which concern each of its databases.
@@ -65,6 +70,15 @@ const (
 	// OperatorNotFound (warning): a DB namespace with databases of the
 	// engine has no ClusterServiceVersion of its operator.
 	OperatorNotFound Code = "OperatorNotFound"
+	// NoProviderRelease (blocker): no release of the engine's provider can
+	// take its databases over: none meets every rule of provider selection.
+	// The message says how each release considered breaks them; the remedy
+	// says what to do.
+	NoProviderRelease Code = "NoProviderRelease"
+	// ProviderPinBelowFloor (warning): the release --provider pins is below
+	// the oldest release adoption is known to work with. A finding about the
+	// installation when the pin is of monitoring-pmm.
+	ProviderPinBelowFloor Code = "ProviderPinBelowFloor"
 )
 
 // Findings about a database. A backup, restore or data import in progress
@@ -107,4 +121,21 @@ const (
 	RestoreInProgress Code = "RestoreInProgress"
 	// DataImportInProgress (blocker): v1 is importing data.
 	DataImportInProgress Code = "DataImportInProgress"
+	// CRVersionOutsideWindow (blocker): the crVersion of the database's
+	// Percona custom resource is outside the window of the operator the
+	// provider release bundles, so that release can't take it over. Without
+	// a release chosen, the release is the one the engine's
+	// NoProviderRelease works from.
+	CRVersionOutsideWindow Code = "CRVersionOutsideWindow"
+	// EngineBuildNotBundled (blocker): the provider release has no bundle
+	// for the engine build the database runs, as for CRVersionOutsideWindow.
+	EngineBuildNotBundled Code = "EngineBuildNotBundled"
+	// ResourcesBelowProviderMinimum (blocker): the engine's CPU or memory
+	// limit, or its storage, is below what the provider release admits:
+	// the chosen one, or else the one NoProviderRelease works from, or else
+	// the newest.
+	ResourcesBelowProviderMinimum Code = "ResourcesBelowProviderMinimum"
+	// NoMonitoringRelease (blocker): the database is monitored, and no
+	// release of monitoring-pmm can take its monitoring over.
+	NoMonitoringRelease Code = "NoMonitoringRelease"
 )

@@ -27,6 +27,7 @@ import (
 	"slices"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // Severity is how much a finding matters.
@@ -71,6 +72,9 @@ type Assessment struct {
 	Engines []EngineResult `json:"engines"`
 	// Databases are the databases, sorted by namespace and name.
 	Databases []DatabaseResult `json:"databases"`
+	// Providers is the choice of provider releases, with every release
+	// considered and why it was or wasn't chosen.
+	Providers *providers.Result `json:"providers,omitempty"`
 	// Inventory is the installation, as read.
 	Inventory *inventory.Inventory `json:"inventory"`
 }
@@ -81,8 +85,11 @@ type EngineResult struct {
 	Engine inventory.Engine `json:"engine"`
 	// OperatorVersions are the versions of the engine's operator in the DB
 	// namespaces that have databases of the engine, sorted.
-	OperatorVersions []string  `json:"operatorVersions"`
-	Findings         []Finding `json:"findings"`
+	OperatorVersions []string `json:"operatorVersions"`
+	// Provider is the v2 provider release that takes the engine over, nil
+	// when none can.
+	Provider *ProviderRelease `json:"provider,omitempty"`
+	Findings []Finding        `json:"findings"`
 	// Blocked reports whether a blocker of the engine blocks the upgrade of
 	// its databases.
 	Blocked bool `json:"blocked"`
@@ -113,7 +120,8 @@ func (d *DatabaseResult) Key() string {
 
 // ProviderRelease is a release of a v2 provider.
 type ProviderRelease struct {
-	// Name is the provider's name, e.g. provider-percona-xtradb-cluster.
+	// Name is the provider's name, the name of its chart, e.g.
+	// provider-percona-xtradb-cluster.
 	Name string `json:"name"`
 	// Version is the version of the release, e.g. 0.5.1.
 	Version string `json:"version"`
@@ -126,6 +134,10 @@ type Input struct {
 	// ReleaseName is the name of the v1 Helm release the inventory looked
 	// for, which it has as Inventory.Release if found.
 	ReleaseName string
+	// Providers is the choice of provider releases for the inventory. Nil
+	// skips the checks that depend on it, as when there is nothing to
+	// choose.
+	Providers *providers.Result
 }
 
 // The checks, by what they look at. Each returns its findings, or none.
@@ -144,12 +156,15 @@ func installationChecks() []installationCheck {
 		checkUnusedAzureBackupStorages,
 		checkUnusedPMM2Monitoring,
 		checkOrphanOperations,
+		checkUnusedProviderPins,
+		checkMonitoringPinBelowFloor,
 	}
 }
 
 func engineChecks() []engineCheck {
 	return []engineCheck{
 		checkOperators,
+		checkProviderRelease,
 	}
 }
 
@@ -162,6 +177,9 @@ func databaseChecks() []databaseCheck {
 		checkAzureBackups,
 		checkMonitoring,
 		checkOperationsInProgress,
+		checkProviderClusterProblems,
+		checkResourceMinimums,
+		checkMonitoringRelease,
 	}
 }
 
@@ -172,6 +190,7 @@ func Assess(in *Input) *Assessment {
 		Findings:  []Finding{},
 		Engines:   []EngineResult{},
 		Databases: make([]DatabaseResult, 0, len(inv.Databases)),
+		Providers: in.Providers,
 		Inventory: inv,
 	}
 	for _, c := range installationChecks() {
@@ -183,7 +202,12 @@ func Assess(in *Input) *Assessment {
 			// databases.
 			continue
 		}
-		r := EngineResult{Engine: e, OperatorVersions: operatorVersions(inv, e), Findings: []Finding{}}
+		r := EngineResult{
+			Engine:           e,
+			OperatorVersions: operatorVersions(inv, e),
+			Provider:         chosenRelease(in.Providers, e),
+			Findings:         []Finding{},
+		}
 		for _, c := range engineChecks() {
 			r.Findings = append(r.Findings, c(in, e)...)
 		}
@@ -198,6 +222,7 @@ func Assess(in *Input) *Assessment {
 			EngineVersion: db.EngineVersion,
 			CRVersion:     db.CRVersion,
 			Status:        db.Status,
+			Provider:      chosenRelease(in.Providers, db.Engine),
 			Findings:      []Finding{},
 		}
 		for _, c := range databaseChecks() {
