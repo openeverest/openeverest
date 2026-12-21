@@ -50,14 +50,13 @@ func initContainers() map[inventory.Engine]initContainer {
 }
 
 // providerFieldManager returns the field manager the provider of engine
-// applies its resources with: provider-<Provider name>.
+// applies its resources with: provider-<Provider name>, as the provider
+// runtime names it (provider-runtime/controller Context.Apply). The
+// provider's first apply then takes the pin away, as adopt expects.
 func providerFieldManager(lock *planfile.Lock, engine string) (string, error) {
 	if lock != nil {
 		for _, c := range lock.Extensions {
 			if c.Extension == engine && c.ProviderName != "" {
-				if strings.HasPrefix(c.ProviderName, "provider-") {
-					return c.ProviderName, nil
-				}
 				return "provider-" + c.ProviderName, nil
 			}
 		}

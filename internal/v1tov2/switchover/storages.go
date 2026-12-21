@@ -84,7 +84,7 @@ func (s *switcher) createStorages(ctx context.Context, sc *steps.Context) error 
 			rejected = append(rejected, rejections(live, conds)...)
 		}
 		if len(rejected) > 0 {
-			return false, "", fmt.Errorf("v2 rejects %s", strings.Join(rejected, "; "))
+			return false, "", steps.StopWaiting(fmt.Errorf("v2 rejects %s", strings.Join(rejected, "; ")))
 		}
 		return len(pending) == 0, "no status yet: " + strings.Join(pending, ", "), nil
 	})

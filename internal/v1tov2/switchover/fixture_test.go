@@ -310,8 +310,12 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	}))
 	l.V1Objects = []kube.ObjRef{dc, bs, dcb}
 
-	// The Percona cluster, its backup, its StatefulSet and a pod.
+	// The Percona cluster, which v1's DatabaseCluster controls, its backup,
+	// its StatefulSet and a pod.
 	psmdb := f.create(t, object(psmdbGVK(), f.db, "db1", map[string]any{
+		"metadata": map[string]any{"ownerReferences": []any{map[string]any{
+			"apiVersion": dc.APIVersion, "kind": dc.Kind, "name": dc.Name, "uid": string(dc.UID), "controller": true,
+		}}},
 		"spec":   map[string]any{"crVersion": "1.23.1", "image": "percona/percona-server-mongodb:7.0"},
 		"status": map[string]any{"state": "ready"},
 	}))

@@ -269,7 +269,10 @@ func assertSwitched(t *testing.T, f *fixture) {
 	for _, r := range l.StrippedOwnerRefs {
 		stripped[r.Object.Kind+"/"+r.Object.Name] = len(r.OwnerRefs)
 	}
-	assert.Equal(t, map[string]int{"Secret/everest-secrets-db1": 1, "Secret/s3-creds": 1, "PerconaServerMongoDBBackup/db1-b1": 1}, stripped)
+	wantStripped := map[string]int{
+		"PerconaServerMongoDB/db1": 1, "Secret/everest-secrets-db1": 1, "Secret/s3-creds": 1, "PerconaServerMongoDBBackup/db1-b1": 1,
+	}
+	assert.Equal(t, wantStripped, stripped)
 	require.Len(t, l.AddedLabels, 1)
 	assert.Equal(t, "s3-creds", l.AddedLabels[0].Object.Name)
 
@@ -295,6 +298,7 @@ func assertSwitched(t *testing.T, f *fixture) {
 		return m.Manager == "provider-"+f.provider && strings.Contains(m.FieldsV1.GetRawString(), "initImage")
 	}), "the provider's field manager owns the pin",
 	)
+	assert.Nil(t, metav1.GetControllerOf(cr), "adopt makes its Instance the controller of the Percona cluster")
 	require.Len(t, l.Pins, 1)
 	assert.Equal(t, state.PinRecord{Object: l.PerconaCRs[0].ObjRef, Field: "/spec/initImage", Image: v1InitImage, CRVersion: "1.23.1"}, l.Pins[0])
 

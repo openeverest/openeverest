@@ -18,12 +18,17 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
@@ -203,4 +208,29 @@ func TestActions(t *testing.T) {
 			assert.NotEqual(t, "everest-accounts", a.Object.Name, "the platform objects are handed over, not deleted")
 		}
 	}
+}
+
+func TestNoControllers(t *testing.T) {
+	t.Parallel()
+	cr := func(name string, owners ...metav1.OwnerReference) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{}
+		u.SetGroupVersionKind(psmdbGVK())
+		u.SetNamespace("db")
+		u.SetName(name)
+		u.SetUID(types.UID(name + "-uid"))
+		u.SetOwnerReferences(owners)
+		return u
+	}
+	free := cr("free", metav1.OwnerReference{APIVersion: "v1", Kind: "ConfigMap", Name: "cm", UID: "cm-uid"})
+	controlled := cr("controlled", metav1.OwnerReference{APIVersion: "apps/v1", Kind: "Deployment", Name: "other", UID: "d-uid", Controller: new(true)})
+	c := fake.NewClientBuilder().WithObjects(free, controlled).Build()
+	record := func(u *unstructured.Unstructured) state.PerconaCRRecord {
+		return state.PerconaCRRecord{ObjRef: kube.RefOf(u), Engine: "psmdb"}
+	}
+	gone := record(cr("gone"))
+
+	require.NoError(t, noControllers(t.Context(), c, []state.PerconaCRRecord{record(free), gone}))
+	err := noControllers(t.Context(), c, []state.PerconaCRRecord{record(free), record(controlled)})
+	require.ErrorIs(t, err, report.ErrVerification)
+	assert.Contains(t, err.Error(), "db/controlled (by Deployment other)")
 }

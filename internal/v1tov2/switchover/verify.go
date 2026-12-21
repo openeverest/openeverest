@@ -25,6 +25,7 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -65,6 +66,9 @@ func (s *switcher) verify(ctx context.Context, sc *steps.Context) error {
 			return err
 		}
 	}
+	if err := noControllers(ctx, sc.Client, l.PerconaCRs); err != nil {
+		return err
+	}
 	if err := s.waitReady(ctx, sc, l); err != nil {
 		return err
 	}
@@ -87,6 +91,31 @@ func (s *switcher) verify(ctx context.Context, sc *steps.Context) error {
 	return nil
 }
 
+// noControllers checks no Percona cluster has a controller: adopt makes
+// its Instance the controller, and refuses a cluster another object
+// controls.
+func noControllers(ctx context.Context, c client.Reader, crs []state.PerconaCRRecord) error {
+	var controlled []string
+	for _, cr := range crs {
+		u, err := getRecorded(ctx, c, cr.ObjRef)
+		if err != nil {
+			return err
+		}
+		if u == nil {
+			continue
+		}
+		if o := metav1.GetControllerOf(u); o != nil {
+			controlled = append(controlled, fmt.Sprintf("%s (by %s %s)", cr.Key(), o.Kind, o.Name))
+		}
+	}
+	if len(controlled) > 0 {
+		return fmt.Errorf("%w: another object controls these databases, so they can't be adopted: %s",
+			report.ErrVerification, strings.Join(controlled, ", "),
+		)
+	}
+	return nil
+}
+
 // waitReady waits for every Percona cluster to be ready.
 func (s *switcher) waitReady(ctx context.Context, sc *steps.Context, l *state.Ledger) error {
 	return s.wait(ctx, sc, "the databases to be ready", s.o.readyTimeout(), func(ctx context.Context) (bool, string, error) {
@@ -97,7 +126,7 @@ func (s *switcher) waitReady(ctx context.Context, sc *steps.Context, l *state.Le
 				return false, "", err
 			}
 			if u == nil {
-				return false, "", fmt.Errorf("%w: %s is gone", report.ErrVerification, cr.ObjRef)
+				return false, "", steps.StopWaiting(fmt.Errorf("%w: %s is gone", report.ErrVerification, cr.ObjRef))
 			}
 			if st, _, _ := unstructured.NestedString(u.Object, "status", "state"); st != readyState {
 				pending = append(pending, fmt.Sprintf("%s (%s)", cr.Key(), st))
