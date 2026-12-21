@@ -16,6 +16,7 @@ package adopt
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,8 +25,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -175,7 +174,7 @@ func TestImportRerunReplacesItsFailedImport(t *testing.T) {
 	d := newDatabase("orders")
 	c := adoptionCluster(t, d)
 	sc, _ := newContext(t, c)
-	name := ImportName("psmdb", "s3-main")
+	name := ImportName("orders", "s3-main")
 	failedImport := backupObject(name, "Failed", true)
 	failedImport.SetGroupVersionKind(backupImportGVK)
 	failedImport.SetFinalizers([]string{"example.com/cleanup"})
@@ -230,9 +229,11 @@ func TestV2Owner(t *testing.T) {
 func importedBackup(name, path, imp string) *unstructured.Unstructured {
 	b := backupObject(name, "Succeeded", false)
 	b.Object["spec"] = map[string]any{
-		"storageRef": map[string]any{"name": "s3-main"},
-		"origin":     map[string]any{"type": "External", "external": map[string]any{"path": path}},
+		"storageRef":     map[string]any{"name": "s3-main"},
+		"deletionPolicy": "Retain",
+		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": path}},
 	}
+	b.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:00Z"}
 	b.SetLabels(map[string]string{pkgcommon.BackupImportNameLabel: imp})
 	return b
 }
@@ -263,8 +264,22 @@ func TestImportDropsV2Backups(t *testing.T) {
 	theirs.SetName("theirs")
 	theirs.SetLabels(nil)
 	theirs.SetAnnotations(nil)
+	// The Instance's own Backup of the data dup lists, 20s apart.
+	own := backupObject("billing-1", "Succeeded", false)
+	own.Object["spec"] = map[string]any{
+		"storageRef": map[string]any{"name": "s3-main"},
+		"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": "billing"}},
+	}
+	own.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:20Z"}
+	// Another backup of the Instance that it doesn't list, as PG's first
+	// backup of repo1: the import is its only record.
+	only := importedBackup("only", strings.TrimSuffix(v2, "F")+"G", "ours")
+	only.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T13:50:00Z"}
+	// One that would lose its data.
+	deleting := importedBackup("deleting", v2, "ours")
+	require.NoError(t, unstructured.SetNestedField(deleting.Object, "Delete", "spec", "deletionPolicy"))
 	for _, o := range []*unstructured.Unstructured{
-		ours, theirs,
+		ours, theirs, own, only, deleting,
 		importedBackup("dup", v2, "ours"),
 		importedBackup("v1", "billing/v1-uid/F", "ours"),
 		importedBackup("users", v2, "theirs"),
@@ -275,57 +290,12 @@ func TestImportDropsV2Backups(t *testing.T) {
 	require.NoError(t, a.dropV2Imports(t.Context(), sc, "s3-main"))
 	_, err = kube.Get(t.Context(), c, backupGVK, testNS, "dup")
 	assert.True(t, apierrors.IsNotFound(err), "the import of v2's own backup is deleted")
-	for _, kept := range []string{"v1", "users"} {
+	assert.Contains(t, out.String(), "kept the imported Backup only of the Instance billing")
+	for _, kept := range []string{"v1", "users", "only", "deleting", "billing-1"} {
 		_, err := kube.Get(t.Context(), c, backupGVK, testNS, kept)
 		require.NoError(t, err, "%s is kept", kept)
 	}
 	assert.Contains(t, out.String(), "deleted the imported Backup dup: it is a backup of the Instance billing")
-}
-
-func TestImportReplacesAStaleImport(t *testing.T) {
-	t.Parallel()
-
-	d := newDatabase("orders")
-	c := adoptionCluster(t, d)
-	sc, _ := newContext(t, c)
-	a := &adoption{db: d, opts: testOptions(), res: &Result{}}
-	base := ImportName("psmdb", "s3-main")
-	newImport := func() *unstructured.Unstructured {
-		bi := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-		bi.SetGroupVersionKind(backupImportGVK)
-		bi.SetNamespace(testNS)
-		return bi
-	}
-
-	name, err := a.createOrReplace(t.Context(), sc, newImport(), base, nil)
-	require.NoError(t, err)
-	assert.Equal(t, base, name)
-	require.NoError(t, setState(t, c, backupImportGVK, name, "Succeeded"))
-
-	// Up to date: kept.
-	name, err = a.createOrReplace(t.Context(), sc, newImport(), base, func(*unstructured.Unstructured) bool { return false })
-	require.NoError(t, err)
-	assert.Equal(t, base, name)
-
-	// Out of date: kept, and a new one made.
-	name, err = a.createOrReplace(t.Context(), sc, newImport(), base, func(*unstructured.Unstructured) bool { return true })
-	require.NoError(t, err)
-	assert.Equal(t, base+"-2", name)
-	_, err = kube.Get(t.Context(), c, backupImportGVK, testNS, base)
-	assert.NoError(t, err, "the out-of-date import is kept: its Backups stay listed")
-}
-
-// setState sets the state of the object name of kind gvk.
-func setState(t *testing.T, c client.Client, gvk schema.GroupVersionKind, name, s string) error {
-	t.Helper()
-	o, err := kube.Get(t.Context(), c, gvk, testNS, name)
-	if err != nil {
-		return err
-	}
-	if err := unstructured.SetNestedField(o.Object, s, "status", "state"); err != nil {
-		return err
-	}
-	return c.Update(t.Context(), o)
 }
 
 func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
@@ -333,12 +303,22 @@ func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
 
 	d := newDatabase("orders")
 	d.Plan.Engine = string(inventory.EnginePostgreSQL)
-	storages := []any{map[string]any{
-		"storageRef": map[string]any{"name": "s3-main"},
-		"pitr":       map[string]any{"enabled": true},
-	}}
+	// s3-main is repo1, where the operator takes its full backup itself;
+	// s3-other is repo2, which the tool backs up.
+	storages := []any{
+		map[string]any{"storageRef": map[string]any{"name": "s3-other"}, "pitr": map[string]any{"enabled": true}},
+		map[string]any{"storageRef": map[string]any{"name": "s3-main"}, "pitr": map[string]any{"enabled": true}},
+	}
 	require.NoError(t, unstructured.SetNestedSlice(d.Instance.Object, storages, "spec", "backup", "storages"))
+	d.Plan.Backup.Storages = []string{"s3-other", "s3-main"}
 	c := adoptionCluster(t, d)
+	pg := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
+	gvk, _ := inventory.EnginePostgreSQL.PerconaGVK()
+	pg.SetGroupVersionKind(gvk)
+	pg.SetNamespace(testNS)
+	pg.SetName("orders")
+	pg.SetAnnotations(map[string]string{pgRepoSlotMapAnnotation: `{"s3-main":0,"s3-other":1}`})
+	require.NoError(t, c.Create(t.Context(), pg))
 	sc, out := newContext(t, c)
 	handover := time.Date(2026, 12, 21, 13, 55, 39, 0, time.UTC)
 	require.NoError(t, updateDatabase(t.Context(), sc, d, func(dp *state.DatabaseProgress, _ *state.Progress) {
@@ -359,6 +339,10 @@ func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
 		}
 	}
 
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go complete(t, c, done)
+
 	// v1's window, from before the handover, isn't v2's.
 	window(handover.Add(-time.Hour))
 	res := &Result{}
@@ -370,7 +354,7 @@ func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
 	window(first)
 	res = &Result{}
 	require.NoError(t, runSteps(t, sc, d, res, StepBackup))
-	assert.Empty(t, res.Backups, "PostgreSQL takes no backup of the tool's")
+	assert.Equal(t, []string{BackupName("orders", "s3-other")}, res.Backups, "a backup of repo2 only: the operator backs repo1 up")
 	require.NotNil(t, res.HandoverAt)
 	require.NotNil(t, res.FirstV2BackupAt)
 	assert.True(t, handover.Equal(res.HandoverAt.Time))
@@ -381,4 +365,110 @@ func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
 	require.NotNil(t, dp.FirstV2BackupAt)
 	assert.True(t, first.Equal(dp.FirstV2BackupAt.Time))
 	assert.Contains(t, out.String(), "to none between its handover at 2026-12-21T13:55:39Z and then")
+}
+
+func TestRepo1Storage(t *testing.T) {
+	t.Parallel()
+
+	in := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"backup": map[string]any{"storages": []any{
+		map[string]any{"storageRef": map[string]any{"name": "a"}},
+		map[string]any{"storageRef": map[string]any{"name": "b"}},
+	}}}}}
+	cr := &unstructured.Unstructured{Object: make(map[string]any)}
+	assert.Equal(t, "a", repo1Storage(cr, in), "before the provider records its slots: the first storage")
+	cr.SetAnnotations(map[string]string{pgRepoSlotMapAnnotation: `{"a":1,"b":0}`})
+	assert.Equal(t, "b", repo1Storage(cr, in))
+}
+
+func TestManagedAt(t *testing.T) {
+	t.Parallel()
+
+	early, late := metav1.NewTime(time.Date(2026, 12, 21, 14, 0, 0, 0, time.UTC)), metav1.NewTime(time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC))
+	obj := &unstructured.Unstructured{Object: make(map[string]any)}
+	assert.True(t, managedAt(obj).IsZero())
+	obj.SetManagedFields([]metav1.ManagedFieldsEntry{
+		{Manager: "provider", Time: &late},
+		{Manager: handoverFieldManager, Time: &early},
+	})
+	assert.True(t, early.Time.Equal(managedAt(obj)), "the handover patch's time, not another manager's")
+}
+
+func TestRecordHandoverUsesTheServersTime(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	sc, _ := newContext(t, c)
+	a := &adoption{db: d, opts: testOptions(), res: &Result{}}
+	in := d.Instance.DeepCopy()
+	created := metav1.NewTime(time.Date(2026, 12, 21, 13, 0, 0, 0, time.UTC))
+	in.SetCreationTimestamp(created)
+
+	// No patch time, as when the provider took the cluster over first:
+	// the Instance's creation, which is no later.
+	require.NoError(t, a.recordHandover(t.Context(), sc, in, time.Time{}))
+	require.NotNil(t, a.res.HandoverAt)
+	assert.True(t, created.Equal(a.res.HandoverAt))
+
+	// A resumed handover keeps the time recorded first.
+	require.NoError(t, a.recordHandover(t.Context(), sc, in, created.Add(time.Hour)))
+	assert.True(t, created.Equal(a.res.HandoverAt))
+	p, err := sc.Progress.Load(t.Context())
+	require.NoError(t, err)
+	assert.True(t, created.Equal(p.Database(testNS, "orders").HandoverAt))
+}
+
+// TestStepOrder pins P1's order: the import before the Instance, so that
+// it can't list the Instance's backups and the handover follows the
+// Instance at once (#3903); the backup straight after wait-ready; verify
+// last.
+func TestStepOrder(t *testing.T) {
+	t.Parallel()
+
+	ids := make([]string, 0, 8)
+	for _, s := range Steps(newDatabase("orders"), testOptions(), &Result{}) {
+		ids = append(ids, s.ID)
+	}
+	want := []string{
+		StepCopySecrets, StepSnapshot, StepImport, StepCreateInstance, StepHandover, StepWaitReady, StepBackup, StepVerify,
+	}
+	assert.Equal(t, want, ids)
+}
+
+func TestImportStepDropsV2Backups(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	sc, out := newContext(t, c)
+	billing := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
+	billing.SetGroupVersionKind(InstanceGVK())
+	billing.SetNamespace(testNS)
+	billing.SetName("billing")
+	require.NoError(t, c.Create(t.Context(), billing))
+	billing, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "billing")
+	require.NoError(t, err)
+
+	// What the import made for billing, adopted before: a copy of
+	// billing's own backup.
+	earlier := backupObject("v1-billing-s3-main", "Succeeded", true)
+	earlier.SetGroupVersionKind(backupImportGVK)
+	own := backupObject("billing-post-adoption-s3-main", "Succeeded", false)
+	own.Object["spec"] = map[string]any{
+		"storageRef": map[string]any{"name": "s3-main"},
+		"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": "billing"}},
+	}
+	own.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:00Z"}
+	dup := importedBackup("dup", "backups/"+testNS+"/billing/"+string(billing.GetUID())+"/s3-main/F", "v1-billing-s3-main")
+	for _, o := range []*unstructured.Unstructured{earlier, own, dup} {
+		require.NoError(t, c.Create(t.Context(), o))
+	}
+
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go complete(t, c, done)
+	require.NoError(t, runSteps(t, sc, d, &Result{}, StepImport))
+	_, err = kube.Get(t.Context(), c, backupGVK, testNS, "dup")
+	assert.True(t, apierrors.IsNotFound(err), "the import step deletes the copy of billing's backup")
+	assert.Contains(t, out.String(), "deleted the imported Backup dup")
 }

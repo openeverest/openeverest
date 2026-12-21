@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path"
 	"slices"
@@ -95,11 +96,14 @@ func BackupName(name, storage string) string {
 	return objectName(name + "-post-adoption-" + storage)
 }
 
-// ImportName returns the name of the import of v1's backups made with the
-// BackupClass class in storage. The databases of a namespace that share
-// both share the import.
-func ImportName(class, storage string) string {
-	return objectName("v1-" + class + "-" + storage)
+// ImportName returns the name of the import of v1's backups in storage
+// made for the database name. Each database has an import of its own,
+// made just before its Instance: v1's operators take its scheduled
+// backups until its handover, also after switch, so an import made for an
+// earlier database would miss them. An import scans the whole storage and
+// dedupes on the path, so a later one lists only what is new.
+func ImportName(name, storage string) string {
+	return objectName("v1-" + name + "-" + storage)
 }
 
 // backup takes a full backup of the database to each of its storages, and
@@ -122,13 +126,20 @@ func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
 		at := metav1.NewTime(handover)
 		a.res.HandoverAt = &at
 	}
+	var repo1 string
+	if a.db.Engine() == inventory.EnginePostgreSQL {
+		if repo1, err = a.pgRepo1Storage(ctx, sc); err != nil {
+			return err
+		}
+	}
 	var first time.Time
 	for _, storage := range storages {
 		var done time.Time
-		if a.db.Engine() == inventory.EnginePostgreSQL && slices.Contains(pitrStorages(a.db.Instance), storage) {
-			// The operator takes a full backup to the repository the
-			// provider configured as soon as it has it: a backup of the
-			// tool's would only delay PITR.
+		if storage == repo1 && slices.Contains(pitrStorages(a.db.Instance), storage) {
+			// The operator takes a full backup to repo1 as soon as the
+			// provider configured it, to create replicas from: a backup
+			// of the tool's would only delay PITR. Other repositories
+			// get none, so the tool takes one.
 			done, err = a.waitPITRWindow(ctx, sc, storage, handover)
 		} else {
 			done, err = a.backupTo(ctx, sc, class, storage)
@@ -165,7 +176,7 @@ func (a *adoption) backupTo(ctx context.Context, sc *steps.Context, class, stora
 	}}
 	b.SetGroupVersionKind(backupGVK)
 	b.SetNamespace(a.db.Plan.Namespace)
-	name, err := a.createOrReplace(ctx, sc, b, BackupName(a.db.Plan.Name, storage), nil)
+	name, err := a.createOrReplace(ctx, sc, b, BackupName(a.db.Plan.Name, storage))
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -207,6 +218,42 @@ func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storag
 		}
 	})
 	return earliest, err
+}
+
+// pgRepoSlotMapAnnotation is the annotation of the PerconaPGCluster in
+// which the PostgreSQL provider records the pgBackRest repository slot,
+// from 0, of each storage.
+const pgRepoSlotMapAnnotation = "openeverest.io/repo-slot-map"
+
+// pgRepo1Storage returns the storage of the PostgreSQL database that is
+// pgBackRest's repo1: the provider's slot 0, or, before it records the
+// slots, the Instance's first storage.
+func (a *adoption) pgRepo1Storage(ctx context.Context, sc *steps.Context) (string, error) {
+	cr, err := a.db.cr(ctx, sc.Client)
+	if err != nil {
+		return "", err
+	}
+	return repo1Storage(cr, a.db.Instance), nil
+}
+
+// repo1Storage returns the storage of slot 0 in the slot map of the
+// PerconaPGCluster cr, or else the first storage of the Instance in.
+func repo1Storage(cr, in *unstructured.Unstructured) string {
+	var slots map[string]int
+	if raw := cr.GetAnnotations()[pgRepoSlotMapAnnotation]; raw != "" && json.Unmarshal([]byte(raw), &slots) == nil {
+		for storage, slot := range slots {
+			if slot == 0 {
+				return storage
+			}
+		}
+	}
+	storages, _, _ := unstructured.NestedSlice(in.Object, "spec", "backup", "storages")
+	if len(storages) == 0 {
+		return ""
+	}
+	m, _ := storages[0].(map[string]any)
+	name, _, _ := unstructured.NestedString(m, "storageRef", "name")
+	return name
 }
 
 // storagePITRStatus returns the point-in-time recovery status the provider
@@ -289,10 +336,6 @@ func (a *adoption) importBackups(ctx context.Context, sc *steps.Context) error {
 		return fmt.Errorf("the Instance %s has no backup class", a.db.Key())
 	}
 	for _, storage := range storages {
-		v1, newest, err := v1Backups(ctx, sc.Client, a.db, storage)
-		if err != nil {
-			return err
-		}
 		bi := &unstructured.Unstructured{Object: map[string]any{
 			"spec": map[string]any{
 				"classRef":   map[string]any{"name": class},
@@ -301,14 +344,7 @@ func (a *adoption) importBackups(ctx context.Context, sc *steps.Context) error {
 		}}
 		bi.SetGroupVersionKind(backupImportGVK)
 		bi.SetNamespace(a.db.Plan.Namespace)
-		// An import is shared by the databases of the namespace that back
-		// up to the storage. One made before the database's last v1 backup
-		// misses it: a new one lists it, and those before once only, as
-		// the import dedupes on the path.
-		stale := func(have *unstructured.Unstructured) bool {
-			return have.GetCreationTimestamp().Time.Before(newest)
-		}
-		name, err := a.createOrReplace(ctx, sc, bi, ImportName(class, storage), stale)
+		name, err := a.createOrReplace(ctx, sc, bi, ImportName(a.db.Plan.Name, storage))
 		if err != nil {
 			return err
 		}
@@ -324,6 +360,10 @@ func (a *adoption) importBackups(ctx context.Context, sc *steps.Context) error {
 		if err := a.dropV2Imports(ctx, sc, storage); err != nil {
 			return err
 		}
+		v1, err := v1Backups(ctx, sc.Client, a.db, storage)
+		if err != nil {
+			return err
+		}
 		a.res.Imports = append(a.res.Imports, ImportResult{Name: name, Storage: storage, Discovered: discovered, V1Backups: v1})
 		sc.Out.Actionf("found %d backups in %s; %s had %d there under v1", discovered, storage, a.db.Key(), v1)
 		if discovered < int64(v1) {
@@ -337,45 +377,53 @@ func (a *adoption) importBackups(ctx context.Context, sc *steps.Context) error {
 }
 
 // v1Backups returns how many v1 backups of the database to storage
-// succeeded, and when the last of them was created.
-func v1Backups(ctx context.Context, c client.Reader, d *Database, storage string) (int, time.Time, error) {
+// succeeded.
+func v1Backups(ctx context.Context, c client.Reader, d *Database, storage string) (int, error) {
 	l, err := kube.List(ctx, c, v1BackupGVK, d.Plan.Namespace)
 	if err != nil {
-		return 0, time.Time{}, err
+		return 0, err
 	}
 	n := 0
-	var newest time.Time
 	for i := range l {
 		db, _, _ := unstructured.NestedString(l[i].Object, "spec", "dbClusterName")
 		st, _, _ := unstructured.NestedString(l[i].Object, "spec", "backupStorageName")
 		phase, _, _ := unstructured.NestedString(l[i].Object, "status", "state")
 		if db == d.Plan.Name && st == storage && phase == v1BackupSucceeded {
 			n++
-			newest = latest(newest, l[i].GetCreationTimestamp().Time)
 		}
 	}
-	return n, newest, nil
+	return n, nil
 }
 
 // dropV2Imports deletes the Backups an import of the tool made, in
-// storage, of data under the backup path of an Instance of the namespace:
-// those are v2's own backups, which the Instance lists already. An import
-// scans the whole storage, so one run after a handover finds them. The
-// import made them External, so their data stays.
+// storage, of data under the backup path of an Instance of the namespace,
+// when the Instance lists the same backup already: an import scans the
+// whole storage, so one run after a handover finds the Instance's own
+// backups. It deletes only External Backups whose deletion policy is
+// Retain, so that their data stays, and keeps one the Instance doesn't
+// list, as PostgreSQL's first backup of repo1, which the provider doesn't
+// mirror: the import is its only record.
 func (a *adoption) dropV2Imports(ctx context.Context, sc *steps.Context, storage string) error {
 	ns := a.db.Plan.Namespace
 	instances, err := kube.List(ctx, sc.Client, InstanceGVK(), ns)
 	if err != nil {
 		return err
 	}
-	backups, err := kube.List(ctx, sc.Client, backupGVK, ns, client.HasLabels{pkgcommon.BackupImportNameLabel})
+	all, err := kube.List(ctx, sc.Client, backupGVK, ns)
 	if err != nil {
 		return err
 	}
-	for i := range backups {
-		b := &backups[i]
+	for i := range all {
+		b := &all[i]
+		if b.GetLabels()[pkgcommon.BackupImportNameLabel] == "" || !retainedExternal(b) {
+			continue
+		}
 		in := v2Owner(b, storage, instances)
 		if in == "" || !importedByTool(ctx, sc.Client, ns, b) {
+			continue
+		}
+		if !listedBy(b, in, storage, all) {
+			sc.Out.Actionf("kept the imported Backup %s of the Instance %s: the Instance doesn't list that backup", b.GetName(), in)
 			continue
 		}
 		uid := b.GetUID()
@@ -385,6 +433,43 @@ func (a *adoption) dropV2Imports(ctx context.Context, sc *steps.Context, storage
 		sc.Out.Actionf("deleted the imported Backup %s: it is a backup of the Instance %s, listed already", b.GetName(), in)
 	}
 	return nil
+}
+
+// retainedExternal says whether b is an External Backup whose deletion
+// keeps its data.
+func retainedExternal(b *unstructured.Unstructured) bool {
+	origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
+	policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
+	return origin == string(backupv1alpha1.BackupOriginTypeExternal) && policy == string(backupv1alpha1.BackupDeletionPolicyRetain)
+}
+
+// sameBackupSkew is how far apart the completion times of an imported
+// Backup and of an Instance's Backup may be for them to be one backup.
+const sameBackupSkew = time.Minute
+
+// listedBy says whether a Backup of the Instance in, in storage, among
+// all, is the backup the imported b lists: one that completed at the same
+// time.
+func listedBy(b *unstructured.Unstructured, in, storage string, all []unstructured.Unstructured) bool {
+	done := timeField(b, "status", "completedAt")
+	if done.IsZero() {
+		done = timeField(b, "spec", "origin", "external", "completedAt")
+	}
+	if done.IsZero() {
+		return false
+	}
+	for i := range all {
+		o := &all[i]
+		owner, _, _ := unstructured.NestedString(o.Object, "spec", "origin", "instanceRef", "name")
+		st, _, _ := unstructured.NestedString(o.Object, "spec", "storageRef", "name")
+		if owner != in || st != storage {
+			continue
+		}
+		if d := timeField(o, "status", "completedAt"); !d.IsZero() && d.Sub(done).Abs() <= sameBackupSkew {
+			return true
+		}
+	}
+	return false
 }
 
 // v2Owner returns the name of the Instance among instances whose backup
@@ -440,12 +525,9 @@ func attemptName(base string, n int) string {
 // Backup or BackupImport the tool created already is kept, unless it
 // failed: the tool deletes its own failed object and creates the next
 // attempt, base-2, base-3 and so on, so that a re-run takes the backup
-// again. One stale says is out of date is kept too, and the next attempt
-// made. An object the tool didn't create is an error, and the tool never
+// again. An object the tool didn't create is an error, and the tool never
 // deletes one.
-func (a *adoption) createOrReplace(
-	ctx context.Context, sc *steps.Context, obj *unstructured.Unstructured, base string, stale func(*unstructured.Unstructured) bool,
-) (string, error) {
+func (a *adoption) createOrReplace(ctx context.Context, sc *steps.Context, obj *unstructured.Unstructured, base string) (string, error) {
 	last := 0
 	for n := 1; n <= maxAttempts; n++ {
 		name := attemptName(base, n)
@@ -465,11 +547,7 @@ func (a *adoption) createOrReplace(
 		if have.GetDeletionTimestamp() != nil {
 			continue
 		}
-		s, _, _ := unstructured.NestedString(have.Object, "status", "state")
-		if !failed(s) && stale != nil && stale(have) {
-			continue
-		}
-		if !failed(s) {
+		if s, _, _ := unstructured.NestedString(have.Object, "status", "state"); !failed(s) {
 			return name, nil
 		}
 		uid := have.GetUID()

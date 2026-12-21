@@ -198,63 +198,100 @@ func (a *adoption) handover(ctx context.Context, sc *steps.Context) error {
 	if err := a.db.checkHandoverList(); err != nil {
 		return err
 	}
+	var at time.Time
 	for _, ref := range a.db.Plan.Handover {
 		isCR := ref.GroupVersionKind().GroupKind() == crGVK.GroupKind() && ref.Name == a.db.Plan.Name
-		if err := a.handOver(ctx, sc, in, ref, isCR); err != nil {
+		t, err := a.handOver(ctx, sc, in, ref, isCR)
+		if err != nil {
 			return err
 		}
+		if isCR {
+			at = t
+		}
 	}
-	// A resumed handover keeps the time recorded first.
-	now := metav1.Now()
+	return a.recordHandover(ctx, sc, in, at)
+}
+
+// recordHandover records when the cluster was handed over: at, the API
+// server's time of the patch of the custom resource, or, when the server
+// recorded none, as when the provider took the cluster over first, when
+// the Instance was created, which is no later. Never the tool's clock,
+// which may be off. A resumed handover keeps the time recorded first.
+func (a *adoption) recordHandover(ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, at time.Time) error {
+	if at.IsZero() {
+		at = in.GetCreationTimestamp().Time
+	}
 	return updateDatabase(ctx, sc, a.db, func(dp *state.DatabaseProgress, _ *state.Progress) {
-		if dp.HandoverAt == nil {
-			dp.HandoverAt = &now
+		if dp.HandoverAt == nil && !at.IsZero() {
+			t := metav1.NewTime(at)
+			dp.HandoverAt = &t
 		}
 		a.res.HandoverAt = dp.HandoverAt
 	})
 }
 
-func (a *adoption) handOver(ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, ref kube.ObjRef, isCR bool) error {
+// handoverFieldManager is the field manager of the handover patch: the
+// time the API server records for it is the handover's.
+const handoverFieldManager = "everest-v1-to-v2-adopt"
+
+// handOver makes the Instance in the controller of the object ref, and
+// returns when the API server recorded the handover patch: zero when it
+// records none, as when the provider took the object over first.
+func (a *adoption) handOver(
+	ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, ref kube.ObjRef, isCR bool,
+) (time.Time, error) {
 	for attempt := 1; ; attempt++ {
 		obj, err := kube.Get(ctx, sc.Client, ref.GroupVersionKind(), ref.Namespace, ref.Name)
 		if err != nil {
-			return fmt.Errorf("read %s: %w", ref, err)
+			return time.Time{}, fmt.Errorf("read %s: %w", ref, err)
 		}
 		if ref.UID != "" && obj.GetUID() != ref.UID {
-			return fmt.Errorf("%s %s was re-created since prepare (uid %s): it isn't the cluster v1 ran, so it isn't handed over",
+			return time.Time{}, fmt.Errorf("%s %s was re-created since prepare (uid %s): it isn't the cluster v1 ran, so it isn't handed over",
 				ref.Kind, ref.Key(), obj.GetUID(),
 			)
 		}
 		if owner := metav1.GetControllerOf(obj); owner != nil {
 			if owner.UID == in.GetUID() {
 				sc.Out.Actionf("%s %s is controlled by the Instance already", ref.Kind, ref.Key())
-				return nil
+				return managedAt(obj), nil
 			}
-			return fmt.Errorf("%s %s is controlled by %s %s (uid %s): it isn't handed over to the Instance",
+			return time.Time{}, fmt.Errorf("%s %s is controlled by %s %s (uid %s): it isn't handed over to the Instance",
 				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
 			)
 		}
 		patch, strip, err := handoverPatch(obj, in, a.db, isCR)
 		if err != nil {
-			return fmt.Errorf("encode the patch of %s: %w", ref, err)
+			return time.Time{}, fmt.Errorf("encode the patch of %s: %w", ref, err)
 		}
-		err = sc.Client.Patch(ctx, obj, patch)
+		err = sc.Client.Patch(ctx, obj, patch, client.FieldOwner(handoverFieldManager))
 		if err == nil {
 			sc.Out.Actionf("make Instance %s the controller of %s %s", in.GetName(), ref.Kind, ref.Key())
 			for _, p := range strip {
 				sc.Out.Actionf("  remove %s, which v2 doesn't render", p)
 			}
-			return nil
+			return managedAt(obj), nil
 		}
 		// The object changed since it was read: the test ops failed.
 		if changed(err) && attempt < handoverAttempts {
 			if err := retryPause(ctx, attempt); err != nil {
-				return err
+				return time.Time{}, err
 			}
 			continue
 		}
-		return fmt.Errorf("hand %s over: %w", ref, err)
+		return time.Time{}, fmt.Errorf("hand %s over: %w", ref, err)
 	}
+}
+
+// managedAt returns when the API server recorded the last handover
+// patch of obj, zero for none.
+func managedAt(obj *unstructured.Unstructured) time.Time {
+	var at time.Time
+	for _, f := range obj.GetManagedFields() {
+		if f.Manager == handoverFieldManager && f.Time != nil && f.Time.After(at) {
+			at = f.Time.Time
+		}
+	}
+	return at
 }
 
 // handoverPatch returns the JSON patch that hands obj over to the
@@ -344,7 +381,7 @@ func handoverOps(cr, in *unstructured.Unstructured, stripPaths []string, pmmOff 
 			removed = append(removed, p)
 		}
 	}
-	ops, removed = retargetPITR(cr, in, ops, removed)
+	ops, removed = retargetPITR(cr, ops, removed)
 	if pmmOff && !covered(pmmEnabledPath, removed) {
 		if enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled"); enabled {
 			// The provider renders no PMM for an Instance without
@@ -365,45 +402,21 @@ const pitrStoragePath = "/spec/backup/pitr/storageName"
 
 // retargetPITR keeps cr valid when the patch removes the storage its
 // point-in-time recovery writes to, as v1's "<storage>-pitr" of PXC: the
-// operator rejects a PITR storage that doesn't exist until the provider
-// renders its own, and reports the cluster in error meanwhile. It points
-// the PITR to the storage the provider renders it to, a storage of the
-// Instance with PITR enabled that cr keeps, or else turns it off, as the
-// provider then does.
-func retargetPITR(cr, in *unstructured.Unstructured, ops []patchOp, removed []string) ([]patchOp, []string) {
+// operator rejects a PITR storage that doesn't exist, and reports the
+// cluster in error meanwhile. It turns the PITR off, and the provider
+// turns it on again on the storage it renders. Pointing it at another of
+// cr's storages instead would have the binlog collector write under v1's
+// definition of that storage until the provider renders its own.
+func retargetPITR(cr *unstructured.Unstructured, ops []patchOp, removed []string) ([]patchOp, []string) {
 	name, ok, _ := unstructured.NestedString(cr.Object, pointerTokens(pitrStoragePath)...)
 	if !ok || name == "" || covered(pitrStoragePath, removed) || !covered(backupStoragesPath+"/"+escapePointer(name), removed) {
 		return ops, removed
 	}
-	if to := instancePITRStorage(in); to != "" && pointerExists(cr.Object, backupStoragesPath+"/"+escapePointer(to)) &&
-		!covered(backupStoragesPath+"/"+escapePointer(to), removed) {
-		ops = append(ops, patchOp{Op: opReplace, Path: pitrStoragePath, Value: to})
-		return ops, append(removed, fmt.Sprintf("%s (set to %s: v2 writes the binlogs there)", pitrStoragePath, to))
-	}
 	if enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "backup", "pitr", "enabled"); enabled {
 		ops = append(ops, patchOp{Op: opReplace, Path: "/spec/backup/pitr/enabled", Value: false})
-		removed = append(removed, "/spec/backup/pitr/enabled (set to false: its storage is gone, and v2 has no PITR there)")
+		removed = append(removed, "/spec/backup/pitr/enabled (set to false: its storage is gone; the provider turns it back on, on its own storage)")
 	}
 	return ops, removed
-}
-
-// instancePITRStorage returns the storage of the Instance in with PITR
-// enabled, "" for none.
-func instancePITRStorage(in *unstructured.Unstructured) string {
-	storages, _, _ := unstructured.NestedSlice(in.Object, "spec", "backup", "storages")
-	for _, s := range storages {
-		m, ok := s.(map[string]any)
-		if !ok {
-			continue
-		}
-		if enabled, _, _ := unstructured.NestedBool(m, "pitr", "enabled"); !enabled {
-			continue
-		}
-		if name, _, _ := unstructured.NestedString(m, "storageRef", "name"); name != "" {
-			return name
-		}
-	}
-	return ""
 }
 
 // covered reports whether path or one of its parents is in removed.

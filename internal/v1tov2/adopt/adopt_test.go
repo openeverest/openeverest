@@ -182,7 +182,10 @@ func TestHandoverOps(t *testing.T) {
 			]`,
 		},
 		{
-			name: "points PXC's PITR to the Instance's PITR storage when it strips v1's",
+			// Never to v1's definition of s3-main, which the binlog
+			// collector would write under until the provider renders its
+			// own: the provider turns the PITR on again.
+			name: "turns PXC's PITR off when it strips v1's PITR storage, even with the Instance's PITR on",
 			mutate: func(cr *unstructured.Unstructured, d *Database) {
 				pxcPITR(t, cr)
 				pitrOn(t, d, "s3-main")
@@ -190,7 +193,7 @@ func TestHandoverOps(t *testing.T) {
 			strip: []string{"/spec/backup/storages/s3-main-pitr"},
 			want: `[` + guards + `
 				{"op":"remove","path":"/spec/backup/storages/s3-main-pitr"},
-				{"op":"replace","path":"/spec/backup/pitr/storageName","value":"s3-main"},
+				{"op":"replace","path":"/spec/backup/pitr/enabled","value":false},
 				{"op":"replace","path":"/spec/pmm/enabled","value":false},
 				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
 			]`,
@@ -882,7 +885,7 @@ func TestBackupAndImport(t *testing.T) {
 	res := &Result{}
 	require.NoError(t, runSteps(t, sc, d, res, StepBackup, StepImport))
 	assert.Equal(t, []string{"orders-post-adoption-s3-main"}, res.Backups)
-	assert.Equal(t, []ImportResult{{Name: "v1-psmdb-s3-main", Storage: "s3-main", Discovered: 0, V1Backups: 1}}, res.Imports)
+	assert.Equal(t, []ImportResult{{Name: "v1-orders-s3-main", Storage: "s3-main", Discovered: 0, V1Backups: 1}}, res.Imports)
 	assert.Contains(t, res.Notes[0], "found 0 backups in s3-main, fewer than the 1 of db-a/orders under v1")
 	assert.Contains(t, out.String(), "warning:")
 
