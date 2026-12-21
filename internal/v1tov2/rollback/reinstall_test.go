@@ -413,9 +413,10 @@ func TestRemovePinsOwnership(t *testing.T) {
 	ucrd := &unstructured.Unstructured{Object: m}
 	ucrd.SetGroupVersionKind(apiextensionsv1.SchemeGroupVersion.WithKind("CustomResourceDefinition"))
 	require.NoError(t, c.Create(ctx, ucrd))
-	require.Eventually(t, func() bool {
+	served := func() bool {
 		return c.List(ctx, &unstructured.UnstructuredList{Object: map[string]any{"apiVersion": "pins.example.com/v1", "kind": "PXCList"}}) == nil
-	}, 30*time.Second, 100*time.Millisecond)
+	}
+	require.Eventually(t, served, 30*time.Second, 100*time.Millisecond)
 
 	testCases := []struct {
 		name, apiVersion, kind, field string
