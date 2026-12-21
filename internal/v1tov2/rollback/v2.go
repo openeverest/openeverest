@@ -271,9 +271,10 @@ func (r *rollback) uninstallRelease(ctx context.Context, sc *steps.Context, h He
 		return nil
 	}
 	last := records[len(records)-1]
-	if last.IsV1() {
-		// rollback reinstalled v1 under the name already.
-		sc.Out.Actionf("release %s/%s: the v1 release, kept", rr.Namespace, rr.Name)
+	if slices.ContainsFunc(records, helmx.Record.IsV1) {
+		// rollback reinstalled v1 under the name already, or v1's release
+		// still has a record under it: never ours to uninstall.
+		sc.Out.Actionf("release %s/%s: a v1 release, kept", rr.Namespace, rr.Name)
 		return nil
 	}
 	if last.Chart != rr.Chart {
@@ -291,12 +292,17 @@ func (r *rollback) uninstallRelease(ctx context.Context, sc *steps.Context, h He
 		}
 		recorded = append(slices.Clone(recorded), helmx.UIDs(records)...)
 	}
-	sc.Out.Actionf("uninstall release %s/%s (%s %s, revision %d)", rr.Namespace, rr.Name, last.Chart, last.Version, last.Revision)
-	err = h.Uninstall(ctx, rr.Namespace, rr.Name, helmx.UninstallOpts{Wait: true, Timeout: r.o.installTimeout(), Recorded: recorded})
-	if err != nil && rr.Chart == helmx.CoreChart {
-		return fmt.Errorf("%w; when its uninstall check refused, v2 still protects objects: see the step %s, then run rollback again", err, StepDeleteV2Objects)
+	if rr.Chart == helmx.CoreChart {
+		// The core chart's pre-delete hook runs this check in a Job of v2's
+		// controller image. Run it here instead, and the uninstall without
+		// hooks: when switch failed because v2's images can't be pulled,
+		// the hook can't run either, and the uninstall would never pass.
+		if err := uninstall.Check(ctx, sc.Client); err != nil {
+			return fmt.Errorf("%w; v2 still protects these objects, so it can't be uninstalled yet: see the step %s, then run rollback again", err, StepDeleteV2Objects)
+		}
 	}
-	return err
+	sc.Out.Actionf("uninstall release %s/%s (%s %s, revision %d, %s), without hooks", rr.Namespace, rr.Name, last.Chart, last.Version, last.Revision, last.Status)
+	return h.Uninstall(ctx, rr.Namespace, rr.Name, helmx.UninstallOpts{DisableHooks: true, Wait: true, Timeout: r.o.installTimeout(), Recorded: recorded})
 }
 
 // createdSinceSwitch reports whether Helm first deployed the release

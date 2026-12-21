@@ -164,6 +164,21 @@ func TestUninstallV2(t *testing.T) {
 			wantCalls: []string{"uninstall everest-system/everest-system"},
 		},
 		{
+			// switch failed at install-core: v2's images couldn't be pulled,
+			// so the hook of its uninstall couldn't run either.
+			name:      "core, failed to install",
+			core:      true,
+			records:   []*corev1.Secret{recordSecret(t, newRelease(sysNS, "everest-system", 1, release.StatusFailed, helmx.CoreChart, "2.0.0", after), "core-1")},
+			ledger:    []state.ReleaseRecord{coreRec},
+			wantCalls: []string{"uninstall everest-system/everest-system"},
+		},
+		{
+			name:    "a release with a v1 record is never uninstalled",
+			core:    true,
+			records: []*corev1.Secret{recordSecret(t, v1Main, "v1-1"), recordSecret(t, newRelease(sysNS, "everest-system", 2, release.StatusDeployed, helmx.CoreChart, "2.0.0", before), "core-1")},
+			ledger:  []state.ReleaseRecord{coreRec},
+		},
+		{
 			name:    "core, neither recorded nor created since switch",
 			core:    true,
 			records: []*corev1.Secret{recordSecret(t, newRelease(sysNS, "everest-system", 1, release.StatusDeployed, helmx.CoreChart, "2.0.0", before), "core-2")},
@@ -206,8 +221,29 @@ func TestUninstallV2(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantCalls, h.calls)
+			for _, o := range h.uninstall {
+				assert.True(t, o.DisableHooks, "v2's hooks run its images, which may be what made switch fail")
+			}
 		})
 	}
+}
+
+// TestUninstallCoreChecksInUse: the core release isn't uninstalled while
+// v2 protects objects, as its pre-delete hook would refuse.
+func TestUninstallCoreChecksInUse(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+	core := newRelease(sysNS, "everest-system", 1, release.StatusDeployed, helmx.CoreChart, "2.0.0", started.Add(time.Minute))
+	held := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "s3", Finalizers: []string{"openeverest.io/in-use-protection"}}}
+	f := newFixture(t, &state.Ledger{V2Releases: []state.ReleaseRecord{{Name: "everest-system", Namespace: sysNS, Chart: helmx.CoreChart, Records: []kube.ObjRef{{UID: "core-1"}}}}},
+		recordSecret(t, core, "core-1"), held,
+	)
+	h := &fakeHelm{releases: map[string]*release.Release{sysNS + "/everest-system": core}}
+	err := stepByID(t, h.options(Options{SwitchStarted: started}), StepUninstallCore)(t.Context(), f)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "db/s3")
+	assert.Empty(t, h.calls)
 }
 
 func TestRestoreOwnership(t *testing.T) {

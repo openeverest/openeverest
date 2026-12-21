@@ -172,8 +172,9 @@ func dbNamespaceRecord(t *testing.T) (*corev1.Secret, *release.Release) {
 
 // fakeHelm records what rollback asks of Helm.
 type fakeHelm struct {
-	calls    []string
-	releases map[string]*release.Release
+	calls     []string
+	releases  map[string]*release.Release
+	uninstall []helmx.UninstallOpts
 }
 
 func (h *fakeHelm) Install(_ context.Context, _ helmx.ChartSource, o helmx.InstallOpts) (*helmx.Result, error) {
@@ -186,8 +187,9 @@ func (h *fakeHelm) Upgrade(_ context.Context, _ helmx.ChartSource, o helmx.Insta
 	return &helmx.Result{}, nil
 }
 
-func (h *fakeHelm) Uninstall(_ context.Context, namespace, name string, _ helmx.UninstallOpts) error {
+func (h *fakeHelm) Uninstall(_ context.Context, namespace, name string, o helmx.UninstallOpts) error {
 	h.calls = append(h.calls, "uninstall "+namespace+"/"+name)
+	h.uninstall = append(h.uninstall, o)
 	return nil
 }
 
