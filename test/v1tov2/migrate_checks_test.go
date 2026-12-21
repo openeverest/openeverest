@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -293,40 +294,70 @@ func verifyWrites(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, others, stats))
 	for _, d := range pg {
 		expectFailure(t, pgSchemaIssue, errSchema, func() error {
+			missing, misplaced := shadowedWrites(ctx, t, d, stats[d.Key()])
 			err := framework.VerifyWrites(ctx, cluster, []*framework.Database{d}, stats)
-			if err == nil {
+			if err == nil && len(misplaced) == 0 {
 				return nil
 			}
-			if missing := shadowedWrites(ctx, t, d, stats[d.Key()]); len(missing) > 0 {
-				return fmt.Errorf("writes %v are in neither the user's schema nor public: data loss (%w)", missing, err)
+			if len(missing) > 0 {
+				return fmt.Errorf("writes %v are in no schema: data loss (%w)", missing, err)
 			}
-			// Every write read as lost is in the user's schema.
+			if len(misplaced) > 0 {
+				return fmt.Errorf("writes %v are in a schema the writer didn't write them to (reading back: %v)", misplaced, err)
+			}
+			// Every write read as lost is in public, where it was written.
 			return fmt.Errorf("%w: %w", errSchema, err)
 		})
 	}
 }
 
-// shadowedWrites returns the writes of st that d has in neither the table
-// its user resolves e2e_w to nor public.e2e_w.
-func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st framework.WriterStats) []int {
+// shadowedWrites finds, in every schema of d's database, the writes of
+// st, and logs how many each schema holds. It returns those in no schema,
+// and those in a schema the writer never targeted: the writer creates
+// e2e_w unqualified, so it writes to public until the user has a schema
+// of its own (provider-percona-postgresql#152), and to that schema from
+// then on. A write in another schema, in both, after the first one in
+// the user's schema but only in public, or before it but only in the
+// user's schema, is misplaced.
+func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st framework.WriterStats) ([]int, []int) {
 	t.Helper()
 	creds, err := (&framework.Workload{Cluster: cluster}).Credentials(ctx, d)
 	require.NoError(t, err)
-	found := make(map[int]bool)
-	for _, table := range []string{"e2e_w", "public.e2e_w"} {
-		out, err := pgQuery(ctx, d, creds, fmt.Sprintf("SELECT seq FROM %s WHERE tok = '%s'", table, st.Token))
+	user := string(creds["user"])
+	out, err := pgQuery(ctx, d, creds, "SELECT table_schema FROM information_schema.tables WHERE table_name = 'e2e_w'")
+	require.NoError(t, err)
+	in := make(map[int][]string)
+	counts := make(map[string]int)
+	for schema := range strings.FieldsSeq(out) {
+		out, err := pgQuery(ctx, d, creds, fmt.Sprintf(`SELECT seq FROM %q.e2e_w WHERE tok = '%s'`, schema, st.Token))
 		require.NoError(t, err)
 		for f := range strings.FieldsSeq(out) {
 			n, err := strconv.Atoi(f)
 			require.NoError(t, err)
-			found[n] = true
+			in[n] = append(in[n], schema)
+			counts[schema]++
 		}
 	}
-	var missing []int
+	t.Logf("%s: of %d acknowledged writes of %s, by schema: %v", d.Key(), len(st.Acknowledged), st.Token, counts)
+	first := -1
 	for _, seq := range st.Acknowledged {
-		if !found[seq] {
-			missing = append(missing, seq)
+		if slices.Contains(in[seq], user) && (first < 0 || seq < first) {
+			first = seq
 		}
 	}
-	return missing
+	var missing, misplaced []int
+	for _, seq := range st.Acknowledged {
+		schemas := in[seq]
+		want := "public"
+		if first >= 0 && seq >= first {
+			want = user
+		}
+		switch {
+		case len(schemas) == 0:
+			missing = append(missing, seq)
+		case len(schemas) > 1 || schemas[0] != want:
+			misplaced = append(misplaced, seq)
+		}
+	}
+	return missing, misplaced
 }
