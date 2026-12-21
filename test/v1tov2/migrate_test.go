@@ -885,7 +885,8 @@ func importedBackup(ctx context.Context, t *testing.T, d *framework.Database) st
 		if err := cluster.Client.List(ctx, l, client.InNamespace(d.Namespace)); err != nil {
 			return err
 		}
-		paths = paths[:0]
+		paths, name = paths[:0], ""
+		var newest string
 		for i := range l.Items {
 			b := l.Items[i].Object
 			path, _, _ := unstructured.NestedString(b, "spec", "origin", "external", "path")
@@ -895,10 +896,16 @@ func importedBackup(ctx context.Context, t *testing.T, d *framework.Database) st
 				continue
 			}
 			paths = append(paths, path)
-			if state == "Succeeded" && slices.Contains(strings.Split(path, "/"), d.Name) {
-				name = l.Items[i].GetName()
-				return nil
+			// v1's, not v2's under backups/<ns>/<name>/; the last one: PG's
+			// first, taken as the cluster started, holds no rows.
+			done, _, _ := unstructured.NestedString(b, "status", "completedAt")
+			if state == "Succeeded" && slices.Contains(strings.Split(path, "/"), d.Name) &&
+				!strings.Contains(path, "backups/"+d.Namespace+"/"+d.Name+"/") && done > newest {
+				name, newest = l.Items[i].GetName(), done
 			}
+		}
+		if name != "" {
+			return nil
 		}
 		return fmt.Errorf("none among the imported paths %v", paths)
 	})
