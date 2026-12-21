@@ -15,12 +15,14 @@
 package rollback
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -40,21 +42,60 @@ func TestSwitchStarted(t *testing.T) {
 	assert.True(t, SwitchStarted(&state.Progress{}, nil).IsZero())
 }
 
+// TestCheckNoUserV2Objects: any object of v2's API groups that the
+// migration didn't create, that no v2 release of the ledger manages and
+// that nothing of the migration's owns, refuses rollback before it
+// changes anything; so does a v2 CRD whose objects can't be counted.
 func TestCheckNoUserV2Objects(t *testing.T) {
 	t.Parallel()
 
-	ours := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "s3", "bs-1")
-	ours.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-	f := newFixture(t, nil, ours)
-	require.NoError(t, CheckNoUserV2Objects(t.Context(), f.c), "the migration's own storage")
+	now := time.Now()
+	crds := []client.Object{
+		crd("core.openeverest.io", "instances", "Instance", now),
+		crd("core.openeverest.io", "providers", "Provider", now),
+		crd("core.openeverest.io", "clusterinstancepresets", "ClusterInstancePreset", now),
+		crd("backup.openeverest.io", "backupstorages", "BackupStorage", now),
+		crd("monitoring.openeverest.io", "monitoringdestinations", "MonitoringDestination", now),
+		crd("monitoring.openeverest.io", "monitoringbindings", "MonitoringBinding", now),
+	}
+	l := &state.Ledger{V2Releases: []state.ReleaseRecord{{Name: "provider-psmdb", Namespace: sysNS, Chart: "provider-percona-server-mongodb"}}}
+	storage := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "s3", "bs-1")
+	storage.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
+	instance := obj("core.openeverest.io/v1alpha1", "Instance", "db", "adopted", "i-ours")
+	instance.SetAnnotations(map[string]string{state.CreatedByAnnotation: "adopt"})
+	binding := obj("monitoring.openeverest.io/v1alpha1", "MonitoringBinding", "db", "adopted-pmm", "mb-1")
+	binding.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "adopted", UID: "i-ours"}})
+	provider := obj("core.openeverest.io/v1alpha1", "Provider", "", "percona-server-mongodb", "p-1")
+	provider.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "provider-psmdb", helmReleaseNamespaceAnnotation: sysNS})
+	ours := []client.Object{storage, instance, binding, provider}
+	f := newFixture(t, l, append(slices.Clone(crds), ours...)...)
+	require.NoError(t, CheckNoUserV2Objects(t.Context(), f.c, l), "the migration's own objects, and those of its releases")
 
-	instance := obj("core.openeverest.io/v1alpha1", "Instance", "db", "new-db", "i-1")
+	userInstance := obj("core.openeverest.io/v1alpha1", "Instance", "db", "new-db", "i-1")
 	destination := obj("monitoring.openeverest.io/v1alpha1", "MonitoringDestination", "db", "pmm", "md-1")
-	f = newFixture(t, nil, ours, instance, destination)
-	err := CheckNoUserV2Objects(t.Context(), f.c)
+	userProvider := obj("core.openeverest.io/v1alpha1", "Provider", "", "cassandra", "p-2")
+	userProvider.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "provider-cassandra", helmReleaseNamespaceAnnotation: sysNS})
+	preset := obj("core.openeverest.io/v1alpha1", "ClusterInstancePreset", "", "small", "cip-1")
+	userBinding := obj("monitoring.openeverest.io/v1alpha1", "MonitoringBinding", "db", "new-db-pmm", "mb-2")
+	userBinding.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "new-db", UID: "i-1"}})
+	objs := append(slices.Clone(crds), ours...)
+	f = newFixture(t, l, append(objs, userInstance, destination, userProvider, preset, userBinding)...)
+	err := CheckNoUserV2Objects(t.Context(), f.c, l)
 	require.ErrorIs(t, err, report.ErrPrecondition)
-	assert.Contains(t, err.Error(), "Instance db/new-db")
-	assert.Contains(t, err.Error(), "MonitoringDestination db/pmm")
-	assert.NotContains(t, err.Error(), "s3")
+	for _, want := range []string{
+		"Instance db/new-db (core.openeverest.io)", "MonitoringDestination db/pmm", "Provider cassandra (core.openeverest.io)",
+		"ClusterInstancePreset small", "MonitoringBinding db/new-db-pmm",
+	} {
+		assert.Contains(t, err.Error(), want)
+	}
+	for _, notWant := range []string{"s3", "adopted", "percona-server-mongodb"} {
+		assert.NotContains(t, err.Error(), notWant)
+	}
 	assert.Empty(t, f.writes.n)
+
+	unserved := crd("core.openeverest.io", "instancepresets", "InstancePreset", now)
+	setVersion(t, unserved, "served", false)
+	f = newFixture(t, l, unserved)
+	err = CheckNoUserV2Objects(t.Context(), f.c, l)
+	require.ErrorContains(t, err, "the CRD instancepresets.core.openeverest.io serves no version")
 }

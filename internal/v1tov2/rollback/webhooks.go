@@ -24,12 +24,9 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -257,73 +254,6 @@ func (r *rollback) deleteRunTimeSecrets(ctx context.Context, sc *steps.Context, 
 		}
 	}
 	return nil
-}
-
-// v2GroupSuffix ends the API groups of v2's CRDs; v1's are
-// everest.percona.com and the Percona operators'.
-const v2GroupSuffix = ".openeverest.io"
-
-// deleteV2CRDs deletes v2's CRDs, created since switch started, once
-// they hold no object. Left behind, they would break v1's next upgrade:
-// v1's chart refuses to upgrade while a CRD labelled as Everest's has no
-// version label, as v2's have none. One that still holds objects is an
-// error naming them.
-func (r *rollback) deleteV2CRDs(ctx context.Context, sc *steps.Context) error {
-	if r.o.SwitchStarted.IsZero() {
-		return nil
-	}
-	crds, err := kube.List(ctx, sc.Client, crdGVK, "")
-	if err != nil {
-		return err
-	}
-	var held []string
-	for i := range crds {
-		crd := &crds[i]
-		group, _, _ := unstructured.NestedString(crd.Object, "spec", "group")
-		if !strings.HasSuffix(group, v2GroupSuffix) || crd.GetCreationTimestamp().Time.Before(r.o.SwitchStarted.Truncate(time.Second)) ||
-			crd.GetDeletionTimestamp() != nil {
-			continue
-		}
-		n, err := crdObjects(ctx, sc.Client, crd)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			held = append(held, fmt.Sprintf("%s (%d)", crd.GetName(), n))
-			continue
-		}
-		uid := crd.GetUID()
-		if err := sc.Client.Delete(ctx, crd, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
-			return fmt.Errorf("delete the CRD %s: %w", crd.GetName(), err)
-		}
-		sc.Out.Actionf("delete the CRD %s: v2's, and empty", crd.GetName())
-	}
-	if len(held) > 0 {
-		return fmt.Errorf("v2's CRDs still hold objects: %s. v1's next upgrade fails while they exist: "+
-			"delete those objects, then run rollback again", strings.Join(held, ", "),
-		)
-	}
-	return nil
-}
-
-// crdGVK is the kind of a CustomResourceDefinition.
-var crdGVK = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"} //nolint:gochecknoglobals // a constant.
-
-// crdObjects returns how many objects of the stored version of crd exist.
-func crdObjects(ctx context.Context, c client.Reader, crd *unstructured.Unstructured) (int, error) {
-	group, _, _ := unstructured.NestedString(crd.Object, "spec", "group")
-	kind, _, _ := unstructured.NestedString(crd.Object, "spec", "names", "kind")
-	versions, _, _ := unstructured.NestedSlice(crd.Object, "spec", "versions")
-	for _, v := range versions {
-		m, _ := v.(map[string]any)
-		if stored, _ := m["storage"].(bool); !stored {
-			continue
-		}
-		name, _ := m["name"].(string)
-		items, err := kube.List(ctx, c, schema.GroupVersionKind{Group: group, Version: name, Kind: kind}, "")
-		return len(items), err
-	}
-	return 0, nil
 }
 
 // leftWebhooksError returns the error of verify for webhook

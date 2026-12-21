@@ -158,7 +158,7 @@ func beginRollback(ctx context.Context, env *Env, res *RollbackResult) (*begun, 
 	if err := rollback.CheckNotAdopted(ctx, env.Client, l); err != nil {
 		return nil, err
 	}
-	if err := rollback.CheckNoUserV2Objects(ctx, env.Client); err != nil {
+	if err := rollback.CheckNoUserV2Objects(ctx, env.Client, l); err != nil {
 		return nil, err
 	}
 	if len(l.V1Releases) > 0 {

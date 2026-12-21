@@ -89,6 +89,14 @@ func TestRollbackRefuses(t *testing.T) {
 	userStorage.SetKind("BackupStorage")
 	userStorage.SetNamespace("db")
 	userStorage.SetName("s3-new")
+	storageCRD := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+		"metadata": map[string]any{"name": "backupstorages.backup.openeverest.io"},
+		"spec": map[string]any{
+			"group": "backup.openeverest.io", "names": map[string]any{"kind": "BackupStorage", "plural": "backupstorages"},
+			"versions": []any{map[string]any{"name": "v1alpha1", "served": true, "storage": true}},
+		},
+	}}
 	exported := map[string]string{"namespaces/db.yaml": "kind: Namespace\nmetadata:\n  name: db\n"}
 
 	testCases := []struct {
@@ -105,7 +113,7 @@ func TestRollbackRefuses(t *testing.T) {
 		{name: "no ledger", started: true, export: exported, yes: true, wantErr: "no ledger recorded"},
 		{name: "no export", started: true, ledger: &state.Ledger{}, yes: true, wantErr: "no export of v1"},
 		{name: "a database adopted", started: true, ledger: adoptedLedger, export: exported, yes: true, wantErr: "an Instance controls the database of db/orders (Instance orders)"},
-		{name: "a storage created through v2", started: true, ledger: &state.Ledger{}, export: exported, yes: true, objs: []client.Object{userStorage}, wantErr: "BackupStorage db/s3-new"},
+		{name: "a storage created through v2", started: true, ledger: &state.Ledger{}, export: exported, yes: true, objs: []client.Object{storageCRD, userStorage}, wantErr: "BackupStorage db/s3-new"},
 		{name: "not confirmed", started: true, ledger: &state.Ledger{}, export: exported, wantErr: "pass --yes"},
 	}
 	for _, tc := range testCases {

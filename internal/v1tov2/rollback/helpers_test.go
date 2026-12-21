@@ -210,6 +210,9 @@ func (h *fakeHelm) options(o Options) Options {
 	if o.Export == nil {
 		o.Export = &Export{}
 	}
+	if o.CRDFreezeSettle == 0 {
+		o.CRDFreezeSettle = time.Millisecond
+	}
 	return o
 }
 

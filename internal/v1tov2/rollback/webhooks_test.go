@@ -15,6 +15,8 @@
 package rollback
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -29,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -59,9 +62,23 @@ func crd(group, plural, kind string, created time.Time) *unstructured.Unstructur
 	u.SetCreationTimestamp(metav1.NewTime(created))
 	u.Object["spec"] = map[string]any{
 		"group": group, "names": map[string]any{"kind": kind, "plural": plural},
-		"versions": []any{map[string]any{"name": "v1alpha1", "served": true, "storage": true}},
+		"versions": []any{map[string]any{
+			"name": "v1alpha1", "served": true, "storage": true,
+			"schema": map[string]any{"openAPIV3Schema": map[string]any{"type": "object", "x-kubernetes-preserve-unknown-fields": true}},
+		}},
 	}
 	return u
+}
+
+// setVersion sets key of the version of u, a CRD that crd returned.
+func setVersion(t *testing.T, u *unstructured.Unstructured, key string, value any) {
+	t.Helper()
+	versions, _, err := unstructured.NestedSlice(u.Object, "spec", "versions")
+	require.NoError(t, err)
+	m, ok := versions[0].(map[string]any)
+	require.True(t, ok)
+	m[key] = value
+	require.NoError(t, unstructured.SetNestedSlice(u.Object, versions, "spec", "versions"))
 }
 
 // TestDeleteV2CRDs: v2's CRDs created since switch are deleted when
@@ -89,11 +106,59 @@ func TestDeleteV2CRDs(t *testing.T) {
 	assert.False(t, gone(v1CRD), "v1's")
 	assert.False(t, gone(older), "older than switch")
 
+	assert.Equal(t, []string{"patch /" + instances.GetName(), "delete /" + instances.GetName()}, f.writes.list(), "frozen, then deleted")
+
 	f = newFixture(t, nil, providers, obj("core.openeverest.io/v1alpha1", "Provider", "", "psmdb", "p-1"))
 	err := run(t.Context(), f)
 	require.ErrorContains(t, err, "providers.core.openeverest.io (1)")
 	_, err = kube.Get(t.Context(), f.c, providers.GroupVersionKind(), "", providers.GetName())
 	require.NoError(t, err, "kept while it holds objects")
+	assert.Empty(t, f.writes.list(), "nor frozen")
+}
+
+// TestDeleteV2CRDsFailsClosed: a CRD whose objects can't be counted, as
+// it serves no version or has no storage version, fails the step and is
+// kept; so is one an object of which was created before its freeze held,
+// which stays frozen.
+func TestDeleteV2CRDsFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	switchStarted := time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)
+	o := (&fakeHelm{}).options(Options{SwitchStarted: switchStarted})
+	run := stepByID(t, o, StepDeleteV2Leftovers)
+	kept := func(f *fixture, u *unstructured.Unstructured) *unstructured.Unstructured {
+		got, err := kube.Get(t.Context(), f.c, u.GroupVersionKind(), "", u.GetName())
+		require.NoError(t, err, "%s is kept", u.GetName())
+		return got
+	}
+
+	unserved := crd("core.openeverest.io", "providers", "Provider", switchStarted.Add(time.Minute))
+	setVersion(t, unserved, "served", false)
+	f := newFixture(t, nil, unserved)
+	require.ErrorContains(t, run(t.Context(), f), "the CRD providers.core.openeverest.io serves no version, so its objects can't be counted")
+	kept(f, unserved)
+
+	noStorage := crd("core.openeverest.io", "providers", "Provider", switchStarted.Add(time.Minute))
+	setVersion(t, noStorage, "storage", false)
+	f = newFixture(t, nil, noStorage)
+	require.ErrorContains(t, run(t.Context(), f), "the CRD providers.core.openeverest.io has no storage version")
+	kept(f, noStorage)
+	assert.Empty(t, f.writes.list())
+
+	racing := crd("core.openeverest.io", "providers", "Provider", switchStarted.Add(time.Minute))
+	f = newFixture(t, nil, racing)
+	watching, ok := f.c.(client.WithWatch)
+	require.True(t, ok)
+	f.sc.Client = interceptor.NewClient(watching, interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
+			// A Provider is created while the freeze is on its way.
+			require.NoError(t, c.Create(ctx, obj("core.openeverest.io/v1alpha1", "Provider", "", "late", "p-late")))
+			return c.Patch(ctx, o, p, opts...)
+		},
+	})
+	require.ErrorContains(t, run(t.Context(), f), "providers.core.openeverest.io (1)")
+	rules, _, _ := unstructured.NestedSlice(kept(f, racing).Object, "spec", "versions")
+	assert.Contains(t, fmt.Sprint(rules), "rolling back to v1", "it stays frozen")
 }
 
 // TestDeleteV2Leftovers: the webhook configuration a v2 operator created
@@ -109,6 +174,9 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	alive := deployment(sysNS, "percona-server-mongodb-operator", "d-alive")
 	v1Operator := deployment("everest", "percona-xtradb-cluster-operator", "d-v1")
 	orphaned := webhook("percona-xtradbcluster-webhook", after, gone, sysNS, "percona-xtradb-cluster-operator")
+	// A Deployment of the same name created again is another owner.
+	recreated := deployment(sysNS, "recreated-operator", "d-new")
+	ofOldOwner := webhook("of-old-owner", after, deployment(sysNS, "recreated-operator", "d-old"), sysNS, "recreated-operator")
 	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "percona-xtradb-cluster-operator"}}
 	running := webhook("running", after, alive, sysNS, "percona-server-mongodb-operator")
 	ofV1 := webhook("of-v1", after, deployment("everest", "gone-v1", "d-x"), "everest", "gone-v1")
@@ -119,7 +187,7 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "pxc-webhook-ssl", UID: "certs", CreationTimestamp: metav1.NewTime(after)}}
 	v1Certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "pxc-webhook-ssl", UID: "v1-certs", CreationTimestamp: metav1.NewTime(after)}}
 	tokens := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-auth-tokens", UID: "tokens", CreationTimestamp: metav1.NewTime(after)}}
-	f := newFixture(t, l, orphaned, svc, running, alive, ofV1, v1Operator, chart, broken, older, certs, v1Certs, tokens,
+	f := newFixture(t, l, orphaned, recreated, ofOldOwner, svc, running, alive, ofV1, v1Operator, chart, broken, older, certs, v1Certs, tokens,
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-operator"}},
 	)
 	o := (&fakeHelm{}).options(Options{SwitchStarted: switchStarted})
@@ -129,6 +197,7 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	assert.Contains(t, f.out.String(), "delete ValidatingWebhookConfiguration percona-xtradbcluster-webhook")
 	got := &admissionregistrationv1.ValidatingWebhookConfiguration{}
 	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(orphaned), got)), "the orphaned webhook is gone")
+	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(ofOldOwner), got)), "its owner was created again: it is gone too")
 	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(certs), &corev1.Secret{})), "the PXC operator's certificate of v2 is gone")
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(v1Certs), &corev1.Secret{}), "v1's PXC operator's is kept")
 	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(tokens), &corev1.Secret{})), "v2's server's token registry is gone")
