@@ -40,6 +40,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/rollback"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -279,8 +280,8 @@ func run(ctx context.Context, t *testing.T, tool *framework.Tool, exit int, env 
 // prepare plans and prepares the migration, again after a rollback.
 func prepare(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
-	coreChart := fetchCoreChart(ctx, t, t.TempDir())
-	run(ctx, t, tool, 0, nil, "plan", "--core-chart", coreChart)
+	args, _ := coreChartArgs(ctx, t, t.TempDir())
+	run(ctx, t, tool, 0, nil, append([]string{"plan"}, args...)...)
 	run(ctx, t, tool, 0, nil, "prepare", "--yes")
 }
 
@@ -294,8 +295,7 @@ var serverImage = regexp.MustCompile(`(?m)^    repository: ghcr\.io/openeverest/
 // that ran it could never uninstall v2.
 func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	t.Helper()
-	src := fetchCoreChart(ctx, t, t.TempDir())
-	in, err := os.ReadFile(src) //nolint:gosec // a path of the test.
+	in, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
 	require.NoError(t, err)
 	zr, err := gzip.NewReader(bytes.NewReader(in))
 	require.NoError(t, err)
@@ -326,7 +326,7 @@ func brokenCoreChart(ctx context.Context, t *testing.T) string {
 	require.True(t, changed, "the core chart's values name its image repository")
 	require.NoError(t, tw.Close())
 	require.NoError(t, zw.Close())
-	p := filepath.Join(t.TempDir(), filepath.Base(src))
+	p := filepath.Join(t.TempDir(), "openeverest-"+coreChartVersion()+".tgz")
 	require.NoError(t, os.WriteFile(p, out.Bytes(), 0o600))
 	return p
 }
