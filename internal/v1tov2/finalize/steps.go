@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -478,6 +479,19 @@ func (f *finalizer) deleteLeftovers(ctx context.Context, sc *steps.Context) erro
 }
 
 func (f *finalizer) deleteLeftover(ctx context.Context, sc *steps.Context, ref kube.ObjRef) error {
+	if ref.Kind == "Lease" {
+		holder, err := liveHolder(ctx, sc.Client, ref)
+		if err != nil {
+			return err
+		}
+		if holder != "" {
+			// Another operator, such as a v2 one in the same namespace,
+			// took the Lease over: it isn't v1's anymore.
+			sc.Out.Actionf("kept Lease %s: the running pod %s holds it", ref.Key(), holder)
+			f.res.Notes = append(f.res.Notes, fmt.Sprintf("kept Lease %s, which the running pod %s holds", ref.Key(), holder))
+			return nil
+		}
+	}
 	obj := &unstructured.Unstructured{}
 	obj.SetAPIVersion(ref.APIVersion)
 	obj.SetKind(ref.Kind)
@@ -498,6 +512,30 @@ func (f *finalizer) deleteLeftover(ctx context.Context, sc *steps.Context, ref k
 	sc.Out.Actionf("delete %s %s (uid %s)", ref.Kind, ref.Key(), uid)
 	f.res.Deleted = append(f.res.Deleted, ref.Kind+" "+ref.Key())
 	return nil
+}
+
+// liveHolder returns the name of the pod that holds the Lease ref, when
+// that pod exists. v1's operators, whose Leases the ledger records, no
+// longer run once switch is done.
+func liveHolder(ctx context.Context, c client.Reader, ref kube.ObjRef) (string, error) {
+	lease := &coordinationv1.Lease{}
+	err := c.Get(ctx, types.NamespacedName{Namespace: ref.Namespace, Name: ref.Name}, lease)
+	if apierrors.IsNotFound(err) || err == nil && lease.Spec.HolderIdentity == nil {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read Lease %s: %w", ref.Key(), err)
+	}
+	// A leader's identity is its pod's name, then "_" and a UUID.
+	pod, _, _ := strings.Cut(*lease.Spec.HolderIdentity, "_")
+	err = c.Get(ctx, types.NamespacedName{Namespace: ref.Namespace, Name: pod}, &corev1.Pod{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("read the pod %s/%s that holds Lease %s: %w", ref.Namespace, pod, ref.Key(), err)
+	}
+	return pod, nil
 }
 
 func (f *finalizer) deleteCRDsOf(ctx context.Context, sc *steps.Context, what string, groups ...string) error {

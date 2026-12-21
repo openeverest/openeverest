@@ -319,20 +319,39 @@ func TestVerifyFindsChanges(t *testing.T) {
 
 	system := v1test.NewNamespace(systemNS, nil)
 	system.UID = "system-uid"
-	objs := append([]client.Object{system, v1test.NewDBNamespace(testNS)}, adopted("a", true)...)
+	recreated := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "datadir-a-pxc-1", UID: "pvc-1-new"}}
+	kept := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "datadir-a-pxc-2", UID: "pvc-2"}}
+	objs := append([]client.Object{system, v1test.NewDBNamespace(testNS), recreated, kept}, adopted("a", true)...)
 	c := v1test.NewClient(t, nil, objs...)
 	sc, _ := newContext(t, c)
 	_, err := state.SaveSnapshot(t.Context(), c, systemNS, &state.Snapshot{
 		Namespace: testNS, Name: "a", Engine: "pxc",
 		CR:   kube.ObjRef{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: testNS, Name: "a", UID: "old"},
-		PVCs: map[string]types.UID{"datadir-a-pxc-0": "pvc-0"},
+		PVCs: map[string]types.UID{"datadir-a-pxc-0": "pvc-0", "datadir-a-pxc-1": "pvc-1", "datadir-a-pxc-2": "pvc-2"},
 	})
 	require.NoError(t, err)
 	f := &finalizer{opts: Options{SystemNamespace: systemNS, ReadyTimeout: time.Second}.withDefaults(), readiness: &Readiness{}, res: &Result{}}
 	err = f.verify(t.Context(), sc)
 	require.ErrorIs(t, err, report.ErrVerification)
 	require.ErrorContains(t, err, "db-a/a: its PerconaXtraDBCluster was re-created")
-	assert.ErrorContains(t, err, "db-a/a: PVC datadir-a-pxc-0 is gone")
+	require.ErrorContains(t, err, "db-a/a: PVC datadir-a-pxc-0 is gone")
+	require.ErrorContains(t, err, "db-a/a: PVC datadir-a-pxc-1 was re-created")
+	assert.NotContains(t, err.Error(), "datadir-a-pxc-2")
+}
+
+func TestDeleteCRDsRefusesACRDWithObjects(t *testing.T) {
+	t.Parallel()
+
+	c := v1test.NewClient(t, nil, newCRD(dcGVK, "databaseclusters"), newCRD(storageGVK, "backupstorages"), newDC("left"))
+	sc, _ := newContext(t, c)
+	f := &finalizer{opts: Options{SystemNamespace: systemNS, Timeout: time.Second, Poll: 10 * time.Millisecond}.withDefaults(), res: &Result{}}
+	err := f.deleteCRDsOf(t.Context(), sc, "v1's CRDs", v1Groups...)
+	require.ErrorContains(t, err, "the CRD databaseclusters.everest.percona.com still has 1 objects, e.g. DatabaseCluster db-a/left")
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Name: "databaseclusters.everest.percona.com"}, newCRD(dcGVK, "databaseclusters")),
+		"deleting it would make its finalizer delete the object",
+	)
+	_, err = kube.Get(t.Context(), c, dcGVK, testNS, "left")
+	require.NoError(t, err)
 }
 
 // step returns the step of finalize whose ID is id.
@@ -360,13 +379,22 @@ func TestStepsAreTheLedgers(t *testing.T) {
 
 func TestDeleteLeftovers(t *testing.T) {
 	t.Parallel()
-	lease := func(name string, uid types.UID) *coordinationv1.Lease {
-		return &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: name, UID: uid}}
+	lease := func(name string, uid types.UID, holder ...string) *coordinationv1.Lease {
+		l := &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: name, UID: uid}}
+		if len(holder) > 0 {
+			l.Spec.HolderIdentity = &holder[0]
+		}
+		return l
 	}
+	// A v2 operator in the same namespace, which took a v1 Lease over.
+	v2Operator := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "percona-server-mongodb-operator-7d9f-x2x"}}
 	webhookCert := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "pxc-webhook-ssl", UID: "webhook-cert"}}
 	other := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "app", UID: "app"}}
 	live := v1test.NewClient(t, nil,
-		lease("08db0feb.percona.com", "lease-pxc"), lease("08db1feb.percona.com", "lease-psmdb-new"), webhookCert, other,
+		lease("08db0feb.percona.com", "lease-pxc", "percona-xtradb-cluster-operator-6c8d-abcde_0a1b"),
+		lease("08db1feb.percona.com", "lease-psmdb-new"),
+		lease("08db2feb.percona.com", "lease-taken", v2Operator.Name+"_9f8e"),
+		webhookCert, other, v2Operator,
 	)
 	c := interceptor.NewClient(live, uidPreconditions())
 	sc, out := newContext(t, c)
@@ -375,6 +403,7 @@ func TestDeleteLeftovers(t *testing.T) {
 		Leftovers: []kube.ObjRef{
 			{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: testNS, Name: "08db0feb.percona.com", UID: "lease-pxc"},
 			{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: testNS, Name: "08db1feb.percona.com", UID: "lease-psmdb"},
+			{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: testNS, Name: "08db2feb.percona.com", UID: "lease-taken"},
 			{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: testNS, Name: "08db3feb.percona.com", UID: "lease-pg"},
 			{APIVersion: "v1", Kind: "Secret", Namespace: testNS, Name: "pxc-webhook-ssl", UID: "webhook-cert"},
 		},
@@ -392,6 +421,10 @@ func TestDeleteLeftovers(t *testing.T) {
 	err := c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "08db1feb.percona.com"}, &coordinationv1.Lease{})
 	require.NoError(t, err, "a Lease created again since prepare is kept")
 	assert.Contains(t, out.String(), "kept Lease db-a/08db1feb.percona.com")
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "08db2feb.percona.com"}, &coordinationv1.Lease{}),
+		"a Lease a running pod holds is kept",
+	)
+	assert.Contains(t, out.String(), "kept Lease db-a/08db2feb.percona.com: the running pod "+v2Operator.Name+" holds it")
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "app"}, &corev1.Secret{}), "nothing unrecorded is touched")
 }
 
