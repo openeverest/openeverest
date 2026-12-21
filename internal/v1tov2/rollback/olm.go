@@ -22,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
@@ -131,11 +130,11 @@ func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) e
 // the CSVs it runs, which OLM would replay, changing their RBAC. Its
 // error stops the wait when OLM can't install them.
 func (n *olmNamespace) install(ctx context.Context, sc *steps.Context) (string, error) {
-	pending, err := pendingCSVs(ctx, sc, n.rec.Namespace, n.expected)
+	pending, missing, err := pendingCSVs(ctx, sc, n.rec.Namespace, n.expected)
 	if err != nil || len(pending) == 0 {
 		return "", err
 	}
-	if err := n.approve(ctx, sc); err != nil {
+	if err := n.approve(ctx, sc, missing); err != nil {
 		return "", err
 	}
 	if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {
@@ -224,14 +223,14 @@ func failedPlan(ctx context.Context, sc *steps.Context, namespace string, expect
 
 // approve approves one InstallPlan of n at a time, as v1's hook does: once
 // no approved one is still running, the newest pending one whose CSVs are
-// all among n's expected, that every Subscription of n for v1's operators
-// owns, once it has stayed as it is for n.settle. OLM resolves a namespace
+// all among n's expected and include every one of missing, those not
+// created yet, once it has stayed as it is for n.settle. OLM resolves a namespace
 // again as each Subscription appears, and makes a new InstallPlan each
 // time, and updates the current one: approving one it superseded, or one
 // it is still updating, installs CSVs that no Subscription references,
 // and OLM then fails to resolve the namespace for good. Any pending
 // InstallPlan with other CSVs is added to n.others.
-func (n *olmNamespace) approve(ctx context.Context, sc *steps.Context) error {
+func (n *olmNamespace) approve(ctx context.Context, sc *steps.Context, missing []string) error {
 	plans, err := kube.List(ctx, sc.Client, olmGVK("InstallPlan"), n.rec.Namespace)
 	if err != nil {
 		return err
@@ -251,7 +250,8 @@ func (n *olmNamespace) approve(ctx context.Context, sc *steps.Context) error {
 			n.others[p.GetName()] = csvs
 			continue
 		}
-		if ownedByAll(p, n.rec) && (candidate == nil || newer(p, candidate)) {
+		covers := !slices.ContainsFunc(missing, func(c string) bool { return !slices.Contains(csvs, c) })
+		if covers && (candidate == nil || newer(p, candidate)) {
 			candidate = p
 		}
 	}
@@ -279,22 +279,6 @@ func (n *olmNamespace) settled(candidate *unstructured.Unstructured) bool {
 	return time.Since(n.candidateSince) >= n.settle
 }
 
-// ownedByAll reports whether every Subscription of rec for v1's operators
-// owns the InstallPlan p: OLM made it resolving them all.
-func ownedByAll(p *unstructured.Unstructured, rec state.OLMRecord) bool {
-	for _, s := range rec.Subscriptions {
-		if s.InstalledCSV == "" {
-			continue
-		}
-		if !slices.ContainsFunc(p.GetOwnerReferences(), func(ref metav1.OwnerReference) bool {
-			return ref.Kind == "Subscription" && ref.Name == s.Name
-		}) {
-			return false
-		}
-	}
-	return true
-}
-
 // newer reports whether OLM made the InstallPlan a after b.
 func newer(a, b *unstructured.Unstructured) bool {
 	at, bt := a.GetCreationTimestamp(), b.GetCreationTimestamp()
@@ -305,23 +289,25 @@ func newer(a, b *unstructured.Unstructured) bool {
 }
 
 // pendingCSVs returns the CSVs of csvs in namespace that haven't
-// succeeded, with their phase.
-func pendingCSVs(ctx context.Context, sc *steps.Context, namespace string, csvs []string) ([]string, error) {
-	var pending []string
+// succeeded, with their phase, and those not created yet.
+func pendingCSVs(ctx context.Context, sc *steps.Context, namespace string, csvs []string) ([]string, []string, error) {
+	var pending, missing []string
 	for _, name := range csvs {
 		csv, err := kube.Get(ctx, sc.Client, olmGVK("ClusterServiceVersion"), namespace, name)
 		if ignoreGone(err) != nil {
-			return nil, fmt.Errorf("read ClusterServiceVersion %s/%s: %w", namespace, name, err)
+			return nil, nil, fmt.Errorf("read ClusterServiceVersion %s/%s: %w", namespace, name, err)
 		}
 		phase := "not created yet"
 		if err == nil {
 			if phase, _, _ = unstructured.NestedString(csv.Object, "status", "phase"); phase == "" {
 				phase = "no phase yet"
 			}
+		} else {
+			missing = append(missing, name)
 		}
 		if phase != csvSucceeded {
 			pending = append(pending, name+": "+phase)
 		}
 	}
-	return pending, nil
+	return pending, missing, nil
 }

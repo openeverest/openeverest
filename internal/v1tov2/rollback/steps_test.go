@@ -461,7 +461,7 @@ func TestApproveInstallPlans(t *testing.T) {
 	old := plan("install-old", 0, true, both, "pxc.v1.17.0")
 	old.Object["status"] = map[string]any{"phase": "Complete"}
 	f := newFixture(t, l,
-		plan("install-first", 0, false, []string{"pxc"}, "pxc.v1.18.0", "psmdb.v1.21.0"),
+		plan("install-partial", 7, false, []string{"pxc"}, "pxc.v1.18.0"),
 		plan("install-ours", 5, false, both, "pxc.v1.18.0", "psmdb.v1.21.0"),
 		plan("install-older", 2, false, both, "pxc.v1.18.0", "psmdb.v1.21.0"),
 		plan("install-newer", 9, false, both, "pxc.v1.19.0"),
@@ -475,8 +475,8 @@ func TestApproveInstallPlans(t *testing.T) {
 		b, _, _ := unstructured.NestedBool(f.get(t, kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "InstallPlan", Namespace: "db", Name: name}).Object, "spec", "approved")
 		return b
 	}
-	assert.True(t, approved(f, "install-ours"), "the newest that every Subscription owns")
-	assert.False(t, approved(f, "install-first"), "OLM made it before the last Subscription appeared")
+	assert.True(t, approved(f, "install-ours"), "the newest that installs every CSV")
+	assert.False(t, approved(f, "install-partial"), "it leaves a CSV out")
 	assert.False(t, approved(f, "install-older"), "OLM superseded it")
 	assert.False(t, approved(f, "install-newer"), "v1 didn't run that version")
 	assert.Contains(t, f.out.String(), "left unapproved: InstallPlan db/install-newer for pxc.v1.19.0")
