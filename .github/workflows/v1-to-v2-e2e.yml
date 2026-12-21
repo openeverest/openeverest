@@ -2,7 +2,8 @@
 # The everest-v1-to-v2 e2e lanes (test/v1tov2/README.md):
 #
 #   * PR smoke  — smoke profile (PXC, PSMDB, PG in one namespace), v1 1.17.1
-#                 installed with everestctl. Runs on pull requests that touch
+#                 installed with everestctl, a job per lane of
+#                 framework.Lanes. Runs on pull requests that touch
 #                 the tool, the suite or what they build on, or that carry
 #                 `v1-to-v2-e2e`.
 #   * Tier 1    — full profile, over how v1 is installed (everestctl, helm),
@@ -136,10 +137,16 @@ jobs:
     name: PR smoke
     needs: prepare
     if: needs.prepare.outputs.smoke == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every lane of framework.Lanes, each on a cluster of its own.
+        lane: [default, plan-prepare]
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
-      name: smoke
+      name: smoke-${{ matrix.lane }}
       profile: smoke
+      lane: ${{ matrix.lane }}
       source: everestctl
       v1-version: "1.17.1"
       pmm: false
@@ -155,8 +162,8 @@ jobs:
       matrix:
         source: [everestctl, helm]
         v1-version: ["1.17.1", "1.18.0"]
-        # A phase PR adds its lane here (and to framework.Lanes).
-        lane: [default]
+        # A phase PR adds its lane here, to smoke's (and to framework.Lanes).
+        lane: [default, plan-prepare]
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
       name: tier1-${{ matrix.lane }}-${{ matrix.source }}-${{ matrix.v1-version }}

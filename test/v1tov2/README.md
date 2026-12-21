@@ -59,7 +59,7 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 
 | Lane | Where | When |
 |---|---|---|
-| PR smoke | `v1-to-v2-e2e.yml`: smoke profile, v1 1.17.1 with everestctl, pinned Hub index | Pull requests that touch the tool, the suite, or what they build on (`contract/`, `pkg/`, `dev/`, `go.mod`, `go.sum`, `Makefile`), or that carry `v1-to-v2-e2e` |
+| PR smoke | `v1-to-v2-e2e.yml`: smoke profile, v1 1.17.1 with everestctl, pinned Hub index, a job per lane of `framework.Lanes` | Pull requests that touch the tool, the suite, or what they build on (`contract/`, `pkg/`, `dev/`, `go.mod`, `go.sum`, `Makefile`), or that carry `v1-to-v2-e2e` |
 | Tier 1 | `v1-to-v2-e2e.yml`: full profile over {everestctl, helm} × {1.17.1, 1.18.0} × `framework.Lanes` | Pull requests labelled `v1-to-v2-e2e-full` (pinned index), nightly (live index), on demand |
 | Drift | `v1-to-v2-e2e.yml`: `make test-v1-to-v2-drift` | Daily, on demand |
 | Release gate | `release-e2e.yml`, dispatched from the release tag with `v1_to_v2_release=<tag>` | Before announcing a release: the suite of the tag, against the published binary |
@@ -99,10 +99,16 @@ Drift already tracked (`knownDrift`) is skipped, so that a red lane means new dr
   - **Tool**: `tool.go` runs the tool, with a timeout and `FaultEnv` for `EVEREST_V1TOV2_FAULT`.
 - `main_test.go`: `TestMain` checks the lane, sets up the cluster and the installation once for all tests, and takes the baseline snapshot. It fails a run in which no test of the lane ran. Setup writes `installation.Rows` to every database before its on-demand backup (`framework.BackupName`), so a restore of that backup can be checked against them. It waits for a backup that is already running (a v1 schedule's) to finish first, and takes a backup that failed again.
 - `assess_test.go`: the assess scenarios.
+- `plan_prepare_test.go`: the plan and prepare scenario.
 
 ## Adding a scenario
 
-Each phase gets a test file, `<phase>_test.go`, with the `e2e` build tag. A scenario that changes v1 for good belongs in a lane of its own: add the lane to `framework.Lanes` and to the `lane` list of tier 1's matrix in `v1-to-v2-e2e.yml`.
+Each phase gets a test file, `<phase>_test.go`, with the `e2e` build tag. A scenario that changes v1 for good belongs in a lane of its own: add the lane to `framework.Lanes` and to the `lane` lists of the smoke and tier 1 matrices in `v1-to-v2-e2e.yml`.
+
+The lanes:
+
+- `default`: the scenarios that leave v1 as they found it (`assess_test.go`).
+- `plan-prepare`: `plan_prepare_test.go`. Plan must block on exactly the engines no provider release takes over yet (`wantChosen`), which the scenario then deletes. It plans and prepares the rest with writers running, interrupts prepare and resumes it, and checks that nothing but the migration's own objects changed.
 
 ```go
 func TestSwitch(t *testing.T) {
