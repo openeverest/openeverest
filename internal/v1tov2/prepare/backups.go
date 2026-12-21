@@ -172,20 +172,21 @@ func takeBackups(ctx context.Context, sc *steps.Context, o *Options, checks []Ba
 		done := 0
 		for _, p := range pending {
 			u, err := kube.Get(ctx, sc.Client, inventory.DatabaseClusterBackupGVK(), p.Namespace, p.Taken)
+			if apierrors.IsNotFound(err) {
+				return false, "", steps.StopWaiting(fmt.Errorf("the backup %s/%s is gone", p.Namespace, p.Taken))
+			}
 			if err != nil {
-				if apierrors.IsNotFound(err) {
-					return false, "", fmt.Errorf("the backup %s/%s is gone", p.Namespace, p.Taken)
-				}
-				return false, "", nil // retried at the next poll
+				return false, "", err // shown, and retried at the next poll
 			}
 			st := readBackup(u).state
 			switch st {
 			case backupSucceeded:
 				done++
 			case backupFailed, backupError:
-				return false, "", fmt.Errorf("the backup %s/%s of %s failed; look at it with kubectl describe, fix it in v1, and run prepare again",
+				return false, "", steps.StopWaiting(fmt.Errorf(
+					"the backup %s/%s of %s failed; look at it with kubectl describe, fix it in v1, and run prepare again",
 					p.Namespace, p.Taken, p.Key(),
-				)
+				))
 			}
 			if st == "" {
 				st = "not started"
