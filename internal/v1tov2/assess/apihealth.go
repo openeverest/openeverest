@@ -35,14 +35,24 @@ const (
 		"uses that API any more."
 	remedyWebhookServiceUnavailable = "Nothing blocks the migration. To fix the cluster, restore the Service and the Pods " +
 		"behind it, or remove the webhook configuration if what installed it is gone."
+	remedyAPIHealthUnchecked = "Nothing blocks the migration. To have the API checked, run assess again with permission " +
+		"to discover the cluster's API and to list APIServices, ValidatingWebhookConfigurations, " +
+		"MutatingWebhookConfigurations, and the Services and EndpointSlices they call."
 )
 
 // checkAPIHealth warns about what of the cluster's API is broken already:
 // API group versions whose discovery fails, APIServices that aren't
 // Available, and admission webhooks whose Service is missing or has no
-// ready endpoints.
+// ready endpoints; or that it couldn't check.
 func checkAPIHealth(in *Input) []Finding {
 	h := in.APIHealth
+	if h != nil && h.Error != "" {
+		msg := fmt.Sprintf("The cluster's API couldn't be checked for what is broken already (API group versions whose "+
+			"discovery fails, APIServices that aren't Available, admission webhooks whose Service is missing), so none "+
+			"is reported: %s.", h.Error,
+		)
+		return []Finding{warning(APIHealthUnchecked, msg, remedyAPIHealthUnchecked)}
+	}
 	if h.Empty() {
 		return nil
 	}

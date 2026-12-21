@@ -57,7 +57,8 @@ needs permission to create pods/portforward in its namespace.
 It also warns about what of the cluster's API is broken already: API
 groups whose discovery fails, APIServices that aren't Available, and
 admission webhooks whose Service is missing or has no ready endpoints.
-switch works around them, but they are problems of the cluster.
+switch works around them, but they are problems of the cluster. It warns
+too when it can't check, e.g. for a permission missing.
 
 It chooses the provider release that takes over each engine in use: the
 newest in the Plugin Hub index that runs on the OpenEverest this tool

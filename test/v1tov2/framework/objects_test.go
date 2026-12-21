@@ -15,6 +15,7 @@
 package framework
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -198,6 +199,21 @@ func TestObjectStateOperatorGroupClusterRole(t *testing.T) {
 		spec(role("OperatorGroup", "get", selector("pxc"), selector("psmdb"))),
 		"the selectors are the desired state",
 	)
+	// Each selector replaced in turn by one that sorts, in the order of
+	// their hashes, before both (postgresql), between them (mongodb) and
+	// after both (mysql).
+	two := []any{selector("pg"), selector("valkey")}
+	for i := range two {
+		for _, api := range []string{"postgresql", "mongodb", "mysql"} {
+			replaced := slices.Clone(two)
+			replaced[i] = selector(api)
+			assert.NotEqual(t,
+				spec(role("OperatorGroup", "get", two...)),
+				spec(role("OperatorGroup", "get", replaced...)),
+				"a selector replaced, at the same count, is a change: %v", replaced,
+			)
+		}
+	}
 	assert.NotEqual(t, spec(role("ClusterServiceVersion", "get")), spec(role("ClusterServiceVersion", "list")),
 		"only an OperatorGroup's ClusterRoles, by OLM's label, not by name",
 	)

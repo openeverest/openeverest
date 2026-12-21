@@ -73,6 +73,10 @@ const (
 	// calls doesn't exist or has no ready endpoints, as for
 	// APIGroupDiscoveryFailed.
 	WebhookServiceUnavailable Code = "WebhookServiceUnavailable"
+	// APIHealthUnchecked (warning): the check of what of the cluster's API
+	// is broken already, as for APIGroupDiscoveryFailed, couldn't be made,
+	// e.g. for a permission missing, so it reports nothing.
+	APIHealthUnchecked Code = "APIHealthUnchecked"
 	// UnusedProviderPin (warning): --provider pins the release of an engine
 	// no database uses, or of monitoring-pmm while no database is
 	// monitored. The pin is ignored.

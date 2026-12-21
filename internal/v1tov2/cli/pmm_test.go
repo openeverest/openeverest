@@ -52,7 +52,13 @@ import (
 // Secret has an apiKey when withKey is set.
 func monitoredPXC(t *testing.T, url string, withKey bool) []client.Object {
 	t.Helper()
-	objs := ready(t)
+	return monitored(t, ready(t), url, withKey)
+}
+
+// monitored is objs with their PXC database monitored as monitoredPXC
+// says.
+func monitored(t *testing.T, objs []client.Object, url string, withKey bool) []client.Object {
+	t.Helper()
 	for _, o := range objs {
 		u, ok := o.(*unstructured.Unstructured)
 		if !ok {
@@ -429,7 +435,8 @@ func TestAskPMMServerGivesUp(t *testing.T) {
 }
 
 // TestAssessChecksTheAPI reports what of the cluster's API is broken
-// already, as warnings, and why it couldn't check.
+// already, as warnings, and why it couldn't check, in the table and the
+// JSON.
 func TestAssessChecksTheAPI(t *testing.T) {
 	t.Parallel()
 
@@ -451,7 +458,7 @@ func TestAssessChecksTheAPI(t *testing.T) {
 			name:      "no discovery",
 			discover:  func(*rest.Config) (func() error, error) { return nil, errors.New("no discovery") },
 			wantError: "no discovery",
-			wantCodes: []assess.Code{},
+			wantCodes: []assess.Code{assess.APIHealthUnchecked},
 		},
 	}
 	for _, tc := range testCases {
@@ -460,8 +467,11 @@ func TestAssessChecksTheAPI(t *testing.T) {
 			workdir := filepath.Join(t.TempDir(), "workdir")
 			a := assessApp(t, ready(t), interceptor.Funcs{})
 			a.discover = tc.discover
-			_, _, err := run(t, a, append([]string{"assess", "--workdir", workdir}, fixtureSources()...)...)
+			stdout, _, err := run(t, a, append([]string{"assess", "--workdir", workdir}, fixtureSources()...)...)
 			require.NoError(t, err, "warnings don't block")
+			for _, c := range tc.wantCodes {
+				assert.Contains(t, stdout, "warning  "+string(c)+": ", "the table says so too")
+			}
 
 			var payload assess.Assessment
 			_, err = report.Read(workdir, "assess", v1Cluster(), &payload)

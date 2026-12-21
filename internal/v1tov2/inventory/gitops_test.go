@@ -15,12 +15,15 @@
 package inventory
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/release"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
@@ -184,6 +187,23 @@ func TestDiscoverGitOpsAndPMMSettings(t *testing.T) {
 	require.Len(t, inv.MonitoringConfigs, 1)
 	assert.True(t, inv.MonitoringConfigs[0].VerifyTLS, "verifyTLS unset")
 	assert.Nil(t, inv.NamespaceGitOps)
+
+	// Flux's helm-controller installs the release: the mark its
+	// post-renderer leaves in the manifest reaches the inventory.
+	objs = slices.DeleteFunc(v1test.Installation(t), func(o client.Object) bool {
+		return o.GetLabels()[helmOwnerLabel] == helmOwner
+	})
+	flux := v1test.NewHelmRelease(releaseName, 1, release.StatusDeployed, v1test.Version)
+	flux.Manifest = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: everest-server\n  labels:\n" +
+		"    helm.toolkit.fluxcd.io/name: everest\n"
+	objs = append(objs, v1test.ReleaseSecrets(t, flux)...)
+	inv, err = Discover(t.Context(), v1test.NewClient(t, servedKinds(), objs...), systemNamespace, releaseName)
+	require.NoError(t, err)
+	require.NotNil(t, inv.Release)
+	assert.Equal(t,
+		&GitOps{Manager: GitOpsFlux, Mark: "label helm.toolkit.fluxcd.io/name", Object: "Deployment everest-server"},
+		inv.Release.GitOps,
+	)
 }
 
 func TestGitOpsOfManifest(t *testing.T) {
