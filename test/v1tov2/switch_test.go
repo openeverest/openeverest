@@ -303,8 +303,6 @@ func switchChanges() []framework.Allow {
 			Group: "apiregistration.k8s.io", Kind: "APIService", Name: "*.openeverest.io", Changes: []framework.Change{framework.Created},
 			Why: "v2's groups",
 		},
-		{Group: "admissionregistration.k8s.io", Why: "v1's webhooks go, v2's and the providers' come"},
-		{Group: "rbac.authorization.k8s.io", Kind: "ClusterRole*", Why: "v1's and OLM's go, v2's and the providers' come"},
 		{Group: "operators.coreos.com", Changes: []framework.Change{framework.Deleted}, Why: "OLM and the operators it installed go"},
 		{Group: "*.openeverest.io", Changes: []framework.Change{framework.Created}, Why: "v2's objects: Providers, storages, monitoring destinations"},
 		{
@@ -316,6 +314,7 @@ func switchChanges() []framework.Allow {
 			Why: "the cluster IPs of the Services that go and come; the databases' and the server's keep theirs",
 		},
 	}...)
+	allow = append(allow, clusterChanges()...)
 	for _, g := range perconaGroups {
 		allow = append(allow, framework.Allow{
 			Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition", Name: "*." + g,
@@ -331,6 +330,32 @@ func switchChanges() []framework.Allow {
 	}
 	for _, ns := range installation.V1.DBNamespaces() {
 		allow = append(allow, dbNamespaceChanges(ns)...)
+	}
+	return allow
+}
+
+// clusterChanges are the changes switch makes to admission webhooks and
+// policies and to cluster RBAC, by name: those of v1, its operators, OLM
+// and v1's monitoring go; those of v2, the providers and their operators
+// come. The user's are kept.
+func clusterChanges() []framework.Allow {
+	const admission, rbac = "admissionregistration.k8s.io", "rbac.authorization.k8s.io"
+	created := []framework.Change{framework.Created}
+	names := []string{
+		"everest-*", "enginefeatures.everest-*", "openeverest-*", // v1's and v2's
+		"provider-*", "service-account-provider-*", "percona-*", // the providers' and the Percona operators'
+		"aggregate-olm-*", "olm.og.*", "olm-*", "packageserver-*", "system:controller:operator-lifecycle-manager", // OLM's
+		"kube-state-metrics", "vm-operator*", // v1's monitoring's
+	}
+	allow := make([]framework.Allow, 0, 4+len(names))
+	allow = append(allow, []framework.Allow{
+		{Group: admission, Name: "everest-operator-*", Changes: []framework.Change{framework.Deleted}, Why: "v1's operator's webhooks"},
+		{Group: admission, Name: "everest-controller-*", Changes: created, Why: "v2's controller's webhooks"},
+		{Group: admission, Name: "*.openeverest.io", Changes: created, Why: "v2's admission policies, and the providers' webhooks"},
+		{Group: admission, Name: "percona-xtradbcluster-webhook", Changes: created, Why: "the PXC provider's operator's webhook"},
+	}...)
+	for _, name := range names {
+		allow = append(allow, framework.Allow{Group: rbac, Kind: "ClusterRole*", Name: name, Why: "v1's, OLM's and v1's monitoring's go; v2's and the providers' come"})
 	}
 	return allow
 }
