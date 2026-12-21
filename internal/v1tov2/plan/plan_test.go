@@ -236,6 +236,55 @@ func TestBuildSecretCopies(t *testing.T) {
 	}
 }
 
+func TestBuildPMM2Monitoring(t *testing.T) {
+	t.Parallel()
+	objs := monitored(t)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "MonitoringConfig" && u.GetName() == "mig-pmm" {
+			require.NoError(t, unstructured.SetNestedField(u.Object, "2.44.0", "status", "pmmServerVersion"))
+		}
+	}
+	c := v1test.NewClient(t, nil, objs...)
+
+	t.Run("blocked", func(t *testing.T) {
+		t.Parallel()
+		_, err := Build(t.Context(), c, testInput(t, c, true))
+		require.ErrorIs(t, err, report.ErrBlocked)
+		assert.ErrorContains(t, err, string(assess.PMM2Monitoring))
+	})
+	t.Run("ignored", func(t *testing.T) {
+		t.Parallel()
+		in := testInput(t, c, true)
+		in.Ignore = []assess.Code{assess.PMM2Monitoring}
+		res, err := Build(t.Context(), c, in)
+		require.NoError(t, err)
+
+		assert.Empty(t, res.Plan.MonitoringDestinations, "no PMM 3 destination for a PMM 2 server")
+		assert.Empty(t, res.Plan.Secrets.TokenCopies, "no API key copied as a token")
+		for _, d := range res.Plan.Databases {
+			assert.Nil(t, instanceOf(t, res.Plan, d).Spec.Monitoring, d.Key())
+			if d.Name != "mig-pxc" {
+				assert.Empty(t, d.Dropped, d.Key())
+				continue
+			}
+			require.Len(t, d.Dropped, 1, "the plan of the database says its monitoring is dropped")
+			assert.Equal(t, "spec.monitoring.monitoringConfigName", d.Dropped[0].Field)
+			assert.Contains(t, d.Dropped[0].Message, "PMM 2")
+		}
+		for _, a := range res.Plan.Actions {
+			assert.NotEqual(t, "MonitoringDestination", a.Object.Kind)
+		}
+	})
+	t.Run("ignored without a monitoring-pmm release", func(t *testing.T) {
+		t.Parallel()
+		in := testInput(t, c, false)
+		in.Ignore = []assess.Code{assess.PMM2Monitoring}
+		res, err := Build(t.Context(), c, in)
+		require.NoError(t, err, "PMM 2 monitoring needs no monitoring-pmm release")
+		assert.Empty(t, res.Plan.MonitoringDestinations)
+	})
+}
+
 func TestBuildNoProvider(t *testing.T) {
 	t.Parallel()
 	c := v1test.NewClient(t, nil, installation(t)...)
