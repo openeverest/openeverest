@@ -23,9 +23,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 )
@@ -86,6 +88,9 @@ func EnsureCluster(ctx context.Context, cfg *Config) (*Cluster, error) {
 	if err := c.writeKubeconfig(ctx); err != nil {
 		return nil, err
 	}
+	// The suite logs what it does itself; without a logger,
+	// controller-runtime prints a stack trace to say it has none.
+	ctrllog.SetLogger(logr.Discard())
 	cl, err := kube.NewClient(kube.Options{Context: c.Context})
 	if err != nil {
 		return nil, err
