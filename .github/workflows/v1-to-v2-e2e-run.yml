@@ -16,11 +16,6 @@ on:
         description: "Lane name, unique within the calling run; names the artifact"
         type: string
         required: true
-      ref:
-        description: "Ref of openeverest to check out: the suite, and the tool unless tool-release is set"
-        type: string
-        required: false
-        default: ""
       profile:
         description: "smoke or full (test/v1tov2/framework/installation.go)"
         type: string
@@ -47,7 +42,7 @@ on:
         required: false
         default: ""
       tool-release:
-        description: "Release tag whose published everest-v1-to-v2 binary to test; empty builds the tool from ref"
+        description: "Release tag whose published everest-v1-to-v2 binary to test; empty builds the tool from the checkout"
         type: string
         required: false
         default: ""
@@ -85,17 +80,17 @@ jobs:
     steps:
       - name: Check out openeverest
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        # The ref of the run, never one an input names: the job can write
+        # the default branch's cache (CodeQL actions/cache-poisoning).
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: "go.mod"
-          # No cache: these jobs can check out any ref (dispatch input, release
-          # tag) in the default branch's context, whose cache they would
-          # then write for every other workflow.
+          # No cache: a dispatch on any branch would write the cache every
+          # other workflow reads.
           cache: false
 
       - name: Install Kubernetes tools (kubectl, kind)

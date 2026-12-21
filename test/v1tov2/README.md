@@ -47,7 +47,7 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 | PR smoke | `v1-to-v2-e2e.yml`, smoke profile, v1 1.17.1 with everestctl | Pull requests that touch `cmd/everest-v1-to-v2`, `internal/v1tov2` or `test/v1tov2`, or that carry `v1-to-v2-e2e` (the labeler applies it to those) |
 | Tier 1 | `v1-to-v2-e2e.yml`, full profile, {everestctl, helm} × {1.17.1, 1.18.0} | Pull requests labelled `v1-to-v2-e2e-full`, nightly, and on demand |
 | Drift | `v1-to-v2-e2e.yml`, `make test-v1-to-v2-drift` | Daily, and on demand |
-| Release gate | `release-e2e.yml` dispatched with `v1_to_v2_release=<tag>` | Before announcing a release: the suite from the tag, against the published binary |
+| Release gate | `release-e2e.yml` dispatched with `v1_to_v2_release=<tag>` | Before announcing a release: the suite of the ref dispatched (the release tag), against the published binary |
 
 Every lane runs `.github/workflows/v1-to-v2-e2e-run.yml`. It writes a job summary with a row per test and subtest (`cmd/e2e-summary` renders `go test -json`) and uploads the artifacts, which include the cluster diagnostics when a lane fails.
 

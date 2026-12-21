@@ -13,9 +13,10 @@
 #                           suite.
 #
 # Release gate of everest-v1-to-v2: dispatch with `v1_to_v2_release` set to a
-# release tag to also run the tool's e2e suite (test/v1tov2), from that tag,
-# against the binary published with it, over how v1 is installed and the v1
-# versions the tool supports.
+# release tag to also run the tool's e2e suite (test/v1tov2) against the
+# binary published with it, over how v1 is installed and the v1 versions the
+# tool supports. The suite is the one of the ref dispatched: pick the release
+# tag (or its release branch) under "Use workflow from".
 #
 # NOTE: for `schedule` / `workflow_dispatch` to be offered and for the label
 # trigger to fire, this file must exist on the repository's DEFAULT branch.
@@ -211,8 +212,8 @@ jobs:
                 --data-binary @- \
                 "$RELEASE_E2E_SLACK_WEBHOOK_URL"
 
-  # The everest-v1-to-v2 release gate: the suite from the release tag, against
-  # the binary users download from it.
+  # The everest-v1-to-v2 release gate: the suite of the ref dispatched,
+  # against the binary users download from the release.
   v1-to-v2:
     name: everest-v1-to-v2 release gate
     if: github.event_name == 'workflow_dispatch' && inputs.v1_to_v2_release != ''
@@ -224,7 +225,6 @@ jobs:
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
       name: release-${{ matrix.source }}-${{ matrix.v1-version }}
-      ref: ${{ inputs.ref || inputs.v1_to_v2_release }}
       profile: full
       source: ${{ matrix.source }}
       v1-version: ${{ matrix.v1-version }}
