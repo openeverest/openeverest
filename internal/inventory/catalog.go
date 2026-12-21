@@ -66,6 +66,7 @@ var (
 		"victoriametrics",
 	)
 	officialBackupStorageClasses = sets.New(
+		"gcs",
 		"s3",
 	)
 )
