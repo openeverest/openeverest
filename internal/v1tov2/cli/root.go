@@ -34,6 +34,7 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -156,6 +157,8 @@ type app struct {
 	exit func(int)
 	// selection holds the defaults of provider selection.
 	selection providers.Options
+	// pull pulls a chart of the lockfile into the work directory again.
+	pull func(ctx context.Context, workdir string, c planfile.ChartLock) error
 }
 
 func newApp() *app {
@@ -169,6 +172,7 @@ func newApp() *app {
 		terminal:   isTerminal,
 		faults:     steps.FaultsFromEnv,
 		exit:       os.Exit,
+		pull:       pullChart,
 	}
 }
 

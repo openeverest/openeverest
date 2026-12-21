@@ -386,15 +386,43 @@ func TestPreparePreconditions(t *testing.T) {
 		require.ErrorIs(t, err, report.ErrBlocked)
 		assert.ErrorContains(t, err, "added: everest/mig-psmdb")
 	})
-	t.Run("a chart tampered with", func(t *testing.T) {
+	t.Run("a chart tampered with, and its source too", func(t *testing.T) {
 		t.Parallel()
 		c, workdir := planned(t, migratable(t))
 		lock, _, err := planfile.ReadLock(workdir)
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(lock.Extensions[0].Path(workdir), []byte("tampered"), 0o600))
-		_, _, err = executeIn(t, migrationApp(c), "", "prepare", "--workdir", workdir)
+		chart := lock.Extensions[0].Path(workdir)
+		require.NoError(t, os.WriteFile(chart, []byte("tampered"), 0o600))
+		a := migrationApp(c)
+		a.pull = func(_ context.Context, workdir string, l planfile.ChartLock) error {
+			return os.WriteFile(l.Path(workdir), []byte("republished"), 0o600)
+		}
+		_, _, err = executeIn(t, a, "", "prepare", "--workdir", workdir)
 		require.ErrorIs(t, err, planfile.ErrChartDigest)
+		require.ErrorContains(t, err, "its source changed since plan. Run plan again")
 	})
+}
+
+func TestPrepareTamperedChartPulledAgain(t *testing.T) {
+	t.Parallel()
+	c, workdir := planned(t, migratable(t))
+	lock, _, err := planfile.ReadLock(workdir)
+	require.NoError(t, err)
+	chart := lock.Extensions[0].Path(workdir)
+	original, err := os.ReadFile(chart) //nolint:gosec // the test's file
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(chart, []byte("tampered"), 0o600))
+
+	a := migrationApp(c)
+	pulled := 0
+	a.pull = func(_ context.Context, workdir string, l planfile.ChartLock) error {
+		pulled++
+		return os.WriteFile(l.Path(workdir), original, 0o600) //nolint:gosec // the test's work directory
+	}
+	stdout, stderr, err := executeIn(t, a, "", "prepare", "--workdir", workdir)
+	require.NoError(t, err, stderr)
+	assert.Equal(t, 1, pulled, "the chart that isn't the one plan pinned is pulled again")
+	assert.Contains(t, stdout, "the lockfile says")
 }
 
 func TestPrepareAfterPlanAgain(t *testing.T) {

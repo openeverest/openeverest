@@ -16,6 +16,8 @@ package plan
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -99,9 +101,15 @@ func coreChart(ctx context.Context, workdir string, src CoreChart) (planfile.Cha
 		Chart: strings.TrimSuffix(repoURL, "/") + "/" + helmx.CoreChart, Version: version,
 		File: planfile.ChartFile(helmx.CoreChart, version),
 	}
-	// A published chart never changes: keep the copy of an earlier plan.
-	if _, err := os.Stat(lock.Path(workdir)); errors.Is(err, fs.ErrNotExist) {
-		data, err := FetchCoreChart(ctx, src.HTTPClient, repoURL, version)
+	cv, err := coreChartVersion(ctx, src.HTTPClient, repoURL, version)
+	if err != nil {
+		return planfile.ChartLock{}, err
+	}
+	lock.IndexDigest = cv.Digest
+	// A published chart never changes: keep the copy of an earlier plan,
+	// if it is the archive the repository's index lists.
+	if verifyIndexDigest(lock.Path(workdir), cv.Digest) != nil {
+		data, err := fetchChart(ctx, src.HTTPClient, repoURL, cv)
 		if err != nil {
 			return planfile.ChartLock{}, err
 		}
@@ -109,9 +117,22 @@ func coreChart(ctx context.Context, workdir string, src CoreChart) (planfile.Cha
 			return planfile.ChartLock{}, fmt.Errorf("keep the chart in the work directory: %w", err)
 		}
 	}
-	var err error
 	lock.ArchiveSHA256, err = planfile.FileSHA256(lock.Path(workdir))
 	return lock, err
+}
+
+// verifyIndexDigest checks that the archive at path has digest, the
+// sha256 a Helm repository's index lists for it; an index without digests
+// has the archive checked only by the lockfile.
+func verifyIndexDigest(path, digest string) error {
+	sum, err := planfile.FileSHA256(path)
+	if err != nil {
+		return err
+	}
+	if digest != "" && sum != strings.TrimPrefix(digest, "sha256:") {
+		return fmt.Errorf("%w: %s has sha256 %s, the repository's index lists %s", planfile.ErrChartDigest, path, sum, digest)
+	}
+	return nil
 }
 
 // copyChart writes the chart ch, read from src, an archive or a
@@ -128,8 +149,20 @@ func copyChart(src, dst string, ch *chart.Chart) error {
 }
 
 // FetchCoreChart downloads version of OpenEverest's chart from the Helm
-// repository at repoURL.
-func FetchCoreChart(ctx context.Context, c *http.Client, repoURL, version string) ([]byte, error) {
+// repository at repoURL, checked against the digest its index lists, and
+// returns it with that digest.
+func FetchCoreChart(ctx context.Context, c *http.Client, repoURL, version string) ([]byte, string, error) {
+	cv, err := coreChartVersion(ctx, c, repoURL, version)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := fetchChart(ctx, c, repoURL, cv)
+	return data, cv.Digest, err
+}
+
+// coreChartVersion returns the entry of version of OpenEverest's chart in
+// the index of the Helm repository at repoURL.
+func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version string) (*repo.ChartVersion, error) {
 	if c == nil {
 		c = http.DefaultClient
 	}
@@ -149,13 +182,32 @@ func FetchCoreChart(ctx context.Context, c *http.Client, repoURL, version string
 	if err != nil || len(cv.URLs) == 0 {
 		return nil, fmt.Errorf("the repository %s has no chart %s %s", repoURL, helmx.CoreChart, version)
 	}
+	return cv, nil
+}
+
+// fetchChart downloads the chart of the index entry cv of the Helm
+// repository at repoURL, and checks it against the entry's digest.
+func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.ChartVersion) ([]byte, error) {
+	if c == nil {
+		c = http.DefaultClient
+	}
+	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
+	if err != nil {
+		return nil, fmt.Errorf("parse the chart repository %s: %w", repoURL, err)
+	}
 	u, err := base.Parse(cv.URLs[0])
 	if err != nil {
-		return nil, fmt.Errorf("the URL of chart %s %s: %w", helmx.CoreChart, version, err)
+		return nil, fmt.Errorf("the URL of chart %s %s: %w", cv.Name, cv.Version, err)
 	}
-	data, err = get(ctx, c, u.String())
+	data, err := get(ctx, c, u.String())
 	if err != nil {
-		return nil, fmt.Errorf("download chart %s %s: %w", helmx.CoreChart, version, err)
+		return nil, fmt.Errorf("download chart %s %s: %w", cv.Name, cv.Version, err)
+	}
+	sum := sha256.Sum256(data)
+	if got := hex.EncodeToString(sum[:]); cv.Digest != "" && got != strings.TrimPrefix(cv.Digest, "sha256:") {
+		return nil, fmt.Errorf("%w: chart %s %s downloaded from %s has sha256 %s, but the repository's index lists %s",
+			planfile.ErrChartDigest, cv.Name, cv.Version, u, got, cv.Digest,
+		)
 	}
 	return data, nil
 }

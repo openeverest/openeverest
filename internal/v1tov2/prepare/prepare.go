@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -156,7 +157,17 @@ func (o *Options) checkBackups(ctx context.Context, sc *steps.Context) error {
 func (o *Options) pullCharts(ctx context.Context, sc *steps.Context) error {
 	for _, c := range sc.Lock.Charts() {
 		err := planfile.VerifyChart(sc.Workdir, c)
-		if errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
+			// Missing, or not the archive plan pinned: pull it again, from
+			// the source plan pinned, checked against its digests.
+			if errors.Is(err, planfile.ErrChartDigest) {
+				sc.Out.Actionf("warning: %v", err)
+				for _, p := range []string{c.Path(sc.Workdir), c.Path(sc.Workdir) + ".digest"} {
+					if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						return fmt.Errorf("remove %s: %w", p, err)
+					}
+				}
+			}
 			sc.Out.Actionf("pull %s %s", c.Chart, c.Version)
 			if err := o.Pull(ctx, sc.Workdir, c); err != nil {
 				return fmt.Errorf("pull %s %s: %w", c.Chart, c.Version, err)
@@ -164,7 +175,9 @@ func (o *Options) pullCharts(ctx context.Context, sc *steps.Context) error {
 			err = planfile.VerifyChart(sc.Workdir, c)
 		}
 		if err != nil {
-			return fmt.Errorf("%w; run plan again to choose and pin the charts again", err)
+			return fmt.Errorf("%w. The chart pulled again isn't the one plan pinned either: its source changed since plan. "+
+				"Run plan again to review and pin the charts again", err,
+			)
 		}
 		sc.Out.Actionf("%s %s: %s, sha256 %s", c.Chart, c.Version, c.File, c.ArchiveSHA256)
 	}
