@@ -240,9 +240,18 @@ func TestFinalizeRemovesV1(t *testing.T) {
 		},
 	}}
 	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "datadir-a-pxc-0", UID: "pvc-0"}}
-	objs := make([]client.Object, 0, 10)
+	// A backup the PXC operator's own schedule took after switch detached
+	// v1, as v1 had them: owned by a DatabaseClusterBackup, with the
+	// operator's finalizer that deletes its data with it.
+	scheduled := newObject(schema.GroupVersionKind{Group: "pxc.percona.com", Version: "v1", Kind: "PerconaXtraDBClusterBackup"},
+		"cron-a-s3-20261221", "percona.com/delete-backup",
+	)
+	scheduled.SetOwnerReferences([]metav1.OwnerReference{{
+		APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseClusterBackup", Name: "cron-a-s3-20261221", UID: "dcb",
+	}})
+	objs := make([]client.Object, 0, 11)
 	objs = append(objs,
-		system, v1test.NewDBNamespace(testNS), owned, pvc,
+		system, v1test.NewDBNamespace(testNS), owned, pvc, scheduled,
 		newCRD(dcGVK, "databaseclusters"), newCRD(storageGVK, "backupstorages"),
 		newDC("a"), newObject(storageGVK, "s3", "everest.percona.com/in-use-protection"),
 	)
@@ -276,7 +285,11 @@ func TestFinalizeRemovesV1(t *testing.T) {
 	assert.ElementsMatch(t, []string{"DatabaseCluster db-a/a", "BackupStorage db-a/s3"}, res.StrippedFinalizers)
 	assert.ElementsMatch(t, []string{"DatabaseCluster db-a/a", "BackupStorage db-a/s3"}, res.Deleted)
 	assert.ElementsMatch(t, []string{"databaseclusters.everest.percona.com", "backupstorages.everest.percona.com"}, res.CRDs)
-	assert.Equal(t, []string{"Secret db-a/s3-creds"}, res.StrippedOwnerRefs)
+	assert.ElementsMatch(t, []string{"Secret db-a/s3-creds", "PerconaXtraDBClusterBackup db-a/cron-a-s3-20261221"}, res.StrippedOwnerRefs)
+	backup, err := kube.Get(t.Context(), c, scheduled.GroupVersionKind(), testNS, scheduled.GetName())
+	require.NoError(t, err, "finalize deletes no backup of the operators")
+	assert.Empty(t, backup.GetOwnerReferences(), "nothing of v1 can take it with it")
+	assert.Equal(t, []string{"percona.com/delete-backup"}, backup.GetFinalizers(), "the operator's retention stays the operator's")
 
 	got := &corev1.Secret{}
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "s3-creds"}, got))

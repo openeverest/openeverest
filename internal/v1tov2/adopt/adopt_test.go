@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -623,7 +624,10 @@ func TestVerify(t *testing.T) {
 		// conn is the password of the connection details; none are
 		// published when it is "-".
 		conn string
+		// pin is the pin switch recorded in the ledger, if any.
+		pin  *state.PinRecord
 		err  string
+		note string
 	}{
 		{
 			name:   "kept",
@@ -644,6 +648,30 @@ func TestVerify(t *testing.T) {
 			name:   "the init image still pinned",
 			mutate: func(*testing.T, client.Client) {},
 			err:    "the init image switch pinned is still set (/spec/initImage: " + pinnedInit + ")",
+		},
+		{
+			name:   "the init image set before switch",
+			mutate: func(t *testing.T, c client.Client) { t.Helper(); replacePod(t, c) },
+			pin:    &state.PinRecord{Field: "/spec/initImage", Image: pinnedInit, Previous: pinnedInit},
+			note:   "/spec/initImage was set to " + pinnedInit + " before switch, and stays",
+		},
+		{
+			name:   "the pin switch recorded still set",
+			mutate: func(*testing.T, client.Client) {},
+			pin:    &state.PinRecord{Field: "/spec/initImage", Image: pinnedInit},
+			err:    "the init image switch pinned is still set (/spec/initImage: " + pinnedInit + ")",
+		},
+		{
+			name: "the image switch recorded, not the plan's, still set",
+			mutate: func(t *testing.T, c client.Client) {
+				t.Helper()
+				cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+				require.NoError(t, err)
+				require.NoError(t, unstructured.SetNestedField(cr.Object, "percona/init:running", "spec", "initImage"))
+				require.NoError(t, c.Update(t.Context(), cr))
+			},
+			pin: &state.PinRecord{Field: "/spec/initImage", Image: "percona/init:running"},
+			err: "the init image switch pinned is still set (/spec/initImage: percona/init:running)",
 		},
 		{
 			name:   "connection details with another password",
@@ -709,6 +737,11 @@ func TestVerify(t *testing.T) {
 				require.NoError(t, c.Create(t.Context(), conn))
 				setInstanceStatus(t, c, "orders", map[string]any{"connectionSecretRef": map[string]any{"name": "orders-conn"}})
 			}
+			if tc.pin != nil {
+				pin := *tc.pin
+				pin.Object = kube.ObjRef{APIVersion: psmdbGVK.GroupVersion().String(), Kind: psmdbGVK.Kind, Namespace: testNS, Name: "orders", UID: types.UID(crUID + "-orders")}
+				require.NoError(t, sc.Ledger.Save(t.Context(), &state.Ledger{SystemNamespaceUID: "system", Pins: []state.PinRecord{pin}}))
+			}
 			tc.mutate(t, c)
 
 			res := &Result{}
@@ -727,6 +760,9 @@ func TestVerify(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+			if tc.note != "" {
+				assert.Contains(t, strings.Join(res.Notes, "\n"), tc.note)
+			}
 			assert.Equal(t, state.DBAdopted, dp.State)
 			assert.Equal(t, state.StateAdopted, p.State)
 			assert.Equal(t, []string{"orders-rs0-0"}, dp.ReplacedPods)

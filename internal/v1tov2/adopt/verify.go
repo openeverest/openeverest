@@ -16,6 +16,7 @@ package adopt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -99,7 +100,10 @@ func (a *adoption) verify(ctx context.Context, sc *steps.Context) error {
 }
 
 // checkPin returns a problem when the init image switch pinned is still
-// set: the provider's first apply removes it.
+// set: the provider's first apply removes it. It reads the pin as switch
+// recorded it in the ledger: the image the pods ran, and the value before.
+// A value set before switch, which switch left under its owner's field
+// manager, the provider doesn't remove: that is a note, not a problem.
 func (a *adoption) checkPin(ctx context.Context, sc *steps.Context) (string, error) {
 	pin := a.db.Plan.InitImagePin
 	if pin == nil {
@@ -109,12 +113,45 @@ func (a *adoption) checkPin(ctx context.Context, sc *steps.Context) (string, err
 	if err != nil {
 		return "", err
 	}
-	if v, ok := pointerValue(cr.Object, pin.Field); ok && v == pin.Image {
-		return fmt.Sprintf("the init image switch pinned is still set (%s: %s): "+
-			"raising crVersion later would run the old init image with the new operator", pin.Field, pin.Image,
-		), nil
+	rec, err := recordedPin(ctx, sc, cr.GetUID(), pin.Field)
+	if err != nil {
+		return "", err
 	}
-	return "", nil
+	image := pin.Image
+	if rec != nil {
+		image = rec.Image
+	}
+	v, ok := pointerValue(cr.Object, pin.Field)
+	if !ok || v != image {
+		return "", nil
+	}
+	if rec != nil && rec.Previous == rec.Image {
+		a.res.notef("%s was set to %s before switch, and stays: when you raise crVersion, set it to the new init image or remove it",
+			pin.Field, image,
+		)
+		return "", nil
+	}
+	return fmt.Sprintf("the init image switch pinned is still set (%s: %s): "+
+		"raising crVersion later would run the old init image with the new operator", pin.Field, image,
+	), nil
+}
+
+// recordedPin returns the pin the ledger records for field of the custom
+// resource uid, nil when it records none or there is no ledger.
+func recordedPin(ctx context.Context, sc *steps.Context, uid types.UID, field string) (*state.PinRecord, error) {
+	l, err := sc.Ledger.Load(ctx)
+	if errors.Is(err, state.ErrNoLedger) {
+		return nil, nil //nolint:nilnil // nothing recorded.
+	}
+	if err != nil {
+		return nil, err
+	}
+	for i := range l.Pins {
+		if l.Pins[i].Object.UID == uid && l.Pins[i].Field == field {
+			return &l.Pins[i], nil
+		}
+	}
+	return nil, nil //nolint:nilnil // nothing recorded.
 }
 
 // print prints the pods c records and its notes.
