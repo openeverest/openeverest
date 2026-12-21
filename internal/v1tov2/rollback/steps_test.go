@@ -16,6 +16,7 @@ package rollback
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -487,12 +488,30 @@ func TestApproveInstallPlans(t *testing.T) {
 	require.NoError(t, run(t.Context(), f))
 	assert.False(t, approved(f, "install-again"), "the CSVs it installs already run")
 
+	// Once the approved InstallPlan completed, while its CSVs are still
+	// installing, a pending InstallPlan OLM superseded, or v1 left, is left
+	// alone: OLM would replay or fail it.
+	ours := plan("install-ours", 5, true, both, "pxc.v1.18.0", "psmdb.v1.21.0")
+	ours.Object["status"] = map[string]any{"phase": "Complete"}
+	installing := func(name string) *unstructured.Unstructured {
+		u := csv(name)
+		u.Object["status"] = map[string]any{"phase": "Installing"}
+		return u
+	}
+	f = newFixture(t, l, ours, installing("pxc.v1.18.0"), installing("psmdb.v1.21.0"),
+		plan("install-superseded", 2, false, both, "pxc.v1.18.0"),
+	)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	require.Error(t, run(ctx, f), "the CSVs don't succeed")
+	assert.False(t, approved(f, "install-superseded"), "the CSVs it installs exist already")
+
 	// While an approved InstallPlan is still running, none other is
 	// approved; nor one OLM is still updating.
 	running := plan("install-running", 0, true, both, "pxc.v1.18.0")
 	running.Object["status"] = map[string]any{"phase": "Installing"}
 	f = newFixture(t, l, running, plan("install-next", 5, false, both, "pxc.v1.18.0", "psmdb.v1.21.0"))
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel = context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	require.Error(t, run(ctx, f))
 	assert.False(t, approved(f, "install-next"))
@@ -683,35 +702,43 @@ func TestRanCSV(t *testing.T) {
 	sub := func(name, installed string) state.SubscriptionRecord {
 		return state.SubscriptionRecord{ObjRef: kube.ObjRef{Namespace: "a-team", Name: name}, InstalledCSV: installed}
 	}
-	csvs := func(names ...string) []kube.ObjRef {
-		refs := make([]kube.ObjRef, 0, len(names))
-		for _, n := range names {
-			refs = append(refs, kube.ObjRef{Namespace: "a-team", Name: n})
+	// olm records subs and CSVs given as name=phase.
+	olm := func(subs []state.SubscriptionRecord, csvs ...string) state.OLMRecord {
+		rec := state.OLMRecord{Namespace: "a-team", Subscriptions: subs, CSVPhases: make(map[string]string)}
+		for _, c := range csvs {
+			name, phase, _ := strings.Cut(c, "=")
+			rec.CSVs = append(rec.CSVs, kube.ObjRef{Namespace: "a-team", Name: name})
+			rec.CSVPhases[name] = phase
 		}
-		return refs
+		return rec
 	}
-	pg, psmdb := "percona-postgresql-operator", "percona-server-mongodb-operator"
+	pg, psmdb, pxc := "percona-postgresql-operator", "percona-server-mongodb-operator", "percona-xtradb-cluster-operator"
 	for name, tc := range map[string]struct {
 		rec  state.OLMRecord
 		want map[string]string
 	}{
 		"installed": {
-			rec:  state.OLMRecord{Subscriptions: []state.SubscriptionRecord{sub(psmdb, psmdb+".v1.23.1")}, CSVs: csvs(psmdb + ".v1.23.1")},
+			rec:  olm([]state.SubscriptionRecord{sub(psmdb, psmdb+".v1.23.1")}, psmdb+".v1.23.1=Succeeded"),
 			want: map[string]string{psmdb: psmdb + ".v1.23.1"},
 		},
 		"ran without OLM recording it on the Subscription": {
-			rec: state.OLMRecord{
-				Subscriptions: []state.SubscriptionRecord{sub(pg, ""), sub(psmdb, psmdb+".v1.23.1")},
-				CSVs:          csvs(pg+".v3.1.0", psmdb+".v1.23.1"),
-			},
+			rec:  olm([]state.SubscriptionRecord{sub(pg, ""), sub(psmdb, psmdb+".v1.23.1")}, pg+".v3.1.0=Succeeded", psmdb+".v1.23.1=Succeeded"),
 			want: map[string]string{pg: pg + ".v3.1.0", psmdb: psmdb + ".v1.23.1"},
 		},
 		"never ran": {
-			rec:  state.OLMRecord{Subscriptions: []state.SubscriptionRecord{sub(pg, "")}, CSVs: csvs(psmdb + ".v1.23.1")},
+			rec:  olm([]state.SubscriptionRecord{sub(pg, "")}, psmdb+".v1.23.1=Succeeded"),
 			want: map[string]string{pg: ""},
 		},
+		"didn't succeed": {
+			rec:  olm([]state.SubscriptionRecord{sub(pg, ""), sub(pxc, "")}, pg+".v3.1.0=Failed", pxc+".v1.20.0=Pending"),
+			want: map[string]string{pg: "", pxc: ""},
+		},
+		"of another package that starts with its name": {
+			rec:  olm([]state.SubscriptionRecord{sub(pxc, "")}, pxc+"-foo.v1.0.0=Succeeded"),
+			want: map[string]string{pxc: ""},
+		},
 		"two CSVs it could have run": {
-			rec:  state.OLMRecord{Subscriptions: []state.SubscriptionRecord{sub(pg, "")}, CSVs: csvs(pg+".v3.0.0", pg+".v3.1.0")},
+			rec:  olm([]state.SubscriptionRecord{sub(pg, "")}, pg+".v3.0.0=Succeeded", pg+".v3.1.0=Succeeded"),
 			want: map[string]string{pg: ""},
 		},
 	} {
@@ -724,4 +751,37 @@ func TestRanCSV(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSubscriptionsNotReadyRanCSV: verify expects a Subscription to have
+// installed the CSV v1 ran, also when OLM never recorded it on the
+// Subscription in v1.
+func TestSubscriptionsNotReadyRanCSV(t *testing.T) {
+	t.Parallel()
+	pg := "percona-postgresql-operator"
+	l := &state.Ledger{OLM: []state.OLMRecord{{
+		Namespace: "db",
+		Subscriptions: []state.SubscriptionRecord{{
+			ObjRef: kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "Subscription", Namespace: "db", Name: pg},
+		}},
+		CSVs:      []kube.ObjRef{{Namespace: "db", Name: pg + ".v3.1.0"}},
+		CSVPhases: map[string]string{pg + ".v3.1.0": csvSucceeded},
+	}}}
+	sub := func(installed string) *unstructured.Unstructured {
+		u := obj("operators.coreos.com/v1alpha1", "Subscription", "db", pg, "sub")
+		if installed != "" {
+			u.Object["status"] = map[string]any{"installedCSV": installed}
+		}
+		return u
+	}
+
+	f := newFixture(t, l, sub(""))
+	pending, err := subscriptionsNotReady(t.Context(), f.sc, l)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Subscription db/" + pg + `: installed "", v1 ran ` + pg + ".v3.1.0"}, pending)
+
+	f = newFixture(t, l, sub(pg+".v3.1.0"))
+	pending, err = subscriptionsNotReady(t.Context(), f.sc, l)
+	require.NoError(t, err)
+	assert.Empty(t, pending)
 }

@@ -134,8 +134,13 @@ func (n *olmNamespace) install(ctx context.Context, sc *steps.Context) (string, 
 	if err != nil || len(pending) == 0 {
 		return "", err
 	}
-	if err := n.approve(ctx, sc, missing); err != nil {
-		return "", err
+	// Once every CSV exists, the plan that creates them is approved: any
+	// other pending plan is one OLM superseded or v1 left, which OLM would
+	// replay or fail.
+	if len(missing) > 0 {
+		if err := n.approve(ctx, sc, missing); err != nil {
+			return "", err
+		}
 	}
 	if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {
 		return "", steps.StopWaiting(err)
@@ -315,15 +320,15 @@ func pendingCSVs(ctx context.Context, sc *steps.Context, namespace string, csvs 
 // ranCSV returns the CSV v1 ran for the Subscription s of o: the one it had
 // installed, or, when OLM ran a CSV for it without ever recording it on the
 // Subscription, as it does when it reports the CSV "exists and is not
-// referenced by a subscription", the recorded CSV named after s, as OLM
-// names a package's CSVs and v1 its Subscriptions.
+// referenced by a subscription", the only recorded CSV named after s, as OLM
+// names a package's CSVs and v1 its Subscriptions, that had succeeded.
 func ranCSV(o state.OLMRecord, s state.SubscriptionRecord) string {
 	if s.InstalledCSV != "" {
 		return s.InstalledCSV
 	}
 	var ran string
 	for _, c := range o.CSVs {
-		if strings.HasPrefix(c.Name, s.Name+".v") {
+		if strings.HasPrefix(c.Name, s.Name+".v") && o.CSVPhases[c.Name] == csvSucceeded {
 			if ran != "" {
 				return ""
 			}

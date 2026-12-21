@@ -105,11 +105,13 @@ type WorkloadRecord struct {
 
 // OLMRecord is what OLM has in a DB namespace.
 type OLMRecord struct {
-	Namespace      string               `json:"namespace"`
-	Subscriptions  []SubscriptionRecord `json:"subscriptions,omitempty"`
-	CSVs           []kube.ObjRef        `json:"csvs,omitempty"`
-	InstallPlans   []kube.ObjRef        `json:"installPlans,omitempty"`
-	OperatorGroups []kube.ObjRef        `json:"operatorGroups,omitempty"`
+	Namespace     string               `json:"namespace"`
+	Subscriptions []SubscriptionRecord `json:"subscriptions,omitempty"`
+	CSVs          []kube.ObjRef        `json:"csvs,omitempty"`
+	// CSVPhases is the phase each of CSVs had, by name.
+	CSVPhases      map[string]string `json:"csvPhases,omitempty"`
+	InstallPlans   []kube.ObjRef     `json:"installPlans,omitempty"`
+	OperatorGroups []kube.ObjRef     `json:"operatorGroups,omitempty"`
 	// Deployments are the Deployments OLM owns (label olm.owner).
 	Deployments []kube.ObjRef `json:"deployments,omitempty"`
 }
