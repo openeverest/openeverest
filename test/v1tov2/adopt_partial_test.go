@@ -210,7 +210,11 @@ func checkContinueOnError(ctx context.Context, t *testing.T, tool *framework.Too
 
 	checkAdoptOutages(t, tool, others, statsOf(stats, others))
 	framework.CheckOutages(t, []*framework.Database{left}, statsOf(stats, []*framework.Database{left}), framework.NoOutage)
-	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+	// The adopted databases through verifyWrites: an adopted PG database's
+	// writes from before its handover read as lost while
+	// provider-percona-postgresql#152 is open, and must then be in public.
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, []*framework.Database{left}, statsOf(stats, []*framework.Database{left})))
+	verifyWrites(ctx, t, others, statsOf(stats, others))
 	checkAdopted(ctx, t, others, reports, replaced)
 	framework.AssertUnchanged(ctx, t, before, framework.KeptAll, allow...)
 	_, err = framework.Get(ctx, cluster.Client, instanceGVK, left.Namespace, left.Name)

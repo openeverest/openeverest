@@ -236,6 +236,13 @@ const monitoringPMMIssue = "https://github.com/openeverest/monitoring-pmm/issues
 //nolint:gochecknoglobals // set once per lane, by switchToV2.
 var monitoringDropped bool
 
+// pmmTokenKeys are the keys of the PMM server's token in the users Secret
+// of PXC and PSMDB, which the provider removes once the database is
+// unmonitored.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a slice.
+var pmmTokenKeys = []string{"pmmservertoken", "PMM_SERVER_TOKEN"}
+
 // monitoringIgnore returns the arguments that have run go on without
 // monitoring, as switchToV2 did, when it did.
 func monitoringIgnore() []string {
@@ -667,9 +674,15 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		before.Databases[d.Key()] = baseline.Databases[d.Key()]
 	}
 	// The operators add keys to the users Secret, such as PG's uri: adopt
-	// notes them. A key gone or changed is a failure.
+	// notes them. A key gone or changed is a failure, but the PMM token of a
+	// database migrated without monitoring, which its provider removes.
 	diffs := slices.DeleteFunc(framework.Diff(before, after, framework.Kept{Identity: true, Credentials: true, Rows: true}), func(d string) bool {
-		return strings.Contains(d, "users Secret key ") && strings.HasSuffix(d, " is new")
+		if strings.Contains(d, "users Secret key ") && strings.HasSuffix(d, " is new") {
+			return true
+		}
+		return monitoringDropped && slices.ContainsFunc(pmmTokenKeys, func(k string) bool {
+			return strings.Contains(d, "users Secret key "+k+" is gone")
+		})
 	})
 	assert.Empty(t, diffs)
 	for pod, n := range replaced {
