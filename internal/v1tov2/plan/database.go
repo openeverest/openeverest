@@ -17,6 +17,7 @@ package plan
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -32,22 +33,16 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 )
 
-// stripPaths are the fields of each engine's Percona custom resource that
-// adopt removes as it hands the resource over: those of v1's backups and
-// PMM, which v1's operator wrote and the provider's server-side apply
-// wouldn't remove. PostgreSQL keeps its pgBackRest repositories, which its
-// CRD requires, and spec.users[].secretName
-// (provider-percona-postgresql#138).
+// backupPaths are the fields of v1's backups in the Percona custom
+// resource of each engine: its storages, its schedules and its
+// point-in-time recovery. PostgreSQL has none: it keeps its pgBackRest
+// repositories, which its CRD requires.
 //
 //nolint:gochecknoglobals // immutable lookup table
-var stripPaths = map[inventory.Engine][]string{
-	inventory.EnginePXC:        {"/spec/backup/storages", "/spec/backup/schedule", "/spec/backup/pitr", pmmPath},
-	inventory.EnginePSMDB:      {"/spec/backup/storages", "/spec/backup/tasks", "/spec/backup/pitr", pmmPath},
-	inventory.EnginePostgreSQL: {pmmPath},
+var backupPaths = map[inventory.Engine]struct{ storages, schedules, pitr string }{
+	inventory.EnginePXC:   {"/spec/backup/storages", "/spec/backup/schedule", "/spec/backup/pitr"},
+	inventory.EnginePSMDB: {"/spec/backup/storages", "/spec/backup/tasks", "/spec/backup/pitr/enabled"},
 }
-
-// pmmPath is the field of v1's PMM client in every Percona custom resource.
-const pmmPath = "/spec/pmm"
 
 // initContainers are the StatefulSet and init container whose image switch
 // pins, per engine, as a suffix of the cluster's name and a container name.
@@ -70,12 +65,7 @@ func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, 
 	if db.Percona != nil && db.Percona.Object != nil {
 		cr := db.Percona.Object
 		p.Handover = append(p.Handover, kube.RefOf(cr))
-		for _, path := range stripPaths[db.Engine] {
-			fields := strings.Split(strings.TrimPrefix(path, "/"), "/")
-			if _, ok, _ := unstructured.NestedFieldNoCopy(cr.Object, fields...); ok {
-				p.StripPaths = append(p.StripPaths, path)
-			}
-		}
+		p.StripPaths = stripPaths(db.Engine, cr, inst)
 	}
 	if field := ledger.InitImageField(db.Engine); field != "" {
 		image, err := initImage(ctx, c, db)
@@ -89,6 +79,78 @@ func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, 
 	return p, nil
 }
 
+// stripPaths returns the fields of v1's backups in cr, the Percona custom
+// resource of an engine, that the provider doesn't render for inst: adopt
+// removes them as it hands cr over, or v1's operator configuration would
+// stay, e.g. its schedules running next to the provider's. It leaves out
+// every field the provider renders, which removing would roll the
+// database twice, and v1's PMM: adopt turns it off when inst has no
+// monitoring, and the provider renders it otherwise.
+func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *corev1alpha1.Instance) []string {
+	bp, ok := backupPaths[engine]
+	if !ok {
+		return nil
+	}
+	storages, schedules, pitr := renderedBackup(inst)
+	var paths []string
+	if storages == nil {
+		paths = append(paths, bp.storages)
+	} else {
+		// The provider renders the storages of inst, by name: v1's other
+		// storages are left to remove.
+		v1, _, _ := unstructured.NestedMap(cr.Object, pointerFields(bp.storages)...)
+		for _, name := range slices.Sorted(maps.Keys(v1)) {
+			if !slices.Contains(storages, name) {
+				paths = append(paths, bp.storages+"/"+escapePointer(name))
+			}
+		}
+	}
+	if !schedules {
+		paths = append(paths, bp.schedules)
+	}
+	// PXC renders its point-in-time recovery, enabled or not, with every
+	// backup configuration; PSMDB renders whether it's enabled only when it
+	// is.
+	if (engine == inventory.EnginePXC && storages == nil) || (engine == inventory.EnginePSMDB && !pitr) {
+		paths = append(paths, bp.pitr)
+	}
+	return slices.DeleteFunc(paths, func(path string) bool {
+		_, ok, _ := unstructured.NestedFieldNoCopy(cr.Object, pointerFields(path)...)
+		return !ok
+	})
+}
+
+// renderedBackup returns the backup configuration the provider renders
+// for inst: the names of its storages, nil for none, and whether it has a
+// schedule and point-in-time recovery.
+func renderedBackup(inst *corev1alpha1.Instance) ([]string, bool, bool) {
+	if inst == nil || inst.Spec.Backup == nil || !inst.Spec.Backup.Enabled {
+		return nil, false, false
+	}
+	var storages []string
+	schedules, pitr := false, false
+	for _, s := range inst.Spec.Backup.Storages {
+		storages = append(storages, s.StorageRef.Name)
+		schedules = schedules || slices.ContainsFunc(s.Schedules, func(s corev1alpha1.InstanceBackupSchedule) bool { return s.Enabled })
+		pitr = pitr || (s.PITR != nil && s.PITR.Enabled)
+	}
+	return storages, schedules, pitr
+}
+
+// pointerFields returns the fields of a JSON pointer.
+func pointerFields(pointer string) []string {
+	fields := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+	for i, f := range fields {
+		fields[i] = strings.NewReplacer("~1", "/", "~0", "~").Replace(f)
+	}
+	return fields
+}
+
+// escapePointer escapes a field for a JSON pointer.
+func escapePointer(field string) string {
+	return strings.NewReplacer("~", "~0", "/", "~1").Replace(field)
+}
+
 // backupPlan returns the backups adopt takes of db and imports, nil for
 // none.
 func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []inventory.DatabaseClusterBackup) *planfile.BackupPlan {
@@ -100,7 +162,7 @@ func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []i
 	}
 	for _, b := range backups {
 		if b.Namespace == db.Namespace && b.Database == db.Name && b.State == "Succeeded" && b.BackupStorageName != "" {
-			bp.Imports = append(bp.Imports, ImportName(b.BackupStorageName))
+			bp.Imports = append(bp.Imports, b.BackupStorageName)
 		}
 	}
 	if len(bp.Storages)+len(bp.Imports) == 0 {
@@ -109,12 +171,6 @@ func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []i
 	slices.Sort(bp.Imports)
 	bp.Imports = slices.Compact(bp.Imports)
 	return bp
-}
-
-// ImportName returns the name of the BackupImport of the v1 backups of
-// storage.
-func ImportName(storage string) string {
-	return "v1-" + storage
 }
 
 // initImage returns the init image the cluster of db runs, "" when its

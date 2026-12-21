@@ -89,6 +89,13 @@ func TestBuild(t *testing.T) {
 	require.NoError(t, planfile.VerifyChart(in.Workdir, l.Core))
 	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
 
+	for _, d := range p.Databases {
+		assert.Empty(t, d.SecretCopies, "the provider uses v1's names of the Secrets of %s", d.Key())
+		for _, path := range d.StripPaths {
+			assert.NotContains(t, path, "/spec/pmm", "adopt turns v1's PMM off itself")
+		}
+	}
+
 	installs := 0
 	for _, a := range p.Actions {
 		if a.Verb == planfile.VerbInstall {
@@ -184,7 +191,10 @@ func TestBuildWithoutMonitoringRelease(t *testing.T) {
 		d := res.Plan.Databases[i]
 		require.Len(t, d.Dropped, 1, "the plan of the database says its monitoring is dropped")
 		assert.Equal(t, "spec.monitoring.monitoringConfigName", d.Dropped[0].Field)
-		assert.Contains(t, d.StripPaths, "/spec/pmm", "adopt clears v1's spec.pmm")
+		for _, path := range d.StripPaths {
+			assert.NotContains(t, path, "/spec/pmm", "adopt turns v1's PMM off itself")
+		}
+		assert.Nil(t, instanceOf(t, res.Plan, d).Spec.Monitoring, "so adopt turns v1's PMM off")
 		for _, other := range res.Plan.Databases {
 			if other.Name != "mig-pxc" {
 				for _, n := range other.Dropped {
@@ -193,6 +203,35 @@ func TestBuildWithoutMonitoringRelease(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestBuildSecretCopies(t *testing.T) {
+	t.Parallel()
+	objs := installation(t)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "PerconaServerMongoDB" && u.GetName() == "mig-psmdb" {
+			require.NoError(t, unstructured.SetNestedField(u.Object, "mig-psmdb-key", "spec", "secrets", "encryptionKey"))
+		}
+	}
+	data := map[string][]byte{"encryption-key": []byte("c2VjcmV0")}
+	objs = append(objs, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: v1test.DBNamespace, Name: "mig-psmdb-key"}, Data: data})
+	c := v1test.NewClient(t, nil, objs...)
+
+	res, err := Build(t.Context(), c, testInput(t, c, false))
+	require.NoError(t, err)
+
+	for _, d := range res.Plan.Databases {
+		if d.Name != "mig-psmdb" {
+			assert.Empty(t, d.SecretCopies, d.Key())
+			continue
+		}
+		require.Len(t, d.SecretCopies, 1, "the copies are in the plan of their database")
+		sc := d.SecretCopies[0]
+		assert.Equal(t, v1test.DBNamespace, sc.Namespace)
+		assert.Equal(t, "mig-psmdb-key", sc.Source)
+		assert.Equal(t, "mig-psmdb-mongodb-encryption-key", sc.Target)
+		assert.Equal(t, DataSHA256(data), sc.SourceSHA256)
+	}
 }
 
 func TestBuildNoProvider(t *testing.T) {

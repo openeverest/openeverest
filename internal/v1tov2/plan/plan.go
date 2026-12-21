@@ -432,11 +432,11 @@ func (b *builder) database(ctx context.Context, db *inventory.Database) error {
 		return err
 	}
 	b.plan.Instances = append(b.plan.Instances, u)
-	if err := b.secretCopies(ctx, res.SecretCopies); err != nil {
-		return err
-	}
 	dp, err := databasePlan(ctx, b.c, db, inst, b.in.Inventory.Backups)
 	if err != nil {
+		return err
+	}
+	if dp.SecretCopies, err = b.secretCopies(ctx, res.SecretCopies); err != nil {
 		return err
 	}
 	dp.Dropped = convertNotes[planfile.Note](res.Dropped)
@@ -462,15 +462,16 @@ func (b *builder) droppedMonitoring(db *inventory.Database) []planfile.Note {
 
 // secretCopies plans the Secret copies of a database, with the hash of
 // their sources.
-func (b *builder) secretCopies(ctx context.Context, copies []instance.SecretCopy) error {
+func (b *builder) secretCopies(ctx context.Context, copies []instance.SecretCopy) ([]planfile.SecretCopy, error) {
+	out := make([]planfile.SecretCopy, 0, len(copies))
 	for _, sc := range copies {
 		sum, err := secretSHA256(ctx, b.c, sc.Namespace, sc.Source)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		b.plan.Secrets.Copies = append(b.plan.Secrets.Copies, planfile.SecretCopy{SecretCopy: sc, SourceSHA256: sum})
+		out = append(out, planfile.SecretCopy{SecretCopy: sc, SourceSHA256: sum})
 	}
-	return nil
+	return out, nil
 }
 
 // backupClass returns the BackupClass of a provider chart, the first by
