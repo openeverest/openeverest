@@ -265,7 +265,7 @@ func assertSwitched(t *testing.T, f *fixture) {
 	require.NotNil(t, bk)
 	assert.Empty(t, bk.GetOwnerReferences(), "the backup no longer goes with its DatabaseClusterBackup")
 	assert.Empty(t, bk.GetFinalizers(), "deleting the backup resource no longer deletes its data")
-	stripped := map[string]int{}
+	stripped := make(map[string]int)
 	for _, r := range l.StrippedOwnerRefs {
 		stripped[r.Object.Kind+"/"+r.Object.Name] = len(r.OwnerRefs)
 	}
@@ -276,7 +276,7 @@ func assertSwitched(t *testing.T, f *fixture) {
 	// v1's finalizers are gone, but the storage's in-use protection.
 	assert.Equal(t, []string{"example.com/keep"}, f.get(t, dcGVK(), f.db, "db1").GetFinalizers())
 	assert.Equal(t, []string{inUseProtection}, f.get(t, bsGVK(), f.db, "s3").GetFinalizers())
-	finalizers := map[string][]string{}
+	finalizers := make(map[string][]string)
 	for _, r := range l.StrippedFinalizers {
 		finalizers[r.Object.Kind+"/"+r.Object.Name] = r.Finalizers
 	}

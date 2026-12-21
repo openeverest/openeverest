@@ -205,7 +205,7 @@ func (s *switcher) writeConfigMap(ctx context.Context, sc *steps.Context, planne
 		delete(cm.Labels, managedByLabel)
 	}
 	if cm.Annotations == nil {
-		cm.Annotations = map[string]string{}
+		cm.Annotations = make(map[string]string)
 	}
 	cm.Annotations[resourcePolicyAnnotation] = resourcePolicyKeep
 	// Update carries the resourceVersion read: it fails rather than
@@ -240,7 +240,7 @@ func (s *switcher) markOurs(ctx context.Context, sc *steps.Context, meta interfa
 	}
 	a := meta.GetAnnotations()
 	if a == nil {
-		a = map[string]string{}
+		a = make(map[string]string)
 	}
 	a[state.CreatedByAnnotation] = p.MigrationID
 	meta.SetAnnotations(a)

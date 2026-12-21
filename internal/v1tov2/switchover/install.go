@@ -297,7 +297,7 @@ func (s *switcher) verifyProviders(ctx context.Context, sc *steps.Context) error
 		return err
 	}
 	ours := isProviderOperator(sc.Lock, ns)
-	running := map[inventory.Engine]int{}
+	running := make(map[inventory.Engine]int)
 	for i := range pods.Items {
 		if p := &pods.Items[i]; ours(p) && p.Status.Phase == corev1.PodRunning {
 			running[operatorEngine(p)]++

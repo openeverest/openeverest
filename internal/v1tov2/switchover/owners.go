@@ -108,7 +108,7 @@ func (s *switcher) ownerChanges(ctx context.Context, sc *steps.Context) ([]owner
 	if err != nil {
 		return nil, err
 	}
-	relabel := map[string]planfile.SecretChange{}
+	relabel := make(map[string]planfile.SecretChange)
 	if sc.Plan != nil {
 		for _, c := range sc.Plan.Secrets.Changes {
 			relabel[c.Namespace+"/"+c.Name] = c
@@ -193,7 +193,7 @@ func changeOf(m *metav1.PartialObjectMetadata, apiVersion string, want map[strin
 // missingLabels returns the labels of want that have doesn't have with the
 // same value.
 func missingLabels(have, want map[string]string) map[string]string {
-	out := map[string]string{}
+	out := make(map[string]string)
 	for k, v := range want {
 		if cur, ok := have[k]; !ok || cur != v {
 			out[k] = v

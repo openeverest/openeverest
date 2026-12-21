@@ -141,7 +141,7 @@ func databasePods(ctx context.Context, c client.Reader, namespaces []string) ([]
 // podRecord returns the record of pod: its UID and each container's
 // restart count.
 func podRecord(pod *corev1.Pod) state.PodRecord {
-	r := state.PodRecord{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID, Restarts: map[string]int32{}}
+	r := state.PodRecord{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID, Restarts: make(map[string]int32)}
 	for _, cs := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
 		r.Restarts[cs.Name] = cs.RestartCount
 	}

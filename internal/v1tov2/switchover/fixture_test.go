@@ -253,7 +253,7 @@ func apiutil(c client.Client, obj client.Object) (schema.GroupVersionKind, error
 func object(gvk schema.GroupVersionKind, ns, name string, fields map[string]any) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{Object: fields}
 	if u.Object == nil {
-		u.Object = map[string]any{}
+		u.Object = make(map[string]any)
 	}
 	u.SetGroupVersionKind(gvk)
 	u.SetNamespace(ns)

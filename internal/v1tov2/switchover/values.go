@@ -45,7 +45,7 @@ const exportReleasesDir = "export/releases"
 // exists, from the export once remove-v1-release deleted it.
 func v1Values(ctx context.Context, sc *steps.Context, l *state.Ledger) (map[string]any, error) {
 	if len(l.V1Releases) == 0 {
-		return map[string]any{}, nil
+		return make(map[string]any), nil
 	}
 	main := l.V1Releases[0]
 	record, err := liveRecord(ctx, sc, main)
@@ -62,7 +62,7 @@ func v1Values(ctx context.Context, sc *steps.Context, l *state.Ledger) (map[stri
 		return nil, err
 	}
 	if rel.Config == nil {
-		return map[string]any{}, nil
+		return make(map[string]any), nil
 	}
 	return rel.Config, nil
 }
@@ -148,7 +148,7 @@ func carriedValues() [][]string {
 // coreValues returns the values to install the v2 core chart with, from
 // the values v1 was installed with, and the v1 values it leaves out.
 func coreValues(v1 map[string]any) (map[string]any, []string) {
-	out := map[string]any{}
+	out := make(map[string]any)
 	for _, path := range carriedValues() {
 		v, ok := lookup(v1, path)
 		if !ok {
@@ -218,7 +218,7 @@ func set(m map[string]any, path []string, v any) {
 	for _, p := range path[:len(path)-1] {
 		next, ok := m[p].(map[string]any)
 		if !ok {
-			next = map[string]any{}
+			next = make(map[string]any)
 			m[p] = next
 		}
 		m = next

@@ -135,7 +135,7 @@ func createOurs(ctx context.Context, sc *steps.Context, obj *unstructured.Unstru
 func mark(u *unstructured.Unstructured, migrationID string) {
 	a := u.GetAnnotations()
 	if a == nil {
-		a = map[string]string{}
+		a = make(map[string]string)
 	}
 	a[state.CreatedByAnnotation] = migrationID
 	u.SetAnnotations(a)

@@ -44,7 +44,7 @@ func chartCRDs(sc *steps.Context) ([]*unstructured.Unstructured, error) {
 		return nil, nil
 	}
 	var out []*unstructured.Unstructured
-	seen := map[string]bool{}
+	seen := make(map[string]bool)
 	for _, c := range sc.Lock.Extensions {
 		ch, err := loadChart(sc, c)
 		if err != nil {

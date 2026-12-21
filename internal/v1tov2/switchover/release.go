@@ -127,7 +127,7 @@ func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) erro
 	}
 	_, tlsSecret := serverTLS(values)
 	platform := platformObjects(s.o.SystemNamespace, tlsSecret)
-	manifest := map[types.UID]bool{}
+	manifest := make(map[types.UID]bool)
 	var namespaces []kube.ObjRef
 	for _, rel := range l.V1Releases {
 		for _, r := range rel.Objects {
