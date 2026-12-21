@@ -93,7 +93,7 @@ func (p *platform) check(ctx context.Context, t *testing.T) {
 		if !ok {
 			continue
 		}
-		api, err := loginV2(ctx, a.Username, a.Password)
+		api, err := openV2API(ctx, a.Username, a.Password)
 		require.NoError(t, err, "%s logs in to v2 with the password of v1", a.Username)
 		for ns, allowed := range want {
 			code, err := api.get(ctx, "/v1/clusters/main/namespaces/"+ns+"/instances")
@@ -149,8 +149,8 @@ type v2API struct {
 
 var forwardingRe = regexp.MustCompile(`Forwarding from 127\.0\.0\.1:(\d+)`)
 
-// loginV2 logs in to the v2 API as user, with the password grant.
-func loginV2(ctx context.Context, user, password string) (*v2API, error) {
+// openV2API logs in to the v2 API as user, with the password grant.
+func openV2API(ctx context.Context, user, password string) (*v2API, error) {
 	cmd := exec.CommandContext(ctx, "kubectl", "--context", cluster.Context, //nolint:gosec // the suite's cluster.
 		"-n", framework.SystemNamespace, "port-forward", "svc/everest", ":8080",
 	)

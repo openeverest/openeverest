@@ -75,7 +75,6 @@ var (
 	backupGVK       = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Backup"}
 	backupImportGVK = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "BackupImport"}
 	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Restore"}
-	crdGVK          = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"}
 )
 
 // migrationTool returns the tool with the work directory the whole
