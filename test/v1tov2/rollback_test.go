@@ -197,6 +197,7 @@ func TestRollback(t *testing.T) {
 		// be rolling the database's pods, which isn't rollback's doing.
 		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
 			framework.Allow{Name: state.ManagedBy + "*", Why: "the progress records the lock --break-lock takes"},
+			framework.Allow{Group: "apps", Namespace: d.Namespace, Why: "the provider of the Instance adopt created reconciles the database's workloads"},
 		)
 	})
 }
