@@ -131,22 +131,20 @@ func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error
 
 func (v *V1Install) installWithHelm(ctx context.Context, c *Cluster) error {
 	Logf("installing OpenEverest v1 %s with Helm", v.Version)
-	if _, err := c.Helm(ctx, "upgrade", "--install", v.ReleaseName(), "openeverest",
+	if err := helmInstallV1(ctx, c, v.MainNamespace, "upgrade", "--install", v.ReleaseName(), "openeverest",
 		"--repo", V1ChartRepo, "--version", v.Version,
 		"--namespace", SystemNamespace, "--create-namespace",
 		"--set", "server.initialAdminPassword="+AdminPassword,
 		"--set", "telemetry=false",
 		"--set", "dbNamespace.namespaceOverride="+v.MainNamespace,
-		"--wait", "--timeout", "15m",
 	); err != nil {
 		return err
 	}
 	for _, ns := range v.ExtraNamespaces {
 		Logf("adding DB namespace %s with Helm", ns)
-		if _, err := c.Helm(ctx, "upgrade", "--install", ns, "everest-db-namespace",
+		if err := helmInstallV1(ctx, c, ns, "upgrade", "--install", ns, "everest-db-namespace",
 			"--repo", V1ChartRepo, "--version", v.Version,
 			"--namespace", ns, "--create-namespace",
-			"--wait", "--timeout", "15m",
 		); err != nil {
 			return err
 		}

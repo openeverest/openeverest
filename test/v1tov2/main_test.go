@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,6 +173,15 @@ func dumpDiagnostics(ctx context.Context, name string) {
 		}
 		_ = os.WriteFile(filepath.Join(dir, file), []byte(out), 0o600)
 	}
+	var hooks strings.Builder
+	namespaces := []string{framework.SystemNamespace}
+	if installation != nil {
+		namespaces = append(namespaces, installation.V1.DBNamespaces()...)
+	}
+	for _, ns := range namespaces {
+		hooks.WriteString(framework.HookDiagnostics(ctx, cluster, ns))
+	}
+	_ = os.WriteFile(filepath.Join(dir, "hooks.txt"), []byte(hooks.String()), 0o600)
 	framework.Logf("diagnostics in %s", dir)
 }
 
