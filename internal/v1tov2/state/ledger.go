@@ -49,6 +49,8 @@ type Ledger struct {
 	// verification asserts unchanged: v1's password hashes are salted
 	// with it.
 	SystemNamespaceUID types.UID `json:"systemNamespaceUid"`
+	// DBNamespaces are v1's DB namespaces, with their UIDs.
+	DBNamespaces []kube.ObjRef `json:"dbNamespaces,omitempty"`
 	// V1Releases are the v1 Helm releases: the main one, then one per DB
 	// namespace.
 	V1Releases []ReleaseRecord `json:"v1Releases,omitempty"`
