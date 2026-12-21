@@ -24,6 +24,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -90,6 +91,18 @@ type ownerChange struct {
 	labels map[string]string
 	// hasLabels is set when the object has labels already.
 	hasLabels bool
+	// planned are the UIDs of the owners the plan removes, for a backup
+	// credentials Secret; nil for any other object, whose v1 owners all go.
+	planned []types.UID
+}
+
+// strips reports whether ch removes the owner reference o: one the plan
+// lists, for a backup credentials Secret, else any to a v1 object.
+func (ch ownerChange) strips(o metav1.OwnerReference) bool {
+	if ch.planned != nil {
+		return slices.Contains(ch.planned, o.UID)
+	}
+	return isV1Owner(o)
 }
 
 // ownerChanges returns the changes the owner audit makes: the objects of
@@ -126,7 +139,7 @@ func (s *switcher) ownerChanges(ctx context.Context, sc *steps.Context) ([]owner
 		if err := sc.Client.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.Name}, m); err != nil {
 			return nil, fmt.Errorf("read the backup credentials Secret %s: %w", key, err)
 		}
-		if ch, ok := changeOf(m, "v1", c.Labels); ok {
+		if ch, ok := changeOf(m, "v1", &c); ok {
 			out = append(out, ch)
 		}
 	}
@@ -148,34 +161,39 @@ func kindChanges(ctx context.Context, sc *steps.Context, gvk schema.GroupVersion
 	for i := range l.Items {
 		m := &l.Items[i]
 		m.SetGroupVersionKind(gvk)
-		var labels map[string]string
+		var planned *planfile.SecretChange
 		if gvk.Group == "" && gvk.Kind == kindSecret {
 			key := m.Namespace + "/" + m.Name
 			if c, ok := relabel[key]; ok {
-				labels = c.Labels
+				planned = &c
 				delete(relabel, key)
 			}
 		}
-		if ch, ok := changeOf(m, gvk.GroupVersion().String(), labels); ok {
+		if ch, ok := changeOf(m, gvk.GroupVersion().String(), planned); ok {
 			out = append(out, ch)
 		}
 	}
 	return out, nil
 }
 
-// changeOf returns the change to m: its owner references to v1 objects go,
-// and the labels of want it lacks come. It reports whether there is one.
-func changeOf(m *metav1.PartialObjectMetadata, apiVersion string, want map[string]string) (ownerChange, bool) {
+// changeOf returns the change to m: its owner references to v1 objects
+// go, and for a backup credentials Secret, those planned says, and the
+// labels of planned it lacks come. It reports whether there is one.
+func changeOf(m *metav1.PartialObjectMetadata, apiVersion string, planned *planfile.SecretChange) (ownerChange, bool) {
 	ch := ownerChange{
 		ref:       kube.ObjRef{APIVersion: apiVersion, Kind: m.Kind, Namespace: m.Namespace, Name: m.Name, UID: m.UID},
 		owners:    m.OwnerReferences,
 		hasLabels: len(m.Labels) > 0,
 	}
-	if want != nil {
-		ch.labels = missingLabels(m.Labels, want)
+	if planned != nil {
+		ch.labels = missingLabels(m.Labels, planned.Labels)
+		ch.planned = make([]types.UID, 0, len(planned.RemoveOwnerReferences))
+		for _, o := range planned.RemoveOwnerReferences {
+			ch.planned = append(ch.planned, o.UID)
+		}
 	}
 	for _, o := range m.OwnerReferences {
-		if isV1Owner(o) {
+		if ch.strips(o) {
 			ch.strip = append(ch.strip, o)
 		}
 	}
@@ -196,7 +214,9 @@ func missingLabels(have, want map[string]string) map[string]string {
 
 // ownerAudit removes the owner references to v1 objects from every object
 // of the DB and system namespaces, and adds to the backup credentials
-// Secrets the labels v2 gives them. Otherwise the garbage collector would
+// Secrets the labels v2 gives them. From those Secrets it removes the owner
+// references the plan lists, and only those: the plan is what the user
+// reviewed. Otherwise the garbage collector would
 // delete those objects with v1's: the Percona backup resources, with the
 // backup data their finalizers delete (owned by DatabaseClusterBackups),
 // the Secrets a DatabaseCluster or BackupStorage controls. It runs once the
@@ -257,7 +277,7 @@ func (s *switcher) applyOwnerChange(ctx context.Context, sc *steps.Context, ch o
 			return client.IgnoreNotFound(gerr)
 		}
 		ch.owners, ch.hasLabels = fresh.OwnerReferences, len(fresh.Labels) > 0
-		ch.strip = slices.DeleteFunc(slices.Clone(fresh.OwnerReferences), func(o metav1.OwnerReference) bool { return !isV1Owner(o) })
+		ch.strip = slices.DeleteFunc(slices.Clone(fresh.OwnerReferences), func(o metav1.OwnerReference) bool { return !ch.strips(o) })
 		ch.labels = missingLabels(fresh.Labels, ch.labels)
 		if len(ch.strip) == 0 && len(ch.labels) == 0 {
 			return nil
@@ -272,7 +292,7 @@ func (ch ownerChange) patch() ([]testOp, []op) {
 	var ops []op
 	if len(ch.strip) > 0 {
 		tests = append(tests, testOp{Op: opTest, Path: pathOwnerReferences, Value: ch.owners})
-		kept := slices.DeleteFunc(slices.Clone(ch.owners), isV1Owner)
+		kept := slices.DeleteFunc(slices.Clone(ch.owners), ch.strips)
 		if len(kept) == 0 {
 			ops = append(ops, op{Op: opRemove, Path: pathOwnerReferences})
 		} else {

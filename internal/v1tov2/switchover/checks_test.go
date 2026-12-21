@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -615,4 +616,44 @@ func TestProvidersTimeout(t *testing.T) {
 	o := Options{InstallTimeout: 5 * time.Minute}
 	// Every extension may take its whole install timeout, after the gate.
 	assert.Greater(t, providersTimeout(o), operatorGate+maxExtensions*(o.InstallTimeout+providerWait))
+}
+
+// TestOwnerChangeFollowsPlan checks that owner-audit removes from a backup
+// credentials Secret the owner references its plan entry lists, and only
+// those, while from any other object it removes every v1 owner.
+func TestOwnerChangeFollowsPlan(t *testing.T) {
+	t.Parallel()
+	storage := metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: "s3", UID: "bs"}
+	db := metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseCluster", Name: "db1", UID: "dc"}
+	user := metav1.OwnerReference{APIVersion: "example.com/v1", Kind: "Vault", Name: "v", UID: "vault"}
+	secret := &metav1.PartialObjectMetadata{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: kindSecret},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "s3-creds", UID: "s", OwnerReferences: []metav1.OwnerReference{storage, db, user}},
+	}
+	for name, tc := range map[string]struct {
+		planned *planfile.SecretChange
+		strip   []metav1.OwnerReference
+	}{
+		"not in the plan": {strip: []metav1.OwnerReference{storage, db}},
+		"the plan removes the storage's": {
+			planned: &planfile.SecretChange{RemoveOwnerReferences: []metav1.OwnerReference{storage}},
+			strip:   []metav1.OwnerReference{storage},
+		},
+		"the plan removes none": {planned: &planfile.SecretChange{Labels: map[string]string{"a": "b"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ch, _ := changeOf(secret, "v1", tc.planned)
+			assert.Equal(t, tc.strip, ch.strip)
+			_, ops := ch.patch()
+			if len(tc.strip) == 0 {
+				for _, o := range ops {
+					assert.NotEqual(t, pathOwnerReferences, o.Path, "the owner references are kept")
+				}
+				return
+			}
+			kept := slices.DeleteFunc(slices.Clone(secret.OwnerReferences), func(o metav1.OwnerReference) bool { return slices.Contains(tc.strip, o) })
+			assert.Contains(t, ops, op{Op: opReplace, Path: pathOwnerReferences, Value: kept})
+		})
+	}
 }

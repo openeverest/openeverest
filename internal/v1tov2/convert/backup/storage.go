@@ -173,6 +173,9 @@ func ConvertStorages(objs []*unstructured.Unstructured, secrets []metav1.Object)
 		out.Storages = append(out.Storages, *bs)
 		addSecretChange(changes, metas, obj, bs, n)
 	}
+	for key, c := range changes {
+		addV1Owners(c, metas[key])
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -405,6 +408,25 @@ func addSecretChange(changes map[string]*SecretChange, metas map[string]metav1.O
 		Controller: new(true),
 	})
 	change.Storages = append(change.Storages, bs.Name)
+}
+
+// addV1Owners adds to c's RemoveOwnerReferences the owner references of
+// meta, the Secret's metadata if the caller has it, to other v1 objects:
+// the garbage collector would delete the Secret with any of them when
+// finalize deletes v1's objects.
+func addV1Owners(c *SecretChange, meta metav1.Object) {
+	if meta == nil {
+		return
+	}
+	for _, o := range meta.GetOwnerReferences() {
+		gv, err := schema.ParseGroupVersion(o.APIVersion)
+		if err != nil || gv.Group != V1BackupStorageGVK().Group {
+			continue
+		}
+		if !slices.ContainsFunc(c.RemoveOwnerReferences, func(r metav1.OwnerReference) bool { return r.UID == o.UID }) {
+			c.RemoveOwnerReferences = append(c.RemoveOwnerReferences, o)
+		}
+	}
 }
 
 // declarativeManager returns what, by the metadata of a Secret, applies it
