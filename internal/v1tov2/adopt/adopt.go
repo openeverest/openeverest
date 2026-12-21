@@ -185,16 +185,19 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 			Impact: "The database runs as before: nothing of it changed.",
 			Run:    a.snapshot,
 		},
+		// The import comes before the Instance: once the Instance exists,
+		// its provider takes the cluster over as soon as it reconciles it
+		// (#3903), so the handover must follow at once.
+		{
+			ID: StepImport, Title: "Import v1's backups",
+			Timeout: o.BackupTimeout*time.Duration(max(1, len(importStorages(d)))) + time.Minute,
+			Impact:  "The database runs as before; v1's backups are listed under v2.",
+			Run:     a.importBackups,
+		},
 		{
 			ID: StepCreateInstance, Title: "Create the Instance",
 			Impact: "The database runs as before, unmanaged until its adoption completes; rollback to v1 is no longer available for it.",
 			Run:    a.createInstance,
-		},
-		{
-			ID: StepImport, Title: "Import v1's backups",
-			Timeout: o.BackupTimeout*time.Duration(max(1, len(importStorages(d)))) + time.Minute,
-			Impact:  "The database runs as before, unmanaged until its adoption completes; v1's backups are listed under v2.",
-			Run:     a.importBackups,
 		},
 		{
 			ID: StepHandover, Title: "Hand the cluster over to the Instance",
