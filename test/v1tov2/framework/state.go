@@ -40,10 +40,15 @@ type State struct {
 }
 
 // Capture records the state of the cluster and of dbs, reading rows back,
-// and writes it to the artifacts directory as before-*.json.
+// and writes it as before-*.json to the test's directory of artifacts,
+// where AssertUnchanged writes after-*.json.
 func Capture(ctx context.Context, tb testing.TB, c *Cluster, dbs []*Database, rows Rows, artifacts string) *State {
 	tb.Helper()
-	s := &State{c: c, dbs: dbs, rows: rows, artifacts: artifacts}
+	s := &State{c: c, dbs: dbs, rows: rows}
+	if artifacts != "" {
+		// After goes next to before, though a subtest may take it.
+		s.artifacts = filepath.Join(artifacts, strings.ReplaceAll(tb.Name(), "/", "_"))
+	}
 	var err error
 	if s.Databases, err = TakeSnapshot(ctx, c, dbs, rows); err != nil {
 		tb.Fatalf("snapshot the databases: %v", err)
@@ -60,7 +65,7 @@ func (s *State) write(tb testing.TB, name string) {
 	if s.artifacts == "" {
 		return
 	}
-	dir := filepath.Join(s.artifacts, strings.ReplaceAll(tb.Name(), "/", "_"))
+	dir := s.artifacts
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		tb.Logf("write the %s state: %v", name, err)
 		return
