@@ -17,12 +17,14 @@
 package v1tov2_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +33,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -38,7 +42,9 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -47,10 +53,19 @@ import (
 // of its own: E2E_LANE selects one, and the scenarios of the other lanes
 // skip.
 const (
-	laneFullSmoke   = "full-smoke"
-	laneEngines     = "engines"
-	laneAdoptFaults = "adopt-faults"
+	laneFullSmoke    = "full-smoke"
+	laneEngines      = "engines"
+	laneAdoptFaults  = "adopt-faults"
+	laneAdoptPartial = "adopt-partial"
 )
+
+//nolint:gochecknoinits // adds this file's lanes to the suite's.
+func init() {
+	framework.Lanes[laneFullSmoke] = "run --yes then run --finalize on the whole installation: adopt, finalize, the platform, v1's backups"
+	framework.Lanes[laneEngines] = "adopt one database at a time, each in a subtest named after it, which E2E_RUN can select"
+	framework.Lanes[laneAdoptFaults] = "adopt --all crashed at its riskiest points, and resumed after each crash"
+	framework.Lanes[laneAdoptPartial] = "adopt's refusals, adopt --continue-on-error, and finalize --drop-unadopted"
+}
 
 // The v2 kinds the scenarios check.
 //
@@ -62,14 +77,6 @@ var (
 	restoreGVK      = schema.GroupVersionKind{Group: "backup.openeverest.io", Version: "v1alpha1", Kind: "Restore"}
 	crdGVK          = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"}
 )
-
-// requireLane skips the test unless E2E_LANE is lane.
-func requireLane(t *testing.T, lane string) {
-	t.Helper()
-	if cfg.Lane != lane {
-		t.Skipf("runs in lane %s only: set E2E_LANE=%s, on a cluster of its own", lane, lane)
-	}
-}
 
 // migrationTool returns the tool with the work directory the whole
 // migration shares: adopt and finalize read the plan prepare wrote.
@@ -103,10 +110,77 @@ func migrationCoreChart(ctx context.Context, t *testing.T) string {
 	return p
 }
 
-// adoptOutage is the longest outage adopt may cause a database: it
-// replaces each pod once, and a single-node database is down while its pod
-// restarts.
-func adoptOutage(*framework.Database) time.Duration { return 3 * time.Minute }
+// pgProviderVersion is the PostgreSQL provider release the migration
+// lanes pin with --provider: E2E_PG_PROVIDER, by default 0.8.0. Provider
+// selection refuses every PostgreSQL release until one fixes
+// provider-percona-postgresql#152 (see pgSchemaIssue); bump this with the
+// floor that fix raises.
+func pgProviderVersion() string {
+	return cmp.Or(os.Getenv("E2E_PG_PROVIDER"), "0.8.0")
+}
+
+// providerPins returns the --provider flags of the plan: the PostgreSQL
+// provider's, when the installation has a PostgreSQL database.
+func providerPins() []string {
+	if slices.ContainsFunc(installation.Databases, func(d *framework.Database) bool { return d.Engine == framework.PostgreSQL }) {
+		return []string{"--provider", "postgresql=" + pgProviderVersion()}
+	}
+	return nil
+}
+
+// singleNodeOutage is the longest outage adopt may cause a database with
+// one replica, while it replaces the pod.
+const singleNodeOutage = 3 * time.Minute
+
+// singleNodeStray is how many writes a database with one replica may
+// reject around the replacement of a pod, outside an outage: a connection
+// the proxy or the server drops as it goes.
+const singleNodeStray = 3
+
+// checkAdoptOutages checks what the writers of dbs saw while adopt ran,
+// against a budget by topology, which the plan of the run records: no
+// failed write for a database with more than one replica, which adopt
+// must roll without an outage; for one with a single replica, at most one
+// outage of up to singleNodeOutage per pod the plan says adopt rolls.
+func checkAdoptOutages(t *testing.T, tool *framework.Tool, dbs []*framework.Database, stats map[string]framework.WriterStats) {
+	t.Helper()
+	plans := planByKey(readPlan(t, tool))
+	framework.CheckOutages(t, dbs, stats, func(d *framework.Database) framework.Budget {
+		dp, ok := plans[d.Key()]
+		if !ok || !dp.Restarts.SingleReplica {
+			return framework.Budget{}
+		}
+		// The outages bound the share of failed writes: one per pod
+		// rolled, each within singleNodeOutage.
+		return framework.Budget{Outage: singleNodeOutage, Stray: singleNodeStray, ErrorRate: 1}
+	})
+	for _, d := range dbs {
+		dp, ok := plans[d.Key()]
+		if !ok || !dp.Restarts.SingleReplica {
+			continue
+		}
+		if n := len(stats[d.Key()].Outages); n > dp.Restarts.Pods {
+			t.Errorf("writer %s: %d outages, more than the %d pods adopt rolls", d.Key(), n, dp.Restarts.Pods)
+		}
+	}
+}
+
+// readPlan reads the plan the migration's runs share.
+func readPlan(t *testing.T, tool *framework.Tool) *planfile.Plan {
+	t.Helper()
+	p, _, err := planfile.ReadPlan(tool.Workdir)
+	require.NoError(t, err, "read the plan")
+	return p
+}
+
+// planByKey returns the plan of each database of p, by namespace/name.
+func planByKey(p *planfile.Plan) map[string]planfile.DatabasePlan {
+	out := make(map[string]planfile.DatabasePlan, len(p.Databases))
+	for _, dp := range p.Databases {
+		out[dp.Key()] = dp
+	}
+	return out
+}
 
 // switchToV2 runs the phases up to switch, with a writer on every
 // database, and checks they changed no database: no pod replaced or
@@ -121,7 +195,8 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
-	res, err := tool.Run(ctx, "run", "--yes", "--until", "switch", "--core-chart", migrationCoreChart(ctx, t))
+	args := append([]string{"run", "--yes", "--until", "switch", "--core-chart", migrationCoreChart(ctx, t)}, providerPins()...)
+	res, err := tool.Run(ctx, args...)
 	require.NoError(t, err)
 	writeArtifact(t, "run-until-switch.txt", res.String())
 	require.Equal(t, 0, res.ExitCode, res.String())
@@ -135,18 +210,20 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	baseline = after
 }
 
-// TestMigrate is full-smoke: run --yes --finalize on the whole
-// installation, with a writer on every database. Every pod is replaced at
-// most once, and only by adopt; the data, credentials and endpoints work;
-// every Instance is Ready; the first v2 backup succeeds and a v1 backup
-// restores through its import; nothing of v1 remains. With the full
-// profile it checks the platform too: the v1 accounts log in to v2 with
-// their passwords, RBAC grants them what it did, and PMM keeps reporting
-// to the same server.
+// TestMigrate is full-smoke: run --yes on the whole installation, then run
+// --yes --finalize, with a writer on every database. Every pod is replaced
+// at most once, and only by adopt; the data, credentials and endpoints
+// work; every Instance is Ready; the first v2 backup succeeds and a v1
+// backup restores through its import. finalize, with --remove-olm-crds
+// when v1 installed OLM, interrupts no database and changes nothing but
+// what it removes of v1, and nothing of v1 remains. With the full profile
+// it checks the platform too: the v1 accounts log in to v2 with their
+// passwords, RBAC grants them what it did, and PMM keeps reporting to the
+// same server.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrate(t *testing.T) {
-	requireLane(t, laneFullSmoke)
+	framework.Lane(t, cfg, laneFullSmoke)
 	ctx := context.Background()
 	tool := migrationTool(t)
 	platform := recordPlatform(ctx, t)
@@ -154,23 +231,25 @@ func TestMigrate(t *testing.T) {
 	switchToV2(ctx, t, tool)
 
 	watcher := watchPods(ctx, t, installation.Databases)
-	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
+	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name()+"-adopt", 2*time.Second)
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
-	res, err := tool.Run(ctx, "run", "--yes", "--finalize")
+	// Without --finalize, run stops after adopt.
+	res, err := tool.Run(ctx, "run", "--yes")
 	require.NoError(t, err)
-	writeArtifact(t, "run-finalize.txt", res.String())
+	writeArtifact(t, "run.txt", res.String())
 	require.Equal(t, 0, res.ExitCode, res.String())
 
 	stats := writers.Stop()
 	replaced := watcher.Stop()
-	framework.CheckOutages(t, installation.Databases, stats, adoptOutage)
+	checkAdoptOutages(t, tool, installation.Databases, stats)
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+	checkAdopted(ctx, t, installation.Databases, readAdoptReport(t, tool), replaced)
 
-	adopted := readAdoptReport(t, tool)
-	checkAdopted(ctx, t, installation.Databases, adopted, replaced)
-
+	t.Run("finalize", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		finalizeAndCheck(ctx, t, tool, removeOLMCRDs(t, tool))
+	})
 	t.Run("v1 is gone", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
 		checkV1Gone(ctx, t)
 	})
@@ -186,14 +265,61 @@ func TestMigrate(t *testing.T) {
 	})
 }
 
+// removeOLMCRDs reports whether v1 installed OLM, as plan recorded it in
+// the lock: finalize may then remove OLM's CRDs.
+func removeOLMCRDs(t *testing.T, tool *framework.Tool) bool {
+	t.Helper()
+	lock, _, err := planfile.ReadLock(tool.Workdir)
+	require.NoError(t, err, "read the lock")
+	if !lock.V1.OLMInstalledByV1 {
+		t.Logf("v1 didn't install OLM: finalize keeps its CRDs")
+	}
+	return lock.V1.OLMInstalledByV1
+}
+
+// finalizeAndCheck runs run --yes --finalize, with --remove-olm-crds when
+// removeOLM, and a writer on every database. finalize must interrupt no
+// database, and change nothing in the cluster but what it removes of v1:
+// it orphans what v1's objects own, so it garbage-collects nothing.
+func finalizeAndCheck(ctx context.Context, t *testing.T, tool *framework.Tool, removeOLM bool) {
+	t.Helper()
+	olm := olmClusterRoles(ctx, t)
+	before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
+	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
+	t.Cleanup(func() { writers.Stop() })
+	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+
+	args := []string{"run", "--yes", "--finalize"}
+	if removeOLM {
+		args = append(args, "--remove-olm-crds")
+	}
+	res, err := tool.Run(ctx, args...)
+	require.NoError(t, err)
+	writeArtifact(t, "run-finalize.txt", res.String())
+	require.Equal(t, 0, res.ExitCode, res.String())
+
+	stats := writers.Stop()
+	framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+	if !removeOLM {
+		olm = nil
+	}
+	framework.AssertUnchanged(ctx, t, before, framework.KeptAll, finalizeAllowed(olm)...)
+	if removeOLM {
+		checkOLMGone(ctx, t)
+	}
+}
+
 // TestMigrateEngines adopts the databases one at a time, each in a
 // subtest named after it, which is the engine lane: E2E_LANE=engines
 // E2E_RUN=TestMigrateEngines/psmdb-sharded runs that lane alone. The
-// other databases keep running under v1's handover state meanwhile.
+// other databases keep running under v1's handover state meanwhile, and
+// adopting one changes nothing of the others, nor anything else in the
+// cluster but the objects of the database adopted.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrateEngines(t *testing.T) {
-	requireLane(t, laneEngines)
+	framework.Lane(t, cfg, laneEngines)
 	ctx := context.Background()
 	tool := migrationTool(t)
 	switchToV2(ctx, t, tool)
@@ -201,6 +327,8 @@ func TestMigrateEngines(t *testing.T) {
 	for _, d := range installation.Databases {
 		t.Run(d.Name, func(t *testing.T) { //nolint:paralleltest // adoptions run in turn.
 			dbs := []*framework.Database{d}
+			others := slices.DeleteFunc(slices.Clone(installation.Databases), func(o *framework.Database) bool { return o == d })
+			before := framework.Capture(ctx, t, cluster, others, installation.Rows, cfg.Artifacts)
 			watcher := watchPods(ctx, t, dbs)
 			writers := framework.StartWriters(ctx, cluster, dbs, t.Name(), 2*time.Second)
 			t.Cleanup(func() { writers.Stop() })
@@ -213,9 +341,10 @@ func TestMigrateEngines(t *testing.T) {
 
 			stats := writers.Stop()
 			replaced := watcher.Stop()
-			framework.CheckOutages(t, dbs, stats, adoptOutage)
+			checkAdoptOutages(t, tool, dbs, stats)
 			require.NoError(t, framework.VerifyWrites(ctx, cluster, dbs, stats))
 			checkAdopted(ctx, t, dbs, readAdoptReport(t, tool), replaced)
+			framework.AssertUnchanged(ctx, t, before, framework.KeptAll, adoptAllowed(d)...)
 			if d.BackupStorage != "" {
 				restoreV1Backup(ctx, t, d)
 			}
@@ -226,12 +355,14 @@ func TestMigrateEngines(t *testing.T) {
 // TestAdoptResumesAfterCrash crashes adopt at its riskiest points, in
 // turn, and runs it again after each crash: the handover patch sent but
 // not recorded, the provider taking over, the Instance created but not
-// recorded. The last run, without a fault, must finish every adoption with
-// each pod replaced at most once.
+// recorded. After each crash the cluster must be in a state the next run
+// can resume from, and status must not offer rollback. The last run,
+// without a fault, must finish every adoption with each pod replaced at
+// most once.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestAdoptResumesAfterCrash(t *testing.T) {
-	requireLane(t, laneAdoptFaults)
+	framework.Lane(t, cfg, laneAdoptFaults)
 	ctx := context.Background()
 	tool := migrationTool(t)
 	switchToV2(ctx, t, tool)
@@ -244,15 +375,16 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	// A crashed run leaves the migration lock held until its lease
 	// expires, so each run after a crash takes it over, as its user would.
 	args := []string{"adopt", "--all", "--yes"}
-	for _, fault := range []string{
-		"crash-mid:adopt/*/*/" + adopt.StepHandover,
-		"crash-after:adopt/*/*/" + adopt.StepWaitReady,
-		"crash-mid:adopt/*/*/" + adopt.StepCreateInstance,
-	} {
+	for _, step := range []string{adopt.StepHandover, adopt.StepWaitReady, adopt.StepCreateInstance} {
+		fault := "crash-mid:adopt/*/*/" + step
+		if step == adopt.StepWaitReady {
+			fault = "crash-after:adopt/*/*/" + step
+		}
 		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv(fault)}, args...)
 		require.NoError(t, err)
 		writeArtifact(t, "adopt-"+strings.NewReplacer(":", "_", "/", "_", "*", "x").Replace(fault)+".txt", res.String())
 		require.Equal(t, steps.ExitCrash, res.ExitCode, "%s: %s", fault, res.String())
+		checkAfterCrash(ctx, t, tool, step)
 		args = []string{"adopt", "--all", "--yes", "--break-lock"}
 	}
 	res, err := tool.Run(ctx, args...)
@@ -262,7 +394,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 
 	stats := writers.Stop()
 	replaced := watcher.Stop()
-	framework.CheckOutages(t, installation.Databases, stats, adoptOutage)
+	checkAdoptOutages(t, tool, installation.Databases, stats)
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 
@@ -273,8 +405,130 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	checkV1Gone(ctx, t)
 }
 
+// checkAfterCrash checks the state a crash of adopt in step left:
+//
+//   - status reads it, and offers no rollback, and lists every database
+//     whose Instance exists as past the point of no return;
+//   - each custom resource has at most one controller, and only the
+//     Instance of its database: the handover patch is one write, so a
+//     custom resource the Instance controls has none of the paths the plan
+//     strips, and PMM off when the Instance has no monitoring;
+//   - a crash in the handover left exactly one custom resource handed
+//     over, and one in create-instance left an Instance that controls
+//     nothing yet.
+func checkAfterCrash(ctx context.Context, t *testing.T, tool *framework.Tool, step string) {
+	t.Helper()
+	status := readStatus(ctx, t, tool)
+	assert.False(t, status.Rollback.Available, "after a crash in %s, status offers rollback to v1", step)
+
+	var handedOver, notYet []string
+	for _, dp := range readPlan(t, tool).Databases {
+		d := installation.Database(dp.Key())
+		require.NotNil(t, d, "the plan has a database the installation hasn't: %s", dp.Key())
+		in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
+		if apierrors.IsNotFound(err) {
+			in = nil
+		} else {
+			require.NoError(t, err, d.Key())
+			assert.Contains(t, status.Rollback.PastPointOfNoReturn, d.Key(),
+				"after a crash in %s, status doesn't count %s, whose Instance exists, as past the point of no return", step, d.Key(),
+			)
+		}
+		cr, err := framework.Get(ctx, cluster.Client, d.UpstreamGVK(), d.Namespace, d.Name)
+		require.NoError(t, err, d.Key())
+		controllers := controllerRefs(cr)
+		if !assert.LessOrEqual(t, len(controllers), 1, "%s %s has several controllers: %v", cr.GetKind(), d.Key(), controllers) {
+			continue
+		}
+		if len(controllers) == 0 {
+			if in != nil {
+				notYet = append(notYet, d.Key())
+			}
+			continue
+		}
+		if !assert.NotNil(t, in, "%s %s is controlled by %s %s, and has no Instance", cr.GetKind(), d.Key(), controllers[0].Kind, controllers[0].Name) {
+			continue
+		}
+		if !assert.Equal(t, in.GetUID(), controllers[0].UID, "%s %s is controlled by another object than its Instance", cr.GetKind(), d.Key()) {
+			continue
+		}
+		handedOver = append(handedOver, d.Key())
+		for _, p := range dp.StripPaths {
+			assert.False(t, pointerSet(cr.Object, p), "%s %s is handed over and still has %s, which the handover strips", cr.GetKind(), d.Key(), p)
+		}
+		if dests, _, _ := unstructured.NestedSlice(in.Object, "spec", "monitoring", "destinations"); len(dests) == 0 {
+			enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled")
+			assert.False(t, enabled, "%s %s is handed over to an unmonitored Instance, with PMM on", cr.GetKind(), d.Key())
+		}
+	}
+	switch step {
+	case adopt.StepHandover:
+		assert.Len(t, handedOver, 1, "a crash right after the first handover patch: the custom resources handed over")
+	case adopt.StepCreateInstance:
+		assert.Len(t, notYet, 1, "a crash right after an Instance's creation: the Instances that control nothing yet")
+	}
+}
+
+// readStatus runs status --json.
+func readStatus(ctx context.Context, t *testing.T, tool *framework.Tool) *cli.Status {
+	t.Helper()
+	res, err := tool.Run(ctx, "status", "--json")
+	require.NoError(t, err)
+	require.Equal(t, 0, res.ExitCode, res.String())
+	s := &cli.Status{}
+	require.NoError(t, res.DecodeJSON(s))
+	return s
+}
+
+// controllerRefs returns the owner references of u that say they are its
+// controller.
+func controllerRefs(u *unstructured.Unstructured) []metav1.OwnerReference {
+	var out []metav1.OwnerReference
+	for _, o := range u.GetOwnerReferences() {
+		if o.Controller != nil && *o.Controller {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// pointerSet reports whether the JSON pointer p is set in obj.
+func pointerSet(obj map[string]any, p string) bool {
+	var cur any = obj
+	for tok := range strings.SplitSeq(strings.TrimPrefix(p, "/"), "/") {
+		tok = strings.ReplaceAll(strings.ReplaceAll(tok, "~1", "/"), "~0", "~")
+		switch v := cur.(type) {
+		case map[string]any:
+			next, ok := v[tok]
+			if !ok {
+				return false
+			}
+			cur = next
+		case []any:
+			i, err := strconv.Atoi(tok)
+			if err != nil || i < 0 || i >= len(v) {
+				return false
+			}
+			cur = v[i]
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // readAdoptReport returns what the last adopt reported, by database.
 func readAdoptReport(t *testing.T, tool *framework.Tool) map[string]adopt.Result {
+	t.Helper()
+	out := make(map[string]adopt.Result)
+	for _, d := range readAdoptPayload(t, tool).Databases {
+		out[d.Database] = d
+	}
+	return out
+}
+
+// readAdoptPayload returns the payload of the last adopt's report.
+func readAdoptPayload(t *testing.T, tool *framework.Tool) cli.AdoptResult {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(tool.Workdir, "adopt.json"))
 	require.NoError(t, err, "adopt wrote no report")
@@ -282,11 +536,7 @@ func readAdoptReport(t *testing.T, tool *framework.Tool) map[string]adopt.Result
 		Payload cli.AdoptResult `json:"payload"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &r))
-	out := make(map[string]adopt.Result, len(r.Payload.Databases))
-	for _, d := range r.Payload.Databases {
-		out[d.Database] = d
-	}
-	return out
+	return r.Payload
 }
 
 // checkAdopted checks the databases dbs after their adoption: their
@@ -314,7 +564,11 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		require.NoError(t, err, d.Key())
 		owner := metav1ControllerUID(cr)
 		assert.Equal(t, in.GetUID(), owner, "%s: the Instance doesn't control the cluster", d.Key())
+		checkPinGone(t, d, cr)
 		checkConnectionDetails(ctx, t, d, in)
+		if d.Engine == framework.PostgreSQL {
+			expectFailure(t, pgSchemaIssue, func() error { return checkPGSchema(ctx, d) })
+		}
 		if r, ok := reports[d.Key()]; ok {
 			assert.Equal(t, "adopted", string(r.State), d.Key())
 			t.Logf("%s: replaced %v, restarted %v, notes %v", d.Key(), r.ReplacedPods, r.RestartedPods, r.Notes)
@@ -467,22 +721,38 @@ func checkV1Gone(ctx context.Context, t *testing.T) {
 		g, _, _ := unstructured.NestedString(crd.Object, "spec", "group")
 		assert.NotEqual(t, framework.DatabaseClusterGVK.Group, g, "the v1 CRD %s remains", crd.GetName())
 	}
-	out, err := cluster.Helm(ctx, "list", "-A", "-o", "json")
+	// Every revision of every release, as Helm records them: the tool's
+	// notion of a v1 release, and Helm's own list, by chart name.
+	records, err := helmx.Records(ctx, cluster.Client, "", "")
+	require.NoError(t, err)
+	for _, r := range records {
+		assert.False(t, r.IsV1(), "the v1 Helm release %s/%s remains (chart %s %s, revision %d)",
+			r.Namespace, r.Name, r.Chart, r.Version, r.Revision,
+		)
+	}
+	out, err := cluster.Helm(ctx, "list", "-A", "-a", "-o", "json")
 	require.NoError(t, err)
 	var releases []struct {
-		Name  string `json:"name"`
-		Chart string `json:"chart"`
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
+		Chart     string `json:"chart"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(out), &releases))
 	for _, r := range releases {
-		assert.False(t, strings.HasPrefix(r.Chart, "everest-1.") || strings.HasPrefix(r.Chart, "everest-db-namespace-1."),
-			"the v1 Helm release %s (%s) remains", r.Name, r.Chart,
-		)
+		v1 := slices.ContainsFunc(v1ChartPrefixes, func(p string) bool { return strings.HasPrefix(r.Chart, p) })
+		assert.False(t, v1, "the v1 Helm release %s/%s (%s) remains", r.Namespace, r.Name, r.Chart)
 	}
 	ns := &corev1.Namespace{}
 	require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Name: framework.SystemNamespace}, ns))
 	assert.Equal(t, baselineSystemNamespaceUID, ns.UID, "the system namespace was re-created")
 }
+
+// v1ChartPrefixes are the charts of v1 releases, with their version as
+// helm list prints them: the main chart, named everest before 1.16 and
+// openeverest since, and the chart of each DB namespace.
+//
+//nolint:gochecknoglobals // a constant list.
+var v1ChartPrefixes = []string{"everest-1.", "openeverest-1.", "everest-db-namespace-1."}
 
 // baselineSystemNamespaceUID is the UID of the system namespace before the
 // migration, which it must keep.
