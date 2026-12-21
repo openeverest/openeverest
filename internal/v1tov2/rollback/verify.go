@@ -44,8 +44,9 @@ const (
 	v1Operator = "everest-operator"
 	v1Server   = "everest-server"
 	v1Service  = "everest"
-	// v1VersionPath is the path of v1's API that needs no login.
-	v1VersionPath = "/v1/version"
+	// v1SettingsPath is a path of v1's API that needs no login (its
+	// /v1/version does).
+	v1SettingsPath = "/v1/settings"
 	// readyPoll is the interval of the wait for readiness.
 	readyPoll = 5 * time.Second
 	// statusReady is the status of a ready DatabaseCluster and the state of
@@ -241,7 +242,7 @@ func available(d *appsv1.Deployment) bool {
 	return false
 }
 
-// v1APIAnswers asks v1's API for its version, through the API server's
+// v1APIAnswers asks v1's API for its settings, through the API server's
 // proxy to its Service: it needs no login.
 func (r *rollback) v1APIAnswers(ctx context.Context, c client.Reader, cs kubernetes.Interface) error {
 	svc := &corev1.Service{}
@@ -256,8 +257,8 @@ func (r *rollback) v1APIAnswers(ctx context.Context, c client.Reader, cs kuberne
 	if strings.Contains(p.Name, "https") || p.Port == 443 {
 		scheme = "https"
 	}
-	if _, err := cs.CoreV1().Services(r.o.SystemNamespace).ProxyGet(scheme, v1Service, fmt.Sprint(p.Port), v1VersionPath, nil).DoRaw(ctx); err != nil {
-		return fmt.Errorf("GET %s: %w", v1VersionPath, err)
+	if _, err := cs.CoreV1().Services(r.o.SystemNamespace).ProxyGet(scheme, v1Service, fmt.Sprint(p.Port), v1SettingsPath, nil).DoRaw(ctx); err != nil {
+		return fmt.Errorf("GET %s: %w", v1SettingsPath, err)
 	}
 	return nil
 }
