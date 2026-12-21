@@ -80,6 +80,9 @@ const adoptStepSnapshot = "snapshot"
 // make one fail, so that they don't wait out the default.
 const installTimeout = "3m"
 
+// perconaCRDsWhy is why rollbackAllow allows the Percona CRDs to change.
+const perconaCRDsWhy = "apply-crds and OLM label and annotate the Percona CRDs, which rollback keeps"
+
 // rollbackAllow are the changes a switch and a rollback may make to the
 // cluster, against a State captured before switch: what OLM and the v1
 // releases create again, and the tool's own records. Any other change, a
@@ -98,7 +101,20 @@ var rollbackAllow = []framework.Allow{
 	{Namespace: "everest-monitoring", Why: "v1's monitoring is installed again"},
 	{Kind: "Secret", Name: "sh.helm.release.v1.*", Why: "Helm's records of the releases switch removes and rollback reinstalls"},
 	{Name: state.ManagedBy + "*", Why: "the tool's progress, lock and blobs"},
-	{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition", Changes: []framework.Change{framework.Changed}, Why: "apply-crds updates the Percona CRDs, which rollback keeps"},
+	// Their spec isn't allowed to change: OLM puts back v1's versions,
+	// which apply-crds updated, as it installs v1's operators again.
+	{
+		Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition", Name: "*.pxc.percona.com",
+		Changes: []framework.Change{framework.Changed}, Parts: []string{framework.PartLabels, framework.PartAnnotations}, Why: perconaCRDsWhy,
+	},
+	{
+		Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition", Name: "*.psmdb.percona.com",
+		Changes: []framework.Change{framework.Changed}, Parts: []string{framework.PartLabels, framework.PartAnnotations}, Why: perconaCRDsWhy,
+	},
+	{
+		Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition", Name: "*.pgv2.percona.com",
+		Changes: []framework.Change{framework.Changed}, Parts: []string{framework.PartLabels, framework.PartAnnotations}, Why: perconaCRDsWhy,
+	},
 	{
 		Group: "rbac.authorization.k8s.io", Changes: []framework.Change{framework.Created, framework.Deleted, framework.Replaced},
 		Why: "OLM and the v1 releases create their roles and bindings again, OLM's under generated names",
