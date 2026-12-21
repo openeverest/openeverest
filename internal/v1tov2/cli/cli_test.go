@@ -88,12 +88,11 @@ func TestHelp(t *testing.T) {
 func TestPhasesNotImplemented(t *testing.T) {
 	t.Parallel()
 
-	implemented := []string{"assess", "plan", "prepare"}
+	implemented := []string{"assess", "plan", "prepare", "switch"}
 	testCases := []struct {
 		phase string
 		issue int
 	}{
-		{phase: "switch", issue: 3918},
 		{phase: "adopt", issue: 3920},
 		{phase: "finalize", issue: 3921},
 		{phase: "run", issue: 3921},

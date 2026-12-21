@@ -1,0 +1,353 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package switchover
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	"github.com/openeverest/openeverest/v2/pkg/common"
+)
+
+// Helm's ownership metadata, which switch removes from the namespaces it
+// keeps.
+const (
+	helmReleaseNameAnnotation      = "meta.helm.sh/release-name"
+	helmReleaseNamespaceAnnotation = "meta.helm.sh/release-namespace"
+	managedByLabel                 = "app.kubernetes.io/managed-by"
+	helmManagedBy                  = "Helm"
+)
+
+// discoveryTimeout bounds the wait for the API discovery to be whole again
+// once the APIServices served from deleted namespaces are gone.
+const discoveryTimeout = 2 * time.Minute
+
+// platformObjects returns the objects of the system namespace that
+// create-platform hands over to v2 rather than switch deleting them: the
+// accounts, the JWT key, the revoked sessions, the settings, the RBAC
+// policy, and the server's certificate.
+func platformObjects(systemNamespace, tlsSecret string) []kube.ObjRef {
+	ref := func(kind, name string) kube.ObjRef {
+		return kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: systemNamespace, Name: name}
+	}
+	return []kube.ObjRef{
+		ref(kindSecret, common.EverestAccountsSecretName),
+		ref(kindSecret, common.EverestJWTSecretName),
+		ref(kindSecret, common.EverestBlocklistSecretName),
+		ref(kindSecret, tlsSecret),
+		ref("ConfigMap", common.EverestRBACConfigMapName),
+		ref("ConfigMap", common.EverestSettingsConfigMapName),
+	}
+}
+
+func isPlatformObject(r kube.ObjRef, platform []kube.ObjRef) bool {
+	return slices.ContainsFunc(platform, func(p kube.ObjRef) bool {
+		return p.Kind == r.Kind && p.Namespace == r.Namespace && p.Name == r.Name
+	})
+}
+
+// releaseObjectAction is what remove-v1-release does with an object of a
+// v1 release's manifest.
+type releaseObjectAction int
+
+const (
+	actionDelete releaseObjectAction = iota
+	// actionKeepCRD: deleting a CRD deletes every object of its kind, and
+	// v1's CRDs are release templates when installed with
+	// everest-crds.enabled=true.
+	actionKeepCRD
+	// actionKeepV1Object: finalize deletes v1's objects, orphaning what
+	// they own.
+	actionKeepV1Object
+	// actionKeepPlatform: create-platform hands them over to v2.
+	actionKeepPlatform
+	// actionNamespace: decided once every other object is gone.
+	actionNamespace
+)
+
+func releaseAction(r kube.ObjRef, platform []kube.ObjRef) releaseObjectAction {
+	gv, _ := schema.ParseGroupVersion(r.APIVersion)
+	switch {
+	case r.Kind == kindCRD && gv.Group == crdGVK().Group:
+		return actionKeepCRD
+	case isV1Group(gv.Group):
+		return actionKeepV1Object
+	case gv.Group == "" && r.Kind == "Namespace":
+		return actionNamespace
+	case isPlatformObject(r, platform):
+		return actionKeepPlatform
+	default:
+		return actionDelete
+	}
+}
+
+// removeV1Releases removes the v1 Helm releases, the main one and one per
+// DB namespace, object by object, then their records. helm uninstall
+// would run the main release's pre-delete hook, which deletes every
+// DatabaseCluster, and delete the DB namespaces the releases render. So:
+// CRDs, v1 objects and the platform objects stay, the system and DB
+// namespaces stay without Helm's ownership metadata, and another namespace
+// a release rendered is deleted only when it holds nothing but what the
+// release put in it.
+func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) error {
+	l, err := sc.Ledger.Load(ctx)
+	if err != nil {
+		return err
+	}
+	values, err := v1Values(ctx, sc, l)
+	if err != nil {
+		return err
+	}
+	_, tlsSecret := serverTLS(values)
+	platform := platformObjects(s.o.SystemNamespace, tlsSecret)
+	manifest := map[types.UID]bool{}
+	var namespaces []kube.ObjRef
+	for _, rel := range l.V1Releases {
+		for _, r := range rel.Objects {
+			manifest[r.UID] = true
+			switch releaseAction(r, platform) {
+			case actionDelete:
+				if err := deleteRecorded(ctx, sc, r, ""); err != nil {
+					return err
+				}
+			case actionNamespace:
+				namespaces = append(namespaces, r)
+			case actionKeepCRD, actionKeepV1Object, actionKeepPlatform:
+				sc.Out.Log().Printf("keep %s", r)
+			}
+		}
+	}
+	deleted, err := s.removeNamespaces(ctx, sc, namespaces, manifest)
+	if err != nil {
+		return err
+	}
+	if err := deleteAPIServices(ctx, sc, l.APIServices, deleted); err != nil {
+		return err
+	}
+	if err := s.waitRemoved(ctx, sc, l, platform, deleted); err != nil {
+		return err
+	}
+	for _, rel := range l.V1Releases {
+		for _, r := range rel.Records {
+			if err := deleteRecorded(ctx, sc, r, "record of the v1 release "+rel.Namespace+"/"+rel.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// waitRemoved waits until the v1 objects v2 renders too are gone, the
+// namespaces of deleted among them, since Helm refuses to install over
+// them, and the API discovery is whole again.
+func (s *switcher) waitRemoved(ctx context.Context, sc *steps.Context, l *state.Ledger, platform []kube.ObjRef, deleted []string) error {
+	v2, err := s.renderV2(ctx, sc, l)
+	if err != nil {
+		return err
+	}
+	if err := s.waitOverlapGone(ctx, sc, v1Overlap(l, v2, platform, deleted)); err != nil {
+		return err
+	}
+	return s.wait(ctx, sc, "the API discovery to be whole", discoveryTimeout, func(context.Context) (bool, string, error) {
+		return discoveryWhole(sc)
+	})
+}
+
+// removeNamespaces removes the namespaces the releases render, but the
+// system and DB ones and those that hold what the releases didn't put
+// there, and returns those it removed.
+func (s *switcher) removeNamespaces(ctx context.Context, sc *steps.Context, namespaces []kube.ObjRef, manifest map[types.UID]bool) ([]string, error) {
+	keep := append(slices.Clone(dbNamespaces(sc)), s.o.SystemNamespace)
+	var deleted []string
+	for _, ns := range namespaces {
+		if slices.Contains(keep, ns.Name) {
+			if err := disownNamespace(ctx, sc, ns); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		live, err := getRecorded(ctx, sc.Client, ns)
+		if err != nil {
+			return nil, err
+		}
+		if live == nil || live.GetDeletionTimestamp() != nil {
+			deleted = append(deleted, ns.Name)
+			continue
+		}
+		foreign, err := s.foreignContent(ctx, sc, ns.Name, manifest)
+		if err != nil {
+			return nil, err
+		}
+		if len(foreign) > 0 {
+			sc.Out.Actionf("keep the namespace %s, which holds what v1's release didn't put there: %s", ns.Name, strings.Join(foreign, ", "))
+			if err := disownNamespace(ctx, sc, ns); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err := deleteRecorded(ctx, sc, ns, "rendered by v1's release, and holds nothing else"); err != nil {
+			return nil, err
+		}
+		deleted = append(deleted, ns.Name)
+	}
+	return deleted, nil
+}
+
+// disownNamespace removes Helm's ownership metadata from the namespace ns,
+// so that no Helm action ties it to the v1 release again.
+func disownNamespace(ctx context.Context, sc *steps.Context, ns kube.ObjRef) error {
+	u, err := getRecorded(ctx, sc.Client, ns)
+	if err != nil || u == nil {
+		return err
+	}
+	var ops []op
+	for _, a := range []string{helmReleaseNameAnnotation, helmReleaseNamespaceAnnotation} {
+		if _, ok := u.GetAnnotations()[a]; ok {
+			ops = append(ops, op{Op: opRemove, Path: "/metadata/annotations/" + pointerEscape(a)})
+		}
+	}
+	if u.GetLabels()[managedByLabel] == helmManagedBy {
+		ops = append(ops, op{Op: opRemove, Path: "/metadata/labels/" + pointerEscape(managedByLabel)})
+	}
+	if len(ops) == 0 {
+		return nil
+	}
+	if _, err := patchRecorded(ctx, sc.Client, ns, nil, ops); err != nil {
+		return err
+	}
+	sc.Out.Actionf("keep the namespace %s, without Helm's ownership", ns.Name)
+	return nil
+}
+
+// isForeign reports whether an object of gvk that a release didn't
+// render, and that nothing owns, is worth keeping its namespace for: data,
+// workloads, and custom resources other than OLM's.
+func isForeign(gvk schema.GroupVersionKind) bool {
+	switch gvk.Group {
+	case "":
+		return gvk.Kind == "Pod" || gvk.Kind == "PersistentVolumeClaim"
+	case "apps":
+		return gvk.Kind == "Deployment" || gvk.Kind == "StatefulSet" || gvk.Kind == "DaemonSet"
+	case "batch":
+		return true
+	case "snapshot.storage.k8s.io":
+		return true
+	case "operators.coreos.com", "packages.operators.coreos.com":
+		return false
+	}
+	return strings.Contains(gvk.Group, ".") && !strings.HasSuffix(gvk.Group, ".k8s.io")
+}
+
+// foreignContent returns what namespace ns holds that the v1 releases
+// didn't put there, and that is worth keeping it for.
+func (s *switcher) foreignContent(ctx context.Context, sc *steps.Context, ns string, manifest map[types.UID]bool) ([]string, error) {
+	kinds, err := s.kinds(sc)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, gvk := range kinds {
+		if !isForeign(gvk) {
+			continue
+		}
+		l := &metav1.PartialObjectMetadataList{}
+		l.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+		if err := sc.Client.List(ctx, l, client.InNamespace(ns)); err != nil {
+			if kube.IsNoKind(err) || client.IgnoreNotFound(err) == nil {
+				continue
+			}
+			return nil, fmt.Errorf("list %s in %s: %w", gvk.Kind, ns, err)
+		}
+		for _, m := range l.Items {
+			if manifest[m.UID] || len(m.OwnerReferences) > 0 || m.DeletionTimestamp != nil {
+				continue
+			}
+			out = append(out, gvk.Kind+" "+m.Name)
+		}
+	}
+	return out, nil
+}
+
+// deleteAPIServices deletes those of apiServices served from a namespace
+// of namespaces: an APIService whose Service is gone breaks the API
+// discovery of every client, Helm's included.
+func deleteAPIServices(ctx context.Context, sc *steps.Context, apiServices []kube.ObjRef, namespaces []string) error {
+	for _, a := range apiServices {
+		u, err := getRecorded(ctx, sc.Client, a)
+		if err != nil {
+			return err
+		}
+		if u == nil {
+			continue
+		}
+		ns, _, _ := unstructured.NestedString(u.Object, "spec", "service", "namespace")
+		if !slices.Contains(namespaces, ns) {
+			continue
+		}
+		if err := deleteRecorded(ctx, sc, a, "served from the namespace "+ns+", deleted"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// discoveryWhole reports whether every API group can be discovered.
+func discoveryWhole(sc *steps.Context) (bool, string, error) {
+	dc, err := discovery.NewDiscoveryClientForConfig(sc.REST)
+	if err != nil {
+		return false, "", err
+	}
+	if _, _, err := dc.ServerGroupsAndResources(); err != nil {
+		return false, err.Error(), nil //nolint:nilerr // a group discovery fails for is what is waited out.
+	}
+	return true, "", nil
+}
+
+// verifyV1ReleasesGone checks that no record of a v1 release is left.
+func (s *switcher) verifyV1ReleasesGone(ctx context.Context, sc *steps.Context) error {
+	l, err := sc.Ledger.Load(ctx)
+	if err != nil {
+		return err
+	}
+	var left []string
+	for _, rel := range l.V1Releases {
+		for _, r := range rel.Records {
+			u, err := getRecorded(ctx, sc.Client, r)
+			if err != nil {
+				return err
+			}
+			if u != nil {
+				left = append(left, r.Key())
+			}
+		}
+	}
+	if len(left) > 0 {
+		return fmt.Errorf("records of v1 releases are left: %s", strings.Join(left, ", "))
+	}
+	return nil
+}
