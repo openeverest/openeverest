@@ -22,6 +22,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -41,7 +45,12 @@ func TestSwitchPreconditions(t *testing.T) {
 		name  string
 		setup func(t *testing.T, workdir string)
 		// ledger is the ledger prepare recorded, none when nil.
-		ledger  *state.Ledger
+		ledger *state.Ledger
+		// progress, when set, is switch's progress of an earlier run.
+		progress func(*state.PhaseProgress)
+		// objects are in the cluster besides kube-system.
+		objects []client.Object
+		flags   switchFlags
 		wantErr string
 	}{
 		{name: "no lockfile", wantErr: "run plan and prepare first"},
@@ -90,15 +99,49 @@ func TestSwitchPreconditions(t *testing.T) {
 			ledger:  &state.Ledger{V1Releases: []state.ReleaseRecord{{Name: "everest", Namespace: defaultNamespace, Revision: 2}}},
 			wantErr: "the v1 installation changed since prepare",
 		},
+		{
+			// An interrupted switch checks v1 again too, until
+			// remove-v1-release starts.
+			name: "v1 upgraded since an interrupted switch",
+			setup: func(t *testing.T, workdir string) {
+				t.Helper()
+				prepared(t, workdir)
+			},
+			ledger:   &state.Ledger{V1Releases: []state.ReleaseRecord{{Name: "everest", Namespace: defaultNamespace, Revision: 2}}},
+			progress: switchedUpTo(ledger.StepFreezeV1),
+			wantErr:  "switch started already: run rollback first",
+		},
+		{
+			name: "a database created since an interrupted switch",
+			setup: func(t *testing.T, workdir string) {
+				t.Helper()
+				prepared(t, workdir, "db")
+			},
+			progress: switchedUpTo(ledger.StepRemoveV1Release),
+			objects:  []client.Object{v1test.NewDBNamespace("db"), databaseCluster("db", "db2")},
+			wantErr:  "the databases changed since plan (planned: ; now: db/db2); switch started already: run rollback first",
+		},
+		{
+			name: "a pod accepted by pattern",
+			setup: func(t *testing.T, workdir string) {
+				t.Helper()
+				prepared(t, workdir)
+			},
+			flags:   switchFlags{acceptRestarts: []string{"db/db1-rs0-*"}},
+			wantErr: "--accept-restarts=db/db1-rs0-*: give each pod as <namespace>/<pod>, by its exact name",
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := v1test.NewClient(t, nil, v1test.NewKubeSystem())
+			c := v1test.NewClient(t, nil, append([]client.Object{v1test.NewKubeSystem()}, tc.objects...)...)
 			_, err := state.NewStore(c, defaultNamespace).Update(t.Context(), func(p *state.Progress) error {
 				p.Cluster = testCluster()
 				p.Tool = toolVersion()
 				p.Phase(state.PhasePrepare).State = state.StepDone
+				if tc.progress != nil {
+					tc.progress(p.Phase(state.PhaseSwitch))
+				}
 				return nil
 			})
 			require.NoError(t, err)
@@ -112,7 +155,7 @@ func TestSwitchPreconditions(t *testing.T) {
 				require.NoError(t, state.NewLedgerStore(state.NewBlobStore(c, defaultNamespace), store, workdir).Save(t.Context(), tc.ledger))
 			}
 			a := mutatingApp(c, false, func(ctx context.Context, env *Env) (any, error) {
-				return runSwitch(ctx, env, &switchFlags{})
+				return runSwitch(ctx, env, &tc.flags)
 			})
 			_, _, err = executeIn(t, a, "", "prepare", "--workdir", workdir, "--yes")
 			require.ErrorIs(t, err, report.ErrPrecondition)
@@ -124,15 +167,40 @@ func TestSwitchPreconditions(t *testing.T) {
 
 			p, err := state.NewStore(c, defaultNamespace).Load(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, state.StepPending, p.Phase(state.PhaseSwitch).State, "switch didn't start")
+			if tc.progress == nil {
+				assert.Equal(t, state.StepPending, p.Phase(state.PhaseSwitch).State, "switch didn't start")
+			}
 		})
 	}
 }
 
+// switchedUpTo returns switch's progress of a run that failed at step,
+// every step before it done.
+func switchedUpTo(step string) func(*state.PhaseProgress) {
+	return func(ph *state.PhaseProgress) {
+		ph.State = state.StepFailed
+		for _, id := range ledger.SwitchSteps() {
+			if id == step {
+				ph.Step(id).State = state.StepFailed
+				return
+			}
+			ph.Step(id).State = state.StepDone
+		}
+	}
+}
+
+func databaseCluster(namespace, name string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: ledger.V1Group, Version: "v1alpha1", Kind: "DatabaseCluster"})
+	u.SetNamespace(namespace)
+	u.SetName(name)
+	return u
+}
+
 // prepared writes the plan, lockfile and core chart archive prepare
-// leaves; the archive is only checked against its digest before the
-// preconditions this test reaches.
-func prepared(t *testing.T, workdir string) {
+// leaves, with the DB namespaces given; the archive is only checked
+// against its digest before the preconditions this test reaches.
+func prepared(t *testing.T, workdir string, dbNamespaces ...string) {
 	t.Helper()
 	sha, err := planfile.WritePlan(workdir, &planfile.Plan{})
 	require.NoError(t, err)
@@ -140,5 +208,46 @@ func prepared(t *testing.T, workdir string) {
 	require.NoError(t, state.WriteFile(core.Path(workdir), []byte("chart")))
 	core.ArchiveSHA256, err = planfile.FileSHA256(core.Path(workdir))
 	require.NoError(t, err)
-	require.NoError(t, planfile.WriteLock(workdir, &planfile.Lock{SchemaVersion: planfile.LockSchemaVersion, Cluster: testCluster(), PlanSHA256: sha, Core: core}))
+	require.NoError(t, planfile.WriteLock(workdir, &planfile.Lock{
+		SchemaVersion: planfile.LockSchemaVersion, Cluster: testCluster(), PlanSHA256: sha, Core: core,
+		V1: planfile.V1Lock{DBNamespaces: dbNamespaces},
+	}))
+}
+
+func TestAcceptedRestarts(t *testing.T) {
+	t.Parallel()
+	pods, err := parseAcceptRestarts([]string{"db/db1-rs0-1", " db/db1-cfg-0 "})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"db/db1-rs0-1", "db/db1-cfg-0"}, pods)
+	for _, bad := range []string{"db1-rs0-1", "db/*", "db/db1-rs0-[01]", "*/db1-rs0-1", "db/"} {
+		_, err := parseAcceptRestarts([]string{bad})
+		require.ErrorIs(t, err, report.ErrPrecondition, bad)
+	}
+
+	p := &state.Progress{}
+	at := metav1.Now()
+	recordAcceptedRestarts(p, pods, at)
+	recordAcceptedRestarts(p, []string{"db/db1-rs0-1", "db/db1-rs0-2"}, at)
+	got := make([]string, 0, len(p.AcceptedRestarts))
+	for _, a := range p.AcceptedRestarts {
+		got = append(got, a.Pod)
+		assert.NotEmpty(t, a.Host)
+	}
+	assert.Equal(t, []string{"db/db1-rs0-1", "db/db1-cfg-0", "db/db1-rs0-2"}, got, "once each, kept across runs")
+}
+
+func TestRetakeSnapshot(t *testing.T) {
+	t.Parallel()
+	snapshotState := func(up string) state.StepState {
+		p := &state.Progress{}
+		switchedUpTo(up)(p.Phase(state.PhaseSwitch))
+		retakeSnapshot(p)
+		return p.Phase(state.PhaseSwitch).Step(ledger.StepSnapshot).State
+	}
+	// Until freeze-v1 is done, v1 runs the databases: switch records them
+	// again.
+	assert.Equal(t, state.StepPending, snapshotState(ledger.StepFreezeV1))
+	// From then on, the snapshot is what switch must keep.
+	assert.Equal(t, state.StepDone, snapshotState(ledger.StepOwnerAudit))
+	assert.Equal(t, state.StepDone, snapshotState(ledger.StepVerify))
 }

@@ -22,9 +22,13 @@ import (
 	"time"
 
 	"github.com/spf13/pflag"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -38,6 +42,7 @@ type switchFlags struct {
 	installTimeout     time.Duration
 	readyTimeout       time.Duration
 	providersNamespace string
+	acceptRestarts     []string
 }
 
 func switchPhase() phase {
@@ -69,7 +74,13 @@ into the work directory, and fetches none.
   11 install-core       install OpenEverest v2
   12 install-providers  install the providers
   13 create-storages    create the v2 backup storages and monitoring destinations
-  14 verify             check the databases are ready, and no pod restarted
+  14 verify             check the databases settle under the v2 operators, and no pod restarted
+
+Until remove-v1-release starts, each run checks again that v1 is still what
+prepare recorded, and assesses it again. Each run until freeze-v1 is done
+records the database pods again: verify fails if switch replaced or
+restarted one. If one restarted for another reason, such as an OOM kill or
+a node drain, --accept-restarts=<namespace>/<pod> accepts it, by exact name.
 
 It exits with status 0 when done, 1 when a step failed and re-running is
 safe, 2 when it refused to start, and 3 when it changed the cluster but a
@@ -84,6 +95,10 @@ check of the databases failed: someone must look.`,
 			)
 			fs.StringVar(&f.providersNamespace, "providers-namespace", "",
 				"namespace to install the providers in (default: the namespace of v1)",
+			)
+			fs.StringSliceVar(&f.acceptRestarts, "accept-restarts", nil,
+				"database pods, <namespace>/<pod>, that verify accepts replaced or restarted, when switch didn't cause it; "+
+					"exact names, recorded for the next runs",
 			)
 		},
 		run: func(ctx context.Context, env *Env) (any, error) {
@@ -114,26 +129,19 @@ func runSwitch(ctx context.Context, env *Env, f *switchFlags) (any, error) {
 	if err := env.Header(ctx, lock, lockSHA); err != nil {
 		return nil, err
 	}
-	resuming := p.Phases[state.PhaseSwitch] != nil && p.Phases[state.PhaseSwitch].State != state.StepPending
-	if !resuming {
-		if err := checkCurrent(ctx, env); err != nil {
-			return nil, err
-		}
-		if err := recheck(ctx, env, plan); err != nil {
-			return nil, err
-		}
+	accept, err := parseAcceptRestarts(f.acceptRestarts)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkBeforeSwitch(ctx, env, p, lock, plan); err != nil {
+		return nil, err
 	}
 	if err := env.Confirm("switch removes the v1 control plane and installs v2; the databases keep running," +
 		" and rollback stays available until the first adoption"); err != nil {
 		return nil, err
 	}
-	if _, err := env.Progress.Update(ctx, func(p *state.Progress) error {
-		if p.LockSHA256 == "" {
-			p.LockSHA256 = lockSHA
-		}
-		p.State = state.StateSwitching
-		return nil
-	}); err != nil {
+	accepted, err := startSwitch(ctx, env, lockSHA, accept)
+	if err != nil {
 		return nil, err
 	}
 
@@ -144,6 +152,7 @@ func runSwitch(ctx context.Context, env *Env, f *switchFlags) (any, error) {
 		ProvidersNamespace: f.providersNamespace,
 		InstallTimeout:     f.installTimeout,
 		ReadyTimeout:       f.readyTimeout,
+		AcceptedRestarts:   accepted,
 	}))
 	if runErr == nil {
 		if _, err := env.Progress.Update(ctx, func(p *state.Progress) error {
@@ -204,6 +213,148 @@ func checkPreparedLock(env *Env, p *state.Progress, lock *planfile.Lock, lockSHA
 		)
 	}
 	return nil
+}
+
+// startSwitch records that switch runs, with the pods accepted, and has it
+// record the database pods again if v1 still runs them. It returns every
+// pod accepted, by this run or an earlier one.
+func startSwitch(ctx context.Context, env *Env, lockSHA string, accept []string) ([]string, error) {
+	p, err := env.Progress.Update(ctx, func(p *state.Progress) error {
+		if p.LockSHA256 == "" {
+			p.LockSHA256 = lockSHA
+		}
+		p.State = state.StateSwitching
+		recordAcceptedRestarts(p, accept, *state.Now(env.app.now()))
+		retakeSnapshot(p)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	accepted := make([]string, 0, len(p.AcceptedRestarts))
+	for _, a := range p.AcceptedRestarts {
+		accepted = append(accepted, a.Pod)
+	}
+	return accepted, nil
+}
+
+// checkBeforeSwitch refuses to run switch on a v1 other than prepare
+// recorded. Until remove-v1-release starts, v1's release and its databases
+// are whole, so each run, a resumed one too, checks v1 is still what the
+// ledger records, and assesses it again; from then on, what is left to
+// check is that the databases are still those planned. Once switch started,
+// the way back is rollback.
+func checkBeforeSwitch(ctx context.Context, env *Env, p *state.Progress, lock *planfile.Lock, plan *planfile.Plan) error {
+	started := stepStarted(p, ledger.StepSnapshot)
+	again := func(err error) error {
+		if err == nil || !started {
+			return err
+		}
+		return fmt.Errorf("%w; switch started already: run rollback first", err)
+	}
+	if stepStarted(p, ledger.StepRemoveV1Release) {
+		return again(databasesUnchanged(ctx, env, lock, plan))
+	}
+	if err := again(checkCurrent(ctx, env)); err != nil {
+		return err
+	}
+	if err := again(recheck(ctx, env, plan)); err != nil {
+		return err
+	}
+	broken, err := switchover.BrokenAPI(ctx, env.Client, env.REST)
+	if err != nil {
+		return err
+	}
+	if !broken.Empty() {
+		env.Printer.Printf("Warning: part of the cluster's API is broken: %s. switch leaves it so, and fails only on what "+
+			"breaks while it runs; fix it first if you can.", broken,
+		)
+	}
+	return nil
+}
+
+// stepStarted reports whether switch's step id ever started.
+func stepStarted(p *state.Progress, id string) bool {
+	ph := p.Phases[state.PhaseSwitch]
+	if ph == nil {
+		return false
+	}
+	return slices.ContainsFunc(ph.Steps, func(s state.StepProgress) bool {
+		return s.ID == id && s.State != "" && s.State != state.StepPending
+	})
+}
+
+// databasesUnchanged checks the DB namespaces hold the databases the plan
+// converts, and no other: switch has no v1 release to assess any more, but
+// the DatabaseClusters stay until finalize.
+func databasesUnchanged(ctx context.Context, env *Env, lock *planfile.Lock, plan *planfile.Plan) error {
+	gvk := schema.GroupVersionKind{Group: ledger.V1Group, Version: "v1alpha1", Kind: "DatabaseCluster"}
+	live := []string{}
+	for _, ns := range lock.V1.DBNamespaces {
+		items, err := kube.List(ctx, env.Client, gvk, ns)
+		if err != nil {
+			return fmt.Errorf("list the databases of %s: %w", ns, err)
+		}
+		for _, u := range items {
+			live = append(live, u.GetNamespace()+"/"+u.GetName())
+		}
+	}
+	planned := make([]string, 0, len(plan.Databases))
+	for _, db := range plan.Databases {
+		planned = append(planned, db.Key())
+	}
+	slices.Sort(planned)
+	slices.Sort(live)
+	if !slices.Equal(planned, live) {
+		return fmt.Errorf("%w: the databases changed since plan (planned: %s; now: %s)",
+			report.ErrPrecondition, strings.Join(planned, ", "), strings.Join(live, ", "),
+		)
+	}
+	return nil
+}
+
+// parseAcceptRestarts checks each pod of --accept-restarts is an exact
+// namespace/name: accepting a disturbed pod by pattern could hide one
+// switch disturbed.
+func parseAcceptRestarts(pods []string) ([]string, error) {
+	out := make([]string, 0, len(pods))
+	for _, p := range pods {
+		ns, name, ok := strings.Cut(strings.TrimSpace(p), "/")
+		if !ok || len(validation.IsDNS1123Label(ns)) > 0 || len(validation.IsDNS1123Subdomain(name)) > 0 {
+			return nil, fmt.Errorf("%w: --accept-restarts=%s: give each pod as <namespace>/<pod>, by its exact name", report.ErrPrecondition, p)
+		}
+		out = append(out, ns+"/"+name)
+	}
+	return out, nil
+}
+
+// recordAcceptedRestarts records the pods accepted, once each.
+func recordAcceptedRestarts(p *state.Progress, pods []string, at metav1.Time) {
+	for _, pod := range pods {
+		if !slices.ContainsFunc(p.AcceptedRestarts, func(a state.AcceptedRestart) bool { return a.Pod == pod }) {
+			p.AcceptedRestarts = append(p.AcceptedRestarts, state.AcceptedRestart{Pod: pod, At: at, Host: state.Host()})
+		}
+	}
+}
+
+// retakeSnapshot has switch record the database pods again, until
+// freeze-v1 is done: until then, v1 runs the databases, and a pod that
+// restarted since an earlier run did so under v1.
+func retakeSnapshot(p *state.Progress) {
+	ph := p.Phases[state.PhaseSwitch]
+	if ph == nil || switchStepDone(ph, ledger.StepFreezeV1) {
+		return
+	}
+	for i := range ph.Steps {
+		if ph.Steps[i].ID == ledger.StepSnapshot && ph.Steps[i].State == state.StepDone {
+			ph.Steps[i].State = state.StepPending
+		}
+	}
+}
+
+// switchStepDone reports whether switch's step id is done.
+func switchStepDone(ph *state.PhaseProgress, id string) bool {
+	return slices.ContainsFunc(ph.Steps, func(s state.StepProgress) bool { return s.ID == id && s.State == state.StepDone })
 }
 
 // checkCurrent refuses to start when v1 changed since prepare recorded the
