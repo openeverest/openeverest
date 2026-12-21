@@ -124,6 +124,8 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 		return "", nil, errors.New("no port-forward in this test")
 	}
 	a.resolves = func(context.Context, string) bool { return false }
+	a.restConfig = func(kube.Options) (*rest.Config, error) { return &rest.Config{}, nil }
+	a.discover = func(*rest.Config) (func() error, error) { return func() error { return nil }, nil }
 	return a
 }
 

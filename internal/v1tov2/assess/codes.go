@@ -62,6 +62,17 @@ const (
 	// show. It would fight the migration, so it must be
 	// paused first. One finding per controller.
 	GitOpsManaged Code = "GitOpsManaged"
+	// APIGroupDiscoveryFailed (warning): discovery of an API group version
+	// fails. switch works around what is broken before it starts, but the
+	// cluster has the problem already.
+	APIGroupDiscoveryFailed Code = "APIGroupDiscoveryFailed"
+	// APIServiceUnavailable (warning): an APIService isn't Available, as
+	// for APIGroupDiscoveryFailed.
+	APIServiceUnavailable Code = "APIServiceUnavailable"
+	// WebhookServiceUnavailable (warning): the Service an admission webhook
+	// calls doesn't exist or has no ready endpoints, as for
+	// APIGroupDiscoveryFailed.
+	WebhookServiceUnavailable Code = "WebhookServiceUnavailable"
 	// UnusedProviderPin (warning): --provider pins the release of an engine
 	// no database uses, or of monitoring-pmm while no database is
 	// monitored. The pin is ignored.

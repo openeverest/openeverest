@@ -31,7 +31,9 @@ import (
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -424,4 +426,53 @@ func TestAskPMMServerGivesUp(t *testing.T) {
 	}
 	_, err = pmmReach{ask: pmm.Version, forward: hang, resolves: neverResolves}.version(ctx, s)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// TestAssessChecksTheAPI reports what of the cluster's API is broken
+// already, as warnings, and why it couldn't check.
+func TestAssessChecksTheAPI(t *testing.T) {
+	t.Parallel()
+
+	stale := &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{
+		{Group: "stale.example.com", Version: "v1"}: errors.New("stale GroupVersion discovery"),
+	}}
+	testCases := []struct {
+		name      string
+		discover  func(*rest.Config) (func() error, error)
+		wantCodes []assess.Code
+		wantError string
+	}{
+		{
+			name:      "a group whose discovery fails",
+			discover:  func(*rest.Config) (func() error, error) { return func() error { return stale }, nil },
+			wantCodes: []assess.Code{assess.APIGroupDiscoveryFailed},
+		},
+		{
+			name:      "no discovery",
+			discover:  func(*rest.Config) (func() error, error) { return nil, errors.New("no discovery") },
+			wantError: "no discovery",
+			wantCodes: []assess.Code{},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			workdir := filepath.Join(t.TempDir(), "workdir")
+			a := assessApp(t, ready(t), interceptor.Funcs{})
+			a.discover = tc.discover
+			_, _, err := run(t, a, append([]string{"assess", "--workdir", workdir}, fixtureSources()...)...)
+			require.NoError(t, err, "warnings don't block")
+
+			var payload assess.Assessment
+			_, err = report.Read(workdir, "assess", v1Cluster(), &payload)
+			require.NoError(t, err)
+			require.NotNil(t, payload.APIHealth)
+			assert.Equal(t, tc.wantError, payload.APIHealth.Error)
+			got := make([]assess.Code, 0, len(payload.Findings))
+			for _, f := range payload.Findings {
+				got = append(got, f.Code)
+			}
+			assert.Equal(t, tc.wantCodes, got)
+		})
+	}
 }

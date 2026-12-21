@@ -25,6 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/apihealth"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
@@ -601,4 +602,65 @@ func TestPinWithAnUnknownAdoptionStatus(t *testing.T) {
 	assert.Equal(t, remedyProviderPinBelowFloor+" Mind X.", fs[0].Remedy)
 
 	assert.Empty(t, belowFloor(&providers.Selection{Chosen: &providers.Release{Version: "0.6.0"}}))
+}
+
+func TestCheckAPIHealth(t *testing.T) {
+	t.Parallel()
+
+	const installationScope = "installation"
+	health := &apihealth.Report{
+		Groups: []apihealth.Group{{GroupVersion: "stale.example.com/v1", Error: "stale GroupVersion discovery"}},
+		APIServices: []apihealth.APIService{
+			{Name: "v1beta1.metrics.k8s.io", Service: "kube-system/metrics-server", Reason: "MissingEndpoints", Message: "no endpoints"},
+		},
+		Webhooks: []apihealth.Webhook{
+			{
+				Kind: "ValidatingWebhookConfiguration", Configuration: "leftover", Name: "v.leftover.example.com",
+				Service: "leftover/leftover-webhook", ServiceMissing: true, FailurePolicy: "Fail",
+			},
+			{
+				Kind: "MutatingWebhookConfiguration", Configuration: "injector", Name: "m.injector.example.com",
+				Service: "injector/injector", FailurePolicy: "Ignore",
+			},
+		},
+	}
+	in := &Input{Inventory: discover(t, installation(t)), ReleaseName: v1test.ReleaseName, APIHealth: health}
+	a := Assess(in)
+	assert.Equal(t, []found{
+		{installationScope, APIGroupDiscoveryFailed, Warning},
+		{installationScope, APIServiceUnavailable, Warning},
+		{installationScope, WebhookServiceUnavailable, Warning},
+		{installationScope, WebhookServiceUnavailable, Warning},
+	}, findings(a),
+	)
+	assert.False(t, a.Blocked, "warnings only")
+	assert.Equal(t, health, a.APIHealth)
+
+	fs := checkAPIHealth(in)
+	require.Len(t, fs, 4)
+	const pre = " The migration's switch works around it, as it was broken before switch started, but the cluster has this " +
+		"problem already, migration or not."
+	assert.Equal(t, "Discovery of the API group version stale.example.com/v1 fails: stale GroupVersion discovery. Tools that "+
+		"read every API of the cluster, such as kubectl api-resources, Helm and the deletion of namespaces, fail or stall on "+
+		"it too."+pre, fs[0].Message,
+	)
+	assert.Equal(t, "APIService v1beta1.metrics.k8s.io, served by Service kube-system/metrics-server, isn't Available "+
+		"(MissingEndpoints: no endpoints), so the API it registers doesn't answer."+pre, fs[1].Message,
+	)
+	assert.Contains(t, fs[1].Remedy, "kubectl describe apiservice v1beta1.metrics.k8s.io")
+	assert.Equal(t, "The webhook v.leftover.example.com of ValidatingWebhookConfiguration leftover calls Service "+
+		"leftover/leftover-webhook, which doesn't exist. Its failure policy is Fail, so it refuses every request it "+
+		"matches."+pre, fs[2].Message,
+	)
+	assert.Equal(t, "The webhook m.injector.example.com of MutatingWebhookConfiguration injector calls Service "+
+		"injector/injector, which has no ready endpoints. Its failure policy is Ignore, so the requests it matches go "+
+		"through unchecked."+pre, fs[3].Message,
+	)
+	for _, f := range fs {
+		assert.True(t, strings.HasPrefix(f.Remedy, "Nothing blocks the migration."), f.Code)
+	}
+
+	assert.Empty(t, checkAPIHealth(&Input{APIHealth: &apihealth.Report{}}))
+	assert.Empty(t, checkAPIHealth(&Input{APIHealth: &apihealth.Report{Error: "forbidden"}}))
+	assert.Empty(t, checkAPIHealth(&Input{}))
 }

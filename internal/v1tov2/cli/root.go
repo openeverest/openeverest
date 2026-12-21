@@ -166,6 +166,8 @@ type app struct {
 	portForward func(context.Context, *rest.Config, client.Reader, service) (string, func(), error)
 	// resolves reports whether a host name resolves.
 	resolves func(context.Context, string) bool
+	// discover returns what discovers every API group of a cluster.
+	discover func(*rest.Config) (func() error, error)
 }
 
 func newApp() *app {
@@ -183,6 +185,7 @@ func newApp() *app {
 		pmmVersion:  pmm.Version,
 		portForward: portForward,
 		resolves:    resolves,
+		discover:    discover,
 	}
 }
 

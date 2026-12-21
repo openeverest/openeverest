@@ -26,6 +26,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/apihealth"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
@@ -82,6 +83,8 @@ type Assessment struct {
 	// answered when asked their version, by namespace/name of the
 	// MonitoringConfig.
 	PMMServers map[string]PMMServer `json:"pmmServers,omitempty"`
+	// APIHealth is what of the cluster's API was broken already.
+	APIHealth *apihealth.Report `json:"apiHealth,omitempty"`
 	// Inventory is the installation, as read.
 	Inventory *inventory.Inventory `json:"inventory"`
 }
@@ -153,6 +156,9 @@ type Input struct {
 	// MonitoringConfig missing wasn't asked: assess then judges from what
 	// v1 recorded and from the databases' PMM clients.
 	PMMServers map[string]PMMServer
+	// APIHealth is what of the cluster's API is broken already; nil when it
+	// wasn't checked.
+	APIHealth *apihealth.Report
 }
 
 // PMMServer is what a PMM server answered when asked its version.
@@ -182,6 +188,7 @@ func installationChecks() []installationCheck {
 		checkUnusedProviderPins,
 		checkMonitoringPinBelowFloor,
 		checkGitOps,
+		checkAPIHealth,
 	}
 }
 
@@ -219,6 +226,7 @@ func Assess(in *Input) *Assessment {
 		Databases:  make([]DatabaseResult, 0, len(inv.Databases)),
 		Providers:  in.Providers,
 		PMMServers: in.PMMServers,
+		APIHealth:  in.APIHealth,
 		Inventory:  inv,
 	}
 	for _, c := range installationChecks() {

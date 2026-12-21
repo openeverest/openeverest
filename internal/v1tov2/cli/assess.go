@@ -21,8 +21,11 @@ import (
 	"io"
 
 	"github.com/spf13/pflag"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/apihealth"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
@@ -50,6 +53,11 @@ which v2 doesn't support, from PMM 3; it only reads. A server whose URL
 names a Service of the cluster (<name>.<namespace>.svc...) is reached
 through a port-forward to the Service, as kubectl port-forward does, which
 needs permission to create pods/portforward in its namespace.
+
+It also warns about what of the cluster's API is broken already: API
+groups whose discovery fails, APIServices that aren't Available, and
+admission webhooks whose Service is missing or has no ready endpoints.
+switch works around them, but they are problems of the cluster.
 
 It chooses the provider release that takes over each engine in use: the
 newest in the Plugin Hub index that runs on the OpenEverest this tool
@@ -86,7 +94,37 @@ func (env *Env) assessInput(ctx context.Context, c client.Reader, inv *inventory
 		Providers:   chosen,
 		Ignore:      env.IgnoreBlockers,
 		PMMServers:  askPMMServers(ctx, c, inv, env.pmmReach(c)),
+		APIHealth:   env.apiHealth(ctx, c),
 	}
+}
+
+// apiHealth returns what of the cluster's API is broken already, read with
+// c and discovered with the cluster's configuration. A check that can't be
+// made says why in the report's Error.
+func (env *Env) apiHealth(ctx context.Context, c client.Reader) *apihealth.Report {
+	cfg, err := env.app.restConfig(env.Options.kube())
+	if err != nil {
+		return &apihealth.Report{Error: err.Error()}
+	}
+	discover, err := env.app.discover(cfg)
+	if err != nil {
+		return &apihealth.Report{Error: err.Error()}
+	}
+	r, err := apihealth.Check(ctx, c, discover)
+	if err != nil {
+		return &apihealth.Report{Error: err.Error()}
+	}
+	return r
+}
+
+// discover returns what discovers every API group and version of the
+// cluster cfg configures, for apihealth.Check.
+func discover(cfg *rest.Config) (func() error, error) {
+	dc, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("discover the cluster's API: %w", err)
+	}
+	return apihealth.Discover(dc), nil
 }
 
 // runAssess assesses the installation c reads, and takes the rest from env.
