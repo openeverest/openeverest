@@ -27,9 +27,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -58,7 +60,7 @@ func AdmissionStep(dbs []*Database, migrationID string) steps.Step {
 			var refused []string
 			for _, d := range dbs {
 				if err := admit(ctx, sc, d, migrationID); err != nil {
-					refused = append(refused, fmt.Sprintf("%s: %v", d.Key(), err))
+					refused = append(refused, fmt.Sprintf("%s: %s", d.Key(), strings.ReplaceAll(err.Error(), "\n", "; ")))
 				}
 			}
 			if len(refused) > 0 {
@@ -91,12 +93,57 @@ func admit(ctx context.Context, sc *steps.Context, d *Database, migrationID stri
 	markCreated(in, migrationID)
 	if err := sc.Client.Create(ctx, in, client.DryRunAll); err != nil {
 		errs = append(errs, fmt.Errorf("the Instance is refused: %w", err))
+	} else {
+		errs = append(errs, admitHandover(ctx, sc, d, in)...)
 	}
 	if len(errs) == 0 {
 		sc.Out.Actionf("%s: admitted", d.Key())
 	}
 	return errors.Join(errs...)
 }
+
+// admitHandover submits the handover patch of each object of d's handover
+// list as a dry run, so that the API server checks the custom resource as
+// adopt leaves it for the provider: without the paths the plan strips,
+// such as PG's /spec/pmm while v1's pgBackRest repos stay, which the CRD
+// requires. in is the Instance as the dry run created it.
+func admitHandover(ctx context.Context, sc *steps.Context, d *Database, in *unstructured.Unstructured) []error {
+	if in.GetUID() == "" {
+		// A dry run that assigns no UID, as the fake client's.
+		in.SetUID(dryRunUID)
+	}
+	crGVK, err := d.crGVK()
+	if err != nil {
+		return []error{err}
+	}
+	var errs []error
+	for _, ref := range d.Plan.Handover {
+		obj, err := kube.Get(ctx, sc.Client, ref.GroupVersionKind(), ref.Namespace, ref.Name)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("read %s: %w", ref, err))
+			continue
+		}
+		if owner := metav1.GetControllerOf(obj); owner != nil {
+			errs = append(errs, fmt.Errorf("%s %s is controlled by %s %s (uid %s): it can't be handed over to the Instance",
+				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
+			))
+			continue
+		}
+		isCR := ref.GroupVersionKind().GroupKind() == crGVK.GroupKind() && ref.Name == d.Plan.Name
+		patch, _, err := handoverPatch(obj, in, d.Plan.StripPaths, isCR)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("encode the patch of %s: %w", ref, err))
+			continue
+		}
+		if err := sc.Client.Patch(ctx, obj, patch, client.DryRunAll); err != nil {
+			errs = append(errs, fmt.Errorf("the handover of %s %s is refused: %w", ref.Kind, ref.Key(), err))
+		}
+	}
+	return errs
+}
+
+// dryRunUID stands for the Instance's UID in a dry-run handover patch.
+const dryRunUID = "00000000-0000-0000-0000-000000000000"
 
 // copySecrets creates the copies of d's Secrets the provider reads.
 func (a *adoption) copySecrets(ctx context.Context, sc *steps.Context) error {
