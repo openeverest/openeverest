@@ -96,7 +96,7 @@ func TestAssess(t *testing.T) {
 	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
-	before := framework.Capture(ctx, t, cluster, installation.Databases, seeded, cfg.Artifacts)
+	before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
 	res, err := tool.Run(ctx, "assess", "--json")
 	require.NoError(t, err)
 	writeArtifact(t, "assess.json", res.Stdout)
@@ -192,10 +192,7 @@ func TestAssess(t *testing.T) {
 	t.Run("changed nothing", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 		stats := writers.Stop()
-		for key, st := range stats {
-			t.Logf("writer %s: %s", key, st)
-			assert.Empty(t, st.Outages, "%s: assess interrupted the database: %s", key, st.LastError)
-		}
+		framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
 		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll)
 	})

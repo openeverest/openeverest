@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -231,4 +232,34 @@ func VerifyWrites(ctx context.Context, c *Cluster, dbs []*Database, stats map[st
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// OutageBudget is the longest outage a phase may cause a database: 0 for
+// none. A phase that rolls pods budgets by topology, as a single-node
+// database is down while its one pod restarts.
+type OutageBudget func(d *Database) time.Duration
+
+// NoOutage is the budget of a phase that must not interrupt any database.
+func NoOutage(*Database) time.Duration { return 0 }
+
+// CheckOutages logs what each writer saw, and fails tb for each database
+// with an outage longer than its budget. An outage is reported, with its
+// duration, whether or not it is within budget.
+func CheckOutages(tb testing.TB, dbs []*Database, stats map[string]WriterStats, budget OutageBudget) {
+	tb.Helper()
+	for _, d := range dbs {
+		st, ok := stats[d.Key()]
+		if !ok {
+			tb.Errorf("writer %s: no stats", d.Key())
+			continue
+		}
+		tb.Logf("writer %s: %s", d.Key(), st)
+		for _, o := range st.Outages {
+			tb.Logf("writer %s: outage of %s (%d failed writes) from %s", d.Key(),
+				o.Duration.Round(time.Second), o.Failures, o.Start.Format(time.TimeOnly))
+		}
+		if b, longest := budget(d), st.LongestOutage(); len(st.Outages) > 0 && longest > b {
+			tb.Errorf("writer %s: outage of %s, over the budget of %s: %s", d.Key(), longest.Round(time.Second), b, st.LastError)
+		}
+	}
 }

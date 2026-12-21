@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -38,8 +39,12 @@ type Installation struct {
 	BackupStorages []BackupStorage
 	// Databases are the DatabaseClusters.
 	Databases []*Database
+	// Rows are the rows Setup writes to every database once it is ready,
+	// before it backs it up: the on-demand backup (BackupName) holds them,
+	// so a restore of it can be checked against them.
+	Rows Rows
 	// Backups takes an on-demand backup of each database with a
-	// BackupStorage, once it is ready.
+	// BackupStorage, once it is ready and seeded with Rows.
 	Backups bool
 	// Accounts are v1 accounts besides admin, created with everestctl.
 	Accounts []Account
@@ -145,6 +150,7 @@ func DefaultInstallation(cfg *Config) *Installation {
 		monitoring = MonitoringName
 	}
 	return &Installation{
+		Rows: Rows{1: "written-by-v1"},
 		V1: V1Install{
 			Source:          cfg.Source,
 			Version:         cfg.V1Version,
@@ -291,13 +297,17 @@ func (in *Installation) Setup(ctx context.Context, c *Cluster, cfg *Config) erro
 	if err := in.WaitReady(ctx, c, 30*time.Minute); err != nil {
 		return err
 	}
+	w := &Workload{Cluster: c}
+	if err := w.EnsureClients(ctx, in.Databases); err != nil {
+		return err
+	}
+	if err := in.seed(ctx, w); err != nil {
+		return err
+	}
 	if in.Backups {
 		if err := in.backUp(ctx, c, api); err != nil {
 			return err
 		}
-	}
-	if err := (&Workload{Cluster: c}).EnsureClients(ctx, in.Databases); err != nil {
-		return err
 	}
 	Logf("installation ready in %s", time.Since(start).Round(time.Second))
 	return nil
@@ -400,43 +410,152 @@ func BackupName(d *Database) string {
 	return d.Name + "-v1"
 }
 
+// seed writes Rows to every database.
+func (in *Installation) seed(ctx context.Context, w *Workload) error {
+	for _, d := range in.Databases {
+		for id, v := range in.Rows {
+			if err := Eventually(ctx, 5*time.Minute, 5*time.Second, "write to "+d.Key(), func() error {
+				return w.Write(ctx, d, id, v)
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// backupAttempts is how often backUp takes a backup that failed, because
+// the engine was still running another one.
+const backupAttempts = 3
+
+// backUp takes the on-demand backup of every database with a
+// BackupStorage. The engines run one backup at a time, and a v1 schedule
+// may have started one: it waits for those to finish first, and takes a
+// backup again when it fails anyway.
 func (in *Installation) backUp(ctx context.Context, c *Cluster, api *V1API) error {
 	var backed []*Database
 	for _, d := range in.Databases {
-		if d.BackupStorage == "" {
-			continue
+		if d.BackupStorage != "" {
+			backed = append(backed, d)
 		}
-		Logf("backing up %s", d.Key())
-		if err := api.Create(ctx, "/v1/namespaces/"+d.Namespace+"/database-cluster-backups", map[string]any{
-			"apiVersion": DatabaseClusterBackupGVK.GroupVersion().String(),
-			"kind":       DatabaseClusterBackupGVK.Kind,
-			"metadata":   map[string]any{"name": BackupName(d), "namespace": d.Namespace},
-			"spec":       map[string]any{"dbClusterName": d.Name, "backupStorageName": d.BackupStorage},
+	}
+	return parallel(mapSlice(backed, func(d *Database) func() error {
+		return func() error { return backUpOne(ctx, c, api, d) }
+	})...)
+}
+
+func backUpOne(ctx context.Context, c *Cluster, api *V1API, d *Database) error {
+	name := d.Namespace + "/" + BackupName(d)
+	for attempt := 1; ; attempt++ {
+		b, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, BackupName(d))
+		switch {
+		case apierrors.IsNotFound(err):
+			if err := waitNoBackupRunning(ctx, c, d); err != nil {
+				return err
+			}
+			Logf("backing up %s", d.Key())
+			// v1 refuses a backup while another one runs, which one may
+			// have started since.
+			if err := Eventually(ctx, 10*time.Minute, 10*time.Second, "create backup "+name, func() error {
+				err := api.Create(ctx, "/v1/namespaces/"+d.Namespace+"/database-cluster-backups", map[string]any{
+					"apiVersion": DatabaseClusterBackupGVK.GroupVersion().String(),
+					"kind":       DatabaseClusterBackupGVK.Kind,
+					"metadata":   map[string]any{"name": BackupName(d), "namespace": d.Namespace},
+					"spec":       map[string]any{"dbClusterName": d.Name, "backupStorageName": d.BackupStorage},
+				})
+				if err != nil && !strings.Contains(strings.ToLower(err.Error()), "running") {
+					return Permanent(err)
+				}
+				return err
+			}); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case backupState(b) == backupSucceeded:
+			// A reused cluster's.
+			return nil
+		}
+		state, err := waitBackup(ctx, c, d)
+		if err != nil || state == backupSucceeded {
+			return err
+		}
+		if attempt == backupAttempts {
+			return fmt.Errorf("backup %s: %s, %d times", name, state, attempt)
+		}
+		Logf("backup %s: %s; taking it again", name, state)
+		failed := &unstructured.Unstructured{}
+		failed.SetGroupVersionKind(DatabaseClusterBackupGVK)
+		failed.SetNamespace(d.Namespace)
+		failed.SetName(BackupName(d))
+		if err := c.Client.Delete(ctx, failed); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("delete backup %s: %w", name, err)
+		}
+		if err := Eventually(ctx, 5*time.Minute, 5*time.Second, "backup "+name+" deleted", func() error {
+			_, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, BackupName(d))
+			if apierrors.IsNotFound(err) {
+				return nil
+			}
+			return errors.Join(err, errors.New("still there"))
 		}); err != nil {
 			return err
 		}
-		backed = append(backed, d)
 	}
-	return Eventually(ctx, 20*time.Minute, 10*time.Second, "backups succeeded", func() error {
-		var waiting []string
-		for _, d := range backed {
-			b, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, BackupName(d))
-			if err != nil {
-				return err
-			}
-			switch s, _, _ := unstructured.NestedString(b.Object, "status", "state"); s {
-			case "Succeeded":
-			case "Failed", "Error":
-				return fmt.Errorf("backup %s/%s: %s", d.Namespace, BackupName(d), s)
-			default:
-				waiting = append(waiting, fmt.Sprintf("%s/%s is %q", d.Namespace, BackupName(d), s))
-			}
+}
+
+const backupSucceeded = "Succeeded"
+
+func backupState(b *unstructured.Unstructured) string {
+	s, _, _ := unstructured.NestedString(b.Object, "status", "state")
+	return s
+}
+
+func backupDone(state string) bool {
+	return state == backupSucceeded || state == "Failed" || state == "Error"
+}
+
+// waitBackup waits until the on-demand backup of d is done, and returns
+// its state.
+func waitBackup(ctx context.Context, c *Cluster, d *Database) (string, error) {
+	var state string
+	err := Eventually(ctx, 20*time.Minute, 10*time.Second, "backup "+d.Namespace+"/"+BackupName(d), func() error {
+		b, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, BackupName(d))
+		if err != nil {
+			return err
 		}
-		if len(waiting) > 0 {
-			return errors.New(strings.Join(waiting, ", "))
+		if state = backupState(b); !backupDone(state) {
+			return fmt.Errorf("it is %q", state)
 		}
 		return nil
 	})
+	return state, err
+}
+
+// waitNoBackupRunning waits until no backup of d runs, such as one a v1
+// schedule started.
+func waitNoBackupRunning(ctx context.Context, c *Cluster, d *Database) error {
+	return Eventually(ctx, 20*time.Minute, 10*time.Second, "no backup of "+d.Key()+" running", func() error {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(DatabaseClusterBackupGVK.GroupVersion().WithKind(DatabaseClusterBackupGVK.Kind + "List"))
+		if err := c.Client.List(ctx, list, client.InNamespace(d.Namespace)); err != nil {
+			return err
+		}
+		for _, b := range list.Items {
+			cluster, _, _ := unstructured.NestedString(b.Object, "spec", "dbClusterName")
+			if cluster == d.Name && !backupDone(backupState(&b)) {
+				return fmt.Errorf("backup %s is %q", b.GetName(), backupState(&b))
+			}
+		}
+		return nil
+	})
+}
+
+func mapSlice[T, U any](in []T, f func(T) U) []U {
+	out := make([]U, 0, len(in))
+	for _, v := range in {
+		out = append(out, f(v))
+	}
+	return out
 }
 
 func patchConfigMap(ctx context.Context, c client.Client, ns, name string, data map[string]string) error {

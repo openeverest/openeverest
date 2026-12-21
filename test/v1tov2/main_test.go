@@ -15,9 +15,10 @@
 //go:build e2e
 
 // Package v1tov2_test upgrades a real OpenEverest v1 installation to v2
-// with everest-v1-to-v2, on k3d. TestMain builds the installation once
-// (framework.DefaultInstallation), writes a row to each database and
-// records a baseline snapshot; the tests run phases of the tool against it.
+// with everest-v1-to-v2, on kind or k3d. TestMain builds the installation
+// once (framework.DefaultInstallation), which writes rows to each database
+// before backing it up, and records a baseline snapshot; the tests run
+// phases of the tool against it.
 //
 // Run it with `make test-v1-to-v2-e2e`. See framework.Config for the
 // environment variables, e.g. E2E_REUSE_CLUSTER=1 to iterate on a cluster
@@ -48,8 +49,6 @@ var (
 	// before it runs, not against the baseline: a pod that restarted on its
 	// own since setup isn't the phase's doing.
 	baseline *framework.Snapshot
-	// seeded are the rows TestMain writes to every database.
-	seeded = framework.Rows{1: "written-by-v1"}
 )
 
 // suiteTimeout bounds the whole run: the installation takes 15 to 25
@@ -123,16 +122,6 @@ func setUp(ctx context.Context) error {
 	if err := installation.Setup(ctx, cluster, cfg); err != nil {
 		return err
 	}
-	w := &framework.Workload{Cluster: cluster}
-	for _, d := range installation.Databases {
-		for id, v := range seeded {
-			if err := framework.Eventually(ctx, 5*time.Minute, 5*time.Second, "write to "+d.Key(), func() error {
-				return w.Write(ctx, d, id, v)
-			}); err != nil {
-				return err
-			}
-		}
-	}
 	if err := takeBaseline(ctx); err != nil {
 		return err
 	}
@@ -140,7 +129,7 @@ func setUp(ctx context.Context) error {
 }
 
 func takeBaseline(ctx context.Context) error {
-	s, err := framework.TakeSnapshot(ctx, cluster, installation.Databases, seeded)
+	s, err := framework.TakeSnapshot(ctx, cluster, installation.Databases, installation.Rows)
 	if err != nil {
 		return err
 	}

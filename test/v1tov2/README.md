@@ -90,14 +90,14 @@ Drift already tracked (`knownDrift`) is skipped, so that a red lane means new dr
     - `installation.go`: the profiles, and creating them through the v1 API (`v1api.go`).
   - **Workload**:
     - `workload.go`: reading and writing rows with each engine's client, from a client pod per engine and namespace, through the database's Service;
-    - `writer.go`: a writer per database during a phase. Each write has a token unique to the run and the scenario, and is retried on transport errors. An outage is `OutageFailures` failed writes in a row. Every acknowledged write is read back in one query per database.
+    - `writer.go`: a writer per database during a phase. Each write has a token unique to the run and the scenario, and is retried on transport errors. An outage is `OutageFailures` failed writes in a row. Every acknowledged write is read back in one query per database. `CheckOutages` reports each database's outages with their durations, and fails only those over the phase's `OutageBudget` (`NoOutage` for a phase that must not interrupt any).
   - **Checks**:
     - `snapshot.go`: what identifies each database: its custom resource, PVCs, pods and restarts, Services with their ports, annotations and load balancer address, credentials and rows;
     - `objects.go`: every object of the cluster, hashed by part;
     - `checks.go` and `state.go`: comparing them.
   - **Lanes**: `lanes.go`.
   - **Tool**: `tool.go` runs the tool, with a timeout and `FaultEnv` for `EVEREST_V1TOV2_FAULT`.
-- `main_test.go`: `TestMain` checks the lane, sets up the cluster and the installation once for all tests, seeds a row in each database and takes the baseline snapshot. It fails a run in which no test of the lane ran.
+- `main_test.go`: `TestMain` checks the lane, sets up the cluster and the installation once for all tests, and takes the baseline snapshot. It fails a run in which no test of the lane ran. Setup writes `installation.Rows` to every database before its on-demand backup (`framework.BackupName`), so a restore of that backup can be checked against them. It waits for a backup that is already running (a v1 schedule's) to finish first, and takes a backup that failed again.
 - `assess_test.go`: the assess scenarios.
 
 ## Adding a scenario
@@ -113,7 +113,7 @@ func TestSwitch(t *testing.T) {
 	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
-	before := framework.Capture(ctx, t, cluster, installation.Databases, seeded, cfg.Artifacts)
+	before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
 
 	res, err := newTool(t).Run(ctx, "switch", "--namespace", "everest")
 	// For interrupt-resume: RunEnv(ctx, []string{framework.FaultEnv("crash-mid:switch/<step>")}, ...), then Run again.
@@ -122,9 +122,10 @@ func TestSwitch(t *testing.T) {
 
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 	stats := writers.Stop()
-	for key, st := range stats {
-		assert.LessOrEqual(t, st.LongestOutage(), 30*time.Second, key) // the phase's outage budget
-	}
+	// Logs every database's outages; fails those over the phase's budget.
+	framework.CheckOutages(t, installation.Databases, stats, func(d *framework.Database) time.Duration {
+		return 90 * time.Second // a single-node database is down while its pod rolls
+	})
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
 		framework.Allow{Group: "operators.coreos.com", Namespace: "everest", Why: "switch removes v1's OLM subscriptions"},

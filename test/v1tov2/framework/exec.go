@@ -80,8 +80,22 @@ func redact(args []string) []string {
 	return out
 }
 
+// permanentError is an error Eventually doesn't retry.
+type permanentError struct{ error }
+
+func (e permanentError) Unwrap() error { return e.error }
+
+// Permanent wraps err so that Eventually returns it at once.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return permanentError{err}
+}
+
 // Eventually calls fn every interval until it returns nil, and returns
-// fn's last error once timeout has passed or ctx is done.
+// fn's last error once timeout has passed or ctx is done, or at once when
+// fn returns a Permanent error.
 func Eventually(ctx context.Context, timeout, interval time.Duration, what string, fn func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -91,6 +105,9 @@ func Eventually(ctx context.Context, timeout, interval time.Duration, what strin
 		err := fn()
 		if err == nil {
 			return nil
+		}
+		if p := (permanentError{}); errors.As(err, &p) {
+			return fmt.Errorf("%s: %w", what, p.error)
 		}
 		if time.Since(lastLog) > time.Minute {
 			Logf("waiting for %s (%s): %v", what, time.Since(start).Round(time.Second), err)
