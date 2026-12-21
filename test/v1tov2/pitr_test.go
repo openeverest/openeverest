@@ -42,12 +42,9 @@ const (
 	pxcPITRIssue   = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/99"
 )
 
-// pitrMarkers is the writer token of the rows that tell where a
-// point-in-time recovery stopped: m0 written before the handover, m1 after
-// v2's first full backup, and m2 after the recovery target.
-const pitrMarkers = "pitr-markers"
-
-// The markers' sequence numbers.
+// The markers that tell where a point-in-time recovery stopped: m0
+// written before the handover, m1 after v2's first full backup, and m2
+// after the recovery target.
 const (
 	m0 = iota
 	m1
@@ -63,7 +60,7 @@ func writeMarker(ctx context.Context, t *testing.T, d *framework.Database, seq i
 	t.Helper()
 	w := &framework.Workload{Cluster: cluster}
 	require.NoError(t, framework.Eventually(ctx, 2*time.Minute, 5*time.Second, fmt.Sprintf("write marker m%d to %s", seq, d.Key()), func() error {
-		return w.Append(ctx, d, pitrMarkers, seq)
+		return w.WriteMarker(ctx, d, seq)
 	}))
 }
 
@@ -90,11 +87,14 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 			}
 			return nil
 		}
-		if d.Engine == framework.PSMDB {
+		switch d.Engine {
+		case framework.PSMDB:
 			expectFailure(t, psmdbPITRIssue, check)
-			return
+		case framework.PXC:
+			expectFailure(t, pxcPITRIssue, check)
+		case framework.PostgreSQL:
+			assert.NoError(t, check(), d.Key())
 		}
-		assert.NoError(t, check(), d.Key())
 	})
 
 	t.Run("b: a target in the gap never hangs", func(t *testing.T) {
@@ -145,7 +145,7 @@ func shortenOplogSpan(ctx context.Context, t *testing.T, d *framework.Database) 
 				continue
 			}
 			if enabled, _, _ := unstructured.NestedBool(m, "pitr", "enabled"); enabled {
-				if err := unstructured.SetNestedField(m, int64(1), "pitr", "parameters", "oplogSpanMin"); err != nil {
+				if err := unstructured.SetNestedField(m, "1", "pitr", "parameters", "oplogSpanMin"); err != nil {
 					return err
 				}
 				storages[i] = m
@@ -309,7 +309,7 @@ func recoverTo(ctx context.Context, d *framework.Database, target time.Time) err
 	}
 	w := &framework.Workload{Cluster: cluster}
 	return framework.Eventually(ctx, 10*time.Minute, 10*time.Second, "read the markers of "+d.Key(), func() error {
-		seqs, err := w.Sequence(ctx, d, pitrMarkers)
+		seqs, err := w.Markers(ctx, d)
 		if err != nil {
 			return err
 		}
