@@ -489,7 +489,7 @@ func TestCompareSnapshots(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(after)
 			}
-			c := compareSnapshots(before, after)
+			c := compareSnapshots(before, after, nil)
 			assert.Equal(t, tc.problems, c.problems)
 			assert.Equal(t, tc.notes, c.notes)
 			assert.Equal(t, tc.replaced, c.replaced)
@@ -510,15 +510,19 @@ func TestCompareSnapshotsPMMToken(t *testing.T) {
 		before := &state.Snapshot{Credentials: map[string]map[string]string{"users": {"root": "h1", token[0]: "h2"}}}
 		after := &state.Snapshot{Credentials: map[string]map[string]string{"users": {"root": "h1"}}}
 
-		c := compareSnapshots(before, after, pmmTokenKeys(engine)...)
+		droppable := map[string][]string{"users": token}
+		c := compareSnapshots(before, after, droppable)
 		assert.Empty(t, c.problems, "%s: monitoring dropped", engine)
 		assert.Equal(t, []string{"the provider removed key " + token[0] + " from Secret users: the database is unmonitored under v2"}, c.notes)
 
-		c = compareSnapshots(before, after)
+		c = compareSnapshots(before, after, nil)
 		assert.Equal(t, []string{"Secret users lost key " + token[0]}, c.problems, "%s: monitoring kept", engine)
 
+		c = compareSnapshots(before, after, map[string][]string{"other": token})
+		assert.Equal(t, []string{"Secret users lost key " + token[0]}, c.problems, "%s: the token may go from the users Secret only", engine)
+
 		delete(after.Credentials["users"], "root")
-		c = compareSnapshots(before, after, pmmTokenKeys(engine)...)
+		c = compareSnapshots(before, after, droppable)
 		assert.Equal(t, []string{"Secret users lost key root"}, c.problems, "%s: another key lost", engine)
 	}
 	assert.Empty(t, pmmTokenKeys(inventory.EnginePostgreSQL), "PG's token is in a Secret of its own, not among the credentials")
@@ -1107,4 +1111,22 @@ func TestAdmissionDryRunsTheHandover(t *testing.T) {
 			assert.Empty(t, got.GetOwnerReferences())
 		})
 	}
+}
+
+// TestUsersSecret: the PMM token may go from the Secret the custom
+// resource names for its users, or the operator's default, only.
+func TestUsersSecret(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	cr := newCR("orders")
+	assert.Equal(t, "everest-secrets-orders", d.usersSecret(cr))
+	unstructured.RemoveNestedField(cr.Object, "spec", "secrets", "users")
+	assert.Equal(t, "orders-secrets", d.usersSecret(cr), "the operator's default")
+
+	d.Plan.Engine = "pxc"
+	require.NoError(t, unstructured.SetNestedField(cr.Object, "pxc-users", "spec", "secretsName"))
+	assert.Equal(t, "pxc-users", d.usersSecret(cr))
+	d.Plan.Engine = "postgresql"
+	assert.Empty(t, d.usersSecret(cr), "PG's users each have a Secret, without the token")
 }

@@ -225,9 +225,11 @@ func (a *adoption) handover(ctx context.Context, sc *steps.Context) error {
 }
 
 // recordHandover records when the cluster was handed over: at, the API
-// server's time of the patch of the custom resource, or of the provider's
-// apply when the provider took the cluster over first, or, when the server
-// recorded neither, when the Instance was created, which is no later. Never the tool's clock,
+// server's time of the patch of the custom resource, or, when the server
+// recorded none, as when the provider took the cluster over first, when
+// the Instance was created, which is no later. Not the time of the
+// provider's apply: the server moves it at each apply that changes a
+// field. Never the tool's clock,
 // which may be off. A resumed handover keeps the time recorded first.
 func (a *adoption) recordHandover(ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, at time.Time) error {
 	if at.IsZero() {
@@ -247,8 +249,8 @@ func (a *adoption) recordHandover(ctx context.Context, sc *steps.Context, in *un
 const handoverFieldManager = "everest-v1-to-v2-adopt"
 
 // handOver makes the Instance in the controller of the object ref, and
-// returns when the API server recorded the handover patch, or, when the
-// provider took the object over first, its apply: zero for neither.
+// returns when the API server recorded the handover patch: zero when it
+// records none, as when the provider took the object over first.
 func (a *adoption) handOver(
 	ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, ref kube.ObjRef,
 ) (time.Time, error) {
@@ -265,10 +267,7 @@ func (a *adoption) handOver(
 		if owner := metav1.GetControllerOf(obj); owner != nil {
 			if owner.UID == in.GetUID() {
 				sc.Out.Actionf("%s %s is controlled by the Instance already", ref.Kind, ref.Key())
-				if at := managedAt(obj); !at.IsZero() {
-					return at, nil
-				}
-				return appliedAt(obj, providerFieldManager(a.db)), nil
+				return managedAt(obj), nil
 			}
 			return time.Time{}, fmt.Errorf("%s %s is controlled by %s %s (uid %s): it isn't handed over to the Instance",
 				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
@@ -304,27 +303,6 @@ func managedAt(obj *unstructured.Unstructured) time.Time {
 		}
 	}
 	return at
-}
-
-// appliedAt returns when the API server recorded the apply of manager
-// that made it own obj's owner references, zero for none: the provider's
-// takeover, when it set the controller before the handover did.
-func appliedAt(obj *unstructured.Unstructured, manager string) time.Time {
-	for _, f := range obj.GetManagedFields() {
-		if f.Manager != manager || f.Operation != metav1.ManagedFieldsOperationApply || f.Subresource != "" || f.Time == nil || f.FieldsV1 == nil {
-			continue
-		}
-		var set map[string]any
-		if err := json.Unmarshal(f.FieldsV1.GetRawBytes(), &set); err != nil {
-			continue
-		}
-		if meta, ok := set["f:metadata"].(map[string]any); ok {
-			if _, ok := meta["f:ownerReferences"]; ok {
-				return f.Time.Time
-			}
-		}
-	}
-	return time.Time{}
 }
 
 // ownerPatch returns the JSON patch that makes the Instance in the

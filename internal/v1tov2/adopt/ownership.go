@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
@@ -273,14 +274,33 @@ func merge(dst, src map[string]any) {
 // custom resource cr, once the provider applied the Instance in, as when
 // its field manager isn't the one adopt gave them to: the operator then
 // rolls the pods once more, which beats a cluster left with v1's backups
-// or a PMM client v2 doesn't configure. It reports whether it removed
-// any.
+// or a PMM client v2 doesn't configure. A field the provider's field
+// manager owns is the provider's to render, not a leftover: the plan
+// predicted wrong. It removes them once per database, so that it never
+// fights the provider. It reports whether it removed any.
 func (a *adoption) removeLeftovers(ctx context.Context, sc *steps.Context, in, cr *unstructured.Unstructured) (bool, error) {
 	if !synced(in) {
 		return false, nil
 	}
 	ops, why := v1FieldOps(cr, a.db.Plan.StripPaths, a.db.pmmOff())
+	manager := providerFieldManager(a.db)
+	var keep []patchOp
+	var said []string
+	for i, op := range ops {
+		if !ownedBy(cr, manager, op.Path) {
+			keep = append(keep, op)
+			said = append(said, why[i])
+		}
+	}
+	ops, why = keep, said
 	if len(ops) == 0 {
+		return false, nil
+	}
+	p, err := sc.Progress.Load(ctx)
+	if err != nil {
+		return false, err
+	}
+	if dp := p.Database(a.db.Plan.Namespace, a.db.Plan.Name); dp != nil && dp.LeftoversRemoved {
 		return false, nil
 	}
 	raw, err := json.Marshal(append(guardOps(cr), ops...))
@@ -293,8 +313,41 @@ func (a *adoption) removeLeftovers(ctx context.Context, sc *steps.Context, in, c
 		}
 		return false, fmt.Errorf("remove the v1 fields the provider left on %s %s: %w", cr.GetKind(), a.db.Key(), err)
 	}
+	if err := updateDatabase(ctx, sc, a.db, func(dp *state.DatabaseProgress, _ *state.Progress) {
+		dp.LeftoversRemoved = true
+	}); err != nil {
+		return false, err
+	}
 	for _, w := range why {
-		sc.Out.Actionf("warning: %s %s: %s outlived the provider's apply; adopt removed it, and the pods roll once more", cr.GetKind(), a.db.Key(), w)
+		msg := fmt.Sprintf("%s %s: %s outlived the provider's apply (field manager %s); adopt removed it, and the pods rolled once more",
+			cr.GetKind(), a.db.Key(), w, manager,
+		)
+		sc.Out.Actionf("warning: %s", msg)
+		a.res.notef("%s", msg)
 	}
 	return true, nil
+}
+
+// ownedBy reports whether manager owns the field at the JSON pointer p of
+// obj, or a field it holds.
+func ownedBy(obj *unstructured.Unstructured, manager, p string) bool {
+	for _, e := range obj.GetManagedFields() {
+		if e.Manager != manager || e.FieldsV1 == nil {
+			continue
+		}
+		var set map[string]any
+		if err := json.Unmarshal(e.FieldsV1.GetRawBytes(), &set); err != nil {
+			continue
+		}
+		node, found := set, true
+		for _, k := range fieldKeys(p) {
+			if node, found = node[k].(map[string]any); !found {
+				break
+			}
+		}
+		if found {
+			return true
+		}
+	}
+	return false
 }

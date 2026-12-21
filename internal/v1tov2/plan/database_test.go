@@ -65,6 +65,10 @@ func TestStripPaths(t *testing.T) {
 	t.Parallel()
 	disabled := backupOn("s3-a", true, true)
 	disabled.Spec.Backup.Enabled = false
+	// A schedule turned off: PSMDB's provider renders it, as a disabled
+	// task; PXC's doesn't.
+	scheduleOff := backupOn("s3-a", true, true)
+	scheduleOff.Spec.Backup.Storages[0].Schedules[0].Enabled = false
 
 	tests := []struct {
 		name   string
@@ -99,6 +103,14 @@ func TestStripPaths(t *testing.T) {
 		{
 			name: "psmdb without point-in-time recovery", engine: inventory.EnginePSMDB, inst: backupOn("s3-a", true, false),
 			want: []string{"/spec/backup/storages/s3-b", "/spec/backup/pitr/enabled"},
+		},
+		{
+			name: "pxc with its schedule off", engine: inventory.EnginePXC, inst: scheduleOff,
+			want: []string{"/spec/backup/storages/s3-b", "/spec/backup/schedule"},
+		},
+		{
+			name: "psmdb with its schedule off", engine: inventory.EnginePSMDB, inst: scheduleOff,
+			want: []string{"/spec/backup/storages/s3-b"},
 		},
 		{
 			name: "postgresql keeps its repositories", engine: inventory.EnginePostgreSQL, inst: &corev1alpha1.Instance{},

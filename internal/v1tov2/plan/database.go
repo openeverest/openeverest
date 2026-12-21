@@ -117,7 +117,7 @@ func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *co
 	if !ok {
 		return nil
 	}
-	storages, schedules, pitr := renderedBackup(inst)
+	storages, schedules, pitr := renderedBackup(engine, inst)
 	var paths []string
 	if storages == nil {
 		paths = append(paths, bp.storages)
@@ -146,10 +146,12 @@ func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *co
 	})
 }
 
-// renderedBackup returns the backup configuration the provider renders
-// for inst: the names of its storages, nil for none, and whether it has a
-// schedule and point-in-time recovery.
-func renderedBackup(inst *corev1alpha1.Instance) ([]string, bool, bool) {
+// renderedBackup returns the backup configuration the provider of engine
+// renders for inst: the names of its storages, nil for none, and whether
+// it has a schedule and point-in-time recovery. PSMDB's provider renders
+// a disabled schedule too, as a disabled task, so that turning it off
+// keeps it; PXC's renders only the enabled ones.
+func renderedBackup(engine inventory.Engine, inst *corev1alpha1.Instance) ([]string, bool, bool) {
 	if inst == nil || inst.Spec.Backup == nil || !inst.Spec.Backup.Enabled {
 		return nil, false, false
 	}
@@ -157,7 +159,9 @@ func renderedBackup(inst *corev1alpha1.Instance) ([]string, bool, bool) {
 	schedules, pitr := false, false
 	for _, s := range inst.Spec.Backup.Storages {
 		storages = append(storages, s.StorageRef.Name)
-		schedules = schedules || slices.ContainsFunc(s.Schedules, func(s corev1alpha1.InstanceBackupSchedule) bool { return s.Enabled })
+		schedules = schedules || slices.ContainsFunc(s.Schedules, func(s corev1alpha1.InstanceBackupSchedule) bool {
+			return s.Enabled || engine == inventory.EnginePSMDB
+		})
 		pitr = pitr || (s.PITR != nil && s.PITR.Enabled)
 	}
 	return storages, schedules, pitr

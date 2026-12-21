@@ -51,11 +51,11 @@ func (a *adoption) verify(ctx context.Context, sc *steps.Context) error {
 	if err != nil {
 		return err
 	}
-	var droppable []string
-	if a.db.pmmOff() {
-		droppable = pmmTokenKeys(a.db.Engine())
+	droppable, err := a.droppableKeys(ctx, sc)
+	if err != nil {
+		return err
 	}
-	c := compareSnapshots(before, after, droppable...)
+	c := compareSnapshots(before, after, droppable)
 	if len(after.Pods) == 0 && len(before.Pods) > 0 {
 		c.problems = append(c.problems, fmt.Sprintf("no pod of %s runs", a.db.Key()))
 	}
@@ -182,6 +182,21 @@ type comparison struct {
 	restarted []string
 }
 
+// droppableKeys returns the keys a credentials Secret of the database may
+// lose, by Secret: the PMM token of the users Secret, which the provider
+// removes when the database is unmonitored under v2.
+func (a *adoption) droppableKeys(ctx context.Context, sc *steps.Context) (map[string][]string, error) {
+	keys := pmmTokenKeys(a.db.Engine())
+	if len(keys) == 0 || !a.db.pmmOff() {
+		return make(map[string][]string), nil
+	}
+	cr, err := a.db.cr(ctx, sc.Client)
+	if err != nil {
+		return nil, err
+	}
+	return map[string][]string{a.db.usersSecret(cr): keys}, nil
+}
+
 // pmmTokenKeys are the keys of the users Secret of engine that hold the
 // PMM server's token, which the provider removes from an unmonitored
 // database's Secret, so that no stale credential of PMM lingers there.
@@ -200,9 +215,10 @@ func pmmTokenKeys(engine inventory.Engine) []string {
 }
 
 // compareSnapshots compares the snapshot of a database before adoption, b,
-// with the one after, a. A credentials Secret may lose only the keys of
-// droppable: the PMM token, when the database is unmonitored under v2.
-func compareSnapshots(b, a *state.Snapshot, droppable ...string) comparison {
+// with the one after, a. A credentials Secret may lose only the keys
+// droppable lists for it: the PMM token of the users Secret, when the
+// database is unmonitored under v2.
+func compareSnapshots(b, a *state.Snapshot, droppable map[string][]string) comparison {
 	var c comparison
 	if b.CR.UID != a.CR.UID {
 		c.problems = append(c.problems, fmt.Sprintf("the %s was re-created (uid %s, was %s)", b.CR.Kind, a.CR.UID, b.CR.UID))
@@ -216,7 +232,7 @@ func compareSnapshots(b, a *state.Snapshot, droppable ...string) comparison {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(b.Credentials)) {
-		c.compareSecret(name, b.Credentials[name], a.Credentials, droppable)
+		c.compareSecret(name, b.Credentials[name], a.Credentials, droppable[name])
 	}
 	c.comparePods(b.Pods, a.Pods)
 	return c

@@ -163,7 +163,10 @@ type DatabaseProgress struct {
 	// recovers to no point in time between the two.
 	HandoverAt      *metav1.Time `json:"handoverAt,omitempty"`
 	FirstV2BackupAt *metav1.Time `json:"firstV2BackupAt,omitempty"`
-	Error           string       `json:"error,omitempty"`
+	// LeftoversRemoved records that adopt removed v1 fields the
+	// provider's apply left on the custom resource: it does so once.
+	LeftoversRemoved bool   `json:"leftoversRemoved,omitempty"`
+	Error            string `json:"error,omitempty"`
 }
 
 // Key returns namespace/name.

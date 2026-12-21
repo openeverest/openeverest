@@ -64,6 +64,22 @@ func (d *Database) cr(ctx context.Context, c client.Reader) (*unstructured.Unstr
 	return cr, nil
 }
 
+// usersSecret returns the name of the Secret of the cluster cr of d that
+// holds its system users, and the PMM token: empty for PostgreSQL, whose
+// users each have a Secret.
+func (d *Database) usersSecret(cr *unstructured.Unstructured) string {
+	var s string
+	switch d.Engine() {
+	case inventory.EnginePXC:
+		s, _, _ = unstructured.NestedString(cr.Object, "spec", "secretsName")
+	case inventory.EnginePSMDB:
+		s, _, _ = unstructured.NestedString(cr.Object, "spec", "secrets", "users")
+	case inventory.EnginePostgreSQL:
+		return ""
+	}
+	return cmp.Or(s, d.Plan.Name+"-secrets")
+}
+
 // credentialSecrets returns the names of the Secrets that hold the
 // credentials and the keys of the cluster cr of d: those its custom resource
 // names, with the operator's defaults, the PostgreSQL users' Secrets, and
@@ -78,13 +94,13 @@ func (d *Database) credentialSecrets(ctx context.Context, c client.Reader, cr *u
 	switch d.Engine() {
 	case inventory.EnginePXC:
 		names = append(names,
-			cmp.Or(str("spec", "secretsName"), name+"-secrets"),
+			d.usersSecret(cr),
 			cmp.Or(str("spec", "sslSecretName"), name+"-ssl"),
 			cmp.Or(str("spec", "sslInternalSecretName"), name+"-ssl-internal"),
 		)
 	case inventory.EnginePSMDB:
 		names = append(names,
-			cmp.Or(str("spec", "secrets", "users"), name+"-secrets"),
+			d.usersSecret(cr),
 			cmp.Or(str("spec", "secrets", "keyFile"), name+"-mongodb-keyfile"),
 			cmp.Or(str("spec", "secrets", "encryptionKey"), name+"-mongodb-encryption-key"),
 			cmp.Or(str("spec", "secrets", "ssl"), name+"-ssl"),

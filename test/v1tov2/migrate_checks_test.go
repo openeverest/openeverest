@@ -294,7 +294,8 @@ func verifyWrites(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, others, stats))
 	for _, d := range pg {
 		expectFailure(t, pgSchemaIssue, errSchema, func() error {
-			missing, misplaced := shadowedWrites(ctx, t, d, stats[d.Key()])
+			st := stats[d.Key()]
+			missing, misplaced, shadowed := shadowedWrites(ctx, t, d, st)
 			err := framework.VerifyWrites(ctx, cluster, []*framework.Database{d}, stats)
 			if err == nil && len(misplaced) == 0 {
 				return nil
@@ -309,21 +310,29 @@ func verifyWrites(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 				}
 				return errors.New(msg)
 			}
-			// Every write read as lost is in public, where it was written.
-			return fmt.Errorf("%w: %w", errSchema, err)
+			// #152 only when the writes read as lost are exactly those in
+			// public, where they were written, shadowed by the user's
+			// schema: any other failure, as a wrong value, is a failure.
+			if len(shadowed) > 0 && err != nil && err.Error() == fmt.Sprintf("%s lost %d of %d acknowledged writes of %s: %v",
+				d.Key(), len(shadowed), len(st.Acknowledged), st.Token, shadowed,
+			) {
+				return fmt.Errorf("%w: %w", errSchema, err)
+			}
+			return err
 		})
 	}
 }
 
 // shadowedWrites finds, in every schema of d's database, the writes of
 // st, and logs how many each schema holds. It returns those in no schema,
-// and those in a schema the writer never targeted: the writer creates
+// those in a schema the writer never targeted, and those in public that
+// the user's schema shadows, which a read without a schema misses: the writer creates
 // e2e_w unqualified, so it writes to public until the user has a schema
 // of its own (provider-percona-postgresql#152), and to that schema from
 // then on. A write in another schema, in both, after the first one in
 // the user's schema but only in public, or before it but only in the
 // user's schema, is misplaced.
-func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st framework.WriterStats) ([]int, []int) {
+func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st framework.WriterStats) ([]int, []int, []int) {
 	t.Helper()
 	creds, err := (&framework.Workload{Cluster: cluster}).Credentials(ctx, d)
 	require.NoError(t, err)
@@ -349,7 +358,7 @@ func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st
 			first = seq
 		}
 	}
-	var missing, misplaced []int
+	var missing, misplaced, shadowed []int
 	for _, seq := range st.Acknowledged {
 		schemas := in[seq]
 		want := "public"
@@ -361,7 +370,9 @@ func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st
 			missing = append(missing, seq)
 		case len(schemas) > 1 || schemas[0] != want:
 			misplaced = append(misplaced, seq)
+		case first >= 0 && want == "public":
+			shadowed = append(shadowed, seq)
 		}
 	}
-	return missing, misplaced
+	return missing, misplaced, shadowed
 }

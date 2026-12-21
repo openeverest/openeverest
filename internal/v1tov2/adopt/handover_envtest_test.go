@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
@@ -77,7 +79,13 @@ func TestHandoverRollsOnce(t *testing.T) {
 				ns := kubetest.Namespace(t, c)
 				d, ref := pxcAdoption(ctx, t, c, ns)
 				var out bytes.Buffer
-				sc := &steps.Context{Client: c, Out: steps.NewPrinter(&out, false, nil)}
+				store := state.NewStore(c, ns)
+				_, err := store.Update(ctx, func(p *state.Progress) error {
+					p.MigrationID, p.State = migration, state.StateAdopting
+					return nil
+				})
+				require.NoError(t, err)
+				sc := &steps.Context{Client: c, Progress: store, Out: steps.NewPrinter(&out, false, nil)}
 				a := &adoption{db: d, opts: testOptions(), res: &Result{}}
 
 				before := generation(ctx, t, c, ns)
@@ -86,17 +94,21 @@ func TestHandoverRollsOnce(t *testing.T) {
 				assert.Contains(t, out.String(), "give /spec/pmm/enabled (set to false: the database isn't monitored under v2) to provider-percona-xtradb-cluster")
 
 				in := instanceStandIn(ctx, t, c, ns)
-				apply := func() { providerApply(ctx, t, c, ns, in, pitr.rendered) }
+				apply := func() { providerApply(ctx, t, c, ns, in, pitr.rendered, "v2") }
 				if order.providerFirst {
 					apply()
 				}
 				at, err := a.handOver(ctx, sc, in, ref)
 				require.NoError(t, err)
-				assert.False(t, at.IsZero(), "the handover time is the server's")
+				require.NoError(t, a.recordHandover(ctx, sc, in, at))
+				require.NotNil(t, a.res.HandoverAt)
+				recorded := *a.res.HandoverAt
 				if order.providerFirst {
 					assert.Contains(t, out.String(), "is controlled by the Instance already")
-					assert.Equal(t, appliedAt(pxc(ctx, t, c, ns), providerFieldManager(d)), at, "the handover time is the provider's takeover")
+					assert.True(t, at.IsZero(), "no handover patch")
+					assert.True(t, recorded.Equal(&metav1.Time{Time: in.GetCreationTimestamp().Time}), "the Instance's creation, which is no later than the provider's takeover")
 				} else {
+					assert.False(t, at.IsZero(), "the handover time is the server's")
 					assert.Equal(t, before, generation(ctx, t, c, ns), "the handover changes no spec")
 					apply()
 				}
@@ -117,6 +129,17 @@ func TestHandoverRollsOnce(t *testing.T) {
 				owner := metav1.GetControllerOf(cr)
 				require.NotNil(t, owner)
 				assert.Equal(t, in.GetUID(), owner.UID)
+
+				// A resume after the provider applied a change, a second
+				// later: the server moves the provider's managed fields'
+				// time, not the handover's.
+				time.Sleep(1100 * time.Millisecond)
+				providerApply(ctx, t, c, ns, in, pitr.rendered, "v2-again")
+				again, err := a.handOver(ctx, sc, in, ref)
+				require.NoError(t, err)
+				assert.False(t, again.After(at), "the handover time doesn't move")
+				require.NoError(t, a.recordHandover(ctx, sc, in, again))
+				assert.True(t, recorded.Equal(a.res.HandoverAt), "the recorded handover time doesn't move")
 			})
 		}
 	}
@@ -173,16 +196,17 @@ func instanceStandIn(ctx context.Context, t *testing.T, c client.Client, ns stri
 	in.SetNamespace(ns)
 	in.SetName("orders")
 	in.SetUID(cm.GetUID())
+	in.SetCreationTimestamp(cm.GetCreationTimestamp())
 	return in
 }
 
 // providerApply applies what the PXC provider renders for the Instance in:
 // its controller reference, its labels, its storage and pitr, and no PMM.
-func providerApply(ctx context.Context, t *testing.T, c client.Client, ns string, in *unstructured.Unstructured, pitr map[string]any) {
+func providerApply(ctx context.Context, t *testing.T, c client.Client, ns string, in *unstructured.Unstructured, pitr map[string]any, label string) {
 	t.Helper()
 	ref := controllerRef(in)
 	obj := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
-		"pxc": map[string]any{"labels": map[string]any{"app.kubernetes.io/managed-by": "openeverest"}},
+		"pxc": map[string]any{"labels": map[string]any{"app.kubernetes.io/managed-by": label}},
 		"backup": map[string]any{
 			"pitr":     pitr,
 			"storages": map[string]any{"s3-main": map[string]any{"type": "s3", "s3": map[string]any{"bucket": "b/orders"}}},

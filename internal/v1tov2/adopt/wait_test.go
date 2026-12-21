@@ -15,6 +15,7 @@
 package adopt
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -26,8 +27,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
@@ -219,51 +222,158 @@ func TestShorten(t *testing.T) {
 }
 
 // TestWaitReadyRemovesLeftovers checks the wait removes the v1 fields the
-// provider's apply left, as when it applies under another field manager,
-// once the provider has applied the Instance: never before.
+// provider's apply left, as when it applies under another field manager:
+// once the provider has applied the Instance's generation, never before,
+// once per database, with a note; and it waits for the cluster to settle
+// again after.
 func TestWaitReadyRemovesLeftovers(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name   string
 		synced string
+		// stale is how many generations the Synced condition lags.
+		stale   int64
+		already bool
+		removed bool
 	}{
-		{name: "the provider applied", synced: "True"},
+		{name: "the provider applied", synced: "True", removed: true},
 		{name: "the provider didn't apply yet", synced: "False"},
+		{name: "the provider applied an earlier generation", synced: "True", stale: 1},
+		{name: "removed once already", synced: "True", already: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			d := newDatabase("orders")
-			c := adoptionCluster(t, d)
+			instanceReads := 0
+			c := interceptor.NewClient(adoptionCluster(t, d), interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if u, ok := obj.(*unstructured.Unstructured); ok && u.GroupVersionKind() == InstanceGVK() {
+						instanceReads++
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			})
 			sc, out := newContext(t, c)
 			require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
+			if tc.already {
+				require.NoError(t, updateDatabase(t.Context(), sc, d, func(dp *state.DatabaseProgress, _ *state.Progress) {
+					dp.LeftoversRemoved = true
+				}))
+			}
 			settled().apply(t, c)
 			in, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "orders")
 			require.NoError(t, err)
 			conds, _, _ := unstructured.NestedSlice(in.Object, "status", "conditions")
 			conds = append(conds, map[string]any{
-				"type": "Synced", "status": tc.synced, "reason": "Synced", "observedGeneration": in.GetGeneration(),
+				"type": "Synced", "status": tc.synced, "reason": "Synced", "observedGeneration": in.GetGeneration() - tc.stale,
 				"lastTransitionTime": "2026-12-14T18:00:00Z",
 			})
 			require.NoError(t, unstructured.SetNestedSlice(in.Object, conds, "status", "conditions"))
 			require.NoError(t, c.Update(t.Context(), in))
 
-			a := &adoption{db: d, opts: testOptions(), res: &Result{}}
-			a.opts.Timeout = 300 * time.Millisecond
-			_ = a.waitReady(t.Context(), sc)
+			res := &Result{}
+			a := &adoption{db: d, opts: testOptions(), res: res}
+			a.opts.Timeout = time.Second
+			instanceReads = 0
+			require.NoError(t, a.waitReady(t.Context(), sc))
 
 			cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
 			require.NoError(t, err)
 			_, hasStorages, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "storages")
 			enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled")
-			if tc.synced == "True" {
-				assert.False(t, hasStorages, "v1's storages are removed")
-				assert.False(t, enabled, "PMM is off")
-				assert.Contains(t, out.String(), "warning: PerconaServerMongoDB db-a/orders: /spec/backup/storages outlived the provider's apply")
+			p, err := sc.Progress.Load(t.Context())
+			require.NoError(t, err)
+			if !tc.removed {
+				assert.True(t, hasStorages, "left to the provider's apply")
+				assert.True(t, enabled, "left to the provider's apply")
+				assert.Empty(t, res.Notes)
+				assert.Equal(t, a.opts.StablePolls, instanceReads, "settled from the first poll")
 				return
 			}
-			assert.True(t, hasStorages, "left to the provider's apply")
-			assert.True(t, enabled, "left to the provider's apply")
+			assert.False(t, hasStorages, "v1's storages are removed")
+			assert.False(t, enabled, "PMM is off")
+			want := "PerconaServerMongoDB db-a/orders: /spec/backup/storages outlived the provider's apply " +
+				"(field manager provider-percona-server-mongodb); adopt removed it, and the pods rolled once more"
+			assert.Contains(t, res.Notes, want, "the report and status show the second roll")
+			assert.Contains(t, out.String(), "warning: "+want)
+			assert.True(t, p.Database(testNS, "orders").LeftoversRemoved, "recorded, so that a resume doesn't remove them again")
+			assert.Equal(t, a.opts.StablePolls+1, instanceReads, "the poll that removes them doesn't count towards the settled ones")
 		})
 	}
+}
+
+// TestRemoveLeftoversSkipsTheProvidersFields: a field the provider's field
+// manager owns is the provider's to render, as PSMDB's disabled schedules,
+// whatever the plan predicted.
+func TestRemoveLeftoversSkipsTheProvidersFields(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	sc, _ := newContext(t, c)
+	in := syncedInstance(t)
+	cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+	require.NoError(t, err)
+	cr.SetManagedFields([]metav1.ManagedFieldsEntry{{
+		Manager: "provider-percona-server-mongodb", Operation: metav1.ManagedFieldsOperationApply, APIVersion: "psmdb.percona.com/v1",
+		FieldsType: "FieldsV1", FieldsV1: metav1.NewFieldsV1(`{"f:spec":{"f:backup":{"f:storages":{"f:s3-main":{"f:type":{}}},"f:pitr":{"f:enabled":{}}}}}`),
+	}})
+	a := &adoption{db: d, opts: testOptions(), res: &Result{}}
+
+	removed, err := a.removeLeftovers(t.Context(), sc, in, cr)
+	require.NoError(t, err)
+	assert.True(t, removed, "PMM, which the provider doesn't own, goes")
+	cr, err = kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+	require.NoError(t, err)
+	_, has, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "storages")
+	assert.True(t, has, "the provider renders the storages")
+	_, has, _ = unstructured.NestedMap(cr.Object, "spec", "backup", "pitr")
+	assert.True(t, has, "the provider renders the PITR")
+	enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled")
+	assert.False(t, enabled)
+	assert.Len(t, a.res.Notes, 1)
+}
+
+// TestRemoveLeftoversGuardsTheCluster: the removal is a patch of the
+// cluster as read, which fails, to be read again, once it changed.
+func TestRemoveLeftoversGuardsTheCluster(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	sc, _ := newContext(t, c)
+	stale, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+	require.NoError(t, err)
+	cur := stale.DeepCopy()
+	cur.SetLabels(map[string]string{"changed": "yes"})
+	require.NoError(t, c.Update(t.Context(), cur))
+	a := &adoption{db: d, opts: testOptions(), res: &Result{}}
+
+	// The API server answers Invalid, which waits for the next poll; the
+	// fake client, a plain error, which the wait retries as well.
+	removed, err := a.removeLeftovers(t.Context(), sc, syncedInstance(t), stale)
+	if err != nil {
+		require.ErrorContains(t, err, "testing value /metadata/resourceVersion failed")
+	}
+	assert.False(t, removed)
+	cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+	require.NoError(t, err)
+	_, has, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "storages")
+	assert.True(t, has, "nothing removed from a cluster that changed since it was read")
+	p, err := sc.Progress.Load(t.Context())
+	require.NoError(t, err)
+	if dp := p.Database(testNS, "orders"); dp != nil {
+		assert.False(t, dp.LeftoversRemoved)
+	}
+}
+
+// syncedInstance returns an Instance the provider applied.
+func syncedInstance(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	in := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"conditions": []any{map[string]any{
+		"type": "Synced", "status": "True", "reason": "Synced", "observedGeneration": int64(1), "lastTransitionTime": "2026-12-14T18:00:00Z",
+	}}}}}
+	in.SetGeneration(1)
+	return in
 }
