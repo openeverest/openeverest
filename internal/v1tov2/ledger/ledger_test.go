@@ -137,6 +137,15 @@ func TestActions(t *testing.T) {
 		return planfile.Action{}
 	}
 	steps := func(a planfile.Action) string { return a.Phase + "/" + a.Step + " " + string(a.Verb) }
+	all := func(name string) string {
+		var out []string
+		for _, a := range actions {
+			if a.Object.Kind+" "+a.Object.Key() == name {
+				out = append(out, steps(a))
+			}
+		}
+		return strings.Join(out, ", ")
+	}
 
 	assert.Equal(t, "switch/freeze-v1 delete", steps(by("ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration")))
 	assert.Equal(t, "switch/freeze-v1 scale", steps(by("Deployment everest-system/everest-operator")))
@@ -172,14 +181,18 @@ func TestActions(t *testing.T) {
 	)
 	assert.Equal(t, "switch/remove-v1-release delete", steps(by("Secret everest-system/sh.helm.release.v1.everest.v1")))
 	assert.Equal(t, "switch/detach strip", steps(by("DatabaseCluster everest/mig-pxc")), "first acted on at detach")
-	assert.Equal(t, "finalize/strip-finalizers strip", steps(by("BackupStorage everest/mig-s3")))
+	assert.Equal(t, "finalize/strip-finalizers strip, finalize/delete-v1-objects delete", all("BackupStorage everest/mig-s3"),
+		"an object is listed at each step that acts on it, deleted last",
+	)
+	assert.Equal(t, "switch/freeze-v1 scale, switch/remove-v1-release delete", all("Deployment everest-system/everest-operator"))
+	assert.Equal(t, "finalize/cleanup delete", all("Secret everest-system/everest-v1-to-v2-export-*"))
 
 	seen := make(map[string]bool)
 	last := -1
 	order := append(SwitchSteps(), FinalizeSteps()...)
 	for _, a := range actions {
-		key := a.Phase + "/" + a.Object.Kind + "/" + a.Object.Key()
-		assert.False(t, seen[key], "%s is listed once per phase", key)
+		key := a.Step + "/" + a.Object.Kind + "/" + a.Object.Key()
+		assert.False(t, seen[key], "%s is listed once per step", key)
 		seen[key] = true
 		i := indexOf(order, a.Step)
 		require.GreaterOrEqual(t, i, 0, "step %s", a.Step)

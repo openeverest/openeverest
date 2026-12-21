@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -55,6 +56,8 @@ const (
 	StepStripFinalizers = "strip-finalizers"
 	StepDeleteV1Objects = "delete-v1-objects"
 	StepDeleteV1CRDs    = "delete-v1-crds"
+	StepRemoveOLMCRDs   = "remove-olm-crds"
+	StepCleanup         = "cleanup"
 )
 
 // SwitchSteps returns the steps of switch, in order. switchover consumes
@@ -70,7 +73,7 @@ func SwitchSteps() []string {
 // FinalizeSteps returns the steps of finalize that change something, in
 // order.
 func FinalizeSteps() []string {
-	return []string{StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1CRDs}
+	return []string{StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1CRDs, StepRemoveOLMCRDs, StepCleanup}
 }
 
 // pmmExtension is the extension of monitoring-pmm, installed after the
@@ -141,9 +144,9 @@ type ActionsInput struct {
 }
 
 // Actions returns, in order, what switch and finalize do to each object:
-// the reviewable stand-in for a dry run of those phases. Each object is
-// listed once per phase, at the first step that acts on it. switchover
-// consumes it: its steps act on the same objects, by the same rules.
+// the reviewable stand-in for a dry run of those phases. An object is
+// listed at each step that acts on it, once. switchover consumes it: its
+// steps act on the same objects, by the same rules.
 func Actions(in ActionsInput) []planfile.Action {
 	a := &actions{in: in, l: in.Ledger, seen: make(map[string]bool)}
 	if a.l == nil && in.Survey != nil {
@@ -152,6 +155,7 @@ func Actions(in ActionsInput) []planfile.Action {
 	if a.l == nil {
 		a.l = &state.Ledger{}
 	}
+	a.uids = knownUIDs(a.l, in.Survey)
 	if a.in.Plan == nil {
 		a.in.Plan = &planfile.Plan{}
 	}
@@ -374,6 +378,35 @@ func (a *actions) storages() {
 	}
 }
 
+// knownUIDs returns the UIDs of the objects of the ledger and the survey,
+// by kind/namespace/name, so that an object a plan names is listed as the
+// same object.
+func knownUIDs(l *state.Ledger, s *Survey) map[string]types.UID {
+	m := make(map[string]types.UID)
+	add := func(r kube.ObjRef) {
+		if r.UID != "" {
+			m[r.Kind+"/"+r.Namespace+"/"+r.Name] = r.UID
+		}
+	}
+	for _, r := range l.V1Releases {
+		for _, o := range r.Objects {
+			add(o)
+		}
+	}
+	for _, o := range l.V1Objects {
+		add(o)
+	}
+	if s != nil {
+		for _, o := range s.Owned {
+			add(o.Object)
+		}
+		for _, o := range s.Finalized {
+			add(o.Object)
+		}
+	}
+	return m
+}
+
 // finalize lists the actions of finalize.
 func (a *actions) finalize() {
 	if s := a.in.Survey; s != nil {
@@ -390,6 +423,22 @@ func (a *actions) finalize() {
 		for _, ref := range s.CRDs {
 			a.add(state.PhaseFinalize, StepDeleteV1CRDs, planfile.VerbDelete, ref, "a CRD of v1, once it has no objects")
 		}
+		if s.OLMInstalledByV1 {
+			a.add(state.PhaseFinalize, StepRemoveOLMCRDs, planfile.VerbDelete,
+				kube.ObjRef{APIVersion: "apiextensions.k8s.io/v1", Kind: kindCRD, Name: "*." + olmGroup},
+				"OLM's CRDs, which v1 installed: only with --remove-olm-crds, and once nothing else uses OLM",
+			)
+		}
+	}
+	secret := func(name string) kube.ObjRef {
+		return kube.ObjRef{APIVersion: "v1", Kind: kindSecret, Namespace: a.in.SystemNamespace, Name: name}
+	}
+	for _, c := range []struct{ name, why string }{
+		{state.ManagedBy + "-" + state.ExportBlob + "-*", "the copy of the export of v1, the rollback material, unless --keep-export"},
+		{state.ManagedBy + "-" + state.LedgerBlob + "-*", "the ledger of the migration, unless --keep-export"},
+		{state.ManagedBy + "-adopt.*", "adopt's snapshots of the databases, unless --keep-export"},
+	} {
+		a.add(state.PhaseFinalize, StepCleanup, planfile.VerbDelete, secret(c.name), c.why)
 	}
 }
 
@@ -422,14 +471,18 @@ func (a *actions) platformObjects() map[string]bool {
 type actions struct {
 	in   ActionsInput
 	l    *state.Ledger
+	uids map[string]types.UID
 	list []planfile.Action
 	seen map[string]bool
 }
 
 func (a *actions) add(phase, step string, verb planfile.Verb, obj kube.ObjRef, why string) {
-	key := phase + "/" + obj.APIVersion + "/" + obj.Kind + "/" + obj.Key()
+	if obj.UID == "" {
+		obj.UID = a.uids[obj.Kind+"/"+obj.Namespace+"/"+obj.Name]
+	}
+	key := phase + "/" + step + "/" + obj.APIVersion + "/" + obj.Kind + "/" + obj.Key()
 	if obj.UID != "" {
-		key = phase + "/" + string(obj.UID)
+		key = phase + "/" + step + "/" + string(obj.UID)
 	}
 	if a.seen[key] {
 		return

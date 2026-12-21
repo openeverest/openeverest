@@ -238,6 +238,28 @@ func TestBuildSecretCopies(t *testing.T) {
 		assert.Equal(t, "mig-psmdb-mongodb-encryption-key", sc.Target)
 		assert.Equal(t, DataSHA256(data), sc.SourceSHA256)
 	}
+
+	t.Run("a source missing", func(t *testing.T) {
+		t.Parallel()
+		c := v1test.NewClient(t, nil, objs[:len(objs)-1]...)
+		_, err := Build(t.Context(), c, testInput(t, c, false))
+		require.ErrorIs(t, err, report.ErrBlocked)
+		assert.ErrorContains(t, err, "the Secret "+v1test.DBNamespace+"/mig-psmdb-key, which holds the key the data is encrypted with, doesn't exist")
+	})
+}
+
+func TestBuildTokenSourceMissing(t *testing.T) {
+	t.Parallel()
+	objs := monitored(t)
+	for i, o := range objs {
+		if s, ok := o.(*corev1.Secret); ok && s.Name == "mig-pmm" && s.Namespace == v1test.DBNamespace {
+			objs[i] = v1test.NewSecret(v1test.DBNamespace, "mig-pmm", "username", "password")
+		}
+	}
+	c := v1test.NewClient(t, nil, objs...)
+	_, err := Build(t.Context(), c, testInput(t, c, true))
+	require.ErrorIs(t, err, report.ErrBlocked)
+	assert.ErrorContains(t, err, "the Secret "+v1test.DBNamespace+"/mig-pmm, the credentials of a MonitoringConfig, has no key apiKey")
 }
 
 func TestBuildPMM2Monitoring(t *testing.T) {

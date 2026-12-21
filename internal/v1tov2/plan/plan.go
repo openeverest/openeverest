@@ -380,18 +380,37 @@ func (b *builder) monitoring(ctx context.Context) error {
 		}
 		b.plan.MonitoringDestinations = append(b.plan.MonitoringDestinations, u)
 	}
-	for _, tc := range res.TokenCopies {
+	if err := b.tokenCopies(ctx, res.TokenCopies); err != nil {
+		return err
+	}
+	b.notes = append(b.notes, notes(res.Dropped, "dropped")...)
+	b.notes = append(b.notes, notes(res.Changed, "changed")...)
+	return nil
+}
+
+// tokenCopies plans the copies of the PMM API keys as tokens, with the
+// hash of their sources, and blocks on a source without the key.
+func (b *builder) tokenCopies(ctx context.Context, copies []monitoring.TokenCopy) error {
+	var missing []error
+	for _, tc := range copies {
 		sum, err := secretKeySHA256(ctx, b.c, tc.Namespace, tc.Source, tc.SourceKey)
 		if err != nil {
 			return err
+		}
+		if sum == "" {
+			missing = append(missing, fmt.Errorf("the Secret %s/%s, the credentials of a MonitoringConfig, has no key %s: "+
+				"put the PMM API key in it, or point the MonitoringConfig to the Secret that holds it", tc.Namespace, tc.Source, tc.SourceKey,
+			))
+			continue
 		}
 		b.plan.Secrets.TokenCopies = append(b.plan.Secrets.TokenCopies, planfile.TokenCopy{
 			Namespace: tc.Namespace, Source: tc.Source, SourceKey: tc.SourceKey, Target: tc.Target, TargetKey: tc.TargetKey,
 			SourceSHA256: sum, Labels: tc.Labels,
 		})
 	}
-	b.notes = append(b.notes, notes(res.Dropped, "dropped")...)
-	b.notes = append(b.notes, notes(res.Changed, "changed")...)
+	if len(missing) > 0 {
+		return fmt.Errorf("%w: v2 needs what these Secrets miss:\n%w", report.ErrBlocked, errors.Join(missing...))
+	}
 	return nil
 }
 
@@ -522,12 +541,22 @@ func (b *builder) droppedMonitoring(db *inventory.Database) []planfile.Note {
 // their sources.
 func (b *builder) secretCopies(ctx context.Context, copies []instance.SecretCopy) ([]planfile.SecretCopy, error) {
 	out := make([]planfile.SecretCopy, 0, len(copies))
+	var missing []error
 	for _, sc := range copies {
 		sum, err := secretSHA256(ctx, b.c, sc.Namespace, sc.Source)
 		if err != nil {
 			return nil, err
 		}
+		if sum == "" {
+			missing = append(missing, fmt.Errorf("the Secret %s/%s, which holds %s, doesn't exist: create it, or point the database to the Secret that does",
+				sc.Namespace, sc.Source, sc.Holds,
+			))
+			continue
+		}
 		out = append(out, planfile.SecretCopy{SecretCopy: sc, SourceSHA256: sum})
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%w: v2 needs these Secrets:\n%w", report.ErrBlocked, errors.Join(missing...))
 	}
 	return out, nil
 }
@@ -728,7 +757,7 @@ func convertNotes[T, N ~struct {
 
 // secretSHA256 returns the hash of the data of the Secret name of
 // namespace: of its sorted keys and values. It returns "" when the Secret
-// doesn't exist.
+// doesn't exist; an existing Secret's hash is never "".
 func secretSHA256(ctx context.Context, c client.Reader, namespace, name string) (string, error) {
 	var s corev1.Secret
 	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &s)
