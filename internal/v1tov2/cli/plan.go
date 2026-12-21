@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -199,6 +200,9 @@ func writePlan(w io.Writer, workdir string, res *plan.Result) error {
 		return err
 	}
 	for _, d := range res.Plan.Databases {
+		if d.PITR != nil {
+			fmt.Fprintf(w, "\n%s: warning: %s", d.Key(), pitrWarning(d))
+		}
 		for _, n := range d.Dropped {
 			fmt.Fprintf(w, "\n%s: dropped %s", d.Key(), noteText(n))
 		}
@@ -222,6 +226,27 @@ func writePlan(w io.Writer, workdir string, res *plan.Result) error {
 		filepath.Join(workdir, planfile.PlanDir), filepath.Join(workdir, planfile.LockFile), Name,
 	)
 	return nil
+}
+
+// pitrWarning says what adoption does to the point-in-time recovery of d:
+// v2 streams to a path of its own from its first full backup on, and v1's
+// backups and logs stay where v1 wrote them.
+func pitrWarning(d planfile.DatabasePlan) string {
+	return fmt.Sprintf("point-in-time recovery under v2 reaches no point before the handover, and none %s. "+
+		"v1's backups and logs stay in %s, which the tool never prunes: keep them until v1's retention would have expired. %s",
+		d.PITR.Window(), cmp.Or(d.PITR.Storage, "their storage"), snapshotRestore(d.Engine),
+	)
+}
+
+// snapshotRestore says how v2 restores the v1 backups adopt imports of a
+// database of engine.
+func snapshotRestore(engine string) string {
+	switch inventory.Engine(engine) {
+	case inventory.EnginePXC:
+		return "v2 restores them as snapshots, into the database or a new one, once its memory limit fits the buffer pool (provider-percona-xtradb-cluster#97)."
+	case inventory.EnginePSMDB, inventory.EnginePostgreSQL:
+	}
+	return "v2 restores them as snapshots, into the database or a new one."
 }
 
 func noteText(n planfile.Note) string {

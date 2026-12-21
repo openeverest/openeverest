@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
@@ -129,6 +130,9 @@ type DatabasePlan struct {
 	InitImagePin *PinPlan      `json:"initImagePin,omitempty"`
 	Restarts     RestartImpact `json:"restarts"`
 	Backup       *BackupPlan   `json:"backup,omitempty"`
+	// PITR is what adoption does to the database's point-in-time
+	// recovery, nil when v1 has none.
+	PITR *PITRPlan `json:"pitr,omitempty"`
 	// Dropped are the v1 settings v2 doesn't carry over, Changed those it
 	// carries over differently.
 	Dropped []Note `json:"dropped,omitempty"`
@@ -143,6 +147,30 @@ type PinPlan struct {
 	// Field is the JSON pointer of the field, e.g. /spec/initImage.
 	Field string `json:"field"`
 	Image string `json:"image"`
+}
+
+// PITRPlan is what adoption does to a database's point-in-time recovery.
+// v2 streams the logs to a path of its own, from its first full backup
+// on: v2 recovers to no point before the handover, and to none between the
+// handover and the end of that backup. v1's backups and logs stay where v1
+// wrote them.
+type PITRPlan struct {
+	// Storage is the storage v1 streams the database's logs to.
+	Storage string `json:"storage"`
+	// LastBackupSeconds is how long v1's last successful backup of the
+	// database took, which v2's first full backup takes about as long as;
+	// 0 when unknown.
+	LastBackupSeconds int64 `json:"lastBackupSeconds,omitempty"`
+}
+
+// Window describes how long the database has no point to recover to after
+// its handover: about as long as v1's last backup took.
+func (p *PITRPlan) Window() string {
+	if p.LastBackupSeconds <= 0 {
+		return "until v2's first full backup completes"
+	}
+	return "until v2's first full backup after it completes, which takes about " +
+		(time.Duration(p.LastBackupSeconds) * time.Second).String() + " as v1's last one did"
 }
 
 // RestartImpact is what adoption restarts.

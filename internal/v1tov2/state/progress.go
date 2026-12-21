@@ -158,7 +158,12 @@ type DatabaseProgress struct {
 	InstanceUID types.UID `json:"instanceUid,omitempty"`
 	// ReplacedPods are the pods adoption replaced.
 	ReplacedPods []string `json:"replacedPods,omitempty"`
-	Error        string   `json:"error,omitempty"`
+	// HandoverAt is when adopt handed the cluster over to the Instance,
+	// and FirstV2BackupAt when v2's first full backup of it completed: v2
+	// recovers to no point in time between the two.
+	HandoverAt      *metav1.Time `json:"handoverAt,omitempty"`
+	FirstV2BackupAt *metav1.Time `json:"firstV2BackupAt,omitempty"`
+	Error           string       `json:"error,omitempty"`
 }
 
 // Key returns namespace/name.

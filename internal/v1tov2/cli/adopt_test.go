@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
@@ -355,4 +357,33 @@ func TestFinalizeRefusesUnadopted(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotConfirmed)
 	_, err = kube.Get(t.Context(), c, dc.GroupVersionKind(), adoptNS, "a")
 	require.NoError(t, err, "nothing deleted")
+}
+
+func TestWriteImpactStatesThePITRGap(t *testing.T) {
+	t.Parallel()
+
+	dbs := []*adopt.Database{
+		{Plan: planfile.DatabasePlan{Namespace: "ns", Name: "orders", Engine: "pxc", PITR: &planfile.PITRPlan{Storage: "s3", LastBackupSeconds: 155}}},
+		{Plan: planfile.DatabasePlan{Namespace: "ns", Name: "users", Engine: "psmdb"}},
+	}
+	var out bytes.Buffer
+	writeImpact(steps.NewPrinter(&out, false, nil), dbs)
+	assert.Contains(t, out.String(), "ns/orders: point-in-time recovery reaches no point before the handover, "+
+		"and none until v2's first full backup after it completes, which takes about 2m35s as v1's last one did")
+	assert.NotContains(t, out.String(), "ns/users: point-in-time", "one line per database with PITR")
+}
+
+func TestPITRWarning(t *testing.T) {
+	t.Parallel()
+
+	for engine, want := range map[string]string{
+		"pxc":        "once its memory limit fits the buffer pool (provider-percona-xtradb-cluster#97)",
+		"psmdb":      "v2 restores them as snapshots, into the database or a new one.",
+		"postgresql": "v2 restores them as snapshots, into the database or a new one.",
+	} {
+		got := pitrWarning(planfile.DatabasePlan{Engine: engine, PITR: &planfile.PITRPlan{Storage: "s3"}})
+		assert.Contains(t, got, "reaches no point before the handover, and none until v2's first full backup completes", engine)
+		assert.Contains(t, got, "v1's backups and logs stay in s3, which the tool never prunes", engine)
+		assert.Contains(t, got, want, engine)
+	}
 }

@@ -204,7 +204,14 @@ func (a *adoption) handover(ctx context.Context, sc *steps.Context) error {
 			return err
 		}
 	}
-	return nil
+	// A resumed handover keeps the time recorded first.
+	now := metav1.Now()
+	return updateDatabase(ctx, sc, a.db, func(dp *state.DatabaseProgress, _ *state.Progress) {
+		if dp.HandoverAt == nil {
+			dp.HandoverAt = &now
+		}
+		a.res.HandoverAt = dp.HandoverAt
+	})
 }
 
 func (a *adoption) handOver(ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, ref kube.ObjRef, isCR bool) error {

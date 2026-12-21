@@ -19,6 +19,8 @@
       "name": "orders",
       "engine": "pxc",
       "state": "adopted",
+      "handoverAt": "2026-12-14T14:07:00Z",
+      "firstV2BackupAt": "2026-12-14T14:09:00Z",
       "instance": {
         "exists": true,
         "controlsCluster": true,
@@ -31,6 +33,7 @@
       "engine": "pxc",
       "state": "adopting",
       "step": "wait-ready",
+      "handoverAt": "2026-12-14T14:10:00Z",
       "instance": {
         "exists": true,
         "controlsCluster": true,

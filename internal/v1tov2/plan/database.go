@@ -20,6 +20,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -76,7 +77,32 @@ func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, 
 	}
 	p.Restarts = restarts(db)
 	p.Backup = backupPlan(db, inst, inv.Backups, inv.BackupStoragesOf(db.Namespace), converted)
+	p.PITR = pitrPlan(db, inv.Backups)
 	return p, nil
+}
+
+// pitrPlan returns what adoption does to the point-in-time recovery of db,
+// nil when v1 has none: v2 starts a stream of its own, from its first full
+// backup, which takes about as long as v1's last successful backup of db.
+func pitrPlan(db *inventory.Database, backups []inventory.DatabaseClusterBackup) *planfile.PITRPlan {
+	if !db.Backup.PITR.Enabled {
+		return nil
+	}
+	p := &planfile.PITRPlan{Storage: db.Backup.PITR.BackupStorageName}
+	var last *inventory.DatabaseClusterBackup
+	for i := range backups {
+		b := &backups[i]
+		if b.Namespace != db.Namespace || b.Database != db.Name || b.State != "Succeeded" || b.Duration() == 0 {
+			continue
+		}
+		if last == nil || b.Completed.After(*last.Completed) {
+			last = b
+		}
+	}
+	if last != nil {
+		p.LastBackupSeconds = int64(last.Duration().Round(time.Second) / time.Second)
+	}
+	return p
 }
 
 // stripPaths returns the fields of v1's backups in cr, the Percona custom

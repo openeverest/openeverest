@@ -29,6 +29,7 @@ import (
 	"slices"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -144,6 +145,11 @@ type Result struct {
 	RestartedPods []string `json:"restartedPods,omitempty"`
 	// Backups are the backups taken after the adoption.
 	Backups []string `json:"backups,omitempty"`
+	// HandoverAt is when adopt handed the cluster over to the Instance,
+	// and FirstV2BackupAt when v2's first full backup of it completed: v2
+	// recovers to no point in time between the two, nor before.
+	HandoverAt      *metav1.Time `json:"handoverAt,omitempty"`
+	FirstV2BackupAt *metav1.Time `json:"firstV2BackupAt,omitempty"`
 	// Imports are the imports of v1's backups.
 	Imports []ImportResult `json:"imports,omitempty"`
 	Notes   []string       `json:"notes,omitempty"`
@@ -185,6 +191,12 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 			Run:    a.createInstance,
 		},
 		{
+			ID: StepImport, Title: "Import v1's backups",
+			Timeout: o.BackupTimeout*time.Duration(max(1, len(importStorages(d)))) + time.Minute,
+			Impact:  "The database runs as before, unmanaged until its adoption completes; v1's backups are listed under v2.",
+			Run:     a.importBackups,
+		},
+		{
 			ID: StepHandover, Title: "Hand the cluster over to the Instance",
 			Impact: "The database runs, unmanaged until its adoption completes.",
 			Run:    a.handover, Verify: a.verifyHandover,
@@ -196,22 +208,16 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 			Run:     a.waitReady,
 		},
 		{
-			ID: StepVerify, Title: "Check the cluster, its volumes and its credentials were kept",
-			Timeout: o.ConnectionTimeout + 5*time.Minute,
-			Impact:  "The provider manages the database.",
-			Run:     a.verify,
-		},
-		{
 			ID: StepBackup, Title: "Back the database up under v2",
 			Timeout: o.BackupTimeout*time.Duration(max(1, len(backupStorages(d)))) + time.Minute,
-			Impact:  "The database is adopted; it has no v2 backup yet.",
+			Impact:  "The provider manages the database; v2 has no backup of it yet, so no point in time to recover to.",
 			Run:     a.backup,
 		},
 		{
-			ID: StepImport, Title: "Import v1's backups",
-			Timeout: o.BackupTimeout*time.Duration(max(1, len(importStorages(d)))) + time.Minute,
-			Impact:  "The database is adopted; v1's backups aren't listed yet.",
-			Run:     a.importBackups,
+			ID: StepVerify, Title: "Check the cluster, its volumes and its credentials were kept",
+			Timeout: o.ConnectionTimeout + 5*time.Minute,
+			Impact:  "The provider manages the database and has backed it up.",
+			Run:     a.verify,
 		},
 	}
 	for i := range list {

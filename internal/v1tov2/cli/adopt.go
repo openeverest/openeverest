@@ -284,6 +284,11 @@ func writeImpact(pr *steps.Printer, dbs []*adopt.Database) {
 	for line := range strings.SplitSeq(strings.TrimRight(buf.String(), "\n"), "\n") {
 		pr.Printf("%s", line)
 	}
+	for _, d := range dbs {
+		if p := d.Plan.PITR; p != nil {
+			pr.Printf("%s: point-in-time recovery reaches no point before the handover, and none %s", d.Key(), p.Window())
+		}
+	}
 }
 
 // nextAfterAdopt says what to run once adopt has run, given the

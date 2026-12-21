@@ -653,7 +653,9 @@
         "name": "mig-pxc-backup",
         "database": "mig-pxc",
         "state": "Succeeded",
-        "backupStorageName": "mig-azure"
+        "backupStorageName": "mig-azure",
+        "started": "2026-12-01T11:30:12Z",
+        "completed": "2026-12-01T11:32:47Z"
       }
     ],
     "restores": [

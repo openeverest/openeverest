@@ -17,7 +17,9 @@ package inventory
 import (
 	"context"
 	"slices"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -61,6 +63,18 @@ type DatabaseClusterBackup struct {
 
 	// BackupStorageName is the BackupStorage the backup is kept in.
 	BackupStorageName string `json:"backupStorageName"`
+	// Started and Completed are when v1 started and completed the backup,
+	// nil when it hasn't said.
+	Started   *time.Time `json:"started,omitempty"`
+	Completed *time.Time `json:"completed,omitempty"`
+}
+
+// Duration returns how long the backup took, 0 when unknown.
+func (b *DatabaseClusterBackup) Duration() time.Duration {
+	if b.Started == nil || b.Completed == nil || b.Completed.Before(*b.Started) {
+		return 0
+	}
+	return b.Completed.Sub(*b.Started)
 }
 
 // InProgress reports whether v1 is still taking or deleting the backup. Its
@@ -127,7 +141,16 @@ type v1DatabaseClusterBackup struct {
 		DBClusterName     string `json:"dbClusterName"`
 		BackupStorageName string `json:"backupStorageName"`
 	} `json:"spec"`
-	Status v1Status `json:"status"`
+	Status v1BackupStatus `json:"status"`
+}
+
+// v1BackupStatus is the status of v1's DatabaseClusterBackup: created is
+// when its operator backup started.
+type v1BackupStatus struct {
+	v1Status
+
+	Created   *metav1.Time `json:"created,omitempty"`
+	Completed *metav1.Time `json:"completed,omitempty"`
 }
 
 // v1DatabaseClusterRestore is the part of v1's DatabaseClusterRestore the
@@ -166,10 +189,17 @@ func newOperation(u *unstructured.Unstructured, database string, s v1Status) Ope
 
 func backups(ctx context.Context, c client.Reader, namespace string) ([]DatabaseClusterBackup, error) {
 	return listAs(ctx, c, DatabaseClusterBackupGVK(), namespace, func(u *unstructured.Unstructured, v1 *v1DatabaseClusterBackup) DatabaseClusterBackup {
-		return DatabaseClusterBackup{
-			Operation:         newOperation(u, v1.Spec.DBClusterName, v1.Status),
+		b := DatabaseClusterBackup{
+			Operation:         newOperation(u, v1.Spec.DBClusterName, v1.Status.v1Status),
 			BackupStorageName: v1.Spec.BackupStorageName,
 		}
+		if c := v1.Status.Created; c != nil {
+			b.Started = &c.Time
+		}
+		if c := v1.Status.Completed; c != nil {
+			b.Completed = &c.Time
+		}
+		return b
 	})
 }
 
