@@ -1,0 +1,85 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/spf13/pflag"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
+)
+
+// assessOptions are the flags of assess.
+type assessOptions struct {
+	json bool
+}
+
+func assessPhase() phase {
+	o := &assessOptions{}
+	return phase{
+		name:  "assess",
+		short: "Report whether the installation can be upgraded, changing nothing",
+		long: `assess reads the v1 installation and reports what blocks its upgrade, and
+what to look out for: about the installation, about each engine and its
+operators, and about each database. Each finding has a code, a message and
+a remedy. assess changes nothing.
+
+It prints tables, or with --json the payload of its report.
+
+It exits with status 0 when nothing blocks the upgrade, 2 when something
+does, and 1 when it can't assess the installation.`,
+		flags: func(fs *pflag.FlagSet) {
+			fs.BoolVar(&o.json, "json", false, "print the payload of the report, as JSON, instead of tables")
+		},
+		run: func(ctx context.Context, env *Env) (any, error) {
+			return runAssess(ctx, env.Client, env.Options, env.Out, o)
+		},
+	}
+}
+
+// runAssess assesses the installation c reads. It takes a client.Reader, as
+// it must not change anything.
+func runAssess(ctx context.Context, c client.Reader, opts Options, out io.Writer, o *assessOptions) (any, error) {
+	inv, err := inventory.Discover(ctx, c, opts.Namespace, opts.Release)
+	if err != nil {
+		return nil, err
+	}
+	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release})
+	if o.json {
+		err = writeJSON(out, a)
+	} else {
+		err = a.WriteTable(out)
+	}
+	if err != nil {
+		return a, fmt.Errorf("write the assessment: %w", err)
+	}
+	if a.Blocked {
+		return a, fmt.Errorf("%w (%s)", report.ErrBlocked, a.Counts())
+	}
+	return a, nil
+}
+
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}

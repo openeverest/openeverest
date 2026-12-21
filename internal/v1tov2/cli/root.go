@@ -18,6 +18,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"syscall"
@@ -29,6 +30,7 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
 
 // Name is the name of the tool's binary.
@@ -47,7 +49,27 @@ clusters v1 created.
 To move databases into OpenEverest, use the Migrations plugin instead.
 
 Run the phases in order, or all of them with run. Each phase writes a JSON
-report, <phase>.json, to the work directory.`
+report, <phase>.json, to the work directory.
+
+A phase exits with status 1 when it fails, and 2 when it finds what blocks
+the upgrade.`
+
+// Exit statuses of the tool, besides 0.
+const (
+	// ExitFailed is the exit status of a phase that failed.
+	ExitFailed = 1
+	// ExitBlocked is the exit status of a phase that found what blocks the
+	// upgrade.
+	ExitBlocked = 2
+)
+
+// ExitStatus returns the exit status of err, an error Execute returned.
+func ExitStatus(err error) int {
+	if errors.Is(err, report.ErrBlocked) {
+		return ExitBlocked
+	}
+	return ExitFailed
+}
 
 // Options are the global flags.
 type Options struct {
@@ -74,11 +96,12 @@ type app struct {
 	opts      Options
 	phases    []phase
 	newClient func(kube.Options) (client.Client, error)
+	endpoint  func(kube.Options) (kube.Endpoint, error)
 	now       func() time.Time
 }
 
 func newApp() *app {
-	return &app{phases: phases(), newClient: kube.NewClient, now: time.Now}
+	return &app{phases: phases(), newClient: kube.NewClient, endpoint: kube.EndpointOf, now: time.Now}
 }
 
 // Execute runs the tool with the command line arguments.

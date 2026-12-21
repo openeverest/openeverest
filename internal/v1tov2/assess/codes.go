@@ -1,0 +1,110 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package assess
+
+// Code says what a finding is about. Codes don't change between releases of
+// the tool, so scripts can rely on them; each always has the same severity.
+type Code string
+
+// Findings about the installation.
+const (
+	// NoRelease (blocker): there is no v1 Helm release by the name and in
+	// the namespace given.
+	NoRelease Code = "NoRelease"
+	// ReleaseNotDeployed (blocker): the latest revision of the v1 Helm
+	// release isn't deployed, e.g. an upgrade failed or is under way.
+	ReleaseNotDeployed Code = "ReleaseNotDeployed"
+	// V1VersionUnknown (blocker): the chart version of the v1 Helm release
+	// isn't a version.
+	V1VersionUnknown Code = "V1VersionUnknown"
+	// V1TooOld (blocker): v1 is older than MinV1Version.
+	V1TooOld Code = "V1TooOld"
+	// DatabaseOutsideDBNamespaces (blocker): a namespace that isn't a DB
+	// namespace has DatabaseClusters. v1's operator manages them if its
+	// DB_NAMESPACES lists the namespace, but the tool upgrades only the
+	// databases of the DB namespaces, and removing v1 would remove the
+	// others.
+	DatabaseOutsideDBNamespaces Code = "DatabaseOutsideDBNamespaces"
+	// NoDatabases (warning): v1 manages no databases.
+	NoDatabases Code = "NoDatabases"
+	// UnusedAzureBackupStorage (warning): a BackupStorage that no database
+	// writes to or keeps backups in is Azure Blob Storage, which v2 doesn't
+	// support. It isn't carried over.
+	UnusedAzureBackupStorage Code = "UnusedAzureBackupStorage"
+	// UnusedPMM2Monitoring (warning): a MonitoringConfig that no database
+	// uses is of a PMM 2 server, which v2 doesn't support. It isn't carried
+	// over.
+	UnusedPMM2Monitoring Code = "UnusedPMM2Monitoring"
+)
+
+// Findings about an engine, which concern each of its databases.
+const (
+	// OperatorVersionsDiffer (blocker): the DB namespaces run different
+	// minor versions of the engine's operator, while v2 runs one operator
+	// per engine for the whole cluster.
+	OperatorVersionsDiffer Code = "OperatorVersionsDiffer"
+	// OperatorUpgradeInProgress (blocker): OLM is upgrading the engine's
+	// operator in a DB namespace: it has more than one ClusterServiceVersion
+	// of it.
+	OperatorUpgradeInProgress Code = "OperatorUpgradeInProgress"
+	// OperatorNotReady (blocker): the ClusterServiceVersion of the engine's
+	// operator in a DB namespace isn't Succeeded.
+	OperatorNotReady Code = "OperatorNotReady"
+	// OperatorNotFound (warning): a DB namespace with databases of the
+	// engine has no ClusterServiceVersion of its operator.
+	OperatorNotFound Code = "OperatorNotFound"
+)
+
+// Findings about a database. A backup, restore or data import in progress
+// whose database doesn't exist is a finding about the installation.
+const (
+	// UnknownEngine (blocker): the database's engine isn't one of v1's.
+	UnknownEngine Code = "UnknownEngine"
+	// PerconaClusterMissing (blocker): the Percona custom resource v1
+	// renders the database into doesn't exist.
+	PerconaClusterMissing Code = "PerconaClusterMissing"
+	// Paused (blocker): the database is paused.
+	Paused Code = "Paused"
+	// NotReady (blocker): the database, or its Percona custom resource,
+	// isn't ready.
+	NotReady Code = "NotReady"
+	// SplitHorizonDNS (blocker): the database uses split-horizon DNS, which
+	// v2 doesn't support.
+	SplitHorizonDNS Code = "SplitHorizonDNS"
+	// AzureBackupStorage (blocker): a backup schedule of the database,
+	// enabled or not, or its point-in-time recovery, if enabled, writes to
+	// Azure Blob Storage, which v2 doesn't support.
+	AzureBackupStorage Code = "AzureBackupStorage"
+	// AzureBackups (warning): backups of the database are kept in Azure
+	// Blob Storage. v2 won't list them or restore from them; the upgrade
+	// leaves their data in place.
+	AzureBackups Code = "AzureBackups"
+	// PMM2Monitoring (blocker): the database is monitored by a PMM 2
+	// server, which v2 doesn't support: the MonitoringConfig's
+	// status.pmmServerVersion says so or, when v1 didn't record it, v1 set
+	// the database's PMM client up for PMM 2, with a PMM 2 client image or
+	// a PMM 2 API key and no PMM 3 token.
+	PMM2Monitoring Code = "PMM2Monitoring"
+	// PMMVersionUnknown (warning): the database is monitored by a PMM
+	// server whose version v1 didn't record, and its PMM client has
+	// neither a PMM 3 token nor anything of PMM 2.
+	PMMVersionUnknown Code = "PMMVersionUnknown"
+	// BackupInProgress (blocker): v1 is taking or deleting a backup.
+	BackupInProgress Code = "BackupInProgress"
+	// RestoreInProgress (blocker): v1 is restoring a backup.
+	RestoreInProgress Code = "RestoreInProgress"
+	// DataImportInProgress (blocker): v1 is importing data.
+	DataImportInProgress Code = "DataImportInProgress"
+)

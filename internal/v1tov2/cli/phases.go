@@ -21,8 +21,10 @@ import (
 	"io"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
 
@@ -37,6 +39,10 @@ type Env struct {
 	Options Options
 	// Client is a client of the cluster.
 	Client client.Client
+	// Cluster is the cluster and the v1 installation the phase runs
+	// against, as its report records them. A phase that reads the report of
+	// an earlier one passes it to report.Read.
+	Cluster report.Cluster
 	// Out is where the phase writes its output for people.
 	Out io.Writer
 }
@@ -49,6 +55,8 @@ type phase struct {
 	name  string
 	short string
 	long  string
+	// flags adds the phase's own flags, if any.
+	flags func(fs *pflag.FlagSet)
 	// run runs the phase; nil until the phase is implemented.
 	run runFunc
 	// issue is the issue that implements the phase, while run is nil.
@@ -57,14 +65,7 @@ type phase struct {
 
 func phases() []phase {
 	return []phase{
-		{
-			name:  "assess",
-			short: "Report whether the installation can be upgraded, changing nothing",
-			long: `assess reads the v1 installation and reports what blocks the upgrade of
-each database, what to look out for, and the v2 provider release that will
-take it over. It changes nothing, and exits non-zero when anything blocks.`,
-			issue: 3910,
-		},
+		assessPhase(),
 		{
 			name:  "plan",
 			short: "Write the v2 objects the upgrade will create, for review",
@@ -135,6 +136,9 @@ func (a *app) phaseCommand(p phase) *cobra.Command {
 			return a.runPhase(cmd, p)
 		},
 	}
+	if p.flags != nil {
+		p.flags(cmd.Flags())
+	}
 	if p.run == nil {
 		cmd.Short += " (not implemented yet)"
 		cmd.Long += "\n\nNot implemented yet: see " + fmt.Sprintf(issueURL, p.issue) + "."
@@ -151,7 +155,7 @@ func (a *app) runPhase(cmd *cobra.Command, p phase) error {
 	if err != nil {
 		return err
 	}
-	r := report.New(toolVersion(), p.name, a.now())
+	r := report.New(toolVersion(), p.name, env.Cluster, a.now())
 	payload, runErr := p.run(cmd.Context(), env)
 	r.Finish(a.now(), payload, runErr)
 	path, err := report.Write(env.Options.Workdir, r)
@@ -164,16 +168,27 @@ func (a *app) runPhase(cmd *cobra.Command, p phase) error {
 
 func (a *app) env(cmd *cobra.Command) (*Env, error) {
 	opts := a.opts
+	endpoint, err := a.endpoint(opts.kube())
+	if err != nil {
+		return nil, err
+	}
 	if opts.Workdir == "" {
-		dir, err := defaultWorkdir(opts.kube())
-		if err != nil {
-			return nil, err
-		}
-		opts.Workdir = dir
+		opts.Workdir = defaultWorkdir(endpoint.Context)
 	}
 	c, err := a.newClient(opts.kube())
 	if err != nil {
 		return nil, err
 	}
-	return &Env{Options: opts, Client: c, Out: cmd.OutOrStdout()}, nil
+	uid, err := kube.ClusterUID(cmd.Context(), c)
+	if err != nil {
+		return nil, err
+	}
+	cluster := report.Cluster{
+		Context:   endpoint.Context,
+		Server:    endpoint.Server,
+		UID:       uid,
+		Namespace: opts.Namespace,
+		Release:   opts.Release,
+	}
+	return &Env{Options: opts, Client: c, Cluster: cluster, Out: cmd.OutOrStdout()}, nil
 }

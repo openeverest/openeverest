@@ -25,8 +25,16 @@ import (
 )
 
 func main() {
-	if err := cli.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
-		os.Exit(1)
+	err := cli.Execute()
+	if err == nil {
+		return
 	}
+	status := cli.ExitStatus(err)
+	if status == cli.ExitBlocked {
+		// Not an error: the phase did its job, and found blockers.
+		fmt.Fprintln(os.Stderr, err)
+	} else {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+	}
+	os.Exit(status)
 }

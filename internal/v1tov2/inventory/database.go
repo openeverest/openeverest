@@ -56,6 +56,9 @@ type Database struct {
 	// MonitoringConfigName is the v1 MonitoringConfig that monitors the
 	// database, if any.
 	MonitoringConfigName string `json:"monitoringConfigName,omitempty"`
+	// PMM is how v1 set up the PMM client of a monitored database, nil if
+	// the database isn't monitored or its Percona custom resource is missing.
+	PMM *PMMClient `json:"pmm,omitempty"`
 	// SplitHorizonDNSConfigName is the v1 SplitHorizonDNSConfig of the
 	// database, if any: spec.engineFeatures.psmdb.splitHorizonDnsConfigName.
 	SplitHorizonDNSConfigName string `json:"splitHorizonDnsConfigName,omitempty"`
