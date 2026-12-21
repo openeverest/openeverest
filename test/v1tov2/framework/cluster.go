@@ -26,6 +26,7 @@ import (
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -42,6 +43,8 @@ type Cluster struct {
 	// Kubeconfig is the path of a kubeconfig with the cluster alone.
 	Kubeconfig string
 	provider   Provider
+	// Config is the REST configuration of the cluster.
+	Config *rest.Config
 	// Client reads and writes the cluster. It knows the built-in types;
 	// everything else is unstructured.
 	Client client.Client
@@ -91,7 +94,12 @@ func EnsureCluster(ctx context.Context, cfg *Config) (*Cluster, error) {
 	// The suite logs what it does itself; without a logger,
 	// controller-runtime prints a stack trace to say it has none.
 	ctrllog.SetLogger(logr.Discard())
-	cl, err := kube.NewClient(kube.Options{Context: c.Context})
+	rc, err := kube.RESTConfig(kube.Options{Context: c.Context})
+	if err != nil {
+		return nil, err
+	}
+	c.Config = rc
+	cl, err := kube.NewClientFor(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +197,10 @@ var kindNodeImageRe = regexp.MustCompile(`kindest/node:\S+`)
 
 func (c *Cluster) create(ctx context.Context, cfg *Config) error {
 	if c.provider == ProviderKind {
-		args := []string{"create", "cluster", "--name", c.Name, "--wait", "300s", "--kubeconfig", kubeconfigDefault()}
+		args := []string{
+			"create", "cluster", "--name", c.Name, "--wait", "300s", "--kubeconfig", kubeconfigDefault(),
+			"--config", filepath.Join(cfg.RepoRoot, "test", "v1tov2", "kind.yaml"),
+		}
 		if raw, err := os.ReadFile(filepath.Join(cfg.RepoRoot, "dev", "kind_config.yaml")); err == nil {
 			if img := kindNodeImageRe.Find(raw); img != nil {
 				args = append(args, "--image", string(img))

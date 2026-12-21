@@ -77,22 +77,26 @@ func wantBlockers() map[string][]assess.Code {
 	return want
 }
 
-// TestAssess assesses the whole installation, with the live Plugin Hub
-// index. It expects every database in the inventory and ready, the
-// provider releases of wantChosen chosen, exactly the blockers of
-// wantBlockers, and that assess changed nothing.
+// TestAssess assesses the whole installation, with the Plugin Hub index of
+// the lane (E2E_INDEX: pinned on pull requests, live at night). It expects
+// every database in the inventory and ready, the provider releases of
+// wantChosen chosen, exactly the blockers of wantBlockers, and that assess
+// changed nothing: no object of the cluster, no database, no acknowledged
+// write.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestAssess(t *testing.T) {
+	framework.Lane(t, cfg, framework.LaneDefault)
 	ctx := context.Background()
 	tool := newTool(t)
 
 	// Every database must be ready for assess not to block on it; a
 	// database that restarted since setup gets the time to come back.
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
-	writers := framework.StartWriters(ctx, cluster, installation.Databases, 2*time.Second)
+	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+	before := framework.Capture(ctx, t, cluster, installation.Databases, seeded, cfg.Artifacts)
 	res, err := tool.Run(ctx, "assess", "--json")
 	require.NoError(t, err)
 	writeArtifact(t, "assess.json", res.Stdout)
@@ -136,9 +140,12 @@ func TestAssess(t *testing.T) {
 			}
 			if assert.NotNil(t, e.Provider, "no provider release takes over %s", e.Engine) {
 				assert.Equal(t, wantProviders[e.Engine], e.Provider.Name, "provider of %s", e.Engine)
-				assert.True(t, semver.MustParse(e.Provider.Version).GTE(semver.MustParse(want)),
-					"%s: chose %s %s, older than %s", e.Engine, e.Provider.Name, e.Provider.Version, want,
-				)
+				got, err := semver.Parse(e.Provider.Version)
+				if assert.NoError(t, err, "%s: version of %s", e.Engine, e.Provider.Name) {
+					assert.True(t, got.GTE(semver.MustParse(want)),
+						"%s: chose %s %s, older than %s", e.Engine, e.Provider.Name, e.Provider.Version, want,
+					)
+				}
 			}
 		}
 		for _, d := range a.Databases {
@@ -186,13 +193,11 @@ func TestAssess(t *testing.T) {
 		require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 		stats := writers.Stop()
 		for key, st := range stats {
-			t.Logf("writer %s: %d writes, %d errors", key, st.Writes, st.Errors)
-			assert.Zero(t, st.Errors, "%s: writes failed while assess ran: %s", key, st.LastError)
+			t.Logf("writer %s: %s", key, st)
+			assert.Empty(t, st.Outages, "%s: assess interrupted the database: %s", key, st.LastError)
 		}
 		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
-		after, err := framework.TakeSnapshot(ctx, cluster, installation.Databases, seeded)
-		require.NoError(t, err)
-		assert.Empty(t, framework.Diff(baseline, after, framework.KeptAll))
+		framework.AssertUnchanged(ctx, t, before, framework.KeptAll)
 	})
 }
 
@@ -201,6 +206,7 @@ func TestAssess(t *testing.T) {
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestAssessBlocksPausedDatabase(t *testing.T) {
+	framework.Lane(t, cfg, framework.LaneDefault)
 	ctx := context.Background()
 	d := installation.Databases[len(installation.Databases)-1]
 	t.Cleanup(func() { resume(t, d) })

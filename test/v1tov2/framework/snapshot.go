@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -60,17 +61,61 @@ type ObjectID struct {
 	UID types.UID `json:"uid"`
 }
 
-// PodID is the identity of a pod, and how often its containers restarted.
+// PodID is the identity of a pod, and how often its containers, init
+// containers (native sidecars) included, restarted.
 type PodID struct {
 	UID      types.UID `json:"uid"`
 	Restarts int32     `json:"restarts"`
+	// LastTermination says why and when a container of the pod last
+	// terminated, e.g. "mongos: OOMKilled at 2026-12-21T01:20:00Z".
+	LastTermination string `json:"lastTermination,omitempty"`
 }
 
-// ServiceID is the identity of a Service, and its addresses.
+// ServiceID is the identity of a Service, and what its clients depend on:
+// its type, addresses, ports and the annotations that configure its load
+// balancer.
 type ServiceID struct {
-	UID       types.UID `json:"uid"`
-	Type      string    `json:"type"`
-	ClusterIP string    `json:"address"`
+	UID                      types.UID         `json:"uid"`
+	Type                     string            `json:"type"`
+	ClusterIP                string            `json:"address"`
+	Ports                    []string          `json:"ports"`
+	Annotations              map[string]string `json:"annotations,omitempty"`
+	LoadBalancerSourceRanges []string          `json:"loadBalancerSourceRanges,omitempty"`
+	ExternalTrafficPolicy    string            `json:"externalTrafficPolicy,omitempty"`
+	Ingress                  []string          `json:"ingress,omitempty"`
+}
+
+func serviceID(s *corev1.Service) ServiceID {
+	id := ServiceID{
+		UID:                      s.UID,
+		Type:                     string(s.Spec.Type),
+		ClusterIP:                s.Spec.ClusterIP,
+		LoadBalancerSourceRanges: s.Spec.LoadBalancerSourceRanges,
+		ExternalTrafficPolicy:    string(s.Spec.ExternalTrafficPolicy),
+		Annotations:              filterAnnotations(s.Annotations),
+	}
+	for _, p := range s.Spec.Ports {
+		id.Ports = append(id.Ports, fmt.Sprintf("%s %s/%d->%s nodePort %d", p.Name, p.Protocol, p.Port, p.TargetPort.String(), p.NodePort))
+	}
+	for _, in := range s.Status.LoadBalancer.Ingress {
+		id.Ingress = append(id.Ingress, in.IP+in.Hostname)
+	}
+	return id
+}
+
+func podID(p *corev1.Pod) PodID {
+	id := PodID{UID: p.UID}
+	var last time.Time
+	for _, cs := range slices.Concat(p.Status.InitContainerStatuses, p.Status.ContainerStatuses) {
+		id.Restarts += cs.RestartCount
+		if term := cs.LastTerminationState.Terminated; term != nil && term.FinishedAt.After(last) {
+			last = term.FinishedAt.Time
+			id.LastTermination = fmt.Sprintf("%s: %s (exit %d) at %s",
+				cs.Name, term.Reason, term.ExitCode, term.FinishedAt.UTC().Format(time.RFC3339),
+			)
+		}
+	}
+	return id
 }
 
 // Rows is the rows a scenario writes and expects back, by id.
@@ -143,18 +188,14 @@ func snapshotDatabase(ctx context.Context, c client.Client, d *Database) (*Datab
 		if !ownedByWorkload(&p) {
 			continue
 		}
-		id := PodID{UID: p.UID}
-		for _, cs := range p.Status.ContainerStatuses {
-			id.Restarts += cs.RestartCount
-		}
-		ds.Pods[p.Name] = id
+		ds.Pods[p.Name] = podID(&p)
 	}
 	var svcs corev1.ServiceList
 	if err := c.List(ctx, &svcs, client.InNamespace(d.Namespace), sel); err != nil {
 		return nil, fmt.Errorf("list the Services of %s: %w", d.Key(), err)
 	}
 	for _, s := range svcs.Items {
-		ds.Services[s.Name] = ServiceID{UID: s.UID, Type: string(s.Spec.Type), ClusterIP: s.Spec.ClusterIP}
+		ds.Services[s.Name] = serviceID(&s)
 	}
 	if len(ds.Pods) == 0 || len(ds.PVCs) == 0 {
 		return nil, fmt.Errorf("%s has %d pods and %d PVCs", d.Key(), len(ds.Pods), len(ds.PVCs))

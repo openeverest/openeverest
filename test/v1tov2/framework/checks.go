@@ -67,7 +67,7 @@ func diffDatabase(b, a *DatabaseSnapshot, keep Kept) []string {
 			case x.UID != y.UID:
 				return "was replaced"
 			case y.Restarts != x.Restarts:
-				return fmt.Sprintf("restarted %d times", y.Restarts-x.Restarts)
+				return fmt.Sprintf("restarted %d times; last: %s", y.Restarts-x.Restarts, y.LastTermination)
 			}
 			return ""
 		})...)
@@ -110,6 +110,16 @@ func diffIdentity(b, a *DatabaseSnapshot) []string {
 			return fmt.Sprintf("re-created (uid %s, was %s)", y.UID, x.UID)
 		case x.ClusterIP != y.ClusterIP || x.Type != y.Type:
 			return fmt.Sprintf("is %s %s, was %s %s", y.Type, y.ClusterIP, x.Type, x.ClusterIP)
+		case !slices.Equal(x.Ports, y.Ports):
+			return fmt.Sprintf("has ports %v, had %v", y.Ports, x.Ports)
+		case !slices.Equal(x.Ingress, y.Ingress):
+			return fmt.Sprintf("has load balancer address %v, had %v", y.Ingress, x.Ingress)
+		case !maps.Equal(x.Annotations, y.Annotations):
+			return fmt.Sprintf("has annotations %v, had %v", y.Annotations, x.Annotations)
+		case !slices.Equal(x.LoadBalancerSourceRanges, y.LoadBalancerSourceRanges) || x.ExternalTrafficPolicy != y.ExternalTrafficPolicy:
+			return fmt.Sprintf("has source ranges %v and traffic policy %s, had %v and %s",
+				y.LoadBalancerSourceRanges, y.ExternalTrafficPolicy, x.LoadBalancerSourceRanges, x.ExternalTrafficPolicy,
+			)
 		}
 		return ""
 	})...)
