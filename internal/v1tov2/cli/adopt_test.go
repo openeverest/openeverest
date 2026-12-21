@@ -369,21 +369,24 @@ func TestWriteImpactStatesThePITRGap(t *testing.T) {
 	var out bytes.Buffer
 	writeImpact(steps.NewPrinter(&out, false, nil), dbs)
 	assert.Contains(t, out.String(), "ns/orders: point-in-time recovery reaches no point before the handover, "+
-		"and none until v2's first full backup after it completes, which takes about 2m35s as v1's last one did")
+		"and none until v2's first full backup completes, after the adoption has rolled the database's pods")
+	assert.Contains(t, out.String(), "about 2m35s as v1's last one did. Don't restore to a point in that gap")
 	assert.NotContains(t, out.String(), "ns/users: point-in-time", "one line per database with PITR")
 }
 
 func TestPITRWarning(t *testing.T) {
 	t.Parallel()
 
-	for engine, want := range map[string]string{
-		"pxc":        "once its memory limit fits the buffer pool (provider-percona-xtradb-cluster#97)",
-		"psmdb":      "v2 restores them as snapshots, into the database or a new one.",
-		"postgresql": "v2 restores them as snapshots, into the database or a new one.",
+	for engine, want := range map[string][]string{
+		"pxc":        {"never ends (provider-percona-xtradb-cluster#99)", "into a new database whose memory limit fits v1's buffer pool"},
+		"psmdb":      {"never ends (provider-percona-server-mongodb#206)", "into a new database, with a user Secret"},
+		"postgresql": {"v2 refuses a restore to a point in that gap", "a restore into this one hangs (provider-percona-postgresql#153)"},
 	} {
 		got := pitrWarning(planfile.DatabasePlan{Engine: engine, PITR: &planfile.PITRPlan{Storage: "s3"}})
 		assert.Contains(t, got, "reaches no point before the handover, and none until v2's first full backup completes", engine)
 		assert.Contains(t, got, "v1's backups and logs stay in s3, which the tool never prunes", engine)
-		assert.Contains(t, got, want, engine)
+		for _, w := range want {
+			assert.Contains(t, got, w, engine)
+		}
 	}
 }

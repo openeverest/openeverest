@@ -164,13 +164,15 @@ type PITRPlan struct {
 }
 
 // Window describes how long the database has no point to recover to after
-// its handover: about as long as v1's last backup took.
+// its handover: the roll adoption makes, then v2's first full backup,
+// which takes about as long as v1's last one did.
 func (p *PITRPlan) Window() string {
+	w := "until v2's first full backup completes, after the adoption has rolled the database's pods " +
+		"(a few minutes, up to about 20 for PXC)"
 	if p.LastBackupSeconds <= 0 {
-		return "until v2's first full backup completes"
+		return w
 	}
-	return "until v2's first full backup after it completes, which takes about " +
-		(time.Duration(p.LastBackupSeconds) * time.Second).String() + " as v1's last one did"
+	return w + " and the backup has run, about " + (time.Duration(p.LastBackupSeconds) * time.Second).String() + " as v1's last one did"
 }
 
 // RestartImpact is what adoption restarts.

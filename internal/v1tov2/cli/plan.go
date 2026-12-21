@@ -232,21 +232,37 @@ func writePlan(w io.Writer, workdir string, res *plan.Result) error {
 // v2 streams to a path of its own from its first full backup on, and v1's
 // backups and logs stay where v1 wrote them.
 func pitrWarning(d planfile.DatabasePlan) string {
-	return fmt.Sprintf("point-in-time recovery under v2 reaches no point before the handover, and none %s. "+
+	return fmt.Sprintf("point-in-time recovery under v2 reaches no point before the handover, and none %s. %s "+
 		"v1's backups and logs stay in %s, which the tool never prunes: keep them until v1's retention would have expired. %s",
-		d.PITR.Window(), cmp.Or(d.PITR.Storage, "their storage"), snapshotRestore(d.Engine),
+		d.PITR.Window(), gapRestore(d.Engine), cmp.Or(d.PITR.Storage, "their storage"), snapshotRestore(d.Engine),
 	)
 }
 
+// gapRestore says what a restore to a point in the gap does on engine.
+func gapRestore(engine string) string {
+	switch inventory.Engine(engine) {
+	case inventory.EnginePSMDB:
+		return "Don't restore to a point in that gap: v2 accepts the restore, which then never ends (provider-percona-server-mongodb#206)."
+	case inventory.EnginePXC:
+		return "Don't restore to a point in that gap: v2 accepts the restore, which then never ends (provider-percona-xtradb-cluster#99)."
+	case inventory.EnginePostgreSQL:
+	}
+	return "v2 refuses a restore to a point in that gap."
+}
+
 // snapshotRestore says how v2 restores the v1 backups adopt imports of a
-// database of engine.
+// database of engine: into a new database.
 func snapshotRestore(engine string) string {
 	switch inventory.Engine(engine) {
 	case inventory.EnginePXC:
-		return "v2 restores them as snapshots, into the database or a new one, once its memory limit fits the buffer pool (provider-percona-xtradb-cluster#97)."
-	case inventory.EnginePSMDB, inventory.EnginePostgreSQL:
+		return "Restore them, as snapshots, into a new database whose memory limit fits v1's buffer pool: 2G or more (provider-percona-xtradb-cluster#97)."
+	case inventory.EnginePSMDB:
+		return "Restore them, as snapshots, into a new database, with a user Secret (labelled openeverest.io/definition=user) " +
+			"holding this database's credentials."
+	case inventory.EnginePostgreSQL:
+		return "Restore them, as snapshots, into a new database: a restore into this one hangs (provider-percona-postgresql#153)."
 	}
-	return "v2 restores them as snapshots, into the database or a new one."
+	return "Restore them, as snapshots, into a new database."
 }
 
 func noteText(n planfile.Note) string {

@@ -191,7 +191,8 @@ func TestPlanDuplicate(t *testing.T) {
 func TestPITRWindow(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "until v2's first full backup completes", (&PITRPlan{Storage: "s3"}).Window())
-	want := "until v2's first full backup after it completes, which takes about 2m35s as v1's last one did"
+	roll := "until v2's first full backup completes, after the adoption has rolled the database's pods (a few minutes, up to about 20 for PXC)"
+	assert.Equal(t, roll, (&PITRPlan{Storage: "s3"}).Window())
+	want := roll + " and the backup has run, about 2m35s as v1's last one did"
 	assert.Equal(t, want, (&PITRPlan{Storage: "s3", LastBackupSeconds: 155}).Window())
 }
