@@ -24,7 +24,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -76,7 +78,7 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 			return false, readyWord + ", " + err.Error(), nil //nolint:nilerr // read again at the next poll.
 		}
 		crState, crDone := clusterState(cr)
-		settled, workloads, err := workloadsSettled(ctx, sc.Client, a.db)
+		settled, workloads, err := workloadsSettled(ctx, sc.Client, a.db, cr.GetUID())
 		if err != nil {
 			stable = 0
 			return false, readyWord + ", " + err.Error(), nil //nolint:nilerr // read again at the next poll.
@@ -137,36 +139,63 @@ func clusterState(cr *unstructured.Unstructured) (string, bool) {
 }
 
 // workloadsSettled reports whether every StatefulSet and Deployment of the
-// database runs its latest revision on every replica, ready.
-func workloadsSettled(ctx context.Context, c client.Reader, d *Database) (bool, string, error) {
-	sel := selector(d.Engine(), d.Plan.Name)
+// database runs its latest revision on every replica, ready. The database's
+// workloads are those with its label, or that its cluster cr controls: the
+// PXC operator doesn't label its StatefulSets, only their pods.
+func workloadsSettled(ctx context.Context, c client.Reader, d *Database, cr types.UID) (bool, string, error) {
+	sel := labels.SelectorFromSet(labels.Set(selector(d.Engine(), d.Plan.Name)))
+	ours := func(o metav1.Object) bool {
+		if sel.Matches(labels.Set(o.GetLabels())) {
+			return true
+		}
+		ref := metav1.GetControllerOf(o)
+		return ref != nil && ref.UID == cr
+	}
 	var sts appsv1.StatefulSetList
-	if err := c.List(ctx, &sts, client.InNamespace(d.Plan.Namespace), sel); err != nil {
+	if err := c.List(ctx, &sts, client.InNamespace(d.Plan.Namespace)); err != nil {
 		return false, "", fmt.Errorf("list the StatefulSets: %w", err)
 	}
 	var deps appsv1.DeploymentList
-	if err := c.List(ctx, &deps, client.InNamespace(d.Plan.Namespace), sel); err != nil {
+	if err := c.List(ctx, &deps, client.InNamespace(d.Plan.Namespace)); err != nil {
 		return false, "", fmt.Errorf("list the Deployments: %w", err)
 	}
 	total, settled := 0, 0
 	for i := range sts.Items {
 		s := &sts.Items[i]
+		if !ours(s) {
+			continue
+		}
 		total++
-		want := replicas(s.Spec.Replicas)
-		if s.Status.ObservedGeneration >= s.Generation && s.Status.UpdatedReplicas == want && s.Status.ReadyReplicas == want {
+		if stsRolledOut(s) {
 			settled++
 		}
 	}
 	for i := range deps.Items {
 		dep := &deps.Items[i]
+		if !ours(dep) {
+			continue
+		}
 		total++
-		want := replicas(dep.Spec.Replicas)
-		if dep.Status.ObservedGeneration >= dep.Generation && dep.Status.UpdatedReplicas == want &&
-			dep.Status.AvailableReplicas == want && dep.Status.Replicas == want {
+		if deploymentRolledOut(dep) {
 			settled++
 		}
 	}
 	return settled == total, fmt.Sprintf("%d/%d workloads rolled out", settled, total), nil
+}
+
+// stsRolledOut reports whether s runs its latest revision on every
+// replica, ready.
+func stsRolledOut(s *appsv1.StatefulSet) bool {
+	want := replicas(s.Spec.Replicas)
+	return s.Status.ObservedGeneration >= s.Generation && s.Status.UpdatedReplicas == want && s.Status.ReadyReplicas == want
+}
+
+// deploymentRolledOut reports whether d runs its latest revision on every
+// replica, available, and no other.
+func deploymentRolledOut(d *appsv1.Deployment) bool {
+	want := replicas(d.Spec.Replicas)
+	return d.Status.ObservedGeneration >= d.Generation && d.Status.UpdatedReplicas == want &&
+		d.Status.AvailableReplicas == want && d.Status.Replicas == want
 }
 
 func replicas(r *int32) int32 {

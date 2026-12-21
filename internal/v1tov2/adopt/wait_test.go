@@ -40,6 +40,9 @@ type settledCluster struct {
 	sts                                 appsv1.StatefulSetStatus
 	stsGeneration                       int64
 	dep                                 *appsv1.DeploymentStatus
+	// unlabelled is the status of a StatefulSet without labels that the
+	// cluster controls, if any.
+	unlabelled *appsv1.StatefulSetStatus
 }
 
 func settled() settledCluster {
@@ -77,6 +80,26 @@ func (s settledCluster) apply(t *testing.T, c client.Client) {
 		Status:     s.sts,
 	}
 	require.NoError(t, c.Create(ctx, sts))
+	if s.unlabelled != nil {
+		// As the PXC operator makes them: no labels, controlled by the cluster.
+		sts := &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: testNS, Name: "orders-pxc", Generation: 1,
+				OwnerReferences: []metav1.OwnerReference{{
+					APIVersion: psmdbGVK.GroupVersion().String(), Kind: psmdbGVK.Kind, Name: "orders", UID: cr.GetUID(), Controller: new(true),
+				}},
+			},
+			Spec:   appsv1.StatefulSetSpec{Replicas: new(int32(1))},
+			Status: *s.unlabelled,
+		}
+		require.NoError(t, c.Create(ctx, sts))
+	}
+	// Another database's StatefulSet, rolling, doesn't count.
+	other := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "other-pxc", Generation: 1},
+		Spec:       appsv1.StatefulSetSpec{Replicas: new(int32(1))},
+	}
+	require.NoError(t, c.Create(ctx, other))
 	if s.dep != nil {
 		dep := &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "orders-mongos", Labels: labels, Generation: 1},
@@ -91,6 +114,7 @@ func TestWaitReadyWaitsForTheRoll(t *testing.T) {
 	t.Parallel()
 
 	rolledOut := appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
+	rolledOne := appsv1.StatefulSetStatus{ObservedGeneration: 1, Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1}
 	testCases := []struct {
 		name    string
 		mutate  func(s *settledCluster)
@@ -105,6 +129,12 @@ func TestWaitReadyWaitsForTheRoll(t *testing.T) {
 		{name: "StatefulSet rolling", mutate: func(s *settledCluster) { s.sts.UpdatedReplicas = 2 }},
 		{name: "StatefulSet replica not ready", mutate: func(s *settledCluster) { s.sts.ReadyReplicas = 2 }},
 		{name: "StatefulSet's generation not observed", mutate: func(s *settledCluster) { s.sts.ObservedGeneration = 3 }},
+		{name: "settled with an unlabelled StatefulSet", mutate: func(s *settledCluster) { s.unlabelled = &rolledOne }, settled: true},
+		{name: "unlabelled StatefulSet rolling", mutate: func(s *settledCluster) {
+			sts := rolledOne
+			sts.ReadyReplicas = 0
+			s.unlabelled = &sts
+		}},
 		{name: "Deployment rolling", mutate: func(s *settledCluster) {
 			dep := rolledOut
 			dep.UpdatedReplicas = 1
