@@ -627,10 +627,20 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		if d.BackupStorage == "" {
 			continue
 		}
-		b, err := framework.Get(ctx, cluster.Client, backupGVK, d.Namespace, d.Name+"-post-adoption-"+d.BackupStorage)
-		if assert.NoError(t, err, "%s: no post-adoption backup", d.Key()) {
-			s, _, _ := unstructured.NestedString(b.Object, "status", "state")
-			assert.Equal(t, "Succeeded", s, "%s: the first v2 backup", d.Key())
+		if r, ok := reports[d.Key()]; ok && assert.NotNil(t, r.FirstV2BackupAt, "%s: no first v2 backup reported", d.Key()) &&
+			assert.NotNil(t, r.HandoverAt, "%s: no handover time reported", d.Key()) {
+			assert.True(t, r.FirstV2BackupAt.After(r.HandoverAt.Time), "%s: the first v2 backup, %s, isn't after the handover, %s",
+				d.Key(), r.FirstV2BackupAt, r.HandoverAt,
+			)
+		}
+		// PostgreSQL's operator takes the first full backup to the
+		// repository with PITR itself: adopt takes none.
+		if d.Engine != framework.PostgreSQL || !d.PITR {
+			b, err := framework.Get(ctx, cluster.Client, backupGVK, d.Namespace, d.Name+"-post-adoption-"+d.BackupStorage)
+			if assert.NoError(t, err, "%s: no post-adoption backup", d.Key()) {
+				s, _, _ := unstructured.NestedString(b.Object, "status", "state")
+				assert.Equal(t, "Succeeded", s, "%s: the first v2 backup", d.Key())
+			}
 		}
 		imp, err := importOf(ctx, d)
 		if assert.NoError(t, err, d.Key()) {
