@@ -160,7 +160,8 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: "go.mod"
-          cache: true
+          # No cache: see v1-to-v2-e2e-run.yml.
+          cache: false
 
       - name: Compare the newest v1 release with the Hub
         id: drift

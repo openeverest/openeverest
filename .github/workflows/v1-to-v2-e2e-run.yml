@@ -84,7 +84,10 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: "go.mod"
-          cache: true
+          # No cache: these jobs can check out any ref (dispatch input, release
+          # tag) in the default branch's context, whose cache they would
+          # then write for every other workflow.
+          cache: false
 
       - name: Install Kubernetes tools (kubectl, kind)
         uses: ./.github/actions/install-kubernetes-tools
