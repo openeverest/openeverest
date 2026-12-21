@@ -130,7 +130,7 @@ func admitHandover(ctx context.Context, sc *steps.Context, d *Database, in *unst
 			continue
 		}
 		isCR := ref.GroupVersionKind().GroupKind() == crGVK.GroupKind() && ref.Name == d.Plan.Name
-		patch, _, err := handoverPatch(obj, in, d.Plan.StripPaths, isCR)
+		patch, _, err := handoverPatch(obj, in, d, isCR)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("encode the patch of %s: %w", ref, err))
 			continue

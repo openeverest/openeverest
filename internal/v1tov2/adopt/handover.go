@@ -34,6 +34,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -171,7 +172,7 @@ func (a *adoption) handOver(ctx context.Context, sc *steps.Context, in *unstruct
 				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
 			)
 		}
-		patch, strip, err := handoverPatch(obj, in, a.db.Plan.StripPaths, isCR)
+		patch, strip, err := handoverPatch(obj, in, a.db, isCR)
 		if err != nil {
 			return fmt.Errorf("encode the patch of %s: %w", ref, err)
 		}
@@ -192,15 +193,15 @@ func (a *adoption) handOver(ctx context.Context, sc *steps.Context, in *unstruct
 }
 
 // handoverPatch returns the JSON patch that hands obj over to the
-// Instance in, and the paths it strips: those of strip set on the custom
-// resource, when isCR.
+// Instance in, and the paths it strips: those of d's plan set on the
+// custom resource, when isCR.
 //
 //nolint:ireturn // a raw JSON patch, as client.Patch.
-func handoverPatch(obj, in *unstructured.Unstructured, strip []string, isCR bool) (client.Patch, []string, error) {
+func handoverPatch(obj, in *unstructured.Unstructured, d *Database, isCR bool) (client.Patch, []string, error) {
 	var stripped []string
 	var ops []patchOp
 	if isCR {
-		ops, stripped = handoverOps(obj, in, strip)
+		ops, stripped = handoverOps(obj, in, d.Plan.StripPaths, d.pmmOff())
 	} else {
 		ops = append(guardOps(obj), addOwnerOp(obj, controllerRef(in)))
 	}
@@ -267,9 +268,9 @@ func addOwnerOp(obj *unstructured.Unstructured, ref metav1.OwnerReference) patch
 
 // handoverOps returns the patch that hands the custom resource cr over to
 // the Instance in, in one write: guards, the removal of each strip path
-// that is set, PMM turned off when the Instance has no monitoring, and the
-// controller reference. It also returns the paths it removes.
-func handoverOps(cr, in *unstructured.Unstructured, stripPaths []string) ([]patchOp, []string) {
+// that is set, PMM turned off when pmmOff, and the controller reference.
+// It also returns the paths it removes.
+func handoverOps(cr, in *unstructured.Unstructured, stripPaths []string, pmmOff bool) ([]patchOp, []string) {
 	ops := guardOps(cr)
 	var removed []string
 	for _, p := range sortForRemoval(stripPaths) {
@@ -278,13 +279,13 @@ func handoverOps(cr, in *unstructured.Unstructured, stripPaths []string) ([]patc
 			removed = append(removed, p)
 		}
 	}
-	if !monitored(in) && !covered(pmmEnabledPath, removed) {
+	if pmmOff && !covered(pmmEnabledPath, removed) {
 		if enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled"); enabled {
 			// The provider renders no PMM for an Instance without
 			// monitoring, while v1's field manager keeps PMM on: the
 			// operator would then render a PMM container without image.
 			ops = append(ops, patchOp{Op: "replace", Path: pmmEnabledPath, Value: false})
-			removed = append(removed, pmmEnabledPath+" (set to false: the Instance has no monitoring)")
+			removed = append(removed, pmmEnabledPath+" (set to false: the database isn't monitored under v2)")
 		}
 	}
 	return append(ops, addOwnerOp(cr, controllerRef(in))), removed
@@ -297,10 +298,18 @@ func covered(path string, removed []string) bool {
 	})
 }
 
-// monitored reports whether the Instance in has a monitoring destination.
-func monitored(in *unstructured.Unstructured) bool {
-	d, _, _ := unstructured.NestedSlice(in.Object, "spec", "monitoring", "destinations")
-	return len(d) > 0
+// pmmOff reports whether the plan of d leaves the database unmonitored
+// under v2: its Instance has no monitoring destination, or the plan drops
+// its monitoring. The provider then renders no PMM, while v1's field
+// manager keeps spec.pmm.enabled on, so the handover turns it off.
+func (d *Database) pmmOff() bool {
+	if slices.ContainsFunc(d.Plan.Dropped, func(n planfile.Note) bool {
+		return strings.HasPrefix(strings.TrimPrefix(n.Field, "."), "spec.monitoring")
+	}) {
+		return true
+	}
+	dests, _, _ := unstructured.NestedSlice(d.Instance.Object, "spec", "monitoring", "destinations")
+	return len(dests) == 0
 }
 
 // sortForRemoval orders JSON pointers so that removing them in order
