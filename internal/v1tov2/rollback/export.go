@@ -15,14 +15,10 @@
 package rollback
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -37,91 +33,15 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/export"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
-// ExportDir is the directory of the export in the work directory.
-const ExportDir = "export"
-
-// Directories of the export that rollback reads.
-const (
-	releasesDir   = "releases"
-	platformDir   = "platform"
-	namespacesDir = "namespaces"
-)
-
 // Files is the export of v1 as files, by their slash-separated path under
 // export/, e.g. releases/everest-system/everest-system/v1.json.
 type Files map[string][]byte
-
-// FilesFromDir reads the export from dir, the export/ directory of a work
-// directory. It returns nil and no error when dir doesn't exist.
-func FilesFromDir(dir string) (Files, error) {
-	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil //nolint:nilnil // no export in the work directory is no error: the cluster has one.
-	}
-	files := Files{}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(p) //nolint:gosec // the work directory the user chose.
-		if err != nil {
-			return err
-		}
-		files[filepath.ToSlash(rel)] = b
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read the export in %s: %w", dir, err)
-	}
-	return files, nil
-}
-
-// FilesFromArchive reads the export from the archive prepare stores in the
-// cluster: a tar of the export tree, gzipped or not, whose paths may start
-// with export/.
-func FilesFromArchive(data []byte) (Files, error) {
-	var r io.Reader = bytes.NewReader(data)
-	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
-		zr, err := gzip.NewReader(r)
-		if err != nil {
-			return nil, fmt.Errorf("decompress the export: %w", err)
-		}
-		r = zr
-	}
-	files := Files{}
-	tr := tar.NewReader(r)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return files, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read the export archive: %w", err)
-		}
-		if h.Typeflag != tar.TypeReg {
-			continue
-		}
-		name := strings.TrimPrefix(path.Clean(strings.TrimPrefix(h.Name, "./")), ExportDir+"/")
-		b, err := io.ReadAll(tr)
-		if err != nil {
-			return nil, fmt.Errorf("read %s of the export archive: %w", h.Name, err)
-		}
-		files[name] = b
-	}
-}
-
-// Equal reports whether f and g hold the same files with the same content.
-func (f Files) Equal(g Files) bool {
-	return maps.EqualFunc(f, g, bytes.Equal)
-}
 
 // Export is what rollback reads of the export of v1 that prepare made.
 type Export struct {
@@ -175,7 +95,7 @@ func ParseExport(files Files) (*Export, error) {
 func (e *Export) add(name string, data []byte) error {
 	parts := strings.Split(name, "/")
 	switch {
-	case parts[0] == releasesDir && len(parts) == 4 && strings.HasPrefix(parts[3], "v"):
+	case parts[0] == export.ReleasesDir && len(parts) == 4 && strings.HasPrefix(parts[3], "v"):
 		rel, err := decodeRelease(data)
 		if err != nil {
 			return err
@@ -187,13 +107,13 @@ func (e *Export) add(name string, data []byte) error {
 			rel.Version, _ = strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(parts[3], "v"), path.Ext(parts[3])))
 		}
 		e.Releases = append(e.Releases, rel)
-	case parts[0] == platformDir && len(parts) == 3 && isYAML(parts[2]):
+	case parts[0] == export.PlatformDir && len(parts) == 3 && isYAML(parts[2]):
 		u, err := decodeObject(data, parts[1])
 		if err != nil {
 			return err
 		}
 		e.Platform = append(e.Platform, u)
-	case parts[0] == namespacesDir && len(parts) == 2 && isYAML(parts[1]):
+	case parts[0] == export.NamespacesDir && len(parts) == 2 && isYAML(parts[1]):
 		u, err := decodeObject(data, "namespace")
 		if err != nil {
 			return err
@@ -264,46 +184,37 @@ func decodeObject(data []byte, kind string) (*unstructured.Unstructured, error) 
 	return u, nil
 }
 
-// LoadExport returns the export of v1: the copy prepare stored in the
-// cluster, which needs no work directory, and the work directory's, which
-// must then be the same. Either alone is enough. It returns an error that
-// wraps report.ErrPrecondition when there is none, or when the two differ.
-func LoadExport(ctx context.Context, blobs *state.BlobStore, p *state.Progress, workdir string) (*Export, string, error) {
-	local, err := FilesFromDir(filepath.Join(workdir, ExportDir))
-	if err != nil {
+// LoadExport returns the export of v1, read with export.Read: the copy
+// prepare stored in the cluster, which needs no work directory, and the
+// work directory's, which must then be the same; each checked against its
+// manifest. Either alone is enough. It returns an error that wraps
+// report.ErrPrecondition when there is none, when the two differ, or when
+// one isn't what its manifest says.
+func LoadExport(ctx context.Context, blobs *state.BlobStore, progress *state.Store, p *state.Progress, workdir string) (*Export, string, error) {
+	dir := filepath.Join(workdir, export.Dir)
+	e, err := export.Read(ctx, blobs, progress, workdir)
+	switch {
+	case errors.Is(err, export.ErrMismatch):
+		hint := ""
+		if _, serr := os.Stat(filepath.Join(dir, export.ManifestFile)); serr == nil && !p.Export.IsZero() {
+			hint = fmt.Sprintf("; if the work directory is of another migration, pass the --workdir of this one, or move %s away to use the cluster's", dir)
+		}
+		return nil, "", fmt.Errorf("%w: %w%s", report.ErrPrecondition, err, hint)
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, "", fmt.Errorf("%w: no export of v1: neither the cluster nor %s holds one; prepare makes it", report.ErrPrecondition, dir)
+	case err != nil:
 		return nil, "", err
 	}
-	var stored Files
+	from := dir
 	if !p.Export.IsZero() {
-		data, err := blobs.Get(ctx, p.Export)
-		if err != nil {
-			return nil, "", fmt.Errorf("read the export stored in the cluster: %w", err)
-		}
-		if stored, err = FilesFromArchive(data); err != nil {
-			return nil, "", err
+		from = "the cluster"
+		if _, err := os.Stat(filepath.Join(dir, export.ManifestFile)); err == nil {
+			from += " (the work directory's copy is the same)"
 		}
 	}
-	var files Files
-	var from string
-	switch {
-	case stored != nil && local != nil:
-		if !stored.Equal(local) {
-			return nil, "", fmt.Errorf("%w: the export in %s differs from the one prepare stored in the cluster: "+
-				"it is of another migration; pass the --workdir of this one, or move %s away to use the cluster's",
-				report.ErrPrecondition, filepath.Join(workdir, ExportDir), filepath.Join(workdir, ExportDir),
-			)
-		}
-		files, from = stored, "the cluster (the work directory's copy is the same)"
-	case stored != nil:
-		files, from = stored, "the cluster"
-	case local != nil:
-		files, from = local, filepath.Join(workdir, ExportDir)
-	default:
-		return nil, "", fmt.Errorf("%w: no export of v1: neither the cluster nor %s holds one; prepare makes it", report.ErrPrecondition, filepath.Join(workdir, ExportDir))
-	}
-	e, err := ParseExport(files)
+	parsed, err := ParseExport(e.Files)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: the export of v1 from %s can't be read: %w", report.ErrPrecondition, from, err)
 	}
-	return e, from, nil
+	return parsed, from, nil
 }

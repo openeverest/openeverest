@@ -15,9 +15,11 @@
 package cli
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/export"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
@@ -39,8 +42,8 @@ func rollbackApp(c client.Client, terminal bool) *app {
 }
 
 // startMigration records in c a migration whose switch started, with the
-// ledger l and, unless export is nil, an export holding it.
-func startMigration(t *testing.T, c client.Client, l *state.Ledger, export map[string]string) {
+// ledger l and, unless files is nil, an export of files.
+func startMigration(t *testing.T, c client.Client, l *state.Ledger, files map[string]string) {
 	t.Helper()
 	ctx := t.Context()
 	store := state.NewStore(c, defaultNamespace)
@@ -57,16 +60,14 @@ func startMigration(t *testing.T, c client.Client, l *state.Ledger, export map[s
 	if l != nil {
 		require.NoError(t, state.NewLedgerStore(blobs, store, "").Save(ctx, l))
 	}
-	if export != nil {
-		var buf bytes.Buffer
-		tw := tar.NewWriter(&buf)
-		for name, data := range export {
-			require.NoError(t, tw.WriteHeader(&tar.Header{Name: "export/" + name, Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(data))}))
-			_, err := tw.Write([]byte(data))
-			require.NoError(t, err)
+	if files != nil {
+		e := &export.Export{Files: make(map[string][]byte), Manifest: export.Manifest{SchemaVersion: export.SchemaVersion}}
+		for _, p := range slices.Sorted(maps.Keys(files)) {
+			e.Files[p] = []byte(files[p])
+			sum := sha256.Sum256(e.Files[p])
+			e.Manifest.Files = append(e.Manifest.Files, export.File{Path: p, SHA256: hex.EncodeToString(sum[:]), Size: len(files[p])})
 		}
-		require.NoError(t, tw.Close())
-		_, err := state.SaveBlob(ctx, blobs, store, state.ExportBlob, buf.Bytes(), func(p *state.Progress) *state.BlobRef { return &p.Export })
+		_, err := export.Store(ctx, blobs, store, e)
 		require.NoError(t, err)
 	}
 }
@@ -83,7 +84,7 @@ func TestRollbackRefuses(t *testing.T) {
 	adopted.SetUID("cr-1")
 	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: "i-1", Controller: &controller}})
 	adoptedLedger := &state.Ledger{PerconaCRs: []state.PerconaCRRecord{{ObjRef: kube.RefOf(adopted)}}}
-	export := map[string]string{"namespaces/db.yaml": "kind: Namespace\nmetadata:\n  name: db\n"}
+	exported := map[string]string{"namespaces/db.yaml": "kind: Namespace\nmetadata:\n  name: db\n"}
 
 	testCases := []struct {
 		name     string
@@ -95,10 +96,10 @@ func TestRollbackRefuses(t *testing.T) {
 		wantErr  string
 	}{
 		{name: "nothing started", wantErr: "nothing to roll back"},
-		{name: "no ledger", started: true, export: export, yes: true, wantErr: "no ledger recorded"},
+		{name: "no ledger", started: true, export: exported, yes: true, wantErr: "no ledger recorded"},
 		{name: "no export", started: true, ledger: &state.Ledger{}, yes: true, wantErr: "no export of v1"},
-		{name: "a database adopted", started: true, ledger: adoptedLedger, export: export, yes: true, wantErr: "an Instance controls the database of db/orders (Instance orders)"},
-		{name: "not confirmed", started: true, ledger: &state.Ledger{}, export: export, wantErr: "pass --yes"},
+		{name: "a database adopted", started: true, ledger: adoptedLedger, export: exported, yes: true, wantErr: "an Instance controls the database of db/orders (Instance orders)"},
+		{name: "not confirmed", started: true, ledger: &state.Ledger{}, export: exported, wantErr: "pass --yes"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

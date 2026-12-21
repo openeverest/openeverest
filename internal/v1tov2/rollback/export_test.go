@@ -15,16 +15,18 @@
 package rollback
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/export"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -40,7 +42,6 @@ func exportFiles(t *testing.T) Files {
 	relJSON, err := json.Marshal(rel)
 	require.NoError(t, err)
 	return Files{
-		"manifest.json":                                               []byte(`{"files":[]}`),
 		"releases/everest/everest/v1.json":                            recJSON,
 		"releases/everest/everest/v9.json":                            relJSON,
 		"platform/secret/everest-accounts.yaml":                       []byte("metadata:\n  name: everest-accounts\n  namespace: everest-system\ndata:\n  users.yaml: djE=\n"),
@@ -50,42 +51,14 @@ func exportFiles(t *testing.T) Files {
 	}
 }
 
-func archive(t *testing.T, files Files, prefix string, gz bool) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	var tw *tar.Writer
-	var zw *gzip.Writer
-	if gz {
-		zw = gzip.NewWriter(&buf)
-		tw = tar.NewWriter(zw)
-	} else {
-		tw = tar.NewWriter(&buf)
+// newExport returns files as an export, with its manifest.
+func newExport(files Files) *export.Export {
+	e := &export.Export{Files: files, Manifest: export.Manifest{SchemaVersion: export.SchemaVersion, V1Version: "1.17.1"}}
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		sum := sha256.Sum256(files[p])
+		e.Manifest.Files = append(e.Manifest.Files, export.File{Path: p, SHA256: hex.EncodeToString(sum[:]), Size: len(files[p])})
 	}
-	require.NoError(t, tw.WriteHeader(&tar.Header{Name: prefix, Typeflag: tar.TypeDir, Mode: 0o700}))
-	for name, data := range files {
-		require.NoError(t, tw.WriteHeader(&tar.Header{Name: prefix + name, Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(data))}))
-		_, err := tw.Write(data)
-		require.NoError(t, err)
-	}
-	require.NoError(t, tw.Close())
-	if zw != nil {
-		require.NoError(t, zw.Close())
-	}
-	return buf.Bytes()
-}
-
-func TestFilesFromArchive(t *testing.T) {
-	t.Parallel()
-
-	want := exportFiles(t)
-	for _, tc := range []struct {
-		prefix string
-		gz     bool
-	}{{"", false}, {"export/", true}, {"./export/", false}} {
-		got, err := FilesFromArchive(archive(t, want, tc.prefix, tc.gz))
-		require.NoError(t, err)
-		assert.True(t, want.Equal(got), "prefix %q, gzip %v", tc.prefix, tc.gz)
-	}
+	return e
 }
 
 func TestParseExport(t *testing.T) {
@@ -110,14 +83,6 @@ func TestLoadExport(t *testing.T) {
 	t.Parallel()
 
 	files := exportFiles(t)
-	writeDir := func(t *testing.T, files Files) string {
-		t.Helper()
-		workdir := t.TempDir()
-		for name, data := range files {
-			require.NoError(t, state.WriteFile(filepath.Join(workdir, ExportDir, filepath.FromSlash(name)), data))
-		}
-		return workdir
-	}
 	other := exportFiles(t)
 	other["platform/configmap/everest-rbac.yaml"] = []byte("kind: ConfigMap\nmetadata:\n  name: everest-rbac\n")
 
@@ -125,13 +90,15 @@ func TestLoadExport(t *testing.T) {
 		name     string
 		stored   Files
 		local    Files
+		tamper   bool
 		wantFrom string
 		wantErr  string
 	}{
 		{name: "the cluster's", stored: files, wantFrom: "the cluster"},
 		{name: "the work directory's", local: files, wantFrom: "export"},
 		{name: "both, the same", stored: files, local: files, wantFrom: "the cluster (the work directory's copy is the same)"},
-		{name: "both, different", stored: files, local: other, wantErr: "differs from the one prepare stored"},
+		{name: "both, different", stored: files, local: other, wantErr: "differs from the one in the cluster"},
+		{name: "a file not what the manifest says", local: files, tamper: true, wantErr: "not what its manifest says"},
 		{name: "none", wantErr: "no export of v1"},
 	}
 	for _, tc := range testCases {
@@ -139,17 +106,24 @@ func TestLoadExport(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, nil)
 			blobs := state.NewBlobStore(f.c, sysNS)
-			p := &state.Progress{}
+			progress := state.NewStore(f.c, sysNS)
 			if tc.stored != nil {
-				ref, err := blobs.Put(t.Context(), state.ExportBlob, archive(t, tc.stored, "export/", false))
+				_, err := export.Store(t.Context(), blobs, progress, newExport(tc.stored))
 				require.NoError(t, err)
-				p.Export = ref
 			}
 			workdir := t.TempDir()
 			if tc.local != nil {
-				workdir = writeDir(t, tc.local)
+				dir := filepath.Join(workdir, export.Dir)
+				require.NoError(t, newExport(tc.local).WriteDir(dir))
+				if tc.tamper {
+					require.NoError(t, state.WriteFile(filepath.Join(dir, "namespaces", "everest.yaml"), []byte("kind: Namespace\nmetadata:\n  name: other\n")))
+				}
 			}
-			e, from, err := LoadExport(t.Context(), blobs, p, workdir)
+			p, err := progress.Load(t.Context())
+			if err != nil {
+				p = &state.Progress{}
+			}
+			e, from, err := LoadExport(t.Context(), blobs, progress, p, workdir)
 			if tc.wantErr != "" {
 				require.ErrorIs(t, err, report.ErrPrecondition)
 				assert.Contains(t, err.Error(), tc.wantErr)

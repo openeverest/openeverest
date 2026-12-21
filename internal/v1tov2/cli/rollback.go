@@ -139,7 +139,7 @@ func beginRollback(ctx context.Context, env *Env, res *RollbackResult) (*state.P
 	if err != nil {
 		return nil, nil, err
 	}
-	exp, from, err := rollback.LoadExport(ctx, state.NewBlobStore(env.Client, env.Options.Namespace), p, env.Options.Workdir)
+	exp, from, err := rollback.LoadExport(ctx, state.NewBlobStore(env.Client, env.Options.Namespace), env.Progress, p, env.Options.Workdir)
 	if err != nil {
 		return nil, nil, err
 	}
