@@ -637,7 +637,32 @@ func (b *builder) platform(ctx context.Context) error {
 	}
 	b.notes = append(b.notes, notes(res.Dropped, "dropped")...)
 	b.notes = append(b.notes, notes(res.Changed, "changed")...)
+	values, err := b.droppedValues(ctx)
+	if err != nil {
+		return err
+	}
+	b.notes = append(b.notes, notes(values, "dropped")...)
 	return nil
+}
+
+// droppedValues returns a note for each value of the main v1 release that
+// switch doesn't carry over to the core chart, as switch prints them, so
+// that the user hears of them before anything changes.
+func (b *builder) droppedValues(ctx context.Context) ([]platform.Note, error) {
+	if b.in.Releases == nil {
+		return nil, nil
+	}
+	ref := b.in.Releases.Main.Secret
+	var s corev1.Secret
+	if err := b.c.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, &s); err != nil {
+		return nil, fmt.Errorf("get the record of the v1 release: %w", err)
+	}
+	rel, err := helmx.ReleaseFromRecord(&s)
+	if err != nil {
+		return nil, err
+	}
+	main := b.in.Releases.Main
+	return platform.DroppedValues(main.Namespace+"/"+main.Name, rel.Config), nil
 }
 
 // ledger reads the v1 objects the migration acts on, and lists the
