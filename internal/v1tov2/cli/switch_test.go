@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -272,8 +273,15 @@ func TestSwitchResumeRecheck(t *testing.T) {
 		name    string
 		upTo    string
 		wantErr string
+		// unplanned leaves a database out of the plan.
+		unplanned bool
+		// owned gives a planned credentials Secret a v1 owner the plan
+		// doesn't remove.
+		owned bool
 	}{
+		{name: "a v1 owner the plan doesn't remove", upTo: ledger.StepFreezeV1, owned: true, wantErr: "the plan doesn't remove"},
 		{name: "snapshot failed", upTo: ledger.StepSnapshot, wantErr: "assess finds blockers now: NotReady"},
+		{name: "freeze-v1 failed, a database not planned", upTo: ledger.StepFreezeV1, unplanned: true, wantErr: "the databases changed since plan"},
 		{name: "freeze-v1 failed", upTo: ledger.StepFreezeV1, wantErr: "not confirmed"},
 		{name: "owner-audit failed", upTo: ledger.StepOwnerAudit, wantErr: "not confirmed"},
 	} {
@@ -285,6 +293,12 @@ func TestSwitchResumeRecheck(t *testing.T) {
 				if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "DatabaseCluster" && u.GetName() == "mig-pxc" {
 					require.NoError(t, unstructured.SetNestedField(u.Object, "initializing", "status", "status"))
 				}
+			}
+			if tc.owned {
+				objs = append(objs, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+					Namespace: v1test.DBNamespace, Name: "s3-creds",
+					OwnerReferences: []metav1.OwnerReference{{APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseCluster", Name: "mig-pxc", UID: "dc"}},
+				}})
 			}
 			c := v1test.NewClient(t, nil, objs...)
 			workdir := filepath.Join(t.TempDir(), "workdir")
@@ -299,6 +313,12 @@ func TestSwitchResumeRecheck(t *testing.T) {
 			plan := &planfile.Plan{}
 			for _, db := range inv.Databases {
 				plan.Databases = append(plan.Databases, planfile.DatabasePlan{Namespace: db.Namespace, Name: db.Name})
+			}
+			if tc.unplanned {
+				plan.Databases = plan.Databases[1:]
+			}
+			if tc.owned {
+				plan.Secrets.Changes = []planfile.SecretChange{{Namespace: v1test.DBNamespace, Name: "s3-creds"}}
 			}
 			preparedPlan(t, workdir, plan, inv.DBNamespaces...)
 

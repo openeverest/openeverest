@@ -258,6 +258,9 @@ func checkBeforeSwitch(ctx context.Context, env *Env, p *state.Progress, lock *p
 	if err := again(checkCurrent(ctx, env)); err != nil {
 		return err
 	}
+	if err := again(switchover.CheckPlannedOwners(ctx, env.Client, plan)); err != nil {
+		return err
+	}
 	if err := again(recheck(ctx, env, plan, stepStarted(p, ledger.StepFreezeV1))); err != nil {
 		return err
 	}

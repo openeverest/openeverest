@@ -420,7 +420,7 @@ func addV1Owners(c *SecretChange, meta metav1.Object) {
 	}
 	for _, o := range meta.GetOwnerReferences() {
 		gv, err := schema.ParseGroupVersion(o.APIVersion)
-		if err != nil || gv.Group != V1BackupStorageGVK().Group {
+		if err != nil || !inventory.IsV1Group(gv.Group) {
 			continue
 		}
 		if !slices.ContainsFunc(c.RemoveOwnerReferences, func(r metav1.OwnerReference) bool { return r.UID == o.UID }) {

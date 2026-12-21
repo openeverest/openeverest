@@ -657,3 +657,48 @@ func TestOwnerChangeFollowsPlan(t *testing.T) {
 		})
 	}
 }
+
+// TestOwnerAuditRefusesUnplannedOwner checks that owner-audit refuses, as
+// a precondition and before it changes anything, a backup credentials
+// Secret with an owner reference to a v1 object the plan doesn't remove:
+// the garbage collector would delete it with that owner at finalize.
+func TestOwnerAuditRefusesUnplannedOwner(t *testing.T) {
+	t.Parallel()
+	storage := metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: "s3", UID: "bs"}
+	feature := metav1.OwnerReference{APIVersion: "enginefeatures.everest.percona.com/v1alpha1", Kind: "SplitHorizonDNSConfig", Name: "dns", UID: "dns"}
+	user := metav1.OwnerReference{APIVersion: "example.com/v1", Kind: "Vault", Name: "v", UID: "vault"}
+	plan := &planfile.Plan{Secrets: planfile.Secrets{Changes: []planfile.SecretChange{{
+		Namespace: "db", Name: "s3-creds", RemoveOwnerReferences: []metav1.OwnerReference{storage},
+	}}}}
+	for name, tc := range map[string]struct {
+		owners  []metav1.OwnerReference
+		refused string
+	}{
+		"only planned owners":      {owners: []metav1.OwnerReference{storage, user}},
+		"a v1 owner after plan":    {owners: []metav1.OwnerReference{storage, feature}, refused: "Secret db/s3-creds: SplitHorizonDNSConfig dns"},
+		"the planned owner absent": {owners: []metav1.OwnerReference{user}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "s3-creds", UID: "s", OwnerReferences: tc.owners}}
+			c := fakeBuilder().WithObjects(secret).Build()
+			err := CheckPlannedOwners(t.Context(), c, plan)
+			if tc.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, report.ErrPrecondition)
+			require.ErrorContains(t, err, tc.refused)
+
+			sc := fakeContext(c, &bytes.Buffer{})
+			sc.Plan = plan
+			s := &switcher{listKinds: func(*steps.Context) ([]schema.GroupVersionKind, error) { return nil, nil }}
+			err = s.ownerAudit(t.Context(), sc)
+			require.ErrorIs(t, err, report.ErrPrecondition)
+			got := &corev1.Secret{}
+			require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(secret), got))
+			assert.Equal(t, tc.owners, got.OwnerReferences, "owner-audit changed nothing")
+			require.ErrorIs(t, s.verifyOwnerAudit(t.Context(), sc), report.ErrPrecondition)
+		})
+	}
+}

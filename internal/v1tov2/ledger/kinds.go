@@ -25,10 +25,10 @@ import (
 // Groups of v1's own kinds.
 const (
 	// V1Group is the API group of v1's kinds.
-	V1Group = "everest.percona.com"
+	V1Group = inventory.V1Group
 	// V1EngineFeaturesGroup is the API group of v1's engine features, such
 	// as SplitHorizonDNSConfig.
-	V1EngineFeaturesGroup = "enginefeatures.everest.percona.com"
+	V1EngineFeaturesGroup = inventory.V1EngineFeaturesGroup
 )
 
 // Names of kinds and groups the ledger looks at.
@@ -42,7 +42,7 @@ const (
 
 // IsV1Group reports whether group is one of v1's own API groups.
 func IsV1Group(group string) bool {
-	return group == V1Group || group == V1EngineFeaturesGroup
+	return inventory.IsV1Group(group)
 }
 
 // v1Kinds are v1's kinds, which the ledger lists whether or not the

@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -31,6 +32,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -223,6 +225,9 @@ func missingLabels(have, want map[string]string) map[string]string {
 // v1 operator is stopped, which would otherwise add them back. It records
 // what it removes and adds before it does.
 func (s *switcher) ownerAudit(ctx context.Context, sc *steps.Context) error {
+	if err := CheckPlannedOwners(ctx, sc.Client, sc.Plan); err != nil {
+		return &steps.Failure{Err: err, Next: "Run rollback, then plan and prepare again, and review the plan."}
+	}
 	changes, err := s.ownerChanges(ctx, sc)
 	if err != nil {
 		return err
@@ -322,6 +327,9 @@ func labelList(labels map[string]string) string {
 // verifyOwnerAudit checks that no object is left with a v1 owner, or
 // without the labels of v2.
 func (s *switcher) verifyOwnerAudit(ctx context.Context, sc *steps.Context) error {
+	if err := CheckPlannedOwners(ctx, sc.Client, sc.Plan); err != nil {
+		return err
+	}
 	changes, err := s.ownerChanges(ctx, sc)
 	if err != nil {
 		return err
@@ -342,4 +350,49 @@ func (s *switcher) kinds(sc *steps.Context) ([]schema.GroupVersionKind, error) {
 		return s.listKinds(sc)
 	}
 	return namespacedKinds(sc)
+}
+
+// unplannedOwners returns the owner references to v1 objects that the
+// backup credentials Secrets of plan have and plan doesn't remove, as
+// "Secret ns/name: Kind name". owner-audit removes from those Secrets only
+// what the plan lists, so the garbage collector would delete such a Secret
+// with its v1 owner at finalize, and v2's storages would lose their
+// credentials.
+func unplannedOwners(ctx context.Context, c client.Reader, plan *planfile.Plan) ([]string, error) {
+	if plan == nil {
+		return nil, nil
+	}
+	var out []string
+	for _, ch := range plan.Secrets.Changes {
+		m := &metav1.PartialObjectMetadata{}
+		m.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: kindSecret})
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ch.Namespace, Name: ch.Name}, m); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("read the backup credentials Secret %s/%s: %w", ch.Namespace, ch.Name, err)
+		}
+		for _, o := range m.OwnerReferences {
+			planned := slices.ContainsFunc(ch.RemoveOwnerReferences, func(r metav1.OwnerReference) bool { return r.UID == o.UID })
+			if isV1Owner(o) && !planned {
+				out = append(out, fmt.Sprintf("Secret %s/%s: %s %s", ch.Namespace, ch.Name, o.Kind, o.Name))
+			}
+		}
+	}
+	return out, nil
+}
+
+// CheckPlannedOwners refuses, as a precondition, backup credentials
+// Secrets with unplannedOwners.
+func CheckPlannedOwners(ctx context.Context, c client.Reader, plan *planfile.Plan) error {
+	unplanned, err := unplannedOwners(ctx, c, plan)
+	if err != nil {
+		return err
+	}
+	if len(unplanned) > 0 {
+		return fmt.Errorf("%w: backup credentials Secrets have owner references to v1 objects the plan doesn't remove, "+
+			"so they would be deleted with them: %s; run plan and prepare again", report.ErrPrecondition, strings.Join(unplanned, ", "),
+		)
+	}
+	return nil
 }

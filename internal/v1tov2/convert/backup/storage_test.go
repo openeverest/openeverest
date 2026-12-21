@@ -470,10 +470,11 @@ func TestSecretChangeV1Owners(t *testing.T) {
 		APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: "aws", UID: "0b5f2f1e-6a51-4a0e-9d0e-3c1f4f6e2a10", Controller: new(true),
 	}
 	db := metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseCluster", Name: "db", UID: "db-uid"}
+	feature := metav1.OwnerReference{APIVersion: "enginefeatures.everest.percona.com/v1alpha1", Kind: "SplitHorizonDNSConfig", Name: "dns", UID: "dns-uid"}
 	user := metav1.OwnerReference{APIVersion: "example.com/v1", Kind: "Vault", Name: "v", UID: "vault-uid"}
-	meta := &metav1.ObjectMeta{Namespace: "everest", Name: "aws", OwnerReferences: []metav1.OwnerReference{storage, db, user}}
+	meta := &metav1.ObjectMeta{Namespace: "everest", Name: "aws", OwnerReferences: []metav1.OwnerReference{storage, db, feature, user}}
 	r, err := ConvertStorages([]*unstructured.Unstructured{storageFixture(t, "bs-aws.yaml")}, []metav1.Object{meta})
 	require.NoError(t, err)
 	require.Len(t, r.Secrets, 1)
-	assert.Equal(t, []metav1.OwnerReference{storage, db}, r.Secrets[0].RemoveOwnerReferences)
+	assert.Equal(t, []metav1.OwnerReference{storage, db, feature}, r.Secrets[0].RemoveOwnerReferences)
 }
