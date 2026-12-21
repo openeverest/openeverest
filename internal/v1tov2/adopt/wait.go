@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -117,12 +118,32 @@ func instanceReady(in *unstructured.Unstructured, conds []metav1.Condition) (boo
 	case c == nil:
 		return false, "not ready yet"
 	case c.Status != metav1.ConditionTrue:
-		return false, "Ready=False (" + c.Reason + ")"
+		if c.Message == "" {
+			return false, "Ready=False (" + c.Reason + ")"
+		}
+		return false, "Ready=False (" + c.Reason + ": " + shorten(c.Message, maxReadyMessage) + ")"
 	case c.ObservedGeneration != 0 && c.ObservedGeneration < in.GetGeneration():
 		return false, "Ready=True for an earlier generation"
 	default:
 		return true, "Ready"
 	}
+}
+
+// maxReadyMessage is the most of the Ready condition's message a wait
+// shows, in bytes.
+const maxReadyMessage = 200
+
+// shorten returns s, cut to at most n bytes on a rune boundary, with an
+// ellipsis when cut.
+func shorten(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
 
 // clusterState returns the state the operator reports for the cluster,

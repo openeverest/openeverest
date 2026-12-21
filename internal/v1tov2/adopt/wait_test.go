@@ -209,3 +209,11 @@ func instanceExistsIn(t *testing.T, c client.Client) bool {
 	_, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "orders")
 	return err == nil
 }
+
+func TestShorten(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "short", shorten("short", 10))
+	assert.Equal(t, "abcde…", shorten("abcdefgh", 5))
+	assert.Equal(t, "ab…", shorten("abé", 3), "cuts before a rune, not in it")
+}
