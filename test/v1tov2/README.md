@@ -100,6 +100,7 @@ Drift already tracked (`knownDrift`) is skipped, so that a red lane means new dr
 - `main_test.go`: `TestMain` checks the lane, sets up the cluster and the installation once for all tests, and takes the baseline snapshot. It fails a run in which no test of the lane ran. Setup writes `installation.Rows` to every database before its on-demand backup (`framework.BackupName`), so a restore of that backup can be checked against them. It waits for a backup that is already running (a v1 schedule's) to finish first, and takes a backup that failed again.
 - `assess_test.go`: the assess scenarios.
 - `plan_prepare_test.go`: the plan and prepare scenario.
+- `switch_test.go`: the switch scenarios.
 
 ## Adding a scenario
 
@@ -109,6 +110,8 @@ The lanes:
 
 - `default`: the scenarios that leave v1 as they found it (`assess_test.go`).
 - `plan-prepare`: `plan_prepare_test.go`. Plan must block on exactly the engines no provider release takes over yet (`wantChosen`), which the scenario then deletes. It plans and prepares the rest with writers running, interrupts prepare and resumes it, and checks that nothing but the migration's own objects changed.
+- `switch`: `switch_test.go`, switch-smoke and op-minor-plus-one/psmdb. It plans and prepares, then switches with writers running, and checks that no write failed or was lost, no database pod was replaced or restarted, nothing changed but what switch is to change (`switchChanges`), v2 and its providers run, each provider's operator runs at the locked version on its own CRDs (PSMDB's a minor ahead of v1's), and v1's accounts log in to v2.
+- `switch-interrupted`: `switch_test.go`, interrupt-resume. As `switch`, but switch crashes after each of its steps in turn and is resumed each time.
 
 ```go
 func TestSwitch(t *testing.T) {

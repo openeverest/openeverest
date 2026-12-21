@@ -55,10 +55,9 @@ var wantProviders = map[inventory.Engine]string{
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var wantChosen = map[inventory.Engine]string{
 	inventory.EnginePXC: "0.6.0",
-	// TODO(#2467 E3): PSMDB 0.7.0 bundles operator 1.24 and v1 runs 1.23.
-	// Expect it once the switch PR allows PSMDB one operator minor of skew
-	// (D1); its NoProviderRelease blocker then goes away by itself.
-	//
+	// 0.7.0 bundles operator 1.24, a minor ahead of v1's 1.23: switch
+	// takes PSMDB over with one operator minor of skew (D1).
+	inventory.EnginePSMDB: "0.7.0",
 	// PostgreSQL: see wantHeldBack and wantPinned.
 }
 

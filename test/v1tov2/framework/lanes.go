@@ -31,6 +31,14 @@ const LaneDefault = "default"
 // over yet.
 const LanePlanPrepare = "plan-prepare"
 
+// LaneSwitch is the lane of switch, run once after plan and prepare: it
+// leaves v1 switched to v2.
+const LaneSwitch = "switch"
+
+// LaneSwitchInterrupted is the lane of switch crashed after each of its
+// steps in turn, and resumed.
+const LaneSwitchInterrupted = "switch-interrupted"
+
 // Lanes are the lanes the suite knows, with what each runs. A phase PR adds
 // its lane here, and a job (or matrix entry) passing it to
 // v1-to-v2-e2e-run.yml.
@@ -39,6 +47,9 @@ const LanePlanPrepare = "plan-prepare"
 var Lanes = map[string]string{
 	LaneDefault:     "scenarios that leave v1 as they found it: assess",
 	LanePlanPrepare: "plan and prepare, which leave a prepared migration behind",
+	LaneSwitch:      "plan, prepare and switch, which leave v1 switched to v2",
+	LaneSwitchInterrupted: "plan, prepare, and switch crashed after each step and resumed, " +
+		"which leave v1 switched to v2",
 }
 
 // lanesRan counts the tests that ran in the selected lane.
