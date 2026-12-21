@@ -43,6 +43,8 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 | `E2E_ARTIFACTS` | temp dir | Where the artifacts go |
 | `E2E_RUN` | | Tests to run, as `go test -run` (make variable) |
 | `E2E_TIMEOUT` | `110m` | `go test -timeout` (make variable) |
+| `E2E_ROLLBACK_FROM` | | Lane `rollback`: the steps of switch to crash after and roll back from, comma-separated, or `all`; by default two in the smoke profile, five in the full one |
+| `E2E_ROLLBACK_UPGRADE_TO` | `1.18.0` | Lane `rollback`: the v1 release to upgrade to with everestctl after a rollback; `none` skips it |
 
 ## Profiles
 

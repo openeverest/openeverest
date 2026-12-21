@@ -399,6 +399,12 @@ func (b *builder) olm(ctx context.Context) error {
 			}
 			for i := range objs {
 				*k.into = append(*k.into, kube.RefOf(&objs[i]))
+				if k.gvk == ClusterServiceVersionGVK {
+					if rec.CSVPhases == nil {
+						rec.CSVPhases = make(map[string]string)
+					}
+					rec.CSVPhases[objs[i].GetName()], _, _ = unstructured.NestedString(objs[i].Object, "status", "phase")
+				}
 			}
 		}
 		var deployments appsv1.DeploymentList

@@ -20,6 +20,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
@@ -278,4 +279,26 @@ func TestServerTLSSecret(t *testing.T) {
 	name, err = ServerTLSSecret(t.Context(), c, nil)
 	require.NoError(t, err)
 	assert.Empty(t, name)
+}
+
+// TestBuildRecordsCSVPhases: the ledger records the phase of each CSV of a
+// DB namespace, so that rollback knows which ones v1 ran.
+func TestBuildRecordsCSVPhases(t *testing.T) {
+	t.Parallel()
+	objs := v1test.Rendered(t)
+	phases := map[string]string{
+		"percona-postgresql-operator.v3.1.0":      "Succeeded",
+		"percona-xtradb-cluster-operator.v1.20.0": "Failed",
+		"percona-server-mongodb-operator.v1.23.1": "",
+	}
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GroupVersionKind() == ClusterServiceVersionGVK {
+			require.Contains(t, phases, u.GetName())
+			u.Object["status"] = map[string]any{"phase": phases[u.GetName()]}
+		}
+	}
+	l := survey(t, objs...).Ledger
+	require.Len(t, l.OLM, 1)
+	assert.Equal(t, "everest", l.OLM[0].Namespace)
+	assert.Equal(t, phases, l.OLM[0].CSVPhases)
 }
