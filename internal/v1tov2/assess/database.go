@@ -157,6 +157,13 @@ func checkAzureBackups(in *Input, db *inventory.Database) []Finding {
 	return out
 }
 
+// PMM2Monitored reports whether db, of the installation inv, is monitored
+// by a PMM 2 server: the blocker PMM2Monitoring, which, ignored, has the
+// database migrated without monitoring.
+func PMM2Monitored(inv *inventory.Inventory, db *inventory.Database) bool {
+	return slices.ContainsFunc(checkMonitoring(&Input{Inventory: inv}, db), func(f Finding) bool { return f.Code == PMM2Monitoring })
+}
+
 func checkMonitoring(in *Input, db *inventory.Database) []Finding {
 	if db.MonitoringConfigName == "" {
 		return nil

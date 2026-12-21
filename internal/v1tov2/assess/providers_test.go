@@ -314,6 +314,16 @@ func TestProviderChecks(t *testing.T) {
 				"Or turn monitoring off for the database in v1. Then run assess again.",
 		},
 		{
+			name: "no monitoring release for PMM 2 monitoring",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return monitored(t, providerReady(t), "pxc", "percona/pmm-client:2", "apiKey")
+			},
+			want:    []found{{pxc, PMM2Monitoring, Blocker}},
+			code:    PMM2Monitoring,
+			message: "v2 supports PMM 3 only",
+		},
+		{
 			name: "a monitoring pin below the floor",
 			objects: func(t *testing.T) objects {
 				t.Helper()

@@ -126,6 +126,10 @@ type builder struct {
 	// storages are the v2 BackupStorages, by namespace.
 	backupStorages map[string][]backupv1alpha1.BackupStorage
 	monitored      *monitoring.Result
+	// unmonitored are the databases migrated without their monitoring, by
+	// key, and why: pmm2 for a PMM 2 server, else no monitoring-pmm
+	// release.
+	unmonitored map[string]string
 	instances      map[string]*corev1alpha1.Instance
 	notes          []planfile.Note
 	survey         *ledger.Survey
@@ -151,10 +155,12 @@ func (b *builder) charts(ctx context.Context) error {
 	}
 	b.core.Release = b.in.SystemNamespace
 	used := make(map[inventory.Engine]bool)
-	monitored := false
 	for _, db := range b.in.Inventory.Databases {
 		used[db.Engine] = true
-		monitored = monitored || db.MonitoringConfigName != ""
+	}
+	monitored, err := b.pmm2()
+	if err != nil {
+		return err
 	}
 	for _, e := range inventory.Engines() {
 		if !used[e] {
@@ -183,6 +189,11 @@ func (b *builder) charts(ctx context.Context) error {
 			return fmt.Errorf("%w: no release of monitoring-pmm can take the monitoring of the databases over; "+
 				"pass --ignore-blocker=%s to migrate them without monitoring", report.ErrBlocked, assess.NoMonitoringRelease,
 			)
+		}
+		for _, db := range b.in.Inventory.Databases {
+			if _, ok := b.unmonitored[db.Key()]; !ok && db.MonitoringConfigName != "" {
+				b.unmonitored[db.Key()] = string(assess.NoMonitoringRelease)
+			}
 		}
 		return nil
 	}
@@ -298,21 +309,44 @@ func (b *builder) storageUsed(namespace, name string) bool {
 	return false
 }
 
+// pmm2 records the databases monitored by a PMM 2 server, which are
+// migrated without monitoring when PMM2Monitoring is ignored, and reports
+// whether any other database is monitored.
+func (b *builder) pmm2() (bool, error) {
+	b.unmonitored = make(map[string]string)
+	monitored := false
+	for i := range b.in.Inventory.Databases {
+		db := &b.in.Inventory.Databases[i]
+		switch {
+		case db.MonitoringConfigName == "":
+		case assess.PMM2Monitored(b.in.Inventory, db):
+			if !slices.Contains(b.in.Ignore, assess.PMM2Monitoring) {
+				return false, fmt.Errorf("%w: %s is monitored by a PMM 2 server, and v2 supports PMM 3 only; "+
+					"pass --ignore-blocker=%s to migrate it without monitoring", report.ErrBlocked, db.Key(), assess.PMM2Monitoring,
+				)
+			}
+			b.unmonitored[db.Key()] = string(assess.PMM2Monitoring)
+		default:
+			monitored = true
+		}
+	}
+	return monitored, nil
+}
+
 // monitoring converts v1's MonitoringConfigs, or drops the monitoring of
 // the databases when no monitoring-pmm release qualifies and that is
 // ignored.
 func (b *builder) monitoring(ctx context.Context) error {
 	var monitored []*inventory.Database
 	for i := range b.in.Inventory.Databases {
-		if db := &b.in.Inventory.Databases[i]; db.MonitoringConfigName != "" {
+		db := &b.in.Inventory.Databases[i]
+		if _, dropped := b.unmonitored[db.Key()]; !dropped && db.MonitoringConfigName != "" {
 			monitored = append(monitored, db)
 		}
 	}
-	if len(monitored) == 0 {
-		return nil
-	}
-	if b.pmm == nil {
-		// Each database's plan says its monitoring is dropped.
+	if len(monitored) == 0 || b.pmm == nil {
+		// The plan of each database monitored says its monitoring is
+		// dropped. A MonitoringConfig only they use isn't converted.
 		return nil
 	}
 	var configs []*unstructured.Unstructured
@@ -447,12 +481,18 @@ func (b *builder) database(ctx context.Context, db *inventory.Database) error {
 }
 
 // droppedMonitoring returns the note that db is upgraded without its
-// monitoring, when no release of monitoring-pmm takes it over.
+// monitoring: its PMM server is PMM 2, or no release of monitoring-pmm
+// takes it over.
 func (b *builder) droppedMonitoring(db *inventory.Database) []planfile.Note {
-	if b.pmm != nil || db.MonitoringConfigName == "" {
+	why, ok := b.unmonitored[db.Key()]
+	if !ok {
 		return nil
 	}
-	notes := monitoring.Drop([]*inventory.Database{db})
+	drop := monitoring.Drop
+	if why == string(assess.PMM2Monitoring) {
+		drop = monitoring.DropPMM2
+	}
+	notes := drop([]*inventory.Database{db})
 	out := make([]planfile.Note, len(notes))
 	for i, n := range notes {
 		out[i] = planfile.Note(n)

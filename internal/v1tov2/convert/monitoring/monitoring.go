@@ -334,6 +334,17 @@ func tokenCopy(c *unstructured.Unstructured, d *monitoringv1alpha1.MonitoringDes
 // note for each database that names a MonitoringConfig, sorted by
 // namespace and name, which says how to add the monitoring back.
 func Drop(dbs []*inventory.Database) []Note {
+	return drop(dbs, "no monitoring-pmm release qualifies")
+}
+
+// DropPMM2 returns what the migration drops of the monitoring of dbs,
+// monitored by a PMM 2 server, when the user goes ahead without it: v2
+// supports PMM 3 only.
+func DropPMM2(dbs []*inventory.Database) []Note {
+	return drop(dbs, "the MonitoringConfig is of a PMM 2 server, and v2 supports PMM 3 only")
+}
+
+func drop(dbs []*inventory.Database, why string) []Note {
 	var out []Note
 	for _, db := range sortDatabases(dbs) {
 		if db.MonitoringConfigName == "" {
@@ -342,9 +353,9 @@ func Drop(dbs []*inventory.Database) []Note {
 		out = append(out, Note{
 			Object: "DatabaseCluster " + db.Key(),
 			Field:  "spec.monitoring.monitoringConfigName",
-			Message: fmt.Sprintf("no monitoring-pmm release qualifies, so the database is migrated without monitoring and stops sending metrics to the PMM server of the MonitoringConfig %s;"+
+			Message: fmt.Sprintf("%s, so the database is migrated without monitoring and stops sending metrics to the PMM server of the MonitoringConfig %s;"+
 				" to add it back, install monitoring-pmm, create a MonitoringDestination of the %s class in the namespace %s, and add it to the Instance's spec.monitoring.destinations",
-				db.MonitoringConfigName, DefaultClassName, db.Namespace,
+				why, db.MonitoringConfigName, DefaultClassName, db.Namespace,
 			),
 		})
 	}
