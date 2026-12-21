@@ -1,0 +1,332 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build e2e
+
+package v1tov2_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blang/semver/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
+	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
+)
+
+// wantProviders are the providers that take over each engine.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a map.
+var wantProviders = map[inventory.Engine]string{
+	inventory.EnginePXC:        "provider-percona-xtradb-cluster",
+	inventory.EnginePSMDB:      "provider-percona-server-mongodb",
+	inventory.EnginePostgreSQL: "provider-percona-postgresql",
+}
+
+// wantChosen holds, per engine, the oldest provider release assess may
+// choose from the live Plugin Hub index: the first adoption-ready one.
+// Newer releases may come. An engine missing has no release to choose.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a map.
+var wantChosen = map[inventory.Engine]string{
+	inventory.EnginePXC:        "0.6.0",
+	inventory.EnginePostgreSQL: "0.8.0",
+	// TODO(#2467 E3): PSMDB 0.7.0 bundles operator 1.24 and v1 runs 1.23.
+	// Expect it once the switch PR allows PSMDB one operator minor of skew
+	// (D1); its NoProviderRelease blocker then goes away by itself.
+}
+
+// wantBlockers returns the blockers assess must report, by scope (as
+// allFindings names them), and no others.
+func wantBlockers() map[string][]assess.Code {
+	want := make(map[string][]assess.Code)
+	for _, d := range installation.Databases {
+		if _, ok := wantChosen[inventory.Engine(d.Engine)]; !ok {
+			want["engine "+string(d.Engine)] = []assess.Code{assess.NoProviderRelease}
+		}
+		// TODO(#3915): drop once the tool converts PMM monitoring, and the
+		// monitoring-pmm release it needs is out (D3).
+		if d.MonitoringConfig != "" {
+			want["database "+d.Key()] = []assess.Code{assess.NoMonitoringRelease}
+		}
+	}
+	return want
+}
+
+// TestAssess assesses the whole installation, with the Plugin Hub index of
+// the lane (E2E_INDEX: pinned on pull requests, live at night). It expects
+// every database in the inventory and ready, the provider releases of
+// wantChosen chosen, exactly the blockers of wantBlockers, and that assess
+// changed nothing: no object of the cluster, no database, no acknowledged
+// write.
+//
+//nolint:paralleltest // The tests share one installation, and run in turn.
+func TestAssess(t *testing.T) {
+	framework.Lane(t, cfg, framework.LaneDefault)
+	ctx := context.Background()
+	tool := newTool(t)
+
+	// Every database must be ready for assess not to block on it; a
+	// database that restarted since setup gets the time to come back.
+	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
+	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
+	t.Cleanup(func() { writers.Stop() })
+	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+	before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
+	res, err := tool.Run(ctx, "assess", "--json")
+	require.NoError(t, err)
+	writeArtifact(t, "assess.json", res.Stdout)
+	a := &assess.Assessment{}
+	require.NoError(t, res.DecodeJSON(a), res.String())
+
+	t.Run("inventory", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		inv := a.Inventory
+		require.NotNil(t, inv.Release, "the v1 Helm release wasn't found")
+		assert.Equal(t, cfg.V1Version, inv.Release.ChartVersion)
+		assert.Equal(t, installation.V1.ReleaseName(), inv.Release.Name)
+		assert.Equal(t, sorted(installation.V1.DBNamespaces()), sorted(inv.DBNamespaces))
+		got := make([]string, 0, len(a.Databases))
+		for _, d := range a.Databases {
+			got = append(got, d.Key())
+			assert.Equal(t, "ready", d.Status, d.Key())
+		}
+		want := make([]string, 0, len(installation.Databases))
+		for _, d := range installation.Databases {
+			want = append(want, d.Key())
+		}
+		assert.ElementsMatch(t, want, got)
+	})
+
+	t.Run("providers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		require.NotNil(t, a.Providers, "no provider selection in the assessment")
+		t.Logf("Plugin Hub index %s, generated %s; contract window %s..%s",
+			a.Providers.Index.Source, a.Providers.Index.GeneratedAt,
+			a.Providers.Contract.Min, a.Providers.Contract.Current,
+		)
+		for _, s := range a.Providers.Selections {
+			t.Logf("%s: %s", s.Extension, describeSelection(&s))
+		}
+		chosen := make(map[inventory.Engine]*assess.ProviderRelease)
+		for _, e := range a.Engines {
+			chosen[e.Engine] = e.Provider
+			want, ok := wantChosen[e.Engine]
+			if !ok {
+				assert.Nil(t, e.Provider, "%s: no release should take it over yet", e.Engine)
+				continue
+			}
+			if assert.NotNil(t, e.Provider, "no provider release takes over %s", e.Engine) {
+				assert.Equal(t, wantProviders[e.Engine], e.Provider.Name, "provider of %s", e.Engine)
+				got, err := semver.Parse(e.Provider.Version)
+				if assert.NoError(t, err, "%s: version of %s", e.Engine, e.Provider.Name) {
+					assert.True(t, got.GTE(semver.MustParse(want)),
+						"%s: chose %s %s, older than %s", e.Engine, e.Provider.Name, e.Provider.Version, want,
+					)
+				}
+			}
+		}
+		for _, d := range a.Databases {
+			assert.Equal(t, chosen[d.Engine], d.Provider, "provider release of %s", d.Key())
+		}
+	})
+
+	t.Run("blockers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		got := make(map[string][]assess.Code)
+		for _, f := range allFindings(a) {
+			switch f.Severity {
+			case assess.Blocker:
+				got[f.scope] = append(got[f.scope], f.Code)
+			case assess.Warning:
+				t.Logf("warning %s", f)
+			}
+		}
+		want := wantBlockers()
+		assert.Equal(t, want, got, "blockers:\n%s", describeFindings(a))
+		wantExit := 0
+		if len(want) > 0 {
+			wantExit = 2
+		}
+		assert.Equal(t, wantExit, res.ExitCode, res.String())
+		assert.Equal(t, wantExit != 0, a.Blocked)
+	})
+
+	t.Run("report", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		raw, err := os.ReadFile(filepath.Join(tool.Workdir, "assess.json"))
+		require.NoError(t, err, "assess wrote no report")
+		assert.Contains(t, string(raw), `"phase": "assess"`)
+	})
+
+	t.Run("table", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		table, err := tool.Run(ctx, "assess")
+		require.NoError(t, err)
+		writeArtifact(t, "assess.txt", table.Stdout+table.Stderr)
+		assert.Equal(t, res.ExitCode, table.ExitCode, "--json and the table disagree")
+		for _, d := range installation.Databases {
+			assert.Contains(t, table.Stdout, d.Key())
+		}
+	})
+
+	t.Run("changed nothing", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+		stats := writers.Stop()
+		framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
+		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+		framework.AssertUnchanged(ctx, t, before, framework.KeptAll)
+	})
+}
+
+// TestAssessBlocksPausedDatabase pauses a database and expects assess to
+// block on it with Paused, exiting with status 2, then resumes it.
+//
+//nolint:paralleltest // The tests share one installation, and run in turn.
+func TestAssessBlocksPausedDatabase(t *testing.T) {
+	framework.Lane(t, cfg, framework.LaneDefault)
+	ctx := context.Background()
+	d := installation.Databases[len(installation.Databases)-1]
+	t.Cleanup(func() { resume(t, d) })
+	patchPaused(t, d, true)
+
+	res, err := newTool(t).Run(ctx, "assess", "--json")
+	require.NoError(t, err)
+	writeArtifact(t, "assess.json", res.Stdout)
+	a := &assess.Assessment{}
+	require.NoError(t, res.DecodeJSON(a), res.String())
+
+	assert.Equal(t, 2, res.ExitCode, "exit status of a blocked assess")
+	assert.True(t, a.Blocked)
+	var paused *assess.DatabaseResult
+	for i := range a.Databases {
+		if a.Databases[i].Key() == d.Key() {
+			paused = &a.Databases[i]
+		}
+	}
+	require.NotNil(t, paused, "%s isn't in the assessment", d.Key())
+	assert.True(t, paused.Blocked)
+	assert.Contains(t, codes(paused.Findings), assess.Paused)
+	assert.NotContains(t, codes(paused.Findings), assess.NotReady, "Paused replaces NotReady")
+}
+
+func patchPaused(t *testing.T, d *framework.Database, paused bool) {
+	t.Helper()
+	dc, err := framework.Get(context.Background(), cluster.Client, framework.DatabaseClusterGVK, d.Namespace, d.Name)
+	require.NoError(t, err)
+	patch := fmt.Appendf(nil, `{"spec":{"paused":%t}}`, paused)
+	require.NoError(t, cluster.Client.Patch(context.Background(), dc, client.RawPatch(types.MergePatchType, patch)))
+}
+
+// resume resumes d, waits until it is ready, and takes a new baseline: its
+// pods were replaced.
+func resume(t *testing.T, d *framework.Database) {
+	t.Helper()
+	ctx := context.Background()
+	patchPaused(t, d, false)
+	require.NoError(t, installation.WaitReady(ctx, cluster, 15*time.Minute))
+	w := &framework.Workload{Cluster: cluster}
+	require.NoError(t, framework.Eventually(ctx, 5*time.Minute, 5*time.Second, "read "+d.Key(), func() error {
+		_, err := w.Read(ctx, d, 1)
+		return err
+	}))
+	require.NoError(t, takeBaseline(ctx))
+}
+
+func codes(fs []assess.Finding) []assess.Code {
+	out := make([]assess.Code, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, f.Code)
+	}
+	return out
+}
+
+type scopedFinding struct {
+	assess.Finding
+
+	scope string
+}
+
+func (f scopedFinding) String() string {
+	return fmt.Sprintf("%s %s: %s\n    Remedy: %s", f.scope, f.Code, f.Message, f.Remedy)
+}
+
+func allFindings(a *assess.Assessment) []scopedFinding {
+	var out []scopedFinding
+	for _, f := range a.Findings {
+		out = append(out, scopedFinding{Finding: f, scope: "installation"})
+	}
+	for _, e := range a.Engines {
+		for _, f := range e.Findings {
+			out = append(out, scopedFinding{Finding: f, scope: "engine " + string(e.Engine)})
+		}
+	}
+	for _, d := range a.Databases {
+		for _, f := range d.Findings {
+			out = append(out, scopedFinding{Finding: f, scope: "database " + d.Key()})
+		}
+	}
+	return out
+}
+
+func describeFindings(a *assess.Assessment) string {
+	var b strings.Builder
+	for _, f := range allFindings(a) {
+		if f.Severity == assess.Blocker {
+			fmt.Fprintf(&b, "  blocker %s\n", f)
+		}
+	}
+	return b.String()
+}
+
+func describeSelection(s *providers.Selection) string {
+	if s.Chosen != nil {
+		return fmt.Sprintf("%s %s (operator %s, contract %s): %s",
+			s.Name, s.Chosen.Version, s.Chosen.OperatorVersion, s.Chosen.ContractVersion, s.Reason,
+		)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "none: %s", s.Reason)
+	for _, c := range s.Candidates {
+		for _, r := range c.Rejections {
+			fmt.Fprintf(&b, "\n    %s %s: rule %s: %s", s.Name, c.Version, r.Rule, r.Reason)
+		}
+	}
+	for _, adv := range s.Advice {
+		fmt.Fprintf(&b, "\n    advice: %s", adv)
+	}
+	return b.String()
+}
+
+func writeArtifact(t *testing.T, name, content string) {
+	t.Helper()
+	dir := filepath.Join(cfg.Artifacts, t.Name())
+	if err := os.MkdirAll(dir, 0o750); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600)
+	}
+}
+
+func sorted(s []string) []string {
+	out := slices.Clone(s)
+	slices.Sort(out)
+	return out
+}

@@ -360,6 +360,21 @@ test-integration-backup: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image depl
 test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
 	chainsaw test --config test/integration/.monitoring.yaml test/integration/monitoring
 
+# The everest-v1-to-v2 e2e suite: installs OpenEverest v1 on a kind or k3d
+# cluster and upgrades it. Environment variables in test/v1tov2/README.md;
+# E2E_RUN selects tests, as go test -run; E2E_TIMEOUT bounds the run (CI sets
+# it below the job's timeout); E2E_GOFLAGS adds go test flags, such as -json.
+E2E_TIMEOUT ?= 110m
+.PHONY: test-v1-to-v2-e2e
+test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
+	go test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v $(E2E_GOFLAGS) $(if $(E2E_RUN),-run "$$E2E_RUN") ./test/v1tov2
+
+# Checks, against the live v1 releases and Plugin Hub index, that the newest
+# v1 release can be upgraded by the provider releases the tool would choose.
+.PHONY: test-v1-to-v2-drift
+test-v1-to-v2-drift: ## Check the newest v1 release against the live Hub index.
+	go test -tags drift -count=1 -v ./test/v1tov2/drift
+
 ##@ Deployment management
 
 DB_NAMESPACES = everest
