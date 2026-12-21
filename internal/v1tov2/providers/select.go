@@ -425,9 +425,14 @@ func (s *selector) selectOne(ctx context.Context, e Extension) Selection {
 		sel.Reason = "the newest release that meets every rule; " +
 			plural(len(evals)-1, "newer release doesn't", "newer releases don't")
 		for _, ev := range evals {
-			if ev.breaks(RuleAdoptionStatus) {
-				sel.Reason += fmt.Sprintf("; %s %s can't be used: %s", info.name, ev.release.Version, ev.release.Adoption)
+			if !ev.breaks(RuleAdoptionStatus) {
+				continue
 			}
+			verdict := "can't be used"
+			if ev.release.Adoption.Unknown() {
+				verdict = "isn't chosen"
+			}
+			sel.Reason += fmt.Sprintf("; %s %s %s: %s", info.name, ev.release.Version, verdict, ev.release.Adoption)
 		}
 	case sel.Pin != "":
 		sel.Reason = "the pinned release does not meet every rule"

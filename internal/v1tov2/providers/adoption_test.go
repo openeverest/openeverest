@@ -163,6 +163,24 @@ func TestSelectAdoptionStatus(t *testing.T) {
 		)
 	})
 
+	t.Run("an older release qualifies, a newer one has a status the tool doesn't know", func(t *testing.T) {
+		t.Parallel()
+
+		idx := loadStamped(t, "percona-server-mongodb", "2.0.0-alpha.2", "0.6.1")
+		setAdoption(idx, "percona-server-mongodb", "0.7.0", &providers.Adoption{Status: "risky", Reason: "slow"})
+		floors := ruleFloors()
+		floors[providers.PSMDB] = providers.Floor{Version: "0.6.1"}
+		opts := providers.Options{Window: alpha2, Floors: floors, OperatorMinorSkew: plusOne()}
+		psmdb := selection(t, selectIndex(t, idx, v117(), opts), providers.PSMDB)
+		require.NotNil(t, psmdb.Chosen)
+		assert.Equal(t, "0.6.1", psmdb.Chosen.Version)
+		assert.Equal(t, "the newest release that meets every rule; 2 newer releases don't; provider-percona-server-mongodb 0.7.0 "+
+			`isn't chosen: the Plugin Hub index gives it the adoption status "risky", which this version of the tool `+
+			"doesn't know, so the tool uses it only when pinned: slow",
+			psmdb.Reason, "a pin may use it",
+		)
+	})
+
 	t.Run("a status the tool doesn't know", func(t *testing.T) {
 		t.Parallel()
 
