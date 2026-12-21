@@ -548,6 +548,20 @@ func readAdoptPayload(t *testing.T, tool *framework.Tool) cli.AdoptResult {
 	return r.Payload
 }
 
+// checkNeverRejected checks the Instance of d never reported its
+// configuration rejected: the handover patch must leave the cluster valid,
+// as when it strips v1's PITR storage of PXC.
+func checkNeverRejected(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	var events corev1.EventList
+	require.NoError(t, cluster.Client.List(ctx, &events, client.InNamespace(d.Namespace)))
+	for _, e := range events.Items {
+		if e.InvolvedObject.Kind == "Instance" && e.InvolvedObject.Name == d.Name && strings.Contains(e.Message, `"ConfigurationRejected"`) {
+			t.Errorf("%s: %s", d.Key(), e.Message)
+		}
+	}
+}
+
 // checkAdopted checks the databases dbs after their adoption: their
 // identity, credentials and rows kept, each pod replaced at most once, the
 // Instance Ready and controlling the cluster, the connection details
@@ -579,6 +593,7 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		owner := metav1ControllerUID(cr)
 		assert.Equal(t, in.GetUID(), owner, "%s: the Instance doesn't control the cluster", d.Key())
 		checkPinGone(t, d, cr)
+		checkNeverRejected(ctx, t, d)
 		checkConnectionDetails(ctx, t, d, in)
 		if d.Engine == framework.PostgreSQL {
 			expectFailure(t, pgSchemaIssue, func() error { return checkPGSchema(ctx, d) })

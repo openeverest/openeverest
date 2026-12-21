@@ -44,6 +44,9 @@ import (
 // every Percona engine.
 const pmmEnabledPath = "/spec/pmm/enabled"
 
+// backupStoragesPath holds the backup storages of PXC and PSMDB.
+const backupStoragesPath = "/spec/backup/storages"
+
 // handoverAttempts bounds the retries of the handover patch when the
 // custom resource changes in between.
 const handoverAttempts = 5
@@ -334,16 +337,66 @@ func handoverOps(cr, in *unstructured.Unstructured, stripPaths []string, pmmOff 
 			removed = append(removed, p)
 		}
 	}
+	ops, removed = retargetPITR(cr, in, ops, removed)
 	if pmmOff && !covered(pmmEnabledPath, removed) {
 		if enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled"); enabled {
 			// The provider renders no PMM for an Instance without
 			// monitoring, while v1's field manager keeps PMM on: the
 			// operator would then render a PMM container without image.
-			ops = append(ops, patchOp{Op: "replace", Path: pmmEnabledPath, Value: false})
+			ops = append(ops, patchOp{Op: opReplace, Path: pmmEnabledPath, Value: false})
 			removed = append(removed, pmmEnabledPath+" (set to false: the database isn't monitored under v2)")
 		}
 	}
 	return append(ops, addOwnerOp(cr, controllerRef(in))), removed
+}
+
+// opReplace is the JSON patch operation that sets a field that exists.
+const opReplace = "replace"
+
+// pitrStoragePath is the storage PXC writes its binlogs to.
+const pitrStoragePath = "/spec/backup/pitr/storageName"
+
+// retargetPITR keeps cr valid when the patch removes the storage its
+// point-in-time recovery writes to, as v1's "<storage>-pitr" of PXC: the
+// operator rejects a PITR storage that doesn't exist until the provider
+// renders its own, and reports the cluster in error meanwhile. It points
+// the PITR to the storage the provider renders it to, a storage of the
+// Instance with PITR enabled that cr keeps, or else turns it off, as the
+// provider then does.
+func retargetPITR(cr, in *unstructured.Unstructured, ops []patchOp, removed []string) ([]patchOp, []string) {
+	name, ok, _ := unstructured.NestedString(cr.Object, pointerTokens(pitrStoragePath)...)
+	if !ok || name == "" || covered(pitrStoragePath, removed) || !covered(backupStoragesPath+"/"+escapePointer(name), removed) {
+		return ops, removed
+	}
+	if to := instancePITRStorage(in); to != "" && pointerExists(cr.Object, backupStoragesPath+"/"+escapePointer(to)) &&
+		!covered(backupStoragesPath+"/"+escapePointer(to), removed) {
+		ops = append(ops, patchOp{Op: opReplace, Path: pitrStoragePath, Value: to})
+		return ops, append(removed, fmt.Sprintf("%s (set to %s: v2 writes the binlogs there)", pitrStoragePath, to))
+	}
+	if enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "backup", "pitr", "enabled"); enabled {
+		ops = append(ops, patchOp{Op: opReplace, Path: "/spec/backup/pitr/enabled", Value: false})
+		removed = append(removed, "/spec/backup/pitr/enabled (set to false: its storage is gone, and v2 has no PITR there)")
+	}
+	return ops, removed
+}
+
+// instancePITRStorage returns the storage of the Instance in with PITR
+// enabled, "" for none.
+func instancePITRStorage(in *unstructured.Unstructured) string {
+	storages, _, _ := unstructured.NestedSlice(in.Object, "spec", "backup", "storages")
+	for _, s := range storages {
+		m, ok := s.(map[string]any)
+		if !ok {
+			continue
+		}
+		if enabled, _, _ := unstructured.NestedBool(m, "pitr", "enabled"); !enabled {
+			continue
+		}
+		if name, _, _ := unstructured.NestedString(m, "storageRef", "name"); name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // covered reports whether path or one of its parents is in removed.
@@ -406,6 +459,11 @@ func pointerTokens(p string) []string {
 		tokens[i] = strings.ReplaceAll(strings.ReplaceAll(t, "~1", "/"), "~0", "~")
 	}
 	return tokens
+}
+
+// escapePointer escapes a field for a JSON pointer.
+func escapePointer(field string) string {
+	return strings.NewReplacer("~", "~0", "/", "~1").Replace(field)
 }
 
 // pointerExists reports whether the JSON pointer p is set in obj.

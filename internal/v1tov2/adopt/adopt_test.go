@@ -182,6 +182,60 @@ func TestHandoverOps(t *testing.T) {
 			]`,
 		},
 		{
+			name: "points PXC's PITR to the Instance's PITR storage when it strips v1's",
+			mutate: func(cr *unstructured.Unstructured, d *Database) {
+				pxcPITR(t, cr)
+				pitrOn(t, d, "s3-main")
+			},
+			strip: []string{"/spec/backup/storages/s3-main-pitr"},
+			want: `[` + guards + `
+				{"op":"remove","path":"/spec/backup/storages/s3-main-pitr"},
+				{"op":"replace","path":"/spec/backup/pitr/storageName","value":"s3-main"},
+				{"op":"replace","path":"/spec/pmm/enabled","value":false},
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
+			]`,
+		},
+		{
+			name: "turns PXC's PITR off when it strips its storage and the Instance has no PITR",
+			mutate: func(cr *unstructured.Unstructured, _ *Database) {
+				pxcPITR(t, cr)
+			},
+			strip: []string{"/spec/backup/storages/s3-main-pitr"},
+			want: `[` + guards + `
+				{"op":"remove","path":"/spec/backup/storages/s3-main-pitr"},
+				{"op":"replace","path":"/spec/backup/pitr/enabled","value":false},
+				{"op":"replace","path":"/spec/pmm/enabled","value":false},
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
+			]`,
+		},
+		{
+			name: "turns PXC's PITR off when the Instance's PITR storage is stripped too",
+			mutate: func(cr *unstructured.Unstructured, d *Database) {
+				pxcPITR(t, cr)
+				pitrOn(t, d, "s3-main")
+			},
+			strip: []string{"/spec/backup/storages/s3-main-pitr", "/spec/backup/storages/s3-main"},
+			want: `[` + guards + `
+				{"op":"remove","path":"/spec/backup/storages/s3-main-pitr"},
+				{"op":"remove","path":"/spec/backup/storages/s3-main"},
+				{"op":"replace","path":"/spec/backup/pitr/enabled","value":false},
+				{"op":"replace","path":"/spec/pmm/enabled","value":false},
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
+			]`,
+		},
+		{
+			name: "leaves PXC's PITR whose storage stays",
+			mutate: func(cr *unstructured.Unstructured, d *Database) {
+				pxcPITR(t, cr)
+				pitrOn(t, d, "s3-main")
+			},
+			strip: []string{"/spec/backup/schedule"},
+			want: `[` + guards + `
+				{"op":"replace","path":"/spec/pmm/enabled","value":false},
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
+			]`,
+		},
+		{
 			name: "turns PMM off with nothing to strip, as for PG",
 			want: `[` + guards + `
 				{"op":"replace","path":"/spec/pmm/enabled","value":false},
@@ -236,6 +290,30 @@ func TestHandoverOps(t *testing.T) {
 			assert.JSONEq(t, tc.want, string(got))
 		})
 	}
+}
+
+// pxcPITR gives cr v1's PXC backups: a storage, and PITR on a storage of
+// its own.
+func pxcPITR(t *testing.T, cr *unstructured.Unstructured) {
+	t.Helper()
+	storage := func(bucket string) map[string]any {
+		return map[string]any{"type": "s3", "s3": map[string]any{"bucket": bucket, "credentialsSecret": "s3-main"}}
+	}
+	backup := map[string]any{
+		"pitr":     map[string]any{"enabled": true, "storageName": "s3-main-pitr"},
+		"storages": map[string]any{"s3-main": storage("b/orders"), "s3-main-pitr": storage("b/orders/pitr")},
+	}
+	require.NoError(t, unstructured.SetNestedField(cr.Object, backup, "spec", "backup"))
+}
+
+// pitrOn enables PITR on the Instance's storage name.
+func pitrOn(t *testing.T, d *Database, name string) {
+	t.Helper()
+	storages := []any{
+		map[string]any{"storageRef": map[string]any{"name": "other"}},
+		map[string]any{"storageRef": map[string]any{"name": name}, "pitr": map[string]any{"enabled": true}},
+	}
+	require.NoError(t, unstructured.SetNestedSlice(d.Instance.Object, storages, "spec", "backup", "storages"))
 }
 
 func TestSortForRemoval(t *testing.T) {
