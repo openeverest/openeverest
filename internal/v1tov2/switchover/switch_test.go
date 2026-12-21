@@ -35,6 +35,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -87,7 +88,7 @@ func TestSwitch(t *testing.T) {
 	sc := *e.Context
 	sc.Scope = state.PhaseSwitch
 	for _, s := range f.testSteps() {
-		if slices.Contains([]string{StepApplyCRDs, StepCheckOverlap, StepInstallCore, StepInstallProviders}, s.ID) {
+		if slices.Contains([]string{ledger.StepApplyCRDs, ledger.StepCheckOverlap, ledger.StepInstallCore, ledger.StepInstallProviders}, s.ID) {
 			continue
 		}
 		tr.SetStep("switch/" + s.ID)
@@ -129,7 +130,7 @@ func TestSwitchRefusesOverlap(t *testing.T) {
 	e, _ := f.engine(t, cfg, nil, &out)
 	err := e.Run(t.Context(), state.PhaseSwitch, f.testSteps())
 	require.Error(t, err, out.String())
-	assert.Contains(t, err.Error(), "switch/"+StepCheckOverlap)
+	assert.Contains(t, err.Error(), "switch/"+ledger.StepCheckOverlap)
 	assert.Contains(t, err.Error(), "1 objects that v2 installs exist already, and Helm would refuse to install over them: ConfigMap "+f.sys+"/v2-server (release "+f.release+")")
 	records, err := helmx.Records(t.Context(), f.c, f.sys, f.release)
 	require.NoError(t, err)
@@ -147,8 +148,8 @@ func TestSwitchResumes(t *testing.T) {
 	t.Parallel()
 	cfg := kubetest.Config(t)
 	mutating := []string{
-		StepSnapshot, StepFreezeV1, StepOwnerAudit, StepDetach, StepPinInitImages, StepRemoveOLM, StepApplyCRDs,
-		StepRemoveV1Release, StepCreatePlatform, StepInstallCore, StepInstallProviders,
+		ledger.StepSnapshot, ledger.StepFreezeV1, ledger.StepOwnerAudit, ledger.StepDetach, ledger.StepPinInitImages, ledger.StepRemoveOLM, ledger.StepApplyCRDs,
+		ledger.StepRemoveV1Release, ledger.StepCreatePlatform, ledger.StepInstallCore, ledger.StepInstallProviders,
 	}
 	faults := make([]string, 0, 2*len(f0Steps())+4)
 	for _, s := range f0Steps() {
@@ -157,8 +158,8 @@ func TestSwitchResumes(t *testing.T) {
 	for _, s := range mutating {
 		faults = append(faults, "crash-mid:switch/"+s+":1")
 	}
-	faults = append(faults, "crash-mid:switch/"+StepOwnerAudit+":2", "crash-mid:switch/"+StepRemoveV1Release+":3",
-		"crash-mid:switch/"+StepInstallCore+":2", "crash-mid:switch/"+StepInstallCore+":3",
+	faults = append(faults, "crash-mid:switch/"+ledger.StepOwnerAudit+":2", "crash-mid:switch/"+ledger.StepRemoveV1Release+":3",
+		"crash-mid:switch/"+ledger.StepInstallCore+":2", "crash-mid:switch/"+ledger.StepInstallCore+":3",
 	)
 	for _, fault := range faults {
 		t.Run(strings.NewReplacer(":", "_", "/", "_").Replace(fault), func(t *testing.T) {
@@ -173,7 +174,7 @@ func TestSwitchResumes(t *testing.T) {
 			code, out := kubetest.Subprocess(t, cfg, steps.FaultEnv+"="+fault, fixtureEnv+"="+string(saved))
 			require.Equal(t, steps.ExitCrash, code, out)
 			assert.Contains(t, out, "fault injection: crash")
-			if strings.HasPrefix(fault, "crash-mid:switch/"+StepInstallCore+":") {
+			if strings.HasPrefix(fault, "crash-mid:switch/"+ledger.StepInstallCore+":") {
 				// Whatever Helm wrote, the ledger recorded the release first.
 				l, err := f.ledgerStore(f.c).Load(t.Context())
 				require.NoError(t, err)
@@ -184,13 +185,13 @@ func TestSwitchResumes(t *testing.T) {
 					require.Len(t, l.V2Releases, 1, "the release is recorded before Helm writes anything")
 					assert.Equal(t, state.ReleaseRecord{Name: f.release, Namespace: f.sys, Chart: "openeverest", Version: "2.0.0", Status: "pending-install"}, l.V2Releases[0])
 				}
-				if fault == "crash-mid:switch/"+StepInstallCore+":3" {
+				if fault == "crash-mid:switch/"+ledger.StepInstallCore+":3" {
 					assert.NotEmpty(t, records, "the crash comes after Helm wrote its record")
 				}
 			}
 
 			out2 := f.run(t, cfg)
-			if fault != "crash-after:switch/"+StepVerify {
+			if fault != "crash-after:switch/"+ledger.StepVerify {
 				assert.Contains(t, out2, "Resuming switch at step", out2)
 			}
 			assertSwitched(t, f)

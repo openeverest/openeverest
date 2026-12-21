@@ -41,26 +41,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-)
-
-// Step IDs, stable: the progress record, status and the fault injection
-// name the steps by them.
-const (
-	StepSnapshot         = "snapshot"
-	StepFreezeV1         = "freeze-v1"
-	StepOwnerAudit       = "owner-audit"
-	StepDetach           = "detach"
-	StepPinInitImages    = "pin-init-images"
-	StepRemoveOLM        = "remove-olm"
-	StepApplyCRDs        = "apply-crds"
-	StepRemoveV1Release  = "remove-v1-release"
-	StepCreatePlatform   = "create-platform"
-	StepCheckOverlap     = "check-overlap"
-	StepInstallCore      = "install-core"
-	StepInstallProviders = "install-providers"
-	StepCreateStorages   = "create-storages"
-	StepVerify           = "verify"
 )
 
 // Defaults of the options.
@@ -144,20 +126,20 @@ func Steps(o Options) []steps.Step {
 func (s *switcher) stepList() []steps.Step {
 	o := s.o
 	return []steps.Step{
-		step(StepSnapshot, "Record the pods of the databases", 2*time.Minute, impactBeforeOLM, s.snapshot, nil),
-		step(StepFreezeV1, "Stop the v1 operator and server", 5*time.Minute, impactBeforeOLM, s.freeze, s.verifyFreeze),
-		step(StepOwnerAudit, "Remove the owner references to v1 objects", 5*time.Minute, impactBeforeOLM, s.ownerAudit, s.verifyOwnerAudit),
-		step(StepDetach, "Remove the v1 finalizers and the backup-deleting finalizers", 5*time.Minute, impactBeforeOLM, s.detach, s.verifyDetach),
-		step(StepPinInitImages, "Pin the init image of each PXC and PSMDB cluster", 3*time.Minute, impactBeforeOLM, s.pinInitImages, nil),
-		step(StepRemoveOLM, "Remove the v1 OLM operators", 8*time.Minute, impactNoOperator, s.removeOLM, nil),
-		step(StepApplyCRDs, "Apply the Percona CRDs of the providers", 3*time.Minute, impactNoOperator, s.applyCRDs, s.verifyCRDs),
-		step(StepRemoveV1Release, "Remove the v1 Helm releases, object by object", 8*time.Minute, impactNoOperator, s.removeV1Releases, s.verifyV1ReleasesGone),
-		step(StepCreatePlatform, "Hand the accounts, JWT key, settings and RBAC policy over to v2", 2*time.Minute, impactNoOperator, s.createPlatform, s.verifyPlatform),
-		step(StepCheckOverlap, "Check that nothing v2 installs exists already", 3*time.Minute, impactNoOperator, s.checkOverlap, nil),
-		step(StepInstallCore, "Install OpenEverest v2", o.installTimeout()+5*time.Minute, impactNoOperator, s.installCore, s.verifyCore),
-		step(StepInstallProviders, "Install the providers", 4*o.installTimeout()+5*time.Minute, impactNoOperator, s.installProviders, s.verifyProviders),
-		step(StepCreateStorages, "Create the v2 backup storages and monitoring destinations", 5*time.Minute, impactAfter, s.createStorages, nil),
-		step(StepVerify, "Verify the databases", o.readyTimeout()+5*time.Minute, impactAfter, s.verify, nil),
+		step(ledger.StepSnapshot, "Record the pods of the databases", 2*time.Minute, impactBeforeOLM, s.snapshot, nil),
+		step(ledger.StepFreezeV1, "Stop the v1 operator and server", 5*time.Minute, impactBeforeOLM, s.freeze, s.verifyFreeze),
+		step(ledger.StepOwnerAudit, "Remove the owner references to v1 objects", 5*time.Minute, impactBeforeOLM, s.ownerAudit, s.verifyOwnerAudit),
+		step(ledger.StepDetach, "Remove the v1 finalizers and the backup-deleting finalizers", 5*time.Minute, impactBeforeOLM, s.detach, s.verifyDetach),
+		step(ledger.StepPinInitImages, "Pin the init image of each PXC and PSMDB cluster", 3*time.Minute, impactBeforeOLM, s.pinInitImages, nil),
+		step(ledger.StepRemoveOLM, "Remove the v1 OLM operators", 8*time.Minute, impactNoOperator, s.removeOLM, nil),
+		step(ledger.StepApplyCRDs, "Apply the Percona CRDs of the providers", 3*time.Minute, impactNoOperator, s.applyCRDs, s.verifyCRDs),
+		step(ledger.StepRemoveV1Release, "Remove the v1 Helm releases, object by object", 8*time.Minute, impactNoOperator, s.removeV1Releases, s.verifyV1ReleasesGone),
+		step(ledger.StepCreatePlatform, "Hand the accounts, JWT key, settings and RBAC policy over to v2", 2*time.Minute, impactNoOperator, s.createPlatform, s.verifyPlatform),
+		step(ledger.StepCheckOverlap, "Check that nothing v2 installs exists already", 3*time.Minute, impactNoOperator, s.checkOverlap, nil),
+		step(ledger.StepInstallCore, "Install OpenEverest v2", o.installTimeout()+5*time.Minute, impactNoOperator, s.installCore, s.verifyCore),
+		step(ledger.StepInstallProviders, "Install the providers", 4*o.installTimeout()+5*time.Minute, impactNoOperator, s.installProviders, s.verifyProviders),
+		step(ledger.StepCreateStorages, "Create the v2 backup storages and monitoring destinations", 5*time.Minute, impactAfter, s.createStorages, nil),
+		step(ledger.StepVerify, "Verify the databases", o.readyTimeout()+5*time.Minute, impactAfter, s.verify, nil),
 	}
 }
 

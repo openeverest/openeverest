@@ -34,6 +34,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -228,23 +229,9 @@ func available(d *appsv1.Deployment) bool {
 	return false
 }
 
-// providerOrder is the order the providers are installed in; monitoring
-// comes last.
-func providerOrder() []string {
-	return []string{string(inventory.EnginePXC), string(inventory.EnginePSMDB), string(inventory.EnginePostgreSQL)}
-}
-
 // extensionsInOrder returns the extensions of lock in install order.
 func extensionsInOrder(lock *planfile.Lock) []planfile.ChartLock {
-	out := slices.Clone(lock.Extensions)
-	rank := func(c planfile.ChartLock) int {
-		if i := slices.Index(providerOrder(), c.Extension); i >= 0 {
-			return i
-		}
-		return len(providerOrder())
-	}
-	slices.SortStableFunc(out, func(a, b planfile.ChartLock) int { return rank(a) - rank(b) })
-	return out
+	return ledger.InstallOrder(lock.Extensions)
 }
 
 // installProviders installs the providers the lockfile records, and

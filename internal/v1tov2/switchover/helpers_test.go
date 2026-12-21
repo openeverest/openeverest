@@ -27,7 +27,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -152,64 +152,6 @@ func TestFinalizers(t *testing.T) {
 	assert.False(t, backupFinalizer("PerconaServerMongoDBBackup", "percona.com/other"))
 }
 
-func TestActions(t *testing.T) {
-	t.Parallel()
-	hook := kube.ObjRef{APIVersion: "admissionregistration.k8s.io/v1", Kind: "ValidatingWebhookConfiguration", Name: "everest-operator"}
-	server := kube.ObjRef{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "everest-system", Name: "everest-server", UID: "s"}
-	sub := kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "Subscription", Namespace: "db", Name: "psmdb"}
-	psmdb := kube.ObjRef{APIVersion: "psmdb.percona.com/v1", Kind: "PerconaServerMongoDB", Namespace: "db", Name: "db1", UID: "p"}
-	accounts := kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: "everest-system", Name: "everest-accounts"}
-	dbNS := kube.ObjRef{APIVersion: "v1", Kind: "Namespace", Name: "db"}
-	olmNS := kube.ObjRef{APIVersion: "v1", Kind: "Namespace", Name: "everest-olm"}
-	record := kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: "everest-system", Name: "sh.helm.release.v1.everest.v1"}
-	got := Actions(ActionsInput{
-		Ledger: &state.Ledger{
-			Webhooks:   []kube.ObjRef{hook},
-			Workloads:  []state.WorkloadRecord{{ObjRef: server, Replicas: 1}},
-			OLM:        []state.OLMRecord{{Namespace: "db", Subscriptions: []state.SubscriptionRecord{{ObjRef: sub}}}},
-			PerconaCRs: []state.PerconaCRRecord{{ObjRef: psmdb, Engine: "psmdb"}},
-			V1Releases: []state.ReleaseRecord{{
-				Name: "everest", Namespace: "everest-system",
-				Objects: []kube.ObjRef{server, accounts, dbNS, olmNS}, Records: []kube.ObjRef{record},
-			}},
-		},
-		Plan: &planfile.Plan{Databases: []planfile.DatabasePlan{{
-			Namespace: "db", Name: "db1", Engine: "psmdb",
-			InitImagePin: &planfile.PinPlan{Field: "/spec/initImage", Image: "percona/percona-server-mongodb-operator:1.23.1"},
-		}}},
-		Lock:            &planfile.Lock{V1: planfile.V1Lock{DBNamespaces: []string{"db"}}, Extensions: []planfile.ChartLock{{Chart: "provider-percona-server-mongodb", Version: "0.7.0"}}},
-		SystemNamespace: "everest-system",
-	})
-	type key struct {
-		step string
-		verb planfile.Verb
-		name string
-	}
-	keys := make([]key, 0, len(got))
-	for _, a := range got {
-		assert.Equal(t, state.PhaseSwitch, a.Phase)
-		assert.NotEmpty(t, a.Why)
-		keys = append(keys, key{a.Step, a.Verb, a.Object.Name})
-	}
-	for _, want := range []key{
-		{StepFreezeV1, planfile.VerbDelete, "everest-operator"},
-		{StepFreezeV1, planfile.VerbScale, "everest-server"},
-		{StepPinInitImages, planfile.VerbPatch, "db1"},
-		{StepRemoveOLM, planfile.VerbDelete, "psmdb"},
-		{StepRemoveV1Release, planfile.VerbDelete, "everest-server"},
-		{StepRemoveV1Release, planfile.VerbPatch, "db"},
-		{StepRemoveV1Release, planfile.VerbDelete, "everest-olm"},
-		{StepRemoveV1Release, planfile.VerbDelete, "sh.helm.release.v1.everest.v1"},
-	} {
-		assert.Contains(t, keys, want)
-	}
-	for _, a := range got {
-		if a.Step == StepRemoveV1Release {
-			assert.NotEqual(t, "everest-accounts", a.Object.Name, "the platform objects are handed over, not deleted")
-		}
-	}
-}
-
 func TestNoControllers(t *testing.T) {
 	t.Parallel()
 	cr := func(name string, owners ...metav1.OwnerReference) *unstructured.Unstructured {
@@ -233,4 +175,16 @@ func TestNoControllers(t *testing.T) {
 	err := noControllers(t.Context(), c, []state.PerconaCRRecord{record(free), record(controlled)})
 	require.ErrorIs(t, err, report.ErrVerification)
 	assert.Contains(t, err.Error(), "db/controlled (by Deployment other)")
+}
+
+// TestStepsAreTheLedgers checks switch runs the steps the ledger names, in
+// its order: plan, status and the action list name the steps by them.
+func TestStepsAreTheLedgers(t *testing.T) {
+	t.Parallel()
+	all := Steps(Options{})
+	ids := make([]string, 0, len(all))
+	for _, st := range all {
+		ids = append(ids, st.ID)
+	}
+	assert.Equal(t, ledger.SwitchSteps(), ids)
 }

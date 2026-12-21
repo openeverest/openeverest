@@ -44,6 +44,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -639,7 +640,7 @@ func (f *fixture) testSteps() []steps.Step {
 	list := f.testSwitcher().stepList()
 	for i := range list {
 		switch list[i].ID {
-		case StepInstallCore, StepInstallProviders:
+		case ledger.StepInstallCore, ledger.StepInstallProviders:
 			list[i].Verify = nil
 		}
 	}
