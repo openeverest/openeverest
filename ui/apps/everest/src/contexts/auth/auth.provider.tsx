@@ -360,7 +360,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         } else {
           setLoggedInStatus(jwtDecode(token).sub || '');
         }
-      } catch (error) {
+      } catch {
         logout();
       }
     };

@@ -42,7 +42,7 @@ export const validateCelExpression = (
     }
 
     return { isValid: true };
-  } catch (error) {
+  } catch {
     return {
       isValid: false,
       message: `CEL expression error: ${celExpression.celExpr}`,

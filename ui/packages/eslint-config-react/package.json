@@ -7,14 +7,23 @@
     "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {
-    "@typescript-eslint/parser": "^6.0.0",
-    "eslint": "^8.45.0",
-    "eslint-config-prettier": "^9.0.0",
-    "eslint-plugin-react-hooks": "^4.6.0",
-    "eslint-plugin-react-refresh": "^0.4.3"
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "eslint": "^9.39.2",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8"
   },
   "dependencies": {
-    "@eslint/eslintrc": "^2.1.4",
-    "@eslint/js": "^8.57.1"
+    "@eslint/eslintrc": "^3.3.7",
+    "@eslint/js": "^9.39.5"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "eslint": "^9.39.2",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8"
   }
 }

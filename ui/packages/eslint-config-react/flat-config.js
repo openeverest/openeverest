@@ -10,6 +10,9 @@ const compat = new FlatCompat({
   allConfig: js.configs.all,
 });
 
+const normalizePlugin = (plugin) =>
+  !plugin.rules && plugin.default ? plugin.default : plugin;
+
 module.exports = [
   {
     files: ["**/*.{ts,tsx}"],
@@ -23,5 +26,17 @@ module.exports = [
       ),
     ],
   },
-  ...compat.config(config),
+  ...compat.config(config).map((entry) =>
+    entry.plugins
+      ? {
+          ...entry,
+          plugins: Object.fromEntries(
+            Object.entries(entry.plugins).map(([name, plugin]) => [
+              name,
+              normalizePlugin(plugin),
+            ]),
+          ),
+        }
+      : entry,
+  ),
 ];
