@@ -53,7 +53,12 @@ export const getRowField = (
 // says otherwise, and without what a row can't act on yet.
 type RowInput = Extract<
   Component,
-  { uiType: FieldType.Text | FieldType.Select | FieldType.Number }
+  {
+    uiType:
+      | typeof FieldType.Text
+      | typeof FieldType.Select
+      | typeof FieldType.Number;
+  }
 >;
 const isRowInput = (field: Component | ComponentGroup): field is RowInput =>
   field.uiType === FieldType.Text ||
