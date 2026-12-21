@@ -431,10 +431,17 @@ func TestApproveInstallPlans(t *testing.T) {
 		Namespace:     "db",
 		Subscriptions: []state.SubscriptionRecord{sub("pxc", "pxc.v1.18.0"), sub("psmdb", "psmdb.v1.21.0")},
 	}}}
+	liveSub := func(name, plan string) *unstructured.Unstructured {
+		u := obj("operators.coreos.com/v1alpha1", "Subscription", "db", name, types.UID("sub-"+name))
+		u.Object["status"] = map[string]any{"installPlanRef": map[string]any{"name": plan, "namespace": "db"}}
+		return u
+	}
 	f := newFixture(t, l,
+		plan("install-superseded", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
 		plan("install-ours", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
 		plan("install-newer", false, "pxc.v1.19.0"),
 		plan("install-old", true, "pxc.v1.17.0"),
+		liveSub("pxc", "install-ours"), liveSub("psmdb", "install-ours"),
 	)
 	watching, ok := f.c.(client.WithWatch)
 	require.True(t, ok)
@@ -460,6 +467,7 @@ func TestApproveInstallPlans(t *testing.T) {
 		return b
 	}
 	assert.True(t, approved("install-ours"))
+	assert.False(t, approved("install-superseded"), "OLM superseded it: no Subscription references it")
 	assert.False(t, approved("install-newer"), "v1 didn't run that version")
 	assert.Contains(t, f.out.String(), "left unapproved: InstallPlan db/install-newer for pxc.v1.19.0")
 
@@ -468,6 +476,18 @@ func TestApproveInstallPlans(t *testing.T) {
 	require.NoError(t, f.c.Create(t.Context(), plan("install-again", false, "pxc.v1.18.0")))
 	require.NoError(t, run(t.Context(), f))
 	assert.False(t, approved("install-again"), "the CSVs it installs already run")
+
+	// While the Subscriptions reference different InstallPlans, OLM is
+	// still resolving: none is approved.
+	f = newFixture(t, l,
+		plan("install-a", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
+		plan("install-b", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
+		liveSub("pxc", "install-a"), liveSub("psmdb", "install-b"),
+	)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	require.Error(t, run(ctx, f))
+	assert.Empty(t, f.writes.list())
 }
 
 // TestApproveInstallPlansStuck: the wait stops when a Subscription has

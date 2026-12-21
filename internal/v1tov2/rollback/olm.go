@@ -62,9 +62,10 @@ type olmNamespace struct {
 
 // approveInstallPlans has OLM install, in each DB namespace, the operators
 // at the versions v1 ran: while those CSVs haven't all succeeded, it
-// approves each pending InstallPlan whose CSVs are all among those, and
-// only those, as the DB namespaces' post-install hook would, and waits for
-// the CSVs to succeed, in every namespace at once. Any other InstallPlan is left unapproved, and reported. It stops
+// approves the InstallPlan the Subscriptions reference once they all
+// reference the same one, if its CSVs are all among those, as the DB
+// namespaces' post-install hook would, and waits for the CSVs to succeed,
+// in every namespace at once. Any other InstallPlan is left unapproved, and reported. It stops
 // early when a Subscription says OLM can't resolve or reach its catalog,
 // or when OLM failed an InstallPlan of v1's operators: as it does when it
 // refuses to put a CRD back at v1's version, which would make custom
@@ -122,7 +123,7 @@ func (n *olmNamespace) install(ctx context.Context, sc *steps.Context) (string, 
 	if err != nil || len(pending) == 0 {
 		return "", err
 	}
-	if err := approvePlans(ctx, sc, n.rec.Namespace, n.expected, n.others); err != nil {
+	if err := approvePlans(ctx, sc, n.rec, n.expected, n.others); err != nil {
 		return "", err
 	}
 	if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {
@@ -209,10 +210,19 @@ func failedPlan(ctx context.Context, sc *steps.Context, namespace string, expect
 	return nil
 }
 
-// approvePlans approves the pending InstallPlans of namespace whose CSVs
-// are all among expected, and adds the others to others.
-func approvePlans(ctx context.Context, sc *steps.Context, namespace string, expected []string, others map[string][]string) error {
-	plans, err := kube.List(ctx, sc.Client, olmGVK("InstallPlan"), namespace)
+// approvePlans approves the InstallPlan that every Subscription of rec
+// for v1's operators references, once they all reference the same one,
+// if its CSVs are all among expected. OLM resolves a namespace again as
+// each Subscription appears, and makes a new InstallPlan each time:
+// approving one it superseded installs CSVs that no Subscription
+// references, and OLM then fails to resolve the namespace for good. Any
+// pending InstallPlan with other CSVs is added to others.
+func approvePlans(ctx context.Context, sc *steps.Context, rec state.OLMRecord, expected []string, others map[string][]string) error {
+	current, err := currentPlan(ctx, sc, rec)
+	if err != nil {
+		return err
+	}
+	plans, err := kube.List(ctx, sc.Client, olmGVK("InstallPlan"), rec.Namespace)
 	if err != nil {
 		return err
 	}
@@ -226,12 +236,41 @@ func approvePlans(ctx context.Context, sc *steps.Context, namespace string, expe
 			others[p.GetName()] = csvs
 			continue
 		}
+		if p.GetName() != current {
+			continue
+		}
 		if err := jsonPatch(ctx, sc, p, []map[string]any{testUID(p.GetUID()), addOp("/spec/approved", true)}); err != nil {
 			return err
 		}
 		sc.Out.Actionf("approve %s for %s", kube.RefOf(p), strings.Join(csvs, ", "))
 	}
 	return nil
+}
+
+// currentPlan returns the InstallPlan that every Subscription of rec for
+// v1's operators references, "" while one doesn't exist yet, references
+// none, or they reference different ones.
+func currentPlan(ctx context.Context, sc *steps.Context, rec state.OLMRecord) (string, error) {
+	current := ""
+	for _, s := range rec.Subscriptions {
+		if s.InstalledCSV == "" {
+			continue
+		}
+		sub, err := kube.Get(ctx, sc.Client, olmGVK("Subscription"), s.Namespace, s.Name)
+		if err != nil {
+			// One not created yet: OLM resolves the namespace again once it is.
+			return "", ignoreGone(err)
+		}
+		ref, _, _ := unstructured.NestedString(sub.Object, "status", "installPlanRef", "name")
+		if ref == "" {
+			ref, _, _ = unstructured.NestedString(sub.Object, "status", "installplan", "name")
+		}
+		if ref == "" || (current != "" && ref != current) {
+			return "", nil
+		}
+		current = ref
+	}
+	return current, nil
 }
 
 // pendingCSVs returns the CSVs of csvs in namespace that haven't
