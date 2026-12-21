@@ -26,13 +26,19 @@ import (
 // those that leave the installation as they found it, such as assess.
 const LaneDefault = "default"
 
+// LanePlanPrepare is the lane of plan and prepare, which leaves a prepared
+// migration behind, and deletes the databases no provider release takes
+// over yet.
+const LanePlanPrepare = "plan-prepare"
+
 // Lanes are the lanes the suite knows, with what each runs. A phase PR adds
 // its lane here, and a job (or matrix entry) passing it to
 // v1-to-v2-e2e-run.yml.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var Lanes = map[string]string{
-	LaneDefault: "scenarios that leave v1 as they found it: assess",
+	LaneDefault:     "scenarios that leave v1 as they found it: assess",
+	LanePlanPrepare: "plan and prepare, which leave a prepared migration behind",
 }
 
 // lanesRan counts the tests that ran in the selected lane.

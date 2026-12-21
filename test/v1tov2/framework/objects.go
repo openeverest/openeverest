@@ -158,6 +158,13 @@ func objectState(o *unstructured.Unstructured) ObjectState {
 		for _, k := range []string{fieldMetadata, fieldStatus, fieldAPIVersion, fieldKind} {
 			delete(rest, k)
 		}
+		// The controller manager rewrites the rules of an aggregated
+		// ClusterRole from the ClusterRoles its aggregationRule selects,
+		// and OLM regenerates those of its OperatorGroups: the rules
+		// churn, the aggregationRule is the desired state.
+		if o.GroupVersionKind().GroupKind() == aggregatedRole && rest["aggregationRule"] != nil {
+			delete(rest, "rules")
+		}
 		spec = rest
 	}
 	return ObjectState{
@@ -180,6 +187,12 @@ func hash(v any) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:8])
 }
+
+// aggregatedRole is the kind of the objects whose rules an aggregationRule
+// makes.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a struct.
+var aggregatedRole = schema.GroupKind{Group: "rbac.authorization.k8s.io", Kind: "ClusterRole"}
 
 // Top-level fields of an object that aren't its desired state.
 const (

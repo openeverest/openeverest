@@ -56,22 +56,24 @@ func (o *providerOptions) addFlags(fs *pflag.FlagSet) {
 }
 
 // selectProviders chooses the provider releases for inst, with base as the
-// defaults and the --provider pins. Without --charts, it keeps the charts it
-// pulls in the work directory.
+// defaults and the --provider pins, and returns the source of the charts
+// it read. Without --charts, it keeps the charts it pulls in the work
+// directory.
+//
+//nolint:ireturn // the source is a registry's or a directory's.
 func selectProviders(ctx context.Context, inst providers.Installation, o *providerOptions, pins map[providers.Extension]string,
 	workdir string, base providers.Options,
-) (*providers.Result, error) {
+) (*providers.Result, providers.ChartSource, error) {
 	idx, err := providers.LoadIndex(ctx, o.index, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w\n%s", err, sourceHint)
+		return nil, nil, fmt.Errorf("%w\n%s", err, sourceHint)
 	}
 	var charts providers.ChartSource = providers.DirCharts{Dir: o.charts}
 	if o.charts == "" {
-		oci, err := providers.NewOCICharts(registry.ClientOptCredentialsFile(helmcli.New().RegistryConfig))
+		oci, err := newOCICharts(workdir)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		oci.CacheDir = filepath.Join(workdir, chartsDir)
 		charts = oci
 	}
 
@@ -79,10 +81,22 @@ func selectProviders(ctx context.Context, inst providers.Installation, o *provid
 	opts.Pins = pins
 	res, err := providers.Select(ctx, inst, idx, charts, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := res.Errors(); err != nil {
-		return nil, fmt.Errorf("%w\n%s", err, sourceHint)
+		return nil, nil, fmt.Errorf("%w\n%s", err, sourceHint)
 	}
-	return res, nil
+	return res, charts, nil
+}
+
+// newOCICharts returns the source of the charts of a registry, with the
+// registry credentials of Helm's configuration, that keeps the charts it
+// pulls in the work directory.
+func newOCICharts(workdir string) (*providers.OCICharts, error) {
+	oci, err := providers.NewOCICharts(registry.ClientOptCredentialsFile(helmcli.New().RegistryConfig))
+	if err != nil {
+		return nil, err
+	}
+	oci.CacheDir = filepath.Join(workdir, chartsDir)
+	return oci, nil
 }

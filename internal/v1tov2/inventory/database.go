@@ -148,6 +148,28 @@ type PITR struct {
 	UploadIntervalSec int    `json:"uploadIntervalSec,omitempty"`
 }
 
+// BackupTargets returns the storages a backup of the database is taken to
+// when it names none, in order of preference: the storage of its first
+// enabled schedule, of its point-in-time recovery, and the only storage
+// of its namespace, namespaceStorages. A storage its latest backup is kept
+// in comes before the last.
+func (d *Database) BackupTargets(namespaceStorages []string) []string {
+	var out []string
+	for _, s := range d.Backup.Schedules {
+		if s.Enabled && s.BackupStorageName != "" {
+			out = append(out, s.BackupStorageName)
+			break
+		}
+	}
+	if d.Backup.PITR.Enabled && d.Backup.PITR.BackupStorageName != "" {
+		out = append(out, d.Backup.PITR.BackupStorageName)
+	}
+	if len(namespaceStorages) == 1 {
+		out = append(out, namespaceStorages[0])
+	}
+	return out
+}
+
 // Key returns the database's namespace/name.
 func (d *Database) Key() string {
 	return d.Namespace + "/" + d.Name

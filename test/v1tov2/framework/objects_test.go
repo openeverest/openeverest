@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -131,4 +132,34 @@ func TestAllowMatches(t *testing.T) {
 	}
 	assert.True(t, Allow{Namespace: ""}.matches("/Namespace /everest", Changed, nil), "cluster-scoped")
 	assert.False(t, Allow{Namespace: "everest"}.matches("/Namespace /everest", Changed, nil), "cluster-scoped")
+}
+
+func TestObjectStateAggregatedClusterRole(t *testing.T) {
+	t.Parallel()
+	role := func(kind string, aggregated bool, verb string) *unstructured.Unstructured {
+		o := map[string]any{
+			"apiVersion": "rbac.authorization.k8s.io/v1", "kind": kind,
+			"metadata": map[string]any{"name": "olm.og.everest-databases.admin-abc"},
+			"rules":    []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"pods"}, "verbs": []any{verb}}},
+		}
+		if aggregated {
+			o["aggregationRule"] = map[string]any{"clusterRoleSelectors": []any{
+				map[string]any{"matchLabels": map[string]any{"olm.opgroup.permissions/aggregate-to-admin": "everest-databases"}},
+			}}
+		}
+		return &unstructured.Unstructured{Object: o}
+	}
+	spec := func(o *unstructured.Unstructured) string { return objectState(o).Parts[PartSpec] }
+
+	assert.Equal(t, spec(role("ClusterRole", true, "get")), spec(role("ClusterRole", true, "list")),
+		"the rules an aggregationRule makes are churn",
+	)
+	agg := role("ClusterRole", true, "get")
+	other := role("ClusterRole", true, "get")
+	other.Object["aggregationRule"] = map[string]any{"clusterRoleSelectors": []any{}}
+	assert.NotEqual(t, spec(agg), spec(other), "the aggregationRule is the desired state")
+	assert.NotEqual(t, spec(role("ClusterRole", false, "get")), spec(role("ClusterRole", false, "list")),
+		"a ClusterRole's own rules are its desired state",
+	)
+	assert.NotEqual(t, spec(role("Role", true, "get")), spec(role("Role", true, "list")), "only ClusterRoles aggregate")
 }

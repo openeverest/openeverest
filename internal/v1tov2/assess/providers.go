@@ -312,7 +312,8 @@ func checkResourceMinimums(in *Input, db *inventory.Database) []Finding {
 // monitoring-pmm can take its monitoring over.
 func checkMonitoringRelease(in *Input, db *inventory.Database) []Finding {
 	sel := in.Providers.Selection(providers.PMM)
-	if db.MonitoringConfigName == "" || sel == nil || sel.Chosen != nil {
+	if db.MonitoringConfigName == "" || sel == nil || sel.Chosen != nil || PMM2Monitored(in.Inventory, db) {
+		// The monitoring of a PMM 2 server is blocked as PMM2Monitoring.
 		return nil
 	}
 	msg := fmt.Sprintf("The database is monitored with MonitoringConfig %s, and no release of %s can take its monitoring over. %s",

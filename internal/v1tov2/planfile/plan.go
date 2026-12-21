@@ -68,10 +68,9 @@ type Plan struct {
 }
 
 // Secrets is what the migration does with Secrets: names and hashes, never
-// values.
+// values. The Secrets adopt copies for the providers are in the plan of their
+// database.
 type Secrets struct {
-	// Copies are the Secrets adopt copies for the providers.
-	Copies []SecretCopy `json:"copies,omitempty"`
 	// Changes are the changes switch makes to backup credentials Secrets.
 	Changes []SecretChange `json:"changes,omitempty"`
 	// TokenCopies are the monitoring tokens switch copies.
@@ -101,6 +100,9 @@ type TokenCopy struct {
 	Target       string `json:"target"`
 	TargetKey    string `json:"targetKey"`
 	SourceSHA256 string `json:"sourceSha256,omitempty"`
+	// Labels are the labels of Target, which make it a credentials Secret
+	// of the destination's class.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 // DatabasePlan is what the migration does with one database.
@@ -115,8 +117,14 @@ type DatabasePlan struct {
 	// Percona custom resource, for every Percona engine.
 	Handover []kube.ObjRef `json:"handover"`
 	// StripPaths are the JSON pointers adopt removes from the custom
-	// resource, in the patch that hands it over.
+	// resource, in the patch that hands it over: v1's fields that the
+	// provider doesn't render for the Instance. It never lists a field the
+	// provider renders, which adopt would remove and the provider add
+	// again, rolling the database twice.
 	StripPaths []string `json:"stripPaths,omitempty"`
+	// SecretCopies are the Secrets adopt copies for the provider of the
+	// database.
+	SecretCopies []SecretCopy `json:"secretCopies,omitempty"`
 	// InitImagePin is the init image switch pins, nil for none.
 	InitImagePin *PinPlan      `json:"initImagePin,omitempty"`
 	Restarts     RestartImpact `json:"restarts"`
@@ -153,7 +161,8 @@ type RestartImpact struct {
 type BackupPlan struct {
 	// Storages are the v2 BackupStorages to back up to after adoption.
 	Storages []string `json:"storages,omitempty"`
-	// Imports are the BackupImports of v1's backups, one per storage.
+	// Imports are the BackupStorages whose v1 backups of the database
+	// adopt imports: one BackupImport per namespace and storage.
 	Imports []string `json:"imports,omitempty"`
 }
 
@@ -177,6 +186,10 @@ const (
 	VerbStrip   Verb = "strip"
 	VerbCreate  Verb = "create"
 	VerbInstall Verb = "install"
+	// VerbKeep is an object of v1 a phase deliberately leaves in place,
+	// e.g. a CRD of v1's release, whose deletion would delete every
+	// DatabaseCluster.
+	VerbKeep Verb = "keep"
 )
 
 // Action is one change switch or finalize makes.
