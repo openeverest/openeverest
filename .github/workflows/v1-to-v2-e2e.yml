@@ -121,6 +121,11 @@ jobs:
       profile: smoke
       source: everestctl
       v1-version: "1.17.1"
+      # GitHub-hosted, where the host's mysqld AppArmor profile can be
+      # unloaded: on the CNCF nodes it confines mysqld inside kind, and PXC
+      # never reads its configuration. The smoke profile requests 3.7 of
+      # the runner's 4 CPUs; the full profile doesn't fit (#4004).
+      runner: ubuntu-latest
       timeout-minutes: 60
 
   tier1:
