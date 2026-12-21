@@ -88,6 +88,14 @@ func (c *Client) discovery() (discovery.CachedDiscoveryInterface, error) { //nol
 	return c.dc, c.dcErr
 }
 
+// invalidate drops the discovery cache, so that each action sees the
+// kinds the cluster serves now, e.g. CRDs applied since.
+func (c *Client) invalidate() {
+	if dc, err := c.discovery(); err == nil {
+		dc.Invalidate()
+	}
+}
+
 // restClientGetter is the genericclioptions.RESTClientGetter Helm needs,
 // over the client's REST configuration rather than a kubeconfig.
 type restClientGetter struct {

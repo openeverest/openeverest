@@ -35,6 +35,10 @@ const (
 	// CreatedByAnnotation marks, with the migration ID, an object the tool
 	// created where ManagedByLabel would change its meaning.
 	CreatedByAnnotation = annotationPrefix + "created-by"
+	// InstalledByAnnotation marks, with the release name, every object a
+	// fresh install of the tool's created, so that the recovery of an
+	// interrupted install deletes only those.
+	InstalledByAnnotation = annotationPrefix + "installed-by-release"
 	// InitImagePinAnnotation marks a Percona custom resource whose init
 	// image switch pinned, with the pin as JSON.
 	InitImagePinAnnotation = annotationPrefix + "init-image-pin"

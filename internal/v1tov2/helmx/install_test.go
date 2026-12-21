@@ -25,6 +25,7 @@ import (
 	"helm.sh/helm/v3/pkg/release"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -38,7 +39,13 @@ func TestMain(m *testing.M) {
 	kubetest.Main(m)
 }
 
-const namespaceEnv = "V1TOV2_TEST_NAMESPACE"
+// The environment of the subprocesses of crashChild.
+const (
+	namespaceEnv     = "V1TOV2_TEST_NAMESPACE"
+	chartEnv         = "V1TOV2_TEST_CHART"
+	takeOwnershipEnv = "V1TOV2_TEST_TAKE_OWNERSHIP"
+	crashEnv         = steps.FaultEnv + "=crash-mid:switch/install-core:1"
+)
 
 // testChart writes a chart openeverest of ConfigMaps and a Secret, at
 // version, to an archive, and returns its source.
@@ -170,8 +177,11 @@ func crashChild(t *testing.T, upgrade bool) {
 	require.NoError(t, err)
 	tr := steps.NewTransport(faults, nil, os.Exit, os.Stderr)
 	h := helmClient(t, tr.Wrap(cfg))
-	src := ChartSource{Archive: os.Getenv("V1TOV2_TEST_CHART")}
-	o := InstallOpts{Release: "everest-system", Namespace: os.Getenv(namespaceEnv), Values: map[string]any{"color": "green"}}
+	src := ChartSource{Archive: os.Getenv(chartEnv), Unverified: true}
+	o := InstallOpts{
+		Release: "everest-system", Namespace: os.Getenv(namespaceEnv), Values: map[string]any{"color": "green"},
+		TakeOwnership: os.Getenv(takeOwnershipEnv) != "",
+	}
 	tr.SetStep("switch/install-core")
 	if upgrade {
 		_, err = h.Upgrade(t.Context(), src, o)
@@ -194,7 +204,7 @@ func TestRecoverPendingInstall(t *testing.T) {
 	src := testChart(t, "2.0.0")
 
 	code, out := kubetest.Subprocess(t, cfg,
-		steps.FaultEnv+"=crash-mid:switch/install-core:1", namespaceEnv+"="+ns, "V1TOV2_TEST_CHART="+src.Archive,
+		crashEnv, namespaceEnv+"="+ns, chartEnv+"="+src.Archive,
 	)
 	require.Equal(t, steps.ExitCrash, code, out)
 	records, err := h.RecordsOf(ctx, ns, "everest-system")
@@ -202,9 +212,16 @@ func TestRecoverPendingInstall(t *testing.T) {
 	require.Len(t, records, 1)
 	assert.Equal(t, release.StatusPendingInstall.String(), records[0].Status)
 
-	// A pending release this migration recorded is not guessed about.
+	// A pending release this migration recorded is not guessed about, nor
+	// is one whose chart Recover isn't told.
 	_, err = h.Recover(ctx, ns, "everest-system", UIDs(records))
 	require.ErrorIs(t, err, ErrNotOurs)
+	_, err = h.Recover(ctx, ns, "everest-system", nil)
+	require.ErrorIs(t, err, ErrNotOurs)
+	// Nor one of another chart version than the one installed.
+	_, err = h.Install(ctx, testChart(t, "2.0.1"), InstallOpts{Release: "everest-system", Namespace: ns})
+	require.ErrorIs(t, err, ErrNotOurs)
+	assert.Contains(t, err.Error(), "of chart openeverest 2.0.0, which isn't the chart being installed")
 
 	res, err := h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns})
 	require.NoError(t, err)
@@ -229,7 +246,7 @@ func TestRecoverPendingUpgrade(t *testing.T) {
 	first, err := h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns})
 	require.NoError(t, err)
 	code, out := kubetest.Subprocess(t, cfg,
-		steps.FaultEnv+"=crash-mid:switch/install-core:1", namespaceEnv+"="+ns, "V1TOV2_TEST_CHART="+src.Archive,
+		crashEnv, namespaceEnv+"="+ns, chartEnv+"="+src.Archive,
 	)
 	require.Equal(t, steps.ExitCrash, code, out)
 	records, err := h.RecordsOf(ctx, ns, "everest-system")
@@ -260,4 +277,153 @@ func TestRecoverNothing(t *testing.T) {
 	done, err := h.Recover(t.Context(), ns, "nothing", nil)
 	require.NoError(t, err)
 	assert.Empty(t, done)
+}
+
+// v1Leftover is a ConfigMap b, as v1 would leave it: with the ownership
+// metadata of the release everest-system in ns, which v2's shares.
+func v1Leftover(ns string) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:   ns,
+			Name:        "b",
+			Labels:      map[string]string{"app.kubernetes.io/managed-by": "Helm"},
+			Annotations: map[string]string{"meta.helm.sh/release-name": "everest-system", "meta.helm.sh/release-namespace": ns},
+		},
+		Data: map[string]string{"precious": "v1 data"},
+	}
+}
+
+func requireLeftover(t *testing.T, c client.Client, ns string, uid types.UID) {
+	t.Helper()
+	got := &corev1.ConfigMap{}
+	require.NoError(t, get(t, c, got, ns, "b"), "the object that predates the release survives")
+	assert.Equal(t, uid, got.UID)
+	assert.Equal(t, "v1 data", got.Data["precious"])
+}
+
+func TestInstallRefusesExistingObjects(t *testing.T) {
+	t.Parallel()
+	if kubetest.IsSubprocess(t) {
+		crashChild(t, false)
+	}
+	cfg := kubetest.Config(t)
+	c := kubetest.Client(t, cfg)
+	ns := kubetest.Namespace(t, c)
+	h := helmClient(t, cfg)
+	ctx := t.Context()
+	src := testChart(t, "2.0.0")
+	leftover := v1Leftover(ns)
+	require.NoError(t, c.Create(ctx, leftover))
+
+	_, err := h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns})
+	require.ErrorIs(t, err, ErrObjectsExist)
+	assert.Contains(t, err.Error(), "ConfigMap "+ns+"/b")
+	records, err := h.RecordsOf(ctx, ns, "everest-system")
+	require.NoError(t, err)
+	assert.Empty(t, records, "the refusal comes before Helm writes the release record")
+	requireLeftover(t, c, ns, leftover.UID)
+
+	// The fault of the review: crash-mid at install-core, then Recover. The
+	// install refuses before its first write, so nothing crashes and there
+	// is nothing to recover.
+	code, out := kubetest.Subprocess(t, cfg, crashEnv, namespaceEnv+"="+ns, chartEnv+"="+src.Archive)
+	require.NotEqual(t, steps.ExitCrash, code, out)
+	assert.Contains(t, out, ErrObjectsExist.Error())
+	done, err := h.Recover(ctx, ns, "everest-system", nil)
+	require.NoError(t, err)
+	assert.Empty(t, done)
+	requireLeftover(t, c, ns, leftover.UID)
+}
+
+func TestRecoverNeverDeletesWhatPredatesTheRelease(t *testing.T) {
+	t.Parallel()
+	if kubetest.IsSubprocess(t) {
+		crashChild(t, false)
+	}
+	cfg := kubetest.Config(t)
+	c := kubetest.Client(t, cfg)
+	ns := kubetest.Namespace(t, c)
+	h := helmClient(t, cfg)
+	ctx := t.Context()
+	src := testChart(t, "2.0.0")
+	leftover := v1Leftover(ns)
+	require.NoError(t, c.Create(ctx, leftover))
+
+	// An install that takes ownership, as rollback's does, crashes once its
+	// pending record is written: its manifest holds b, which it didn't
+	// create.
+	code, out := kubetest.Subprocess(t, cfg, crashEnv, namespaceEnv+"="+ns, chartEnv+"="+src.Archive, takeOwnershipEnv+"=1")
+	require.Equal(t, steps.ExitCrash, code, out)
+	records, err := h.RecordsOf(ctx, ns, "everest-system")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.Equal(t, release.StatusPendingInstall.String(), records[0].Status)
+
+	_, err = h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns})
+	require.ErrorIs(t, err, ErrNotOurs)
+	assert.Contains(t, err.Error(), "ConfigMap "+ns+"/b")
+	requireLeftover(t, c, ns, leftover.UID)
+}
+
+func TestRecoverV1PendingInstall(t *testing.T) {
+	t.Parallel()
+	if kubetest.IsSubprocess(t) {
+		crashChild(t, false)
+	}
+	cfg := kubetest.Config(t)
+	c := kubetest.Client(t, cfg)
+	ns := kubetest.Namespace(t, c)
+	h := helmClient(t, cfg)
+	ctx := t.Context()
+	v1 := testChart(t, "1.17.1")
+
+	// Rollback's reinstall of v1 crashes once its pending record is
+	// written.
+	code, out := kubetest.Subprocess(t, cfg, crashEnv, namespaceEnv+"="+ns, chartEnv+"="+v1.Archive, takeOwnershipEnv+"=1")
+	require.Equal(t, steps.ExitCrash, code, out)
+
+	done, err := h.Recover(ctx, ns, "everest-system", nil)
+	require.NoError(t, err)
+	assert.Contains(t, done, "marked the pending-install release")
+	records, err := h.RecordsOf(ctx, ns, "everest-system")
+	require.NoError(t, err)
+	require.Len(t, records, 1, "a v1 release is never uninstalled")
+	assert.Equal(t, release.StatusFailed.String(), records[0].Status)
+
+	// So rollback resumes: the reinstall upgrades it.
+	res, err := h.Install(ctx, v1, InstallOpts{Release: "everest-system", Namespace: ns, TakeOwnership: true})
+	require.NoError(t, err)
+	assert.True(t, res.Upgraded)
+	assert.Equal(t, release.StatusDeployed.String(), res.Record.Status)
+	require.NoError(t, get(t, c, &corev1.ConfigMap{}, ns, "a"))
+}
+
+func TestRecoverKeepsAReleaseThatDeployed(t *testing.T) {
+	t.Parallel()
+	if kubetest.IsSubprocess(t) {
+		crashChild(t, true)
+	}
+	cfg := kubetest.Config(t)
+	c := kubetest.Client(t, cfg)
+	ns := kubetest.Namespace(t, c)
+	h := helmClient(t, cfg)
+	ctx := t.Context()
+	src := testChart(t, "2.0.0")
+
+	_, err := h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns})
+	require.NoError(t, err)
+	code, out := kubetest.Subprocess(t, cfg, crashEnv, namespaceEnv+"="+ns, chartEnv+"="+src.Archive)
+	require.Equal(t, steps.ExitCrash, code, out)
+	done, err := h.Recover(ctx, ns, "everest-system", nil)
+	require.NoError(t, err)
+	assert.Contains(t, done, "marked the pending-upgrade release")
+
+	// Its last revision failed, and nothing is recorded: it is upgraded,
+	// never uninstalled, since a revision of it deployed.
+	res, err := h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns})
+	require.NoError(t, err)
+	assert.Empty(t, res.Recovered)
+	assert.True(t, res.Upgraded)
+	assert.Equal(t, 3, res.Record.Revision)
+	require.NoError(t, get(t, c, &corev1.ConfigMap{}, ns, "a"))
 }

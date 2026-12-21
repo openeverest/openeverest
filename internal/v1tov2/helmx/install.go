@@ -15,7 +15,10 @@
 package helmx
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -44,10 +47,11 @@ var ErrNotOurs = errors.New("the release isn't one this migration installed")
 // ChartSource is a chart to install: a local archive, checked against its
 // digest, or a chart already loaded, e.g. from a release record.
 type ChartSource struct {
-	// Archive is the path of a .tgz, and SHA256 its expected digest; ""
-	// skips the check.
-	Archive string
-	SHA256  string
+	// Archive is the path of a .tgz, and SHA256 its expected digest,
+	// required unless Unverified is set.
+	Archive    string
+	SHA256     string
+	Unverified bool
 	// Chart is a loaded chart, used when Archive is "".
 	Chart *chart.Chart
 }
@@ -60,28 +64,27 @@ func (s ChartSource) Load() (*chart.Chart, error) {
 		}
 		return s.Chart, nil
 	}
+	if s.SHA256 == "" && !s.Unverified {
+		return nil, fmt.Errorf("the chart archive %s has no sha256 to check it against", s.Archive)
+	}
 	return LoadArchive(s.Archive, s.SHA256)
 }
 
 // LoadArchive loads the chart archive at path after checking that its
-// sha256 is sha, unless sha is "". The error wraps
-// state.ErrDigest on a mismatch.
+// sha256 is sha, unless sha is "". It reads the file once, so that what it
+// checks is what it loads. The error wraps state.ErrDigest on a mismatch.
 func LoadArchive(path, sha string) (*chart.Chart, error) {
-	if sha != "" {
-		got, err := state.FileSHA256(path)
-		if err != nil {
-			return nil, fmt.Errorf("read chart: %w", err)
-		}
-		if got != sha {
-			return nil, fmt.Errorf("%w: %s has sha256 %s, want %s", state.ErrDigest, path, got, sha)
-		}
-	}
-	f, err := os.Open(path) //nolint:gosec // the work directory the user chose.
+	data, err := os.ReadFile(path) //nolint:gosec // the work directory the user chose.
 	if err != nil {
 		return nil, fmt.Errorf("read chart: %w", err)
 	}
-	defer f.Close() //nolint:errcheck // read only.
-	ch, err := loader.LoadArchive(f)
+	if sha != "" {
+		sum := sha256.Sum256(data)
+		if got := hex.EncodeToString(sum[:]); got != sha {
+			return nil, fmt.Errorf("%w: %s has sha256 %s, want %s", state.ErrDigest, path, got, sha)
+		}
+	}
+	ch, err := loader.LoadArchive(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("load chart %s: %w", path, err)
 	}
@@ -130,12 +133,17 @@ type Result struct {
 // applies the manifests again, as everestctl does. A release an
 // interrupted run left pending or failed is recovered first (see
 // Recover). Installing over a release of another chart or version fails.
+//
+// Without o.TakeOwnership, a fresh install fails, wrapping
+// ErrObjectsExist, when any object it renders exists already, and marks
+// every object it creates with state.InstalledByAnnotation.
 func (c *Client) Install(ctx context.Context, src ChartSource, o InstallOpts) (*Result, error) {
 	ch, err := src.Load()
 	if err != nil {
 		return nil, err
 	}
-	recovered, err := c.Recover(ctx, o.Namespace, o.Release, o.Recorded)
+	c.invalidate()
+	recovered, err := c.recover(ctx, o.Namespace, o.Release, o.Recorded, ch.Metadata)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +179,7 @@ func (c *Client) Upgrade(ctx context.Context, src ChartSource, o InstallOpts) (*
 	if err != nil {
 		return nil, err
 	}
+	c.invalidate()
 	rel, err := c.upgrade(ctx, ch, o)
 	if err != nil {
 		return nil, err
@@ -201,6 +210,9 @@ func (c *Client) install(ctx context.Context, ch *chart.Chart, o InstallOpts) (*
 	in.TakeOwnership = o.TakeOwnership
 	in.DisableHooks = o.DisableHooks
 	in.PostRenderer = o.PostRender
+	if !o.TakeOwnership {
+		in.PostRenderer = &freshInstall{ctx: ctx, c: c, namespace: o.Namespace, release: o.Release, next: o.PostRender}
+	}
 	in.Wait = o.Wait
 	in.Timeout = timeout(o.Timeout)
 	rel, err := in.RunWithContext(ctx, ch, o.Values)
@@ -274,37 +286,43 @@ func (c *Client) record(ctx context.Context, namespace, name string, revision in
 	return Record{}, fmt.Errorf("the release %s/%s has no record of revision %d", namespace, name, revision)
 }
 
-// Recover makes the release name in namespace installable again after a
+// Recover makes the release name in namespace upgradable again after a
 // run was interrupted in the middle of a Helm action, and says what it
 // did, "" for nothing:
 //
-//   - A release whose only revisions are pending-install or failed, none
-//     of which this migration recorded (recorded holds the UIDs of the
-//     record Secrets it did), is uninstalled without hooks: its install
-//     never completed, so it holds nothing worth keeping, and Install
-//     installs it again.
 //   - A release pending-upgrade or pending-rollback is marked failed, so
-//     that the next upgrade proceeds.
+//     that the next upgrade proceeds. So is a pending-install of v1,
+//     which rollback's reinstall leaves: it is upgraded next, never
+//     uninstalled.
+//   - A release whose install never completed is uninstalled without
+//     hooks only by Install, which knows the chart it installs: see
+//     recoverInstall. Recover alone refuses it, wrapping ErrNotOurs.
 //
-// It never touches a release of v1 (see Record.IsV1), and fails, wrapping
-// ErrNotOurs, rather than guess about any other pending release.
+// It never uninstalls a release of v1 (see Record.IsV1), and fails,
+// wrapping ErrNotOurs, rather than guess about any other release.
 func (c *Client) Recover(ctx context.Context, namespace, name string, recorded []types.UID) (string, error) {
+	c.invalidate()
+	return c.recover(ctx, namespace, name, recorded, nil)
+}
+
+// recover is Recover, before installing want, nil when unknown.
+func (c *Client) recover(ctx context.Context, namespace, name string, recorded []types.UID, want *chart.Metadata) (string, error) {
 	records, err := c.RecordsOf(ctx, namespace, name)
 	if err != nil || len(records) == 0 {
 		return "", err
 	}
 	last := records[len(records)-1]
-	if last.IsV1() {
-		if last.Status == release.StatusDeployed.String() {
-			return "", nil
-		}
-		return "", fmt.Errorf("%w: %s/%s is a v1 release (%s %s), %s", ErrNotOurs, namespace, name, last.Chart, last.Version, last.Status)
-	}
 	switch release.Status(last.Status) {
-	case release.StatusPendingInstall, release.StatusFailed:
-		return c.recoverInstall(namespace, name, records, recorded)
 	case release.StatusPendingUpgrade, release.StatusPendingRollback:
 		return c.markFailed(namespace, name, last)
+	case release.StatusPendingInstall, release.StatusFailed:
+		if last.IsV1() {
+			if last.Status == release.StatusFailed.String() {
+				return "", nil // the next upgrade proceeds from it
+			}
+			return c.markFailed(namespace, name, last)
+		}
+		return c.recoverInstall(ctx, namespace, name, records, recorded, want)
 	case release.StatusUnknown, release.StatusDeployed, release.StatusUninstalled, release.StatusSuperseded, release.StatusUninstalling:
 		return "", nil
 	default:
@@ -312,8 +330,12 @@ func (c *Client) Recover(ctx context.Context, namespace, name string, recorded [
 	}
 }
 
-// recoverInstall uninstalls a release whose install never completed.
-func (c *Client) recoverInstall(namespace, name string, records []Record, recorded []types.UID) (string, error) {
+// recoverInstall uninstalls a release whose install never completed,
+// only when it is provably the interrupted install of want: no revision
+// completed, the migration recorded none of them, the pending revision is
+// of want's chart and version, and every object of it that exists was
+// created by it (see checkOurs).
+func (c *Client) recoverInstall(ctx context.Context, namespace, name string, records []Record, recorded []types.UID, want *chart.Metadata) (string, error) {
 	last := records[len(records)-1]
 	completed := slices.ContainsFunc(records, func(r Record) bool {
 		s := release.Status(r.Status)
@@ -325,12 +347,27 @@ func (c *Client) recoverInstall(namespace, name string, records []Record, record
 	if slices.ContainsFunc(records, func(r Record) bool { return slices.Contains(recorded, r.Secret.UID) }) {
 		return "", fmt.Errorf("%w: %s/%s is %s, though this migration recorded it installed", ErrNotOurs, namespace, name, last.Status)
 	}
+	if want == nil || last.Chart != want.Name || last.Version != want.Version {
+		return "", fmt.Errorf("%w: %s/%s is %s, of chart %s %s, which isn't the chart being installed",
+			ErrNotOurs, namespace, name, last.Status, last.Chart, last.Version,
+		)
+	}
 	cfg, err := c.actionConfig(namespace)
 	if err != nil {
 		return "", err
 	}
+	rel, err := cfg.Releases.Get(name, last.Revision)
+	if err != nil {
+		return "", fmt.Errorf("read the release %s/%s: %w", namespace, name, err)
+	}
+	if err := c.checkOurs(ctx, namespace, name, rel.Manifest); err != nil {
+		return "", err
+	}
 	un := action.NewUninstall(cfg)
 	un.DisableHooks = true
+	// Wait until its objects are gone, as the install that follows refuses
+	// to write over existing ones.
+	un.Wait = true
 	un.Timeout = DefaultTimeout
 	if _, err := un.Run(name); err != nil {
 		return "", fmt.Errorf("uninstall the %s release %s/%s: %w", last.Status, namespace, name, err)
@@ -376,6 +413,7 @@ type UninstallOpts struct {
 // DatabaseCluster. The error wraps ErrNotOurs otherwise. A release that
 // doesn't exist is uninstalled already.
 func (c *Client) Uninstall(ctx context.Context, namespace, name string, o UninstallOpts) error {
+	c.invalidate()
 	records, err := c.RecordsOf(ctx, namespace, name)
 	if err != nil || len(records) == 0 {
 		return err
