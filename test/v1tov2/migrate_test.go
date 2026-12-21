@@ -148,7 +148,7 @@ const singleNodeStray = 3
 // failed write for a database with more than one replica, which adopt
 // must roll without an outage; for one with a single replica, at most one
 // outage of up to singleNodeOutage per pod the plan says adopt rolls.
-func checkAdoptOutages(t *testing.T, tool *framework.Tool, dbs []*framework.Database, stats map[string]framework.WriterStats) {
+func checkAdoptOutages(ctx context.Context, t *testing.T, tool *framework.Tool, dbs []*framework.Database, stats map[string]framework.WriterStats) {
 	t.Helper()
 	plans := planByKey(readPlan(t, tool))
 	framework.CheckOutages(t, dbs, stats, func(d *framework.Database) framework.Budget {
@@ -165,10 +165,64 @@ func checkAdoptOutages(t *testing.T, tool *framework.Tool, dbs []*framework.Data
 		if !ok || !dp.Restarts.SingleReplica {
 			continue
 		}
-		if n := len(stats[d.Key()].Outages); n > dp.Restarts.Pods {
+		n := len(stats[d.Key()].Outages)
+		if d.Engine == framework.PXC {
+			n -= garbdCrashOutages(ctx, t, d, stats[d.Key()].Outages)
+		}
+		if n > dp.Restarts.Pods {
 			t.Errorf("writer %s: %d outages, more than the %d pods adopt rolls", d.Key(), n, dp.Restarts.Pods)
 		}
 	}
+}
+
+// garbdCrashIssue is garbd segfaulting as a PXC backup ends, which blocks
+// the writes of a single-node cluster until evs.suspect_timeout.
+const garbdCrashIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/101"
+
+// garbdCrashWindow is how long after garbd crashes the outage it causes
+// starts, at the latest: the writer sees the next write fail.
+const garbdCrashWindow = 15 * time.Second
+
+// garbdCrashOutages returns how many of the outages of the PXC database d
+// a backup Job's garbd crashing caused (#101): they start within
+// garbdCrashWindow of a backup pod of d failing with "garbd exited with
+// 139". Those aren't adopt's, so they don't count against its budget.
+func garbdCrashOutages(ctx context.Context, t *testing.T, d *framework.Database, outages []framework.Outage) int {
+	t.Helper()
+	pods := &corev1.PodList{}
+	if err := cluster.Client.List(ctx, pods, client.InNamespace(d.Namespace)); err != nil {
+		t.Logf("%s: list the backup pods: %v", d.Key(), err)
+		return 0
+	}
+	var crashes []time.Time
+	for _, p := range pods.Items {
+		if !strings.HasPrefix(p.Name, "xb-"+d.Name+"-") {
+			continue
+		}
+		for _, cs := range p.Status.ContainerStatuses {
+			term := cs.State.Terminated
+			if term == nil || term.ExitCode == 0 {
+				continue
+			}
+			logs, err := cluster.Kubectl(ctx, "logs", "-n", d.Namespace, p.Name, "-c", cs.Name)
+			if err == nil && strings.Contains(logs, "garbd exited with 139") {
+				crashes = append(crashes, term.FinishedAt.Time)
+			}
+		}
+	}
+	n := 0
+	for _, o := range outages {
+		for _, at := range crashes {
+			if !o.Start.Before(at.Add(-time.Second)) && o.Start.Before(at.Add(garbdCrashWindow)) {
+				t.Logf("expected external failure, %s: %s: the outage of %s from %s follows garbd crashing at %s",
+					garbdCrashIssue, d.Key(), o.Duration.Round(time.Second), o.Start.Format(time.TimeOnly), at.Format(time.TimeOnly),
+				)
+				n++
+				break
+			}
+		}
+	}
+	return n
 }
 
 // readPlan reads the plan the migration's runs share.
@@ -323,7 +377,7 @@ func TestMigrate(t *testing.T) {
 
 	stats := writers.Stop()
 	replaced := watcher.Stop()
-	checkAdoptOutages(t, tool, installation.Databases, stats)
+	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
 	verifyWrites(ctx, t, installation.Databases, stats)
 	checkAdopted(ctx, t, installation.Databases, readAdoptReport(t, tool), replaced)
 
@@ -425,7 +479,7 @@ func TestMigrateEngines(t *testing.T) {
 
 			stats := writers.Stop()
 			replaced := watcher.Stop()
-			checkAdoptOutages(t, tool, dbs, stats)
+			checkAdoptOutages(ctx, t, tool, dbs, stats)
 			verifyWrites(ctx, t, dbs, stats)
 			report := readAdoptReport(t, tool)
 			maps.Copy(reports, report)
@@ -501,7 +555,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 
 	stats := writers.Stop()
 	replaced := watcher.Stop()
-	checkAdoptOutages(t, tool, installation.Databases, stats)
+	checkAdoptOutages(ctx, t, tool, installation.Databases, stats)
 	verifyWrites(ctx, t, installation.Databases, stats)
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 

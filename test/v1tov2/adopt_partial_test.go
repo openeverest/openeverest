@@ -208,7 +208,7 @@ func checkContinueOnError(ctx context.Context, t *testing.T, tool *framework.Too
 		assert.Contains(t, r.Error, "injected fault", left.Key())
 	}
 
-	checkAdoptOutages(t, tool, others, statsOf(stats, others))
+	checkAdoptOutages(ctx, t, tool, others, statsOf(stats, others))
 	framework.CheckOutages(t, []*framework.Database{left}, statsOf(stats, []*framework.Database{left}), framework.NoOutage)
 	// The adopted databases through verifyWrites: an adopted PG database's
 	// writes from before its handover read as lost while
