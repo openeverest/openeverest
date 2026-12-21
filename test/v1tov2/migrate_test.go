@@ -358,7 +358,17 @@ func TestMigrateEngines(t *testing.T) {
 			framework.AssertUnchanged(ctx, t, before, framework.KeptAll, adoptAllowed(d)...)
 		})
 	}
-	// Then point-in-time recovery, on every database at once: each waits
+	// Then the restores of v1's backups, each into a database of its own,
+	// deleted once checked: before point-in-time recovery, whose PXC
+	// restore leaves the database down while #97 is open.
+	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
+		for _, d := range installation.Databases {
+			if d.BackupStorage != "" {
+				checkV1Restore(ctx, t, d)
+			}
+		}
+	})
+	// Last, point-in-time recovery, on every database at once: each waits
 	// for logs to reach the storage.
 	t.Run("point-in-time recovery", func(t *testing.T) { //nolint:paralleltest // its subtests run in parallel.
 		for _, d := range installation.Databases {
@@ -370,14 +380,6 @@ func TestMigrateEngines(t *testing.T) {
 				shortenOplogSpan(ctx, t, d)
 				checkPITR(ctx, t, d, reports[d.Key()])
 			})
-		}
-	})
-	// Last: each restore makes a database of its own, deleted once checked.
-	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
-		for _, d := range installation.Databases {
-			if d.BackupStorage != "" {
-				checkV1Restore(ctx, t, d)
-			}
 		}
 	})
 }

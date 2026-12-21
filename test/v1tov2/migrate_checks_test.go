@@ -66,6 +66,13 @@ func adoptAllowed(d *framework.Database) []framework.Allow {
 			Why: "an object of the database adopted, named after it",
 		})
 	}
+	if d.Engine == framework.PXC && d.PITR {
+		allow = append(allow, framework.Allow{
+			Group: "networking.k8s.io", Kind: "IPAddress", Changes: []framework.Change{framework.Created, framework.Deleted},
+			Why: "the cluster IP of the binlog collector's Service, <name>-pitr, which the operator deletes as the handover turns PITR off, " +
+				"and makes again once the provider turns it on",
+		})
+	}
 	return append(allow,
 		framework.Allow{
 			Group: backupImportGVK.Group, Kind: backupImportGVK.Kind, Namespace: d.Namespace,
