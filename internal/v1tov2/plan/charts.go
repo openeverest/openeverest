@@ -224,6 +224,12 @@ type classes struct {
 // namespace, and returns the classes it installs. Rendering reads nothing
 // from the cluster.
 func renderClasses(ch *chart.Chart, release, namespace string) (*classes, error) {
+	// As helm install does: drop the disabled dependencies, and name the
+	// others by their aliases, which templates read in .Chart.Dependencies.
+	// It changes ch, which is loaded for this render only.
+	if err := chartutil.ProcessDependenciesWithMerge(ch, ch.Values); err != nil {
+		return nil, fmt.Errorf("process the dependencies of chart %s %s: %w", ch.Name(), ch.Metadata.Version, err)
+	}
 	opts := chartutil.ReleaseOptions{Name: release, Namespace: namespace, Revision: 1, IsInstall: true}
 	vals, err := chartutil.ToRenderValues(ch, ch.Values, opts, chartutil.DefaultCapabilities)
 	if err != nil {
