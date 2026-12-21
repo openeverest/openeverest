@@ -114,6 +114,12 @@ The lanes:
 - `plan-prepare`: `plan_prepare_test.go`. Plan must block on exactly the engines no provider release takes over yet (`wantChosen`), which the scenario then deletes. It plans and prepares the rest with writers running, interrupts prepare and resumes it, and checks that nothing but the migration's own objects changed.
 - `switch`: `switch_test.go`, switch-smoke and op-minor-plus-one/psmdb. It plans and prepares, then switches with writers running, and checks that no write failed or was lost, no database pod was replaced or restarted, nothing changed but what switch is to change (`switchChanges`), v2 and its providers run, each provider's operator runs at the locked version on its own CRDs (PSMDB's a minor ahead of v1's), and v1's accounts log in to v2.
 - `switch-interrupted`: `switch_test.go`, interrupt-resume. As `switch`, but switch crashes after each of its steps in turn and is resumed each time.
+- `full-smoke`: `migrate_test.go`, `platform_test.go`. `run --yes`, then `run --finalize` (with `--remove-olm-crds` when v1 installed OLM), with writers running: every database adopted with an outage budget by topology, the pin gone, v1's backups imported and restorable, the platform migrated, and nothing but v1 removed at finalize.
+- `engines`: `migrate_test.go`. Adopts one database at a time, a subtest per database that `E2E_RUN` selects, and checks the others are untouched.
+- `adopt-faults`: `migrate_test.go`. `adopt --all` crashed at create-instance and in the handover, checked between the crashes, and resumed.
+- `adopt-partial`: `adopt_partial_test.go`. adopt's refusals (a foreign Instance, a Secret copy with other data), `--continue-on-error`, and `finalize --drop-unadopted`, after which the dropped database keeps running with its data, Secrets and backups.
+
+Every lane that adopts PostgreSQL pins its provider with `--provider` and runs the schema check of openeverest/provider-percona-postgresql#152 as an expected failure: it passes while the bug is there, and fails once it is fixed, so that the expectation is removed.
 
 ```go
 func TestSwitch(t *testing.T) {
