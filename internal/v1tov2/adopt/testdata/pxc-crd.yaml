@@ -1,0 +1,86 @@
+# The PerconaXtraDBCluster CRD, cut to the fields the handover tests use,
+# with the types of operator 1.20.0's: backup storages a map, the schedule
+# an atomic list.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: perconaxtradbclusters.pxc.percona.com
+spec:
+  group: pxc.percona.com
+  names:
+    kind: PerconaXtraDBCluster
+    listKind: PerconaXtraDBClusterList
+    plural: perconaxtradbclusters
+    singular: perconaxtradbcluster
+  scope: Namespaced
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            properties:
+              pxc:
+                type: object
+                properties:
+                  labels:
+                    type: object
+                    additionalProperties:
+                      type: string
+              pmm:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                  image:
+                    type: string
+                  serverHost:
+                    type: string
+              backup:
+                type: object
+                properties:
+                  pitr:
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+                      storageName:
+                        type: string
+                  schedule:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        schedule:
+                          type: string
+                        storageName:
+                          type: string
+                  storages:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        s3:
+                          type: object
+                          properties:
+                            bucket:
+                              type: string
+          status:
+            type: object
+            x-kubernetes-preserve-unknown-fields: true

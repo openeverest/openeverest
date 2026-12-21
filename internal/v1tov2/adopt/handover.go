@@ -80,6 +80,16 @@ func (a *adoption) createInstance(ctx context.Context, sc *steps.Context) error 
 	}); err != nil {
 		return err
 	}
+	// Only before the Instance exists: once it does, the provider may have
+	// applied, and fields given then would go in an apply of their own.
+	switch _, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name); {
+	case apierrors.IsNotFound(err):
+		if err := a.giveV1Fields(ctx, sc); err != nil {
+			return err
+		}
+	case err != nil:
+		return fmt.Errorf("read the Instance %s: %w", a.db.Key(), err)
+	}
 	in := a.db.Instance.DeepCopy()
 	markCreated(in, a.opts.MigrationID)
 	err := sc.Client.Create(ctx, in)
@@ -184,8 +194,10 @@ func controllerRef(in *unstructured.Unstructured) metav1.OwnerReference {
 }
 
 // handover makes the Instance the controller of each object of the plan's
-// handover list. The patch of the Percona custom resource also removes the
-// v1 fields v2 doesn't render, so that the operator rolls the pods once.
+// handover list. The patch changes no spec: the v1 fields v2 doesn't
+// render are the provider's already (giveV1Fields), and its first apply
+// removes them with its own changes, so that the operator rolls the pods
+// once, whether the provider or the handover sets the controller first.
 func (a *adoption) handover(ctx context.Context, sc *steps.Context) error {
 	in, err := a.ours(ctx, sc)
 	if err != nil {
@@ -201,7 +213,7 @@ func (a *adoption) handover(ctx context.Context, sc *steps.Context) error {
 	var at time.Time
 	for _, ref := range a.db.Plan.Handover {
 		isCR := ref.GroupVersionKind().GroupKind() == crGVK.GroupKind() && ref.Name == a.db.Plan.Name
-		t, err := a.handOver(ctx, sc, in, ref, isCR)
+		t, err := a.handOver(ctx, sc, in, ref)
 		if err != nil {
 			return err
 		}
@@ -213,9 +225,9 @@ func (a *adoption) handover(ctx context.Context, sc *steps.Context) error {
 }
 
 // recordHandover records when the cluster was handed over: at, the API
-// server's time of the patch of the custom resource, or, when the server
-// recorded none, as when the provider took the cluster over first, when
-// the Instance was created, which is no later. Never the tool's clock,
+// server's time of the patch of the custom resource, or of the provider's
+// apply when the provider took the cluster over first, or, when the server
+// recorded neither, when the Instance was created, which is no later. Never the tool's clock,
 // which may be off. A resumed handover keeps the time recorded first.
 func (a *adoption) recordHandover(ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, at time.Time) error {
 	if at.IsZero() {
@@ -235,10 +247,10 @@ func (a *adoption) recordHandover(ctx context.Context, sc *steps.Context, in *un
 const handoverFieldManager = "everest-v1-to-v2-adopt"
 
 // handOver makes the Instance in the controller of the object ref, and
-// returns when the API server recorded the handover patch: zero when it
-// records none, as when the provider took the object over first.
+// returns when the API server recorded the handover patch, or, when the
+// provider took the object over first, its apply: zero for neither.
 func (a *adoption) handOver(
-	ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, ref kube.ObjRef, isCR bool,
+	ctx context.Context, sc *steps.Context, in *unstructured.Unstructured, ref kube.ObjRef,
 ) (time.Time, error) {
 	for attempt := 1; ; attempt++ {
 		obj, err := kube.Get(ctx, sc.Client, ref.GroupVersionKind(), ref.Namespace, ref.Name)
@@ -253,22 +265,22 @@ func (a *adoption) handOver(
 		if owner := metav1.GetControllerOf(obj); owner != nil {
 			if owner.UID == in.GetUID() {
 				sc.Out.Actionf("%s %s is controlled by the Instance already", ref.Kind, ref.Key())
-				return managedAt(obj), nil
+				if at := managedAt(obj); !at.IsZero() {
+					return at, nil
+				}
+				return appliedAt(obj, providerFieldManager(a.db)), nil
 			}
 			return time.Time{}, fmt.Errorf("%s %s is controlled by %s %s (uid %s): it isn't handed over to the Instance",
 				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
 			)
 		}
-		patch, strip, err := handoverPatch(obj, in, a.db, isCR)
+		patch, err := ownerPatch(obj, in)
 		if err != nil {
 			return time.Time{}, fmt.Errorf("encode the patch of %s: %w", ref, err)
 		}
 		err = sc.Client.Patch(ctx, obj, patch, client.FieldOwner(handoverFieldManager))
 		if err == nil {
 			sc.Out.Actionf("make Instance %s the controller of %s %s", in.GetName(), ref.Kind, ref.Key())
-			for _, p := range strip {
-				sc.Out.Actionf("  remove %s, which v2 doesn't render", p)
-			}
 			return managedAt(obj), nil
 		}
 		// The object changed since it was read: the test ops failed.
@@ -294,9 +306,44 @@ func managedAt(obj *unstructured.Unstructured) time.Time {
 	return at
 }
 
-// handoverPatch returns the JSON patch that hands obj over to the
-// Instance in, and the paths it strips: those of d's plan set on the
-// custom resource, when isCR.
+// appliedAt returns when the API server recorded the apply of manager
+// that made it own obj's owner references, zero for none: the provider's
+// takeover, when it set the controller before the handover did.
+func appliedAt(obj *unstructured.Unstructured, manager string) time.Time {
+	for _, f := range obj.GetManagedFields() {
+		if f.Manager != manager || f.Operation != metav1.ManagedFieldsOperationApply || f.Subresource != "" || f.Time == nil || f.FieldsV1 == nil {
+			continue
+		}
+		var set map[string]any
+		if err := json.Unmarshal(f.FieldsV1.GetRawBytes(), &set); err != nil {
+			continue
+		}
+		if meta, ok := set["f:metadata"].(map[string]any); ok {
+			if _, ok := meta["f:ownerReferences"]; ok {
+				return f.Time.Time
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// ownerPatch returns the JSON patch that makes the Instance in the
+// controller of obj, and changes nothing else.
+//
+//nolint:ireturn // a raw JSON patch, as client.Patch.
+func ownerPatch(obj, in *unstructured.Unstructured) (client.Patch, error) {
+	raw, err := json.Marshal(append(guardOps(obj), addOwnerOp(obj, controllerRef(in))))
+	if err != nil {
+		return nil, err
+	}
+	return client.RawPatch(types.JSONPatchType, raw), nil
+}
+
+// handoverPatch returns the JSON patch that leaves obj as the provider
+// takes it over: controlled by the Instance in, and, when isCR, without
+// the v1 fields v2 doesn't render. Admission submits it as a dry run. It
+// also returns the paths it strips: those of d's plan set on the custom
+// resource, when isCR.
 //
 //nolint:ireturn // a raw JSON patch, as client.Patch.
 func handoverPatch(obj, in *unstructured.Unstructured, d *Database, isCR bool) (client.Patch, []string, error) {
@@ -368,12 +415,21 @@ func addOwnerOp(obj *unstructured.Unstructured, ref metav1.OwnerReference) patch
 	return patchOp{Op: "add", Path: "/metadata/ownerReferences/-", Value: ref}
 }
 
-// handoverOps returns the patch that hands the custom resource cr over to
-// the Instance in, in one write: guards, the removal of each strip path
-// that is set, PMM turned off when pmmOff, and the controller reference.
-// It also returns the paths it removes.
+// handoverOps returns the patch that leaves the custom resource cr as the
+// provider takes it over, in one write: guards, the v1 fields v2 doesn't
+// render (v1FieldOps), and the controller reference. It also returns the
+// paths it removes.
 func handoverOps(cr, in *unstructured.Unstructured, stripPaths []string, pmmOff bool) ([]patchOp, []string) {
-	ops := guardOps(cr)
+	ops, removed := v1FieldOps(cr, stripPaths, pmmOff)
+	return append(append(guardOps(cr), ops...), addOwnerOp(cr, controllerRef(in))), removed
+}
+
+// v1FieldOps returns the operations that rid cr of the v1 fields v2
+// doesn't render: the removal of each strip path that is set, PXC's PITR
+// turned off when its storage goes, and PMM turned off when pmmOff. It
+// also says what each does.
+func v1FieldOps(cr *unstructured.Unstructured, stripPaths []string, pmmOff bool) ([]patchOp, []string) {
+	var ops []patchOp
 	var removed []string
 	for _, p := range sortForRemoval(stripPaths) {
 		if pointerExists(cr.Object, p) {
@@ -391,7 +447,7 @@ func handoverOps(cr, in *unstructured.Unstructured, stripPaths []string, pmmOff 
 			removed = append(removed, pmmEnabledPath+" (set to false: the database isn't monitored under v2)")
 		}
 	}
-	return append(ops, addOwnerOp(cr, controllerRef(in))), removed
+	return ops, removed
 }
 
 // opReplace is the JSON patch operation that sets a field that exists.

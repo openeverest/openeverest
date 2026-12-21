@@ -571,12 +571,15 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 //   - status reads it, and offers no rollback, and lists every database
 //     whose Instance exists as past the point of no return;
 //   - each custom resource has at most one controller, and only the
-//     Instance of its database: the handover patch is one write, so a
-//     custom resource the Instance controls has none of the paths the plan
-//     strips, and PMM off when the Instance has no monitoring;
+//     Instance of its database. The provider's first apply removes the
+//     v1 fields adopt gave it: a custom resource the Instance controls
+//     soon has none of the paths the plan strips, and PMM off when the
+//     Instance has no monitoring. One without its Instance has them all:
+//     giving them to the provider changes no spec;
 //   - a crash in the handover left exactly one custom resource handed
-//     over, and one in create-instance left an Instance that controls
-//     nothing yet.
+//     over, and one in create-instance at most one Instance that controls
+//     nothing yet: the provider may set the controller before the
+//     handover does.
 func checkAfterCrash(ctx context.Context, t *testing.T, tool *framework.Tool, step string) {
 	t.Helper()
 	status := readStatus(ctx, t, tool)
@@ -589,6 +592,11 @@ func checkAfterCrash(ctx context.Context, t *testing.T, tool *framework.Tool, st
 		in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
 		if apierrors.IsNotFound(err) {
 			in = nil
+			cr, err := framework.Get(ctx, cluster.Client, d.UpstreamGVK(), d.Namespace, d.Name)
+			require.NoError(t, err, d.Key())
+			for _, p := range dp.StripPaths {
+				assert.True(t, pointerSet(cr.Object, p), "%s %s has no Instance, and lost %s", cr.GetKind(), d.Key(), p)
+			}
 		} else {
 			require.NoError(t, err, d.Key())
 			assert.Contains(t, status.Rollback.PastPointOfNoReturn, d.Key(),
@@ -614,19 +622,29 @@ func checkAfterCrash(ctx context.Context, t *testing.T, tool *framework.Tool, st
 			continue
 		}
 		handedOver = append(handedOver, d.Key())
-		for _, p := range dp.StripPaths {
-			assert.False(t, pointerSet(cr.Object, p), "%s %s is handed over and still has %s, which the handover strips", cr.GetKind(), d.Key(), p)
-		}
-		if dests, _, _ := unstructured.NestedSlice(in.Object, "spec", "monitoring", "destinations"); len(dests) == 0 {
-			enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled")
-			assert.False(t, enabled, "%s %s is handed over to an unmonitored Instance, with PMM on", cr.GetKind(), d.Key())
-		}
+		dests, _, _ := unstructured.NestedSlice(in.Object, "spec", "monitoring", "destinations")
+		err = framework.Eventually(ctx, 2*time.Minute, 5*time.Second, d.Key()+": the provider's first apply", func() error {
+			cr, err := framework.Get(ctx, cluster.Client, d.UpstreamGVK(), d.Namespace, d.Name)
+			if err != nil {
+				return err
+			}
+			for _, p := range dp.StripPaths {
+				if pointerSet(cr.Object, p) {
+					return fmt.Errorf("%s %s is handed over and still has %s, which the provider's apply removes", cr.GetKind(), d.Key(), p)
+				}
+			}
+			if enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled"); enabled && len(dests) == 0 {
+				return fmt.Errorf("%s %s is handed over to an unmonitored Instance, with PMM on", cr.GetKind(), d.Key())
+			}
+			return nil
+		})
+		require.NoError(t, err)
 	}
 	switch step {
 	case adopt.StepHandover:
 		assert.Len(t, handedOver, 1, "a crash right after the first handover patch: the custom resources handed over")
 	case adopt.StepCreateInstance:
-		assert.Len(t, notYet, 1, "a crash right after an Instance's creation: the Instances that control nothing yet")
+		assert.LessOrEqual(t, len(notYet), 1, "a crash in an Instance's creation: the Instances that control nothing yet")
 	}
 }
 

@@ -217,3 +217,53 @@ func TestShorten(t *testing.T) {
 	assert.Equal(t, "abcde…", shorten("abcdefgh", 5))
 	assert.Equal(t, "ab…", shorten("abé", 3), "cuts before a rune, not in it")
 }
+
+// TestWaitReadyRemovesLeftovers checks the wait removes the v1 fields the
+// provider's apply left, as when it applies under another field manager,
+// once the provider has applied the Instance: never before.
+func TestWaitReadyRemovesLeftovers(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		synced string
+	}{
+		{name: "the provider applied", synced: "True"},
+		{name: "the provider didn't apply yet", synced: "False"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase("orders")
+			c := adoptionCluster(t, d)
+			sc, out := newContext(t, c)
+			require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
+			settled().apply(t, c)
+			in, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "orders")
+			require.NoError(t, err)
+			conds, _, _ := unstructured.NestedSlice(in.Object, "status", "conditions")
+			conds = append(conds, map[string]any{
+				"type": "Synced", "status": tc.synced, "reason": "Synced", "observedGeneration": in.GetGeneration(),
+				"lastTransitionTime": "2026-12-14T18:00:00Z",
+			})
+			require.NoError(t, unstructured.SetNestedSlice(in.Object, conds, "status", "conditions"))
+			require.NoError(t, c.Update(t.Context(), in))
+
+			a := &adoption{db: d, opts: testOptions(), res: &Result{}}
+			a.opts.Timeout = 300 * time.Millisecond
+			_ = a.waitReady(t.Context(), sc)
+
+			cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+			require.NoError(t, err)
+			_, hasStorages, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "storages")
+			enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled")
+			if tc.synced == "True" {
+				assert.False(t, hasStorages, "v1's storages are removed")
+				assert.False(t, enabled, "PMM is off")
+				assert.Contains(t, out.String(), "warning: PerconaServerMongoDB db-a/orders: /spec/backup/storages outlived the provider's apply")
+				return
+			}
+			assert.True(t, hasStorages, "left to the provider's apply")
+			assert.True(t, enabled, "left to the provider's apply")
+		})
+	}
+}

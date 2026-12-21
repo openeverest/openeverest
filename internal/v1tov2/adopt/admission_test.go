@@ -188,8 +188,10 @@ func TestHandoverRetriesWhenTheClusterChanged(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			d := newDatabase("orders")
+			// The first patch gives the v1 fields to the provider; the
+			// handover's follow.
 			p := patches{fail: func(n int, _ bool) error {
-				if n <= tc.fails {
+				if n > 1 && n <= tc.fails+1 {
 					return changedError("orders")
 				}
 				return nil
@@ -200,11 +202,11 @@ func TestHandoverRetriesWhenTheClusterChanged(t *testing.T) {
 			err := runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover)
 			if tc.err != "" {
 				require.ErrorContains(t, err, tc.err)
-				assert.Equal(t, handoverAttempts, p.all)
+				assert.Equal(t, handoverAttempts+1, p.all)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, 2, p.all)
+			assert.Equal(t, 3, p.all)
 			cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
 			require.NoError(t, err)
 			assert.NotNil(t, metav1.GetControllerOf(cr))

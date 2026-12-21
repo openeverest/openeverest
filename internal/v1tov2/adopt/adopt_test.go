@@ -615,12 +615,15 @@ func TestAdoptHandsTheClusterOver(t *testing.T) {
 		Controller: new(true), BlockOwnerDeletion: new(true),
 	}}
 	assert.Equal(t, want, cr.GetOwnerReferences())
+	// The spec is v1's still: the v1 fields v2 doesn't render are the
+	// provider's, whose first apply removes them.
 	_, has, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "storages")
-	assert.False(t, has, "the v1 storages are stripped")
-	_, has, _ = unstructured.NestedMap(cr.Object, "spec", "backup", "pitr")
-	assert.False(t, has, "PITR is stripped")
+	assert.True(t, has, "the handover leaves the v1 storages to the provider")
 	enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled")
-	assert.False(t, enabled, "PMM is off: the Instance has no monitoring")
+	assert.True(t, enabled, "the handover leaves PMM to the provider")
+	// The fake client keeps no managed fields: the envtest of the
+	// handover checks the provider owns them (TestHandoverRollsOnce).
+	assert.Contains(t, out.String(), "give /spec/backup/storages to provider-percona-server-mongodb")
 	assert.Contains(t, out.String(), "make Instance orders the controller of PerconaServerMongoDB db-a/orders")
 
 	// Run again, as after a crash: nothing changes.

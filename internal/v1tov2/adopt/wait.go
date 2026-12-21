@@ -78,6 +78,11 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 			stable = 0
 			return false, readyWord + ", " + err.Error(), nil //nolint:nilerr // read again at the next poll.
 		}
+		removed, err := a.removeLeftovers(ctx, sc, in, cr)
+		if err != nil || removed {
+			stable = 0
+			return false, readyWord + ", removed the v1 fields the provider left", err
+		}
 		crState, crDone := clusterState(cr)
 		settled, workloads, err := workloadsSettled(ctx, sc.Client, a.db, cr.GetUID())
 		if err != nil {
@@ -92,6 +97,13 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 		}
 		return stable >= a.opts.StablePolls, status, nil
 	})
+}
+
+// synced reports whether the provider applied the current generation of
+// the Instance in.
+func synced(in *unstructured.Unstructured) bool {
+	c := meta.FindStatusCondition(instanceConditions(in), corev1alpha1.ConditionSynced)
+	return c != nil && c.Status == metav1.ConditionTrue && c.ObservedGeneration >= in.GetGeneration()
 }
 
 func instanceConditions(in *unstructured.Unstructured) []metav1.Condition {
