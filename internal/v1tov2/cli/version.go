@@ -39,7 +39,8 @@ func versionCommand() *cobra.Command {
 		Short: "Print the version of the tool",
 		Long: `Print the version of the tool. It is also the version of OpenEverest v2
 the tool upgrades to.`,
-		Args: cobra.NoArgs,
+		Args:    cobra.NoArgs,
+		GroupID: otherGroup,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), toolVersion())
 			return err

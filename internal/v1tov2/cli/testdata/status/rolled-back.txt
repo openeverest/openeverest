@@ -1,0 +1,5 @@
+Migration 7c1d…  state: rolled-back  (rollback done 14:31 UTC, 11m0s)
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 1: 1 v1
+Rollback to v1: done: v1 is back
+Next:     everest-v1-to-v2 prepare, to start again

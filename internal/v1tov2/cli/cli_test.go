@@ -27,11 +27,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
@@ -54,12 +56,13 @@ func TestFlagDefaults(t *testing.T) {
 
 	root := NewRootCommand()
 	want := map[string]string{
-		"kubeconfig": "",
-		"context":    "",
-		"namespace":  "everest-system",
-		"release":    "everest",
-		"workdir":    "",
-		"force":      "false",
+		"kubeconfig":     "",
+		"context":        "",
+		"namespace":      "everest-system",
+		"release":        "",
+		"workdir":        "",
+		"ignore-blocker": "[]",
+		"json":           "false",
 	}
 	for name, value := range want {
 		f := root.PersistentFlags().Lookup(name)
@@ -96,6 +99,7 @@ func TestPhasesNotImplemented(t *testing.T) {
 		{phase: "adopt", issue: 3920},
 		{phase: "finalize", issue: 3921},
 		{phase: "run", issue: 3921},
+		{phase: "rollback", issue: 3919},
 	}
 	require.Len(t, phases(), len(implemented)+len(testCases), "every phase is tested")
 	for _, p := range phases() {
@@ -107,6 +111,9 @@ func TestPhasesNotImplemented(t *testing.T) {
 			workdir := filepath.Join(t.TempDir(), "workdir")
 			a := newApp()
 			a.newClient = func(kube.Options) (client.Client, error) {
+				return nil, errors.New("a stub must not connect to the cluster")
+			}
+			a.restConfig = func(kube.Options) (*rest.Config, error) {
 				return nil, errors.New("a stub must not connect to the cluster")
 			}
 
@@ -131,21 +138,22 @@ func testEndpoint(kube.Options) (kube.Endpoint, error) {
 }
 
 // testCluster is what the reports of the tests that use testEndpoint and
-// the fixtures' cluster record, with the default --namespace and --release.
+// the fixtures' cluster record, with the default --namespace, and no v1
+// release.
 func testCluster() report.Cluster {
 	return report.Cluster{
 		Context:   "k3d-everest",
 		Server:    "https://0.0.0.0:6443",
 		UID:       v1test.ClusterUID,
 		Namespace: defaultNamespace,
-		Release:   defaultRelease,
+		Release:   "",
 	}
 }
 
 // fakePayload is the payload of the phase testApp runs.
 type fakePayload struct {
-	Namespace string `json:"namespace"`
-	Force     bool   `json:"force"`
+	Namespace      string        `json:"namespace"`
+	IgnoreBlockers []assess.Code `json:"ignoreBlockers"`
 }
 
 // testApp returns the tool with a single phase, assess, which reports the
@@ -159,7 +167,7 @@ func testApp(runErr error) *app {
 				return nil, errors.New("no client")
 			}
 			fmt.Fprintln(env.Out, "assessing")
-			return fakePayload{Namespace: env.Options.Namespace, Force: env.Options.Force}, runErr
+			return fakePayload{Namespace: env.Options.Namespace, IgnoreBlockers: env.IgnoreBlockers}, runErr
 		},
 	}}
 	a.newClient = func(kube.Options) (client.Client, error) {
@@ -190,7 +198,8 @@ func TestRunPhase(t *testing.T) {
 			t.Parallel()
 			workdir := filepath.Join(t.TempDir(), "workdir")
 
-			out, err := execute(t, testApp(tc.runErr), "assess", "--workdir", workdir, "--namespace", "everest-v1", "--force")
+			code := string(assess.PMM2Monitoring)
+			out, err := execute(t, testApp(tc.runErr), "assess", "--workdir", workdir, "--namespace", "everest-v1", "--ignore-blocker", code)
 			if tc.runErr != nil {
 				require.ErrorIs(t, err, tc.runErr)
 			} else {
@@ -209,7 +218,7 @@ func TestRunPhase(t *testing.T) {
 			assert.Equal(t, Name, r.Tool.ProjectName)
 			assert.Equal(t, tc.wantResult, r.Result)
 			assert.Equal(t, time.Second, r.EndTime.Sub(r.StartTime))
-			assert.Equal(t, fakePayload{Namespace: "everest-v1", Force: true}, payload)
+			assert.Equal(t, fakePayload{Namespace: "everest-v1", IgnoreBlockers: []assess.Code{assess.PMM2Monitoring}}, payload)
 		})
 	}
 }
@@ -325,7 +334,7 @@ func TestWorkdir(t *testing.T) {
 			args := append([]string{"--kubeconfig", writeKubeconfig(t, tc.currentContext)}, tc.args...)
 			require.NoError(t, root.ParseFlags(args))
 
-			env, err := a.env(root)
+			env, err := a.env(root, phase{name: "assess"}, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, env.Options.Workdir)
 			assert.Equal(t, v1test.ClusterUID, env.Cluster.UID)

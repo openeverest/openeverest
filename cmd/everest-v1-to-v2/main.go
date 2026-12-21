@@ -18,7 +18,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
@@ -29,12 +28,6 @@ func main() {
 	if err == nil {
 		return
 	}
-	status := cli.ExitStatus(err)
-	if status == cli.ExitBlocked {
-		// Not an error: the phase did its job, and found blockers.
-		fmt.Fprintln(os.Stderr, err)
-	} else {
-		fmt.Fprintln(os.Stderr, "Error:", err)
-	}
-	os.Exit(status)
+	cli.PrintError(os.Stderr, err)
+	os.Exit(cli.ExitStatus(err))
 }

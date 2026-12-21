@@ -294,7 +294,7 @@ func TestAssess(t *testing.T) {
 			assert.Equal(t, "Wrote the assess report to "+filepath.Join(workdir, "assess.json")+"\n", stderr)
 
 			var payload assess.Assessment
-			r, err := report.Read(workdir, "assess", testCluster(), &payload)
+			r, err := report.Read(workdir, "assess", v1Cluster(), &payload)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantResult, r.Result)
 			assert.Equal(t, tc.wantError, r.Error)
@@ -341,7 +341,7 @@ func TestAssessFails(t *testing.T) {
 	assert.Equal(t, ExitFailed, ExitStatus(err))
 	assert.Empty(t, stdout)
 
-	r, err := report.Read(workdir, "assess", testCluster(), nil)
+	r, err := report.Read(workdir, "assess", v1Cluster(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, report.Failed, r.Result)
 	assert.Contains(t, r.Error, forbidden.Error())
@@ -398,7 +398,7 @@ func TestAssessCannotChooseProviders(t *testing.T) {
 			assert.Equal(t, ExitFailed, ExitStatus(err))
 			assert.Empty(t, stdout)
 
-			r, err := report.Read(workdir, "assess", testCluster(), nil)
+			r, err := report.Read(workdir, "assess", v1Cluster(), nil)
 			require.NoError(t, err)
 			assert.Equal(t, report.Failed, r.Result)
 		})
@@ -427,4 +427,12 @@ func TestAssessHelp(t *testing.T) {
 	}
 	assert.Contains(t, out, "It exits with status 0 when nothing blocks the upgrade, 2 when something\ndoes, and 1 when it can't assess the installation.")
 	assert.NotContains(t, out, "Not implemented yet")
+}
+
+// v1Cluster is testCluster with the v1 release of the fixtures, which the
+// tool finds without --release.
+func v1Cluster() report.Cluster {
+	c := testCluster()
+	c.Release = v1test.ReleaseName
+	return c
 }

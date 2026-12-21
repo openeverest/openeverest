@@ -155,6 +155,9 @@ func checkRollback(p *Progress) error {
 	if _, ok := p.Phases[PhaseSwitch]; !ok {
 		return fmt.Errorf("%w: switch hasn't started; v1 is unchanged and there is nothing to roll back", report.ErrPrecondition)
 	}
+	if p.State == StateFinalizing || p.State == StateDone {
+		return fmt.Errorf("%w: rollback to v1 is not available: finalize has removed v1", report.ErrPrecondition)
+	}
 	if past := p.PastPointOfNoReturn(); len(past) > 0 {
 		return fmt.Errorf("%w: rollback to v1 is not available: adoption started for %s",
 			report.ErrPrecondition, strings.Join(past, ", "),

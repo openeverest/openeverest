@@ -20,8 +20,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/spf13/pflag"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/spf13/pflag"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -31,7 +32,6 @@ import (
 
 // assessOptions are the flags of assess.
 type assessOptions struct {
-	json      bool
 	providers providerOptions
 }
 
@@ -56,10 +56,12 @@ for an installation that can't reach them.
 
 It prints tables, or with --json the payload of its report.
 
+--ignore-blocker=<code> has the upgrade proceed despite the blockers of that
+code, for those that may be ignored; the outcome of each is reported.
+
 It exits with status 0 when nothing blocks the upgrade, 2 when something
 does, and 1 when it can't assess the installation.`,
 		flags: func(fs *pflag.FlagSet) {
-			fs.BoolVar(&o.json, "json", false, "print the payload of the report, as JSON, instead of tables")
 			o.providers.addFlags(fs)
 		},
 		run: func(ctx context.Context, env *Env) (any, error) {
@@ -87,8 +89,8 @@ func runAssess(ctx context.Context, c client.Reader, env *Env, o *assessOptions)
 			return nil, err
 		}
 	}
-	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release, Providers: chosen})
-	if o.json {
+	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release, Providers: chosen, Ignore: env.IgnoreBlockers})
+	if opts.JSON {
 		err = writeJSON(out, a)
 	} else {
 		err = a.WriteTable(out)
