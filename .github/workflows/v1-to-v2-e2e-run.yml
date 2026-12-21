@@ -68,11 +68,14 @@ jobs:
     env:
       E2E_CLUSTER_PROVIDER: kind
       E2E_CLUSTER: v1tov2-e2e
+      # The runner goes away with it; keep it for the diagnostics step.
+      E2E_KEEP_CLUSTER: "1"
       E2E_PROFILE: ${{ inputs.profile }}
       E2E_SOURCE: ${{ inputs.source }}
       E2E_V1_VERSION: ${{ inputs.v1-version }}
       E2E_RUN: ${{ inputs.run }}
-      E2E_ARTIFACTS: ${{ github.workspace }}/.e2e-artifacts
+      # Not a hidden directory: upload-artifact leaves those out.
+      E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
     steps:
       - name: Check out openeverest
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -158,6 +161,12 @@ jobs:
           kubectl get pods -A -o wide > "$dir/pods.txt" 2>&1 || true
           kubectl get events -A --sort-by=.lastTimestamp > "$dir/events.txt" 2>&1 || true
           df -h > "$dir/df.txt" 2>&1 || true
+          # The logs of every pod outside kube-system, current and previous.
+          kubectl get pods -A --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name 2>/dev/null \
+            | grep -v '^kube-system ' | while read -r ns pod; do
+              kubectl -n "$ns" logs "$pod" --all-containers --prefix --tail=500 > "$dir/logs-$ns-$pod.txt" 2>&1 || true
+              kubectl -n "$ns" logs "$pod" --all-containers --prefix --previous --tail=500 > "$dir/logs-$ns-$pod-previous.txt" 2>/dev/null || true
+            done
 
       - name: Upload the suite's artifacts
         if: always() && steps.e2e.outcome != 'skipped'
