@@ -170,7 +170,8 @@ func startingCSVs(l *state.Ledger) map[string]string {
 //
 // Both replay the recorded manifest and hooks, without running the hooks:
 // approve-installplans does what the DB namespaces' post-install hook does.
-// It then scales the v1 Deployments that freeze-v1 scaled down back up.
+// It then scales the v1 Deployments that freeze-v1 scaled down back up,
+// and labels the namespaces as the hooks do.
 func (r *rollback) reinstallV1(ctx context.Context, sc *steps.Context) error {
 	l, err := ledger(ctx, sc)
 	if err != nil {
@@ -204,7 +205,11 @@ func (r *rollback) reinstallV1(ctx context.Context, sc *steps.Context) error {
 		}
 		sc.Out.Actionf("scale %s back to %d", w.ObjRef, w.Replicas)
 	}
-	return nil
+	// What the DB namespaces' post-install and post-upgrade hooks do
+	// besides approving InstallPlans: label the namespace
+	// app.kubernetes.io/managed-by=everest. Upgrading the main release to
+	// itself sets it back to what the release renders, Helm.
+	return r.restoreHelmOwnership(ctx, sc)
 }
 
 // getWorkload returns the Deployment ref names that freeze-v1 scaled

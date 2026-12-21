@@ -46,6 +46,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
 // render renders ch with values as Helm's install does, and returns the
@@ -522,4 +523,21 @@ func TestWaitNamespacesDeleted(t *testing.T) {
 	err := waitNamespacesDeleted(ctx, f.sc, rel)
 	require.Error(t, err)
 	assert.Contains(t, f.out.String(), "the namespaces "+rel.Namespace+" to finish terminating")
+}
+
+// TestReinstallV1LabelsNamespaces: as the DB namespaces' hooks would,
+// reinstall-v1 labels a namespace managed by everest again once the
+// upgrade of the main release set the label to what it renders.
+func TestReinstallV1LabelsNamespaces(t *testing.T) {
+	t.Parallel()
+
+	exported := obj("v1", kindNamespace, "", "everest", "ns-everest")
+	exported.SetLabels(map[string]string{managedByLabel: "everest"})
+	live := v1test.NewNamespace("everest", map[string]string{managedByLabel: "Helm"})
+	f := newFixture(t, nil, live)
+	o := (&fakeHelm{}).options(Options{Export: &Export{Namespaces: []*unstructured.Unstructured{exported}}})
+	require.NoError(t, stepByID(t, o, StepReinstallV1)(t.Context(), f))
+	got := &corev1.Namespace{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(live), got))
+	assert.Equal(t, "everest", got.Labels[managedByLabel])
 }
