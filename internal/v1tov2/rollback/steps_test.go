@@ -577,3 +577,45 @@ func TestArchive(t *testing.T) {
 	require.ErrorIs(t, state.CheckOrder(p, state.PhaseSwitch, false), report.ErrPrecondition)
 	require.ErrorIs(t, state.CheckOrder(p, state.PhaseRollback, false), report.ErrPrecondition)
 }
+
+// TestApproveInstallPlansFailed: the wait stops, with OLM's message, as
+// soon as OLM failed an InstallPlan of v1's operators, or a Subscription
+// says so; a failed InstallPlan of other operators doesn't stop it.
+func TestApproveInstallPlansFailed(t *testing.T) {
+	t.Parallel()
+
+	rec := state.OLMRecord{Namespace: "db", Subscriptions: []state.SubscriptionRecord{{
+		ObjRef:       kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "Subscription", Namespace: "db", Name: "pxc"},
+		InstalledCSV: "pxc.v1.18.0",
+	}}}
+	l := &state.Ledger{OLM: []state.OLMRecord{rec}}
+	failed := func(name, csv string) *unstructured.Unstructured {
+		u := obj("operators.coreos.com/v1alpha1", "InstallPlan", "db", name, types.UID(name))
+		u.Object["spec"] = map[string]any{"approved": true, "approval": "Manual", "clusterServiceVersionNames": []any{csv}}
+		u.Object["status"] = map[string]any{"phase": "Failed", "conditions": []any{map[string]any{
+			"type": "Installed", "status": "False", "reason": "InstallComponentFailed",
+			"message": "error validating existing CRs against new CRD's schema for \"perconaxtradbclusters.pxc.percona.com\"",
+		}}}
+		return u
+	}
+	run := func(f *fixture) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		return stepByID(t, (&fakeHelm{}).options(Options{}), StepApproveInstallPlans)(ctx, f)
+	}
+
+	err := run(newFixture(t, l, failed("install-other", "pxc.v1.19.0"), failed("install-v1", "pxc.v1.18.0")))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "OLM failed the InstallPlan db/install-v1 for pxc.v1.18.0: InstallComponentFailed: error validating existing CRs")
+	require.NotErrorIs(t, err, context.DeadlineExceeded, "it doesn't wait out the timeout")
+
+	sub := obj("operators.coreos.com/v1alpha1", "Subscription", "db", "pxc", "sub")
+	sub.Object["status"] = map[string]any{"conditions": []any{map[string]any{
+		"type": "InstallPlanFailed", "status": "True", "reason": "InstallComponentFailed", "message": "the CRD would lose a stored version",
+		"lastTransitionTime": time.Now().UTC().Format(time.RFC3339),
+	}}}
+	err = run(newFixture(t, l, sub))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "OLM can't install the Subscription db/pxc: InstallPlanFailed")
+	assert.Contains(t, err.Error(), "the CRD would lose a stored version")
+}

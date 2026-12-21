@@ -65,7 +65,10 @@ type olmNamespace struct {
 // are all among those, and only those, as the DB namespaces' post-install
 // hook would, then waits for the CSVs to succeed, in every namespace at
 // once. Any other InstallPlan is left unapproved, and reported. It stops
-// early when a Subscription says OLM can't resolve or reach its catalog.
+// early when a Subscription says OLM can't resolve or reach its catalog,
+// or when OLM failed an InstallPlan of v1's operators: as it does when it
+// refuses to put a CRD back at v1's version, which would make custom
+// resources invalid or lose a stored version.
 func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) error {
 	l, err := ledger(ctx, sc)
 	if err != nil {
@@ -91,20 +94,13 @@ func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) e
 	err = steps.WaitFor(ctx, sc, what, olmTimeout(len(namespaces)), poll, func(ctx context.Context) (bool, string, error) {
 		var status []string
 		for _, n := range namespaces {
-			if err := approvePlans(ctx, sc, n.rec.Namespace, n.expected, n.others); err != nil {
-				return false, "", err
-			}
-			pending, err := pendingCSVs(ctx, sc, n.rec.Namespace, n.expected)
+			pending, err := n.install(ctx, sc)
 			if err != nil {
 				return false, "", err
 			}
-			if len(pending) == 0 {
-				continue
+			if pending != "" {
+				status = append(status, n.rec.Namespace+": "+pending)
 			}
-			if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {
-				return false, "", steps.StopWaiting(err)
-			}
-			status = append(status, n.rec.Namespace+": "+strings.Join(pending, ", "))
 		}
 		return len(status) == 0, strings.Join(status, "; "), nil
 	})
@@ -116,8 +112,29 @@ func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) e
 	return err
 }
 
+// install approves n's InstallPlans, and returns the CSVs of n that
+// haven't succeeded yet, "" for none. Its error stops the wait when OLM
+// can't install them.
+func (n *olmNamespace) install(ctx context.Context, sc *steps.Context) (string, error) {
+	if err := approvePlans(ctx, sc, n.rec.Namespace, n.expected, n.others); err != nil {
+		return "", err
+	}
+	pending, err := pendingCSVs(ctx, sc, n.rec.Namespace, n.expected)
+	if err != nil || len(pending) == 0 {
+		return "", err
+	}
+	if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {
+		return "", steps.StopWaiting(err)
+	}
+	if err := failedPlan(ctx, sc, n.rec.Namespace, n.expected); err != nil {
+		return "", steps.StopWaiting(err)
+	}
+	return strings.Join(pending, ", "), nil
+}
+
 // subscriptionsStuck returns an error when a Subscription of o has said
-// for olmStuckAfter that OLM can't resolve it or reach its catalog.
+// for olmStuckAfter that OLM can't resolve it or reach its catalog, or at
+// all that OLM failed its InstallPlan.
 func subscriptionsStuck(ctx context.Context, sc *steps.Context, o state.OLMRecord) error {
 	for _, s := range o.Subscriptions {
 		sub, err := kube.Get(ctx, sc.Client, olmGVK("Subscription"), s.Namespace, s.Name)
@@ -131,19 +148,61 @@ func subscriptionsStuck(ctx context.Context, sc *steps.Context, o state.OLMRecor
 		for _, c := range conditions {
 			cond, _ := c.(map[string]any)
 			typ, _ := cond["type"].(string)
-			if (typ != "ResolutionFailed" && typ != "CatalogSourcesUnhealthy") || cond["status"] != "True" {
+			if (typ != "ResolutionFailed" && typ != "CatalogSourcesUnhealthy" && typ != installPlanFailed) || cond["status"] != "True" {
 				continue
 			}
 			since, _ := cond["lastTransitionTime"].(string)
 			at, err := time.Parse(time.RFC3339, since)
-			if err != nil || time.Since(at) < olmStuckAfter {
+			if typ != installPlanFailed && (err != nil || time.Since(at) < olmStuckAfter) {
 				continue
 			}
 			msg, _ := cond["message"].(string)
-			return fmt.Errorf("OLM can't install the Subscription %s/%s: %s since %s: %s. Fix OLM's catalog, then run rollback again",
-				s.Namespace, s.Name, typ, since, msg,
+			fix := "Fix OLM's catalog"
+			if typ == installPlanFailed {
+				fix = "Fix what OLM reports, delete the failed InstallPlan so that OLM makes another"
+			}
+			return fmt.Errorf("OLM can't install the Subscription %s/%s: %s since %s: %s. %s, then run rollback again",
+				s.Namespace, s.Name, typ, since, msg, fix,
 			)
 		}
+	}
+	return nil
+}
+
+// installPlanFailed is the type of the Subscription condition that says
+// OLM failed its InstallPlan.
+const installPlanFailed = "InstallPlanFailed"
+
+// failedPlan returns an error, with OLM's message, when an InstallPlan of
+// namespace for CSVs all among expected failed.
+func failedPlan(ctx context.Context, sc *steps.Context, namespace string, expected []string) error {
+	plans, err := kube.List(ctx, sc.Client, olmGVK("InstallPlan"), namespace)
+	if err != nil {
+		return err
+	}
+	for i := range plans {
+		p := &plans[i]
+		csvs, _, _ := unstructured.NestedStringSlice(p.Object, "spec", "clusterServiceVersionNames")
+		if phase, _, _ := unstructured.NestedString(p.Object, "status", "phase"); phase != "Failed" ||
+			len(csvs) == 0 || slices.ContainsFunc(csvs, func(c string) bool { return !slices.Contains(expected, c) }) {
+			continue
+		}
+		msg, _, _ := unstructured.NestedString(p.Object, "status", "message")
+		if msg == "" {
+			msg = "no message"
+		}
+		conditions, _, _ := unstructured.NestedSlice(p.Object, "status", "conditions")
+		for _, c := range conditions {
+			cond, _ := c.(map[string]any)
+			if cond["type"] == "Installed" && cond["status"] == "False" {
+				reason, _ := cond["reason"].(string)
+				m, _ := cond["message"].(string)
+				msg = strings.TrimPrefix(reason+": "+m, ": ")
+			}
+		}
+		return fmt.Errorf("OLM failed the InstallPlan %s/%s for %s: %s. Fix what OLM reports, delete that InstallPlan so that OLM makes another, "+
+			"then run rollback again", namespace, p.GetName(), strings.Join(csvs, ", "), msg,
+		)
 	}
 	return nil
 }
