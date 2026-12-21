@@ -264,7 +264,7 @@ func TestMigrate(t *testing.T) {
 	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
 		for _, d := range installation.Databases {
 			if d.BackupStorage != "" {
-				checkV1Restore(ctx, t, d, false)
+				checkV1Restore(ctx, t, d)
 			}
 		}
 	})
@@ -372,11 +372,11 @@ func TestMigrateEngines(t *testing.T) {
 			})
 		}
 	})
-	// Last: a restore rolls the database, and a failed one leaves it down.
+	// Last: each restore makes a database of its own, deleted once checked.
 	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
 		for _, d := range installation.Databases {
 			if d.BackupStorage != "" {
-				checkV1Restore(ctx, t, d, d.PITR)
+				checkV1Restore(ctx, t, d)
 			}
 		}
 	})
@@ -623,7 +623,7 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		checkNoV2Imports(ctx, t, []*framework.Database{d})
 		checkConnectionDetails(ctx, t, d, in)
 		if d.Engine == framework.PostgreSQL {
-			expectFailure(t, pgSchemaIssue, func() error { return checkPGSchema(ctx, d) })
+			expectFailure(t, pgSchemaIssue, errSchema, func() error { return checkPGSchema(ctx, d) })
 		}
 		if r, ok := reports[d.Key()]; ok {
 			assert.Equal(t, "adopted", string(r.State), d.Key())
@@ -691,49 +691,32 @@ func importOf(ctx context.Context, d *framework.Database) (*unstructured.Unstruc
 	return nil, fmt.Errorf("no BackupImport of storage %s in %s", d.BackupStorage, d.Namespace)
 }
 
-// checkV1Restore restores d from the v1 backup adopt imported. PXC's
-// restore fails while provider-percona-xtradb-cluster#97 is open: its
-// prepare job is OOMKilled, as under v1. It leaves the PXC cluster down,
-// so it runs after every other check of the lane.
-// afterPITR says the database was restored to a point in time before.
-func checkV1Restore(ctx context.Context, t *testing.T, d *framework.Database, afterPITR bool) {
+// checkV1Restore restores the v1 backup of d that adopt imported into a
+// new database, as the plan tells users to (P1 d): PG can't restore into
+// the database itself (provider-percona-postgresql#153), and PXC's prepare
+// job runs out of memory at v1's 1G (provider-percona-xtradb-cluster#97).
+// The restored database must hold the row written before the backup and
+// not one written after it.
+// It runs as a subtest, so that the new database is deleted once checked.
+func checkV1Restore(ctx context.Context, t *testing.T, d *framework.Database) {
 	t.Helper()
-	switch d.Engine {
-	case framework.PXC:
-		expectFailure(t, pxcRestoreIssue, func() error { return restoreV1Backup(ctx, t, d, 30*time.Minute) })
-	case framework.PostgreSQL:
-		// The restore races the provider's Sync, which may delete the
-		// credentials of v1's repository before the restore reads them:
-		// it then never ends.
-		if err := restoreV1Backup(ctx, t, d, 10*time.Minute); err != nil {
-			t.Logf("known failure, %s: %v", pgRestoreIssue, err)
-		}
-	case framework.PSMDB:
-		err := restoreV1Backup(ctx, t, d, 30*time.Minute)
-		if afterPITR && err != nil {
-			// Seen once in a few runs: a known failure, not an expected one.
-			t.Logf("known failure, %s: %v", psmdbRestoreAfterPITRIssue, err)
-			return
-		}
-		require.NoError(t, err, d.Key())
-	}
+	t.Run(d.Name, func(t *testing.T) {
+		require.NoError(t, restoreV1Backup(ctx, t, d, 30*time.Minute), d.Key())
+	})
 }
 
-// psmdbRestoreAfterPITRIssue is the provider bug that fails PSMDB's restore
-// of an imported backup after a point-in-time restore.
-const psmdbRestoreAfterPITRIssue = "https://github.com/openeverest/provider-percona-server-mongodb/issues/207"
-
-// pgRestoreIssue is the provider bug that may leave PG's restore of an
-// imported backup running for ever: it fails at times only, so it is a
-// known failure, not an expected one.
-const pgRestoreIssue = "https://github.com/openeverest/provider-percona-postgresql/issues/153"
-
-// pxcRestoreIssue is the provider bug that fails PXC's restore.
+// pxcRestoreIssue is the provider bug that fails a PXC restore at v1's
+// memory: its prepare job is OOMKilled.
 const pxcRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/97"
 
-// restoreV1Backup restores, in place, the v1 backup of d that adopt
-// imported, waiting for it up to timeout, and checks the row written before it reads back while a row
-// written after it is gone.
+// pxcRestoreMemory is the memory of a PXC database restored from a v1
+// backup: v1's small buffer pool, 1.3G, needs it (#97).
+const pxcRestoreMemory = "2G"
+
+// restoreV1Backup restores the v1 backup of d that adopt imported into a
+// new database, waiting for it up to timeout, checks the row written
+// before the backup reads back there while a row written after it
+// doesn't, and deletes the new database.
 func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, timeout time.Duration) error {
 	t.Helper()
 	w := &framework.Workload{Cluster: cluster}
@@ -744,34 +727,49 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 	if backup == "" {
 		return nil
 	}
-	r := &unstructured.Unstructured{Object: map[string]any{
-		"spec": map[string]any{
-			"instanceRef": map[string]any{"name": d.Name},
-			"dataSource":  map[string]any{"type": "Backup", "backup": map[string]any{"backupRef": map[string]any{"name": backup}}},
-		},
-	}}
-	r.SetGroupVersionKind(restoreGVK)
-	r.SetNamespace(d.Namespace)
-	r.SetName(d.Name + "-from-v1")
-	if err := cluster.Client.Create(ctx, r); err != nil {
+	in, err := restoredInstance(ctx, d, backup)
+	if err != nil {
 		return err
 	}
-	var failed error
-	err := framework.Eventually(ctx, timeout, 10*time.Second, "restore "+d.Key()+" from its v1 backup", func() error {
-		got, err := framework.Get(ctx, cluster.Client, restoreGVK, d.Namespace, r.GetName())
+	if d.Engine == framework.PSMDB {
+		// PSMDB starts the new database with the users of the Secret
+		// userSecretRef names, which must be those of the backup.
+		users, err := restoreUsers(ctx, d, in.GetName()+"-users")
 		if err != nil {
 			return err
 		}
-		switch s, _, _ := unstructured.NestedString(got.Object, "status", "state"); s {
-		case "Succeeded":
-			return nil
-		case "Failed", "Error":
-			msg, _, _ := unstructured.NestedString(got.Object, "status", "message")
-			failed = fmt.Errorf("the restore %s: %s", s, msg)
-			return nil
-		default:
-			return fmt.Errorf("the restore is %q", s)
+		t.Cleanup(func() {
+			_ = cluster.Client.Delete(context.WithoutCancel(ctx), users)
+		})
+		if err := unstructured.SetNestedField(in.Object, users.Name, "spec", "userSecretRef", "name"); err != nil {
+			return err
 		}
+	}
+	if err := cluster.Client.Create(ctx, in); err != nil {
+		return fmt.Errorf("create the Instance %s from %s: %w", in.GetName(), backup, err)
+	}
+	t.Cleanup(func() {
+		_ = cluster.Client.Delete(context.WithoutCancel(ctx), in)
+	})
+	nd := d.Restored(in.GetName())
+	if d.Engine == framework.PostgreSQL {
+		nd.UserSecretsName = in.GetName() + "-pguser-postgres"
+	}
+	var failed error
+	err = framework.Eventually(ctx, timeout, 10*time.Second, "restore "+nd.Key()+" from the v1 backup "+backup, func() error {
+		got, err := framework.Get(ctx, cluster.Client, instanceGVK, nd.Namespace, nd.Name)
+		if err != nil {
+			return err
+		}
+		msg := conditionMessage(got, "DataSourceReady")
+		if strings.HasPrefix(msg, "Failed:") {
+			failed = fmt.Errorf("the restore failed: %s", msg)
+			return nil
+		}
+		if !conditionTrue(got, "DataSourceReady") || !conditionTrue(got, "Ready") {
+			return fmt.Errorf("the restore is %q; Ready is %q", msg, conditionMessage(got, "Ready"))
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -779,8 +777,8 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 	if failed != nil {
 		return failed
 	}
-	err = framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "read "+d.Key()+" after the restore", func() error {
-		v, err := w.Read(ctx, d, 1)
+	err = framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "read "+nd.Key(), func() error {
+		v, err := w.Read(ctx, nd, 1)
 		if err != nil {
 			return err
 		}
@@ -792,13 +790,88 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 	if err != nil {
 		return err
 	}
-	if v, _ := w.Read(ctx, d, 2); v != "" {
-		return fmt.Errorf("a row written after the v1 backup survived its restore: %q", v)
+	if v, _ := w.Read(ctx, nd, 2); v != "" {
+		return fmt.Errorf("%s holds a row written after the v1 backup: %q", nd.Key(), v)
 	}
 	return nil
 }
 
-// importedBackup returns the name of a Backup the import of d's storage
+// restoreUsers creates the user Secret name, labelled
+// openeverest.io/definition=user, with the database users of d: those of
+// its v1 backups.
+func restoreUsers(ctx context.Context, d *framework.Database, name string) (*corev1.Secret, error) {
+	src := &corev1.Secret{}
+	if err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.UsersSecret()}, src); err != nil {
+		return nil, fmt.Errorf("read the users of %s: %w", d.Key(), err)
+	}
+	users := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: d.Namespace,
+			Labels:    map[string]string{"openeverest.io/definition": "user"},
+		},
+		Data: make(map[string][]byte),
+	}
+	for k, v := range src.Data {
+		if strings.HasPrefix(k, "MONGODB_") {
+			users.Data[k] = v
+		}
+	}
+	if err := cluster.Client.Create(ctx, users); err != nil && !apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("create the user Secret %s: %w", name, err)
+	}
+	return users, nil
+}
+
+// restoredInstance returns a new Instance restored from backup, a v1
+// backup of d: d's own spec, seeded from backup, reached through a
+// ClusterIP Service, with no backup schedule nor PITR, and, for PXC, the
+// memory v1's buffer pool needs.
+func restoredInstance(ctx context.Context, d *framework.Database, backup string) (*unstructured.Unstructured, error) {
+	src, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
+	if err != nil {
+		return nil, err
+	}
+	spec, _, _ := unstructured.NestedMap(src.Object, "spec")
+	delete(spec, "dataSource")
+	delete(spec, "monitoring")
+	spec["dataSource"] = map[string]any{"type": "Backup", "backup": map[string]any{"backupRef": map[string]any{"name": backup}}}
+	if storages, ok, _ := unstructured.NestedSlice(spec, "backup", "storages"); ok {
+		for i, s := range storages {
+			if m, ok := s.(map[string]any); ok {
+				storages[i] = map[string]any{"storageRef": m["storageRef"]}
+			}
+		}
+		if err := unstructured.SetNestedSlice(spec, storages, "backup", "storages"); err != nil {
+			return nil, err
+		}
+	}
+	components, _, _ := unstructured.NestedMap(spec, "components")
+	for name, c := range components {
+		m, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, ok := m["service"]; ok {
+			m["service"] = map[string]any{"serviceType": "ClusterIP"}
+		}
+		if d.Engine == framework.PXC && name == "engine" {
+			for _, kind := range []string{"requests", "limits"} {
+				if err := unstructured.SetNestedField(m, pxcRestoreMemory, "resources", kind, "memory"); err != nil {
+					return nil, err
+				}
+			}
+		}
+		components[name] = m
+	}
+	spec["components"] = components
+	in := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+	in.SetGroupVersionKind(instanceGVK)
+	in.SetNamespace(d.Namespace)
+	in.SetName(d.Name + "-v1")
+	return in, nil
+}
+
 // made from a v1 backup of d: its path is under d's name.
 func importedBackup(ctx context.Context, t *testing.T, d *framework.Database) string {
 	t.Helper()

@@ -190,17 +190,22 @@ func checkPinGone(t *testing.T, d *framework.Database, cr *unstructured.Unstruct
 	assert.False(t, found, "%s: the init image switch pinned remains, .%s is %v", d.Key(), strings.Join(path, "."), v)
 }
 
-// expectFailure runs check, which fails while issue is open. Its failure
-// is logged as expected, without failing or skipping the test; once check
-// passes, the test fails, so that whoever sees it turns the check into a
-// plain assertion.
-func expectFailure(t *testing.T, issue string, check func() error) {
+// expectFailure runs check, which fails with want while issue is open.
+// That failure is logged as expected, without failing or skipping the
+// test. Any other failure fails the test, so that a wrong result never
+// passes as the known bug; and once check passes, the test fails too, so
+// that whoever sees it turns the check into a plain assertion.
+func expectFailure(t *testing.T, issue string, want error, check func() error) {
 	t.Helper()
-	if err := check(); err != nil {
+	err := check()
+	switch {
+	case err == nil:
+		t.Errorf("unexpected pass: %s looks fixed. Make this check a plain assertion, and drop the expected failure", issue)
+	case errors.Is(err, want):
 		t.Logf("expected failure, %s: %v", issue, err)
-		return
+	default:
+		t.Errorf("unexpected failure: not the %q of %s: %v", want, issue, err)
 	}
-	t.Errorf("unexpected pass: %s looks fixed. Make this check a plain assertion, and drop the expected failure", issue)
 }
 
 // pgSchemaIssue is the provider bug checkPGSchema finds: the provider
@@ -280,15 +285,16 @@ func verifyWrites(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 	}
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, others, stats))
 	for _, d := range pg {
-		expectFailure(t, pgSchemaIssue, func() error {
+		expectFailure(t, pgSchemaIssue, errSchema, func() error {
 			err := framework.VerifyWrites(ctx, cluster, []*framework.Database{d}, stats)
 			if err == nil {
 				return nil
 			}
 			if missing := shadowedWrites(ctx, t, d, stats[d.Key()]); len(missing) > 0 {
-				t.Errorf("%s: writes %v are in neither the user's schema nor public: data loss (%v)", d.Key(), missing, err)
+				return fmt.Errorf("writes %v are in neither the user's schema nor public: data loss (%w)", missing, err)
 			}
-			return err
+			// Every write read as lost is in the user's schema.
+			return fmt.Errorf("%w: %w", errSchema, err)
 		})
 	}
 }

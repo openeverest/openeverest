@@ -20,12 +20,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -83,15 +85,15 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 		window := waitWindow(ctx, t, d, time.Time{})
 		check := func() error {
 			if window.earliest.Before(handover) {
-				return fmt.Errorf("the earliest restorable time, %s, is before the handover, %s", window.earliest, handover)
+				return fmt.Errorf("%w: the earliest restorable time, %s, is before the handover, %s", errWindowEarly, window.earliest, handover)
 			}
 			return nil
 		}
 		switch d.Engine {
 		case framework.PSMDB:
-			expectFailure(t, psmdbPITRIssue, check)
+			expectFailure(t, psmdbPITRIssue, errWindowEarly, check)
 		case framework.PXC:
-			expectFailure(t, pxcPITRIssue, check)
+			expectFailure(t, pxcPITRIssue, errWindowEarly, check)
 		case framework.PostgreSQL:
 			assert.NoError(t, check(), d.Key())
 		}
@@ -102,9 +104,9 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 		check := func() error { return restoreInGap(ctx, d, target) }
 		switch d.Engine {
 		case framework.PSMDB:
-			expectFailure(t, psmdbPITRIssue, check)
+			expectFailure(t, psmdbPITRIssue, errPending, check)
 		case framework.PXC:
-			expectFailure(t, pxcPITRIssue, check)
+			expectFailure(t, pxcPITRIssue, errPending, check)
 		case framework.PostgreSQL:
 			assert.NoError(t, check(), d.Key())
 		}
@@ -119,7 +121,7 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 		waitWindow(ctx, t, d, target)
 		check := func() error { return recoverTo(ctx, d, target) }
 		if d.Engine == framework.PXC {
-			expectFailure(t, pxcRestoreIssue, check)
+			expectFailure(t, pxcRestoreIssue, errOOMKilled, check)
 			return
 		}
 		assert.NoError(t, check(), d.Key())
@@ -237,8 +239,43 @@ func pitrRestore(d *framework.Database, name string, target time.Time) *unstruct
 	return r
 }
 
-// errPending is a restore that neither failed nor ran.
-var errPending = errors.New("the restore hangs")
+// The failures the provider bugs cause, which expectFailure expects.
+var (
+	// errPending is a restore that neither failed nor ran.
+	errPending = errors.New("the restore hangs")
+	// errWindowEarly is a recovery window that starts before the
+	// handover, from v1's backups.
+	errWindowEarly = errors.New("the window starts before the handover")
+	// errOOMKilled is a restore whose job was OOMKilled.
+	errOOMKilled = errors.New("the restore job was OOMKilled")
+)
+
+// jobFailed matches the message of a restore whose job failed.
+var jobFailed = regexp.MustCompile(`job (\S+) failed`)
+
+// restoreFailure returns the error of a restore of d that failed with
+// msg: errOOMKilled when a pod of the job it names was OOMKilled.
+func restoreFailure(ctx context.Context, d *framework.Database, msg string) error {
+	err := fmt.Errorf("the restore failed: %s", msg)
+	m := jobFailed.FindStringSubmatch(msg)
+	if m == nil {
+		return err
+	}
+	pods := &corev1.PodList{}
+	if lerr := cluster.Client.List(ctx, pods, client.InNamespace(d.Namespace), client.MatchingLabels{"job-name": m[1]}); lerr != nil {
+		return fmt.Errorf("%w (list the pods of the job %s: %w)", err, m[1], lerr)
+	}
+	for _, p := range pods.Items {
+		for _, cs := range p.Status.ContainerStatuses {
+			for _, term := range []*corev1.ContainerStateTerminated{cs.State.Terminated, cs.LastTerminationState.Terminated} {
+				if term != nil && term.Reason == "OOMKilled" {
+					return fmt.Errorf("%w: pod %s: %w", errOOMKilled, p.Name, err)
+				}
+			}
+		}
+	}
+	return err
+}
 
 // restoreInGap restores d to target, between its handover and v2's first
 // full backup, where v2 has nothing to recover from. The restore must be
@@ -295,7 +332,7 @@ func recoverTo(ctx context.Context, d *framework.Database, target time.Time) err
 			return nil
 		case "Failed":
 			msg, _, _ := unstructured.NestedString(got.Object, "status", "message")
-			failed = fmt.Errorf("the restore failed: %s", msg)
+			failed = restoreFailure(ctx, d, msg)
 			return nil
 		default:
 			return fmt.Errorf("the restore is %q", s)
