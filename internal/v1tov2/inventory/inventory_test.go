@@ -69,6 +69,7 @@ const v1Inventory = `{
     "appVersion": "1.17.1"
   },
   "dbNamespaces": ["everest"],
+  "dbNamespaceReleases": [],
   "operators": [
     {"namespace": "everest", "engine": "postgresql", "name": "percona-postgresql-operator", "version": "3.1.0", "csv": "percona-postgresql-operator.v3.1.0", "phase": "Succeeded"},
     {"namespace": "everest", "engine": "psmdb", "name": "percona-server-mongodb-operator", "version": "1.23.1", "csv": "percona-server-mongodb-operator.v1.23.1", "phase": "Succeeded"},
@@ -638,6 +639,101 @@ func TestReadRelease(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// inNamespace returns the release Secrets of releases, moved to namespace.
+func inNamespace(t *testing.T, namespace string, releases ...*release.Release) []client.Object {
+	t.Helper()
+	objs := v1test.ReleaseSecrets(t, releases...)
+	for _, o := range objs {
+		o.SetNamespace(namespace)
+	}
+	return objs
+}
+
+func withChart(r *release.Release, name, version string) *release.Release {
+	r.Chart.Metadata.Name, r.Chart.Metadata.Version = name, version
+	return r
+}
+
+func TestFindRelease(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		releases   []*release.Release
+		want       string
+		candidates []string
+	}{
+		{
+			name:     "everestctl's release",
+			releases: []*release.Release{withChart(v1test.NewHelmRelease("everest-system", 1, release.StatusDeployed, "1.17.1"), "openeverest", "1.17.1")},
+			want:     "everest-system",
+		},
+		{
+			name: "a release of the chart's old name, next to v2's and another chart's",
+			releases: []*release.Release{
+				v1test.NewHelmRelease(releaseName, 1, release.StatusDeployed, "1.15.0"),
+				withChart(v1test.NewHelmRelease("everest-system", 1, release.StatusDeployed, "2.0.0"), "openeverest", "2.0.0"),
+				withChart(v1test.NewHelmRelease("pmm", 1, release.StatusDeployed, "1.4.0"), "pmm", "1.4.0"),
+			},
+			want: releaseName,
+		},
+		{
+			name: "only v2",
+			releases: []*release.Release{
+				withChart(v1test.NewHelmRelease("everest-system", 1, release.StatusDeployed, "2.0.0"), "openeverest", "2.0.0"),
+			},
+		},
+		{
+			name: "two of v1",
+			releases: []*release.Release{
+				withChart(v1test.NewHelmRelease("everest-system", 1, release.StatusDeployed, "1.17.1"), "openeverest", "1.17.1"),
+				withChart(v1test.NewHelmRelease("everest", 3, release.StatusDeployed, "1.18.0"), "openeverest", "1.18.0"),
+			},
+			candidates: []string{"everest", "everest-system"},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := v1test.NewClient(t, nil, v1test.ReleaseSecrets(t, tc.releases...)...)
+			got, candidates, err := findRelease(t.Context(), c, systemNamespace)
+			assert.Equal(t, tc.candidates, candidates)
+			if tc.want == "" {
+				require.ErrorIs(t, err, errNoRelease)
+				assert.Nil(t, got)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.Name)
+		})
+	}
+}
+
+func TestDiscoverWithoutReleaseName(t *testing.T) {
+	t.Parallel()
+
+	objs := v1test.Installation(t)
+	objs = append(objs, v1test.NewDBNamespace("a-team"))
+	objs = append(objs, inNamespace(t, "a-team",
+		withChart(v1test.NewHelmRelease("a-team", 1, release.StatusSuperseded, "1.17.0"), "everest-db-namespace", "1.17.0"),
+		withChart(v1test.NewHelmRelease("a-team", 2, release.StatusDeployed, "1.17.1"), "everest-db-namespace", "1.17.1"),
+	)...)
+	// The DB namespace v1's main release renders has no release of its own.
+	objs = append(objs, inNamespace(t, dbNamespace,
+		withChart(v1test.NewHelmRelease("other", 1, release.StatusDeployed, "0.1.0"), "other", "0.1.0"),
+	)...)
+	inv, err := Discover(t.Context(), v1test.NewClient(t, servedKinds(), objs...), systemNamespace, "")
+	require.NoError(t, err)
+	require.NotNil(t, inv.Release)
+	assert.Equal(t, releaseName, inv.Release.Name)
+	assert.Empty(t, inv.ReleaseCandidates)
+	want := []Release{{
+		Name: "a-team", Namespace: "a-team", Revision: 2, Status: "deployed",
+		Chart: "everest-db-namespace", ChartVersion: "1.17.1", AppVersion: "1.17.1",
+	}}
+	assert.Equal(t, want, inv.DBNamespaceReleases)
 }
 
 func TestDecodeRelease(t *testing.T) {

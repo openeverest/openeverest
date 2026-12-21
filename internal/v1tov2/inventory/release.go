@@ -27,6 +27,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 )
 
 // Helm keeps a release as one Secret per revision, labelled with the
@@ -134,4 +136,68 @@ func decodeRelease(data []byte) (*helmRelease, error) {
 		return nil, fmt.Errorf("decode JSON: %w", err)
 	}
 	return &rel, nil
+}
+
+func releaseOf(r helmx.Record) *Release {
+	return &Release{
+		Name:         r.Name,
+		Namespace:    r.Namespace,
+		Revision:     r.Revision,
+		Status:       r.Status,
+		Chart:        r.Chart,
+		ChartVersion: r.Version,
+		AppVersion:   r.AppVersion,
+	}
+}
+
+// findRelease returns the v1 Helm release of namespace when its name isn't
+// given: the only release there whose chart is openeverest 1.x. v1
+// everestctl names it everest-system, helm install as the docs say
+// everest. Release names prove nothing, as v2 everestctl names its release
+// everest-system too. When there are several, it returns their names, and
+// when there is none, errNoRelease.
+func findRelease(ctx context.Context, c client.Reader, namespace string) (*Release, []string, error) {
+	records, err := helmx.Records(ctx, c, namespace, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	var found []helmx.Record
+	for _, r := range helmx.Latest(records) {
+		if r.IsV1Main() {
+			found = append(found, r)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, nil, errNoRelease
+	case 1:
+		return releaseOf(found[0]), nil, nil
+	default:
+		names := make([]string, len(found))
+		for i, r := range found {
+			names[i] = r.Name
+		}
+		return nil, names, errNoRelease
+	}
+}
+
+// dbNamespaceReleases returns the releases of chart everest-db-namespace of
+// the DB namespaces but systemNamespace.
+func dbNamespaceReleases(ctx context.Context, c client.Reader, systemNamespace string, namespaces []string) ([]Release, error) {
+	out := []Release{}
+	for _, ns := range namespaces {
+		if ns == systemNamespace {
+			continue
+		}
+		records, err := helmx.Records(ctx, c, ns, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range helmx.Latest(records) {
+			if r.Chart == helmx.DBNamespaceChart {
+				out = append(out, *releaseOf(r))
+			}
+		}
+	}
+	return out, nil
 }

@@ -170,7 +170,11 @@ func writeSection(w io.Writer, title string, findings []Finding) {
 	}
 	fmt.Fprintf(w, "\n%s:\n", title)
 	for _, f := range findings {
-		fmt.Fprintf(w, "  %-8s %s: %s\n", f.Severity, f.Code, f.Message)
+		severity := string(f.Severity)
+		if f.Ignored {
+			severity = "ignored"
+		}
+		fmt.Fprintf(w, "  %-8s %s: %s\n", severity, f.Code, f.Message)
 		fmt.Fprintf(w, "  %-8s Remedy: %s\n", "", f.Remedy)
 	}
 }
@@ -181,7 +185,7 @@ func (a *Assessment) writeResult(w io.Writer) {
 	if a.Blocked {
 		result = "the upgrade is blocked"
 	}
-	if a.Count(Blocker)+a.Count(Warning) > 0 {
+	if a.Count(Blocker)+a.Count(Warning)+len(a.Ignored()) > 0 {
 		result += " (" + a.Counts() + ")"
 	}
 	fmt.Fprintf(w, "Result: %s.\n", result)
@@ -189,7 +193,15 @@ func (a *Assessment) writeResult(w io.Writer) {
 
 // Counts counts the findings, e.g. "2 blockers, 1 warning".
 func (a *Assessment) Counts() string {
-	return plural(a.Count(Blocker), "blocker") + ", " + plural(a.Count(Warning), "warning")
+	counts := plural(a.Count(Blocker), "blocker") + ", " + plural(a.Count(Warning), "warning")
+	if ignored := a.Ignored(); len(ignored) > 0 {
+		names := make([]string, len(ignored))
+		for i, c := range ignored {
+			names[i] = string(c)
+		}
+		counts += "; ignored: " + strings.Join(names, ", ")
+	}
+	return counts
 }
 
 func newTabWriter(w io.Writer) *tabwriter.Writer {

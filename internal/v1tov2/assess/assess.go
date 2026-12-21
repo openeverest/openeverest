@@ -51,6 +51,9 @@ type Finding struct {
 	Message string `json:"message"`
 	// Remedy says what to do about it, or that nothing can be done.
 	Remedy string `json:"remedy"`
+	// Ignored reports that --ignore-blocker ignored this blocker: it
+	// doesn't block the upgrade.
+	Ignored bool `json:"ignored,omitempty"`
 }
 
 func blocker(code Code, message, remedy string) Finding {
@@ -132,12 +135,15 @@ type Input struct {
 	// Inventory is the v1 installation.
 	Inventory *inventory.Inventory
 	// ReleaseName is the name of the v1 Helm release the inventory looked
-	// for, which it has as Inventory.Release if found.
+	// for, which it has as Inventory.Release if found; "" when it looked
+	// for the release of v1's chart.
 	ReleaseName string
 	// Providers is the choice of provider releases for the inventory. Nil
 	// skips the checks that depend on it, as when there is nothing to
 	// choose.
 	Providers *providers.Result
+	// Ignore are the blockers to ignore, each Ignorable.
+	Ignore []Code
 }
 
 // The checks, by what they look at. Each returns its findings, or none.
@@ -230,8 +236,30 @@ func Assess(in *Input) *Assessment {
 		}
 		a.Databases = append(a.Databases, r)
 	}
+	a.ignore(in.Ignore)
 	a.settle()
 	return a
+}
+
+// Ignored returns the codes of the blockers that were ignored, sorted.
+func (a *Assessment) Ignored() []Code {
+	var out []Code
+	add := func(fs []Finding) {
+		for _, f := range fs {
+			if f.Ignored && !slices.Contains(out, f.Code) {
+				out = append(out, f.Code)
+			}
+		}
+	}
+	add(a.Findings)
+	for _, e := range a.Engines {
+		add(e.Findings)
+	}
+	for _, d := range a.Databases {
+		add(d.Findings)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Count returns the number of findings of severity s, of the installation,
@@ -247,10 +275,29 @@ func (a *Assessment) Count(s Severity) int {
 	return n
 }
 
+// ignore marks the blockers of the codes ignore as ignored, if Ignorable.
+func (a *Assessment) ignore(ignore []Code) {
+	mark := func(fs []Finding) {
+		for i := range fs {
+			if fs[i].Severity == Blocker && Ignorable(fs[i].Code) && slices.Contains(ignore, fs[i].Code) {
+				fs[i].Ignored = true
+			}
+		}
+	}
+	mark(a.Findings)
+	for i := range a.Engines {
+		mark(a.Engines[i].Findings)
+	}
+	for i := range a.Databases {
+		mark(a.Databases[i].Findings)
+	}
+}
+
+// count counts the findings of severity s, but the ignored blockers.
 func count(fs []Finding, s Severity) int {
 	n := 0
 	for _, f := range fs {
-		if f.Severity == s {
+		if f.Severity == s && !f.Ignored {
 			n++
 		}
 	}
@@ -290,5 +337,5 @@ func severityRank(s Severity) int {
 }
 
 func hasBlocker(fs []Finding) bool {
-	return slices.ContainsFunc(fs, func(f Finding) bool { return f.Severity == Blocker })
+	return slices.ContainsFunc(fs, func(f Finding) bool { return f.Severity == Blocker && !f.Ignored })
 }

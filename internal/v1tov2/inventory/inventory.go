@@ -58,6 +58,14 @@ type Inventory struct {
 	// Release is the v1 Helm release, nil when there is none, e.g. because
 	// v1 was installed another way or the release was already removed.
 	Release *Release `json:"release,omitempty"`
+	// ReleaseCandidates are, when the release name wasn't given and the
+	// namespace has more than one release of chart openeverest 1.x, their
+	// names: the tool can't tell which is v1.
+	ReleaseCandidates []string `json:"releaseCandidates,omitempty"`
+	// DBNamespaceReleases are the Helm releases of chart
+	// everest-db-namespace in the DB namespaces, one per namespace v1
+	// everestctl added. A DB namespace the main release renders has none.
+	DBNamespaceReleases []Release `json:"dbNamespaceReleases"`
 	// DBNamespaces are the namespaces v1 manages databases in, sorted.
 	DBNamespaces []string `json:"dbNamespaces"`
 	// Operators are the Percona operators installed in the DB namespaces,
@@ -126,15 +134,23 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 		Backups:                      []DatabaseClusterBackup{},
 		Restores:                     []DatabaseClusterRestore{},
 		DataImports:                  []DataImportJob{},
+		DBNamespaceReleases:          []Release{},
 	}
 
-	rel, err := readRelease(ctx, c, namespace, release)
+	var err error
+	if release == "" {
+		inv.Release, inv.ReleaseCandidates, err = findRelease(ctx, c, namespace)
+	} else {
+		inv.Release, err = readRelease(ctx, c, namespace, release)
+	}
 	if err != nil && !errors.Is(err, errNoRelease) {
 		return nil, err
 	}
-	inv.Release = rel
 
 	if inv.DBNamespaces, err = dbNamespaces(ctx, c); err != nil {
+		return nil, err
+	}
+	if inv.DBNamespaceReleases, err = dbNamespaceReleases(ctx, c, namespace, inv.DBNamespaces); err != nil {
 		return nil, err
 	}
 	// The DatabaseClusters of every namespace, so that those outside the DB
@@ -234,6 +250,11 @@ func (inv *Inventory) discoverDBNamespace(ctx context.Context, c client.Reader, 
 	}
 	inv.DataImports = append(inv.DataImports, imports...)
 	return nil
+}
+
+// DBNamespaces returns the namespaces v1 manages databases in, sorted.
+func DBNamespaces(ctx context.Context, c client.Reader) ([]string, error) {
+	return dbNamespaces(ctx, c)
 }
 
 func dbNamespaces(ctx context.Context, c client.Reader) ([]string, error) {

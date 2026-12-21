@@ -54,6 +54,8 @@ const (
 const (
 	// CoreChart is the chart of OpenEverest, v1 (1.x) and v2 (2.x) alike.
 	CoreChart = "openeverest"
+	// LegacyCoreChart is the name of v1's chart before 1.16.
+	LegacyCoreChart = "everest"
 	// DBNamespaceChart is the chart v1 installs in each DB namespace.
 	DBNamespaceChart = "everest-db-namespace"
 )
@@ -92,11 +94,17 @@ func (r Record) Major() int {
 	return v.Segments()[0]
 }
 
-// IsV1 reports whether r is a release of v1: chart openeverest 1.x, or
-// everest-db-namespace. Release names prove nothing: v1 and v2 everestctl
-// both name the main release after the system namespace.
+// IsV1 reports whether r is a release of v1: its main release, or one of
+// chart everest-db-namespace. Release names prove nothing: v1 and v2
+// everestctl both name the main release after the system namespace.
 func (r Record) IsV1() bool {
-	return (r.Chart == CoreChart && r.Major() == 1) || r.Chart == DBNamespaceChart
+	return r.IsV1Main() || r.Chart == DBNamespaceChart
+}
+
+// IsV1Main reports whether r is the main release of v1: of chart
+// openeverest 1.x, or everest 1.x, as the chart was named before 1.16.
+func (r Record) IsV1Main() bool {
+	return (r.Chart == CoreChart || r.Chart == LegacyCoreChart) && r.Major() == 1
 }
 
 // ReleaseFromRecord decodes the release a record Secret holds.
@@ -152,7 +160,7 @@ func recordOf(s *corev1.Secret) (Record, error) {
 	}
 	r := Record{
 		Name:      rel.Name,
-		Namespace: rel.Namespace,
+		Namespace: s.Namespace,
 		Revision:  rel.Version,
 		Secret: kube.ObjRef{
 			APIVersion: "v1", Kind: "Secret", Namespace: s.Namespace, Name: s.Name, UID: s.UID,
@@ -277,7 +285,7 @@ func DiscoverV1Releases(ctx context.Context, c client.Reader, systemNamespace, n
 func mainRelease(records []Record, systemNamespace, name string) (Record, error) {
 	var mains []Record
 	for _, r := range Latest(records) {
-		if r.Chart == CoreChart && r.Major() == 1 {
+		if r.IsV1Main() {
 			mains = append(mains, r)
 		}
 	}

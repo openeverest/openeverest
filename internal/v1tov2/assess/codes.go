@@ -14,6 +14,13 @@
 
 package assess
 
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
 // Code says what a finding is about. Codes don't change between releases of
 // the tool, so scripts can rely on them; each always has the same severity.
 type Code string
@@ -105,11 +112,12 @@ const (
 	// Blob Storage. v2 won't list them or restore from them; the upgrade
 	// leaves their data in place.
 	AzureBackups Code = "AzureBackups"
-	// PMM2Monitoring (blocker): the database is monitored by a PMM 2
+	// PMM2Monitoring (blocker, ignorable): the database is monitored by a PMM 2
 	// server, which v2 doesn't support: the MonitoringConfig's
 	// status.pmmServerVersion says so or, when v1 didn't record it, v1 set
 	// the database's PMM client up for PMM 2, with a PMM 2 client image or
-	// a PMM 2 API key and no PMM 3 token.
+	// a PMM 2 API key and no PMM 3 token. Ignored, the database is upgraded
+	// without monitoring.
 	PMM2Monitoring Code = "PMM2Monitoring"
 	// PMMVersionUnknown (warning): the database is monitored by a PMM
 	// server whose version v1 didn't record, and its PMM client has
@@ -139,3 +147,47 @@ const (
 	// release of monitoring-pmm can take its monitoring over.
 	NoMonitoringRelease Code = "NoMonitoringRelease"
 )
+
+// Ignorable reports whether --ignore-blocker may ignore the blocker code:
+// whether the upgrade can proceed despite it, with a known, reported
+// outcome. Codes are not ignorable unless listed here, so that a new
+// blocker never is by mistake. Those that guard the data or the hand-over
+// of the databases, such as NotReady, PerconaClusterMissing,
+// OperatorNotReady or SplitHorizonDNS, never are.
+func Ignorable(c Code) bool {
+	switch c { //nolint:exhaustive // the codes not listed aren't ignorable.
+	case PMM2Monitoring:
+		return true
+	default:
+		return false
+	}
+}
+
+// IgnorableCodes returns the codes Ignorable allows, sorted.
+func IgnorableCodes() []Code {
+	return []Code{PMM2Monitoring}
+}
+
+// ErrNotIgnorable is the error of ParseIgnored for a code that may not be
+// ignored.
+var ErrNotIgnorable = errors.New("not a blocker that may be ignored")
+
+// ParseIgnored returns the codes of --ignore-blocker, or an error that
+// wraps ErrNotIgnorable for one that isn't Ignorable.
+func ParseIgnored(codes []string) ([]Code, error) {
+	out := make([]Code, 0, len(codes))
+	for _, s := range codes {
+		c := Code(strings.TrimSpace(s))
+		if !Ignorable(c) {
+			names := make([]string, 0, len(IgnorableCodes()))
+			for _, ic := range IgnorableCodes() {
+				names = append(names, string(ic))
+			}
+			return nil, fmt.Errorf("--ignore-blocker=%s: %w; those that may: %s", s, ErrNotIgnorable, strings.Join(names, ", "))
+		}
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
