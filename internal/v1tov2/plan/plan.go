@@ -130,11 +130,11 @@ type builder struct {
 	// key, and why: pmm2 for a PMM 2 server, else no monitoring-pmm
 	// release.
 	unmonitored map[string]string
-	instances      map[string]*corev1alpha1.Instance
-	notes          []planfile.Note
-	survey         *ledger.Survey
-	serverTLS      string
-	lockfile       *planfile.Lock
+	instances   map[string]*corev1alpha1.Instance
+	notes       []planfile.Note
+	survey      *ledger.Survey
+	serverTLS   string
+	lockfile    *planfile.Lock
 }
 
 // engineExtension maps the engines of v1 to the provider extensions.
@@ -184,6 +184,14 @@ func (b *builder) charts(ctx context.Context) error {
 	if !monitored {
 		return nil
 	}
+	return b.monitoringRelease(ctx)
+}
+
+// monitoringRelease keeps the chart of monitoring-pmm and reads its
+// classes, or, when no release qualifies and that is ignored, records that
+// the monitored databases are migrated without monitoring.
+func (b *builder) monitoringRelease(ctx context.Context) error {
+	var err error
 	if sel := b.selection(providers.PMM); sel == nil || sel.Chosen == nil {
 		if !slices.Contains(b.in.Ignore, assess.NoMonitoringRelease) {
 			return fmt.Errorf("%w: no release of monitoring-pmm can take the monitoring of the databases over; "+
@@ -466,11 +474,7 @@ func (b *builder) database(ctx context.Context, db *inventory.Database) error {
 		return err
 	}
 	b.plan.Instances = append(b.plan.Instances, u)
-	converted := make([]string, 0, len(b.backupStorages[db.Namespace]))
-	for _, s := range b.backupStorages[db.Namespace] {
-		converted = append(converted, s.Name)
-	}
-	dp, err := databasePlan(ctx, b.c, db, inst, b.in.Inventory, converted)
+	dp, err := databasePlan(ctx, b.c, db, inst, b.in.Inventory, b.convertedStorages(db.Namespace))
 	if err != nil {
 		return err
 	}
@@ -482,6 +486,16 @@ func (b *builder) database(ctx context.Context, db *inventory.Database) error {
 	dp.Dropped = append(dp.Dropped, b.droppedMonitoring(db)...)
 	b.plan.Databases = append(b.plan.Databases, dp)
 	return nil
+}
+
+// convertedStorages returns the names of the BackupStorages of namespace
+// the migration converts.
+func (b *builder) convertedStorages(namespace string) []string {
+	out := make([]string, 0, len(b.backupStorages[namespace]))
+	for _, s := range b.backupStorages[namespace] {
+		out = append(out, s.Name)
+	}
+	return out
 }
 
 // droppedMonitoring returns the note that db is upgraded without its
