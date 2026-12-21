@@ -1,0 +1,275 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package adopt hands each database over to its v2 provider: it creates the
+// database's Instance, makes the Instance the controller of the Percona
+// custom resource v1 rendered, waits for the provider to take the cluster
+// over, and checks that the cluster, its volumes and its credentials were
+// kept. Then it backs the database up under v2, and imports v1's backups.
+//
+// Creating the Instance is the point of no return: once a database's
+// Instance exists, rollback to v1 is no longer available.
+package adopt
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+)
+
+// Step IDs, in each database's scope adopt/<namespace>/<name>.
+const (
+	StepCopySecrets    = "copy-secrets"
+	StepSnapshot       = "snapshot"
+	StepCreateInstance = state.CreateInstanceStep
+	StepHandover       = "handover"
+	StepWaitReady      = "wait-ready"
+	StepVerify         = "verify"
+	StepBackup         = "backup"
+	StepImport         = "import"
+	// StepAdmission is the step of the scope adopt that checks every
+	// database's Instance before any is adopted.
+	StepAdmission = "admission-dry-run"
+)
+
+// Defaults of Options.
+const (
+	DefaultTimeout            = 20 * time.Minute
+	DefaultBackupTimeout      = 60 * time.Minute
+	DefaultPoll               = 5 * time.Second
+	DefaultStablePolls        = 5
+	DefaultNotControlledGrace = 90 * time.Second
+	DefaultConnectionTimeout  = 2 * time.Minute
+)
+
+// Options are how adopt runs.
+type Options struct {
+	// MigrationID marks the objects adopt creates.
+	MigrationID string
+	// SystemNamespace is where the snapshots are kept.
+	SystemNamespace string
+	// Timeout bounds the wait for the provider to take a database over,
+	// --adopt-timeout.
+	Timeout time.Duration
+	// BackupTimeout bounds the wait for each backup and import,
+	// --backup-timeout.
+	BackupTimeout time.Duration
+	// Poll is the interval of the waits.
+	Poll time.Duration
+	// StablePolls is how many polls in a row the database must be ready.
+	StablePolls int
+	// NotControlledGrace is how long the Instance may report that it
+	// doesn't control an object it applies before adopt fails.
+	NotControlledGrace time.Duration
+	// ConnectionTimeout bounds the wait for the Instance's connection
+	// details.
+	ConnectionTimeout time.Duration
+}
+
+func (o Options) withDefaults() Options {
+	o.Timeout = cmp.Or(o.Timeout, DefaultTimeout)
+	o.BackupTimeout = cmp.Or(o.BackupTimeout, DefaultBackupTimeout)
+	o.Poll = cmp.Or(o.Poll, DefaultPoll)
+	o.StablePolls = cmp.Or(o.StablePolls, DefaultStablePolls)
+	o.NotControlledGrace = cmp.Or(o.NotControlledGrace, DefaultNotControlledGrace)
+	o.ConnectionTimeout = cmp.Or(o.ConnectionTimeout, DefaultConnectionTimeout)
+	return o
+}
+
+// Database is a database of the plan, with its Instance and the Secrets
+// adopt copies for it.
+type Database struct {
+	Plan     planfile.DatabasePlan
+	Instance *unstructured.Unstructured
+	Copies   []planfile.SecretCopy
+}
+
+// Key returns namespace/name.
+func (d *Database) Key() string { return d.Plan.Key() }
+
+// Engine returns the database's engine.
+func (d *Database) Engine() inventory.Engine { return inventory.Engine(d.Plan.Engine) }
+
+// Scope returns the scope of the database's steps.
+func (d *Database) Scope() string { return state.AdoptScope(d.Plan.Namespace, d.Plan.Name) }
+
+// Databases returns the databases of p, smallest first: those whose
+// adoption replaces the fewest pods, then by name.
+func Databases(p *planfile.Plan) ([]*Database, error) {
+	instances := make(map[string]*unstructured.Unstructured, len(p.Instances))
+	for _, in := range p.Instances {
+		instances[in.GetNamespace()+"/"+in.GetName()] = in
+	}
+	dbs := make([]*Database, 0, len(p.Databases))
+	for _, dp := range p.Databases {
+		in, ok := instances[dp.Key()]
+		if !ok {
+			return nil, fmt.Errorf("the plan has no Instance for %s: run plan again", dp.Key())
+		}
+		d := &Database{Plan: dp, Instance: in}
+		for _, c := range p.Secrets.Copies {
+			if c.Namespace == dp.Namespace && copyOf(c.Target, dp.Name) {
+				d.Copies = append(d.Copies, c)
+			}
+		}
+		dbs = append(dbs, d)
+	}
+	slices.SortStableFunc(dbs, func(a, b *Database) int {
+		return cmp.Or(cmp.Compare(a.Plan.Restarts.Pods, b.Plan.Restarts.Pods), cmp.Compare(a.Key(), b.Key()))
+	})
+	return dbs, nil
+}
+
+// copyOf reports whether target is the name of a Secret the conversion
+// copies for the database name: its users, or its MongoDB keys.
+func copyOf(target, name string) bool {
+	switch target {
+	case "everest-secrets-" + name, name + "-mongodb-encryption-key", name + "-mongodb-keyfile":
+		return true
+	default:
+		return false
+	}
+}
+
+// Result is what adopting a database did, for the report.
+type Result struct {
+	Database string        `json:"database"`
+	State    state.DBState `json:"state"`
+	// ReplacedPods are the pods the adoption replaced.
+	ReplacedPods []string `json:"replacedPods,omitempty"`
+	// RestartedPods are the pods whose containers restarted.
+	RestartedPods []string `json:"restartedPods,omitempty"`
+	// Backups are the backups taken after the adoption.
+	Backups []string `json:"backups,omitempty"`
+	// Imports are the imports of v1's backups.
+	Imports []ImportResult `json:"imports,omitempty"`
+	Notes   []string       `json:"notes,omitempty"`
+	Error   string         `json:"error,omitempty"`
+}
+
+// ImportResult is an import of v1's backups from a storage.
+type ImportResult struct {
+	Name    string `json:"name"`
+	Storage string `json:"storage"`
+	// Discovered is how many backups the import found in the storage, and
+	// V1Backups how many the database had in it under v1.
+	Discovered int64 `json:"discovered"`
+	V1Backups  int   `json:"v1Backups"`
+}
+
+func (r *Result) notef(format string, args ...any) {
+	r.Notes = append(r.Notes, fmt.Sprintf(format, args...))
+}
+
+// Steps returns the steps that adopt d, which record what they did in res.
+func Steps(d *Database, o Options, res *Result) []steps.Step {
+	o = o.withDefaults()
+	a := &adoption{db: d, opts: o, res: res}
+	list := []steps.Step{
+		{
+			ID: StepCopySecrets, Title: "Copy the Secrets the provider reads under other names",
+			Impact: "The database runs as before: nothing of it changed.",
+			Run:    a.copySecrets, Verify: a.verifyCopies,
+		},
+		{
+			ID: StepSnapshot, Title: "Record the cluster, its volumes and its credentials",
+			Impact: "The database runs as before: nothing of it changed.",
+			Run:    a.snapshot,
+		},
+		{
+			ID: StepCreateInstance, Title: "Create the Instance",
+			Impact: "The database runs as before, unmanaged until its adoption completes; rollback to v1 is no longer available for it.",
+			Run:    a.createInstance,
+		},
+		{
+			ID: StepHandover, Title: "Hand the cluster over to the Instance",
+			Impact: "The database runs, unmanaged until its adoption completes.",
+			Run:    a.handover, Verify: a.verifyHandover,
+		},
+		{
+			ID: StepWaitReady, Title: "Wait for the provider to take the cluster over",
+			Timeout: o.Timeout + time.Minute,
+			Impact:  "The provider manages the database; its pods may be rolling.",
+			Run:     a.waitReady,
+		},
+		{
+			ID: StepVerify, Title: "Check the cluster, its volumes and its credentials were kept",
+			Timeout: o.ConnectionTimeout + 5*time.Minute,
+			Impact:  "The provider manages the database.",
+			Run:     a.verify,
+		},
+		{
+			ID: StepBackup, Title: "Back the database up under v2",
+			Timeout: o.BackupTimeout*time.Duration(max(1, len(backupStorages(d)))) + time.Minute,
+			Impact:  "The database is adopted; it has no v2 backup yet.",
+			Run:     a.backup,
+		},
+		{
+			ID: StepImport, Title: "Import v1's backups",
+			Timeout: o.BackupTimeout*time.Duration(max(1, len(importStorages(d)))) + time.Minute,
+			Impact:  "The database is adopted; v1's backups aren't listed yet.",
+			Run:     a.importBackups,
+		},
+	}
+	for i := range list {
+		list[i].Run = a.tracking(list[i].ID, list[i].Run)
+	}
+	return list
+}
+
+// adoption is the adoption of one database.
+type adoption struct {
+	db   *Database
+	opts Options
+	res  *Result
+}
+
+// tracking records in the progress record that the database is at step id
+// before run runs.
+func (a *adoption) tracking(id string, run func(context.Context, *steps.Context) error) func(context.Context, *steps.Context) error {
+	return func(ctx context.Context, sc *steps.Context) error {
+		if err := updateDatabase(ctx, sc, a.db, func(dp *state.DatabaseProgress, _ *state.Progress) {
+			dp.Step = id
+		}); err != nil {
+			return err
+		}
+		return run(ctx, sc)
+	}
+}
+
+// updateDatabase applies mutate to the progress of the database d, adding
+// it when the record has none, and to the record.
+func updateDatabase(ctx context.Context, sc *steps.Context, d *Database, mutate func(*state.DatabaseProgress, *state.Progress)) error {
+	_, err := sc.Progress.Update(ctx, func(p *state.Progress) error {
+		dp := p.Database(d.Plan.Namespace, d.Plan.Name)
+		if dp == nil {
+			p.Databases = append(p.Databases, state.DatabaseProgress{
+				Namespace: d.Plan.Namespace, Name: d.Plan.Name, Engine: d.Plan.Engine, State: state.DBv1,
+			})
+			dp = &p.Databases[len(p.Databases)-1]
+		}
+		mutate(dp, p)
+		return nil
+	})
+	return err
+}
