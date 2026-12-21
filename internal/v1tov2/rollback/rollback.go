@@ -267,10 +267,17 @@ func Archive(p *state.Progress, now time.Time, host string) {
 		d := &p.Databases[i]
 		d.State, d.Step, d.Error, d.InstanceUID, d.ReplacedPods = state.DBv1, "", "", "", nil
 	}
-	p.Ledger = state.BlobRef{}
+	p.Ledger, p.Export = state.BlobRef{}, state.BlobRef{}
 	p.State = state.StateRolledBack
 	p.Record(state.Event{At: at, Host: host, Phase: state.PhaseRollback, Result: "rolled back to v1"})
 }
+
+// LeftInPlace says what rollback leaves of v2 and of the migration, and
+// why.
+const LeftInPlace = "Left in place: v2's custom resource definitions, empty, since deleting one deletes every object of its kind, " +
+	"and the v1 ones switch updated, which v1's operators read; the v2 operators' leader-election Leases, which expire; " +
+	"and the work directory's copy of the export, which holds v1's credentials: delete it when you no longer need it. " +
+	"The cluster's copy of the export and the ledger are deleted: prepare exports v1 again"
 
 // Kinds of the core API group.
 const (

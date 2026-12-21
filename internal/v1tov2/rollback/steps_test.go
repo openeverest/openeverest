@@ -568,7 +568,7 @@ func TestArchive(t *testing.T) {
 	assert.Equal(t, state.StateRolledBack, p.State)
 	assert.Empty(t, p.Phases)
 	assert.True(t, p.Ledger.IsZero(), "the next prepare records a ledger anew")
-	assert.False(t, p.Export.IsZero())
+	assert.True(t, p.Export.IsZero(), "the next prepare exports v1 anew")
 	assert.Equal(t, state.DatabaseProgress{Namespace: "db", Name: "a", State: state.DBv1}, p.Databases[0])
 	require.NotEmpty(t, p.History)
 	assert.Equal(t, "rolled back to v1", p.History[len(p.History)-1].Result)

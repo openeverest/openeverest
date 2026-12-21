@@ -198,6 +198,9 @@ func (r *rollback) deleteV2Leftovers(ctx context.Context, sc *steps.Context) err
 	if err != nil {
 		return err
 	}
+	if err := r.deleteRunTimeSecrets(ctx, sc, l); err != nil {
+		return err
+	}
 	left, err := orphanedWebhooks(ctx, sc.Client, l)
 	if err != nil {
 		return err
@@ -213,6 +216,37 @@ func (r *rollback) deleteV2Leftovers(ctx context.Context, sc *steps.Context) err
 			return fmt.Errorf("delete %s %s: %w", w.kind, w.obj.GetName(), err)
 		}
 		sc.Out.Actionf("delete %s %s (uid %s): %s", w.kind, w.obj.GetName(), uid, w.why)
+	}
+	return nil
+}
+
+// runTimeSecrets are the Secrets v2's operators create at run time in
+// their namespace, which no release uninstalls: the PXC operator's
+// certificate for its webhook.
+var runTimeSecrets = []string{"pxc-webhook-ssl"} //nolint:gochecknoglobals // a constant list.
+
+// deleteRunTimeSecrets deletes the runTimeSecrets created since switch
+// started in the namespaces switch installed v2 in.
+func (r *rollback) deleteRunTimeSecrets(ctx context.Context, sc *steps.Context, l *state.Ledger) error {
+	if r.o.SwitchStarted.IsZero() {
+		return nil
+	}
+	for _, ns := range v2Namespaces(l) {
+		for _, name := range runTimeSecrets {
+			s := &corev1.Secret{}
+			err := sc.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, s)
+			if ignoreGone(err) != nil {
+				return fmt.Errorf("read the Secret %s/%s: %w", ns, name, err)
+			}
+			if err != nil || s.CreationTimestamp.Time.Before(r.o.SwitchStarted.Truncate(time.Second)) {
+				continue
+			}
+			uid := s.UID
+			if err := sc.Client.Delete(ctx, s, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
+				return fmt.Errorf("delete the Secret %s/%s: %w", ns, name, err)
+			}
+			sc.Out.Actionf("delete the Secret %s/%s: a v2 operator created it", ns, name)
+		}
 	}
 	return nil
 }

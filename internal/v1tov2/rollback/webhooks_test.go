@@ -72,7 +72,9 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	broken := webhook("broken", after, nil, sysNS, "gone")
 	older := webhook("older", switchStarted.Add(-time.Hour), nil, sysNS, "gone")
 	l := &state.Ledger{V2Releases: []state.ReleaseRecord{{Name: "percona-xtradb-cluster", Namespace: sysNS, Chart: "percona-xtradb-cluster"}}}
-	f := newFixture(t, l, orphaned, svc, running, alive, ofV1, v1Operator, chart, broken, older,
+	certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "pxc-webhook-ssl", UID: "certs", CreationTimestamp: metav1.NewTime(after)}}
+	v1Certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "pxc-webhook-ssl", UID: "v1-certs", CreationTimestamp: metav1.NewTime(after)}}
+	f := newFixture(t, l, orphaned, svc, running, alive, ofV1, v1Operator, chart, broken, older, certs, v1Certs,
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-operator"}},
 	)
 	o := (&fakeHelm{}).options(Options{SwitchStarted: switchStarted})
@@ -82,6 +84,8 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	assert.Contains(t, f.out.String(), "delete ValidatingWebhookConfiguration percona-xtradbcluster-webhook")
 	got := &admissionregistrationv1.ValidatingWebhookConfiguration{}
 	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(orphaned), got)), "the orphaned webhook is gone")
+	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(certs), &corev1.Secret{})), "the PXC operator's certificate of v2 is gone")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(v1Certs), &corev1.Secret{}), "v1's PXC operator's is kept")
 	for _, kept := range []client.Object{running, ofV1, chart, broken, older} {
 		require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(kept), got), "%s is kept", kept.GetName())
 	}

@@ -115,6 +115,13 @@ func runRollback(ctx context.Context, env *Env, f *rollbackFlags) (any, error) {
 		return res, err
 	}
 	res.State = state.StateRolledBack
+	blobs := state.NewBlobStore(env.Client, env.Options.Namespace)
+	for _, name := range []string{state.ExportBlob, state.LedgerBlob} {
+		if err := blobs.Delete(ctx, name); err != nil {
+			env.Printer.Printf("Warning: delete the migration's %s from the cluster: %v; delete the Secrets everest-v1-to-v2-%s-* of %s", name, err, name, env.Options.Namespace)
+		}
+	}
+	env.Printer.Printf("%s.", rollback.LeftInPlace)
 	res.Next = steps.Tool + " prepare"
 	env.Printer.Printf("OpenEverest v1 is back, with every database. To migrate again, start with: %s", res.Next)
 	return res, nil
