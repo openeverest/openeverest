@@ -73,14 +73,24 @@ func AdmissionStep(dbs []*Database, migrationID string) steps.Step {
 	}
 }
 
-// admit submits the copies and the Instance of d as a dry run.
+// admit submits the copies and the Instance of d as a dry run, then the
+// handover patch of each object of its handover list. An Instance of that
+// name the tool didn't create for d is a refusal: adopt never takes over
+// someone's Instance. When the tool's Instance exists, adoption resumes,
+// and the handover of the objects it doesn't control yet is checked.
 func admit(ctx context.Context, sc *steps.Context, d *Database, migrationID string) error {
+	if err := d.checkHandoverList(); err != nil {
+		return err
+	}
 	in := d.Instance.DeepCopy()
-	err := sc.Client.Get(ctx, client.ObjectKeyFromObject(in), in.DeepCopy())
+	existing := in.DeepCopy()
+	err := sc.Client.Get(ctx, client.ObjectKeyFromObject(in), existing)
 	switch {
 	case err == nil:
+		if err := d.checkOurs(existing); err != nil {
+			return err
+		}
 		sc.Out.Actionf("%s: its Instance exists; adoption resumes", d.Key())
-		return nil
 	case !apierrors.IsNotFound(err):
 		return fmt.Errorf("read the Instance: %w", err)
 	}
@@ -90,11 +100,15 @@ func admit(ctx context.Context, sc *steps.Context, d *Database, migrationID stri
 			errs = append(errs, err)
 		}
 	}
-	markCreated(in, migrationID)
-	if err := sc.Client.Create(ctx, in, client.DryRunAll); err != nil {
-		errs = append(errs, fmt.Errorf("the Instance is refused: %w", err))
+	if err == nil {
+		errs = append(errs, admitHandover(ctx, sc, d, existing)...)
 	} else {
-		errs = append(errs, admitHandover(ctx, sc, d, in)...)
+		markCreated(in, migrationID)
+		if err := sc.Client.Create(ctx, in, client.DryRunAll); err != nil {
+			errs = append(errs, fmt.Errorf("the Instance is refused: %w", err))
+		} else {
+			errs = append(errs, admitHandover(ctx, sc, d, in)...)
+		}
 	}
 	if len(errs) == 0 {
 		sc.Out.Actionf("%s: admitted", d.Key())
@@ -104,9 +118,10 @@ func admit(ctx context.Context, sc *steps.Context, d *Database, migrationID stri
 
 // admitHandover submits the handover patch of each object of d's handover
 // list as a dry run, so that the API server checks the custom resource as
-// adopt leaves it for the provider: without the paths the plan strips,
-// such as PG's /spec/pmm while v1's pgBackRest repos stay, which the CRD
-// requires. in is the Instance as the dry run created it.
+// adopt leaves it for the provider: without the paths the plan strips and
+// with PMM off when the database isn't monitored under v2. in is the
+// Instance, as it exists or as the dry run created it. The objects in
+// controls already are skipped.
 func admitHandover(ctx context.Context, sc *steps.Context, d *Database, in *unstructured.Unstructured) []error {
 	if in.GetUID() == "" {
 		// A dry run that assigns no UID, as the fake client's.
@@ -118,28 +133,47 @@ func admitHandover(ctx context.Context, sc *steps.Context, d *Database, in *unst
 	}
 	var errs []error
 	for _, ref := range d.Plan.Handover {
-		obj, err := kube.Get(ctx, sc.Client, ref.GroupVersionKind(), ref.Namespace, ref.Name)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("read %s: %w", ref, err))
-			continue
-		}
-		if owner := metav1.GetControllerOf(obj); owner != nil {
-			errs = append(errs, fmt.Errorf("%s %s is controlled by %s %s (uid %s): it can't be handed over to the Instance",
-				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
-			))
-			continue
-		}
 		isCR := ref.GroupVersionKind().GroupKind() == crGVK.GroupKind() && ref.Name == d.Plan.Name
-		patch, _, err := handoverPatch(obj, in, d, isCR)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("encode the patch of %s: %w", ref, err))
-			continue
-		}
-		if err := sc.Client.Patch(ctx, obj, patch, client.DryRunAll); err != nil {
-			errs = append(errs, fmt.Errorf("the handover of %s %s is refused: %w", ref.Kind, ref.Key(), err))
+		if err := admitHandoverOf(ctx, sc, d, in, ref, isCR); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errs
+}
+
+// admitHandoverOf submits the handover patch of ref as a dry run, again
+// on a fresh read when the object changed in between, as the operator's
+// status writes make it do.
+func admitHandoverOf(ctx context.Context, sc *steps.Context, d *Database, in *unstructured.Unstructured, ref kube.ObjRef, isCR bool) error {
+	for attempt := 1; ; attempt++ {
+		obj, err := kube.Get(ctx, sc.Client, ref.GroupVersionKind(), ref.Namespace, ref.Name)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", ref, err)
+		}
+		if owner := metav1.GetControllerOf(obj); owner != nil {
+			if owner.UID == in.GetUID() {
+				return nil
+			}
+			return fmt.Errorf("%s %s is controlled by %s %s (uid %s): it can't be handed over to the Instance",
+				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
+			)
+		}
+		patch, _, err := handoverPatch(obj, in, d, isCR)
+		if err != nil {
+			return fmt.Errorf("encode the patch of %s: %w", ref, err)
+		}
+		err = sc.Client.Patch(ctx, obj, patch, client.DryRunAll)
+		if err == nil {
+			return nil
+		}
+		if changed(err) && attempt < handoverAttempts {
+			if err := retryPause(ctx, attempt); err != nil {
+				return err
+			}
+			continue
+		}
+		return fmt.Errorf("the handover of %s %s is refused: %w", ref.Kind, ref.Key(), err)
+	}
 }
 
 // dryRunUID stands for the Instance's UID in a dry-run handover patch.

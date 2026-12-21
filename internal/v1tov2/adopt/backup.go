@@ -107,7 +107,6 @@ func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
 		return fmt.Errorf("the Instance %s has no backup class", a.db.Key())
 	}
 	for _, storage := range storages {
-		name := BackupName(a.db.Plan.Name, storage)
 		b := &unstructured.Unstructured{Object: map[string]any{
 			"spec": map[string]any{
 				"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": a.db.Plan.Name}},
@@ -117,10 +116,8 @@ func (a *adoption) backup(ctx context.Context, sc *steps.Context) error {
 		}}
 		b.SetGroupVersionKind(backupGVK)
 		b.SetNamespace(a.db.Plan.Namespace)
-		b.SetName(name)
-		b.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-		b.SetAnnotations(map[string]string{state.CreatedByAnnotation: a.opts.MigrationID})
-		if err := createOurs(ctx, sc.Client, b); err != nil {
+		name, err := a.createOrReplace(ctx, sc, b, BackupName(a.db.Plan.Name, storage))
+		if err != nil {
 			return err
 		}
 		sc.Out.Actionf("back %s up to %s: Backup %s", a.db.Key(), storage, name)
@@ -145,7 +142,6 @@ func (a *adoption) importBackups(ctx context.Context, sc *steps.Context) error {
 		return fmt.Errorf("the Instance %s has no backup class", a.db.Key())
 	}
 	for _, storage := range storages {
-		name := ImportName(class, storage)
 		bi := &unstructured.Unstructured{Object: map[string]any{
 			"spec": map[string]any{
 				"classRef":   map[string]any{"name": class},
@@ -154,10 +150,8 @@ func (a *adoption) importBackups(ctx context.Context, sc *steps.Context) error {
 		}}
 		bi.SetGroupVersionKind(backupImportGVK)
 		bi.SetNamespace(a.db.Plan.Namespace)
-		bi.SetName(name)
-		bi.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-		bi.SetAnnotations(map[string]string{state.CreatedByAnnotation: a.opts.MigrationID})
-		if err := createOurs(ctx, sc.Client, bi); err != nil {
+		name, err := a.createOrReplace(ctx, sc, bi, ImportName(class, storage))
+		if err != nil {
 			return err
 		}
 		sc.Out.Actionf("import v1's backups from %s: BackupImport %s", storage, name)
@@ -204,26 +198,83 @@ func v1Backups(ctx context.Context, c client.Reader, d *Database, storage string
 	return n, nil
 }
 
-// createOurs creates obj, unless the tool created it already: an object of
-// that name the tool didn't create is an error.
-func createOurs(ctx context.Context, c client.Client, obj *unstructured.Unstructured) error {
-	err := c.Create(ctx, obj)
-	if err == nil {
-		return nil
+// maxAttempts is how many Backups or BackupImports of one name adopt makes
+// before it gives up: each failed one takes a new name.
+const maxAttempts = 10
+
+// attemptName returns the name of the attempt n, counted from 1, at the
+// object base.
+func attemptName(base string, n int) string {
+	if n == 1 {
+		return base
 	}
-	if !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("create %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
+	return objectName(fmt.Sprintf("%s-%d", base, n))
+}
+
+// createOrReplace creates obj as base, and returns the name it has. A
+// Backup or BackupImport the tool created already is kept, unless it
+// failed: the tool deletes its own failed object and creates the next
+// attempt, base-2, base-3 and so on, so that a re-run takes the backup
+// again. An object the tool didn't create is an error, and the tool never
+// deletes one.
+func (a *adoption) createOrReplace(ctx context.Context, sc *steps.Context, obj *unstructured.Unstructured, base string) (string, error) {
+	last := 0
+	for n := 1; n <= maxAttempts; n++ {
+		name := attemptName(base, n)
+		have, err := kube.Get(ctx, sc.Client, obj.GroupVersionKind(), obj.GetNamespace(), name)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("read %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), name, err)
+		}
+		if !createdByTool(have) {
+			return "", fmt.Errorf("a %s %s/%s exists that the tool didn't create: rename or delete it, then run adopt again",
+				obj.GetKind(), obj.GetNamespace(), name,
+			)
+		}
+		last = n
+		if have.GetDeletionTimestamp() != nil {
+			continue
+		}
+		if s, _, _ := unstructured.NestedString(have.Object, "status", "state"); !failed(s) {
+			return name, nil
+		}
+		uid := have.GetUID()
+		if err := sc.Client.Delete(ctx, have, client.Preconditions{UID: &uid}); err != nil && !apierrors.IsNotFound(err) {
+			return "", fmt.Errorf("delete the failed %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), name, err)
+		}
+		sc.Out.Actionf("deleted the failed %s %s, which the tool created", obj.GetKind(), name)
 	}
-	have, err := kube.Get(ctx, c, obj.GroupVersionKind(), obj.GetNamespace(), obj.GetName())
-	if err != nil {
-		return fmt.Errorf("read %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
-	}
-	if have.GetLabels()[state.ManagedByLabel] != state.ManagedBy {
-		return fmt.Errorf("a %s %s/%s exists that the tool didn't create: rename or delete it, then run adopt again",
-			obj.GetKind(), obj.GetNamespace(), obj.GetName(),
+	if last == maxAttempts {
+		return "", fmt.Errorf("%d attempts at %s %s/%s failed: see why in their status, then delete them and run adopt again",
+			maxAttempts, obj.GetKind(), obj.GetNamespace(), base,
 		)
 	}
-	return nil
+	name := attemptName(base, last+1)
+	obj.SetName(name)
+	obj.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
+	obj.SetAnnotations(map[string]string{state.CreatedByAnnotation: a.opts.MigrationID})
+	if err := sc.Client.Create(ctx, obj); err != nil {
+		return "", fmt.Errorf("create %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), name, err)
+	}
+	return name, nil
+}
+
+// failed says whether a Backup or a BackupImport in the state s failed:
+// adopt stops waiting for it, and a re-run replaces it.
+func failed(s string) bool {
+	switch s {
+	case string(backupv1alpha1.BackupStateFailed), string(backupv1alpha1.BackupStateError):
+		return true
+	}
+	return false
+}
+
+// createdByTool says whether the tool created obj: it has both the tool's
+// label and the annotation naming the migration.
+func createdByTool(obj *unstructured.Unstructured) bool {
+	return obj.GetLabels()[state.ManagedByLabel] == state.ManagedBy && obj.GetAnnotations()[state.CreatedByAnnotation] != ""
 }
 
 // waitSucceeded waits for the Backup or BackupImport name to succeed.
@@ -238,12 +289,12 @@ func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk sch
 		}
 		s, _, _ := unstructured.NestedString(obj.Object, "status", "state")
 		msg, _, _ := unstructured.NestedString(obj.Object, "status", "message")
-		switch s {
-		case string(backupv1alpha1.BackupStateSucceeded):
+		switch {
+		case s == string(backupv1alpha1.BackupStateSucceeded):
 			return true, s, nil
-		case string(backupv1alpha1.BackupStateFailed), string(backupv1alpha1.BackupStateError):
-			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s", what, s, msg))
-		case "":
+		case failed(s):
+			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s; run adopt again to take it again", what, s, msg))
+		case s == "":
 			return false, "pending", nil
 		default:
 			return false, s, nil

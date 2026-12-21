@@ -1,0 +1,181 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package adopt
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
+)
+
+// settledCluster is the state of an adopted database whose roll is over.
+type settledCluster struct {
+	instanceGeneration, readyGeneration int64
+	ready                               string
+	crState                             string
+	crGeneration, crObserved            int64
+	sts                                 appsv1.StatefulSetStatus
+	stsGeneration                       int64
+	dep                                 *appsv1.DeploymentStatus
+}
+
+func settled() settledCluster {
+	return settledCluster{
+		instanceGeneration: 2, readyGeneration: 2, ready: "True",
+		crState: crReady, crGeneration: 3, crObserved: 3,
+		sts:           appsv1.StatefulSetStatus{ObservedGeneration: 4, Replicas: 3, UpdatedReplicas: 3, ReadyReplicas: 3},
+		stsGeneration: 4,
+	}
+}
+
+func (s settledCluster) apply(t *testing.T, c client.Client) {
+	t.Helper()
+	ctx := t.Context()
+	in, err := kube.Get(ctx, c, InstanceGVK(), testNS, "orders")
+	require.NoError(t, err)
+	in.SetGeneration(s.instanceGeneration)
+	in.Object["status"] = map[string]any{"conditions": []any{map[string]any{
+		"type": "Ready", "status": s.ready, "reason": "Ready", "observedGeneration": s.readyGeneration,
+		"lastTransitionTime": "2026-12-14T18:00:00Z",
+	}}}
+	require.NoError(t, c.Update(ctx, in))
+
+	cr, err := kube.Get(ctx, c, psmdbGVK, testNS, "orders")
+	require.NoError(t, err)
+	cr.SetGeneration(s.crGeneration)
+	require.NoError(t, unstructured.SetNestedField(cr.Object, s.crState, "status", "state"))
+	require.NoError(t, unstructured.SetNestedField(cr.Object, s.crObserved, "status", "observedGeneration"))
+	require.NoError(t, c.Update(ctx, cr))
+
+	labels := map[string]string{"app.kubernetes.io/instance": "orders"}
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "orders-rs0", Labels: labels, Generation: s.stsGeneration},
+		Spec:       appsv1.StatefulSetSpec{Replicas: new(int32(3))},
+		Status:     s.sts,
+	}
+	require.NoError(t, c.Create(ctx, sts))
+	if s.dep != nil {
+		dep := &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "orders-mongos", Labels: labels, Generation: 1},
+			Spec:       appsv1.DeploymentSpec{Replicas: new(int32(2))},
+			Status:     *s.dep,
+		}
+		require.NoError(t, c.Create(ctx, dep))
+	}
+}
+
+func TestWaitReadyWaitsForTheRoll(t *testing.T) {
+	t.Parallel()
+
+	rolledOut := appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
+	testCases := []struct {
+		name    string
+		mutate  func(s *settledCluster)
+		settled bool
+	}{
+		{name: "settled", mutate: func(*settledCluster) {}, settled: true},
+		{name: "settled with a Deployment", mutate: func(s *settledCluster) { s.dep = &rolledOut }, settled: true},
+		{name: "Instance not Ready", mutate: func(s *settledCluster) { s.ready = "False" }},
+		{name: "Instance Ready for an earlier generation", mutate: func(s *settledCluster) { s.readyGeneration = 1 }},
+		{name: "cluster not ready", mutate: func(s *settledCluster) { s.crState = "initializing" }},
+		{name: "cluster's generation not observed", mutate: func(s *settledCluster) { s.crObserved = 2 }},
+		{name: "StatefulSet rolling", mutate: func(s *settledCluster) { s.sts.UpdatedReplicas = 2 }},
+		{name: "StatefulSet replica not ready", mutate: func(s *settledCluster) { s.sts.ReadyReplicas = 2 }},
+		{name: "StatefulSet's generation not observed", mutate: func(s *settledCluster) { s.sts.ObservedGeneration = 3 }},
+		{name: "Deployment rolling", mutate: func(s *settledCluster) {
+			dep := rolledOut
+			dep.UpdatedReplicas = 1
+			s.dep = &dep
+		}},
+		{name: "Deployment with an old replica", mutate: func(s *settledCluster) {
+			dep := rolledOut
+			dep.Replicas = 3
+			s.dep = &dep
+		}},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase("orders")
+			c := adoptionCluster(t, d)
+			sc, _ := newContext(t, c)
+			require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
+			s := settled()
+			tc.mutate(&s)
+			s.apply(t, c)
+
+			a := &adoption{db: d, opts: testOptions(), res: &Result{}}
+			a.opts.Timeout = 300 * time.Millisecond
+			err := a.waitReady(t.Context(), sc)
+			if tc.settled {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "timed out")
+		})
+	}
+}
+
+func TestSnapshotRefusesAClusterItFindsNothingOf(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		drop func(o client.Object) bool
+		err  string
+	}{
+		{
+			name: "no PVC",
+			drop: func(o client.Object) bool { _, ok := o.(*corev1.PersistentVolumeClaim); return ok },
+			err:  "found no PVC of db-a/orders labelled map[app.kubernetes.io/instance:orders]",
+		},
+		{
+			name: "no pod",
+			drop: func(o client.Object) bool { _, ok := o.(*corev1.Pod); return ok },
+			err:  "found no pod of db-a/orders labelled map[app.kubernetes.io/instance:orders], while the plan counts 1",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase("orders")
+			objs := slices.DeleteFunc(adoptionClusterObjects(d), tc.drop)
+			c := v1test.NewClient(t, nil, objs...)
+			sc, _ := newContext(t, c)
+
+			err := runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance)
+			require.ErrorContains(t, err, tc.err)
+			assert.False(t, instanceExistsIn(t, c), "adoption stops before the point of no return")
+		})
+	}
+}
+
+func instanceExistsIn(t *testing.T, c client.Client) bool {
+	t.Helper()
+	_, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "orders")
+	return err == nil
+}

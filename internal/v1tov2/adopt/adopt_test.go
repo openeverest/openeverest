@@ -422,6 +422,11 @@ func TestCompareSnapshots(t *testing.T) {
 //nolint:ireturn // the fake client is only a client.WithWatch.
 func adoptionCluster(t *testing.T, d *Database) client.WithWatch {
 	t.Helper()
+	return v1test.NewClient(t, nil, adoptionClusterObjects(d)...)
+}
+
+// adoptionClusterObjects returns the objects of adoptionCluster.
+func adoptionClusterObjects(d *Database) []client.Object {
 	name := d.Plan.Name
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: testNS, Name: name + "-rs0-0", UID: "pod-0",
@@ -432,13 +437,14 @@ func adoptionCluster(t *testing.T, d *Database) client.WithWatch {
 		Namespace: testNS, Name: "mongod-data-" + name + "-rs0-0", UID: "pvc-0",
 		Labels: map[string]string{"app.kubernetes.io/instance": name},
 	}}
-	return v1test.NewClient(t, nil,
+	return []client.Object{
 		newCR(name), pod, pvc,
 		secret(name+"-encryption-v1", map[string]string{"encryption-key": "k1"}),
 		secret("everest-secrets-"+name, map[string]string{
 			"MONGODB_DATABASE_ADMIN_USER": "databaseAdmin", "MONGODB_DATABASE_ADMIN_PASSWORD": "s3cret",
 		}),
-	)
+		secret(name+"-ssl", map[string]string{"tls.crt": "cert", "ca.crt": "ca"}),
+	}
 }
 
 func runSteps(t *testing.T, sc *steps.Context, d *Database, res *Result, ids ...string) error {
@@ -524,7 +530,7 @@ func TestAdoptRefuses(t *testing.T) {
 				require.NoError(t, c.Create(t.Context(), in))
 			},
 			step: StepCreateInstance,
-			err:  "an Instance db-a/orders exists that doesn't adopt this database",
+			err:  "an Instance db-a/orders exists that the tool didn't create for this database",
 		},
 		{
 			name: "a cluster another object controls",
@@ -601,23 +607,27 @@ func setInstanceStatus(t *testing.T, c client.Client, name string, status map[st
 func TestVerify(t *testing.T) {
 	t.Parallel()
 
+	// keptCluster is what the provider leaves of a database it took over
+	// as it should: the pin dropped, and the pod replaced.
+	keptCluster := func(t *testing.T, c client.Client) {
+		t.Helper()
+		cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+		require.NoError(t, err)
+		unstructured.RemoveNestedField(cr.Object, "spec", "initImage")
+		require.NoError(t, c.Update(t.Context(), cr))
+		replacePod(t, c)
+	}
 	testCases := []struct {
 		name   string
 		mutate func(t *testing.T, c client.Client)
-		err    string
+		// conn is the password of the connection details; none are
+		// published when it is "-".
+		conn string
+		err  string
 	}{
 		{
-			name: "kept",
-			mutate: func(t *testing.T, c client.Client) {
-				t.Helper()
-				// The provider's apply dropped the pin, and the roll
-				// replaced the pod.
-				cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
-				require.NoError(t, err)
-				unstructured.RemoveNestedField(cr.Object, "spec", "initImage")
-				require.NoError(t, c.Update(t.Context(), cr))
-				replacePod(t, c)
-			},
+			name:   "kept",
+			mutate: keptCluster,
 		},
 		{
 			name: "a credential changed",
@@ -635,6 +645,51 @@ func TestVerify(t *testing.T) {
 			mutate: func(*testing.T, client.Client) {},
 			err:    "the init image switch pinned is still set (/spec/initImage: " + pinnedInit + ")",
 		},
+		{
+			name:   "connection details with another password",
+			mutate: keptCluster,
+			conn:   "not-the-database's",
+			err:    `the password of user "databaseAdmin" in the connection details orders-conn is none of the database's credentials`,
+		},
+		{
+			name:   "no connection details",
+			mutate: keptCluster,
+			conn:   "-",
+			err:    "the Instance published no connection details within",
+		},
+		{
+			name: "a PVC re-created",
+			mutate: func(t *testing.T, c client.Client) {
+				t.Helper()
+				keptCluster(t, c)
+				pvc := &corev1.PersistentVolumeClaim{}
+				require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "mongod-data-orders-rs0-0"}, pvc))
+				require.NoError(t, c.Delete(t.Context(), pvc))
+				pvc.ResourceVersion, pvc.UID = "", "pvc-0-new"
+				require.NoError(t, c.Create(t.Context(), pvc))
+			},
+			err: "PVC mongod-data-orders-rs0-0 was re-created (uid pvc-0-new, was pvc-0)",
+		},
+		{
+			name: "no pod runs",
+			mutate: func(t *testing.T, c client.Client) {
+				t.Helper()
+				keptCluster(t, c)
+				pod := &corev1.Pod{}
+				require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "orders-rs0-0"}, pod))
+				require.NoError(t, c.Delete(t.Context(), pod))
+			},
+			err: "no pod of db-a/orders runs",
+		},
+		{
+			name: "a TLS certificate renewed",
+			mutate: func(t *testing.T, c client.Client) {
+				t.Helper()
+				keptCluster(t, c)
+				require.NoError(t, c.Update(t.Context(), secret("orders-ssl", map[string]string{"tls.crt": "new", "ca.crt": "ca"})))
+			},
+			err: "Secret orders-ssl has another tls.crt (a TLS certificate: a renewed one, as cert-manager makes, loses no data",
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -644,11 +699,16 @@ func TestVerify(t *testing.T) {
 			sc, out := newContext(t, c)
 			require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
 			conn := secret("orders-conn", map[string]string{"username": "databaseAdmin", "password": "s3cret"})
-			if tc.err != "" && tc.name == "a credential changed" {
+			switch {
+			case tc.name == "a credential changed":
 				conn.Data["password"] = []byte("new")
+			case tc.conn != "" && tc.conn != "-":
+				conn.Data["password"] = []byte(tc.conn)
 			}
-			require.NoError(t, c.Create(t.Context(), conn))
-			setInstanceStatus(t, c, "orders", map[string]any{"connectionSecretRef": map[string]any{"name": "orders-conn"}})
+			if tc.conn != "-" {
+				require.NoError(t, c.Create(t.Context(), conn))
+				setInstanceStatus(t, c, "orders", map[string]any{"connectionSecretRef": map[string]any{"name": "orders-conn"}})
+			}
 			tc.mutate(t, c)
 
 			res := &Result{}
@@ -726,6 +786,13 @@ func TestBackupAndImport(t *testing.T) {
 // complete marks every Backup and BackupImport of c Succeeded, until done.
 func complete(t *testing.T, c client.Client, done chan struct{}) {
 	t.Helper()
+	settle(t, c, done, "Succeeded")
+}
+
+// settle sets the state of every new Backup and BackupImport of c to s,
+// until done.
+func settle(t *testing.T, c client.Client, done chan struct{}, s string) {
+	t.Helper()
 	ctx := context.Background()
 	for {
 		select {
@@ -739,8 +806,8 @@ func complete(t *testing.T, c client.Client, done chan struct{}) {
 				continue
 			}
 			for i := range l {
-				if s, _, _ := unstructured.NestedString(l[i].Object, "status", "state"); s == "" {
-					l[i].Object["status"] = map[string]any{"state": "Succeeded"}
+				if have, _, _ := unstructured.NestedString(l[i].Object, "status", "state"); have == "" {
+					l[i].Object["status"] = map[string]any{"state": s}
 					_ = c.Update(ctx, &l[i])
 				}
 			}

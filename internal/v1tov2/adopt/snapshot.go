@@ -37,6 +37,9 @@ func (a *adoption) snapshot(ctx context.Context, sc *steps.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := a.db.checkSnapshot(s); err != nil {
+		return err
+	}
 	kept, err := state.SaveSnapshot(ctx, sc.Client, a.opts.SystemNamespace, s)
 	if err != nil {
 		return err
@@ -50,6 +53,24 @@ func (a *adoption) snapshot(ctx context.Context, sc *steps.Context) error {
 		secrets += len(keys)
 	}
 	sc.Out.Actionf("%s (uid %s), %d PVCs, %d pods, %d credential keys", kept.CR.Kind, kept.CR.UID, len(kept.PVCs), len(kept.Pods), secrets)
+	return nil
+}
+
+// checkSnapshot returns an error when s found no PVC of the database, or
+// no pod of one the plan counts pods of: verify would then compare empty
+// sets and find nothing changed.
+func (d *Database) checkSnapshot(s *state.Snapshot) error {
+	sel := selector(d.Engine(), d.Plan.Name)
+	if len(s.PVCs) == 0 {
+		return fmt.Errorf("found no PVC of %s labelled %v, so the tool couldn't check its volumes are kept: "+
+			"check the labels of its PVCs, and report it", d.Key(), sel,
+		)
+	}
+	if len(s.Pods) == 0 && d.Plan.Restarts.Pods > 0 {
+		return fmt.Errorf("found no pod of %s labelled %v, while the plan counts %d: "+
+			"wait for its pods to run, then run adopt again", d.Key(), sel, d.Plan.Restarts.Pods,
+		)
+	}
 	return nil
 }
 

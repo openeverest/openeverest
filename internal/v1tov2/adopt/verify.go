@@ -50,6 +50,9 @@ func (a *adoption) verify(ctx context.Context, sc *steps.Context) error {
 		return err
 	}
 	c := compareSnapshots(before, after)
+	if len(after.Pods) == 0 && len(before.Pods) > 0 {
+		c.problems = append(c.problems, fmt.Sprintf("no pod of %s runs", a.db.Key()))
+	}
 	a.res.ReplacedPods, a.res.RestartedPods = c.replaced, c.restarted
 	a.res.Notes = append(a.res.Notes, c.notes...)
 	problems := c.problems
@@ -165,12 +168,16 @@ func (c *comparison) compareSecret(name string, before map[string]string, after 
 		c.problems = append(c.problems, fmt.Sprintf("Secret %s is gone", name))
 		return
 	}
+	tls := ""
+	if isTLS(before) {
+		tls = tlsNote
+	}
 	for _, k := range slices.Sorted(maps.Keys(before)) {
 		switch h, ok := keys[k]; {
 		case !ok:
-			c.problems = append(c.problems, fmt.Sprintf("Secret %s lost key %s", name, k))
+			c.problems = append(c.problems, fmt.Sprintf("Secret %s lost key %s%s", name, k, tls))
 		case h != before[k]:
-			c.problems = append(c.problems, fmt.Sprintf("Secret %s has another %s", name, k))
+			c.problems = append(c.problems, fmt.Sprintf("Secret %s has another %s%s", name, k, tls))
 		}
 	}
 	var added []string
@@ -183,6 +190,18 @@ func (c *comparison) compareSecret(name string, before map[string]string, after 
 		slices.Sort(added)
 		c.notes = append(c.notes, fmt.Sprintf("the operator added keys to Secret %s: %s", name, strings.Join(added, ", ")))
 	}
+}
+
+// tlsNote explains a change of a TLS Secret.
+const tlsNote = " (a TLS certificate: a renewed one, as cert-manager makes, loses no data, " +
+	"but the clients that trust the old CA can't connect until they get the new one)"
+
+// isTLS reports whether the Secret whose key hashes are keys holds a TLS
+// certificate.
+func isTLS(keys map[string]string) bool {
+	_, crt := keys[corev1.TLSCertKey]
+	_, ca := keys["ca.crt"]
+	return crt || ca
 }
 
 // comparePods records the pods replaced or restarted since before.
@@ -208,7 +227,8 @@ func (c *comparison) comparePods(before, after []state.PodRecord) {
 
 // checkConnection checks that the connection details the Instance
 // publishes hold a credential of the database. An Instance that publishes
-// none in time only gets a note: Ready doesn't wait for them.
+// none in time is a problem: a client of the adopted database couldn't
+// connect through them.
 func (a *adoption) checkConnection(ctx context.Context, sc *steps.Context, before *state.Snapshot) ([]string, error) {
 	var name string
 	err := steps.WaitFor(ctx, sc, "the connection details of "+a.db.Key(), a.opts.ConnectionTimeout, a.opts.Poll,
@@ -222,11 +242,14 @@ func (a *adoption) checkConnection(ctx context.Context, sc *steps.Context, befor
 		},
 	)
 	if name == "" {
-		a.res.notef("the Instance published no connection details within %s: %v", a.opts.ConnectionTimeout, err)
-		return nil, nil
+		return []string{fmt.Sprintf("the Instance published no connection details within %s (%v)", a.opts.ConnectionTimeout, err)}, nil
 	}
 	conn := &corev1.Secret{}
-	if err := sc.Client.Get(ctx, types.NamespacedName{Namespace: a.db.Plan.Namespace, Name: name}, conn); err != nil {
+	err = sc.Client.Get(ctx, types.NamespacedName{Namespace: a.db.Plan.Namespace, Name: name}, conn)
+	if apierrors.IsNotFound(err) {
+		return []string{fmt.Sprintf("the connection details %s the Instance names don't exist", name)}, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("read the connection details %s/%s: %w", a.db.Plan.Namespace, name, err)
 	}
 	user, password := string(conn.Data["username"]), conn.Data["password"]

@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -103,14 +104,62 @@ func (a *adoption) ours(ctx context.Context, sc *steps.Context) (*unstructured.U
 	if err != nil {
 		return nil, fmt.Errorf("read the Instance %s: %w", a.db.Key(), err)
 	}
-	want := a.db.Instance.GetAnnotations()[instance.AnnotationAdoptedFromUID]
-	if got := in.GetAnnotations()[instance.AnnotationAdoptedFromUID]; got == "" || got != want {
-		return nil, fmt.Errorf("an Instance %s exists that doesn't adopt this database (annotation %s is %q, not %q): "+
-			"rename or delete it, then run adopt again",
-			a.db.Key(), instance.AnnotationAdoptedFromUID, got, want,
-		)
+	if err := a.db.checkOurs(in); err != nil {
+		return nil, err
 	}
 	return in, nil
+}
+
+// checkOurs returns an error unless the Instance in adopts the
+// DatabaseCluster d's planned Instance does: the tool created it for d.
+func (d *Database) checkOurs(in *unstructured.Unstructured) error {
+	want := d.Instance.GetAnnotations()[instance.AnnotationAdoptedFromUID]
+	if got := in.GetAnnotations()[instance.AnnotationAdoptedFromUID]; got == "" || got != want {
+		return fmt.Errorf("an Instance %s exists that the tool didn't create for this database (annotation %s is %q, not %q): "+
+			"adopt never takes over an Instance it didn't create. Rename or delete it, then run adopt again",
+			d.Key(), instance.AnnotationAdoptedFromUID, got, want,
+		)
+	}
+	return nil
+}
+
+// checkHandoverList returns an error unless the plan's handover list holds
+// the Percona custom resource of d: without it, the Instance would never
+// control the cluster.
+func (d *Database) checkHandoverList() error {
+	crGVK, err := d.crGVK()
+	if err != nil {
+		return err
+	}
+	for _, ref := range d.Plan.Handover {
+		if ref.GroupVersionKind().GroupKind() == crGVK.GroupKind() && ref.Name == d.Plan.Name {
+			return nil
+		}
+	}
+	return fmt.Errorf("the plan's handover list doesn't hold the %s %s: run plan again", crGVK.Kind, d.Key())
+}
+
+// changed reports whether err is the failure of a patch whose test ops
+// failed: the object changed since it was read.
+func changed(err error) bool {
+	return apierrors.IsInvalid(err) || apierrors.IsConflict(err)
+}
+
+// handoverBackoff is the pause before the second attempt at a handover
+// patch; each attempt after waits longer, so that the attempts span more
+// than one reconcile of the operator.
+//
+//nolint:gochecknoglobals // a variable so that tests can shorten it.
+var handoverBackoff = 200 * time.Millisecond
+
+// retryPause waits before the attempt after attempt.
+func retryPause(ctx context.Context, attempt int) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Duration(attempt) * handoverBackoff):
+		return nil
+	}
 }
 
 func providerOf(in *unstructured.Unstructured) string {
@@ -141,6 +190,9 @@ func (a *adoption) handover(ctx context.Context, sc *steps.Context) error {
 	}
 	crGVK, err := a.db.crGVK()
 	if err != nil {
+		return err
+	}
+	if err := a.db.checkHandoverList(); err != nil {
 		return err
 	}
 	for _, ref := range a.db.Plan.Handover {
@@ -185,7 +237,10 @@ func (a *adoption) handOver(ctx context.Context, sc *steps.Context, in *unstruct
 			return nil
 		}
 		// The object changed since it was read: the test ops failed.
-		if (apierrors.IsInvalid(err) || apierrors.IsConflict(err)) && attempt < handoverAttempts {
+		if changed(err) && attempt < handoverAttempts {
+			if err := retryPause(ctx, attempt); err != nil {
+				return err
+			}
 			continue
 		}
 		return fmt.Errorf("hand %s over: %w", ref, err)
