@@ -50,7 +50,7 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 
 Every lane runs `.github/workflows/v1-to-v2-e2e-run.yml`. It writes a job summary with a row per test and subtest (`cmd/e2e-summary` renders `go test -json`) and uploads the artifacts, which include the cluster diagnostics when a lane fails.
 
-The drift check (`drift/`) needs no cluster: it fails when the newest v1 release on GitHub is missing from the tool's `providers.DefaultV1Releases`, or when the operator an engine's newest provider release bundles is further from the operator the newest v1 line installs than `allowedMinorSkew` allows. It runs the tool's own selection, so the rules live in one place.
+The drift check (`drift/`) needs no cluster: it fails when the newest v1 release on GitHub is missing from the tool's `providers.DefaultV1Releases`, or when the operator an engine's newest provider release bundles is further from the operator the newest v1 line installs than the tool allows (`providers.DefaultOperatorMinorSkew`). It runs the tool's own selection, so the rules live in one place.
 
 ## Layout
 

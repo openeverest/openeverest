@@ -183,5 +183,10 @@ func newTool(t *testing.T) *framework.Tool {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatalf("create the work directory: %v", err)
 	}
-	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs}
+	var args []string
+	// TODO(#3997): drop once the tool finds the v1 release itself.
+	if installation.V1.Source == framework.SourceEverestctl {
+		args = append(args, "--release", installation.V1.ReleaseName())
+	}
+	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: append(args, cfg.ToolArgs...)}
 }

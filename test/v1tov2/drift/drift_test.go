@@ -43,14 +43,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
-// allowedMinorSkew is how many operator minors a provider release may be
-// ahead of v1, per engine: 0 means the same minor, at the same patch or
-// later. It follows the tool's policy (D1 allows one for PSMDB once its e2e
-// lane is green); keep the two in step.
-//
-//nolint:gochecknoglobals // a constant, which Go can't declare of a map.
-var allowedMinorSkew = map[providers.Extension]uint64{}
-
 // engines are the extensions with an operator to compare.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a slice.
@@ -128,7 +120,8 @@ func TestNewestV1OperatorsMatchProviders(t *testing.T) {
 
 // checkSkew reports whether the provider's operator is too far from v1's.
 func checkSkew(e providers.Extension, v1, provider semver.Version) error {
-	allowed := allowedMinorSkew[e]
+	// The skew the tool allows: rule 2 of its selection.
+	allowed := uint64(max(providers.DefaultOperatorMinorSkew()[e], 0))
 	switch {
 	case provider.Major != v1.Major:
 		return fmt.Errorf("the provider bundles operator %s, another major than v1's %s", provider, v1)
