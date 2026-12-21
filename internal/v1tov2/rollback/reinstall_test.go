@@ -16,6 +16,7 @@ package rollback
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -353,4 +354,24 @@ func TestRemovePinsOwnership(t *testing.T) {
 	for _, mf := range cm.ManagedFields {
 		assert.NotEqual(t, "provider-percona-xtradb-cluster", mf.Manager, "the provider still owns %s", mf.FieldsV1)
 	}
+}
+
+// TestWaitNamespacesDeleted: the reinstall waits while a namespace the
+// release renders objects in is being deleted, and not otherwise.
+func TestWaitNamespacesDeleted(t *testing.T) {
+	t.Parallel()
+
+	_, rel := dbNamespaceRecord(t)
+	now := metav1.Now()
+	terminating := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: rel.Namespace, DeletionTimestamp: &now, Finalizers: []string{"kubernetes"}}}
+
+	f := newFixture(t, nil)
+	require.NoError(t, waitNamespacesDeleted(t.Context(), f.sc, rel), "nothing is being deleted")
+
+	f = newFixture(t, nil, terminating)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err := waitNamespacesDeleted(ctx, f.sc, rel)
+	require.Error(t, err)
+	assert.Contains(t, f.out.String(), "the namespaces "+rel.Namespace+" to finish terminating")
 }

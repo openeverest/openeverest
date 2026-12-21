@@ -24,6 +24,7 @@ import (
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/postrender"
 	"helm.sh/helm/v3/pkg/release"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -197,6 +198,9 @@ func (r *rollback) reinstallRelease(ctx context.Context, sc *steps.Context, h He
 		Timeout:       r.o.installTimeout(),
 	}
 	src := helmx.ChartSource{Chart: ch}
+	if err := waitNamespacesDeleted(ctx, sc, rel); err != nil {
+		return err
+	}
 	switch {
 	case last == nil:
 		res, err := h.Install(ctx, src, opts)
@@ -289,4 +293,49 @@ func summarize(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:most], ", "), len(names)-most)
+}
+
+// waitNamespacesDeleted waits for the namespaces that rel renders, or
+// renders objects in, to be gone when they are being deleted: switch's
+// remove-v1-release deletes everest-olm and everest-monitoring, and Helm
+// can create neither them nor what goes in them until they are.
+func waitNamespacesDeleted(ctx context.Context, sc *steps.Context, rel *release.Release) error {
+	objs, err := helmx.DecodeManifest(rel.Manifest)
+	if err != nil {
+		return fmt.Errorf("decode the manifest of %s/%s: %w", rel.Namespace, rel.Name, err)
+	}
+	var names []string
+	for _, o := range objs {
+		ns := o.GetNamespace()
+		if o.GetKind() == "Namespace" && o.GetAPIVersion() == "v1" {
+			ns = o.GetName()
+		}
+		if ns != "" && !slices.Contains(names, ns) {
+			names = append(names, ns)
+		}
+	}
+	slices.Sort(names)
+	terminating := func(ctx context.Context) ([]string, error) {
+		var out []string
+		for _, name := range names {
+			ns := &corev1.Namespace{}
+			err := sc.Client.Get(ctx, types.NamespacedName{Name: name}, ns)
+			if ignoreGone(err) != nil {
+				return nil, fmt.Errorf("read the namespace %s: %w", name, err)
+			}
+			if err == nil && ns.DeletionTimestamp != nil {
+				out = append(out, name)
+			}
+		}
+		return out, nil
+	}
+	left, err := terminating(ctx)
+	if err != nil || len(left) == 0 {
+		return err
+	}
+	what := fmt.Sprintf("the namespaces %s to finish terminating", strings.Join(left, ", "))
+	return steps.WaitFor(ctx, sc, what, namespaceTimeout, poll, func(ctx context.Context) (bool, string, error) {
+		left, err := terminating(ctx)
+		return len(left) == 0, strings.Join(left, ", "), err
+	})
 }

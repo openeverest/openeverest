@@ -70,6 +70,8 @@ const (
 	// csvTimeout bounds the wait for OLM to install each DB namespace's
 	// operators again.
 	csvTimeout = 10 * time.Minute
+	// namespaceTimeout bounds the wait for a namespace being deleted.
+	namespaceTimeout = 5 * time.Minute
 	// poll is the interval of the waits.
 	poll = 2 * time.Second
 )
