@@ -154,66 +154,82 @@ func testOptions() Options {
 func TestHandoverOps(t *testing.T) {
 	t.Parallel()
 
-	in := newDatabase("orders").Instance.DeepCopy()
-	in.SetUID("instance-uid")
 	cr := newCR("orders")
 	cr.SetResourceVersion("42")
+	const owner = `{"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",` +
+		`"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}`
+	const guards = `{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
+		{"op":"test","path":"/metadata/resourceVersion","value":"42"},`
+	monitor := func(d *Database) {
+		require.NoError(t, unstructured.SetNestedSlice(d.Instance.Object, []any{map[string]any{"name": "pmm"}}, "spec", "monitoring", "destinations"))
+	}
 
 	testCases := []struct {
 		name   string
-		mutate func(cr, in *unstructured.Unstructured)
+		mutate func(cr *unstructured.Unstructured, d *Database)
 		strip  []string
 		want   string
 	}{
 		{
-			name:  "strips what is set, turns PMM off, and adds the controller",
+			name:  "strips what is set, turns PMM off for an unmonitored Instance, and adds the controller",
 			strip: []string{"/spec/backup/pitr", "/spec/notThere", "/spec/backup/storages"},
-			want: `[
-				{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
-				{"op":"test","path":"/metadata/resourceVersion","value":"42"},
+			want: `[` + guards + `
 				{"op":"remove","path":"/spec/backup/storages"},
 				{"op":"remove","path":"/spec/backup/pitr"},
 				{"op":"replace","path":"/spec/pmm/enabled","value":false},
-				{"op":"add","path":"/metadata/ownerReferences","value":[{
-					"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",
-					"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}]}
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
+			]`,
+		},
+		{
+			name: "turns PMM off with nothing to strip, as for PG",
+			want: `[` + guards + `
+				{"op":"replace","path":"/spec/pmm/enabled","value":false},
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
 			]`,
 		},
 		{
 			name: "keeps PMM of a monitored Instance, and appends to the owner references",
-			mutate: func(cr, in *unstructured.Unstructured) {
-				require.NoError(t, unstructured.SetNestedSlice(in.Object, []any{map[string]any{"name": "pmm"}}, "spec", "monitoring", "destinations"))
+			mutate: func(cr *unstructured.Unstructured, d *Database) {
+				monitor(d)
 				cr.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "v1", Kind: "ConfigMap", Name: "x", UID: "x"}})
 			},
-			want: `[
-				{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
-				{"op":"test","path":"/metadata/resourceVersion","value":"42"},
-				{"op":"add","path":"/metadata/ownerReferences/-","value":{
-					"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",
-					"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}}
+			want: `[` + guards + `
+				{"op":"add","path":"/metadata/ownerReferences/-","value":` + owner + `}
 			]`,
 		},
 		{
-			name:  "doesn't turn off PMM the plan strips",
-			strip: []string{"/spec/pmm"},
-			want: `[
-				{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
-				{"op":"test","path":"/metadata/resourceVersion","value":"42"},
-				{"op":"remove","path":"/spec/pmm"},
-				{"op":"add","path":"/metadata/ownerReferences","value":[{
-					"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",
-					"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}]}
+			name: "turns PMM off when the plan drops the database's monitoring",
+			mutate: func(_ *unstructured.Unstructured, d *Database) {
+				monitor(d)
+				d.Plan.Dropped = []planfile.Note{{
+					Object: "DatabaseCluster db-a/orders", Field: "spec.monitoring.monitoringConfigName", Message: "PMM 2 isn't supported",
+				}}
+			},
+			want: `[` + guards + `
+				{"op":"replace","path":"/spec/pmm/enabled","value":false},
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
+			]`,
+		},
+		{
+			name: "leaves PMM that is off",
+			mutate: func(cr *unstructured.Unstructured, _ *Database) {
+				require.NoError(t, unstructured.SetNestedField(cr.Object, false, "spec", "pmm", "enabled"))
+			},
+			want: `[` + guards + `
+				{"op":"add","path":"/metadata/ownerReferences","value":[` + owner + `]}
 			]`,
 		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			cr, in := cr.DeepCopy(), in.DeepCopy()
+			cr := cr.DeepCopy()
+			d := newDatabase("orders")
+			d.Instance.SetUID("instance-uid")
 			if tc.mutate != nil {
-				tc.mutate(cr, in)
+				tc.mutate(cr, d)
 			}
-			ops, _ := handoverOps(cr, in, tc.strip)
+			ops, _ := handoverOps(cr, d.Instance, tc.strip, d.pmmOff())
 			got, err := json.Marshal(ops)
 			require.NoError(t, err)
 			assert.JSONEq(t, tc.want, string(got))
@@ -758,8 +774,9 @@ func TestDatabasesSmallestFirst(t *testing.T) {
 	assert.ErrorContains(t, err, "the plan has no Instance for db-a/small")
 }
 
-// pgDatabase returns a PG database whose plan strips only /spec/pmm, as
-// plan does for PG: the CRD requires the pgBackRest repos, so v1's stay.
+// pgDatabase returns an unmonitored PG database whose plan strips nothing,
+// as plan does for PG: the CRD requires the pgBackRest repos, so v1's
+// stay.
 func pgDatabase(t *testing.T) (*Database, *unstructured.Unstructured) {
 	t.Helper()
 	gvk, ok := inventory.EnginePostgreSQL.PerconaGVK()
@@ -780,7 +797,7 @@ func pgDatabase(t *testing.T) (*Database, *unstructured.Unstructured) {
 	d := newDatabase("pg")
 	d.Plan.Engine = string(inventory.EnginePostgreSQL)
 	d.Plan.Handover = []kube.ObjRef{kube.RefOf(cr)}
-	d.Plan.StripPaths = []string{"/spec/pmm"}
+	d.Plan.StripPaths = nil
 	d.Plan.InitImagePin = nil
 	d.Copies = nil
 	return d, cr
@@ -805,10 +822,10 @@ func TestAdmissionDryRunsTheHandover(t *testing.T) {
 		strip []string
 		err   string
 	}{
-		{name: "v1's repos stay, PMM goes", strip: []string{"/spec/pmm"}},
+		{name: "v1's repos stay, PMM goes off"},
 		{
 			name:  "a plan that strips the repos",
-			strip: []string{"/spec/pmm", "/spec/backups/pgbackrest/repos"},
+			strip: []string{"/spec/backups/pgbackrest/repos"},
 			err:   "db-a/pg: the handover of PerconaPGCluster db-a/pg is refused: PerconaPGCluster.pgv2.percona.com \"pg\" is invalid",
 		},
 	}
@@ -853,8 +870,9 @@ func TestAdmissionDryRunsTheHandover(t *testing.T) {
 				require.NotNil(t, admitted, "the handover is submitted as a dry run")
 				repos, _, _ := unstructured.NestedSlice(admitted.Object, "spec", "backups", "pgbackrest", "repos")
 				assert.Len(t, repos, 1, "v1's repos stay")
-				_, has, _ := unstructured.NestedMap(admitted.Object, "spec", "pmm")
-				assert.False(t, has, "/spec/pmm is stripped in the handover patch")
+				enabled, has, _ := unstructured.NestedBool(admitted.Object, "spec", "pmm", "enabled")
+				assert.True(t, has)
+				assert.False(t, enabled, "PMM goes off in the handover patch")
 				owner := metav1.GetControllerOf(admitted)
 				require.NotNil(t, owner)
 				assert.Equal(t, "Instance", owner.Kind)
