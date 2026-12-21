@@ -31,6 +31,7 @@ import (
 	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -90,7 +91,7 @@ func (s *switcher) renderV2(ctx context.Context, sc *steps.Context, l *state.Led
 	if err != nil {
 		return nil, err
 	}
-	values, _ := coreValues(v1)
+	values, _ := platform.CoreValues(v1)
 	r, err := newRenderer(sc)
 	if err != nil {
 		return nil, err

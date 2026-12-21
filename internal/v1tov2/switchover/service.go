@@ -42,7 +42,7 @@ const kindService = "Service"
 // values give it: v2's chart names it alike, from the same value, which
 // switch carries over.
 func serverServiceName(v1 map[string]any) string {
-	if name, _ := lookup(v1, []string{keyServer, "service", "name"}); name != nil {
+	if name := lookup(v1, []string{keyServer, "service", "name"}); name != nil {
 		if s, ok := name.(string); ok && s != "" {
 			return s
 		}

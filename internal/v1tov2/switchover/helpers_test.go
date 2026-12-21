@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
@@ -100,7 +101,10 @@ func TestCoreValues(t *testing.T) {
 		"dbNamespace": map[string]any{"enabled": false},
 		"olm":         map[string]any{"install": true},
 	}
-	got, dropped := coreValues(v1)
+	// switch installs with platform.CoreValues, and plan notes what
+	// platform.DroppedValues leaves out: one list, so switch carries
+	// exactly what plan says it carries.
+	got, dropped := platform.CoreValues(v1)
 	assert.Equal(t, map[string]any{
 		"server": map[string]any{
 			"tls":     map[string]any{"enabled": true, "secret": map[string]any{"name": "my-tls"}},
@@ -111,6 +115,11 @@ func TestCoreValues(t *testing.T) {
 	}, got,
 	)
 	assert.Equal(t, []string{"dbNamespace.enabled", "olm.install", "server.image"}, dropped)
+	planned := make([]string, 0, len(dropped))
+	for _, n := range platform.DroppedValues("everest-system/everest", v1) {
+		planned = append(planned, n.Field)
+	}
+	assert.Equal(t, dropped, planned, "switch drops what plan says it drops")
 
 	on, name := serverTLS(v1)
 	assert.True(t, on)

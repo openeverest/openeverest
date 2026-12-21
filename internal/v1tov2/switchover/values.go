@@ -20,11 +20,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"helm.sh/helm/v3/pkg/chartutil"
 	corev1 "k8s.io/api/core/v1"
@@ -124,64 +121,12 @@ const (
 	keyTLS    = "tls"
 )
 
-// carriedValues are the values of the v1 chart that the v2 chart has
-// under the same keys and meaning, and that switch carries over: how the
-// server is exposed and run. The platform objects carry the accounts, the
-// JWT key, the RBAC policy and OIDC over, rather than values.
-func carriedValues() [][]string {
-	return [][]string{
-		{keyServer, keyTLS},
-		{keyServer, "service"},
-		{keyServer, "resources"},
-		{keyServer, "env"},
-		{keyServer, "apiRequestsRateLimit"},
-		{keyServer, "nodeSelector"},
-		{keyServer, "tolerations"},
-		{keyServer, "affinity"},
-		{keyServer, "topologySpreadConstraints"},
-		{"ingress"},
-		{"compatibility"},
-		{"versionMetadataURL"},
-	}
-}
-
-// coreValues returns the values to install the v2 core chart with, from
-// the values v1 was installed with, and the v1 values it leaves out.
-func coreValues(v1 map[string]any) (map[string]any, []string) {
-	out := make(map[string]any)
-	for _, path := range carriedValues() {
-		v, ok := lookup(v1, path)
-		if !ok {
-			continue
-		}
-		set(out, path, v)
-	}
-	// v1's telemetry is a switch, v2's an object.
-	if t, ok := v1["telemetry"].(bool); ok {
-		set(out, []string{"telemetry", "enabled"}, t)
-	}
-	var dropped []string
-	walk(v1, nil, func(path []string) {
-		for _, c := range carriedValues() {
-			if hasPrefix(path, c) {
-				return
-			}
-		}
-		if len(path) == 1 && path[0] == "telemetry" {
-			return
-		}
-		dropped = append(dropped, joinPath(path))
-	})
-	slices.Sort(dropped)
-	return out, dropped
-}
-
 // serverTLS returns whether v1 serves HTTPS, and the name of its
 // certificate's Secret.
 func serverTLS(v1 map[string]any) (bool, string) {
-	enabled, _ := lookup(v1, []string{keyServer, keyTLS, "enabled"})
+	enabled := lookup(v1, []string{keyServer, keyTLS, "enabled"})
 	on, _ := enabled.(bool)
-	name, _ := lookup(v1, []string{keyServer, keyTLS, "secret", "name"})
+	name := lookup(v1, []string{keyServer, keyTLS, "secret", "name"})
 	s, _ := name.(string)
 	if s == "" {
 		s = platform.DefaultServerTLSSecretName
@@ -192,23 +137,24 @@ func serverTLS(v1 map[string]any) (bool, string) {
 // certificateCreated reports whether v1's chart created the server's
 // certificate with cert-manager.
 func certificateCreated(v1 map[string]any) bool {
-	create, _ := lookup(v1, []string{keyServer, keyTLS, "certificate", "create"})
+	create := lookup(v1, []string{keyServer, keyTLS, "certificate", "create"})
 	on, _ := create.(bool)
 	return on
 }
 
-func lookup(m map[string]any, path []string) (any, bool) {
+// lookup returns the value at path in m, nil if there is none.
+func lookup(m map[string]any, path []string) any {
 	var cur any = m
 	for _, p := range path {
 		mm, ok := asMap(cur)
 		if !ok {
-			return nil, false
+			return nil
 		}
 		if cur, ok = mm[p]; !ok {
-			return nil, false
+			return nil
 		}
 	}
-	return cur, true
+	return cur
 }
 
 func asMap(v any) (map[string]any, bool) {
@@ -220,37 +166,4 @@ func asMap(v any) (map[string]any, bool) {
 	default:
 		return nil, false
 	}
-}
-
-func set(m map[string]any, path []string, v any) {
-	for _, p := range path[:len(path)-1] {
-		next, ok := m[p].(map[string]any)
-		if !ok {
-			next = make(map[string]any)
-			m[p] = next
-		}
-		m = next
-	}
-	m[path[len(path)-1]] = v
-}
-
-// walk calls f with the path of each leaf of m; an object is a leaf when
-// it is empty.
-func walk(m map[string]any, prefix []string, f func([]string)) {
-	for _, k := range slices.Sorted(maps.Keys(m)) {
-		path := append(slices.Clone(prefix), k)
-		if child, ok := asMap(m[k]); ok && len(child) > 0 {
-			walk(child, path, f)
-			continue
-		}
-		f(path)
-	}
-}
-
-func hasPrefix(path, prefix []string) bool {
-	return len(path) >= len(prefix) && slices.Equal(path[:len(prefix)], prefix)
-}
-
-func joinPath(path []string) string {
-	return strings.Join(path, ".")
 }

@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/platform"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
@@ -164,7 +165,7 @@ func (s *switcher) installCore(ctx context.Context, sc *steps.Context) error {
 	if err != nil {
 		return err
 	}
-	values, dropped := coreValues(v1)
+	values, dropped := platform.CoreValues(v1)
 	if len(dropped) > 0 {
 		sc.Out.Actionf("v1 values v2 doesn't take: %s", strings.Join(dropped, ", "))
 	}
