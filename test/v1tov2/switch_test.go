@@ -74,7 +74,9 @@ func TestSwitch(t *testing.T) {
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestSwitchInterrupted(t *testing.T) {
 	framework.Lane(t, cfg, framework.LaneSwitchInterrupted)
-	testSwitch(t, ledger.SwitchSteps())
+	// Not after the last: the final run must have a step to resume.
+	all := ledger.SwitchSteps()
+	testSwitch(t, all[:len(all)-1])
 }
 
 // testSwitch prepares the migration, then switches, crashing after each
@@ -206,6 +208,14 @@ func switchChanges() []framework.Allow {
 		{Group: "rbac.authorization.k8s.io", Kind: "ClusterRole*", Why: "v1's and OLM's go, v2's and the providers' come"},
 		{Group: "operators.coreos.com", Why: "OLM and the operators it installed go"},
 		{Group: "*.openeverest.io", Changes: []framework.Change{framework.Created}, Why: "v2's objects: Providers, storages, monitoring destinations"},
+		{
+			Group: ledger.V1Group, Parts: []string{framework.PartFinalizers, framework.PartOwnerReferences},
+			Why: "detach and owner-audit: v1's objects, cluster-scoped ones too, stay until finalize, without v1's finalizers",
+		},
+		{
+			Group: "networking.k8s.io", Kind: "IPAddress", Changes: []framework.Change{framework.Created, framework.Deleted},
+			Why: "the cluster IPs of the Services that go and come; the databases' keep theirs (KeptAll)",
+		},
 	}...)
 	for _, ns := range v1Namespaces {
 		allow = append(allow,
@@ -217,12 +227,8 @@ func switchChanges() []framework.Allow {
 		allow = append(allow,
 			framework.Allow{Kind: "Namespace", Name: ns, Parts: []string{framework.PartLabels, framework.PartAnnotations}, Why: "disowned from v1's release"},
 			framework.Allow{
-				Group: ledger.V1Group, Namespace: ns, Parts: []string{framework.PartFinalizers, framework.PartOwnerReferences},
-				Why: "detach and owner-audit: v1's objects stay until finalize, without v1's finalizers",
-			},
-			framework.Allow{
-				Kind: "Secret", Namespace: ns, Parts: []string{framework.PartLabels, framework.PartOwnerReferences},
-				Why: "owner-audit: the credentials get v2's labels, and lose their owner references to v1's objects",
+				Kind: "Secret", Namespace: ns, Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartOwnerReferences},
+				Why: "owner-audit: the credentials get v2's labels and annotations, and lose their owner references to v1's objects",
 			},
 			framework.Allow{
 				Kind: "Secret", Namespace: ns, Name: "sh.helm.release.v1.*", Changes: []framework.Change{framework.Deleted},
@@ -234,7 +240,10 @@ func switchChanges() []framework.Allow {
 				Why: "v1's and OLM's go, v2's come",
 			},
 			framework.Allow{Kind: "ServiceAccount", Namespace: ns, Changes: []framework.Change{framework.Created, framework.Deleted}, Why: "the v1 operators' go"},
-			framework.Allow{Group: "apps", Namespace: ns, Name: "percona-*-operator*", Changes: []framework.Change{framework.Deleted}, Why: "the v1 operators"},
+			framework.Allow{
+				Namespace: ns, Name: "percona-*-operator*", Changes: []framework.Change{framework.Deleted},
+				Why: "the v1 operators: their Deployments, ReplicaSets and Services",
+			},
 		)
 		for _, g := range perconaGroups {
 			allow = append(allow, framework.Allow{
