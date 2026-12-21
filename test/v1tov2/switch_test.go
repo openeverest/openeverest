@@ -32,7 +32,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Masterminds/semver/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
@@ -93,16 +92,16 @@ func testSwitch(t *testing.T, crashAfter []string) {
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 	before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
 
-	t.Run("switch", func(t *testing.T) {
+	switched := t.Run("switch", func(t *testing.T) {
 		for _, id := range crashAfter {
 			res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:switch/" + id)},
-				append([]string{"switch", "--break-lock"}, ignore...)...,
+				append([]string{"switch", "--yes", "--break-lock"}, ignore...)...,
 			)
 			require.NoError(t, err)
 			writeArtifact(t, "switch-"+id+".txt", res.Stdout+res.Stderr)
 			require.Equal(t, 137, res.ExitCode, "crash after %s: %s", id, res.String())
 		}
-		res, err := tool.Run(ctx, append([]string{"switch", "--break-lock"}, ignore...)...)
+		res, err := tool.Run(ctx, append([]string{"switch", "--yes", "--break-lock"}, ignore...)...)
 		require.NoError(t, err)
 		writeArtifact(t, "switch.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())
@@ -113,6 +112,10 @@ func testSwitch(t *testing.T, crashAfter []string) {
 		require.NoError(t, err)
 		assert.Equal(t, state.StateSwitched, p.State)
 	})
+	if !switched {
+		writers.Stop()
+		return
+	}
 
 	t.Run("databases untouched", func(t *testing.T) {
 		require.NoError(t, installation.WaitReady(ctx, cluster, 5*time.Minute))
@@ -342,13 +345,12 @@ func checkOperatorTakeover(ctx context.Context, t *testing.T, workdir string, lo
 		if c.OperatorVersion == "" {
 			continue
 		}
-		op, err := semver.NewVersion(c.OperatorVersion)
-		require.NoError(t, err)
+		op := strings.TrimPrefix(c.OperatorVersion, "v")
 		running := 0
 		for _, d := range deployments.Items {
 			for _, ctr := range d.Spec.Template.Spec.Containers {
 				if strings.Contains(ctr.Image, operatorImages[inventory.Engine(c.Extension)]+":") {
-					assert.True(t, strings.HasSuffix(ctr.Image, ":"+op.Original()) || strings.HasSuffix(ctr.Image, ":v"+op.Original()),
+					assert.True(t, strings.HasSuffix(ctr.Image, ":"+op) || strings.HasSuffix(ctr.Image, ":v"+op),
 						"%s/%s runs %s, not operator %s", d.Namespace, d.Name, ctr.Image, op,
 					)
 					running++
