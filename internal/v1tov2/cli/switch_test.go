@@ -278,7 +278,11 @@ func TestSwitchResumeRecheck(t *testing.T) {
 		// owned gives a planned credentials Secret a v1 owner the plan
 		// doesn't remove.
 		owned bool
+		// paused pauses the database, a blocker of its spec, not of the
+		// status its operator reports.
+		paused bool
 	}{
+		{name: "freeze-v1 failed, a database paused", upTo: ledger.StepFreezeV1, paused: true, wantErr: "assess finds blockers now: Paused"},
 		{name: "a v1 owner the plan doesn't remove", upTo: ledger.StepFreezeV1, owned: true, wantErr: "the plan doesn't remove"},
 		{name: "snapshot failed", upTo: ledger.StepSnapshot, wantErr: "assess finds blockers now: NotReady"},
 		{name: "freeze-v1 failed, a database not planned", upTo: ledger.StepFreezeV1, unplanned: true, wantErr: "the databases changed since plan"},
@@ -292,6 +296,9 @@ func TestSwitchResumeRecheck(t *testing.T) {
 			for _, o := range objs {
 				if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "DatabaseCluster" && u.GetName() == "mig-pxc" {
 					require.NoError(t, unstructured.SetNestedField(u.Object, "initializing", "status", "status"))
+					if tc.paused {
+						require.NoError(t, unstructured.SetNestedField(u.Object, true, "spec", "paused"))
+					}
 				}
 			}
 			if tc.owned {

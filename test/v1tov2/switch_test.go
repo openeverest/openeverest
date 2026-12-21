@@ -171,12 +171,15 @@ func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) [
 		// (openeverest/monitoring-pmm#27).
 		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
 	}
-	if engines := unplannable(); len(engines) > 0 {
+	// PostgreSQL migrates on a release pinned below the adoption floor
+	// (wantPinned), as a user may, until provider-percona-postgresql#152.
+	pins, pinned := planPins(ctx, t, tool)
+	if engines := unplannable(pins); len(engines) > 0 {
 		removeDatabases(ctx, t, engines)
 	}
 	require.NotEmpty(t, installation.Databases)
 	coreArgs, _ := coreChartArgs(ctx, t, t.TempDir())
-	res, err := tool.Run(ctx, slices.Concat([]string{"plan"}, coreArgs, ignore)...)
+	res, err := tool.Run(ctx, slices.Concat([]string{"plan"}, coreArgs, pinned, ignore)...)
 	require.NoError(t, err)
 	writeArtifact(t, "plan.txt", res.Stdout+res.Stderr)
 	require.Equal(t, 0, res.ExitCode, res.String())
