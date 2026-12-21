@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,6 +37,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -300,10 +302,75 @@ func scenario(ctx context.Context, t *testing.T, tool *framework.Tool, name stri
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll, rollbackAllow...)
 		assertV1Back(ctx, t, tool, v1)
 		v1WritesAndBacksUp(ctx, t)
+		databasesStable(ctx, t)
 	})
 	if !ok {
 		t.Fatalf("v1 isn't back after the scenario %s: the next scenarios would start from a broken installation", name)
 	}
+}
+
+// stableFor is how long every database must stay ready, with no container
+// restarting, for databasesStable.
+const stableFor = time.Minute
+
+// databasesStable checks every database is ready again after the
+// scenario's backup, and stays so for stableFor, with no container of its
+// pods restarting: a database left in error fails its scenario, not the
+// next one's plan. The PXC operator removes the binlog collector's
+// timeline file each time it reconciles a succeeded backup, which races
+// the collector: it exits on "update timeline file", and its restarts
+// put the cluster in error until the operator stops (#100). That
+// settles: the wait allows it, and names it when it doesn't.
+func databasesStable(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var restarts map[string]int32
+	since := time.Time{}
+	err := framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "every database ready and stable for "+stableFor.String(), func() error {
+		if err := installation.WaitReady(ctx, cluster, 20*time.Second); err != nil {
+			since = time.Time{}
+			return err
+		}
+		now, err := containerRestarts(ctx)
+		if err != nil {
+			return err
+		}
+		if since.IsZero() || !maps.Equal(now, restarts) {
+			restarts, since = now, time.Now()
+		}
+		if time.Since(since) < stableFor {
+			return fmt.Errorf("ready since %s, no container restarted", since.Format(time.TimeOnly))
+		}
+		return nil
+	})
+	if err != nil {
+		for _, d := range installation.Databases {
+			if d.Engine == framework.PXC && collectorDown(ctx, d) {
+				t.Errorf("%s: the binlog collector crash-loops, %s", d.Key(), pxcCollectorIssue)
+			}
+		}
+	}
+	require.NoError(t, err)
+}
+
+// containerRestarts returns the restart count of each container of the
+// databases' pods, by pod/container.
+func containerRestarts(ctx context.Context) (map[string]int32, error) {
+	out := make(map[string]int32)
+	for _, d := range installation.Databases {
+		pods := &corev1.PodList{}
+		if err := cluster.Client.List(ctx, pods, client.InNamespace(d.Namespace)); err != nil {
+			return nil, err
+		}
+		for _, p := range pods.Items {
+			if !strings.HasPrefix(p.Name, d.Name+"-") || p.Status.Phase == corev1.PodSucceeded {
+				continue
+			}
+			for _, cs := range p.Status.ContainerStatuses {
+				out[p.Name+"/"+cs.Name] = cs.RestartCount
+			}
+		}
+	}
+	return out, nil
 }
 
 // scenarioIf runs scenario name when ok, and skips it otherwise: one
