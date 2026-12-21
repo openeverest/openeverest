@@ -256,7 +256,8 @@ func CheckOutages(tb testing.TB, dbs []*Database, stats map[string]WriterStats, 
 		tb.Logf("writer %s: %s", d.Key(), st)
 		for _, o := range st.Outages {
 			tb.Logf("writer %s: outage of %s (%d failed writes) from %s", d.Key(),
-				o.Duration.Round(time.Second), o.Failures, o.Start.Format(time.TimeOnly))
+				o.Duration.Round(time.Second), o.Failures, o.Start.Format(time.TimeOnly),
+			)
 		}
 		if b, longest := budget(d), st.LongestOutage(); len(st.Outages) > 0 && longest > b {
 			tb.Errorf("writer %s: outage of %s, over the budget of %s: %s", d.Key(), longest.Round(time.Second), b, st.LastError)

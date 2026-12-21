@@ -221,7 +221,8 @@ func (w *Workload) checkProxy(ctx context.Context, d *Database) error {
 	case strings.Contains(err.Error(), proxyDenial):
 		d.bypass = d.Name + "-pxc"
 		Logf("WARNING: ProxySQL of %s denies root after %s, a v1 fault; the workload goes to the %s Service instead for this run",
-			d.Key(), proxyGrace, d.bypass)
+			d.Key(), proxyGrace, d.bypass,
+		)
 		return nil
 	default:
 		return fmt.Errorf("check the ProxySQL of %s: %w", d.Key(), err)
