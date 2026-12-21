@@ -90,7 +90,7 @@ Drift already tracked (`knownDrift`) is skipped, so that a red lane means new dr
     - `installation.go`: the profiles, and creating them through the v1 API (`v1api.go`).
   - **Workload**:
     - `workload.go`: reading and writing rows with each engine's client, from a client pod per engine and namespace, through the database's Service;
-    - `writer.go`: a writer per database during a phase. Each write has a token unique to the run and the scenario, and is retried on transport errors. An outage is `OutageFailures` failed writes in a row. Every acknowledged write is read back in one query per database. `CheckOutages` reports each database's outages with their durations, and fails only those over the phase's `OutageBudget` (`NoOutage` for a phase that must not interrupt any).
+    - `writer.go`: a writer per database during a phase. Each write has a token unique to the run and the scenario, and is retried on transport errors. An outage is `OutageFailures` failed writes in a row. Every acknowledged write is read back in one query per database. `CheckOutages` reports each database's outages with their durations, and fails a database over the phase's `Budget`: the longest outage, the writes the database rejected outside an outage, and the share of failed writes. `NoOutage`, the zero `Budget`, allows no failed write.
   - **Checks**:
     - `snapshot.go`: what identifies each database: its custom resource, PVCs, pods and restarts, Services with their ports, annotations and load balancer address, credentials and rows;
     - `objects.go`: every object of the cluster, hashed by part;
@@ -123,8 +123,9 @@ func TestSwitch(t *testing.T) {
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 	stats := writers.Stop()
 	// Logs every database's outages; fails those over the phase's budget.
-	framework.CheckOutages(t, installation.Databases, stats, func(d *framework.Database) time.Duration {
-		return 90 * time.Second // a single-node database is down while its pod rolls
+	framework.CheckOutages(t, installation.Databases, stats, func(d *framework.Database) framework.Budget {
+		// A single-node database is down while its pod rolls; nothing else may fail.
+		return framework.Budget{Outage: 90 * time.Second, ErrorRate: 0.5}
 	})
 	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
 	framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
@@ -135,6 +136,6 @@ func TestSwitch(t *testing.T) {
 ```
 
 - `Capture` takes the state just before the phase.
-- `AssertUnchanged` fails on every change to what `Kept` says a database keeps, and on every object created, deleted, replaced or changed that no `Allow` allows. An `Allow` matches by group, kind, namespace and name (`path.Match` patterns). It can be narrowed to some changes and some parts (`PartSpec`, `PartLabels`, `PartAnnotations`, `PartOwnerReferences`, `PartFinalizers`).
+- `AssertUnchanged` fails on every change to what `Kept` says a database keeps, and on every object created, deleted, replaced or changed that no `Allow` allows. An `Allow` matches by group, kind, namespace and name (`path.Match` patterns). It can be narrowed to some changes and to some parts (which, alone, allow only `Changed`) (`PartSpec`, `PartLabels`, `PartAnnotations`, `PartOwnerReferences`, `PartFinalizers`).
 
 Tests of a lane share one installation and run in file order. A scenario that changes it must either undo the change in `t.Cleanup`, as `TestAssessBlocksPausedDatabase` does, or run last in its lane.

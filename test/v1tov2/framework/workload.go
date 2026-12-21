@@ -134,6 +134,29 @@ func (w *Workload) Sequence(ctx context.Context, d *Database, token string) (map
 	return seqs, nil
 }
 
+// DeleteWrites deletes rows of token, as a phase that lost acknowledged
+// writes would: the suite's own tests use it to check that VerifyWrites
+// catches such a loss.
+func (w *Workload) DeleteWrites(ctx context.Context, d *Database, token string, seqs ...int) error {
+	list := make([]string, 0, len(seqs))
+	ids := make([]string, 0, len(seqs))
+	for _, n := range seqs {
+		list = append(list, strconv.Itoa(n))
+		ids = append(ids, strconv.Quote(fmt.Sprintf("%s:%d", token, n)))
+	}
+	var stmt string
+	switch d.Engine {
+	case PXC:
+		stmt = fmt.Sprintf("DELETE FROM e2e.w WHERE tok = '%s' AND seq IN (%s)", token, strings.Join(list, ","))
+	case PSMDB:
+		stmt = fmt.Sprintf(`db.getSiblingDB("e2e").w.deleteMany({_id: {$in: [%s]}})`, strings.Join(ids, ","))
+	case PostgreSQL:
+		stmt = fmt.Sprintf("DELETE FROM e2e_w WHERE tok = '%s' AND seq IN (%s)", token, strings.Join(list, ","))
+	}
+	_, err := w.query(ctx, d, stmt)
+	return err
+}
+
 // Endpoint returns the host of the database's client endpoint: its proxy,
 // unless setup found the proxy turning the client away.
 func Endpoint(d *Database) string {
@@ -220,8 +243,8 @@ func (w *Workload) checkProxy(ctx context.Context, d *Database) error {
 		return nil
 	case strings.Contains(err.Error(), proxyDenial):
 		d.bypass = d.Name + "-pxc"
-		Logf("WARNING: ProxySQL of %s denies root after %s, a v1 fault; the workload goes to the %s Service instead for this run",
-			d.Key(), proxyGrace, d.bypass,
+		Warnf("ProxySQL of %s denies root after %s, a v1 fault: the workload goes to the %s Service instead, "+
+			"and no phase of this run tests the ProxySQL path", d.Key(), proxyGrace, d.bypass,
 		)
 		return nil
 	default:

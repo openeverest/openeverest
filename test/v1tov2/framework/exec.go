@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -78,6 +79,26 @@ func redact(args []string) []string {
 		}
 	}
 	return out
+}
+
+// Warnf logs a warning that must not go unseen: on GitHub Actions also as
+// a workflow annotation, and as a line of the job summary.
+func Warnf(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	Logf("WARNING: %s", msg)
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return
+	}
+	fmt.Fprintf(os.Stdout, "\n::warning title=everest-v1-to-v2 e2e::%s\n", msg)
+	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // the runner's file.
+		if err != nil {
+			Logf("write the job summary: %v", err)
+			return
+		}
+		defer f.Close() //nolint:errcheck // a summary line.
+		fmt.Fprintf(f, "> [!WARNING]\n> %s\n\n", msg)
+	}
 }
 
 // permanentError is an error Eventually doesn't retry.

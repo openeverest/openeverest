@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -47,6 +48,11 @@ type WriterStats struct {
 	TransportErrors int `json:"transportErrors"`
 	// LastError is the last failure.
 	LastError string `json:"lastError,omitempty"`
+	// Rejected are the failed writes the database answered with an error,
+	// rather than ones kubectl couldn't deliver.
+	Rejected int `json:"rejected"`
+	// Stray are the rejected writes outside an outage: scattered failures.
+	Stray int `json:"stray"`
 	// Outages are the runs of OutageFailures or more failed writes.
 	Outages []Outage `json:"outages,omitempty"`
 	// Acknowledged are the sequence numbers the database acknowledged.
@@ -79,8 +85,8 @@ func (s WriterStats) LongestOutage() time.Duration {
 
 // String summarizes the stats for a log.
 func (s WriterStats) String() string {
-	return fmt.Sprintf("%d writes, %d failed (%.1f%%), %d transport errors, %d outages (longest %s)",
-		s.Writes, s.Errors, 100*s.ErrorRate(), s.TransportErrors, len(s.Outages), s.LongestOutage(),
+	return fmt.Sprintf("%d writes, %d failed (%.1f%%; %d rejected, %d outside outages), %d transport errors, %d outages (longest %s)",
+		s.Writes, s.Errors, 100*s.ErrorRate(), s.Rejected, s.Stray, s.TransportErrors, len(s.Outages), s.LongestOutage(),
 	)
 }
 
@@ -102,13 +108,23 @@ func StartWriters(ctx context.Context, c *Cluster, dbs []*Database, name string,
 	ctx, cancel := context.WithCancel(ctx)
 	ws := &Writers{cancel: cancel, stats: make(map[string]*WriterStats)}
 	w := &Workload{Cluster: c}
-	token := fmt.Sprintf("%.40s-%s", name, strconv.FormatInt(time.Now().UnixNano(), 36))
+	token := newToken(name)
 	for _, d := range dbs {
 		st := &WriterStats{Token: token}
 		ws.stats[d.Key()] = st
 		ws.wg.Go(func() { ws.write(ctx, w, d, st, interval) })
 	}
 	return ws
+}
+
+// tokens counts the tokens newToken made, so that two made in the same
+// nanosecond differ.
+var tokens atomic.Int64 //nolint:gochecknoglobals // a counter of the process.
+
+// newToken returns a writer token for the scenario name, unique to the
+// call: the name, cut to 40 characters, the time and a counter.
+func newToken(name string) string {
+	return fmt.Sprintf("%.40s-%s%s", name, strconv.FormatInt(time.Now().UnixNano(), 36), strconv.FormatInt(tokens.Add(1), 36))
 }
 
 // Stop stops the writers and returns what each saw, by database.
@@ -154,7 +170,7 @@ func (ws *Writers) WaitWrites(ctx context.Context, timeout time.Duration) error 
 }
 
 func (ws *Writers) write(ctx context.Context, w *Workload, d *Database, st *WriterStats, interval time.Duration) {
-	var failing []time.Time
+	var run failureRun
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for seq := 1; ; seq++ {
@@ -168,6 +184,9 @@ func (ws *Writers) write(ctx context.Context, w *Workload, d *Database, st *Writ
 			transport++
 		}
 		if ctx.Err() != nil {
+			ws.mu.Lock()
+			run.end(st)
+			ws.mu.Unlock()
 			return
 		}
 		ws.mu.Lock()
@@ -175,27 +194,55 @@ func (ws *Writers) write(ctx context.Context, w *Workload, d *Database, st *Writ
 		if err != nil {
 			st.Errors++
 			st.LastError = err.Error()
-			failing = append(failing, start)
+			rejected := !errors.Is(err, ErrTransport)
+			if rejected {
+				st.Rejected++
+			}
+			run.fail(start, rejected)
 		} else {
 			st.Writes++
 			st.Acknowledged = append(st.Acknowledged, seq)
-			if len(failing) >= OutageFailures {
-				st.Outages = append(st.Outages, Outage{Start: failing[0], Duration: time.Since(failing[0]), Failures: len(failing)})
-			}
-			failing = nil
+			run.end(st)
 		}
 		ws.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			ws.mu.Lock()
-			if len(failing) >= OutageFailures {
-				st.Outages = append(st.Outages, Outage{Start: failing[0], Duration: time.Since(failing[0]), Failures: len(failing)})
-			}
+			run.end(st)
 			ws.mu.Unlock()
 			return
 		case <-t.C:
 		}
 	}
+}
+
+// failureRun is a run of failed writes in a row.
+type failureRun struct {
+	start    time.Time
+	failures int
+	rejected int
+}
+
+func (r *failureRun) fail(at time.Time, rejected bool) {
+	if r.failures == 0 {
+		r.start = at
+	}
+	r.failures++
+	if rejected {
+		r.rejected++
+	}
+}
+
+// end ends the run, as an outage when it is long enough, and otherwise
+// as stray rejected writes.
+func (r *failureRun) end(st *WriterStats) {
+	switch {
+	case r.failures >= OutageFailures:
+		st.Outages = append(st.Outages, Outage{Start: r.start, Duration: time.Since(r.start), Failures: r.failures})
+	case r.failures > 0:
+		st.Stray += r.rejected
+	}
+	*r = failureRun{}
 }
 
 // VerifyWrites checks that every write each writer had acknowledged reads
@@ -234,17 +281,31 @@ func VerifyWrites(ctx context.Context, c *Cluster, dbs []*Database, stats map[st
 	return errors.Join(errs...)
 }
 
-// OutageBudget is the longest outage a phase may cause a database: 0 for
-// none. A phase that rolls pods budgets by topology, as a single-node
-// database is down while its one pod restarts.
-type OutageBudget func(d *Database) time.Duration
+// Budget is how much a phase may interrupt a database. The zero Budget,
+// NoOutage's, allows no failed write at all.
+type Budget struct {
+	// Outage is the longest outage allowed: a run of OutageFailures or
+	// more failed writes, such as while a single-node database's pod
+	// restarts.
+	Outage time.Duration
+	// Stray is how many writes the database may reject outside an
+	// outage.
+	Stray int
+	// ErrorRate is the largest share of failed writes allowed, of every
+	// kind and in or out of outages, from 0 to 1.
+	ErrorRate float64
+}
 
-// NoOutage is the budget of a phase that must not interrupt any database.
-func NoOutage(*Database) time.Duration { return 0 }
+// OutageBudget is the Budget of a phase for a database: a phase that rolls
+// pods budgets by topology.
+type OutageBudget func(d *Database) Budget
 
-// CheckOutages logs what each writer saw, and fails tb for each database
-// with an outage longer than its budget. An outage is reported, with its
-// duration, whether or not it is within budget.
+// NoOutage is the budget of a phase that must not interrupt any database:
+// every write must succeed.
+func NoOutage(*Database) Budget { return Budget{} }
+
+// CheckOutages logs what each writer saw, every outage with its duration,
+// and fails tb for each database over its budget.
 func CheckOutages(tb testing.TB, dbs []*Database, stats map[string]WriterStats, budget OutageBudget) {
 	tb.Helper()
 	for _, d := range dbs {
@@ -259,8 +320,21 @@ func CheckOutages(tb testing.TB, dbs []*Database, stats map[string]WriterStats, 
 				o.Duration.Round(time.Second), o.Failures, o.Start.Format(time.TimeOnly),
 			)
 		}
-		if b, longest := budget(d), st.LongestOutage(); len(st.Outages) > 0 && longest > b {
-			tb.Errorf("writer %s: outage of %s, over the budget of %s: %s", d.Key(), longest.Round(time.Second), b, st.LastError)
+		b := budget(d)
+		if len(st.Outages) > 0 && (b.Outage == 0 || st.LongestOutage() > b.Outage) {
+			tb.Errorf("writer %s: outage of %s, over the budget of %s: %s",
+				d.Key(), st.LongestOutage().Round(time.Second), b.Outage, st.LastError,
+			)
+		}
+		if st.Stray > b.Stray {
+			tb.Errorf("writer %s: the database rejected %d writes outside an outage, over the budget of %d: %s",
+				d.Key(), st.Stray, b.Stray, st.LastError,
+			)
+		}
+		if st.ErrorRate() > b.ErrorRate {
+			tb.Errorf("writer %s: %.1f%% of writes failed, over the budget of %.1f%%: %s",
+				d.Key(), 100*st.ErrorRate(), 100*b.ErrorRate, st.LastError,
+			)
 		}
 	}
 }

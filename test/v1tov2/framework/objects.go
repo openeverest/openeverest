@@ -204,7 +204,8 @@ const (
 // Namespace and Name are path.Match patterns; empty matches anything.
 type Allow struct {
 	Group, Kind, Namespace, Name string
-	// Changes are the changes allowed; empty allows any.
+	// Changes are the changes allowed; empty allows any, or only Changed
+	// when Parts is set.
 	Changes []Change
 	// Parts are the parts a Changed object may change; empty allows any.
 	Parts []string
@@ -221,7 +222,11 @@ func (a Allow) matches(key string, ch Change, parts []string) bool {
 			return false
 		}
 	}
-	if len(a.Changes) > 0 && !slices.Contains(a.Changes, ch) {
+	changes := a.Changes
+	if len(changes) == 0 && len(a.Parts) > 0 {
+		changes = []Change{Changed}
+	}
+	if len(changes) > 0 && !slices.Contains(changes, ch) {
 		return false
 	}
 	if ch == Changed && len(a.Parts) > 0 {
@@ -259,7 +264,14 @@ func DiffCluster(before, after *ClusterSnapshot, allow ...Allow) []string {
 			report(key, Replaced, nil)
 		default:
 			var parts []string
-			for _, p := range slices.Sorted(maps.Keys(b.Parts)) {
+			keys := slices.Sorted(maps.Keys(b.Parts))
+			for p := range a.Parts {
+				if _, ok := b.Parts[p]; !ok {
+					keys = append(keys, p)
+				}
+			}
+			slices.Sort(keys)
+			for _, p := range keys {
 				if a.Parts[p] != b.Parts[p] {
 					parts = append(parts, p)
 				}
