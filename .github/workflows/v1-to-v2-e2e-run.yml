@@ -110,13 +110,15 @@ jobs:
           cache: true
 
       # A cluster of its own per run and lane, so that lanes sharing a
-      # Docker daemon don't delete each other's.
+      # Docker daemon don't delete each other's. At most 40 characters:
+      # kind names the nodes <cluster>-control-plane, and a node name is a
+      # DNS label of at most 63.
       - name: Name the cluster
         env:
           RUN: ${{ github.run_id }}-${{ github.run_attempt }}
           NAME: ${{ inputs.name }}
         run: |
-          name=$(printf 'v1tov2-%s-%s' "$RUN" "$NAME" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | cut -c1-50)
+          name=$(printf 'e2e-%s-%s' "$RUN" "$NAME" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | cut -c1-40 | sed 's/-*$//')
           echo "E2E_CLUSTER=$name" >> "$GITHUB_ENV"
           echo "E2E_TIMEOUT=$(( ${{ inputs.timeout-minutes }} - 12 ))m" >> "$GITHUB_ENV"
 

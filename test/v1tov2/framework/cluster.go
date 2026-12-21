@@ -195,8 +195,16 @@ func (c *Cluster) exists(ctx context.Context) bool {
 // the suite runs the Kubernetes the rest of CI runs.
 var kindNodeImageRe = regexp.MustCompile(`kindest/node:\S+`)
 
+// maxKindName is the longest kind cluster name whose nodes, named
+// <cluster>-control-plane and <cluster>-workerN, are valid node names: DNS
+// labels of at most 63 characters.
+const maxKindName = 63 - len("-control-plane")
+
 func (c *Cluster) create(ctx context.Context, cfg *Config) error {
 	if c.provider == ProviderKind {
+		if len(c.Name) > maxKindName {
+			return fmt.Errorf("kind cluster name %q is longer than %d characters: its nodes' names wouldn't be valid", c.Name, maxKindName)
+		}
 		args := []string{
 			"create", "cluster", "--name", c.Name, "--wait", "300s", "--kubeconfig", kubeconfigDefault(),
 			"--config", filepath.Join(cfg.RepoRoot, "test", "v1tov2", "kind.yaml"),
