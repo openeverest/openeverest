@@ -563,43 +563,12 @@ func (b *builder) ledger(ctx context.Context) error {
 		return err
 	}
 	b.survey = s
-	b.plan.Actions = ledger.Actions(s, ledger.ActionOptions{
-		SystemNamespace: b.in.SystemNamespace, ServerTLSSecret: b.serverTLS, Extra: b.extraActions(),
+	core := b.core
+	b.plan.Actions = ledger.Actions(ledger.ActionsInput{
+		Survey: s, Plan: b.plan, Core: &core, Extensions: b.extensions(),
+		SystemNamespace: b.in.SystemNamespace, DBNamespaces: b.in.Inventory.DBNamespaces, ServerTLSSecret: b.serverTLS,
 	})
 	return nil
-}
-
-// extraActions are the actions of switch on what the plan creates.
-func (b *builder) extraActions() map[string][]planfile.Action {
-	extra := make(map[string][]planfile.Action)
-	release := func(l planfile.ChartLock) kube.ObjRef {
-		return kube.ObjRef{APIVersion: "helm.sh/v3", Kind: "Release", Namespace: b.in.SystemNamespace, Name: l.Release}
-	}
-	extra[ledger.StepInstallCore] = []planfile.Action{{
-		Verb: planfile.VerbInstall, Object: release(b.core), Why: fmt.Sprintf("OpenEverest %s, from %s", b.core.Version, b.core.File),
-	}}
-	for _, l := range b.extensions() {
-		extra[ledger.StepInstallProviders] = append(extra[ledger.StepInstallProviders], planfile.Action{
-			Verb: planfile.VerbInstall, Object: release(l), Why: fmt.Sprintf("%s %s, from %s", l.Release, l.Version, l.File),
-		})
-	}
-	create := func(u *unstructured.Unstructured, why string) planfile.Action {
-		return planfile.Action{Verb: planfile.VerbCreate, Object: kube.RefOf(u), Why: why}
-	}
-	for _, u := range b.plan.BackupStorages {
-		extra[ledger.StepCreateStorages] = append(extra[ledger.StepCreateStorages], create(u, "replaces v1's BackupStorage "+u.GetName()))
-	}
-	for _, tc := range b.plan.Secrets.TokenCopies {
-		extra[ledger.StepCreateStorages] = append(extra[ledger.StepCreateStorages], planfile.Action{
-			Verb:   planfile.VerbCreate,
-			Object: kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: tc.Namespace, Name: tc.Target},
-			Why:    fmt.Sprintf("the PMM token of Secret %s, under key %s", tc.Source, tc.TargetKey),
-		})
-	}
-	for _, u := range b.plan.MonitoringDestinations {
-		extra[ledger.StepCreateStorages] = append(extra[ledger.StepCreateStorages], create(u, "replaces v1's MonitoringConfig "+u.GetName()))
-	}
-	return extra
 }
 
 // extensions returns the locks of the chosen charts, in install order.

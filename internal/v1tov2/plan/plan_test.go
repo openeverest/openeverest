@@ -96,13 +96,15 @@ func TestBuild(t *testing.T) {
 		}
 	}
 
-	installs := 0
+	installs := make(map[string]int)
 	for _, a := range p.Actions {
 		if a.Verb == planfile.VerbInstall {
-			installs++
+			installs[a.Step]++
 		}
 	}
-	assert.Equal(t, 4, installs, "core and three providers")
+	assert.Equal(t, map[string]int{"apply-crds": 3, "install-core": 1, "install-providers": 3}, installs,
+		"the CRDs of three providers, core and three providers",
+	)
 }
 
 func TestBuildDeterministic(t *testing.T) {

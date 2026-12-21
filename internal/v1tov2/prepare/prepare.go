@@ -189,9 +189,13 @@ func (o *Options) recordLedger(ctx context.Context, sc *steps.Context) error {
 	if err != nil {
 		return err
 	}
-	actions := ledger.Actions(s, ledger.ActionOptions{
-		SystemNamespace: o.SystemNamespace, ServerTLSSecret: tls, Extra: extraActions(sc.Plan.Actions),
-	})
+	in := ledger.ActionsInput{
+		Survey: s, Plan: sc.Plan, SystemNamespace: o.SystemNamespace, DBNamespaces: o.Inventory.DBNamespaces, ServerTLSSecret: tls,
+	}
+	if sc.Lock != nil {
+		in.Core, in.Extensions = &sc.Lock.Core, sc.Lock.Extensions
+	}
+	actions := ledger.Actions(in)
 	b, err := json.MarshalIndent(actions, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode the actions: %w", err)
@@ -206,19 +210,6 @@ func (o *Options) recordLedger(ctx context.Context, sc *steps.Context) error {
 		)
 	}
 	return nil
-}
-
-// extraActions returns the actions of plan on what it creates, by step,
-// which the ledger doesn't know.
-func extraActions(plan []planfile.Action) map[string][]planfile.Action {
-	steps := []string{ledger.StepApplyCRDs, ledger.StepInstallCore, ledger.StepInstallProviders, ledger.StepCreateStorages}
-	extra := make(map[string][]planfile.Action)
-	for _, a := range plan {
-		if a.Phase == state.PhaseSwitch && slices.Contains(steps, a.Step) && a.Verb != planfile.VerbDelete {
-			extra[a.Step] = append(extra[a.Step], a)
-		}
-	}
-	return extra
 }
 
 // DiffActions returns the actions of one list missing from the other, as

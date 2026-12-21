@@ -35,6 +35,7 @@ const (
 const (
 	kindNamespace = "Namespace"
 	kindCRD       = "CustomResourceDefinition"
+	kindSecret    = "Secret"
 	olmGroup      = "operators.coreos.com"
 	v1Version     = "v1alpha1"
 )

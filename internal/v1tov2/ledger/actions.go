@@ -15,8 +15,13 @@
 package ledger
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -25,7 +30,9 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
-// The steps of switch, in order.
+// The steps of switch, in order. switchover consumes them as its step
+// IDs: the progress record, status, the fault injection and the action
+// list name the steps by them.
 const (
 	StepSnapshot         = "snapshot"
 	StepFreezeV1         = "freeze-v1"
@@ -36,24 +43,27 @@ const (
 	StepApplyCRDs        = "apply-crds"
 	StepRemoveV1Release  = "remove-v1-release"
 	StepCreatePlatform   = "create-platform"
+	StepCheckOverlap     = "check-overlap"
 	StepInstallCore      = "install-core"
 	StepInstallProviders = "install-providers"
 	StepCreateStorages   = "create-storages"
 	StepVerify           = "verify"
 )
 
-// The steps of finalize, in order.
+// The steps of finalize that change something, in order.
 const (
 	StepStripFinalizers = "strip-finalizers"
 	StepDeleteV1Objects = "delete-v1-objects"
 	StepDeleteV1CRDs    = "delete-v1-crds"
 )
 
-// SwitchSteps returns the steps of switch, in order.
+// SwitchSteps returns the steps of switch, in order. switchover consumes
+// it.
 func SwitchSteps() []string {
 	return []string{
 		StepSnapshot, StepFreezeV1, StepOwnerAudit, StepDetach, StepPinInitImages, StepRemoveOLM, StepApplyCRDs,
-		StepRemoveV1Release, StepCreatePlatform, StepInstallCore, StepInstallProviders, StepCreateStorages, StepVerify,
+		StepRemoveV1Release, StepCreatePlatform, StepCheckOverlap, StepInstallCore, StepInstallProviders,
+		StepCreateStorages, StepVerify,
 	}
 }
 
@@ -61,6 +71,25 @@ func SwitchSteps() []string {
 // order.
 func FinalizeSteps() []string {
 	return []string{StepStripFinalizers, StepDeleteV1Objects, StepDeleteV1CRDs}
+}
+
+// pmmExtension is the extension of monitoring-pmm, installed after the
+// providers.
+const pmmExtension = "pmm"
+
+// InstallOrder returns the extensions of a lockfile in the order switch
+// installs them: the providers of PXC, PSMDB and PostgreSQL, then the
+// others, such as monitoring. switchover consumes it.
+func InstallOrder(extensions []planfile.ChartLock) []planfile.ChartLock {
+	out := slices.Clone(extensions)
+	rank := func(c planfile.ChartLock) int {
+		if i := slices.Index(inventory.Engines(), inventory.Engine(c.Extension)); i >= 0 {
+			return i
+		}
+		return len(inventory.Engines())
+	}
+	slices.SortStableFunc(out, func(a, b planfile.ChartLock) int { return rank(a) - rank(b) })
+	return out
 }
 
 // InitImageField returns the JSON pointer of the field of engine e's
@@ -79,33 +108,66 @@ func InitImageField(e inventory.Engine) string {
 	}
 }
 
-// ActionOptions are what Actions needs besides the survey.
-type ActionOptions struct {
+// ActionsInput is what Actions lists the actions of switch and finalize
+// from. switchover consumes it, with the ledger, plan and lockfile prepare
+// left.
+type ActionsInput struct {
+	// Ledger is the record of the v1 objects the migration acts on.
+	// Required.
+	Ledger *state.Ledger
+	// Survey is what plan and prepare read of the cluster besides the
+	// ledger: the objects with v1 owner references or finalizers, the
+	// storages finalize unprotects and v1's CRDs. Without it, as at
+	// switch, the actions on those objects are listed by the rule that
+	// picks them.
+	Survey *Survey
+	// Plan is the plan: Secret changes, init-image pins and what switch
+	// creates. Optional.
+	Plan *planfile.Plan
+	// Core and Extensions are the charts switch installs, Core nil for
+	// none; the extensions in any order.
+	Core       *planfile.ChartLock
+	Extensions []planfile.ChartLock
+	// SystemNamespace is the namespace v1 runs in, and v2 is installed in.
 	SystemNamespace string
+	// ProvidersNamespace is the namespace of the providers'
+	// releases, SystemNamespace when "".
+	ProvidersNamespace string
+	// DBNamespaces are the DB namespaces, which switch keeps.
+	DBNamespaces []string
 	// ServerTLSSecret is the Secret v1's server serves HTTPS with, "" for
 	// none.
 	ServerTLSSecret string
-	// Extra are the actions of steps that act on what the plan creates
-	// rather than on v1, such as install-core, by step.
-	Extra map[string][]planfile.Action
 }
 
-// Actions returns, in order, what switch and finalize do to the objects
-// of s: the stand-in for a dry run of those phases. Each object is listed
-// once, at the first step that acts on it.
-func Actions(s *Survey, o ActionOptions) []planfile.Action {
-	a := &actions{seen: make(map[string]bool)}
-	a.freeze(s)
-	a.removeOLM(s.Ledger)
-	a.extra(o.Extra, state.PhaseSwitch, StepApplyCRDs)
-	platform := a.removeRelease(s, o)
+// Actions returns, in order, what switch and finalize do to each object:
+// the reviewable stand-in for a dry run of those phases. Each object is
+// listed once per phase, at the first step that acts on it. switchover
+// consumes it: its steps act on the same objects, by the same rules.
+func Actions(in ActionsInput) []planfile.Action {
+	a := &actions{in: in, l: in.Ledger, seen: make(map[string]bool)}
+	if a.l == nil && in.Survey != nil {
+		a.l = in.Survey.Ledger
+	}
+	if a.l == nil {
+		a.l = &state.Ledger{}
+	}
+	if a.in.Plan == nil {
+		a.in.Plan = &planfile.Plan{}
+	}
+	a.freeze()
+	a.owners()
+	a.detach()
+	a.pins()
+	a.removeOLM()
+	a.applyCRDs()
+	platform := a.removeRelease()
 	for _, p := range platform {
 		a.sw(StepCreatePlatform, planfile.VerbPatch, p.obj, p.why)
 	}
-	for _, step := range []string{StepCreatePlatform, StepInstallCore, StepInstallProviders, StepCreateStorages} {
-		a.extra(o.Extra, state.PhaseSwitch, step)
-	}
-	a.finalize(s)
+	a.installs()
+	a.storages()
+	a.finalize()
 	return a.list
 }
 
@@ -113,32 +175,73 @@ func (a *actions) sw(step string, verb planfile.Verb, obj kube.ObjRef, why strin
 	a.add(state.PhaseSwitch, step, verb, obj, why)
 }
 
-// freeze lists the actions of the steps that stop v1 and detach its
-// objects.
-func (a *actions) freeze(s *Survey) {
-	l := s.Ledger
-	for _, w := range l.Webhooks {
+// freeze lists the actions of the step that stops v1.
+func (a *actions) freeze() {
+	for _, w := range a.l.Webhooks {
 		a.sw(StepFreezeV1, planfile.VerbDelete, w, "a webhook of v1, which would refuse changes to v1 objects once v1's operator is down")
 	}
-	for _, w := range l.Workloads {
+	for _, w := range a.l.Workloads {
 		a.sw(StepFreezeV1, planfile.VerbScale, w.ObjRef, fmt.Sprintf("v1's %s, from %d replicas to 0", w.Name, w.Replicas))
 	}
-	for _, r := range s.Owned {
+}
+
+// owners lists the actions of owner-audit: the backup credentials Secrets
+// it hands over, and the owner references to v1 objects it strips.
+func (a *actions) owners() {
+	for _, c := range a.in.Plan.Secrets.Changes {
+		a.sw(StepOwnerAudit, planfile.VerbPatch, kube.ObjRef{APIVersion: "v1", Kind: kindSecret, Namespace: c.Namespace, Name: c.Name},
+			"backup credentials: v1's owner references removed, v2's labels added",
+		)
+	}
+	if a.in.Survey == nil {
+		a.sw(StepOwnerAudit, planfile.VerbStrip, kube.ObjRef{Kind: "*", Namespace: "DB and system namespaces"},
+			"every owner reference to a v1 object, which would delete the object with it; recorded first",
+		)
+		return
+	}
+	for _, r := range a.in.Survey.Owned {
 		a.sw(StepOwnerAudit, planfile.VerbStrip, r.Object, "owner references to v1 objects, which would delete it with them: "+owners(r))
 	}
-	for _, f := range s.Finalized {
-		a.sw(StepDetach, planfile.VerbStrip, f.Object, fmt.Sprintf("finalizers %v, which would run v1's or the operator's cleanup", f.Finalizers))
+}
+
+// detach lists the finalizers detach strips.
+func (a *actions) detach() {
+	if a.in.Survey != nil {
+		for _, f := range a.in.Survey.Finalized {
+			a.sw(StepDetach, planfile.VerbStrip, f.Object, fmt.Sprintf("finalizers %v, which would run v1's or the operator's cleanup", f.Finalizers))
+		}
+		return
 	}
-	for _, cr := range l.PerconaCRs {
-		if field := InitImageField(inventory.Engine(cr.Engine)); field != "" {
-			a.sw(StepPinInitImages, planfile.VerbPatch, cr.ObjRef, "pin "+field+" to the init image the cluster runs, so that no pod rolls at switch")
+	for _, o := range a.l.V1Objects {
+		a.sw(StepDetach, planfile.VerbStrip, o, "v1's finalizers but "+InUseProtectionFinalizer+", which would run v1's cleanup; recorded first")
+	}
+	for _, e := range inventory.Engines() {
+		backup := PerconaOperationKinds(e)[0]
+		a.sw(StepDetach, planfile.VerbStrip, kube.ObjRef{APIVersion: backup.GroupVersion().String(), Kind: backup.Kind, Namespace: "DB namespaces", Name: "*"},
+			"the finalizer that deletes the backup's data with it; recorded first",
+		)
+	}
+}
+
+// pins lists the init images switch pins.
+func (a *actions) pins() {
+	for _, db := range a.in.Plan.Databases {
+		if db.InitImagePin == nil {
+			continue
+		}
+		for _, cr := range a.l.PerconaCRs {
+			if cr.Namespace == db.Namespace && cr.Name == db.Name && cr.Engine == db.Engine {
+				a.sw(StepPinInitImages, planfile.VerbPatch, cr.ObjRef, fmt.Sprintf(
+					"pin %s to %s, the init image the cluster runs, so that no pod rolls at switch", db.InitImagePin.Field, db.InitImagePin.Image,
+				))
+			}
 		}
 	}
 }
 
 // removeOLM lists the actions on the OLM objects of the DB namespaces.
-func (a *actions) removeOLM(l *state.Ledger) {
-	for _, rec := range l.OLM {
+func (a *actions) removeOLM() {
+	for _, rec := range a.l.OLM {
 		for _, sub := range rec.Subscriptions {
 			a.sw(StepRemoveOLM, planfile.VerbDelete, sub.ObjRef, "the OLM Subscription of a v1 operator, installed CSV "+sub.InstalledCSV)
 		}
@@ -158,6 +261,19 @@ func (a *actions) removeOLM(l *state.Ledger) {
 	}
 }
 
+// applyCRDs lists the operator CRDs of each provider chart that switch
+// applies before the providers are installed.
+func (a *actions) applyCRDs() {
+	for _, c := range InstallOrder(a.in.Extensions) {
+		if c.Extension == pmmExtension {
+			continue
+		}
+		a.sw(StepApplyCRDs, planfile.VerbInstall, kube.ObjRef{APIVersion: "apiextensions.k8s.io/v1", Kind: kindCRD, Name: c.Release + " " + c.Version},
+			"server-side apply of the operator CRDs the chart "+c.Chart+" bundles",
+		)
+	}
+}
+
 // deferred is an object of a v1 release a later step acts on.
 type deferred struct {
 	obj kube.ObjRef
@@ -165,25 +281,27 @@ type deferred struct {
 }
 
 // removeRelease lists the actions on the objects of the v1 releases, and
-// returns the platform objects, which create-platform replaces.
-func (a *actions) removeRelease(s *Survey, o ActionOptions) []deferred {
+// returns the platform objects, which create-platform hands over to v2.
+// CRDs are kept, and v1's objects are left to finalize.
+func (a *actions) removeRelease() []deferred {
+	kept := a.keptNamespaces()
+	platform := a.platformObjects()
+	handover := "replaced with what v2 reads, before v2 is installed"
 	var later []deferred
-	l := s.Ledger
-	kept := make(map[string]bool)
-	for _, ns := range s.KeptNamespaces {
-		kept[ns.Name] = true
-	}
-	platform := platformObjects(o)
-	for _, r := range l.V1Releases {
+	for _, r := range a.l.V1Releases {
 		release := fmt.Sprintf("the v1 release %s/%s", r.Namespace, r.Name)
 		for _, obj := range r.Objects {
-			switch {
+			gv, _ := schema.ParseGroupVersion(obj.APIVersion)
+			switch key := obj.Kind + "/" + obj.Namespace + "/" + obj.Name; {
 			case obj.Kind == kindCRD:
 				a.sw(StepRemoveV1Release, planfile.VerbKeep, obj, "a CRD of "+release+", kept: deleting it would delete its objects")
+			case IsV1Group(gv.Group):
+				// finalize deletes it, orphaning what it owns.
 			case obj.Kind == kindNamespace && kept[obj.Name]:
 				a.sw(StepRemoveV1Release, planfile.VerbPatch, obj, "rendered by "+release+": kept, without Helm's ownership metadata")
-			case platform[obj.Kind+"/"+obj.Namespace+"/"+obj.Name]:
-				later = append(later, deferred{obj, "rendered by " + release + ": replaced with what v2 reads, before v2 is installed"})
+			case platform[key]:
+				delete(platform, key)
+				later = append(later, deferred{obj, "rendered by " + release + ": " + handover})
 			case obj.Kind == kindNamespace:
 				a.sw(StepRemoveV1Release, planfile.VerbDelete, obj, "rendered by "+release+": deleted only if it holds nothing else")
 			default:
@@ -191,31 +309,87 @@ func (a *actions) removeRelease(s *Survey, o ActionOptions) []deferred {
 			}
 		}
 	}
-	for _, api := range l.APIServices {
+	for _, api := range a.l.APIServices {
 		a.sw(StepRemoveV1Release, planfile.VerbDelete, api, "served from a namespace the v1 release renders")
 	}
-	for _, r := range l.V1Releases {
+	for _, r := range a.l.V1Releases {
 		for _, rec := range r.Records {
 			a.sw(StepRemoveV1Release, planfile.VerbDelete, rec,
 				fmt.Sprintf("a revision of the v1 release %s/%s, deleted without helm uninstall, so that no hook runs", r.Namespace, r.Name),
 			)
 		}
 	}
+	// The platform objects the releases don't render.
+	for _, key := range slices.Sorted(maps.Keys(platform)) {
+		kind, rest, _ := strings.Cut(key, "/")
+		ns, name, _ := strings.Cut(rest, "/")
+		later = append(later, deferred{kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: ns, Name: name}, handover + ", if it exists"})
+	}
 	return later
 }
 
-// finalize lists the actions of finalize.
-func (a *actions) finalize(s *Survey) {
-	for _, ref := range s.InUse {
-		a.add(state.PhaseFinalize, StepStripFinalizers, planfile.VerbStrip, ref,
-			"finalizer "+InUseProtectionFinalizer+", once v2's storages and destinations hold the Secrets",
+// keptNamespaces returns the names of the namespaces switch keeps: the
+// system and DB namespaces.
+func (a *actions) keptNamespaces() map[string]bool {
+	kept := map[string]bool{a.in.SystemNamespace: true}
+	for _, ns := range a.in.DBNamespaces {
+		kept[ns] = true
+	}
+	if a.in.Survey != nil {
+		for _, ns := range a.in.Survey.KeptNamespaces {
+			kept[ns.Name] = true
+		}
+	}
+	return kept
+}
+
+// installs lists the releases switch installs.
+func (a *actions) installs() {
+	release := func(namespace string, l planfile.ChartLock) kube.ObjRef {
+		return kube.ObjRef{APIVersion: "helm.sh/v3", Kind: "Release", Namespace: namespace, Name: l.Release}
+	}
+	if c := a.in.Core; c != nil {
+		a.sw(StepInstallCore, planfile.VerbInstall, release(a.in.SystemNamespace, *c), fmt.Sprintf("OpenEverest %s, from %s", c.Version, c.File))
+	}
+	ns := cmp.Or(a.in.ProvidersNamespace, a.in.SystemNamespace)
+	for _, l := range InstallOrder(a.in.Extensions) {
+		a.sw(StepInstallProviders, planfile.VerbInstall, release(ns, l), fmt.Sprintf("%s %s, from %s", l.Release, l.Version, l.File))
+	}
+}
+
+// storages lists what create-storages creates: the BackupStorages, the
+// monitoring tokens, then the MonitoringDestinations that read them.
+func (a *actions) storages() {
+	p := a.in.Plan
+	for _, u := range p.BackupStorages {
+		a.sw(StepCreateStorages, planfile.VerbCreate, kube.RefOf(u), "replaces v1's BackupStorage "+u.GetName())
+	}
+	for _, tc := range p.Secrets.TokenCopies {
+		a.sw(StepCreateStorages, planfile.VerbCreate, kube.ObjRef{APIVersion: "v1", Kind: kindSecret, Namespace: tc.Namespace, Name: tc.Target},
+			fmt.Sprintf("the PMM token of Secret %s, under key %s", tc.Source, tc.TargetKey),
 		)
 	}
-	for _, ref := range s.Ledger.V1Objects {
+	for _, u := range p.MonitoringDestinations {
+		a.sw(StepCreateStorages, planfile.VerbCreate, kube.RefOf(u), "replaces v1's MonitoringConfig "+u.GetName())
+	}
+}
+
+// finalize lists the actions of finalize.
+func (a *actions) finalize() {
+	if s := a.in.Survey; s != nil {
+		for _, ref := range s.InUse {
+			a.add(state.PhaseFinalize, StepStripFinalizers, planfile.VerbStrip, ref,
+				"finalizer "+InUseProtectionFinalizer+", once v2's storages and destinations hold the Secrets",
+			)
+		}
+	}
+	for _, ref := range a.l.V1Objects {
 		a.add(state.PhaseFinalize, StepDeleteV1Objects, planfile.VerbDelete, ref, "a v1 object, deleted with orphan propagation")
 	}
-	for _, ref := range s.CRDs {
-		a.add(state.PhaseFinalize, StepDeleteV1CRDs, planfile.VerbDelete, ref, "a CRD of v1, once it has no objects")
+	if s := a.in.Survey; s != nil {
+		for _, ref := range s.CRDs {
+			a.add(state.PhaseFinalize, StepDeleteV1CRDs, planfile.VerbDelete, ref, "a CRD of v1, once it has no objects")
+		}
 	}
 }
 
@@ -229,21 +403,25 @@ func owners(r state.OwnerRefRecord) string {
 }
 
 // platformObjects returns the platform objects of v1 that create-platform
-// replaces, as kind/namespace/name.
-func platformObjects(o ActionOptions) map[string]bool {
+// hands over to v2, as kind/namespace/name: the accounts, the JWT key, the
+// revoked sessions, the settings, the RBAC policy, and the server's
+// certificate when it serves HTTPS.
+func (a *actions) platformObjects() map[string]bool {
 	m := make(map[string]bool)
-	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName, o.ServerTLSSecret} {
+	for _, name := range []string{common.EverestAccountsSecretName, common.EverestJWTSecretName, common.EverestBlocklistSecretName, a.in.ServerTLSSecret} {
 		if name != "" {
-			m["Secret/"+o.SystemNamespace+"/"+name] = true
+			m[kindSecret+"/"+a.in.SystemNamespace+"/"+name] = true
 		}
 	}
 	for _, name := range []string{common.EverestRBACConfigMapName, common.EverestSettingsConfigMapName} {
-		m["ConfigMap/"+o.SystemNamespace+"/"+name] = true
+		m["ConfigMap/"+a.in.SystemNamespace+"/"+name] = true
 	}
 	return m
 }
 
 type actions struct {
+	in   ActionsInput
+	l    *state.Ledger
 	list []planfile.Action
 	seen map[string]bool
 }
@@ -258,10 +436,4 @@ func (a *actions) add(phase, step string, verb planfile.Verb, obj kube.ObjRef, w
 	}
 	a.seen[key] = true
 	a.list = append(a.list, planfile.Action{Phase: phase, Step: step, Verb: verb, Object: obj, Why: why})
-}
-
-func (a *actions) extra(extra map[string][]planfile.Action, phase, step string) {
-	for _, x := range extra[step] {
-		a.add(phase, step, x.Verb, x.Object, x.Why)
-	}
 }
