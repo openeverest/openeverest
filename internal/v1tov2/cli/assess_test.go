@@ -37,6 +37,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/pmm"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
@@ -115,6 +116,9 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 	}
 	a.endpoint = testEndpoint
 	a.selection = providers.Options{Window: &contract.Window{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"}}
+	a.pmmVersion = func(context.Context, pmm.Server) (string, error) {
+		return "", errors.New("no PMM server in this test")
+	}
 	return a
 }
 
@@ -141,10 +145,21 @@ func set(t *testing.T, objs []client.Object, name string, value any, path ...str
 	return objs
 }
 
-// ready is the installation of the fixtures without its MongoDB database:
-// no PSMDB release can take one over yet, as the only release built for
-// OpenEverest 2.0.0-alpha.2 bundles an operator a minor ahead of v1's.
+// ready is the installation of the fixtures with its PXC database only: no
+// PSMDB release can take a MongoDB database over yet, as the only release
+// built for OpenEverest 2.0.0-alpha.2 bundles an operator a minor ahead of
+// v1's, and no PostgreSQL release can until one fixes
+// provider-percona-postgresql#152 (withPostgreSQL).
 func ready(t *testing.T) []client.Object {
+	t.Helper()
+	return slices.DeleteFunc(v1test.Installation(t), func(o client.Object) bool {
+		u, ok := o.(*unstructured.Unstructured)
+		return ok && (u.GetName() == "mig-psmdb" || u.GetName() == "mig-pg")
+	})
+}
+
+// withPostgreSQL is ready with its PostgreSQL database.
+func withPostgreSQL(t *testing.T) []client.Object {
 	t.Helper()
 	return slices.DeleteFunc(v1test.Installation(t), func(o client.Object) bool {
 		u, ok := o.(*unstructured.Unstructured)
@@ -210,66 +225,78 @@ func TestAssess(t *testing.T) {
 		wantDatabases int
 	}{
 		{
-			name:       "nothing blocks",
-			objects:    ready,
-			wantResult: report.Succeeded,
-			wantStdout: "Result: nothing blocks the upgrade.\n",
-			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
-			},
+			name:          "nothing blocks",
+			objects:       ready,
+			wantResult:    report.Succeeded,
+			wantStdout:    "Result: nothing blocks the upgrade.\n",
+			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
+			wantDatabases: 1,
+		},
+		{
+			name:          "a pin below the floor",
+			objects:       ready,
+			args:          []string{"--provider", "pxc=0.5.1"},
+			index:         func(t *testing.T) string { t.Helper(); return stampedIndex(t, "percona-xtradb-cluster", "0.5.1") },
+			wantResult:    report.Succeeded,
+			wantStdout:    "Result: nothing blocks the upgrade (0 blockers, 1 warning).\n",
+			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.5.1"},
+			wantDatabases: 1,
+		},
+		{
+			name:          "PostgreSQL, held back by provider-percona-postgresql#152",
+			objects:       withPostgreSQL,
+			wantResult:    report.Blocked,
+			wantError:     "the upgrade is blocked (1 blocker, 0 warnings)",
+			wantStatus:    ExitBlocked,
+			wantBlocked:   true,
+			wantStdout:    "Result: the upgrade is blocked (1 blocker, 0 warnings).\n",
+			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
 			wantDatabases: 2,
 		},
 		{
-			name:       "a pin below the floor",
-			objects:    ready,
-			args:       []string{"--provider", "pxc=0.5.1"},
-			index:      func(t *testing.T) string { t.Helper(); return stampedIndex(t, "percona-xtradb-cluster", "0.5.1") },
+			name:       "PostgreSQL, pinned",
+			objects:    withPostgreSQL,
+			args:       []string{"--provider", "postgresql=0.8.0"},
 			wantResult: report.Succeeded,
 			wantStdout: "Result: nothing blocks the upgrade (0 blockers, 1 warning).\n",
 			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.5.1", inventory.EnginePostgreSQL: "0.8.0",
+				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
 			},
 			wantDatabases: 2,
 		},
 		{
-			name:        "no provider release",
-			objects:     v1test.Installation,
-			wantResult:  report.Blocked,
-			wantError:   "the upgrade is blocked (2 blockers, 0 warnings)",
-			wantStatus:  ExitBlocked,
-			wantBlocked: true,
-			wantStdout:  "Result: the upgrade is blocked (2 blockers, 0 warnings).\n",
-			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
-			},
+			name:          "no provider release",
+			objects:       v1test.Installation,
+			wantResult:    report.Blocked,
+			wantError:     "the upgrade is blocked (3 blockers, 0 warnings)",
+			wantStatus:    ExitBlocked,
+			wantBlocked:   true,
+			wantStdout:    "Result: the upgrade is blocked (3 blockers, 0 warnings).\n",
+			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
 			wantDatabases: 3,
 		},
 		{
-			name:        "blocked",
-			objects:     paused,
-			wantResult:  report.Blocked,
-			wantError:   "the upgrade is blocked (1 blocker, 0 warnings)",
-			wantStatus:  ExitBlocked,
-			wantBlocked: true,
-			wantStdout:  "Result: the upgrade is blocked (1 blocker, 0 warnings).\n",
-			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
-			},
-			wantDatabases: 2,
+			name:          "blocked",
+			objects:       paused,
+			wantResult:    report.Blocked,
+			wantError:     "the upgrade is blocked (1 blocker, 0 warnings)",
+			wantStatus:    ExitBlocked,
+			wantBlocked:   true,
+			wantStdout:    "Result: the upgrade is blocked (1 blocker, 0 warnings).\n",
+			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
+			wantDatabases: 1,
 		},
 		{
-			name:        "blocked, as JSON",
-			objects:     paused,
-			args:        []string{"--json"},
-			wantResult:  report.Blocked,
-			wantError:   "the upgrade is blocked (1 blocker, 0 warnings)",
-			wantStatus:  ExitBlocked,
-			wantBlocked: true,
-			wantStdout:  "}\n",
-			wantProviders: map[inventory.Engine]string{
-				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
-			},
-			wantDatabases: 2,
+			name:          "blocked, as JSON",
+			objects:       paused,
+			args:          []string{"--json"},
+			wantResult:    report.Blocked,
+			wantError:     "the upgrade is blocked (1 blocker, 0 warnings)",
+			wantStatus:    ExitBlocked,
+			wantBlocked:   true,
+			wantStdout:    "}\n",
+			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
+			wantDatabases: 1,
 		},
 	}
 	for _, tc := range testCases {

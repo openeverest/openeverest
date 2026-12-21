@@ -50,9 +50,16 @@ const (
 		"database in v1."
 	remedyAzureBackupStorage = "In v1, point the backup schedules and point-in-time recovery that write to it at S3 storage, or remove " +
 		"those schedules and turn point-in-time recovery off, then run assess again."
-	remedyAzureBackups   = "To have a backup that v2 can restore, take a new backup of the database to S3 storage in v1 before upgrading."
+	remedyAzureBackups = "To have a backup that v2 can restore, take a new backup of the database to S3 storage in v1 before upgrading."
+	remedyGCSStorage   = "In v1, point the backup schedules and point-in-time recovery that write to it at Amazon S3 or " +
+		"another S3-compatible storage, or remove those schedules and turn point-in-time recovery off, then run assess " +
+		"again. Backups already in Google Cloud Storage stay there."
 	remedyPMM2Monitoring = "Upgrade the PMM server to PMM 3 and wait until v1 reports its new version in the MonitoringConfig's " +
 		"status.pmmServerVersion, or turn monitoring off for the database in v1. Then run assess again."
+	remedyPMM2Server     = "Upgrade the PMM server to PMM 3, or turn monitoring off for the database in v1. Then run assess again."
+	remedyPMMUnreachable = "Run assess where it can reach the PMM server, so that it checks that the server is PMM 3, which v2 " +
+		"requires, or check it yourself: a PMM 2 server's monitoring would be lost in v2. If it is PMM 2, upgrade it to PMM 3 or " +
+		"turn monitoring off for the database in v1 first."
 	remedyPMM2Client = "Upgrade the PMM server to PMM 3 and, in v1, monitor the database with a MonitoringConfig of it that " +
 		"sets no PMM image, or a PMM 3 one (percona/pmm-client:3): v1 then gives the database a PMM 3 client and token. Or turn " +
 		"monitoring off for the database in v1. Then run assess again."
@@ -126,6 +133,43 @@ func checkAzureBackupStorage(in *Input, db *inventory.Database) []Finding {
 	return out
 }
 
+// checkGCSStorage blocks on the Google Cloud Storage storages a MongoDB or
+// PostgreSQL database writes to, as checkAzureBackupStorage does: v2's
+// backup classes of those engines don't accept Google Cloud Storage yet,
+// and v1's path to it, its S3 interoperability API, hasn't been verified
+// with v2's backup tools.
+func checkGCSStorage(in *Input, db *inventory.Database) []Finding {
+	if db.Engine != inventory.EnginePSMDB && db.Engine != inventory.EnginePostgreSQL {
+		return nil
+	}
+	var out []Finding
+	for _, name := range db.BackupStorageNames() {
+		bs := backupStorage(in.Inventory, db.Namespace, name)
+		if bs == nil || !bs.GCS() {
+			continue
+		}
+		uses := strings.Join(storageUses(db, name), " and ")
+		msg := fmt.Sprintf("The database writes to BackupStorage %s, which is Google Cloud Storage (%s), with its %s. ", name, bs.EndpointURL, uses) +
+			fmt.Sprintf("v2 doesn't back %s databases up to Google Cloud Storage yet.", engineName(db.Engine))
+		out = append(out, blocker(GCSStorage, msg, remedyGCSStorage))
+	}
+	return out
+}
+
+// engineName names the engine e as people know it.
+func engineName(e inventory.Engine) string {
+	switch e {
+	case inventory.EnginePSMDB:
+		return "MongoDB"
+	case inventory.EnginePostgreSQL:
+		return "PostgreSQL"
+	case inventory.EnginePXC:
+		return "MySQL"
+	default:
+		return string(e)
+	}
+}
+
 // checkAzureBackups warns about the database's backups kept in Azure
 // storage: the upgrade leaves them where they are, but v2 can't use them.
 func checkAzureBackups(in *Input, db *inventory.Database) []Finding {
@@ -174,6 +218,18 @@ func checkMonitoring(in *Input, db *inventory.Database) []Finding {
 		return nil
 	}
 	monitored := fmt.Sprintf("The database is monitored with MonitoringConfig %s, of PMM server %s", mc.Name, mc.URL)
+	server, asked := in.PMMServers[mc.Key()]
+	answered, answeredOK := pmmMajor(server.Version)
+	switch {
+	case asked && answeredOK && answered < minPMMMajor:
+		msg := fmt.Sprintf("%s, which answers that it is version %s. v2 supports PMM 3 only.", monitored, server.Version)
+		return []Finding{blocker(PMM2Monitoring, msg, remedyPMM2Server)}
+	case asked && answeredOK:
+		// v1 1.17 and 1.18 write PMM 3 credentials whatever the server, so
+		// the server's answer is what tells; the client can still be set
+		// up for PMM 2.
+		return pmmClientFindings(monitored, db, true)
+	}
 	if major, ok := pmmMajor(mc.PMMServerVersion); ok {
 		if major >= minPMMMajor {
 			return nil
@@ -181,9 +237,25 @@ func checkMonitoring(in *Input, db *inventory.Database) []Finding {
 		msg := fmt.Sprintf("%s, version %s. v2 supports PMM 3 only.", monitored, mc.PMMServerVersion)
 		return []Finding{blocker(PMM2Monitoring, msg, remedyPMM2Monitoring)}
 	}
-	// v1 1.17 and 1.18 don't record the version of the PMM server of a
-	// MonitoringConfig created through their API or UI: the database's PMM
-	// client tells what v1 set it up for.
+	if !asked {
+		return pmmClientFindings(monitored, db, false)
+	}
+	// assess asked, and the server didn't answer: v1's PMM 3 credentials
+	// don't tell that it is PMM 3.
+	why := server.Error
+	if server.Version != "" {
+		why = fmt.Sprintf("it answered the version %q, which isn't a version", server.Version)
+	}
+	msg := fmt.Sprintf("%s, but v1 didn't record the version of the PMM server, and assess couldn't learn it from the server: %s.",
+		monitored, why,
+	)
+	return append(pmmClientFindings(monitored, db, true), warning(PMMVersionUnknown, msg, remedyPMMUnreachable))
+}
+
+// pmmClientFindings checks the PMM client v1 set up for db: a PMM 2 client
+// image, or a PMM 2 API key without a PMM 3 token, blocks. When serverKnown
+// is false, a client that tells nothing gets the warning PMMVersionUnknown.
+func pmmClientFindings(monitored string, db *inventory.Database, serverKnown bool) []Finding {
 	pmm := db.PMM
 	if pmm == nil {
 		pmm = &inventory.PMMClient{}
@@ -198,7 +270,7 @@ func checkMonitoring(in *Input, db *inventory.Database) []Finding {
 			"v2 supports PMM 3 only.", monitored, pmm.APIKeyKey, pmm.Secret,
 		)
 		return []Finding{blocker(PMM2Monitoring, msg, remedyPMM2Client)}
-	case pmm.TokenKey != "":
+	case pmm.TokenKey != "", serverKnown:
 		return nil
 	}
 	msg := fmt.Sprintf("%s, but v1 didn't record the version of the PMM server, and the database's PMM client doesn't tell "+

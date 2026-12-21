@@ -78,6 +78,10 @@ type Assessment struct {
 	// Providers is the choice of provider releases, with every release
 	// considered and why it was or wasn't chosen.
 	Providers *providers.Result `json:"providers,omitempty"`
+	// PMMServers is what the PMM servers of the MonitoringConfigs in use
+	// answered when asked their version, by namespace/name of the
+	// MonitoringConfig.
+	PMMServers map[string]PMMServer `json:"pmmServers,omitempty"`
 	// Inventory is the installation, as read.
 	Inventory *inventory.Inventory `json:"inventory"`
 }
@@ -144,6 +148,19 @@ type Input struct {
 	Providers *providers.Result
 	// Ignore are the blockers to ignore, each Ignorable.
 	Ignore []Code
+	// PMMServers holds, by the namespace/name of their MonitoringConfig,
+	// what the PMM servers answered when asked their version. A
+	// MonitoringConfig missing wasn't asked: assess then judges from what
+	// v1 recorded and from the databases' PMM clients.
+	PMMServers map[string]PMMServer
+}
+
+// PMMServer is what a PMM server answered when asked its version.
+type PMMServer struct {
+	// Version is the version it answered, e.g. 3.4.1.
+	Version string `json:"version,omitempty"`
+	// Error says why it didn't answer.
+	Error string `json:"error,omitempty"`
 }
 
 // The checks, by what they look at. Each returns its findings, or none.
@@ -164,6 +181,7 @@ func installationChecks() []installationCheck {
 		checkOrphanOperations,
 		checkUnusedProviderPins,
 		checkMonitoringPinBelowFloor,
+		checkGitOps,
 	}
 }
 
@@ -180,11 +198,13 @@ func databaseChecks() []databaseCheck {
 		checkRunning,
 		checkSplitHorizonDNS,
 		checkAzureBackupStorage,
+		checkGCSStorage,
 		checkAzureBackups,
 		checkMonitoring,
 		checkOperationsInProgress,
 		checkProviderClusterProblems,
 		checkResourceMinimums,
+		checkProviderAdmission,
 		checkMonitoringRelease,
 	}
 }
@@ -193,11 +213,12 @@ func databaseChecks() []databaseCheck {
 func Assess(in *Input) *Assessment {
 	inv := in.Inventory
 	a := &Assessment{
-		Findings:  []Finding{},
-		Engines:   []EngineResult{},
-		Databases: make([]DatabaseResult, 0, len(inv.Databases)),
-		Providers: in.Providers,
-		Inventory: inv,
+		Findings:   []Finding{},
+		Engines:    []EngineResult{},
+		Databases:  make([]DatabaseResult, 0, len(inv.Databases)),
+		Providers:  in.Providers,
+		PMMServers: in.PMMServers,
+		Inventory:  inv,
 	}
 	for _, c := range installationChecks() {
 		a.Findings = append(a.Findings, c(in)...)

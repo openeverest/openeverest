@@ -47,7 +47,16 @@ const (
 	remedyUnusedAzureBackupStorage = "Nothing to do. To keep backups in v2, use S3 storage there."
 	remedyUnusedPMM2Monitoring     = "Nothing to do. To monitor databases in v2, upgrade the PMM server to PMM 3, or use another " +
 		"PMM 3 server there."
+	remedyGitOpsArgoCD = "Before the migration, pause Argo CD for them: turn automated sync off in the Applications that manage " +
+		"them (and self-heal and auto-prune with it), or delete those Applications without cascading. Once the databases are " +
+		"adopted, replace the v1 objects in Git with the v2 ones the plan writes, before syncing again."
+	remedyGitOpsFlux = "Before the migration, suspend the Flux Kustomizations and HelmReleases that manage them (flux suspend " +
+		"kustomization <name>, flux suspend helmrelease <name>). Once the databases are adopted, replace the v1 objects in Git " +
+		"with the v2 ones the plan writes, before resuming them."
 )
+
+// maxGitOpsListed is how many objects a GitOpsManaged finding names.
+const maxGitOpsListed = 5
 
 func checkRelease(in *Input) []Finding {
 	inv := in.Inventory
@@ -176,6 +185,55 @@ func checkOrphanOperations(in *Input) []Finding {
 		}
 		msg := fmt.Sprintf("%s %s of database %s, which doesn't exist, is in progress (%s).", o.kind, o.Key(), o.Database, o.state())
 		out = append(out, blocker(o.code, msg, remedyOperationInProgress))
+	}
+	return out
+}
+
+// checkGitOps warns, once per GitOps controller, about the v1 objects it
+// applies that the migration removes or changes: the controller would put
+// them back.
+func checkGitOps(in *Input) []Finding {
+	inv := in.Inventory
+	byManager := make(map[string][]string)
+	add := func(g *inventory.GitOps, what string) {
+		if g != nil {
+			byManager[g.Manager] = append(byManager[g.Manager], fmt.Sprintf("%s (%s)", what, g.Mark))
+		}
+	}
+	for _, ns := range inv.DBNamespaces {
+		if g, ok := inv.DBNamespacesGitOps[ns]; ok {
+			add(&g, "Namespace "+ns)
+		}
+	}
+	for i := range inv.Databases {
+		add(inv.Databases[i].GitOps, "DatabaseCluster "+inv.Databases[i].Key())
+	}
+	for i := range inv.BackupStorages {
+		bs := &inv.BackupStorages[i]
+		add(bs.GitOps, fmt.Sprintf("BackupStorage %s/%s", bs.Namespace, bs.Name))
+	}
+	for i := range inv.MonitoringConfigs {
+		add(inv.MonitoringConfigs[i].GitOps, "MonitoringConfig "+inv.MonitoringConfigs[i].Key())
+	}
+
+	var out []Finding
+	for _, manager := range []string{inventory.GitOpsArgoCD, inventory.GitOpsFlux} {
+		objs := byManager[manager]
+		if len(objs) == 0 {
+			continue
+		}
+		listed := strings.Join(objs, ", ")
+		if len(objs) > maxGitOpsListed {
+			listed = fmt.Sprintf("%s and %d more", strings.Join(objs[:maxGitOpsListed], ", "), len(objs)-maxGitOpsListed)
+		}
+		msg := fmt.Sprintf("%s manages v1 objects that the migration removes or changes: %s. While it runs, it will fight the "+
+			"migration: it puts back what the migration removes, and reverts what it changes.", manager, listed,
+		)
+		remedy := remedyGitOpsArgoCD
+		if manager == inventory.GitOpsFlux {
+			remedy = remedyGitOpsFlux
+		}
+		out = append(out, warning(GitOpsManaged, msg, remedy))
 	}
 	return out
 }

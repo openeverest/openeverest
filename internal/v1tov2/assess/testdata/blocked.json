@@ -328,8 +328,7 @@
         "name": "provider-percona-postgresql",
         "entry": "percona-postgresql",
         "floor": {
-          "version": "0.8.0",
-          "note": "the first release that keeps an existing cluster's crVersion and the postgres user's Secret"
+          "version": "0.8.0"
         },
         "chosen": {
           "version": "0.8.0",
@@ -620,19 +619,22 @@
         "namespace": "everest",
         "name": "mig-azure",
         "type": "azure",
-        "bucket": "mig-backups"
+        "bucket": "mig-backups",
+        "endpointUrl": "https://s3.us-east-2.amazonaws.com"
       },
       {
         "namespace": "everest",
         "name": "mig-s3",
         "type": "s3",
-        "bucket": "mig-backups"
+        "bucket": "mig-backups",
+        "endpointUrl": "https://s3.us-east-2.amazonaws.com"
       },
       {
         "namespace": "everest",
         "name": "old-azure",
         "type": "azure",
-        "bucket": "mig-backups"
+        "bucket": "mig-backups",
+        "endpointUrl": "https://s3.us-east-2.amazonaws.com"
       }
     ],
     "monitoringConfigs": [
@@ -640,7 +642,9 @@
         "namespace": "everest",
         "name": "mig-pmm",
         "type": "pmm",
-        "url": "https://pmm.example.com"
+        "url": "https://pmm.example.com",
+        "credentialsSecretName": "mig-pmm",
+        "verifyTls": true
       }
     ],
     "backups": [

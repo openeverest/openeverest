@@ -30,18 +30,22 @@
 //     minors (RuleCRVersion);
 //  4. has a bundle for every engine build in use (RuleBuilds);
 //  5. is at or above the adoption-ready floor the tool carries for the
-//     engine (RuleFloor).
+//     engine (RuleFloor);
+//  6. is not marked broken for adoption in the index (RuleAdoptionStatus,
+//     openeverest/hub#193): the floor protects the releases this tool knows
+//     of, the index the ones that break adoption after it is released.
 //
-// The index provides rules 1 and 5. Rules 2 to 4 need the provider chart: the
+// The index provides rules 1, 5 and 6. Rules 2 to 4 need the provider chart: the
 // operator version is the appVersion of the operator chart it bundles, and the
 // bundles come from the version catalog it ships (generated/provider-spec.yaml).
 // OCICharts pulls charts from their registry and keeps them for the run, and
 // in a directory if asked; DirCharts reads such a directory, for
 // installations that cannot reach the registry.
 // The same applies to the monitoring-pmm integration when a cluster is
-// monitored, with rules 1 and 5 only.
+// monitored, with rules 1, 5 and 6 only.
 //
 // A pin (--provider <engine>=<version>) replaces "newest" and bypasses the
-// floor only, with a warning. When nothing qualifies, the result says why for
+// floor only, with a warning: a release the index marks broken for adoption
+// can't be pinned. When nothing qualifies, the result says why for
 // every release considered and what to do.
 package providers

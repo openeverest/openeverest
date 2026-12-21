@@ -44,6 +44,10 @@ what to look out for: about the installation, about each engine and its
 operators, and about each database. Each finding has a code, a message and
 a remedy. assess changes nothing.
 
+It asks the PMM server of each MonitoringConfig in use its version
+(GET /v1/version, with the MonitoringConfig's API key), to tell PMM 2,
+which v2 doesn't support, from PMM 3; it only reads.
+
 It chooses the provider release that takes over each engine in use: the
 newest in the Plugin Hub index that runs on the OpenEverest this tool
 installs, bundles the operator the DB namespaces run, keeps every
@@ -88,7 +92,13 @@ func runAssess(ctx context.Context, c client.Reader, env *Env, o *assessOptions)
 			return nil, err
 		}
 	}
-	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release, Providers: chosen, Ignore: env.IgnoreBlockers})
+	a := assess.Assess(&assess.Input{
+		Inventory:   inv,
+		ReleaseName: opts.Release,
+		Providers:   chosen,
+		Ignore:      env.IgnoreBlockers,
+		PMMServers:  askPMMServers(ctx, c, inv, env.app.pmmVersion),
+	})
 	if opts.JSON {
 		err = writeJSON(out, a)
 	} else {

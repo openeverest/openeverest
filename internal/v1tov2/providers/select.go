@@ -107,6 +107,9 @@ const (
 	// RuleFloor is rule 5: the release is at or above the adoption-ready
 	// floor.
 	RuleFloor Rule = "AdoptionFloor"
+	// RuleAdoptionStatus is rule 6: the Plugin Hub index doesn't mark the
+	// release broken for adoption. A pin doesn't bypass it.
+	RuleAdoptionStatus Rule = "AdoptionStatus"
 )
 
 // Result is the outcome of Select.
@@ -231,7 +234,7 @@ type Candidate struct {
 	OperatorVersion string `json:"operatorVersion,omitempty"`
 	// Rejections lists the rules the release breaks; empty when it
 	// qualifies. Rules 2 to 4 are only checked for a release that meets
-	// rules 1 and 5, to read no chart that is rejected anyway.
+	// rules 1, 5 and 6, to read no chart that is rejected anyway.
 	Rejections []Rejection `json:"rejections,omitempty"`
 }
 
@@ -413,6 +416,11 @@ func (s *selector) selectOne(ctx context.Context, e Extension) Selection {
 	case sel.Chosen != nil:
 		sel.Reason = "the newest release that meets every rule; " +
 			plural(len(evals)-1, "newer release doesn't", "newer releases don't")
+		for _, ev := range evals {
+			if ev.breaks(RuleAdoptionStatus) {
+				sel.Reason += fmt.Sprintf("; %s %s can't be used: %s", info.name, ev.release.Version, ev.release.Adoption)
+			}
+		}
 	case sel.Pin != "":
 		sel.Reason = "the pinned release does not meet every rule"
 		s.explain(e, info, &sel, evals)
@@ -453,8 +461,9 @@ func (s *selector) releasesOf(e Extension, info extensionInfo, sel *Selection) (
 	return releases, true
 }
 
-// evaluate checks a release against the rules. Rules 1 and 5 come from the
-// index; only a release that meets them has its chart read for rules 2 to 4.
+// evaluate checks a release against the rules. Rules 1, 5 and 6 come from
+// the index; only a release that meets them has its chart read for rules 2
+// to 4.
 func (s *selector) evaluate(ctx context.Context, e Extension, info extensionInfo, r release, pinned bool) (evaluation, error) {
 	ev := evaluation{
 		release:   r,
@@ -462,6 +471,15 @@ func (s *selector) evaluate(ctx context.Context, e Extension, info extensionInfo
 	}
 	if res := s.window.Check(r.ContractVersion); res.Status != metav1.ConditionTrue {
 		ev.reject(RuleContract, s.contractReason(info, res, r.ContractVersion))
+	}
+	switch a := r.Adoption; {
+	case a.Broken():
+		ev.reject(RuleAdoptionStatus, a.String())
+	case a.Unknown():
+		ev.warnings = append(ev.warnings, fmt.Sprintf(
+			"the Plugin Hub index gives %s %s the adoption status %q, which this version of the tool doesn't know and ignores",
+			info.name, r.Version, a.Status,
+		))
 	}
 	if why := s.floors[e].check(r.version); why != "" {
 		if pinned {
@@ -475,7 +493,7 @@ func (s *selector) evaluate(ctx context.Context, e Extension, info extensionInfo
 		}
 	}
 	// TODO(#3915): monitoring-pmm has neither an operator nor a version
-	// catalog, so only rules 1 and 5 apply to it. Converting PMM monitoring
+	// catalog, so only rules 1, 5 and 6 apply to it. Converting PMM monitoring
 	// may add checks, such as the providers' support for its agent version.
 	if len(ev.candidate.Rejections) > 0 || !e.isEngine() {
 		return ev, nil

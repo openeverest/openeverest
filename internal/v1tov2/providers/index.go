@@ -15,6 +15,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -99,6 +100,92 @@ type IndexRelease struct {
 	// annotation, omitted when the chart has none.
 	ContractVersion string `json:"contractVersion,omitempty"`
 	KubeVersion     string `json:"kubeVersion,omitempty"`
+	// Adoption is what the Plugin Hub says about adopting v1 clusters with
+	// the release (openeverest/hub#193); nil when it says nothing, which
+	// means the release may be used.
+	Adoption *Adoption `json:"adoption,omitempty"`
+}
+
+// AdoptionStatusBroken is the adoption status of a release that must not
+// adopt v1 clusters.
+const AdoptionStatusBroken = "broken"
+
+// Adoption is the adoption field of a release in the Plugin Hub index:
+//
+//	adoption:
+//	  status: broken
+//	  reason: Rolls every mongod pod on adoption
+//	  issue: https://github.com/openeverest/provider-percona-server-mongodb/issues/NNN
+//
+// A release whose status is broken is never chosen, pinned or not. Other
+// statuses are for later versions of the tool: this one warns and ignores
+// them. Fields the tool doesn't know are ignored. A value that isn't an
+// object reads as broken, false included, so that a malformed entry never
+// lets a release through, and never fails reading the index.
+type Adoption struct {
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	Issue  string `json:"issue,omitempty"`
+	// Malformed is set when the field isn't an object of strings.
+	Malformed bool `json:"-"`
+}
+
+// UnmarshalJSON reads the field without ever failing: see Adoption.
+//
+//nolint:unparam // json.Unmarshaler's signature
+func (a *Adoption) UnmarshalJSON(data []byte) error {
+	*a = Adoption{}
+	if string(bytes.TrimSpace(data)) == "null" {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
+		var ok bool
+		if json.Unmarshal(data, &ok) == nil && ok {
+			return nil
+		}
+		a.Status, a.Malformed = AdoptionStatusBroken, true
+		return nil
+	}
+	for key, dst := range map[string]*string{"status": &a.Status, "reason": &a.Reason, "issue": &a.Issue} {
+		raw, ok := fields[key]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, dst); err != nil {
+			a.Malformed = true
+		}
+	}
+	if a.Malformed || a.Status == "" {
+		a.Status, a.Malformed = AdoptionStatusBroken, true
+	}
+	return nil
+}
+
+// Unknown reports whether the status is one this version of the tool
+// doesn't know, which it ignores.
+func (a *Adoption) Unknown() bool {
+	return a != nil && a.Status != "" && a.Status != AdoptionStatusBroken
+}
+
+// Broken reports whether the release must not adopt v1 clusters.
+func (a *Adoption) Broken() bool {
+	return a != nil && a.Status == AdoptionStatusBroken
+}
+
+// String says why the release must not adopt v1 clusters.
+func (a *Adoption) String() string {
+	if a.Malformed {
+		return "the Plugin Hub index marks it for adoption in a form this tool can't read, so the tool doesn't use it"
+	}
+	s := "the Plugin Hub index marks it broken for adoption"
+	if a.Reason != "" {
+		s += ": " + a.Reason
+	}
+	if a.Issue != "" {
+		s += " (" + a.Issue + ")"
+	}
+	return s
 }
 
 // ParseIndex parses an index read from source.

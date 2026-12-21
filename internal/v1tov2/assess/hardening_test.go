@@ -1,0 +1,462 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package assess
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
+)
+
+const gcsEndpoint = "https://storage.googleapis.com"
+
+// gcsStorage returns mig-gcs, an S3 BackupStorage whose endpoint is Google
+// Cloud Storage's.
+func gcsStorage(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	u := copyOf(t, "backupstorage-s3.yaml", v1test.DBNamespace, "mig-gcs")
+	require.NoError(t, unstructured.SetNestedField(u.Object, gcsEndpoint, "spec", "endpointURL"))
+	return u
+}
+
+// firstOf returns the first finding of code, failing the test if there is
+// none.
+func firstOf(t *testing.T, a *Assessment, code Code) Finding {
+	t.Helper()
+	fs := allFindings(a)
+	i := slices.IndexFunc(fs, func(f Finding) bool { return f.Code == code })
+	require.GreaterOrEqual(t, i, 0, "no %s in %v", code, findings(a))
+	return fs[i]
+}
+
+func TestCheckGCSStorage(t *testing.T) {
+	t.Parallel()
+
+	const (
+		pxc   = "database everest/mig-pxc"
+		psmdb = "database everest/mig-psmdb"
+		pg    = "database everest/mig-pg"
+	)
+	toGCS := func(t *testing.T, objs objects, name string) objects {
+		t.Helper()
+		return objs.set(t, "DatabaseCluster", name, []any{schedule("daily", "mig-gcs")}, "spec", "backup", "schedules")
+	}
+	testCases := []struct {
+		name    string
+		objects func(t *testing.T) objects
+		want    []found
+		message string
+	}{
+		{
+			name: "MongoDB and PostgreSQL databases that write to it",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				objs := installation(t).with(gcsStorage(t))
+				objs = toGCS(t, objs, "mig-psmdb")
+				return toGCS(t, objs, "mig-pg").
+					set(t, "DatabaseCluster", "mig-pg", map[string]any{"enabled": true, "backupStorageName": "mig-gcs"}, "spec", "backup", "pitr")
+			},
+			want: []found{{pg, GCSStorage, Blocker}, {psmdb, GCSStorage, Blocker}},
+			message: "The database writes to BackupStorage mig-gcs, which is Google Cloud Storage (https://storage.googleapis.com), " +
+				"with its backup schedule daily and point-in-time recovery. v2 doesn't back PostgreSQL databases up to Google " +
+				"Cloud Storage yet.",
+		},
+		{
+			name: "a disabled schedule",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				disabled := schedule("daily", "mig-gcs")
+				disabled["enabled"] = false
+				return installation(t).with(gcsStorage(t)).
+					set(t, "DatabaseCluster", "mig-psmdb", []any{disabled}, "spec", "backup", "schedules")
+			},
+			want:    []found{{psmdb, GCSStorage, Blocker}},
+			message: "with its backup schedule daily (disabled).",
+		},
+		{
+			name: "a PXC database that writes to it",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return toGCS(t, installation(t).with(gcsStorage(t)), "mig-pxc")
+			},
+		},
+		{
+			name: "one no database writes to",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).with(gcsStorage(t))
+			},
+		},
+		{
+			name: "PITR that is off",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).with(gcsStorage(t)).
+					set(t, "DatabaseCluster", "mig-pg", map[string]any{"enabled": false, "backupStorageName": "mig-gcs"}, "spec", "backup", "pitr")
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := assessObjects(t, tc.objects(t))
+			assert.Equal(t, tc.want, findings(a))
+			assert.Equal(t, len(tc.want) > 0, a.Blocked)
+			if tc.message == "" {
+				return
+			}
+			f := firstOf(t, a, GCSStorage)
+			assert.Contains(t, f.Message, tc.message)
+			assert.Contains(t, f.Remedy, "Amazon S3 or another S3-compatible storage")
+			assert.NotContains(t, strings.ToLower(f.Remedy), "delet")
+		})
+	}
+
+	t.Run("can't be ignored", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, Ignorable(GCSStorage))
+		_, err := ParseIgnored([]string{string(GCSStorage)})
+		require.ErrorIs(t, err, ErrNotIgnorable)
+	})
+}
+
+// sharding is the spec.sharding of a DatabaseCluster with two shards and
+// configServers config servers.
+func sharding(configServers int64) map[string]any {
+	return map[string]any{"enabled": true, "shards": int64(2), "configServer": map[string]any{"replicas": configServers}}
+}
+
+func TestCheckProviderAdmission(t *testing.T) {
+	t.Parallel()
+
+	const psmdb = "database everest/mig-psmdb"
+	testCases := []struct {
+		name    string
+		objects func(t *testing.T) objects
+		want    []found
+		message string
+		remedy  string
+	}{
+		{
+			name:    "as v1 left it",
+			objects: providerReady,
+		},
+		{
+			name: "an even number of members",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "DatabaseCluster", "mig-psmdb", int64(2), "spec", "engine", "replicas")
+			},
+			want:    []found{{psmdb, NotAdmittedByProvider, Blocker}},
+			message: "provider-percona-server-mongodb 0.7.0 admits an odd number of members, and the database has 2.",
+			remedy:  "In v1, scale the database to 1 or 3 nodes. Then run assess again.",
+		},
+		{
+			name: "a name too long",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				const name = "a-mongodb-name-too-long"
+				dc := copyOf(t, "dc-psmdb.yaml", v1test.DBNamespace, name)
+				require.NoError(t, unstructured.SetNestedField(dc.Object, "600m", "spec", "engine", "resources", "cpu"))
+				return providerReady(t).with(dc, copyOf(t, "cr-psmdb.yaml", v1test.DBNamespace, name))
+			},
+			want:    []found{{"database everest/a-mongodb-name-too-long", NotAdmittedByProvider, Blocker}},
+			message: "provider-percona-server-mongodb 0.7.0 admits a name of at most 22 characters, and a-mongodb-name-too-long has 23.",
+			remedy:  "restore a backup of it into a new database whose name has at most 22 characters",
+		},
+		{
+			name: "one config server for shards of three members",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).
+					set(t, "DatabaseCluster", "mig-psmdb", int64(3), "spec", "engine", "replicas").
+					set(t, "DatabaseCluster", "mig-psmdb", sharding(1), "spec", "sharding")
+			},
+			want: []found{{psmdb, NotAdmittedByProvider, Blocker}},
+			message: "provider-percona-server-mongodb 0.7.0 admits at least 3 config servers when the shards have more than one " +
+				"member, and the database has 1.",
+			remedy: "In v1, scale the config servers to 3.",
+		},
+		{
+			name: "an even number of config servers",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "DatabaseCluster", "mig-psmdb", sharding(2), "spec", "sharding")
+			},
+			want:    []found{{psmdb, NotAdmittedByProvider, Blocker}},
+			message: "provider-percona-server-mongodb 0.7.0 admits an odd number of config servers, and the database has 2.",
+			remedy:  "In v1, scale the config servers to 1 or 3.",
+		},
+		{
+			name: "below the minimum CPU too",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).set(t, "DatabaseCluster", "mig-psmdb", int64(2), "spec", "engine", "replicas")
+			},
+			want: []found{
+				{psmdb, ResourcesBelowProviderMinimum, Blocker},
+				{psmdb, NotAdmittedByProvider, Blocker},
+			},
+			message: "admits an odd number of members",
+		},
+		{
+			name: "a PXC database of an even number of members",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return providerReady(t).set(t, "DatabaseCluster", "mig-pxc", int64(2), "spec", "engine", "replicas")
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := assessWithProviders(t, tc.objects(t), selection{})
+			assert.Equal(t, tc.want, findings(a))
+			if tc.message == "" {
+				return
+			}
+			f := firstOf(t, a, NotAdmittedByProvider)
+			assert.Contains(t, f.Message, tc.message)
+			assert.Contains(t, f.Remedy, tc.remedy)
+		})
+	}
+}
+
+func TestCheckPMMServer(t *testing.T) {
+	t.Parallel()
+
+	const pxc = "database everest/mig-pxc"
+	pmm3Client := func(t *testing.T) objects {
+		t.Helper()
+		return monitored(t, installation(t), "pxc", "percona/pmm-client:3", "pmmservertoken")
+	}
+	testCases := []struct {
+		name    string
+		objects func(t *testing.T) objects
+		// servers is what the PMM servers answered; nil when assess
+		// didn't ask.
+		servers map[string]PMMServer
+		want    []found
+		message string
+		remedy  string
+	}{
+		{
+			name:    "PMM 2, with the PMM 3 credentials v1 1.17 and 1.18 write",
+			objects: pmm3Client,
+			servers: map[string]PMMServer{"everest/mig-pmm": {Version: "2.44.1"}},
+			want:    []found{{pxc, PMM2Monitoring, Blocker}},
+			message: "The database is monitored with MonitoringConfig mig-pmm, of PMM server https://pmm.example.com, which " +
+				"answers that it is version 2.44.1. v2 supports PMM 3 only.",
+			remedy: "Upgrade the PMM server to PMM 3, or turn monitoring off for the database in v1. Then run assess again.",
+		},
+		{
+			name: "PMM 2, even when v1 recorded PMM 3",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return pmm3Client(t).set(t, "MonitoringConfig", "mig-pmm", "3.4.1", "status", "pmmServerVersion")
+			},
+			servers: map[string]PMMServer{"everest/mig-pmm": {Version: "2.44.1"}},
+			want:    []found{{pxc, PMM2Monitoring, Blocker}},
+		},
+		{
+			name:    "PMM 3",
+			objects: pmm3Client,
+			servers: map[string]PMMServer{"everest/mig-pmm": {Version: "3.4.1"}},
+		},
+		{
+			name: "PMM 3, with a client v1 set up for PMM 2",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return monitored(t, installation(t), "psmdb", "", "PMM_SERVER_API_KEY")
+			},
+			servers: map[string]PMMServer{"everest/mig-pmm": {Version: "3.4.1"}},
+			want:    []found{{"database everest/mig-psmdb", PMM2Monitoring, Blocker}},
+			message: "and v1 gave its PMM client a PMM 2 API key",
+		},
+		{
+			name: "PMM 3, with a client that tells nothing",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return monitored(t, installation(t), "pxc", "percona/pmm-client:3", "root")
+			},
+			servers: map[string]PMMServer{"everest/mig-pmm": {Version: "3.4.1"}},
+		},
+		{
+			name:    "unreachable",
+			objects: pmm3Client,
+			servers: map[string]PMMServer{"everest/mig-pmm": {Error: "GET https://pmm.example.com/v1/version: i/o timeout"}},
+			want:    []found{{pxc, PMMVersionUnknown, Warning}},
+			message: "but v1 didn't record the version of the PMM server, and assess couldn't learn it from the server: GET " +
+				"https://pmm.example.com/v1/version: i/o timeout.",
+			remedy: "Run assess where it can reach the PMM server",
+		},
+		{
+			name: "unreachable, with a PMM 2 client",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return monitored(t, installation(t), "pxc", "percona/pmm-client:2.44.1", "pmmservertoken")
+			},
+			servers: map[string]PMMServer{"everest/mig-pmm": {Error: "connection refused"}},
+			want:    []found{{pxc, PMM2Monitoring, Blocker}, {pxc, PMMVersionUnknown, Warning}},
+		},
+		{
+			name: "unreachable, with PMM 2 as v1 records it",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return pmm3Client(t).set(t, "MonitoringConfig", "mig-pmm", "2.44.1", "status", "pmmServerVersion")
+			},
+			servers: map[string]PMMServer{"everest/mig-pmm": {Error: "connection refused"}},
+			want:    []found{{pxc, PMM2Monitoring, Blocker}},
+		},
+		{
+			name:    "an answer that isn't a version",
+			objects: pmm3Client,
+			servers: map[string]PMMServer{"everest/mig-pmm": {Version: "next"}},
+			want:    []found{{pxc, PMMVersionUnknown, Warning}},
+			message: `assess couldn't learn it from the server: it answered the version "next", which isn't a version.`,
+		},
+		{
+			name:    "not asked",
+			objects: pmm3Client,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := Assess(&Input{Inventory: discover(t, tc.objects(t)), ReleaseName: v1test.ReleaseName, PMMServers: tc.servers})
+			assert.Equal(t, tc.want, findings(a))
+			assert.Equal(t, tc.servers, a.PMMServers)
+			if tc.message == "" && tc.remedy == "" {
+				return
+			}
+			f := firstOf(t, a, tc.want[0].code)
+			assert.Contains(t, f.Message, tc.message)
+			assert.Contains(t, f.Remedy, tc.remedy)
+		})
+	}
+}
+
+func TestCheckGitOps(t *testing.T) {
+	t.Parallel()
+
+	const installationScope = "installation"
+	annotate := func(t *testing.T, objs objects, kind, name, key, value string) objects {
+		t.Helper()
+		u := objs.find(t, kind, name)
+		a := u.GetAnnotations()
+		if a == nil {
+			a = make(map[string]string)
+		}
+		a[key] = value
+		u.SetAnnotations(a)
+		return objs
+	}
+	label := func(t *testing.T, objs objects, kind, name, key, value string) objects {
+		t.Helper()
+		u := objs.find(t, kind, name)
+		l := u.GetLabels()
+		if l == nil {
+			l = make(map[string]string)
+		}
+		l[key] = value
+		u.SetLabels(l)
+		return objs
+	}
+	labelNamespace := func(objs objects, name, key, value string) objects {
+		for _, o := range objs {
+			if ns, ok := o.(*corev1.Namespace); ok && ns.Name == name {
+				ns.Labels[key] = value
+			}
+		}
+		return objs
+	}
+	testCases := []struct {
+		name    string
+		objects func(t *testing.T) objects
+		want    []found
+		message string
+		remedy  string
+	}{
+		{
+			name: "Argo CD, by annotation and by label",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				objs := annotate(t, installation(t), "DatabaseCluster", "mig-pxc", "argocd.argoproj.io/tracking-id", "dbs:everest.percona.com/DatabaseCluster:everest/mig-pxc")
+				objs = label(t, objs, "MonitoringConfig", "mig-pmm", "app.kubernetes.io/instance", "dbs")
+				return labelNamespace(objs, "everest", "argocd.argoproj.io/instance", "namespaces")
+			},
+			want: []found{{installationScope, GitOpsManaged, Warning}},
+			message: "Argo CD manages v1 objects that the migration removes or changes: Namespace everest (label " +
+				"argocd.argoproj.io/instance), DatabaseCluster everest/mig-pxc (annotation argocd.argoproj.io/tracking-id), " +
+				"MonitoringConfig everest/mig-pmm (label app.kubernetes.io/instance=dbs). While it runs, it will fight the migration",
+			remedy: "turn automated sync off in the Applications that manage them",
+		},
+		{
+			name: "Flux and Argo CD",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				objs := label(t, installation(t), "BackupStorage", "mig-s3", "kustomize.toolkit.fluxcd.io/name", "storages")
+				return annotate(t, objs, "DatabaseCluster", "mig-pg", "argocd.argoproj.io/sync-options", "Prune=false")
+			},
+			want: []found{{installationScope, GitOpsManaged, Warning}, {installationScope, GitOpsManaged, Warning}},
+		},
+		{
+			name: "Flux",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return label(t, installation(t), "BackupStorage", "mig-s3", "helm.toolkit.fluxcd.io/name", "storages")
+			},
+			want:    []found{{installationScope, GitOpsManaged, Warning}},
+			message: "Flux manages v1 objects that the migration removes or changes: BackupStorage everest/mig-s3 (label helm.toolkit.fluxcd.io/name).",
+			remedy:  "suspend the Flux Kustomizations and HelmReleases that manage them",
+		},
+		{
+			name: "Helm, which applies once",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				objs := label(t, installation(t), "MonitoringConfig", "mig-pmm", "app.kubernetes.io/instance", "everest")
+				return annotate(t, objs, "MonitoringConfig", "mig-pmm", "meta.helm.sh/release-name", "everest")
+			},
+		},
+		{
+			name: "kubectl apply, which applies once",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return annotate(t, installation(t), "DatabaseCluster", "mig-pxc", corev1.LastAppliedConfigAnnotation, "{}")
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := assessObjects(t, tc.objects(t))
+			assert.Equal(t, tc.want, findings(a))
+			assert.False(t, a.Blocked, "GitOps controllers warn only")
+			if tc.message == "" {
+				return
+			}
+			f := firstOf(t, a, GitOpsManaged)
+			assert.Contains(t, f.Message, tc.message)
+			assert.Contains(t, f.Remedy, tc.remedy)
+		})
+	}
+}

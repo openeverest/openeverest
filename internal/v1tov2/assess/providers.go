@@ -261,16 +261,9 @@ func checkProviderClusterProblems(in *Input, db *inventory.Database) []Finding {
 // release wouldn't admit: the chosen one, or else the one the selection
 // works from, or else the newest.
 func checkResourceMinimums(in *Input, db *inventory.Database) []Finding {
-	sel := in.Providers.Selection(providers.Extension(db.Engine))
+	sel, version := admittingRelease(in, db)
 	if sel == nil {
 		return nil
-	}
-	version := sel.Basis
-	switch {
-	case sel.Chosen != nil:
-		version = sel.Chosen.Version
-	case version == "" && len(sel.Candidates) > 0:
-		version = sel.Candidates[0].Version
 	}
 	m, ok := providers.ResourceMinimums(sel.Extension, version)
 	if !ok {
@@ -306,6 +299,76 @@ func checkResourceMinimums(in *Input, db *inventory.Database) []Finding {
 	}
 	remedy += " " + remedyRunAssessAgain
 	return []Finding{blocker(ResourcesBelowProviderMinimum, msg, remedy)}
+}
+
+// admittingRelease returns the selection of the engine of db and the
+// release whose admission the checks hold db to: the chosen one, or else
+// the one the selection works from, or else the newest. It returns nil
+// without a selection.
+func admittingRelease(in *Input, db *inventory.Database) (*providers.Selection, string) {
+	sel := in.Providers.Selection(providers.Extension(db.Engine))
+	if sel == nil {
+		return nil, ""
+	}
+	version := sel.Basis
+	switch {
+	case sel.Chosen != nil:
+		version = sel.Chosen.Version
+	case version == "" && len(sel.Candidates) > 0:
+		version = sel.Candidates[0].Version
+	}
+	return sel, version
+}
+
+// checkProviderAdmission blocks on a database the provider release, as for
+// checkResourceMinimums, refuses as it is for anything but its resources,
+// which checkResourceMinimums reports: the same rules the conversion
+// refuses the database for at plan.
+func checkProviderAdmission(in *Input, db *inventory.Database) []Finding {
+	sel, version := admittingRelease(in, db)
+	if sel == nil {
+		return nil
+	}
+	shape := providers.Shape{Name: db.Name}
+	if db.Replicas > 0 {
+		shape.Members = &db.Replicas
+	}
+	if db.Sharding != nil {
+		shape.ConfigServers = &db.Sharding.ConfigServerReplicas
+	}
+	release := sel.Name + " " + version
+	var out []Finding
+	for _, r := range providers.Admit(sel.Extension, version, shape) {
+		var msg, remedy string
+		switch r.Rule {
+		case providers.AdmitNameFormat:
+			msg = fmt.Sprintf("%s admits only a name that is an RFC 1035 label, and %s isn't one.", release, db.Name)
+			remedy = "None in place: v1 can't rename a database. In v1, restore a backup of it into a new database whose name is an " +
+				"RFC 1035 label: lower-case letters, digits and hyphens, starting with a letter."
+		case providers.AdmitNameLength:
+			msg = fmt.Sprintf("%s admits a name of at most %s characters, and %s has %d.", release, r.Want, db.Name, len(db.Name))
+			remedy = fmt.Sprintf("None in place: v1 can't rename a database. In v1, restore a backup of it into a new database "+
+				"whose name has at most %s characters.", r.Want,
+			)
+		case providers.AdmitMembers:
+			msg = fmt.Sprintf("%s admits an odd number of members, and the database has %d.", release, db.Replicas)
+			remedy = fmt.Sprintf("In v1, scale the database to %d or %d nodes.", db.Replicas-1, db.Replicas+1)
+		case providers.AdmitConfigServersOdd:
+			n := db.Sharding.ConfigServerReplicas
+			msg = fmt.Sprintf("%s admits an odd number of config servers, and the database has %d.", release, n)
+			remedy = fmt.Sprintf("In v1, scale the config servers to %d or %d.", n-1, n+1)
+		case providers.AdmitConfigServersMin:
+			msg = fmt.Sprintf("%s admits at least %s config servers when the shards have more than one member, and the database has %d.",
+				release, r.Want, db.Sharding.ConfigServerReplicas,
+			)
+			remedy = fmt.Sprintf("In v1, scale the config servers to %s.", r.Want)
+		case providers.AdmitCPU, providers.AdmitMemory, providers.AdmitStorage:
+			// checkResourceMinimums reports them, all in one finding.
+			continue
+		}
+		out = append(out, blocker(NotAdmittedByProvider, msg, remedy+" "+remedyRunAssessAgain))
+	}
+	return out
 }
 
 // checkMonitoringRelease blocks on a monitored database when no release of

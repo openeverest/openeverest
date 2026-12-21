@@ -12,7 +12,7 @@
 | `provider-psmdb.yaml` | openeverest/provider-percona-server-mongodb | v0.7.0 | 1579250 |
 | `provider-pg.yaml` | openeverest/provider-percona-postgresql | v0.8.0 | 82d74d2 |
 
-`adoption_test.go` renders Instances into Percona custom resources the way those releases' `Sync` does, and `psmdb_admission.go` carries the MongoDB provider's minimums by release. Refresh them together.
+`adoption_test.go` renders Instances into Percona custom resources the way those releases' `Sync` does, and `internal/v1tov2/providers/minimums.go` carries the MongoDB provider's admission rules and minimums by release, which `psmdb_admission.go` and assess both read. Refresh them together.
 
 ## Hand-written clusters
 

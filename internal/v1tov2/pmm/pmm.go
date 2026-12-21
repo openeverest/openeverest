@@ -1,0 +1,109 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package pmm asks a PMM server its version, as v1 does, to tell PMM 2 from
+// PMM 3. v1 1.17 and 1.18 neither record the version in the
+// MonitoringConfig's status nor set the databases' PMM clients up after it,
+// so assess asks the server.
+package pmm
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	// Timeout bounds a request: a server that doesn't answer in time is
+	// one assess warns about, and assess must not hang on it.
+	Timeout = 10 * time.Second
+	// maxResponse bounds what is read of an answer, which is a few hundred
+	// bytes.
+	maxResponse = 1 << 20
+)
+
+// Server is a PMM server, as a v1 MonitoringConfig describes it.
+type Server struct {
+	// URL is spec.pmm.url.
+	URL string
+	// APIKey is the apiKey of the MonitoringConfig's credentials Secret: a
+	// PMM 2 API key or a PMM 3 service account token.
+	APIKey string
+	// VerifyTLS is spec.verifyTLS: whether to verify the server's
+	// certificate.
+	VerifyTLS bool
+}
+
+// ErrNoAPIKey is the error of Version for a Server without an API key.
+var ErrNoAPIKey = errors.New("no API key")
+
+// Version asks s its version, e.g. 3.4.1: GET <url>/v1/version, with the
+// API key as a bearer token, as v1 does. It only reads. It honours the
+// proxy environment variables (HTTPS_PROXY, HTTP_PROXY, NO_PROXY), and
+// gives up after Timeout.
+func Version(ctx context.Context, s Server) (string, error) {
+	return version(ctx, newClient(s.VerifyTLS), s)
+}
+
+func newClient(verifyTLS bool) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // the standard library's
+	transport.Proxy = http.ProxyFromEnvironment
+	transport.TLSClientConfig = &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		// v1 skips verification when the MonitoringConfig says so.
+		InsecureSkipVerify: !verifyTLS, //nolint:gosec // as the v1 MonitoringConfig is set up
+	}
+	return &http.Client{Timeout: Timeout, Transport: transport}
+}
+
+func version(ctx context.Context, client *http.Client, s Server) (string, error) {
+	if s.APIKey == "" {
+		return "", ErrNoAPIKey
+	}
+	url := strings.TrimRight(s.URL, "/") + "/v1/version"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", fmt.Errorf("GET %s: %w", url, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.APIKey)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("GET %s: %w", url, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	if err != nil {
+		return "", fmt.Errorf("GET %s: %w", url, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GET %s: %s", url, resp.Status)
+	}
+	var answer struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil {
+		return "", fmt.Errorf("GET %s: read the answer: %w", url, err)
+	}
+	if answer.Version == "" {
+		return "", fmt.Errorf("GET %s: the answer has no version", url)
+	}
+	return answer.Version, nil
+}

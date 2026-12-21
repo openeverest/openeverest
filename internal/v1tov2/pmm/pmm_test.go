@@ -1,0 +1,155 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package pmm
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const apiKey = "glsa_0123"
+
+// pmmServer answers GET /v1/version as a PMM server of version does, to the
+// API key only, and records the requests it gets.
+type pmmServer struct {
+	version string
+	mu      sync.Mutex
+	methods []string
+}
+
+func (s *pmmServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.methods = append(s.methods, r.Method+" "+r.URL.Path)
+	s.mu.Unlock()
+	switch {
+	case r.Header.Get("Authorization") != "Bearer "+apiKey:
+		http.Error(w, `{"code":16,"message":"Unauthorized"}`, http.StatusUnauthorized)
+	case r.Method != http.MethodGet || r.URL.Path != "/v1/version":
+		http.NotFound(w, r)
+	default:
+		_, _ = w.Write([]byte(`{"version":"` + s.version + `","server":{"version":"` + s.version + `"},"managed":{}}`))
+	}
+}
+
+func TestVersion(t *testing.T) {
+	t.Parallel()
+
+	pmm2 := &pmmServer{version: "2.44.1"}
+	pmm3 := &pmmServer{version: "3.4.1"}
+	plain := httptest.NewServer(pmm2)
+	t.Cleanup(plain.Close)
+	tlsServer := httptest.NewTLSServer(pmm3)
+	t.Cleanup(tlsServer.Close)
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+	t.Cleanup(empty.Close)
+	html := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`<html>`)) }))
+	t.Cleanup(html.Close)
+
+	testCases := []struct {
+		name    string
+		server  Server
+		want    string
+		wantErr string
+	}{
+		{name: "PMM 2", server: Server{URL: plain.URL, APIKey: apiKey, VerifyTLS: true}, want: "2.44.1"},
+		{name: "a URL with a trailing slash", server: Server{URL: plain.URL + "/", APIKey: apiKey}, want: "2.44.1"},
+		{name: "PMM 3, without verifying TLS as the MonitoringConfig says", server: Server{URL: tlsServer.URL, APIKey: apiKey}, want: "3.4.1"},
+		{
+			name:    "PMM 3, verifying TLS",
+			server:  Server{URL: tlsServer.URL, APIKey: apiKey, VerifyTLS: true},
+			wantErr: "certificate",
+		},
+		{name: "a wrong API key", server: Server{URL: plain.URL, APIKey: "nope"}, wantErr: "401 Unauthorized"},
+		{name: "no API key", server: Server{URL: plain.URL}, wantErr: ErrNoAPIKey.Error()},
+		{name: "no version", server: Server{URL: empty.URL, APIKey: apiKey}, wantErr: "the answer has no version"},
+		{name: "not JSON", server: Server{URL: html.URL, APIKey: apiKey}, wantErr: "read the answer"},
+		{name: "a bad URL", server: Server{URL: "://", APIKey: apiKey}, wantErr: "missing protocol scheme"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := Version(t.Context(), tc.server)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assert.NotContains(t, err.Error(), apiKey, "errors don't show the API key")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("reads only", func(t *testing.T) {
+		t.Parallel()
+		s := &pmmServer{version: "3.4.1"}
+		srv := httptest.NewServer(s)
+		t.Cleanup(srv.Close)
+		_, err := Version(t.Context(), Server{URL: srv.URL, APIKey: apiKey})
+		require.NoError(t, err)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		assert.Equal(t, []string{"GET /v1/version"}, s.methods)
+	})
+}
+
+func TestVersionGivesUp(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+
+	// A short timeout of the client stands in for Timeout.
+	client := newClient(true)
+	client.Timeout = 50 * time.Millisecond
+	start := time.Now()
+	_, err := version(t.Context(), client, Server{URL: srv.URL, APIKey: apiKey})
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err = Version(ctx, Server{URL: srv.URL, APIKey: apiKey})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestNewClient(t *testing.T) {
+	t.Parallel()
+
+	for _, verify := range []bool{true, false} {
+		c := newClient(verify)
+		assert.Equal(t, Timeout, c.Timeout)
+		tr, ok := c.Transport.(*http.Transport)
+		require.True(t, ok)
+		assert.Equal(t, reflect.ValueOf(http.ProxyFromEnvironment).Pointer(), reflect.ValueOf(tr.Proxy).Pointer(),
+			"honours HTTPS_PROXY, HTTP_PROXY and NO_PROXY",
+		)
+		assert.Equal(t, !verify, tr.TLSClientConfig.InsecureSkipVerify)
+	}
+	assert.LessOrEqual(t, Timeout, 10*time.Second, "a short timeout")
+}
