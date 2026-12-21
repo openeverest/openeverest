@@ -43,7 +43,9 @@ const permissionsForNamespace = (namespace: string): Permission[] => [
 ];
 
 test.describe.serial('Instance create RBAC', () => {
-  test.beforeAll(async () => setRBACUserPermissions([namespaceReadPermission]));
+  test.beforeAll(async () => {
+    await setRBACUserPermissions([namespaceReadPermission]);
+  });
   test.afterAll(async () => disableRBAC());
 
   test('selects the only namespace where instance creation is allowed', async ({

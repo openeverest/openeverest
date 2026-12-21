@@ -177,7 +177,7 @@ export default defineConfig({
     //     channel: 'chrome',
     //     storageState: STORAGE_STATE_FILE,
     //   },
-    //   testDir: './release/rbac',
+    //   testDir: './release/rbac-legacy',
     //   dependencies: ['setup', 'release-rbac-setup'],
     // },
     // {
@@ -196,7 +196,7 @@ export default defineConfig({
     //     actionTimeout: 10000,
     //   },
     //   testDir: 'release',
-    //   testIgnore: ['release/rbac/*', 'release/session/*'],
+    //   testIgnore: ['release/rbac-legacy/*', 'release/session/*'],
     //   dependencies: [
     //     'setup',
     //     ...(process.env.IGNORE_RBAC_TESTS &&

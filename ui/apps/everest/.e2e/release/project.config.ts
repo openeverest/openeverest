@@ -38,7 +38,6 @@ export const releaseProject: PlaywrightTestProject<
       'release:pitr',
       'release:restore-new-cluster',
       'release:presets',
-      'release:rbac',
     ],
   },
   {
@@ -80,10 +79,9 @@ export const releaseProject: PlaywrightTestProject<
   },
   {
     name: 'release:rbac',
-    // The old release/rbac suite covers v1 resources. Restore that suite
-    // separately; this project runs the incrementally ported v2 scenarios.
-    testDir: './release/rbac-v2',
-    workers: 1,
+    // The v2 RBAC suite is intentionally separate from the main release
+    // dependency graph so policy-mutating specs can run in a single worker.
+    testDir: './release/rbac',
     use: {
       authUser: process.env.RBAC_USER ?? '',
       authPassword: process.env.RBAC_PASSWORD ?? '',
