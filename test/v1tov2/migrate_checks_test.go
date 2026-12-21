@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -215,19 +216,7 @@ func checkPGSchema(ctx context.Context, d *framework.Database) error {
 	if err != nil {
 		return err
 	}
-	psql := func(stmt string) (string, error) {
-		// The client pod and container framework.Workload runs its
-		// queries in.
-		out, err := cluster.Exec(ctx, d.Namespace, "e2e-client-"+string(d.Engine), "client",
-			"env", "PGPASSWORD="+string(creds["password"]), "PGCONNECT_TIMEOUT=5",
-			"psql", "-h", framework.Endpoint(d), "-U", string(creds["user"]), "-d", "postgres",
-			"-v", "ON_ERROR_STOP=1", "-tAc", stmt,
-		)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", stmt, err)
-		}
-		return strings.TrimSpace(out), nil
-	}
+	psql := func(stmt string) (string, error) { return pgQuery(ctx, d, creds, stmt) }
 	var problems []string
 	n, err := psql("SELECT count(*) FROM pg_namespace WHERE nspname = current_user")
 	if err != nil {
@@ -253,4 +242,74 @@ func checkPGSchema(ctx context.Context, d *framework.Database) error {
 		return fmt.Errorf("%w: %s", errSchema, strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// pgQuery runs stmt in the postgres database of d as the user of creds,
+// in the client pod and container framework.Workload runs its queries in.
+func pgQuery(ctx context.Context, d *framework.Database, creds map[string][]byte, stmt string) (string, error) {
+	out, err := cluster.Exec(ctx, d.Namespace, "e2e-client-"+string(d.Engine), "client",
+		"env", "PGPASSWORD="+string(creds["password"]), "PGCONNECT_TIMEOUT=5",
+		"psql", "-h", framework.Endpoint(d), "-U", string(creds["user"]), "-d", "postgres",
+		"-v", "ON_ERROR_STOP=1", "-tAc", stmt,
+	)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", stmt, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// verifyWrites checks that every write acknowledged during adopt reads
+// back. While provider-percona-postgresql#152 is open, the writes made to
+// a PostgreSQL database before its adoption read as lost: they are in
+// public.e2e_w, which the user's own schema, created by the provider,
+// shadows from then on. That is an expected failure, but only when every
+// write read as lost is in public.e2e_w: anything else is data loss.
+func verifyWrites(ctx context.Context, t *testing.T, dbs []*framework.Database, stats map[string]framework.WriterStats) {
+	t.Helper()
+	var pg, others []*framework.Database
+	for _, d := range dbs {
+		if d.Engine == framework.PostgreSQL {
+			pg = append(pg, d)
+		} else {
+			others = append(others, d)
+		}
+	}
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, others, stats))
+	for _, d := range pg {
+		expectFailure(t, pgSchemaIssue, func() error {
+			err := framework.VerifyWrites(ctx, cluster, []*framework.Database{d}, stats)
+			if err == nil {
+				return nil
+			}
+			if missing := shadowedWrites(ctx, t, d, stats[d.Key()]); len(missing) > 0 {
+				t.Errorf("%s: writes %v are in neither the user's schema nor public: data loss (%v)", d.Key(), missing, err)
+			}
+			return err
+		})
+	}
+}
+
+// shadowedWrites returns the writes of st that d has in neither the table
+// its user resolves e2e_w to nor public.e2e_w.
+func shadowedWrites(ctx context.Context, t *testing.T, d *framework.Database, st framework.WriterStats) []int {
+	t.Helper()
+	creds, err := (&framework.Workload{Cluster: cluster}).Credentials(ctx, d)
+	require.NoError(t, err)
+	found := make(map[int]bool)
+	for _, table := range []string{"e2e_w", "public.e2e_w"} {
+		out, err := pgQuery(ctx, d, creds, fmt.Sprintf("SELECT seq FROM %s WHERE tok = '%s'", table, st.Token))
+		require.NoError(t, err)
+		for f := range strings.FieldsSeq(out) {
+			n, err := strconv.Atoi(f)
+			require.NoError(t, err)
+			found[n] = true
+		}
+	}
+	var missing []int
+	for _, seq := range st.Acknowledged {
+		if !found[seq] {
+			missing = append(missing, seq)
+		}
+	}
+	return missing
 }

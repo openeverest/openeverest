@@ -243,7 +243,7 @@ func TestMigrate(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(t, tool, installation.Databases, stats)
-	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+	verifyWrites(ctx, t, installation.Databases, stats)
 	checkAdopted(ctx, t, installation.Databases, readAdoptReport(t, tool), replaced)
 
 	t.Run("finalize", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
@@ -258,7 +258,7 @@ func TestMigrate(t *testing.T) {
 	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
 		for _, d := range installation.Databases {
 			if d.BackupStorage != "" {
-				restoreV1Backup(ctx, t, d)
+				checkV1Restore(ctx, t, d)
 			}
 		}
 	})
@@ -341,14 +341,19 @@ func TestMigrateEngines(t *testing.T) {
 			stats := writers.Stop()
 			replaced := watcher.Stop()
 			checkAdoptOutages(t, tool, dbs, stats)
-			require.NoError(t, framework.VerifyWrites(ctx, cluster, dbs, stats))
+			verifyWrites(ctx, t, dbs, stats)
 			checkAdopted(ctx, t, dbs, readAdoptReport(t, tool), replaced)
 			framework.AssertUnchanged(ctx, t, before, framework.KeptAll, adoptAllowed(d)...)
-			if d.BackupStorage != "" {
-				restoreV1Backup(ctx, t, d)
-			}
 		})
 	}
+	// Last: a restore rolls the database, and a failed one leaves it down.
+	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
+		for _, d := range installation.Databases {
+			if d.BackupStorage != "" {
+				checkV1Restore(ctx, t, d)
+			}
+		}
+	})
 }
 
 // TestAdoptResumesAfterCrash crashes adopt at its riskiest points, in
@@ -394,7 +399,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	stats := writers.Stop()
 	replaced := watcher.Stop()
 	checkAdoptOutages(t, tool, installation.Databases, stats)
-	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+	verifyWrites(ctx, t, installation.Databases, stats)
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 
 	res, err = tool.Run(ctx, "finalize", "--yes")
@@ -624,16 +629,34 @@ func importOf(ctx context.Context, d *framework.Database) (*unstructured.Unstruc
 	return nil, fmt.Errorf("no BackupImport of storage %s in %s", d.BackupStorage, d.Namespace)
 }
 
+// checkV1Restore restores d from the v1 backup adopt imported. PXC's
+// restore fails while provider-percona-xtradb-cluster#97 is open: its
+// prepare job is OOMKilled, as under v1. It leaves the PXC cluster down,
+// so it runs after every other check of the lane.
+func checkV1Restore(ctx context.Context, t *testing.T, d *framework.Database) {
+	t.Helper()
+	if d.Engine == framework.PXC {
+		expectFailure(t, pxcRestoreIssue, func() error { return restoreV1Backup(ctx, t, d) })
+		return
+	}
+	require.NoError(t, restoreV1Backup(ctx, t, d), d.Key())
+}
+
+// pxcRestoreIssue is the provider bug that fails PXC's restore.
+const pxcRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/97"
+
 // restoreV1Backup restores, in place, the v1 backup of d that adopt
 // imported, and checks the row written before it reads back while a row
 // written after it is gone.
-func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database) {
+func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database) error {
 	t.Helper()
 	w := &framework.Workload{Cluster: cluster}
-	require.NoError(t, w.Write(ctx, d, 2, "written-after-the-v1-backup"))
+	if err := w.Write(ctx, d, 2, "written-after-the-v1-backup"); err != nil {
+		return err
+	}
 	backup := importedBackup(ctx, t, d)
 	if backup == "" {
-		return
+		return nil
 	}
 	r := &unstructured.Unstructured{Object: map[string]any{
 		"spec": map[string]any{
@@ -644,9 +667,11 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database) {
 	r.SetGroupVersionKind(restoreGVK)
 	r.SetNamespace(d.Namespace)
 	r.SetName(d.Name + "-from-v1")
-	require.NoError(t, cluster.Client.Create(ctx, r))
+	if err := cluster.Client.Create(ctx, r); err != nil {
+		return err
+	}
 	var failed error
-	require.NoError(t, framework.Eventually(ctx, 30*time.Minute, 10*time.Second, "restore "+d.Key()+" from its v1 backup", func() error {
+	err := framework.Eventually(ctx, 30*time.Minute, 10*time.Second, "restore "+d.Key()+" from its v1 backup", func() error {
 		got, err := framework.Get(ctx, cluster.Client, restoreGVK, d.Namespace, r.GetName())
 		if err != nil {
 			return err
@@ -661,9 +686,14 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database) {
 		default:
 			return fmt.Errorf("the restore is %q", s)
 		}
-	}))
-	require.NoError(t, failed, d.Key())
-	require.NoError(t, framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "read "+d.Key()+" after the restore", func() error {
+	})
+	if err != nil {
+		return err
+	}
+	if failed != nil {
+		return failed
+	}
+	err = framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "read "+d.Key()+" after the restore", func() error {
 		v, err := w.Read(ctx, d, 1)
 		if err != nil {
 			return err
@@ -672,9 +702,14 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database) {
 			return fmt.Errorf("row 1 reads %q, want %q", v, want)
 		}
 		return nil
-	}))
-	v, _ := w.Read(ctx, d, 2)
-	assert.Empty(t, v, "%s: a row written after the v1 backup survived its restore", d.Key())
+	})
+	if err != nil {
+		return err
+	}
+	if v, _ := w.Read(ctx, d, 2); v != "" {
+		return fmt.Errorf("a row written after the v1 backup survived its restore: %q", v)
+	}
+	return nil
 }
 
 // importedBackup returns the name of a Backup the import of d's storage
