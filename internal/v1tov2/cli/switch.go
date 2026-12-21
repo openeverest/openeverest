@@ -168,7 +168,7 @@ func readPrepared(env *Env, p *state.Progress) (*planfile.Lock, string, *planfil
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("%w: %w (run plan and prepare first, with this work directory)", report.ErrPrecondition, err)
 	}
-	if err := checkLock(env, p, lock, lockSHA); err != nil {
+	if err := checkPreparedLock(env, p, lock, lockSHA); err != nil {
 		return nil, "", nil, err
 	}
 	plan, planSHA, err := planfile.ReadPlan(workdir)
@@ -186,9 +186,9 @@ func readPrepared(env *Env, p *state.Progress) (*planfile.Lock, string, *planfil
 	return lock, lockSHA, plan, nil
 }
 
-// checkLock refuses a lockfile of another cluster, or other than the one
+// checkPreparedLock refuses a lockfile of another cluster, or other than the one
 // the migration started with.
-func checkLock(env *Env, p *state.Progress, lock *planfile.Lock, lockSHA string) error {
+func checkPreparedLock(env *Env, p *state.Progress, lock *planfile.Lock, lockSHA string) error {
 	if lock.Cluster.UID != "" && lock.Cluster.UID != env.Cluster.UID {
 		return fmt.Errorf("%w: the lockfile in %s is of the cluster with kube-system UID %s, not this one (%s)",
 			report.ErrPrecondition, env.Options.Workdir, lock.Cluster.UID, env.Cluster.UID,
