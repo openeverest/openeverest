@@ -216,7 +216,10 @@ func recordedUIDs(l *state.Ledger) []types.UID {
 // monitoring-pmm, that switch installed. The Percona CRDs and custom
 // resources stay: Helm never deletes a chart's crds/.
 func (r *rollback) uninstallProviders(ctx context.Context, sc *steps.Context) error {
-	return r.uninstallV2(ctx, sc, false)
+	if err := r.uninstallV2(ctx, sc, false); err != nil {
+		return err
+	}
+	return r.deleteStaleWebhooks(ctx, sc)
 }
 
 // uninstallCore uninstalls the release of OpenEverest v2 that switch
