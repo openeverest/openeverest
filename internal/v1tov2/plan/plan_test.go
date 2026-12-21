@@ -1,0 +1,258 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package plan
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
+)
+
+// monitored returns the installation of the fixtures with its PXC
+// database monitored by the MonitoringConfig mig-pmm, whose Secret holds a
+// PMM 3 token.
+func monitored(t *testing.T) []client.Object {
+	t.Helper()
+	objs := installation(t)
+	for _, o := range objs {
+		u, ok := o.(*unstructured.Unstructured)
+		if ok && u.GetKind() == "DatabaseCluster" && u.GetName() == "mig-pxc" {
+			require.NoError(t, unstructured.SetNestedField(u.Object, "mig-pmm", "spec", "monitoring", "monitoringConfigName"))
+		}
+	}
+	return append(objs, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: v1test.DBNamespace, Name: "mig-pmm"},
+		Data:       map[string][]byte{"apiKey": []byte("glsa_token")},
+	})
+}
+
+func TestBuild(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+	in := testInput(t, c, false)
+
+	res, err := Build(t.Context(), c, in)
+	require.NoError(t, err)
+
+	p := res.Plan
+	require.Len(t, p.Instances, 3)
+	assert.Len(t, p.Databases, 3)
+	for _, u := range p.Instances {
+		assert.Equal(t, "Instance", u.GetKind())
+		assert.Empty(t, u.GetUID(), "GitOps-ready: no uid")
+		assert.Empty(t, u.GetResourceVersion())
+		_, hasStatus := u.Object["status"]
+		assert.False(t, hasStatus)
+	}
+	require.Len(t, p.BackupStorages, 1, "the S3 BackupStorage")
+	assert.Empty(t, p.MonitoringDestinations, "no database is monitored")
+	assert.NotEmpty(t, p.Actions)
+
+	l := res.Lock
+	assert.Equal(t, v1test.Version, l.V1.Version)
+	assert.Equal(t, []string{v1test.DBNamespace}, l.V1.DBNamespaces)
+	assert.Equal(t, "2.0.0-alpha.2", l.Core.Version)
+	assert.Equal(t, v1test.SystemNamespace, l.Core.Release)
+	names := make([]string, 0, len(l.Extensions))
+	for _, e := range l.Extensions {
+		names = append(names, e.Extension+"="+e.ProviderName)
+		assert.NotEmpty(t, e.ArchiveSHA256)
+		require.NoError(t, planfile.VerifyChart(in.Workdir, e), "the chart is kept in the work directory")
+	}
+	want := []string{"pxc=percona-xtradb-cluster", "psmdb=percona-server-mongodb", "postgresql=provider-percona-postgresql"}
+	assert.Equal(t, want, names, "in install order, with the names of the Providers they install")
+	require.NoError(t, planfile.VerifyChart(in.Workdir, l.Core))
+	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
+
+	installs := 0
+	for _, a := range p.Actions {
+		if a.Verb == planfile.VerbInstall {
+			installs++
+		}
+	}
+	assert.Equal(t, 4, installs, "core and three providers")
+}
+
+func TestBuildDeterministic(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+	in := testInput(t, c, false)
+	a, err := Build(t.Context(), c, in)
+	require.NoError(t, err)
+	b, err := Build(t.Context(), c, in)
+	require.NoError(t, err)
+
+	require.NoError(t, Write(in.Workdir, a))
+	ha := a.Lock.PlanSHA256
+	require.NoError(t, Write(in.Workdir, b))
+	assert.Equal(t, ha, b.Lock.PlanSHA256, "planning the same cluster twice writes the same plan")
+
+	read, sum, err := planfile.ReadPlan(in.Workdir)
+	require.NoError(t, err)
+	assert.Equal(t, ha, sum)
+	assert.Len(t, read.Instances, 3)
+	lock, _, err := planfile.ReadLock(in.Workdir)
+	require.NoError(t, err)
+	assert.Equal(t, ha, lock.PlanSHA256)
+}
+
+func TestBuildMonitoring(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, monitored(t)...)
+	in := testInput(t, c, true)
+
+	res, err := Build(t.Context(), c, in)
+	require.NoError(t, err)
+
+	require.Len(t, res.Plan.MonitoringDestinations, 1)
+	assert.Equal(t, "mig-pmm", res.Plan.MonitoringDestinations[0].GetName())
+	require.Len(t, res.Plan.Secrets.TokenCopies, 1)
+	tc := res.Plan.Secrets.TokenCopies[0]
+	assert.Equal(t, monitoring.TokenSecretName("mig-pmm"), tc.Target)
+	assert.Equal(t, monitoring.SourceKey, tc.SourceKey)
+	assert.Equal(t, monitoring.TargetKey, tc.TargetKey)
+	assert.NotEmpty(t, tc.SourceSHA256)
+
+	i := slices.IndexFunc(res.Plan.Instances, func(u *unstructured.Unstructured) bool { return u.GetName() == "mig-pxc" })
+	require.GreaterOrEqual(t, i, 0)
+	dests, found, err := unstructured.NestedSlice(res.Plan.Instances[i].Object, "spec", "monitoring", "destinations")
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Len(t, dests, 1)
+
+	exts := make([]string, 0, len(res.Lock.Extensions))
+	for _, e := range res.Lock.Extensions {
+		exts = append(exts, e.Extension)
+	}
+	assert.Equal(t, []string{"pxc", "psmdb", "postgresql", "pmm"}, exts)
+
+	creates := 0
+	for _, a := range res.Plan.Actions {
+		if a.Step == "create-storages" && a.Verb == planfile.VerbCreate {
+			creates++
+		}
+	}
+	assert.Equal(t, 3, creates, "the BackupStorage, the token Secret and the MonitoringDestination")
+}
+
+func TestBuildWithoutMonitoringRelease(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, monitored(t)...)
+
+	t.Run("blocked", func(t *testing.T) {
+		t.Parallel()
+		_, err := Build(t.Context(), c, testInput(t, c, false))
+		require.ErrorIs(t, err, report.ErrBlocked)
+		assert.ErrorContains(t, err, string(assess.NoMonitoringRelease))
+	})
+	t.Run("ignored", func(t *testing.T) {
+		t.Parallel()
+		in := testInput(t, c, false)
+		in.Ignore = []assess.Code{assess.NoMonitoringRelease}
+		res, err := Build(t.Context(), c, in)
+		require.NoError(t, err)
+
+		assert.Empty(t, res.Plan.MonitoringDestinations)
+		assert.Empty(t, res.Plan.Secrets.TokenCopies)
+		i := slices.IndexFunc(res.Plan.Databases, func(d planfile.DatabasePlan) bool { return d.Name == "mig-pxc" })
+		require.GreaterOrEqual(t, i, 0)
+		d := res.Plan.Databases[i]
+		require.Len(t, d.Dropped, 1, "the plan of the database says its monitoring is dropped")
+		assert.Equal(t, "spec.monitoring.monitoringConfigName", d.Dropped[0].Field)
+		assert.Contains(t, d.StripPaths, "/spec/pmm", "adopt clears v1's spec.pmm")
+		for _, other := range res.Plan.Databases {
+			if other.Name != "mig-pxc" {
+				for _, n := range other.Dropped {
+					assert.NotContains(t, n.Field, "monitoring")
+				}
+			}
+		}
+	})
+}
+
+func TestBuildNoProvider(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+	in := testInput(t, c, false)
+	in.Selection = &providers.Result{Selections: []providers.Selection{{Extension: providers.PXC}}}
+
+	_, err := Build(t.Context(), c, in)
+	require.ErrorIs(t, err, report.ErrBlocked)
+}
+
+func TestBuildNoBackupClass(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+	in := testInput(t, c, false)
+	sel, charts := testSelection(
+		release{providers.PXC, testChart(t, "provider-percona-xtradb-cluster", "0.6.0", "convert/instance/testdata/provider-pxc.yaml")},
+		percona(t, false)[1], percona(t, false)[2],
+	)
+	in.Selection, in.Charts = sel, charts
+
+	_, err := Build(t.Context(), c, in)
+	require.ErrorContains(t, err, "installs no BackupClass")
+}
+
+func TestBuildCoreChart(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, installation(t)...)
+
+	t.Run("v1 chart", func(t *testing.T) {
+		t.Parallel()
+		in := testInput(t, c, false)
+		in.Core.Path = coreChartDir(t, "1.17.1")
+		_, err := Build(t.Context(), c, in)
+		require.ErrorContains(t, err, "not openeverest 2.x")
+	})
+	t.Run("development build", func(t *testing.T) {
+		t.Parallel()
+		in := testInput(t, c, false)
+		in.Core = CoreChart{Version: "0.0.0"}
+		_, err := Build(t.Context(), c, in)
+		require.ErrorContains(t, err, "--core-chart")
+	})
+}
+
+func TestBuildDatabaseNotAdmitted(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, v1test.Installation(t)...)
+
+	_, err := Build(t.Context(), c, testInput(t, c, false))
+	require.ErrorIs(t, err, report.ErrBlocked, "a database the provider doesn't admit as it is blocks the plan")
+	require.ErrorContains(t, err, "mig-psmdb")
+	require.ErrorContains(t, err, "600m")
+}
+
+func TestDataSHA256(t *testing.T) {
+	t.Parallel()
+	a := DataSHA256(map[string][]byte{"a": []byte("bc"), "d": nil})
+	assert.Equal(t, a, DataSHA256(map[string][]byte{"d": {}, "a": []byte("bc")}), "order doesn't matter")
+	assert.NotEqual(t, a, DataSHA256(map[string][]byte{"ab": []byte("c"), "d": nil}), "keys and values are delimited")
+	assert.Len(t, a, 64)
+}

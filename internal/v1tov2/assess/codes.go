@@ -146,6 +146,11 @@ const (
 	// NoMonitoringRelease (blocker): the database is monitored, and no
 	// release of monitoring-pmm can take its monitoring over.
 	NoMonitoringRelease Code = "NoMonitoringRelease"
+	// NoRecentBackup (blocker, raised by prepare): the database has no
+	// successful backup newer than --max-backup-age, and prepare doesn't
+	// take one: without --take-backups, or with no storage to take it to.
+	// Ignored, the database is migrated without a recent backup.
+	NoRecentBackup Code = "NoRecentBackup"
 )
 
 // Ignorable reports whether --ignore-blocker may ignore the blocker code:
@@ -153,10 +158,12 @@ const (
 // outcome. Codes are not ignorable unless listed here, so that a new
 // blocker never is by mistake. Those that guard the data or the hand-over
 // of the databases, such as NotReady, PerconaClusterMissing,
-// OperatorNotReady or SplitHorizonDNS, never are.
+// OperatorNotReady or SplitHorizonDNS, never are. Ignored,
+// NoMonitoringRelease migrates the monitored databases without their
+// monitoring, and plan notes it on each.
 func Ignorable(c Code) bool {
 	switch c { //nolint:exhaustive // the codes not listed aren't ignorable.
-	case PMM2Monitoring:
+	case PMM2Monitoring, NoMonitoringRelease, NoRecentBackup:
 		return true
 	default:
 		return false
@@ -165,7 +172,7 @@ func Ignorable(c Code) bool {
 
 // IgnorableCodes returns the codes Ignorable allows, sorted.
 func IgnorableCodes() []Code {
-	return []Code{PMM2Monitoring}
+	return []Code{NoMonitoringRelease, NoRecentBackup, PMM2Monitoring}
 }
 
 // ErrNotIgnorable is the error of ParseIgnored for a code that may not be
