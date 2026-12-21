@@ -68,18 +68,21 @@ func (r *rollback) verify(ctx context.Context, sc *steps.Context) error {
 	if err := r.verifyKept(ctx, sc, l); err != nil {
 		return err
 	}
-	stale, err := staleWebhooks(ctx, sc.Client, r.o.SwitchStarted, false)
+	orphaned, err := orphanedWebhooks(ctx, sc.Client, l)
 	if err != nil {
 		return err
 	}
-	if len(stale) > 0 {
-		names := make([]string, 0, len(stale))
-		for _, w := range stale {
-			names = append(names, fmt.Sprintf("%s %s calls %s", w.kind, w.obj.GetName(), strings.Join(w.targets, ", ")))
+	broken, err := brokenWebhooks(ctx, sc.Client, r.o.SwitchStarted)
+	if err != nil {
+		return err
+	}
+	for _, b := range broken {
+		if !slices.ContainsFunc(orphaned, func(o leftWebhook) bool { return o.obj.GetUID() == b.obj.GetUID() }) {
+			orphaned = append(orphaned, b)
 		}
-		return fmt.Errorf("%w: webhook configurations created since switch call Services that don't exist, and reject the writes they validate: %s",
-			report.ErrVerification, strings.Join(names, "; "),
-		)
+	}
+	if err := leftWebhooksError(orphaned); err != nil {
+		return fmt.Errorf("%w: %w", report.ErrVerification, err)
 	}
 	var cs kubernetes.Interface
 	var dc discovery.DiscoveryInterface

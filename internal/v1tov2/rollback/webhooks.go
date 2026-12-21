@@ -22,48 +22,46 @@ import (
 	"time"
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
-// staleWebhook is a webhook configuration that calls only Services that
-// don't exist.
-type staleWebhook struct {
-	obj     client.Object
-	kind    string
-	targets []string
+// leftWebhook is a webhook configuration a v2 operator left behind.
+type leftWebhook struct {
+	obj  client.Object
+	kind string
+	// why says how it is known to be left behind.
+	why string
+	// owner is the namespace and name of the Deployment that created it,
+	// if any.
+	owner types.NamespacedName
 }
 
-// staleWebhooks returns the webhook configurations created since switch
-// started that call only Services that don't exist. An operator switch
-// installed may create one at run time, owned by its Deployment (the PXC
-// operator's percona-xtradbcluster-webhook): Helm doesn't uninstall it,
-// and the garbage collector doesn't delete a cluster-scoped object owned
-// by a namespaced one. Left behind, it rejects every write to the
-// resources it validates. With owned set, only those owned by a
-// Deployment.
-func staleWebhooks(ctx context.Context, c client.Reader, since time.Time, owned bool) ([]staleWebhook, error) {
-	if since.IsZero() {
-		return nil, nil
-	}
-	f := &webhookFilter{c: c, since: since.Truncate(time.Second), owned: owned}
+// webhookConfig is what of a webhook configuration the checks read.
+type webhookConfig struct {
+	obj      client.Object
+	kind     string
+	services []*admissionregistrationv1.ServiceReference
+}
+
+func listWebhookConfigs(ctx context.Context, c client.Reader) ([]webhookConfig, error) {
+	var out []webhookConfig
 	validating := &admissionregistrationv1.ValidatingWebhookConfigurationList{}
 	if err := c.List(ctx, validating); err != nil {
 		return nil, fmt.Errorf("list ValidatingWebhookConfigurations: %w", err)
 	}
 	for i := range validating.Items {
 		w := &validating.Items[i]
-		services := make([]*admissionregistrationv1.ServiceReference, 0, len(w.Webhooks))
+		wc := webhookConfig{obj: w, kind: "ValidatingWebhookConfiguration"}
 		for _, h := range w.Webhooks {
-			services = append(services, h.ClientConfig.Service)
+			wc.services = append(wc.services, h.ClientConfig.Service)
 		}
-		if err := f.add(ctx, "ValidatingWebhookConfiguration", w, services); err != nil {
-			return nil, err
-		}
+		out = append(out, wc)
 	}
 	mutating := &admissionregistrationv1.MutatingWebhookConfigurationList{}
 	if err := c.List(ctx, mutating); err != nil {
@@ -71,65 +69,185 @@ func staleWebhooks(ctx context.Context, c client.Reader, since time.Time, owned 
 	}
 	for i := range mutating.Items {
 		w := &mutating.Items[i]
-		services := make([]*admissionregistrationv1.ServiceReference, 0, len(w.Webhooks))
+		wc := webhookConfig{obj: w, kind: "MutatingWebhookConfiguration"}
 		for _, h := range w.Webhooks {
-			services = append(services, h.ClientConfig.Service)
+			wc.services = append(wc.services, h.ClientConfig.Service)
 		}
-		if err := f.add(ctx, "MutatingWebhookConfiguration", w, services); err != nil {
+		out = append(out, wc)
+	}
+	return out, nil
+}
+
+// v2Namespaces returns the namespaces switch installed v2's releases in.
+func v2Namespaces(l *state.Ledger) []string {
+	var out []string
+	for _, rr := range l.V2Releases {
+		if !slices.Contains(out, rr.Namespace) {
+			out = append(out, rr.Namespace)
+		}
+	}
+	return out
+}
+
+// orphanedWebhooks returns the webhook configurations a v2 operator
+// created at run time and left behind: every webhook calls a Service in a
+// namespace switch installed v2's releases in, and the configuration is
+// owned by a Deployment of that namespace that no longer exists, by UID.
+// The PXC operator creates percona-xtradbcluster-webhook this way. Helm
+// doesn't uninstall it, and the garbage collector doesn't delete a
+// cluster-scoped object owned by a namespaced one: left behind, it
+// rejects every write to the clusters it validates, v1's included.
+func orphanedWebhooks(ctx context.Context, c client.Reader, l *state.Ledger) ([]leftWebhook, error) {
+	namespaces := v2Namespaces(l)
+	if len(namespaces) == 0 {
+		return nil, nil
+	}
+	configs, err := listWebhookConfigs(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	var out []leftWebhook
+	for _, wc := range configs {
+		ns, ok := serviceNamespace(wc.services)
+		if !ok || !slices.Contains(namespaces, ns) {
+			continue
+		}
+		for _, ref := range wc.obj.GetOwnerReferences() {
+			if ref.Kind != "Deployment" || !strings.HasPrefix(ref.APIVersion, "apps/") {
+				continue
+			}
+			d := &appsv1.Deployment{}
+			err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: ref.Name}, d)
+			if ignoreGone(err) != nil {
+				return nil, fmt.Errorf("read the Deployment %s/%s that owns %s %s: %w", ns, ref.Name, wc.kind, wc.obj.GetName(), err)
+			}
+			if err != nil || d.UID != ref.UID {
+				out = append(out, leftWebhook{
+					obj: wc.obj, kind: wc.kind, why: fmt.Sprintf("its owner, the Deployment %s/%s of v2, is gone", ns, ref.Name),
+					owner: types.NamespacedName{Namespace: ns, Name: ref.Name},
+				})
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// serviceNamespace returns the one namespace of services, and false when
+// they are in several, or one is a URL.
+func serviceNamespace(services []*admissionregistrationv1.ServiceReference) (string, bool) {
+	ns := ""
+	for _, s := range services {
+		if s == nil || (ns != "" && s.Namespace != ns) {
+			return "", false
+		}
+		ns = s.Namespace
+	}
+	return ns, ns != ""
+}
+
+// brokenWebhooks returns the webhook configurations created since switch
+// started that call only Services that don't exist, whoever made them.
+func brokenWebhooks(ctx context.Context, c client.Reader, since time.Time) ([]leftWebhook, error) {
+	if since.IsZero() {
+		return nil, nil
+	}
+	configs, err := listWebhookConfigs(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	var out []leftWebhook
+	for _, wc := range configs {
+		if wc.obj.GetCreationTimestamp().Time.Before(since.Truncate(time.Second)) || len(wc.services) == 0 {
+			continue
+		}
+		missing, err := missingServices(ctx, c, wc)
+		if err != nil {
 			return nil, err
 		}
+		if len(missing) == len(wc.services) {
+			out = append(out, leftWebhook{obj: wc.obj, kind: wc.kind, why: "it calls " + strings.Join(missing, ", ") + ", which doesn't exist"})
+		}
 	}
-	return f.stale, nil
+	return out, nil
 }
 
-// webhookFilter collects the stale webhook configurations.
-type webhookFilter struct {
-	c     client.Reader
-	since time.Time
-	owned bool
-	stale []staleWebhook
-}
-
-// add adds obj, a webhook configuration whose webhooks call services, if
-// it is stale.
-func (f *webhookFilter) add(ctx context.Context, kind string, obj client.Object, services []*admissionregistrationv1.ServiceReference) error {
-	if obj.GetCreationTimestamp().Time.Before(f.since) || len(services) == 0 {
-		return nil
-	}
-	if f.owned && !slices.ContainsFunc(obj.GetOwnerReferences(), func(o metav1.OwnerReference) bool { return o.Kind == "Deployment" }) {
-		return nil
-	}
-	targets := make([]string, 0, len(services))
-	for _, s := range services {
+// missingServices returns the Services wc calls that don't exist.
+func missingServices(ctx context.Context, c client.Reader, wc webhookConfig) ([]string, error) {
+	var missing []string
+	for _, s := range wc.services {
 		if s == nil {
-			return nil // a URL: not ours to judge.
+			return nil, nil // a URL: not ours to judge.
 		}
-		err := f.c.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: s.Name}, &corev1.Service{})
-		if err == nil {
-			return nil
-		}
+		err := c.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: s.Name}, &corev1.Service{})
 		if ignoreGone(err) != nil {
-			return fmt.Errorf("read the Service %s/%s %s %s calls: %w", s.Namespace, s.Name, kind, obj.GetName(), err)
+			return nil, fmt.Errorf("read the Service %s/%s %s %s calls: %w", s.Namespace, s.Name, wc.kind, wc.obj.GetName(), err)
 		}
-		targets = append(targets, s.Namespace+"/"+s.Name)
+		if err != nil {
+			missing = append(missing, s.Namespace+"/"+s.Name)
+		}
 	}
-	f.stale = append(f.stale, staleWebhook{obj: obj, kind: kind, targets: targets})
-	return nil
+	return missing, nil
 }
 
-// deleteStaleWebhooks deletes the webhook configurations the operators of
-// the uninstalled providers left behind, by UID.
-func (r *rollback) deleteStaleWebhooks(ctx context.Context, sc *steps.Context) error {
-	stale, err := staleWebhooks(ctx, sc.Client, r.o.SwitchStarted, true)
+// deleteV2Leftovers deletes, by UID, the webhook configurations v2's
+// operators left behind. It runs on every run of rollback, before the
+// steps that write to the databases' custom resources.
+func (r *rollback) deleteV2Leftovers(ctx context.Context, sc *steps.Context) error {
+	l, err := ledger(ctx, sc)
 	if err != nil {
 		return err
 	}
-	for _, w := range stale {
+	left, err := orphanedWebhooks(ctx, sc.Client, l)
+	if err != nil {
+		return err
+	}
+	for _, w := range left {
+		// A pod of the gone Deployment still terminating may create it
+		// again: wait for them to go first.
+		if err := waitOperatorPodsGone(ctx, sc, w.owner); err != nil {
+			return err
+		}
 		uid := w.obj.GetUID()
 		if err := sc.Client.Delete(ctx, w.obj, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
 			return fmt.Errorf("delete %s %s: %w", w.kind, w.obj.GetName(), err)
 		}
-		sc.Out.Actionf("delete %s %s (uid %s): it calls %s, which a v2 operator served", w.kind, w.obj.GetName(), uid, strings.Join(w.targets, ", "))
+		sc.Out.Actionf("delete %s %s (uid %s): %s", w.kind, w.obj.GetName(), uid, w.why)
 	}
 	return nil
+}
+
+// leftWebhooksError returns the error of verify for webhook
+// configurations left behind, nil for none.
+func leftWebhooksError(left []leftWebhook) error {
+	if len(left) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(left))
+	for _, w := range left {
+		names = append(names, fmt.Sprintf("%s %s (%s)", w.kind, w.obj.GetName(), w.why))
+	}
+	return fmt.Errorf("webhook configurations reject the writes they validate: %s; delete them (kubectl delete %s), then run rollback again",
+		strings.Join(names, "; "), strings.ToLower(left[0].kind)+" "+left[0].obj.GetName(),
+	)
+}
+
+// waitOperatorPodsGone waits for the pods of the gone Deployment owner,
+// named after it, to be deleted.
+func waitOperatorPodsGone(ctx context.Context, sc *steps.Context, owner types.NamespacedName) error {
+	return steps.WaitFor(ctx, sc, fmt.Sprintf("the pods of the Deployment %s to be deleted", owner), operatorPodsTimeout, poll,
+		func(ctx context.Context) (bool, string, error) {
+			pods := &corev1.PodList{}
+			if err := sc.Client.List(ctx, pods, client.InNamespace(owner.Namespace)); err != nil {
+				return false, "", err
+			}
+			var left []string
+			for i := range pods.Items {
+				if strings.HasPrefix(pods.Items[i].Name, owner.Name+"-") {
+					left = append(left, pods.Items[i].Name)
+				}
+			}
+			return len(left) == 0, strings.Join(left, ", "), nil
+		},
+	)
 }

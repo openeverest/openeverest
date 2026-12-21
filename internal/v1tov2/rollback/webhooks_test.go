@@ -15,12 +15,14 @@
 package rollback
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,9 +31,10 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
-func webhook(name string, created time.Time, owner bool, ns, svc string) *admissionregistrationv1.ValidatingWebhookConfiguration {
+func webhook(name string, created time.Time, owner *appsv1.Deployment, ns, svc string) *admissionregistrationv1.ValidatingWebhookConfiguration {
 	w := &admissionregistrationv1.ValidatingWebhookConfiguration{
 		ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID("uid-" + name), CreationTimestamp: metav1.NewTime(created)},
 		Webhooks: []admissionregistrationv1.ValidatingWebhook{{
@@ -39,38 +42,52 @@ func webhook(name string, created time.Time, owner bool, ns, svc string) *admiss
 			ClientConfig: admissionregistrationv1.WebhookClientConfig{Service: &admissionregistrationv1.ServiceReference{Namespace: ns, Name: svc}},
 		}},
 	}
-	if owner {
-		w.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "Deployment", Name: svc, UID: "d-1"}}
+	if owner != nil {
+		w.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "Deployment", Name: owner.Name, UID: owner.UID}}
 	}
 	return w
 }
 
-// TestStaleWebhooks: the webhook configuration a v2 operator created at
-// run time, which calls a Service the uninstall removed, is deleted; any
-// other is left alone. verify fails while one is left.
-func TestStaleWebhooks(t *testing.T) {
+func deployment(ns, name string, uid types.UID) *appsv1.Deployment {
+	return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: uid}}
+}
+
+// TestDeleteV2Leftovers: the webhook configuration a v2 operator created
+// at run time is deleted once its owner Deployment is gone, even while
+// the garbage collector hasn't deleted its Service yet; any other is left
+// alone. verify fails while one is left.
+func TestDeleteV2Leftovers(t *testing.T) {
 	t.Parallel()
 
 	switchStarted := time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)
 	after := switchStarted.Add(time.Minute)
-	stale := webhook("percona-xtradbcluster-webhook", after, true, sysNS, "percona-xtradb-cluster-operator")
-	served := webhook("served", after, true, "everest", "percona-xtradb-cluster-operator")
-	older := webhook("older", switchStarted.Add(-time.Hour), true, sysNS, "gone")
-	unowned := webhook("unowned", after, false, sysNS, "gone")
-	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "percona-xtradb-cluster-operator"}}
-	f := newFixture(t, &state.Ledger{}, stale, served, older, unowned, svc)
+	gone := deployment(sysNS, "percona-xtradb-cluster-operator", "d-gone")
+	alive := deployment(sysNS, "percona-server-mongodb-operator", "d-alive")
+	v1Operator := deployment("everest", "percona-xtradb-cluster-operator", "d-v1")
+	orphaned := webhook("percona-xtradbcluster-webhook", after, gone, sysNS, "percona-xtradb-cluster-operator")
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "percona-xtradb-cluster-operator"}}
+	running := webhook("running", after, alive, sysNS, "percona-server-mongodb-operator")
+	ofV1 := webhook("of-v1", after, deployment("everest", "gone-v1", "d-x"), "everest", "gone-v1")
+	chart := webhook("chart", after, nil, sysNS, "everest-operator")
+	broken := webhook("broken", after, nil, sysNS, "gone")
+	older := webhook("older", switchStarted.Add(-time.Hour), nil, sysNS, "gone")
+	l := &state.Ledger{V2Releases: []state.ReleaseRecord{{Name: "percona-xtradb-cluster", Namespace: sysNS, Chart: "percona-xtradb-cluster"}}}
+	f := newFixture(t, l, orphaned, svc, running, alive, ofV1, v1Operator, chart, broken, older,
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-operator"}},
+	)
 	o := (&fakeHelm{}).options(Options{SwitchStarted: switchStarted})
 
-	require.NoError(t, stepByID(t, o, StepUninstallProviders)(t.Context(), f))
+	require.True(t, slices.ContainsFunc(Steps(o), func(s steps.Step) bool { return s.ID == StepDeleteV2Leftovers && s.AlwaysRun }), "re-runs reach it")
+	require.NoError(t, stepByID(t, o, StepDeleteV2Leftovers)(t.Context(), f))
 	assert.Contains(t, f.out.String(), "delete ValidatingWebhookConfiguration percona-xtradbcluster-webhook")
 	got := &admissionregistrationv1.ValidatingWebhookConfiguration{}
-	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(stale), got)), "the stale webhook is gone")
-	for _, kept := range []client.Object{served, older, unowned} {
+	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(orphaned), got)), "the orphaned webhook is gone")
+	for _, kept := range []client.Object{running, ofV1, chart, broken, older} {
 		require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(kept), got), "%s is kept", kept.GetName())
 	}
 
 	err := stepByID(t, o, StepVerify)(t.Context(), f)
 	require.ErrorIs(t, err, report.ErrVerification)
-	assert.Contains(t, err.Error(), "ValidatingWebhookConfiguration unowned calls everest-system/gone")
+	assert.Contains(t, err.Error(), "ValidatingWebhookConfiguration broken (it calls everest-system/gone")
 	assert.NotContains(t, err.Error(), "older", "it predates switch")
 }

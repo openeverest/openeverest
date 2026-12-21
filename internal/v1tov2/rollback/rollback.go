@@ -51,6 +51,7 @@ const (
 	StepDeleteV2Objects      = "delete-v2-objects"
 	StepUninstallProviders   = "uninstall-providers"
 	StepUninstallCore        = "uninstall-core"
+	StepDeleteV2Leftovers    = "delete-v2-leftovers"
 	StepRestorePlatform      = "restore-platform"
 	StepRemovePins           = "remove-pins"
 	StepRestoreOwnership     = "restore-ownership"
@@ -67,6 +68,9 @@ const (
 	// v2ObjectsTimeout bounds the wait for v2's controller to release the
 	// objects the migration created.
 	v2ObjectsTimeout = 5 * time.Minute
+	// operatorPodsTimeout bounds the wait for the pods of a v2 operator
+	// to go once its Deployment is.
+	operatorPodsTimeout = 2 * time.Minute
 	// csvTimeout bounds the wait for OLM to install each DB namespace's
 	// operators again.
 	csvTimeout = 10 * time.Minute
@@ -152,15 +156,23 @@ func (r *rollback) removeV2() []steps.Step {
 	return []steps.Step{
 		{
 			ID: StepDeleteV2Objects, Title: "Delete the v2 objects the migration created",
-			Timeout: v2ObjectsTimeout + time.Minute, Impact: impactNoOperator, Run: r.deleteV2Objects,
+			Timeout: 2*v2ObjectsTimeout + time.Minute, Impact: impactNoOperator, Run: r.deleteV2Objects,
 		},
 		{
+			// pxc, psmdb, postgresql and pmm, as switch installs them.
 			ID: StepUninstallProviders, Title: "Uninstall the v2 providers",
-			Timeout: 3 * r.o.installTimeout(), Impact: impactNoOperator, Run: r.uninstallProviders,
+			Timeout: 4 * r.o.installTimeout(), Impact: impactNoOperator, Run: r.uninstallProviders,
 		},
 		{
 			ID: StepUninstallCore, Title: "Uninstall OpenEverest v2",
 			Timeout: r.o.installTimeout() + time.Minute, Impact: impactNoOperator, Run: r.uninstallCore,
+		},
+		{
+			// On every run: it must precede the steps that write to the
+			// databases' custom resources, which a webhook left behind
+			// rejects.
+			ID: StepDeleteV2Leftovers, Title: "Delete the webhooks v2's operators left behind",
+			Timeout: 2*operatorPodsTimeout + time.Minute, AlwaysRun: true, Impact: impactNoOperator, Run: r.deleteV2Leftovers,
 		},
 	}
 }
