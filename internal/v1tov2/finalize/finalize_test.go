@@ -17,13 +17,16 @@ package finalize
 import (
 	"bytes"
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -33,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -329,4 +333,131 @@ func TestVerifyFindsChanges(t *testing.T) {
 	require.ErrorIs(t, err, report.ErrVerification)
 	require.ErrorContains(t, err, "db-a/a: its PerconaXtraDBCluster was re-created")
 	assert.ErrorContains(t, err, "db-a/a: PVC datadir-a-pxc-0 is gone")
+}
+
+// step returns the step of finalize whose ID is id.
+func step(t *testing.T, o Options, id string) steps.Step {
+	t.Helper()
+	for _, s := range Steps(o, &Readiness{}, &Result{}) {
+		if s.ID == id {
+			return s
+		}
+	}
+	require.Failf(t, "no step", "%s", id)
+	return steps.Step{}
+}
+
+func TestStepsAreTheLedgers(t *testing.T) {
+	t.Parallel()
+	var ids []string
+	for _, s := range Steps(Options{}, &Readiness{}, &Result{}) {
+		if s.ID != StepVerify {
+			ids = append(ids, s.ID)
+		}
+	}
+	assert.Equal(t, ledger.FinalizeSteps(), ids, "the ledger lists the actions of each step that changes something")
+}
+
+func TestDeleteLeftovers(t *testing.T) {
+	t.Parallel()
+	lease := func(name string, uid types.UID) *coordinationv1.Lease {
+		return &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: name, UID: uid}}
+	}
+	webhookCert := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "pxc-webhook-ssl", UID: "webhook-cert"}}
+	other := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: "app", UID: "app"}}
+	live := v1test.NewClient(t, nil,
+		lease("08db0feb.percona.com", "lease-pxc"), lease("08db1feb.percona.com", "lease-psmdb-new"), webhookCert, other,
+	)
+	c := interceptor.NewClient(live, uidPreconditions())
+	sc, out := newContext(t, c)
+	require.NoError(t, sc.Ledger.Save(t.Context(), &state.Ledger{SystemNamespaceUID: "system-uid", OLM: []state.OLMRecord{{
+		Namespace: testNS,
+		Leftovers: []kube.ObjRef{
+			{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: testNS, Name: "08db0feb.percona.com", UID: "lease-pxc"},
+			{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: testNS, Name: "08db1feb.percona.com", UID: "lease-psmdb"},
+			{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: testNS, Name: "08db3feb.percona.com", UID: "lease-pg"},
+			{APIVersion: "v1", Kind: "Secret", Namespace: testNS, Name: "pxc-webhook-ssl", UID: "webhook-cert"},
+		},
+	}}}))
+
+	res := &Result{}
+	o := Options{SystemNamespace: systemNS}
+	s := step(t, o, StepDeleteLeftovers)
+	f := &finalizer{opts: o.withDefaults(), res: res}
+	require.NoError(t, f.deleteLeftovers(t.Context(), sc), s.ID)
+
+	assert.Equal(t, []string{"Lease db-a/08db0feb.percona.com", "Secret db-a/pxc-webhook-ssl"}, res.Deleted,
+		"the operator's Lease and its webhook certificate; the Lease already gone is skipped",
+	)
+	err := c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "08db1feb.percona.com"}, &coordinationv1.Lease{})
+	require.NoError(t, err, "a Lease created again since prepare is kept")
+	assert.Contains(t, out.String(), "kept Lease db-a/08db1feb.percona.com")
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "app"}, &corev1.Secret{}), "nothing unrecorded is touched")
+}
+
+func TestRemoveOLMCRDsDeletesOLMClusterRoles(t *testing.T) {
+	t.Parallel()
+	role := func(name string, labels map[string]string) *rbacv1.ClusterRole {
+		return &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name), Labels: labels}}
+	}
+	olm := map[string]string{ledger.OLMManagedLabel: "true", "rbac.authorization.k8s.io/aggregate-to-admin": "true"}
+	c := v1test.NewClient(t, nil,
+		newCRD(subGVK, "subscriptions"),
+		role("perconapgclusters.pgv2.percona.com-v2-admin", olm),
+		role("perconaxtradbclusters.pxc.percona.com-v1-view", olm),
+		role("everest-admin-cluster-role", nil),
+	)
+	sc, _ := newContext(t, c)
+	res := &Result{}
+	o := Options{SystemNamespace: systemNS, RemoveOLMCRDs: true, OLMInstalledByV1: true, Timeout: time.Second, Poll: 10 * time.Millisecond}
+	s := step(t, o, StepRemoveOLMCRDs)
+	f := &finalizer{opts: o.withDefaults(), res: res}
+	require.NoError(t, f.removeOLMCRDs(t.Context(), sc), s.ID)
+
+	assert.Equal(t, []string{"subscriptions.operators.coreos.com"}, res.CRDs)
+	olmRoles := []string{
+		"ClusterRole perconapgclusters.pgv2.percona.com-v2-admin", "ClusterRole perconaxtradbclusters.pxc.percona.com-v1-view",
+	}
+	assert.ElementsMatch(t, olmRoles, res.Deleted)
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Name: "everest-admin-cluster-role"}, &rbacv1.ClusterRole{}),
+		"a ClusterRole OLM didn't create is kept",
+	)
+}
+
+func TestRemoveOLMCRDsKeepsClusterRolesWithoutTheFlag(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+		Name: "perconapgclusters.pgv2.percona.com-v2-admin", Labels: map[string]string{ledger.OLMManagedLabel: "true"},
+	}})
+	sc, _ := newContext(t, c)
+	res := &Result{}
+	f := &finalizer{opts: Options{SystemNamespace: systemNS}.withDefaults(), res: res}
+	require.NoError(t, f.removeOLMCRDs(t.Context(), sc))
+	assert.Empty(t, res.Deleted)
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Name: "perconapgclusters.pgv2.percona.com-v2-admin"}, &rbacv1.ClusterRole{}))
+}
+
+// uidPreconditions makes a delete honour its UID precondition, as the API
+// server does and the fake client doesn't.
+func uidPreconditions() interceptor.Funcs {
+	return interceptor.Funcs{
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			do := &client.DeleteOptions{}
+			do.ApplyOptions(opts)
+			if do.Preconditions != nil && do.Preconditions.UID != nil {
+				live := &unstructured.Unstructured{}
+				live.SetGroupVersionKind(obj.GetObjectKind().GroupVersionKind())
+				if err := c.Get(ctx, client.ObjectKeyFromObject(obj), live); err != nil {
+					return err
+				}
+				if live.GetUID() != *do.Preconditions.UID {
+					gvk := live.GroupVersionKind()
+					return apierrors.NewConflict(schema.GroupResource{Group: gvk.Group, Resource: gvk.Kind}, obj.GetName(),
+						errors.New("the UID in the precondition doesn't match"),
+					)
+				}
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	}
 }

@@ -39,17 +39,20 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
 
-// Step IDs, in the scope finalize.
+// Step IDs, in the scope finalize. Those that change something are the
+// ledger's, which lists their actions.
 const (
-	StepStripFinalizers = "strip-finalizers"
-	StepDeleteObjects   = "delete-v1-objects"
-	StepDeleteCRDs      = "delete-v1-crds"
-	StepRemoveOLMCRDs   = "remove-olm-crds"
+	StepStripFinalizers = ledger.StepStripFinalizers
+	StepDeleteObjects   = ledger.StepDeleteV1Objects
+	StepDeleteLeftovers = ledger.StepDeleteV1Leftovers
+	StepDeleteCRDs      = ledger.StepDeleteV1CRDs
+	StepRemoveOLMCRDs   = ledger.StepRemoveOLMCRDs
 	StepVerify          = "verify"
-	StepCleanup         = "cleanup"
+	StepCleanup         = ledger.StepCleanup
 )
 
 // Defaults of Options.

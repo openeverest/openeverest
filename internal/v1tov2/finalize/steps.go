@@ -25,6 +25,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -36,6 +37,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -74,12 +76,17 @@ func Steps(o Options, r *Readiness, res *Result) []steps.Step {
 			Run: f.deleteObjects,
 		},
 		{
+			ID: StepDeleteLeftovers, Title: "Delete what v1's operators left in the DB namespaces",
+			Impact: gone,
+			Run:    f.deleteLeftovers,
+		},
+		{
 			ID: StepDeleteCRDs, Title: "Delete v1's CRDs",
 			Timeout: o.Timeout + time.Minute, Impact: gone,
 			Run: f.deleteCRDs,
 		},
 		{
-			ID: StepRemoveOLMCRDs, Title: "Delete OLM's CRDs",
+			ID: StepRemoveOLMCRDs, Title: "Delete OLM's CRDs and the ClusterRoles it created",
 			Timeout: o.Timeout + time.Minute, Impact: impactGone,
 			Run: f.removeOLMCRDs,
 		},
@@ -420,7 +427,77 @@ func (f *finalizer) removeOLMCRDs(ctx context.Context, sc *steps.Context) error 
 	if len(left) > 0 {
 		return fmt.Errorf("OLM objects remain, which something else uses: %s", strings.Join(left, ", "))
 	}
-	return f.deleteCRDsOf(ctx, sc, "OLM's CRDs", olmGroup)
+	if err := f.deleteCRDsOf(ctx, sc, "OLM's CRDs", olmGroup); err != nil {
+		return err
+	}
+	return f.deleteOLMClusterRoles(ctx, sc)
+}
+
+// deleteOLMClusterRoles deletes the ClusterRoles OLM created, such as
+// those it aggregates to admin, edit and view for the CRDs of the
+// operators it installed: they outlive OLM, because their owner is the
+// operator's CRD, which v2 keeps.
+func (f *finalizer) deleteOLMClusterRoles(ctx context.Context, sc *steps.Context) error {
+	var roles rbacv1.ClusterRoleList
+	if err := sc.Client.List(ctx, &roles, client.MatchingLabels{ledger.OLMManagedLabel: "true"}); err != nil {
+		return fmt.Errorf("list the ClusterRoles OLM created: %w", err)
+	}
+	for i := range roles.Items {
+		r := &roles.Items[i]
+		uid := r.UID
+		if err := sc.Client.Delete(ctx, r, client.Preconditions{UID: &uid}); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("delete ClusterRole %s: %w", r.Name, err)
+		}
+		sc.Out.Actionf("delete ClusterRole %s (uid %s)", r.Name, uid)
+		f.res.Deleted = append(f.res.Deleted, "ClusterRole "+r.Name)
+	}
+	return nil
+}
+
+// deleteLeftovers deletes what v1's operators created in the DB
+// namespaces at run time and nothing deletes with them, as the ledger
+// recorded it: their leader-election Leases and the PXC operator's
+// webhook certificate. One re-created since, whose UID differs, is kept.
+func (f *finalizer) deleteLeftovers(ctx context.Context, sc *steps.Context) error {
+	l, err := sc.Ledger.Load(ctx)
+	if errors.Is(err, state.ErrNoLedger) {
+		sc.Out.Actionf("warning: no ledger to read what v1's operators left from")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, rec := range l.OLM {
+		for _, ref := range rec.Leftovers {
+			if err := f.deleteLeftover(ctx, sc, ref); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (f *finalizer) deleteLeftover(ctx context.Context, sc *steps.Context, ref kube.ObjRef) error {
+	obj := &unstructured.Unstructured{}
+	obj.SetAPIVersion(ref.APIVersion)
+	obj.SetKind(ref.Kind)
+	obj.SetNamespace(ref.Namespace)
+	obj.SetName(ref.Name)
+	uid := ref.UID
+	err := sc.Client.Delete(ctx, obj, client.Preconditions{UID: &uid})
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil
+	case apierrors.IsConflict(err):
+		sc.Out.Actionf("kept %s %s: it was created again since prepare recorded it", ref.Kind, ref.Key())
+		f.res.Notes = append(f.res.Notes, fmt.Sprintf("kept %s %s, created again since prepare", ref.Kind, ref.Key()))
+		return nil
+	case err != nil:
+		return fmt.Errorf("delete %s %s: %w", ref.Kind, ref.Key(), err)
+	}
+	sc.Out.Actionf("delete %s %s (uid %s)", ref.Kind, ref.Key(), uid)
+	f.res.Deleted = append(f.res.Deleted, ref.Kind+" "+ref.Key())
+	return nil
 }
 
 func (f *finalizer) deleteCRDsOf(ctx context.Context, sc *steps.Context, what string, groups ...string) error {
