@@ -214,8 +214,27 @@ jobs:
 
   # The everest-v1-to-v2 release gate: the suite of the ref dispatched,
   # against the binary users download from the release.
+  # The gate tests the suite of the ref dispatched, which `ref` doesn't
+  # change: refuse a `ref` that differs, rather than test another suite than
+  # the one asked for.
+  v1-to-v2-check:
+    name: everest-v1-to-v2 release gate (check the ref)
+    if: github.event_name == 'workflow_dispatch' && inputs.v1_to_v2_release != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that ref is the ref dispatched
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          if [ -n "$REF" ] && [ "$REF" != "$GITHUB_REF_NAME" ] && [ "$REF" != "$GITHUB_SHA" ]; then
+            echo "::error::The everest-v1-to-v2 gate runs the suite of the ref dispatched ($GITHUB_REF_NAME), not ref=$REF. Dispatch from $REF under \"Use workflow from\" instead."
+            exit 1
+          fi
+
   v1-to-v2:
     name: everest-v1-to-v2 release gate
+    needs: v1-to-v2-check
     if: github.event_name == 'workflow_dispatch' && inputs.v1_to_v2_release != ''
     strategy:
       fail-fast: false
