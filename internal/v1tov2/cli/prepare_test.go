@@ -318,3 +318,33 @@ func TestPrepareAfterPlanAgain(t *testing.T) {
 	assert.Equal(t, first.MigrationID, p.MigrationID)
 	assert.Equal(t, lockSHA, p.LockSHA256)
 }
+
+func TestPrepareAfterRollback(t *testing.T) {
+	t.Parallel()
+	c, workdir := planned(t, migratable(t))
+	_, stderr, err := executeIn(t, migrationApp(c), "", "prepare", "--workdir", workdir)
+	require.NoError(t, err, stderr)
+	progress := state.NewStore(c, defaultNamespace)
+	first, err := progress.Load(t.Context())
+	require.NoError(t, err)
+
+	// What rollback leaves: no ledger, state rolled-back.
+	_, err = progress.Update(t.Context(), func(p *state.Progress) error {
+		p.State, p.Ledger = state.StateRolledBack, state.BlobRef{}
+		return nil
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(workdir, state.LedgerFile)))
+
+	stdout, stderr, err := executeIn(t, migrationApp(c), "", "prepare", "--workdir", workdir)
+	require.NoError(t, err, stderr)
+	assert.NotContains(t, stdout, "done earlier", "a new migration prepares from scratch")
+	p, err := progress.Load(t.Context())
+	require.NoError(t, err)
+	assert.NotEqual(t, first.MigrationID, p.MigrationID)
+	assert.Equal(t, state.StatePrepared, p.State)
+	assert.False(t, p.Ledger.IsZero(), "a fresh ledger")
+	l, err := state.NewLedgerStore(state.NewBlobStore(c, defaultNamespace), progress, workdir).Load(t.Context())
+	require.NoError(t, err)
+	assert.NotEmpty(t, l.V1Objects)
+}

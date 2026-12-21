@@ -15,6 +15,8 @@
 package export
 
 import (
+	"bytes"
+	"compress/gzip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -118,6 +120,15 @@ func TestArchive(t *testing.T) {
 
 	back, err := FromArchive(a)
 	require.NoError(t, err)
+	assert.True(t, e.Equal(back))
+
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, err = zw.Write(a)
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	back, err = FromArchive(gz.Bytes())
+	require.NoError(t, err, "a gzipped archive reads the same")
 	assert.True(t, e.Equal(back))
 
 	_, err = FromArchive([]byte("not a tar"))

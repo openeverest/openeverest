@@ -17,6 +17,7 @@ package export
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -67,10 +68,19 @@ func (e *Export) Archive() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// FromArchive reads an export from its archive, and checks it against its
-// manifest.
+// FromArchive reads an export from its archive, a tar, gzipped or not,
+// and checks it against its manifest.
 func FromArchive(data []byte) (*Export, error) {
-	tr := tar.NewReader(bytes.NewReader(data))
+	var r io.Reader = bytes.NewReader(data)
+	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
+		zr, err := gzip.NewReader(r)
+		if err != nil {
+			return nil, fmt.Errorf("read the export's archive: %w", err)
+		}
+		defer zr.Close() //nolint:errcheck // read-only.
+		r = zr
+	}
+	tr := tar.NewReader(r)
 	e := &Export{Files: make(map[string][]byte)}
 	manifest := false
 	for {
