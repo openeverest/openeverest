@@ -29,6 +29,7 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 | `E2E_SOURCE` | `everestctl` | How v1 is installed: `everestctl` (releases `everest-system` and one `everest-db-namespace` release per namespace, named after it) or `helm` (release `everest`) |
 | `E2E_PROFILE` | `full` | `full` or `smoke`, see below |
 | `E2E_PMM` | on | `0` leaves out PMM and monitoring |
+| `E2E_LANE` | | Lane of scenarios to run (`cfg.Lane`); a scenario of a lane skips unless that lane is selected. Empty runs the default scenarios |
 | `E2E_TOOL` | | `everest-v1-to-v2` binary to test; empty builds it from the checkout |
 | `E2E_TOOL_ARGS` | | Extra arguments of every tool command, space-separated |
 | `E2E_ARTIFACTS` | temp dir | Where the artifacts go |
@@ -67,5 +68,7 @@ Each phase gets a test file, `<phase>_test.go`, with the `e2e` build tag. A scen
 3. stops the writers and checks every acknowledged write survived: `framework.VerifyWrites`;
 4. takes a snapshot and diffs it with the baseline, with what the phase must keep: `framework.Diff(baseline, after, framework.Kept{...})`;
 5. saves what it learned under `cfg.Artifacts` (`writeArtifact`).
+
+A scenario that only belongs in a lane of its own (fault injection, phases that change v1 for good) skips unless `cfg.Lane` names its lane; a workflow then runs it by passing `lane:` to `v1-to-v2-e2e-run.yml`, so adding a lane is a new lane name and a job (or matrix entry) that passes it.
 
 Tests share one installation and run in file order. A scenario that changes it (pauses a database, switches a namespace) must either undo the change in `t.Cleanup` and take a new baseline, as `TestAssessBlocksPausedDatabase` does, or run last. Phases after `switch` change v1 for good: put them in their own lane (an `E2E_RUN` pattern) with a fresh cluster, rather than after the read-only scenarios.

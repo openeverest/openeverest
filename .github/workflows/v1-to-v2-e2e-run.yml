@@ -36,6 +36,11 @@ on:
         type: string
         required: false
         default: "1.17.1"
+      lane:
+        description: "Lane of scenarios to run (E2E_LANE, test/v1tov2/README.md); empty runs the default ones"
+        type: string
+        required: false
+        default: ""
       run:
         description: "Tests to run, as go test -run; empty runs every test"
         type: string
@@ -73,6 +78,7 @@ jobs:
       E2E_PROFILE: ${{ inputs.profile }}
       E2E_SOURCE: ${{ inputs.source }}
       E2E_V1_VERSION: ${{ inputs.v1-version }}
+      E2E_LANE: ${{ inputs.lane }}
       E2E_RUN: ${{ inputs.run }}
       # Not a hidden directory: upload-artifact leaves those out.
       E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts

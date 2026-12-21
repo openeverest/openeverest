@@ -66,6 +66,11 @@ type Config struct {
 	// PMM installs a PMM 3 server and monitors databases with it. E2E_PMM,
 	// on unless set to 0.
 	PMM bool
+	// Lane selects scenarios that only run in their own lane, such as
+	// fault injection or phases that change v1 for good. E2E_LANE; empty
+	// runs the default scenarios. Each such scenario skips unless its lane
+	// is selected.
+	Lane string
 	// Tool is the everest-v1-to-v2 binary to test. E2E_TOOL; when empty, the
 	// suite builds it from the repository.
 	Tool string
@@ -91,6 +96,7 @@ func ConfigFromEnv() *Config {
 		Source:          Source(env("E2E_SOURCE", string(SourceEverestctl))),
 		Profile:         Profile(env("E2E_PROFILE", string(ProfileFull))),
 		PMM:             os.Getenv("E2E_PMM") != "0",
+		Lane:            os.Getenv("E2E_LANE"),
 		Tool:            os.Getenv("E2E_TOOL"),
 		ToolArgs:        strings.Fields(os.Getenv("E2E_TOOL_ARGS")),
 		Artifacts:       os.Getenv("E2E_ARTIFACTS"),
