@@ -17,6 +17,8 @@ package switchover
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -185,6 +187,9 @@ func (s *switcher) removeNamespaces(ctx context.Context, sc *steps.Context, name
 	keep := append(slices.Clone(dbNamespaces(sc)), s.o.SystemNamespace)
 	var deleted []string
 	for _, ns := range namespaces {
+		if err := checkExported(sc, ns.Name); err != nil {
+			return nil, err
+		}
 		if slices.Contains(keep, ns.Name) {
 			if err := disownNamespace(ctx, sc, ns); err != nil {
 				return nil, err
@@ -216,6 +221,23 @@ func (s *switcher) removeNamespaces(ctx context.Context, sc *steps.Context, name
 		deleted = append(deleted, ns.Name)
 	}
 	return deleted, nil
+}
+
+// exportNamespacesDir is where prepare exports the namespaces, with the
+// Helm ownership metadata and managed-by label rollback puts back:
+// export/namespaces/<name>.yaml.
+const exportNamespacesDir = "export/namespaces"
+
+// checkExported refuses to change the namespace name unless prepare's
+// export holds it, as it was.
+func checkExported(sc *steps.Context, name string) error {
+	path := filepath.Join(sc.Workdir, filepath.FromSlash(exportNamespacesDir), name+".yaml")
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("the export has no copy of the namespace %s (%s), which rollback restores: run switch with prepare's work directory: %w",
+			name, path, err,
+		)
+	}
+	return nil
 }
 
 // disownNamespace removes Helm's ownership metadata from the namespace ns,

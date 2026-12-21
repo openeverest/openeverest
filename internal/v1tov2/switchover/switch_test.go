@@ -150,14 +150,16 @@ func TestSwitchResumes(t *testing.T) {
 		StepSnapshot, StepFreezeV1, StepOwnerAudit, StepDetach, StepPinInitImages, StepRemoveOLM, StepApplyCRDs,
 		StepRemoveV1Release, StepCreatePlatform, StepInstallCore, StepInstallProviders,
 	}
-	faults := make([]string, 0, 2*len(f0Steps())+2)
+	faults := make([]string, 0, 2*len(f0Steps())+4)
 	for _, s := range f0Steps() {
 		faults = append(faults, "crash-after:switch/"+s)
 	}
 	for _, s := range mutating {
 		faults = append(faults, "crash-mid:switch/"+s+":1")
 	}
-	faults = append(faults, "crash-mid:switch/"+StepOwnerAudit+":2", "crash-mid:switch/"+StepRemoveV1Release+":3")
+	faults = append(faults, "crash-mid:switch/"+StepOwnerAudit+":2", "crash-mid:switch/"+StepRemoveV1Release+":3",
+		"crash-mid:switch/"+StepInstallCore+":2", "crash-mid:switch/"+StepInstallCore+":3",
+	)
 	for _, fault := range faults {
 		t.Run(strings.NewReplacer(":", "_", "/", "_").Replace(fault), func(t *testing.T) {
 			t.Parallel()
@@ -171,6 +173,21 @@ func TestSwitchResumes(t *testing.T) {
 			code, out := kubetest.Subprocess(t, cfg, steps.FaultEnv+"="+fault, fixtureEnv+"="+string(saved))
 			require.Equal(t, steps.ExitCrash, code, out)
 			assert.Contains(t, out, "fault injection: crash")
+			if strings.HasPrefix(fault, "crash-mid:switch/"+StepInstallCore+":") {
+				// Whatever Helm wrote, the ledger recorded the release first.
+				l, err := f.ledgerStore(f.c).Load(t.Context())
+				require.NoError(t, err)
+				records, err := helmx.Records(t.Context(), f.c, f.sys, f.release)
+				require.NoError(t, err)
+				t.Logf("%d Helm records, ledger: %+v", len(records), l.V2Releases)
+				if len(records) > 0 {
+					require.Len(t, l.V2Releases, 1, "the release is recorded before Helm writes anything")
+					assert.Equal(t, state.ReleaseRecord{Name: f.release, Namespace: f.sys, Chart: "openeverest", Version: "2.0.0", Status: "pending-install"}, l.V2Releases[0])
+				}
+				if fault == "crash-mid:switch/"+StepInstallCore+":3" {
+					assert.NotEmpty(t, records, "the crash comes after Helm wrote its record")
+				}
+			}
 
 			out2 := f.run(t, cfg)
 			if fault != "crash-after:switch/"+StepVerify {

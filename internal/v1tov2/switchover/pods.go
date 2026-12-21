@@ -112,6 +112,15 @@ func isDatabasePod(pod *corev1.Pod) bool {
 	return operatorEngine(pod) == ""
 }
 
+// ofPerconaCR reports whether pod is one of a Percona cluster the ledger
+// records, named <cluster>-*: rollback counts the same pods, and OLM's or
+// anything else's in the DB namespaces stay out.
+func ofPerconaCR(l *state.Ledger, pod *corev1.Pod) bool {
+	return slices.ContainsFunc(l.PerconaCRs, func(cr state.PerconaCRRecord) bool {
+		return cr.Namespace == pod.Namespace && strings.HasPrefix(pod.Name, cr.Name+"-")
+	})
+}
+
 // databasePods returns the pods of the databases in namespaces.
 func databasePods(ctx context.Context, c client.Reader, namespaces []string) ([]corev1.Pod, error) {
 	var out []corev1.Pod
@@ -177,7 +186,9 @@ func (s *switcher) snapshot(ctx context.Context, sc *steps.Context) error {
 	}
 	snap := &state.PodSnapshot{At: metav1.Now()}
 	for i := range pods {
-		snap.Pods = append(snap.Pods, podRecord(&pods[i]))
+		if ofPerconaCR(l, &pods[i]) {
+			snap.Pods = append(snap.Pods, podRecord(&pods[i]))
+		}
 	}
 	if err := sc.Ledger.Update(ctx, func(l *state.Ledger) error {
 		if l.SwitchSnapshot == nil {

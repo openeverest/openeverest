@@ -340,6 +340,12 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	f.create(t, pod)
 	pod.Status = corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: "mongod", RestartCount: 2}}}
 	require.NoError(t, c.Status().Update(ctx, pod))
+	// A pod in the DB namespace that is no cluster's: the snapshot leaves
+	// it out.
+	f.create(t, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: f.db, Name: "catalog-0", OwnerReferences: []metav1.OwnerReference{controllerRef(stsRef)}},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "registry", Image: "quay.io/operatorhubio/catalog:latest"}}},
+	})
 
 	// Secrets v1 objects own: everest-secrets-<name>, and the storage's
 	// credentials.
@@ -429,6 +435,14 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	})
 
 	// The release records.
+	// prepare exports the namespaces, as they are.
+	for _, name := range []string{f.sys, f.db, f.olmNS, f.monNS} {
+		ns := &corev1.Namespace{}
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Name: name}, ns))
+		b, err := json.Marshal(ns)
+		require.NoError(t, err)
+		require.NoError(t, state.WriteFile(filepath.Join(f.workdir, exportNamespacesDir, name+".yaml"), b))
+	}
 	mainRecord := f.v1Record(t, f.sys, f.release, "openeverest", "1.17.1", map[string]any{
 		"server": map[string]any{
 			"tls":     map[string]any{"enabled": true, "secret": map[string]any{"name": "my-tls"}},

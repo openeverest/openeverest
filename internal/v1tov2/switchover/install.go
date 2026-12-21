@@ -87,6 +87,11 @@ func (s *switcher) installRelease(ctx context.Context, sc *steps.Context, c plan
 	if err != nil {
 		return err
 	}
+	// Recorded before Helm writes anything, so that rollback knows the
+	// release even when switch stops before Helm wrote its record.
+	if err := recordInstalling(ctx, sc, c, release, namespace); err != nil {
+		return err
+	}
 	sc.Out.Actionf("install %s %s as %s/%s (waits up to %s)", c.Chart, c.Version, namespace, release, s.o.installTimeout())
 	res, err := hc.Install(ctx, helmx.ChartSource{Archive: c.Path(sc.Workdir), SHA256: c.ArchiveSHA256}, helmx.InstallOpts{
 		Release:         release,
@@ -119,6 +124,25 @@ func (s *switcher) installRelease(ctx context.Context, sc *steps.Context, c plan
 			rec.Records = append(rec.Records, res.Record.Secret)
 		}
 		l.AddV2Release(rec)
+		return nil
+	})
+}
+
+// recordInstalling records in the ledger, ahead of the install, that
+// switch installs chart c as release in namespace, unless it is recorded
+// already.
+func recordInstalling(ctx context.Context, sc *steps.Context, c planfile.ChartLock, release, namespace string) error {
+	ch, err := loadChart(sc, c)
+	if err != nil {
+		return err
+	}
+	return sc.Ledger.Update(ctx, func(l *state.Ledger) error {
+		if slices.ContainsFunc(l.V2Releases, func(r state.ReleaseRecord) bool { return r.Name == release && r.Namespace == namespace }) {
+			return nil
+		}
+		l.AddV2Release(state.ReleaseRecord{
+			Name: release, Namespace: namespace, Chart: ch.Metadata.Name, Version: ch.Metadata.Version, Status: "pending-install",
+		})
 		return nil
 	})
 }
