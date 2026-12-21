@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,6 +56,9 @@ func migrationApp(c client.Client) *app {
 	a.faults = func() (steps.Faults, error) { return nil, nil }
 	a.exit = func(code int) { panic(fmt.Sprintf("exit %d", code)) }
 	a.selection = providers.Options{Window: &contract.Window{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"}}
+	a.pull = func(context.Context, string, planfile.ChartLock) error {
+		return errors.New("the tests reach no registry")
+	}
 	return a
 }
 

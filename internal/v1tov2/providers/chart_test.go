@@ -28,6 +28,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -145,13 +146,27 @@ func TestOCIChartsCache(t *testing.T) {
 
 	kept, err := fs.ReadFile(os.DirFS(dir), "provider-percona-server-mongodb-0.6.1.tgz.digest")
 	require.NoError(t, err)
-	assert.Equal(t, manifestDigest+"\n", string(kept))
+	sum := sha256.Sum256(archive)
+	assert.Equal(t, manifestDigest+"\nsha256:"+hex.EncodeToString(sum[:])+"\n", string(kept),
+		"the manifest digest, and the archive's own",
+	)
 
 	later := newCharts()
 	ch, err := later.Chart(t.Context(), ref, "0.6.1", manifestDigest)
 	require.NoError(t, err)
 	assert.Equal(t, "0.6.1", ch.Metadata.Version)
 	assert.Equal(t, n, pulls.Load(), "a later run reads the cache directory")
+
+	// An archive changed in the cache, its digests kept, is pulled again.
+	cached := filepath.Join(dir, "provider-percona-server-mongodb-0.6.1.tgz")
+	require.NoError(t, os.WriteFile(cached, append(slices.Clone(archive), 0), 0o600))
+	_, err = newCharts().Chart(t.Context(), ref, "0.6.1", manifestDigest)
+	require.NoError(t, err)
+	assert.Greater(t, pulls.Load(), n, "the changed archive isn't trusted")
+	n = pulls.Load()
+	data, err := os.ReadFile(cached) //nolint:gosec // the test's file
+	require.NoError(t, err)
+	assert.Equal(t, archive, data, "and is replaced")
 
 	ch, err = providers.DirCharts{Dir: dir}.Chart(t.Context(), ref, "0.6.1", "")
 	require.NoError(t, err, "the cache directory serves --charts")

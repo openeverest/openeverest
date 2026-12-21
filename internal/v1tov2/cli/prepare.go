@@ -227,7 +227,7 @@ func runPrepare(ctx context.Context, env *Env, o *prepareOptions) (any, error) {
 	popts := &prepare.Options{
 		MigrationID: progress.MigrationID, Cluster: env.Cluster, SystemNamespace: opts.Namespace, Inventory: inv,
 		Releases: releases, MaxBackupAge: o.maxBackupAge, TakeBackups: o.takeBackups, BackupTimeout: o.backupTimeout,
-		Pull: pullChart, Blobs: state.NewBlobStore(env.Client, opts.Namespace), Now: env.app.now,
+		Pull: env.app.pull, Blobs: state.NewBlobStore(env.Client, opts.Namespace), Now: env.app.now,
 	}
 	sc := env.Steps()
 	sc.Plan, sc.Lock = in.plan, lock
@@ -421,13 +421,18 @@ func pullChart(ctx context.Context, workdir string, c planfile.ChartLock) error 
 		return err
 	}
 	if path, ok := strings.CutPrefix(c.Chart, "file://"); ok {
-		return fmt.Errorf("the chart of --core-chart, %s, is missing from %s: run plan again", path,
+		return fmt.Errorf("the chart of --core-chart, %s, is missing from %s, or changed: run plan again with --core-chart", path,
 			filepath.Join(workdir, planfile.ChartsDir),
 		)
 	}
-	data, err := plan.FetchCoreChart(ctx, nil, strings.TrimSuffix(c.Chart, "/"+helmx.CoreChart), c.Version)
+	data, digest, err := plan.FetchCoreChart(ctx, nil, strings.TrimSuffix(c.Chart, "/"+helmx.CoreChart), c.Version)
 	if err != nil {
 		return err
+	}
+	if c.IndexDigest != "" && digest != c.IndexDigest {
+		return fmt.Errorf("%w: the repository's index lists digest %s for chart %s %s, the lockfile %s",
+			planfile.ErrChartDigest, digest, c.Chart, c.Version, c.IndexDigest,
+		)
 	}
 	return state.WriteFile(c.Path(workdir), data)
 }

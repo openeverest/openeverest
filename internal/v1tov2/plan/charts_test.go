@@ -15,11 +15,23 @@
 package plan
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/chart/loader"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 )
 
 // chartWithDependencies returns a provider chart as provider-percona-server-mongodb
@@ -72,4 +84,79 @@ func TestRenderClassesWithDependencies(t *testing.T) {
 	require.NotNil(t, cl.Provider)
 	assert.Equal(t, "provider-test", cl.Provider.Name)
 	assert.Len(t, cl.BackupClasses, 1)
+}
+
+// coreRepository serves a Helm repository with version of OpenEverest's
+// chart, whose index lists the digest of archive, and serves served as
+// the archive. It counts the downloads of the archive.
+func coreRepository(t *testing.T, version string, archive, served []byte) (string, *atomic.Int32) {
+	t.Helper()
+	sum := sha256.Sum256(archive)
+	file := fmt.Sprintf("%s-%s.tgz", helmx.CoreChart, version)
+	index := fmt.Sprintf("apiVersion: v1\nentries:\n  %s:\n  - name: %s\n    version: %s\n    digest: %s\n    urls: [%s]\n",
+		helmx.CoreChart, helmx.CoreChart, version, hex.EncodeToString(sum[:]), file,
+	)
+	var downloads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.yaml":
+			_, _ = w.Write([]byte(index))
+		case "/" + file:
+			downloads.Add(1)
+			_, _ = w.Write(served)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, &downloads
+}
+
+// coreArchive returns the archive of a core chart of version.
+func coreArchive(t *testing.T, version string) []byte {
+	t.Helper()
+	ch, err := loader.Load(coreChartDir(t, version))
+	require.NoError(t, err)
+	p := filepath.Join(t.TempDir(), "core.tgz")
+	require.NoError(t, writeChart(p, ch))
+	data, err := os.ReadFile(p) //nolint:gosec // the test's file
+	require.NoError(t, err)
+	return data
+}
+
+func TestCoreChartFromRepository(t *testing.T) {
+	t.Parallel()
+	const version = "2.0.0"
+	archive := coreArchive(t, version)
+	sum := sha256.Sum256(archive)
+	digest := hex.EncodeToString(sum[:])
+
+	t.Run("checked against the index", func(t *testing.T) {
+		t.Parallel()
+		repoURL, downloads := coreRepository(t, version, archive, archive)
+		workdir := t.TempDir()
+		lock, err := coreChart(t.Context(), workdir, CoreChart{Repository: repoURL, Version: version})
+		require.NoError(t, err)
+		assert.Equal(t, digest, lock.IndexDigest)
+		assert.Equal(t, digest, lock.ArchiveSHA256)
+		assert.Equal(t, int32(1), downloads.Load())
+
+		_, err = coreChart(t.Context(), workdir, CoreChart{Repository: repoURL, Version: version})
+		require.NoError(t, err)
+		assert.Equal(t, int32(1), downloads.Load(), "the copy of an earlier plan is kept")
+
+		require.NoError(t, os.WriteFile(lock.Path(workdir), []byte("tampered"), 0o600))
+		lock, err = coreChart(t.Context(), workdir, CoreChart{Repository: repoURL, Version: version})
+		require.NoError(t, err)
+		assert.Equal(t, int32(2), downloads.Load(), "a copy that isn't the index's is downloaded again")
+		assert.Equal(t, digest, lock.ArchiveSHA256, "and never pinned")
+	})
+	t.Run("a download that isn't the index's", func(t *testing.T) {
+		t.Parallel()
+		repoURL, _ := coreRepository(t, version, archive, append([]byte{0}, archive...))
+		_, err := coreChart(t.Context(), t.TempDir(), CoreChart{Repository: repoURL, Version: version})
+		require.ErrorIs(t, err, planfile.ErrChartDigest)
+		_, _, err = FetchCoreChart(t.Context(), nil, repoURL, version)
+		require.ErrorIs(t, err, planfile.ErrChartDigest)
+	})
 }

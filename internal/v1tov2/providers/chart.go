@@ -17,6 +17,8 @@ package providers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -135,30 +137,38 @@ func (o *OCICharts) archive(ref, version, digest string) ([]byte, error) {
 
 const digestSuffix = ".digest"
 
-// readCached returns the chart archive kept as name in dir when the digest
-// kept next to it is digest, or when digest is empty.
+// readCached returns the chart archive kept as name in dir when the
+// archive is the one kept, by the sha256 kept next to it, and the manifest
+// digest kept next to it is digest, or digest is empty. An archive changed
+// since, or kept without its sha256, is pulled again.
 func readCached(dir, name, digest string) ([]byte, bool) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, false
 	}
 	defer root.Close() //nolint:errcheck
-	if digest != "" {
-		kept, err := root.ReadFile(name + digestSuffix)
-		if err != nil || strings.TrimSpace(string(kept)) != digest {
-			return nil, false
-		}
+	kept, err := root.ReadFile(name + digestSuffix)
+	if err != nil {
+		return nil, false
+	}
+	manifest, archive, _ := strings.Cut(strings.TrimSpace(string(kept)), "\n")
+	if digest != "" && strings.TrimSpace(manifest) != digest {
+		return nil, false
 	}
 	data, err := root.ReadFile(name)
 	if err != nil {
 		return nil, false
 	}
+	sum := sha256.Sum256(data)
+	if strings.TrimSpace(archive) != "sha256:"+hex.EncodeToString(sum[:]) {
+		return nil, false
+	}
 	return data, true
 }
 
-// writeCached keeps a chart archive in file and its manifest digest next to
-// it. Each is written to a temporary file first, so that a reader never sees
-// half of one.
+// writeCached keeps a chart archive in file, and next to it its manifest
+// digest and its own sha256. Each is written to a temporary file first, so
+// that a reader never sees half of one.
 func writeCached(file string, data []byte, digest string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
@@ -166,7 +176,8 @@ func writeCached(file string, data []byte, digest string) error {
 	if err := writeFileAtomic(file, data); err != nil {
 		return err
 	}
-	return writeFileAtomic(file+digestSuffix, []byte(digest+"\n"))
+	sum := sha256.Sum256(data)
+	return writeFileAtomic(file+digestSuffix, []byte(digest+"\nsha256:"+hex.EncodeToString(sum[:])+"\n"))
 }
 
 func writeFileAtomic(file string, data []byte) error {
