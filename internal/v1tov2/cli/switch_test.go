@@ -27,6 +27,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -202,7 +204,13 @@ func databaseCluster(namespace, name string) *unstructured.Unstructured {
 // against its digest before the preconditions this test reaches.
 func prepared(t *testing.T, workdir string, dbNamespaces ...string) {
 	t.Helper()
-	sha, err := planfile.WritePlan(workdir, &planfile.Plan{})
+	preparedPlan(t, workdir, &planfile.Plan{}, dbNamespaces...)
+}
+
+// preparedPlan is prepared, with plan.
+func preparedPlan(t *testing.T, workdir string, plan *planfile.Plan, dbNamespaces ...string) {
+	t.Helper()
+	sha, err := planfile.WritePlan(workdir, plan)
 	require.NoError(t, err)
 	core := planfile.ChartLock{Release: "everest", Chart: "openeverest", Version: "2.0.0", File: "charts/openeverest-2.0.0.tgz"}
 	require.NoError(t, state.WriteFile(core.Path(workdir), []byte("chart")))
@@ -250,4 +258,66 @@ func TestRetakeSnapshot(t *testing.T) {
 	// From then on, the snapshot is what switch must keep.
 	assert.Equal(t, state.StepDone, snapshotState(ledger.StepOwnerAudit))
 	assert.Equal(t, state.StepDone, snapshotState(ledger.StepVerify))
+}
+
+// TestSwitchResumeRecheck resumes switch over a v1 installation prepare
+// recorded, one of whose databases v1's status calls not ready. Before
+// freeze-v1, switch assesses v1 again and refuses; from freeze-v1 on, no
+// v1 operator updates the status, so the stale NotReady mustn't refuse a
+// resume. Without --yes and a terminal, passing the checks ends at the
+// confirmation.
+func TestSwitchResumeRecheck(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		upTo    string
+		wantErr string
+	}{
+		{name: "snapshot failed", upTo: ledger.StepSnapshot, wantErr: "assess finds blockers now: NotReady"},
+		{name: "freeze-v1 failed", upTo: ledger.StepFreezeV1, wantErr: "not confirmed"},
+		{name: "owner-audit failed", upTo: ledger.StepOwnerAudit, wantErr: "not confirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			objs := v1test.Installation(t)
+			for _, o := range objs {
+				if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "DatabaseCluster" && u.GetName() == "mig-pxc" {
+					require.NoError(t, unstructured.SetNestedField(u.Object, "initializing", "status", "status"))
+				}
+			}
+			c := v1test.NewClient(t, nil, objs...)
+			workdir := filepath.Join(t.TempDir(), "workdir")
+			require.NoError(t, os.MkdirAll(workdir, 0o700))
+
+			inv, err := inventory.Discover(ctx, c, v1test.SystemNamespace, v1test.ReleaseName)
+			require.NoError(t, err)
+			rels, err := helmx.DiscoverV1Releases(ctx, c, v1test.SystemNamespace, v1test.ReleaseName, inv.DBNamespaces)
+			require.NoError(t, err)
+			s, err := ledger.Build(ctx, c, ledger.Input{SystemNamespace: v1test.SystemNamespace, Releases: rels, Inventory: inv})
+			require.NoError(t, err)
+			plan := &planfile.Plan{}
+			for _, db := range inv.Databases {
+				plan.Databases = append(plan.Databases, planfile.DatabasePlan{Namespace: db.Namespace, Name: db.Name})
+			}
+			preparedPlan(t, workdir, plan, inv.DBNamespaces...)
+
+			store := state.NewStore(c, defaultNamespace)
+			_, err = store.Update(ctx, func(p *state.Progress) error {
+				p.Cluster = testCluster()
+				p.Tool = toolVersion()
+				p.Phase(state.PhasePrepare).State = state.StepDone
+				switchedUpTo(tc.upTo)(p.Phase(state.PhaseSwitch))
+				return nil
+			})
+			require.NoError(t, err)
+			require.NoError(t, state.NewLedgerStore(state.NewBlobStore(c, defaultNamespace), store, workdir).Save(ctx, s.Ledger))
+
+			a := mutatingApp(c, false, func(ctx context.Context, env *Env) (any, error) {
+				return runSwitch(ctx, env, &switchFlags{})
+			})
+			_, _, err = executeIn(t, a, "", "prepare", "--workdir", workdir)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }

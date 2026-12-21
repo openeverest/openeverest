@@ -258,14 +258,15 @@ func checkBeforeSwitch(ctx context.Context, env *Env, p *state.Progress, lock *p
 	if err := again(checkCurrent(ctx, env)); err != nil {
 		return err
 	}
-	if err := again(recheck(ctx, env, plan)); err != nil {
+	if err := again(recheck(ctx, env, plan, stepStarted(p, ledger.StepFreezeV1))); err != nil {
 		return err
 	}
 	broken, err := switchover.BrokenAPI(ctx, env.Client, env.REST)
-	if err != nil {
-		return err
-	}
-	if !broken.Empty() {
+	switch {
+	case err != nil:
+		// Only a warning: switch checks the API again as it runs.
+		env.Printer.Printf("Warning: couldn't check the cluster's API: %v", err)
+	case !broken.Empty():
 		env.Printer.Printf("Warning: part of the cluster's API is broken: %s. switch leaves it so, and fails only on what "+
 			"breaks while it runs; fix it first if you can.", broken,
 		)
@@ -375,14 +376,14 @@ func checkCurrent(ctx context.Context, env *Env) error {
 
 // recheck assesses the installation again before switch starts: a
 // database added or removed since plan, or a new blocker, refuses it.
-func recheck(ctx context.Context, env *Env, plan *planfile.Plan) error {
+func recheck(ctx context.Context, env *Env, plan *planfile.Plan, frozen bool) error {
 	inv, err := inventory.Discover(ctx, env.Client, env.Options.Namespace, env.Options.Release)
 	if err != nil {
 		return err
 	}
 	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: env.Options.Release, Ignore: env.IgnoreBlockers})
-	if a.Blocked {
-		return fmt.Errorf("%w: assess finds blockers now: %s (run assess for details)", report.ErrBlocked, strings.Join(blockers(a), ", "))
+	if found := blockers(a, frozen); len(found) > 0 {
+		return fmt.Errorf("%w: assess finds blockers now: %s (run assess for details)", report.ErrBlocked, strings.Join(found, ", "))
 	}
 	if err := env.RecordIgnored(ctx, state.PhaseSwitch, a.Ignored()); err != nil {
 		return err
@@ -424,10 +425,26 @@ func switchResult(ctx context.Context, env *Env, sc *steps.Context) *SwitchResul
 }
 
 // blockers returns the codes of a's blockers that aren't ignored.
-func blockers(a *assess.Assessment) []string {
+// frozenStatus are the blockers that come from what an operator reports:
+// once freeze-v1 has started, no v1 operator runs to update it, so what
+// they say is what they said at the freeze, or that the operators are
+// gone. A resume doesn't refuse on them.
+//
+//nolint:gochecknoglobals // a constant, which Go can't declare of a slice.
+var frozenStatus = []assess.Code{
+	assess.NotReady, assess.BackupInProgress, assess.RestoreInProgress, assess.DataImportInProgress,
+	assess.OperatorNotReady, assess.OperatorNotFound, assess.OperatorUpgradeInProgress, assess.NoRecentBackup,
+}
+
+// blockers returns the codes of the blockers of a that aren't ignored, but
+// those of frozenStatus when frozen.
+func blockers(a *assess.Assessment, frozen bool) []string {
 	var out []string
 	add := func(fs []assess.Finding) {
 		for _, f := range fs {
+			if frozen && slices.Contains(frozenStatus, f.Code) {
+				continue
+			}
 			if f.Severity == assess.Blocker && !f.Ignored && !slices.Contains(out, string(f.Code)) {
 				out = append(out, string(f.Code))
 			}
