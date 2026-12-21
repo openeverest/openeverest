@@ -159,11 +159,13 @@ func objectState(o *unstructured.Unstructured) ObjectState {
 			delete(rest, k)
 		}
 		// The controller manager rewrites the rules of an aggregated
-		// ClusterRole from the ClusterRoles its aggregationRule selects,
-		// and OLM regenerates those of its OperatorGroups: the rules
-		// churn, the aggregationRule is the desired state.
+		// ClusterRole from the ClusterRoles its aggregationRule selects:
+		// the rules churn, the aggregationRule is the desired state.
 		if o.GroupVersionKind().GroupKind() == aggregatedRole && rest["aggregationRule"] != nil {
 			delete(rest, "rules")
+		}
+		if ownedByOperatorGroup(o) {
+			rest = operatorGroupRole(rest)
 		}
 		spec = rest
 	}
@@ -177,6 +179,42 @@ func objectState(o *unstructured.Unstructured) ObjectState {
 			PartFinalizers:      hash(o.GetFinalizers()),
 		},
 	}
+}
+
+// ownedByOperatorGroup reports whether o is a ClusterRole that OLM made
+// for an OperatorGroup (olm.og.<group>.<admin|edit|view>-<hash>): OLM
+// marks it with the label olm.owner.kind=OperatorGroup.
+func ownedByOperatorGroup(o *unstructured.Unstructured) bool {
+	return o.GroupVersionKind().GroupKind() == aggregatedRole && o.GetLabels()[olmOwnerKindLabel] == "OperatorGroup"
+}
+
+// olmOwnerKindLabel is the label OLM marks the objects it makes for an
+// owner with, with the owner's kind.
+const olmOwnerKindLabel = "olm.owner.kind"
+
+// operatorGroupRole returns the desired state of the ClusterRole of an
+// OperatorGroup, rest: its aggregationRule, with the selectors in no
+// particular order. OLM builds the selectors from a map of the group's
+// APIs, so it writes them in a new order now and then (OLM v0.27
+// getClusterRoleAggregationRule), and the rules they aggregate churn
+// with them. A rule OLM wrote without an aggregationRule churns too.
+func operatorGroupRole(rest map[string]any) map[string]any {
+	out := maps.Clone(rest)
+	delete(out, "rules")
+	agg, ok := out["aggregationRule"].(map[string]any)
+	if !ok {
+		return out
+	}
+	selectors, ok := agg["clusterRoleSelectors"].([]any)
+	if !ok {
+		return out
+	}
+	sorted := slices.Clone(selectors)
+	slices.SortFunc(sorted, func(a, b any) int { return strings.Compare(hash(a), hash(b)) })
+	agg = maps.Clone(agg)
+	agg["clusterRoleSelectors"] = sorted
+	out["aggregationRule"] = agg
+	return out
 }
 
 func hash(v any) string {
