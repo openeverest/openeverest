@@ -56,7 +56,7 @@ var initContainers = map[inventory.Engine]struct{ suffix, container string }{
 // databasePlan returns what the migration does with db, whose Instance is
 // inst.
 func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, inst *corev1alpha1.Instance,
-	backups []inventory.DatabaseClusterBackup,
+	inv *inventory.Inventory, converted []string,
 ) (planfile.DatabasePlan, error) {
 	p := planfile.DatabasePlan{
 		Namespace: db.Namespace, Name: db.Name, Engine: string(db.Engine),
@@ -75,7 +75,7 @@ func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, 
 		p.InitImagePin = &planfile.PinPlan{Field: field, Image: image}
 	}
 	p.Restarts = restarts(db)
-	p.Backup = backupPlan(db, inst, backups)
+	p.Backup = backupPlan(db, inst, inv.Backups, inv.BackupStoragesOf(db.Namespace), converted)
 	return p, nil
 }
 
@@ -152,8 +152,12 @@ func escapePointer(field string) string {
 }
 
 // backupPlan returns the backups adopt takes of db and imports, nil for
-// none.
-func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []inventory.DatabaseClusterBackup) *planfile.BackupPlan {
+// none. adopt imports the v1 backups of db from the storages of its
+// successful backups, and from those prepare may take one to, among the
+// storages the migration converts.
+func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []inventory.DatabaseClusterBackup,
+	namespaceStorages, converted []string,
+) *planfile.BackupPlan {
 	bp := &planfile.BackupPlan{}
 	if inst != nil && inst.Spec.Backup != nil {
 		for _, s := range inst.Spec.Backup.Storages {
@@ -165,6 +169,8 @@ func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []i
 			bp.Imports = append(bp.Imports, b.BackupStorageName)
 		}
 	}
+	bp.Imports = append(bp.Imports, db.BackupTargets(namespaceStorages)...)
+	bp.Imports = slices.DeleteFunc(bp.Imports, func(s string) bool { return !slices.Contains(converted, s) })
 	if len(bp.Storages)+len(bp.Imports) == 0 {
 		return nil
 	}

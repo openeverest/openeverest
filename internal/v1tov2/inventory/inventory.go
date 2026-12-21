@@ -369,3 +369,14 @@ func databaseRefs(byNamespace map[string][]unstructured.Unstructured) []Database
 	})
 	return out
 }
+
+// BackupStoragesOf returns the names of the BackupStorages of namespace.
+func (inv *Inventory) BackupStoragesOf(namespace string) []string {
+	var out []string
+	for _, s := range inv.BackupStorages {
+		if s.Namespace == namespace {
+			out = append(out, s.Name)
+		}
+	}
+	return out
+}

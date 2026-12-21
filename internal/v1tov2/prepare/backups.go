@@ -28,6 +28,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -50,8 +51,9 @@ type BackupCheck struct {
 	// Recent is set when Latest is newer than the maximum age.
 	Recent bool `json:"recent"`
 	// Storage is the v1 BackupStorage a backup can be taken to, "" for
-	// none.
-	Storage string `json:"storage,omitempty"`
+	// none, and NoStorage why there is none.
+	Storage   string `json:"storage,omitempty"`
+	NoStorage string `json:"noStorage,omitempty"`
 	// Taken is the backup prepare took, if any.
 	Taken string `json:"taken,omitempty"`
 }
@@ -69,8 +71,12 @@ type v1Backup struct {
 // CheckBackups returns, for each database of inv, its latest successful
 // backup, whether it is newer than maxAge, and the storage a backup can be
 // taken to: that of its first enabled schedule, else of PITR, else of its
-// latest backup, else the namespace's only BackupStorage.
-func CheckBackups(ctx context.Context, c client.Reader, inv *inventory.Inventory, maxAge time.Duration, now time.Time) ([]BackupCheck, error) {
+// latest backup, else the namespace's only BackupStorage. With a plan, only
+// a storage adopt imports the database's backups from qualifies, so that
+// the backup prepare takes is in v2.
+func CheckBackups(ctx context.Context, c client.Reader, inv *inventory.Inventory, plan *planfile.Plan, maxAge time.Duration,
+	now time.Time,
+) ([]BackupCheck, error) {
 	byDB := make(map[string][]v1Backup)
 	for _, ns := range inv.DBNamespaces {
 		list, err := kube.List(ctx, c, inventory.DatabaseClusterBackupGVK(), ns)
@@ -81,10 +87,6 @@ func CheckBackups(ctx context.Context, c client.Reader, inv *inventory.Inventory
 			b := readBackup(&list[i])
 			byDB[ns+"/"+b.database] = append(byDB[ns+"/"+b.database], b)
 		}
-	}
-	storagesByNS := make(map[string][]string)
-	for _, s := range inv.BackupStorages {
-		storagesByNS[s.Namespace] = append(storagesByNS[s.Namespace], s.Name)
 	}
 	out := make([]BackupCheck, 0, len(inv.Databases))
 	for _, db := range inv.Databases {
@@ -99,10 +101,27 @@ func CheckBackups(ctx context.Context, c client.Reader, inv *inventory.Inventory
 			chk.Latest, chk.CompletedAt = last.name, last.completed
 			chk.Recent = now.Sub(*last.completed) <= maxAge
 		}
-		chk.Storage = storageOf(&db, last, storagesByNS[db.Namespace])
+		chk.Storage, chk.NoStorage = storageOf(&db, last, inv.BackupStoragesOf(db.Namespace), importsOf(plan, db.Key()))
 		out = append(out, chk)
 	}
 	return out, nil
+}
+
+// importsOf returns the storages adopt imports the backups of the database
+// key from, nil without a plan.
+func importsOf(plan *planfile.Plan, key string) []string {
+	if plan == nil {
+		return nil
+	}
+	for _, d := range plan.Databases {
+		if d.Key() == key {
+			if d.Backup == nil {
+				return []string{}
+			}
+			return d.Backup.Imports
+		}
+	}
+	return []string{}
 }
 
 func readBackup(u *unstructured.Unstructured) v1Backup {
@@ -118,22 +137,32 @@ func readBackup(u *unstructured.Unstructured) v1Backup {
 	return b
 }
 
-func storageOf(db *inventory.Database, last *v1Backup, namespace []string) string {
-	for _, s := range db.Backup.Schedules {
-		if s.Enabled && s.BackupStorageName != "" {
-			return s.BackupStorageName
+// storageOf returns the storage to take a backup of db to, or why there
+// is none: the first of its storages, its latest backup's and its
+// namespace's that adopt imports from, every one without imports.
+func storageOf(db *inventory.Database, last *v1Backup, namespace, imports []string) (string, string) {
+	candidates := db.BackupTargets(namespace)
+	if last != nil && last.storage != "" {
+		// Before the namespace's only storage, which is last.
+		at := len(candidates)
+		if len(namespace) == 1 && at > 0 && candidates[at-1] == namespace[0] {
+			at--
+		}
+		candidates = slices.Insert(candidates, at, last.storage)
+	}
+	for _, s := range candidates {
+		if imports == nil || slices.Contains(imports, s) {
+			return s, ""
 		}
 	}
-	if db.Backup.PITR.Enabled && db.Backup.PITR.BackupStorageName != "" {
-		return db.Backup.PITR.BackupStorageName
+	switch {
+	case len(candidates) > 0:
+		return "", fmt.Sprintf("its storage %s isn't one v2 imports backups from", candidates[0])
+	case len(namespace) == 0:
+		return "", "its namespace has no BackupStorage"
+	default:
+		return "", fmt.Sprintf("its namespace has %d BackupStorages and it uses none of them", len(namespace))
 	}
-	if last != nil && last.storage != "" {
-		return last.storage
-	}
-	if len(namespace) == 1 {
-		return namespace[0]
-	}
-	return ""
 }
 
 // BackupName returns the name of the backup prepare takes of database at

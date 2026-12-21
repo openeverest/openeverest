@@ -466,7 +466,11 @@ func (b *builder) database(ctx context.Context, db *inventory.Database) error {
 		return err
 	}
 	b.plan.Instances = append(b.plan.Instances, u)
-	dp, err := databasePlan(ctx, b.c, db, inst, b.in.Inventory.Backups)
+	converted := make([]string, 0, len(b.backupStorages[db.Namespace]))
+	for _, s := range b.backupStorages[db.Namespace] {
+		converted = append(converted, s.Name)
+	}
+	dp, err := databasePlan(ctx, b.c, db, inst, b.in.Inventory, converted)
 	if err != nil {
 		return err
 	}

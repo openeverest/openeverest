@@ -125,7 +125,7 @@ func Steps(o *Options) []steps.Step {
 }
 
 func (o *Options) checkBackups(ctx context.Context, sc *steps.Context) error {
-	checks, err := CheckBackups(ctx, sc.Client, o.Inventory, o.MaxBackupAge, o.now())
+	checks, err := CheckBackups(ctx, sc.Client, o.Inventory, sc.Plan, o.MaxBackupAge, o.now())
 	if err != nil {
 		return err
 	}
