@@ -93,6 +93,12 @@ func TestPostRenderer(t *testing.T) {
 	t.Parallel()
 
 	_, rel := dbNamespaceRecord(t)
+	// Helm runs no post-renderer on hooks: v1 renders its Subscriptions
+	// in the manifest, so the post-renderer sees them.
+	for _, h := range rel.Hooks {
+		assert.NotEqual(t, "Subscription", h.Kind, "the Subscription %s is a hook: the post-renderer can't set its startingCSV", h.Name)
+	}
+	subscriptions := 0
 	accounts := obj("v1", "Secret", sysNS, "everest-accounts", "a-1")
 	r := &rollback{o: Options{Export: &Export{Platform: []*unstructured.Unstructured{accounts}}}}
 	pr, err := r.postRenderer(rel, map[string]string{"everest/percona-xtradb-cluster-operator": "percona-xtradb-cluster-operator.v1.18.0"})
@@ -105,6 +111,7 @@ func TestPostRenderer(t *testing.T) {
 		if o.GetKind() != "Subscription" {
 			continue
 		}
+		subscriptions++
 		csv, _, _ := unstructured.NestedString(o.Object, "spec", "startingCSV")
 		approval, _, _ := unstructured.NestedString(o.Object, "spec", "installPlanApproval")
 		assert.Equal(t, "Manual", approval)
@@ -114,6 +121,7 @@ func TestPostRenderer(t *testing.T) {
 			assert.Empty(t, csv)
 		}
 	}
+	assert.Equal(t, 3, subscriptions, "the record renders a Subscription per engine")
 }
 
 func TestReinstallV1Paths(t *testing.T) {
