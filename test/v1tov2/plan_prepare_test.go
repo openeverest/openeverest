@@ -55,18 +55,27 @@ func coreChartVersion() string {
 	return "2.0.0-alpha.2"
 }
 
-// fetchCoreChart downloads the OpenEverest chart to dir, checked against
-// its repository's index, or returns E2E_CORE_CHART when it is set.
-func fetchCoreChart(ctx context.Context, t *testing.T, dir string) string {
+// coreChartArgs returns the arguments that give plan the OpenEverest
+// chart, and the digest the chart repository's index lists for it, which
+// the lockfile must pin. A tool built from the checkout has no published
+// chart of its own: it gets the published one with --core-chart,
+// downloaded and checked against the index here, or E2E_CORE_CHART, a
+// development chart that has no digest. A published tool (E2E_TOOL) pulls
+// and checks it itself.
+func coreChartArgs(ctx context.Context, t *testing.T, dir string) ([]string, string) {
 	t.Helper()
 	if p := os.Getenv("E2E_CORE_CHART"); p != "" {
-		return p
+		return []string{"--core-chart", p}, ""
 	}
-	data, _, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
+	data, digest, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
 	require.NoError(t, err)
+	require.NotEmpty(t, digest)
+	if cfg.Tool != "" {
+		return nil, digest
+	}
 	p := filepath.Join(dir, "openeverest-"+coreChartVersion()+".tgz")
 	require.NoError(t, os.WriteFile(p, data, 0o600))
-	return p
+	return []string{"--core-chart", p}, digest
 }
 
 // unplannable returns the engines of the installation that no provider
@@ -191,7 +200,7 @@ func TestPlanPrepare(t *testing.T) {
 	ctx := context.Background()
 	tool := newTool(t)
 	ns := framework.SystemNamespace
-	coreChart := fetchCoreChart(ctx, t, t.TempDir())
+	coreArgs, coreDigest := coreChartArgs(ctx, t, t.TempDir())
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
 	var ignore []string
@@ -200,7 +209,7 @@ func TestPlanPrepare(t *testing.T) {
 		// (openeverest/monitoring-pmm#27).
 		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
 	}
-	planArgs := append([]string{"plan", "--json", "--core-chart", coreChart}, ignore...)
+	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, ignore)
 
 	if engines := unplannable(); len(engines) > 0 {
 		t.Run("plan blocked", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
@@ -244,8 +253,11 @@ func TestPlanPrepare(t *testing.T) {
 		assert.Equal(t, lock.PlanSHA256, sum)
 		assert.Len(t, p.Instances, len(installation.Databases))
 		assert.Equal(t, coreChartVersion(), lock.Core.Version)
-		if os.Getenv("E2E_CORE_CHART") == "" {
-			assert.NotEmpty(t, lock.Core.IndexDigest, "the core chart is checked against its index")
+		if coreDigest != "" {
+			assert.Equal(t, coreDigest, lock.Core.ArchiveSHA256, "the core chart pinned is the one the repository's index lists")
+		}
+		if cfg.Tool != "" {
+			assert.Equal(t, coreDigest, lock.Core.IndexDigest, "a published tool checks the core chart against the index")
 		}
 		for _, c := range lock.Charts() {
 			require.NoError(t, planfile.VerifyChart(tool.Workdir, c), "chart %s", c.Chart)
