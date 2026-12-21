@@ -126,29 +126,12 @@ func Databases(p *planfile.Plan) ([]*Database, error) {
 		if !ok {
 			return nil, fmt.Errorf("the plan has no Instance for %s: run plan again", dp.Key())
 		}
-		d := &Database{Plan: dp, Instance: in}
-		for _, c := range p.Secrets.Copies {
-			if c.Namespace == dp.Namespace && copyOf(c.Target, dp.Name) {
-				d.Copies = append(d.Copies, c)
-			}
-		}
-		dbs = append(dbs, d)
+		dbs = append(dbs, &Database{Plan: dp, Instance: in, Copies: dp.SecretCopies})
 	}
 	slices.SortStableFunc(dbs, func(a, b *Database) int {
 		return cmp.Or(cmp.Compare(a.Plan.Restarts.Pods, b.Plan.Restarts.Pods), cmp.Compare(a.Key(), b.Key()))
 	})
 	return dbs, nil
-}
-
-// copyOf reports whether target is the name of a Secret the conversion
-// copies for the database name: its users, or its MongoDB keys.
-func copyOf(target, name string) bool {
-	switch target {
-	case "everest-secrets-" + name, name + "-mongodb-encryption-key", name + "-mongodb-keyfile":
-		return true
-	default:
-		return false
-	}
 }
 
 // Result is what adopting a database did, for the report.

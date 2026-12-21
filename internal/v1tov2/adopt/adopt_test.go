@@ -737,21 +737,20 @@ func TestDatabasesSmallestFirst(t *testing.T) {
 
 	big, small := newDatabase("big"), newDatabase("small")
 	big.Plan.Restarts.Pods = 5
+	small.Plan.SecretCopies = []planfile.SecretCopy{
+		{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "u", Target: "everest-secrets-small"}},
+		{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "k", Target: "small-mongodb-keyfile"}},
+	}
+	big.Plan.SecretCopies = nil
 	p := &planfile.Plan{
 		Instances: []*unstructured.Unstructured{big.Instance, small.Instance},
 		Databases: []planfile.DatabasePlan{big.Plan, small.Plan},
-		Secrets: planfile.Secrets{Copies: []planfile.SecretCopy{
-			{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "u", Target: "everest-secrets-small"}},
-			{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "k", Target: "small-mongodb-keyfile"}},
-			{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "k", Target: "small-x-mongodb-keyfile"}},
-			{SecretCopy: instance.SecretCopy{Namespace: "other", Source: "u", Target: "everest-secrets-big"}},
-		}},
 	}
 	dbs, err := Databases(p)
 	require.NoError(t, err)
 	require.Len(t, dbs, 2)
 	assert.Equal(t, "db-a/small", dbs[0].Key())
-	assert.Len(t, dbs[0].Copies, 2)
+	assert.Equal(t, small.Plan.SecretCopies, dbs[0].Copies, "the copies of the database's plan")
 	assert.Empty(t, dbs[1].Copies)
 
 	p.Instances = p.Instances[:1]

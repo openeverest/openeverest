@@ -78,6 +78,9 @@ func (a *adoption) verify(ctx context.Context, sc *steps.Context) error {
 			What:      msg,
 			Databases: fmt.Sprintf("The provider manages %s, which differs from the database v1 ran: check it before anything else runs.", a.db.Key()),
 			Err:       fmt.Errorf("%w: %s", report.ErrVerification, msg),
+			// A person must look before adopt runs again.
+			RerunSafe: false,
+			Unsafe:    true,
 		}
 	}
 	a.res.State = state.DBAdopted
