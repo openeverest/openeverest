@@ -42,6 +42,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
@@ -49,6 +50,7 @@ import (
 const (
 	DefaultInstallTimeout = 10 * time.Minute
 	DefaultReadyTimeout   = 10 * time.Minute
+	DefaultSettle         = 30 * time.Second
 )
 
 // FieldManager is the field manager of what switch applies itself.
@@ -71,6 +73,13 @@ type Options struct {
 	// PinSettle is how long the pin step watches the StatefulSets for a
 	// roll after pinning; 15s when 0.
 	PinSettle time.Duration
+	// Settle is how long verify watches the databases, settled under the
+	// v2 operators, for a change that would roll their pods; DefaultSettle
+	// when 0.
+	Settle time.Duration
+	// AcceptedRestarts are database pods, namespace/name, that verify
+	// accepts replaced or restarted: the user knows switch didn't cause it.
+	AcceptedRestarts []string
 }
 
 func (o Options) providersNamespace() string {
@@ -99,6 +108,13 @@ func (o Options) poll() time.Duration {
 		return 2 * time.Second
 	}
 	return o.Poll
+}
+
+func (o Options) settle() time.Duration {
+	if o.Settle == 0 {
+		return DefaultSettle
+	}
+	return o.Settle
 }
 
 func (o Options) pinSettle() time.Duration {
@@ -137,10 +153,20 @@ func (s *switcher) stepList() []steps.Step {
 		step(ledger.StepCreatePlatform, "Hand the accounts, JWT key, settings and RBAC policy over to v2", 2*time.Minute, impactNoOperator, s.createPlatform, s.verifyPlatform),
 		step(ledger.StepCheckOverlap, "Check that nothing v2 installs exists already", 3*time.Minute, impactNoOperator, s.checkOverlap, nil),
 		step(ledger.StepInstallCore, "Install OpenEverest v2", o.installTimeout()+5*time.Minute, impactNoOperator, s.installCore, s.verifyCore),
-		step(ledger.StepInstallProviders, "Install the providers", 4*o.installTimeout()+5*time.Minute, impactNoOperator, s.installProviders, s.verifyProviders),
+		step(ledger.StepInstallProviders, "Install the providers", providersTimeout(o), impactNoOperator, s.installProviders, s.verifyProviders),
 		step(ledger.StepCreateStorages, "Create the v2 backup storages and monitoring destinations", 5*time.Minute, impactAfter, s.createStorages, nil),
 		step(ledger.StepVerify, "Verify the databases", o.readyTimeout()+5*time.Minute, impactAfter, s.verify, nil),
 	}
+}
+
+// maxExtensions is the most extensions a lockfile has: the providers of
+// PXC, PSMDB and PostgreSQL, and monitoring.
+const maxExtensions = 4
+
+// providersTimeout bounds install-providers: the operator gate, then each
+// extension's install and wait for its Provider, and a margin.
+func providersTimeout(o Options) time.Duration {
+	return operatorGate + maxExtensions*(o.installTimeout()+providerWait) + 3*time.Minute
 }
 
 // step returns the step id, titled title, that runs run then verify, if
@@ -158,4 +184,10 @@ type switcher struct {
 	// olmGrace, when set, replaces how long remove-olm leaves OLM to
 	// remove the operators, in tests.
 	olmGrace time.Duration
+	// operatorsCheck, when set, replaces the check of the provider
+	// operators, in tests: envtest runs no pod.
+	operatorsCheck func(context.Context, *steps.Context, *state.Ledger) ([]string, error)
+	// operatorGate, when set, replaces how long remove-olm and
+	// install-providers wait for other Percona operators to stop, in tests.
+	operatorGate time.Duration
 }

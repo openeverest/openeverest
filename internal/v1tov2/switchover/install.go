@@ -32,7 +32,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -169,6 +168,10 @@ func (s *switcher) installCore(ctx context.Context, sc *steps.Context) error {
 	if len(dropped) > 0 {
 		sc.Out.Actionf("v1 values v2 doesn't take: %s", strings.Join(dropped, ", "))
 	}
+	if certificateCreated(v1) {
+		sc.Out.Actionf("note: v2's chart creates the server's cert-manager Certificate anew; if cert-manager runs with " +
+			"--enable-certificate-owner-ref, v1's went with its TLS Secret, and the server gets a new certificate")
+	}
 	releases, err := s.renderV2(ctx, sc, l)
 	if err != nil {
 		return err
@@ -254,7 +257,7 @@ func (s *switcher) installProviders(ctx context.Context, sc *steps.Context) erro
 		if c.ProviderName == "" {
 			continue
 		}
-		if err := s.wait(ctx, sc, "the Provider "+c.ProviderName, time.Minute, func(ctx context.Context) (bool, string, error) {
+		if err := s.wait(ctx, sc, "the Provider "+c.ProviderName, providerWait, func(ctx context.Context) (bool, string, error) {
 			p := &unstructured.Unstructured{}
 			p.SetGroupVersionKind(providerGVK())
 			err := sc.Client.Get(ctx, client.ObjectKey{Name: c.ProviderName}, p)
@@ -269,7 +272,11 @@ func (s *switcher) installProviders(ctx context.Context, sc *steps.Context) erro
 	return nil
 }
 
-// verifyProviders checks that each engine's operator is the v2 one, alone.
+// providerWait bounds the wait for a provider's Provider to be registered.
+const providerWait = time.Minute
+
+// verifyProviders checks that each engine's operator is the v2 one, alone,
+// available and ready, and watches the namespaces of its databases.
 func (s *switcher) verifyProviders(ctx context.Context, sc *steps.Context) error {
 	ns := s.o.providersNamespace()
 	others, err := operatorPods(ctx, sc.Client, isProviderOperator(sc.Lock, ns))
@@ -279,25 +286,16 @@ func (s *switcher) verifyProviders(ctx context.Context, sc *steps.Context) error
 	if len(others) > 0 {
 		return fmt.Errorf("the Percona operators run besides the providers': %s", strings.Join(others, ", "))
 	}
-	var pods corev1.PodList
-	if err := sc.Client.List(ctx, &pods, client.InNamespace(ns)); err != nil {
+	l, err := sc.Ledger.Load(ctx)
+	if err != nil {
 		return err
 	}
-	ours := isProviderOperator(sc.Lock, ns)
-	running := make(map[inventory.Engine]int)
-	for i := range pods.Items {
-		if p := &pods.Items[i]; ours(p) && p.Status.Phase == corev1.PodRunning {
-			running[operatorEngine(p)]++
-		}
+	pending, err := s.checkOperators(ctx, sc, l)
+	if err != nil {
+		return err
 	}
-	for _, c := range sc.Lock.Extensions {
-		e := inventory.Engine(c.Extension)
-		if _, ok := operatorRepositories()[e]; !ok || c.OperatorVersion == "" {
-			continue
-		}
-		if running[e] == 0 {
-			return fmt.Errorf("no operator of %s %s runs in %s", e, c.OperatorVersion, ns)
-		}
+	if len(pending) > 0 {
+		return fmt.Errorf("the provider operators don't run the databases yet: %s", strings.Join(pending, "; "))
 	}
 	return nil
 }

@@ -100,7 +100,11 @@ func (s *switcher) removeOLM(ctx context.Context, sc *steps.Context) error {
 // noOperators waits until no Percona operator pod runs in the cluster, but
 // those keep accepts.
 func (s *switcher) noOperators(ctx context.Context, sc *steps.Context, keep func(*corev1.Pod) bool) error {
-	return s.wait(ctx, sc, "no Percona operator to run", operatorGate, func(ctx context.Context) (bool, string, error) {
+	gate := operatorGate
+	if s.operatorGate > 0 {
+		gate = s.operatorGate
+	}
+	return s.wait(ctx, sc, "no Percona operator to run", gate, func(ctx context.Context) (bool, string, error) {
 		pods, err := operatorPods(ctx, sc.Client, keep)
 		if err != nil {
 			return false, "", err
@@ -123,7 +127,7 @@ func isProviderOperator(lock *planfile.Lock, namespace string) func(*corev1.Pod)
 				continue
 			}
 			for _, ctr := range pod.Spec.Containers {
-				if repo, tag := splitImage(ctr.Image); repo == operatorRepositories()[engine] &&
+				if repo, tag := splitImage(ctr.Image); isRepository(repo, operatorRepositories()[engine]) &&
 					strings.TrimPrefix(tag, "v") == strings.TrimPrefix(c.OperatorVersion, "v") {
 					return true
 				}

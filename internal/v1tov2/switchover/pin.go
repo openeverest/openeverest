@@ -153,10 +153,26 @@ func pinOne(ctx context.Context, sc *steps.Context, l *state.Ledger, db planfile
 		return nil, fmt.Errorf("pin the init image of %s: %w", db.Key(), err)
 	}
 	sc.Out.Actionf("%s: pin %s to %s, as %s", db.Key(), db.InitImagePin.Field, image, manager)
-	return []pinned{{
-		sts:        kube.ObjRef{APIVersion: "apps/v1", Kind: "StatefulSet", Namespace: sts.Namespace, Name: sts.Name, UID: sts.UID},
-		generation: sts.Generation,
-	}}, nil
+	return pinnedSets(ctx, sc.Client, ref, sts)
+}
+
+// pinnedSets returns the StatefulSets of the cluster ref to watch once its
+// init image is pinned, sts among them: the operators inject the init
+// image into every StatefulSet of the cluster, PSMDB's config servers,
+// mongos and every replica set, PXC's proxies.
+func pinnedSets(ctx context.Context, c client.Reader, ref kube.ObjRef, sts *appsv1.StatefulSet) ([]pinned, error) {
+	sets, err := clusterStatefulSets(ctx, c, ref)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(sets, func(s appsv1.StatefulSet) bool { return s.UID == sts.UID }) {
+		sets = append(sets, *sts)
+	}
+	out := make([]pinned, 0, len(sets))
+	for i := range sets {
+		out = append(out, pinned{sts: statefulSetRecord(&sets[i]).ObjRef, generation: sets[i].Generation})
+	}
+	return out, nil
 }
 
 // liveCR returns the Percona resource of db the ledger records, and the
@@ -177,7 +193,11 @@ func liveCR(ctx context.Context, sc *steps.Context, l *state.Ledger, db planfile
 }
 
 // keepPin records the init image db's cluster ref, cr, sets already,
-// image, as set before switch.
+// image, as set before switch: Previous is Image. Switch leaves the field
+// under the manager that set it, so the provider's first apply at
+// adoption doesn't remove it, unlike a pin of switch's: adopt must not take
+// it for a pin left behind, and the user's first crVersion upgrade must
+// change it with the crVersion, as it had to under v1.
 func keepPin(ctx context.Context, sc *steps.Context, db planfile.DatabasePlan, ref kube.ObjRef, cr *unstructured.Unstructured, image string) error {
 	if err := sc.Ledger.Update(ctx, func(l *state.Ledger) error {
 		l.AddPin(state.PinRecord{Object: ref, Field: db.InitImagePin.Field, Image: image, Previous: image, CRVersion: crVersion(cr)})
@@ -236,11 +256,12 @@ func (s *switcher) settle(ctx context.Context, sc *steps.Context, watch []pinned
 	}
 }
 
-// applyPin applies image at field of ref's object, as manager.
+// applyPin applies image at field of ref's object, as manager. The apply
+// carries the object's UID, a precondition: it fails, rather than creates
+// the object, if it was deleted, or replaced, since the caller read it.
 func applyPin(ctx context.Context, c client.Client, ref kube.ObjRef, field []string, image, manager string) error {
-	// The caller read the object by UID just before: the apply would
-	// create one that is gone.
 	u := objectOf(ref)
+	u.SetUID(ref.UID)
 	if err := unstructured.SetNestedField(u.Object, image, field...); err != nil {
 		return err
 	}

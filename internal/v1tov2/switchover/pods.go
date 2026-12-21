@@ -16,15 +16,19 @@ package switchover
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -77,12 +81,21 @@ func operatorEngine(pod *corev1.Pod) inventory.Engine {
 	for _, c := range pod.Spec.Containers {
 		repo, tag := splitImage(c.Image)
 		for e, want := range operatorRepositories() {
-			if repo == want && isVersionTag(tag) {
+			if isRepository(repo, want) && isVersionTag(tag) {
 				return e
 			}
 		}
 	}
 	return ""
+}
+
+// isRepository reports whether repo, a repository without registry, is
+// want, or a mirror of it under a path prefix, such as
+// dockerhub-proxy/percona/percona-server-mongodb-operator: images are
+// compared by repository path (D7), whatever registry or mirror serves
+// them.
+func isRepository(repo, want string) bool {
+	return repo == want || strings.HasSuffix(repo, "/"+want)
 }
 
 // isVersionTag reports whether tag is a version, such as 1.23.1 or
@@ -138,12 +151,21 @@ func databasePods(ctx context.Context, c client.Reader, namespaces []string) ([]
 	return out, nil
 }
 
-// podRecord returns the record of pod: its UID and each container's
-// restart count.
+// podRecord returns the record of pod: its UID and the restart count of
+// each container that is ready, or each init container that completed. A
+// container that wasn't, such as a sidecar crashlooping already, restarts
+// for its own reasons: switch doesn't answer for it.
 func podRecord(pod *corev1.Pod) state.PodRecord {
 	r := state.PodRecord{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID, Restarts: make(map[string]int32)}
-	for _, cs := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
-		r.Restarts[cs.Name] = cs.RestartCount
+	for _, cs := range pod.Status.InitContainerStatuses {
+		if t := cs.State.Terminated; t != nil && t.ExitCode == 0 {
+			r.Restarts[cs.Name] = cs.RestartCount
+		}
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.Ready {
+			r.Restarts[cs.Name] = cs.RestartCount
+		}
 	}
 	return r
 }
@@ -169,20 +191,50 @@ func operatorPods(ctx context.Context, c client.Reader, keep func(*corev1.Pod) b
 	return out, nil
 }
 
-// snapshot records the pods of the databases once: the baseline of the
-// check that switch restarted none.
+// snapshot records the pods of the databases, the StatefulSets of the
+// Percona clusters, and what of the API is broken already: the baseline of
+// the checks that switch restarted nothing, and broke nothing. Each run of
+// switch takes it again until freeze-v1 is done, since v1 runs the
+// databases until then, and pods may restart for their own reasons; from
+// freeze-v1 on, it is kept.
 func (s *switcher) snapshot(ctx context.Context, sc *steps.Context) error {
 	l, err := sc.Ledger.Load(ctx)
 	if err != nil {
 		return err
 	}
 	if l.SwitchSnapshot != nil {
-		sc.Out.Actionf("recorded earlier: %d pods at %s", len(l.SwitchSnapshot.Pods), l.SwitchSnapshot.At.UTC().Format("15:04:05 UTC"))
-		return nil
+		frozen, err := stepDone(ctx, sc, ledger.StepFreezeV1)
+		if err != nil {
+			return err
+		}
+		if frozen {
+			sc.Out.Actionf("recorded earlier: %d pods at %s", len(l.SwitchSnapshot.Pods), l.SwitchSnapshot.At.UTC().Format("15:04:05 UTC"))
+			return nil
+		}
 	}
-	pods, err := databasePods(ctx, sc.Client, dbNamespaces(sc))
+	snap, err := takeSnapshot(ctx, sc, l)
 	if err != nil {
 		return err
+	}
+	if err := sc.Ledger.Update(ctx, func(l *state.Ledger) error {
+		l.SwitchSnapshot = snap
+		return nil
+	}); err != nil {
+		return err
+	}
+	sc.Out.Actionf("recorded %d pods and %d StatefulSets in %s", len(snap.Pods), len(snap.StatefulSets), strings.Join(dbNamespaces(sc), ", "))
+	if !snap.Broken.Empty() {
+		sc.Out.Actionf("warning: part of the cluster's API is broken already, and switch leaves it so: %s", snap.Broken)
+	}
+	return nil
+}
+
+// takeSnapshot reads the pods and StatefulSets of the Percona clusters l
+// records, and what of the API is broken.
+func takeSnapshot(ctx context.Context, sc *steps.Context, l *state.Ledger) (*state.PodSnapshot, error) {
+	pods, err := databasePods(ctx, sc.Client, dbNamespaces(sc))
+	if err != nil {
+		return nil, err
 	}
 	snap := &state.PodSnapshot{At: metav1.Now()}
 	for i := range pods {
@@ -190,14 +242,69 @@ func (s *switcher) snapshot(ctx context.Context, sc *steps.Context) error {
 			snap.Pods = append(snap.Pods, podRecord(&pods[i]))
 		}
 	}
-	if err := sc.Ledger.Update(ctx, func(l *state.Ledger) error {
-		if l.SwitchSnapshot == nil {
-			l.SwitchSnapshot = snap
+	for _, cr := range l.PerconaCRs {
+		sets, err := clusterStatefulSets(ctx, sc.Client, cr.ObjRef)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}); err != nil {
-		return err
+		for i := range sets {
+			snap.StatefulSets = append(snap.StatefulSets, statefulSetRecord(&sets[i]))
+		}
 	}
-	sc.Out.Actionf("recorded %d pods in %s", len(snap.Pods), strings.Join(dbNamespaces(sc), ", "))
-	return nil
+	snap.Broken, err = BrokenAPI(ctx, sc.Client, sc.REST)
+	if err != nil {
+		return nil, err
+	}
+	if snap.Broken.Empty() {
+		snap.Broken = nil
+	}
+	return snap, nil
+}
+
+// stepDone reports whether the step id of the phase is done.
+func stepDone(ctx context.Context, sc *steps.Context, id string) (bool, error) {
+	p, err := sc.Progress.Load(ctx)
+	if errors.Is(err, state.ErrNoProgress) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	ph, ok := p.Phases[sc.Scope]
+	if !ok {
+		return false, nil
+	}
+	return slices.ContainsFunc(ph.Steps, func(st state.StepProgress) bool { return st.ID == id && st.State == state.StepDone }), nil
+}
+
+// clusterStatefulSets returns the StatefulSets of the Percona cluster cr:
+// those it controls, or, for PostgreSQL, its PostgresCluster of the same
+// name does.
+func clusterStatefulSets(ctx context.Context, c client.Reader, cr kube.ObjRef) ([]appsv1.StatefulSet, error) {
+	var list appsv1.StatefulSetList
+	if err := c.List(ctx, &list, client.InNamespace(cr.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the StatefulSets of %s: %w", cr.Namespace, err)
+	}
+	var out []appsv1.StatefulSet
+	for _, sts := range list.Items {
+		ctl := metav1.GetControllerOf(&sts)
+		if ctl != nil && (ctl.UID == cr.UID || ctl.Kind == postgresClusterKind && ctl.Name == cr.Name) {
+			out = append(out, sts)
+		}
+	}
+	slices.SortFunc(out, func(a, b appsv1.StatefulSet) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// postgresClusterKind is the kind of Crunchy's PostgresCluster, which the
+// Percona PostgreSQL cluster renders, and which controls its StatefulSets.
+const postgresClusterKind = "PostgresCluster"
+
+// statefulSetRecord returns the record of sts.
+func statefulSetRecord(sts *appsv1.StatefulSet) state.StatefulSetRecord {
+	return state.StatefulSetRecord{
+		ObjRef:         kube.ObjRef{APIVersion: "apps/v1", Kind: "StatefulSet", Namespace: sts.Namespace, Name: sts.Name, UID: sts.UID},
+		Generation:     sts.Generation,
+		UpdateRevision: sts.Status.UpdateRevision,
+	}
 }

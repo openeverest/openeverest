@@ -24,10 +24,8 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -46,15 +44,16 @@ const (
 	helmManagedBy                  = "Helm"
 )
 
-// discoveryTimeout bounds the wait for the API discovery to be whole again
-// once the APIServices served from deleted namespaces are gone.
+// discoveryTimeout bounds the wait for the API to be whole again, as it
+// was before switch, once v1's APIServices are gone.
 const discoveryTimeout = 2 * time.Minute
 
 // platformObjects returns the objects of the system namespace that
 // create-platform hands over to v2 rather than switch deleting them: the
 // accounts, the JWT key, the revoked sessions, the settings, the RBAC
-// policy, and the server's certificate.
-func platformObjects(systemNamespace, tlsSecret string) []kube.ObjRef {
+// policy, the server's certificate, and the server's Service, whose
+// address must stay.
+func platformObjects(systemNamespace, tlsSecret, serverService string) []kube.ObjRef {
 	ref := func(kind, name string) kube.ObjRef {
 		return kube.ObjRef{APIVersion: "v1", Kind: kind, Namespace: systemNamespace, Name: name}
 	}
@@ -65,7 +64,17 @@ func platformObjects(systemNamespace, tlsSecret string) []kube.ObjRef {
 		ref(kindSecret, tlsSecret),
 		ref("ConfigMap", common.EverestRBACConfigMapName),
 		ref("ConfigMap", common.EverestSettingsConfigMapName),
+		ref(kindService, serverService),
 	}
+}
+
+// deleteReason says why remove-v1-release deletes r, where the user must
+// know: v2 creates the server's Ingress anew.
+func deleteReason(r kube.ObjRef) string {
+	if r.Kind == "Ingress" {
+		return "v2 creates it again; the ingress controller usually gives it the same address"
+	}
+	return ""
 }
 
 func isPlatformObject(r kube.ObjRef, platform []kube.ObjRef) bool {
@@ -127,7 +136,7 @@ func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) erro
 		return err
 	}
 	_, tlsSecret := serverTLS(values)
-	platform := platformObjects(s.o.SystemNamespace, tlsSecret)
+	platform := platformObjects(s.o.SystemNamespace, tlsSecret, serverServiceName(values))
 	manifest := make(map[types.UID]bool)
 	var namespaces []kube.ObjRef
 	for _, rel := range l.V1Releases {
@@ -135,7 +144,7 @@ func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) erro
 			manifest[r.UID] = true
 			switch releaseAction(r, platform) {
 			case actionDelete:
-				if err := deleteRecorded(ctx, sc, r, ""); err != nil {
+				if err := deleteRecorded(ctx, sc, r, deleteReason(r)); err != nil {
 					return err
 				}
 			case actionNamespace:
@@ -149,7 +158,7 @@ func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) erro
 	if err != nil {
 		return err
 	}
-	if err := deleteAPIServices(ctx, sc, l.APIServices, deleted); err != nil {
+	if err := deleteAPIServices(ctx, sc, l.APIServices); err != nil {
 		return err
 	}
 	if err := s.waitRemoved(ctx, sc, l, platform, deleted); err != nil {
@@ -167,7 +176,7 @@ func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) erro
 
 // waitRemoved waits until the v1 objects v2 renders too are gone, the
 // namespaces of deleted among them, since Helm refuses to install over
-// them, and the API discovery is whole again.
+// them, and nothing of the API is broken but what was before switch.
 func (s *switcher) waitRemoved(ctx context.Context, sc *steps.Context, l *state.Ledger, platform []kube.ObjRef, deleted []string) error {
 	v2, err := s.renderV2(ctx, sc, l)
 	if err != nil {
@@ -176,8 +185,8 @@ func (s *switcher) waitRemoved(ctx context.Context, sc *steps.Context, l *state.
 	if err := s.waitOverlapGone(ctx, sc, v1Overlap(l, v2, platform, deleted)); err != nil {
 		return err
 	}
-	return s.wait(ctx, sc, "the API discovery to be whole", discoveryTimeout, func(context.Context) (bool, string, error) {
-		return discoveryWhole(sc)
+	return s.wait(ctx, sc, "the API to be whole again", discoveryTimeout, func(ctx context.Context) (bool, string, error) {
+		return apiWhole(ctx, sc, l)
 	})
 }
 
@@ -316,39 +325,18 @@ func (s *switcher) foreignContent(ctx context.Context, sc *steps.Context, ns str
 	return out, nil
 }
 
-// deleteAPIServices deletes those of apiServices served from a namespace
-// of namespaces: an APIService whose Service is gone breaks the API
-// discovery of every client, Helm's included.
-func deleteAPIServices(ctx context.Context, sc *steps.Context, apiServices []kube.ObjRef, namespaces []string) error {
+// deleteAPIServices deletes the APIServices of v1's release the ledger
+// records, such as OLM's packageserver, wherever their Service runs: their
+// workloads went with the release, and an APIService whose Service is gone
+// breaks the API discovery of every client, Helm's included. A namespace
+// kept for what the user put there keeps its objects, not v1's APIService.
+func deleteAPIServices(ctx context.Context, sc *steps.Context, apiServices []kube.ObjRef) error {
 	for _, a := range apiServices {
-		u, err := getRecorded(ctx, sc.Client, a)
-		if err != nil {
-			return err
-		}
-		if u == nil {
-			continue
-		}
-		ns, _, _ := unstructured.NestedString(u.Object, "spec", "service", "namespace")
-		if !slices.Contains(namespaces, ns) {
-			continue
-		}
-		if err := deleteRecorded(ctx, sc, a, "served from the namespace "+ns+", deleted"); err != nil {
+		if err := deleteRecorded(ctx, sc, a, "an APIService of v1's release"); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// discoveryWhole reports whether every API group can be discovered.
-func discoveryWhole(sc *steps.Context) (bool, string, error) {
-	dc, err := discovery.NewDiscoveryClientForConfig(sc.REST)
-	if err != nil {
-		return false, "", err
-	}
-	if _, _, err := dc.ServerGroupsAndResources(); err != nil {
-		return false, err.Error(), nil //nolint:nilerr // a group discovery fails for is what is waited out.
-	}
-	return true, "", nil
 }
 
 // verifyV1ReleasesGone checks that no record of a v1 release is left.

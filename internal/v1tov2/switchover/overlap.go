@@ -26,6 +26,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -50,6 +51,8 @@ type renderedObject struct {
 	name      string
 	// release is the release that renders it.
 	release string
+	// obj is the object as rendered.
+	obj *unstructured.Unstructured
 }
 
 func (r renderedObject) String() string { return r.match().String() }
@@ -177,7 +180,7 @@ func (r *renderer) render(ctx context.Context, sc *steps.Context, c planfile.Cha
 				ns = namespace
 			}
 		}
-		out = append(out, renderedObject{gvk: gvk, namespace: ns, name: u.GetName(), release: release})
+		out = append(out, renderedObject{gvk: gvk, namespace: ns, name: u.GetName(), release: release, obj: u})
 	}
 	return out, nil
 }
@@ -204,7 +207,7 @@ func (s *switcher) keptV1Objects(ctx context.Context, sc *steps.Context, l *stat
 		return nil, err
 	}
 	_, tlsSecret := serverTLS(v1)
-	platform := platformObjects(s.o.SystemNamespace, tlsSecret)
+	platform := platformObjects(s.o.SystemNamespace, tlsSecret, serverServiceName(v1))
 	kept := slices.Clone(platform)
 	for _, rel := range l.V1Releases {
 		for _, r := range rel.Objects {

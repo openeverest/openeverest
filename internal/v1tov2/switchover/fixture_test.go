@@ -16,11 +16,13 @@ package switchover
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -118,26 +120,36 @@ spec:
 var crdsOnce sync.Once //nolint:gochecknoglobals // the CRDs are the envtest's, shared by the tests
 
 // installCRDs installs the CRDs of the kinds of the fixture, once.
-func installCRDs(t *testing.T, c client.Client) {
+func installCRDs(t *testing.T, cfg *rest.Config, c client.Client) {
 	t.Helper()
 	crdsOnce.Do(func() {
 		crds := []struct {
 			gvk    schema.GroupVersionKind
 			plural string
 			scope  string
+			status bool
 		}{
-			{dcGVK(), "databaseclusters", "Namespaced"},
-			{dcbGVK(), "databaseclusterbackups", "Namespaced"},
-			{bsGVK(), "backupstorages", "Namespaced"},
-			{psmdbGVK(), "perconaservermongodbs", "Namespaced"},
-			{psmdbBkGVK(), "perconaservermongodbbackups", "Namespaced"},
-			{subGVK(), "subscriptions", "Namespaced"},
-			{csvGVK(), "clusterserviceversions", "Namespaced"},
-			{ipGVK(), "installplans", "Namespaced"},
-			{ogGVK(), "operatorgroups", "Namespaced"},
-			{providerGVK(), "providers", "Cluster"},
+			{dcGVK(), "databaseclusters", "Namespaced", false},
+			{dcbGVK(), "databaseclusterbackups", "Namespaced", false},
+			{bsGVK(), "backupstorages", "Namespaced", false},
+			{psmdbGVK(), "perconaservermongodbs", "Namespaced", true},
+			{psmdbBkGVK(), "perconaservermongodbbackups", "Namespaced", false},
+			{subGVK(), "subscriptions", "Namespaced", false},
+			{csvGVK(), "clusterserviceversions", "Namespaced", false},
+			{ipGVK(), "installplans", "Namespaced", false},
+			{ogGVK(), "operatorgroups", "Namespaced", false},
+			{providerGVK(), "providers", "Cluster", false},
 		}
 		for _, crd := range crds {
+			version := map[string]any{
+				"name": crd.gvk.Version, "served": true, "storage": true,
+				"schema": map[string]any{"openAPIV3Schema": map[string]any{
+					"type": "object", "x-kubernetes-preserve-unknown-fields": true,
+				}},
+			}
+			if crd.status {
+				version["subresources"] = map[string]any{"status": make(map[string]any)}
+			}
 			u := &unstructured.Unstructured{Object: map[string]any{
 				"apiVersion": "apiextensions.k8s.io/v1",
 				"kind":       "CustomResourceDefinition",
@@ -148,13 +160,8 @@ func installCRDs(t *testing.T, c client.Client) {
 						"kind": crd.gvk.Kind, "listKind": crd.gvk.Kind + "List",
 						"plural": crd.plural, "singular": strings.ToLower(crd.gvk.Kind),
 					},
-					"scope": crd.scope,
-					"versions": []any{map[string]any{
-						"name": crd.gvk.Version, "served": true, "storage": true,
-						"schema": map[string]any{"openAPIV3Schema": map[string]any{
-							"type": "object", "x-kubernetes-preserve-unknown-fields": true,
-						}},
-					}},
+					"scope":    crd.scope,
+					"versions": []any{version},
 				},
 			}}
 			if err := c.Create(t.Context(), u); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -169,7 +176,36 @@ func installCRDs(t *testing.T, c client.Client) {
 			}, 30*time.Second, 200*time.Millisecond, "the CRD of %s", crd.gvk.Kind,
 			)
 		}
+		brokenAPIService(t, cfg, c)
 	})
+}
+
+// staleGroup is the group of an APIService whose Service doesn't exist,
+// as a metrics-server left behind leaves: discovery fails for it, in every
+// test, from before any switch starts, which switch must leave as it is.
+const staleGroup = "metrics.switchover.test"
+
+// brokenAPIService registers an APIService served by a Service that
+// doesn't exist, and waits until discovery fails for its group.
+func brokenAPIService(t *testing.T, cfg *rest.Config, c client.Client) {
+	t.Helper()
+	a := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apiregistration.k8s.io/v1",
+		"kind":       "APIService",
+		"metadata":   map[string]any{"name": "v1beta1." + staleGroup},
+		"spec": map[string]any{
+			"group": staleGroup, "version": "v1beta1", "groupPriorityMinimum": int64(100), "versionPriority": int64(100),
+			"insecureSkipTLSVerify": true, "service": map[string]any{"namespace": "default", "name": "missing-metrics"},
+		},
+	}}
+	if err := c.Create(t.Context(), a); err != nil && !apierrors.IsAlreadyExists(err) {
+		require.NoError(t, err)
+	}
+	require.Eventually(t, func() bool {
+		groups, err := failedGroups(cfg)
+		return err == nil && slices.Contains(groups, staleGroup+"/v1beta1")
+	}, time.Minute, 200*time.Millisecond, "discovery to fail for %s", staleGroup,
+	)
 }
 
 // fixture is a v1 installation in envtest, as prepare leaves it: the
@@ -191,6 +227,8 @@ type fixture struct {
 	// decoy is set when everest-server was replaced, since prepare, by
 	// another Deployment of that name: v2's.
 	decoy bool
+	// server is v1's server Service, as created.
+	server *corev1.Service
 	// saved is what a child process restores the fixture from.
 	saved savedFixture
 }
@@ -244,6 +282,56 @@ func (f *fixture) create(t *testing.T, obj client.Object) kube.ObjRef {
 	return kube.RefOf(obj)
 }
 
+// runOperator stands for the Percona operator of the cluster ref until the
+// test ends: it reports the cluster ready, and reconciled at its latest
+// generation, as an operator does once it acted on a change of its spec.
+func (f *fixture) runOperator(t *testing.T, ref kube.ObjRef) {
+	t.Helper()
+	ctx, c := t.Context(), f.c
+	report := func() bool {
+		u := objectOf(ref)
+		if err := c.Get(ctx, client.ObjectKeyFromObject(u), u); err != nil {
+			return apierrors.IsNotFound(err)
+		}
+		gen, _, _ := unstructured.NestedInt64(u.Object, "status", "observedGeneration")
+		st, _, _ := unstructured.NestedString(u.Object, "status", "state")
+		if gen == u.GetGeneration() && st == "ready" {
+			return false
+		}
+		_ = unstructured.SetNestedField(u.Object, map[string]any{
+			"state": "ready", "observedGeneration": u.GetGeneration(),
+		}, "status",
+		)
+		_ = c.Status().Update(ctx, u)
+		return false
+	}
+	require.Eventually(t, func() bool {
+		report()
+		u := objectOf(ref)
+		_ = c.Get(ctx, client.ObjectKeyFromObject(u), u)
+		st, _, _ := unstructured.NestedString(u.Object, "status", "state")
+		return st == "ready"
+	}, 10*time.Second, 50*time.Millisecond,
+	)
+	done := make(chan struct{})
+	t.Cleanup(func() { <-done })
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if report() {
+					return
+				}
+			}
+		}
+	}()
+}
+
 func apiutil(c client.Client, obj client.Object) (schema.GroupVersionKind, error) {
 	if u, ok := obj.(*unstructured.Unstructured); ok {
 		return u.GroupVersionKind(), nil
@@ -275,7 +363,7 @@ const (
 func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 	t.Helper()
 	c := kubetest.Client(t, cfg)
-	installCRDs(t, c)
+	installCRDs(t, cfg, c)
 	f := &fixture{
 		cfg: cfg, c: c, decoy: decoy,
 		sys: kubetest.Namespace(t, c), db: kubetest.Namespace(t, c),
@@ -317,15 +405,15 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 		"metadata": map[string]any{"ownerReferences": []any{map[string]any{
 			"apiVersion": dc.APIVersion, "kind": dc.Kind, "name": dc.Name, "uid": string(dc.UID), "controller": true,
 		}}},
-		"spec":   map[string]any{"crVersion": "1.23.1", "image": "percona/percona-server-mongodb:7.0"},
-		"status": map[string]any{"state": "ready"},
+		"spec": map[string]any{"crVersion": "1.23.1", "image": "percona/percona-server-mongodb:7.0"},
 	}))
 	l.PerconaCRs = []state.PerconaCRRecord{{ObjRef: psmdb, Engine: "psmdb"}}
+	f.runOperator(t, psmdb)
 	bk := object(psmdbBkGVK(), f.db, "db1-b1", map[string]any{"metadata": map[string]any{"finalizers": []any{"percona.com/delete-backup"}}})
 	bk.SetOwnerReferences([]metav1.OwnerReference{controllerRef(dcb)})
 	f.create(t, bk)
 	sts := &appsv1.StatefulSet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.db, Name: "db1-rs0"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: f.db, Name: "db1-rs0", OwnerReferences: []metav1.OwnerReference{controllerRef(psmdb)}},
 		Spec: appsv1.StatefulSetSpec{
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "db1"}},
 			Template: corev1.PodTemplateSpec{
@@ -338,12 +426,14 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 		},
 	}
 	stsRef := f.create(t, sts)
+	sts.Status = appsv1.StatefulSetStatus{Replicas: 1, CurrentRevision: "db1-rs0-1", UpdateRevision: "db1-rs0-1"}
+	require.NoError(t, c.Status().Update(ctx, sts))
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.db, Name: "db1-rs0-0", OwnerReferences: []metav1.OwnerReference{controllerRef(stsRef)}},
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "mongod", Image: "percona/percona-server-mongodb:7.0"}}},
 	}
 	f.create(t, pod)
-	pod.Status = corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: "mongod", RestartCount: 2}}}
+	pod.Status = corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: "mongod", RestartCount: 2, Ready: true}}}
 	require.NoError(t, c.Status().Update(ctx, pod))
 	// A pod in the DB namespace that is no cluster's: the snapshot leaves
 	// it out.
@@ -411,11 +501,23 @@ func newFixture(t *testing.T, cfg *rest.Config, decoy bool) *fixture {
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "my-tls", Annotations: helm}, Data: map[string][]byte{"tls.crt": []byte("crt"), "tls.key": []byte("key")}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestRBACConfigMapName, Annotations: helm}, Data: map[string]string{"enabled": "true", "policy.csv": "v1"}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: common.EverestSettingsConfigMapName, Annotations: helm}, Data: map[string]string{"oidc.config": "v1"}},
+		// The server's Service, whose address must stay.
+		&corev1.Service{
+			ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "everest", Annotations: helm, Labels: map[string]string{managedByLabel: helmManagedBy}},
+			Spec: corev1.ServiceSpec{
+				Type:     corev1.ServiceTypeLoadBalancer,
+				Ports:    []corev1.ServicePort{{Name: "http", Port: 8080}},
+				Selector: map[string]string{"app.kubernetes.io/name": "everest-server"},
+			},
+		},
 	}
 	objects := make([]kube.ObjRef, 0, 16)
 	objects = append(objects, operator, server, svc)
 	for _, o := range platform {
 		objects = append(objects, f.create(t, o))
+		if svc, ok := o.(*corev1.Service); ok {
+			f.server = svc.DeepCopy()
+		}
 	}
 	objects = append(objects, f.create(t, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: f.sys, Name: "v1-thing", Annotations: helm}}))
 	// An object both releases render.
@@ -576,6 +678,8 @@ func coreTemplates() []*chart.File {
 		{Name: "templates/settings.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-settings\n")},
 		{Name: "templates/shared.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: everest-shared\ndata:\n  from: v2\n")},
 		{Name: "templates/server.yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: v2-server\ndata:\n  service: {{ .Values.server.service.type }}\n")},
+		{Name: "templates/service.yaml", Data: []byte("apiVersion: v1\nkind: Service\nmetadata:\n  name: everest\n  labels:\n    app.kubernetes.io/name: openeverest\n" +
+			"spec:\n  type: {{ .Values.server.service.type }}\n  ports:\n  - name: http\n    port: 8080\n  selector:\n    app.kubernetes.io/name: openeverest-server\n")},
 	}
 }
 
@@ -627,9 +731,12 @@ func (f *fixture) testSwitcher() *switcher {
 	return &switcher{
 		o: Options{
 			SystemNamespace: f.sys, InstallTimeout: time.Minute, ReadyTimeout: 30 * time.Second,
-			Poll: 50 * time.Millisecond, PinSettle: 300 * time.Millisecond,
+			Poll: 50 * time.Millisecond, PinSettle: 300 * time.Millisecond, Settle: 300 * time.Millisecond,
 		},
 		olmGrace: 500 * time.Millisecond,
+		// envtest runs no pod: the fixture's runOperator stands for the
+		// operators, whose Deployments the unit tests check.
+		operatorsCheck: func(context.Context, *steps.Context, *state.Ledger) ([]string, error) { return nil, nil },
 	}
 }
 

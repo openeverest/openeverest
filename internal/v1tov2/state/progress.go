@@ -117,6 +117,9 @@ type Progress struct {
 	Phases          map[string]*PhaseProgress `json:"phases,omitempty"`
 	Databases       []DatabaseProgress        `json:"databases,omitempty"`
 	IgnoredBlockers []IgnoredBlocker          `json:"ignoredBlockers,omitempty"`
+	// AcceptedRestarts are the database pods whose replacement or restarts
+	// during switch the user accepted, with switch --accept-restarts.
+	AcceptedRestarts []AcceptedRestart `json:"acceptedRestarts,omitempty"`
 	// History holds the last events, oldest first.
 	History []Event `json:"history,omitempty"`
 }
@@ -167,6 +170,14 @@ type IgnoredBlocker struct {
 	Phase string      `json:"phase"`
 	At    metav1.Time `json:"at"`
 	Host  string      `json:"host"`
+}
+
+// AcceptedRestart is a database pod, namespace/name, whose replacement or
+// restarts during switch the user accepted.
+type AcceptedRestart struct {
+	Pod  string      `json:"pod"`
+	At   metav1.Time `json:"at"`
+	Host string      `json:"host"`
 }
 
 // Event is an entry of the history.

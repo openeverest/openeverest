@@ -189,6 +189,14 @@ func serverTLS(v1 map[string]any) (bool, string) {
 	return on, s
 }
 
+// certificateCreated reports whether v1's chart created the server's
+// certificate with cert-manager.
+func certificateCreated(v1 map[string]any) bool {
+	create, _ := lookup(v1, []string{keyServer, keyTLS, "certificate", "create"})
+	on, _ := create.(bool)
+	return on
+}
+
 func lookup(m map[string]any, path []string) (any, bool) {
 	var cur any = m
 	for _, p := range path {

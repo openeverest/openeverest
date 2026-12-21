@@ -79,6 +79,10 @@ func TestSwitch(t *testing.T) {
 	assertSwitched(t, f)
 	assert.Contains(t, out, "[switch 14/14] Verify the databases")
 	assert.Contains(t, out, "1 database pods, none replaced or restarted")
+	// The APIService broken before switch started is left as it is, and
+	// switch completes through it.
+	assert.Contains(t, out, "part of the cluster's API is broken already, and switch leaves it so")
+	assert.Contains(t, out, "v1beta1."+staleGroup)
 
 	// Each step, run again once done, changes nothing (but apply-crds and
 	// the installs, which apply again by design, and check-overlap, which
@@ -138,7 +142,7 @@ func TestSwitchRefusesOverlap(t *testing.T) {
 
 	require.NoError(t, f.c.Delete(t.Context(), foreign))
 	out2 := f.run(t, cfg)
-	assert.Contains(t, out2, "none of the 3 objects v2 installs exists; the core release leaves out 5 kept from v1")
+	assert.Contains(t, out2, "none of the 3 objects v2 installs exists; the core release leaves out 6 kept from v1")
 	assertSwitched(t, f)
 }
 
@@ -250,6 +254,19 @@ func assertSwitched(t *testing.T, f *fixture) {
 		assert.Equal(t, int32(1), *server.Spec.Replicas, "v2's server isn't scaled")
 	} else {
 		assert.True(t, apierrors.IsNotFound(err), "v1's server is deleted")
+	}
+
+	// The server's Service is v2's, at v1's address.
+	if f.server != nil {
+		svc := &corev1.Service{}
+		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(f.server), svc))
+		assert.Equal(t, f.server.UID, svc.UID, "the same Service")
+		assert.Equal(t, f.server.Spec.ClusterIP, svc.Spec.ClusterIP)
+		require.Len(t, svc.Spec.Ports, 1)
+		assert.NotZero(t, svc.Spec.Ports[0].NodePort)
+		assert.Equal(t, f.server.Spec.Ports[0].NodePort, svc.Spec.Ports[0].NodePort, "its node port")
+		assert.Equal(t, map[string]string{"app.kubernetes.io/name": "openeverest-server"}, svc.Spec.Selector, "v2's server")
+		assert.Equal(t, f.release, svc.Annotations[helmReleaseNameAnnotation])
 	}
 
 	// Owner references to v1 objects are gone, others stay; the

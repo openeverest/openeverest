@@ -78,6 +78,9 @@ func (s *switcher) createPlatform(ctx context.Context, sc *steps.Context) error 
 			return err
 		}
 	}
+	if err := s.handOverService(ctx, sc, l, values); err != nil {
+		return err
+	}
 	if sc.Plan == nil {
 		return nil
 	}
@@ -269,6 +272,9 @@ func (s *switcher) verifyPlatform(ctx context.Context, sc *steps.Context) error 
 		if sec.Annotations[helmReleaseNameAnnotation] != "" {
 			return fmt.Errorf("the Secret %s/%s still belongs to the Helm release %s", sec.Namespace, name, sec.Annotations[helmReleaseNameAnnotation])
 		}
+	}
+	if err := s.verifyService(ctx, sc, l, values); err != nil {
+		return err
 	}
 	if sc.Plan == nil {
 		return nil

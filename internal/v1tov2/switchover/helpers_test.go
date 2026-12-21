@@ -122,7 +122,7 @@ func TestCoreValues(t *testing.T) {
 
 func TestReleaseAction(t *testing.T) {
 	t.Parallel()
-	platform := platformObjects("everest-system", "my-tls")
+	platform := platformObjects("everest-system", "my-tls", "everest")
 	for _, tc := range []struct {
 		ref  kube.ObjRef
 		want releaseObjectAction
