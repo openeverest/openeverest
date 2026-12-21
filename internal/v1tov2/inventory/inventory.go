@@ -139,7 +139,7 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 
 	var err error
 	if release == "" {
-		inv.Release, inv.ReleaseCandidates, err = findRelease(ctx, c, namespace)
+		inv.Release, inv.ReleaseCandidates, err = FindRelease(ctx, c, namespace)
 	} else {
 		inv.Release, err = readRelease(ctx, c, namespace, release)
 	}

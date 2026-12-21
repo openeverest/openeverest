@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
@@ -56,7 +56,7 @@ func testChart(t *testing.T, version string) ChartSource {
 	}
 	path, err := chartutil.Save(ch, t.TempDir())
 	require.NoError(t, err)
-	sum, err := planfile.FileSHA256(path)
+	sum, err := state.FileSHA256(path)
 	require.NoError(t, err)
 	return ChartSource{Archive: path, SHA256: sum}
 }
@@ -83,7 +83,7 @@ func TestLoadArchive(t *testing.T) {
 
 	src.SHA256 = "0000"
 	_, err = src.Load()
-	require.ErrorIs(t, err, planfile.ErrChartDigest)
+	require.ErrorIs(t, err, state.ErrDigest)
 
 	_, err = ChartSource{}.Load()
 	require.Error(t, err)

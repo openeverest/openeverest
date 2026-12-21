@@ -30,7 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
 // DefaultTimeout is the timeout of an install, upgrade or uninstall that
@@ -65,15 +65,15 @@ func (s ChartSource) Load() (*chart.Chart, error) {
 
 // LoadArchive loads the chart archive at path after checking that its
 // sha256 is sha, unless sha is "". The error wraps
-// planfile.ErrChartDigest on a mismatch.
+// state.ErrDigest on a mismatch.
 func LoadArchive(path, sha string) (*chart.Chart, error) {
 	if sha != "" {
-		got, err := planfile.FileSHA256(path)
+		got, err := state.FileSHA256(path)
 		if err != nil {
 			return nil, fmt.Errorf("read chart: %w", err)
 		}
 		if got != sha {
-			return nil, fmt.Errorf("%w: %s has sha256 %s, want %s", planfile.ErrChartDigest, path, got, sha)
+			return nil, fmt.Errorf("%w: %s has sha256 %s, want %s", state.ErrDigest, path, got, sha)
 		}
 	}
 	f, err := os.Open(path) //nolint:gosec // the work directory the user chose.

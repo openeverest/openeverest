@@ -25,7 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -166,21 +166,11 @@ func (a *app) mutatingEnv(cmd *cobra.Command, p phase, env *Env) error {
 // findRelease returns the name of the only v1 release in namespace, ""
 // when there is none or several: assess reports which.
 func findRelease(ctx context.Context, c client.Reader, namespace string) string {
-	records, err := helmx.Records(ctx, c, namespace, "")
+	rel, _, err := inventory.FindRelease(ctx, c, namespace)
 	if err != nil {
 		return ""
 	}
-	name := ""
-	for _, r := range helmx.Latest(records) {
-		if !r.IsV1Main() {
-			continue
-		}
-		if name != "" {
-			return ""
-		}
-		name = r.Name
-	}
-	return name
+	return rel.Name
 }
 
 // Begin checks that phase may run, and returns the progress record, nil

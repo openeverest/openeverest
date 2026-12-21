@@ -31,6 +31,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/backup"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -76,27 +78,19 @@ type Secrets struct {
 	TokenCopies []TokenCopy `json:"tokenCopies,omitempty"`
 }
 
-// SecretCopy is a Secret adopt copies. It never replaces a Secret with
+// SecretCopy is a Secret adopt copies, as the conversion of the database
+// plans it, with the hash of its source. It never replaces a Secret with
 // other data: adopt fails instead.
 type SecretCopy struct {
-	Namespace string `json:"namespace"`
-	Source    string `json:"source"`
-	Target    string `json:"target"`
-	// Holds says what the Secret holds, e.g. the users' credentials.
-	Holds string `json:"holds"`
+	instance.SecretCopy
+
 	// SourceSHA256 is the hash of the source's data when plan ran.
 	SourceSHA256 string `json:"sourceSha256,omitempty"`
 }
 
-// SecretChange is a change to a backup credentials Secret: the labels v2
-// needs, and the v1 owner reference to drop.
-type SecretChange struct {
-	Namespace string            `json:"namespace"`
-	Name      string            `json:"name"`
-	Labels    map[string]string `json:"labels,omitempty"`
-	// RemoveOwnerReferences are the UIDs of the owners to drop.
-	RemoveOwnerReferences []string `json:"removeOwnerReferences,omitempty"`
-}
+// SecretChange is a change to a backup credentials Secret, as the
+// conversion of the backup storages plans it.
+type SecretChange = backup.SecretChange
 
 // TokenCopy is a monitoring credential copied into a v2 Secret, e.g. a
 // PMM API key into the token key.

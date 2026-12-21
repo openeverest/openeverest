@@ -22,9 +22,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -47,7 +45,8 @@ const LockSchemaVersion = 1
 
 // ErrChartDigest is the error of VerifyChart when an archive doesn't match
 // the lockfile.
-var ErrChartDigest = errors.New("the chart archive doesn't match the lockfile")
+// It wraps state.ErrDigest.
+var ErrChartDigest = fmt.Errorf("the chart archive doesn't match the lockfile: %w", state.ErrDigest)
 
 // Lock freezes what plan chose: the charts the migration installs, and
 // the v1 releases it replaces. switch makes no chart network fetches: it
@@ -181,16 +180,7 @@ func VerifyChart(workdir string, c ChartLock) error {
 
 // FileSHA256 returns the hex sha256 of the file at path.
 func FileSHA256(path string) (string, error) {
-	f, err := os.Open(path) //nolint:gosec // the work directory the user chose.
-	if err != nil {
-		return "", err
-	}
-	defer f.Close() //nolint:errcheck // read only.
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return state.FileSHA256(path)
 }
 
 func sha256Hex(b []byte) string {

@@ -23,8 +23,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 )
@@ -113,8 +115,17 @@ func TestPlanRoundTrip(t *testing.T) {
 		MonitoringDestinations: []*unstructured.Unstructured{object("monitoring.openeverest.io/v1alpha1", "MonitoringDestination", "db-a", "pmm")},
 		PlatformConfigMaps:     []*unstructured.Unstructured{object("v1", "ConfigMap", "everest-system", "everest-rbac")},
 		Secrets: Secrets{
-			Copies:  []SecretCopy{{Namespace: "db-a", Source: "everest-secrets-orders", Target: "orders-credentials", Holds: "the users' credentials"}},
-			Changes: []SecretChange{{Namespace: "db-a", Name: "s3-creds", Labels: map[string]string{"a": "b"}, RemoveOwnerReferences: []string{"bs1"}}},
+			Copies: []SecretCopy{{
+				SecretCopy: instance.SecretCopy{
+					Namespace: "db-a", Source: "everest-secrets-orders", Target: "orders-credentials", Holds: "the users' credentials",
+				},
+				SourceSHA256: "9c1e",
+			}},
+			Changes: []SecretChange{{
+				Namespace: "db-a", Name: "s3-creds", Labels: map[string]string{"a": "b"},
+				RemoveOwnerReferences: []metav1.OwnerReference{{APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: "bs1", UID: "uid-bs1"}},
+				Storages:              []string{"bs1"},
+			}},
 		},
 		Databases: []DatabasePlan{
 			{Namespace: "db-b", Name: "users", Engine: "psmdb", Instance: InstancePath("db-b", "users")},

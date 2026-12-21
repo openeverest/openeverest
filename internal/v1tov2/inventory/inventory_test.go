@@ -698,7 +698,7 @@ func TestFindRelease(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := v1test.NewClient(t, nil, v1test.ReleaseSecrets(t, tc.releases...)...)
-			got, candidates, err := findRelease(t.Context(), c, systemNamespace)
+			got, candidates, err := FindRelease(t.Context(), c, systemNamespace)
 			assert.Equal(t, tc.candidates, candidates)
 			if tc.want == "" {
 				require.ErrorIs(t, err, errNoRelease)
