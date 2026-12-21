@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -328,9 +329,13 @@ func TestMigrateEngines(t *testing.T) {
 	tool := migrationTool(t)
 	switchToV2(ctx, t, tool)
 
+	reports := make(map[string]adopt.Result)
 	for _, d := range installation.Databases {
 		t.Run(d.Name, func(t *testing.T) { //nolint:paralleltest // adoptions run in turn.
 			dbs := []*framework.Database{d}
+			if d.PITR {
+				writeMarker(ctx, t, d, m0)
+			}
 			others := slices.DeleteFunc(slices.Clone(installation.Databases), func(o *framework.Database) bool { return o == d })
 			before := framework.Capture(ctx, t, cluster, others, installation.Rows, cfg.Artifacts)
 			watcher := watchPods(ctx, t, dbs)
@@ -347,10 +352,26 @@ func TestMigrateEngines(t *testing.T) {
 			replaced := watcher.Stop()
 			checkAdoptOutages(t, tool, dbs, stats)
 			verifyWrites(ctx, t, dbs, stats)
-			checkAdopted(ctx, t, dbs, readAdoptReport(t, tool), replaced)
+			report := readAdoptReport(t, tool)
+			maps.Copy(reports, report)
+			checkAdopted(ctx, t, dbs, report, replaced)
 			framework.AssertUnchanged(ctx, t, before, framework.KeptAll, adoptAllowed(d)...)
 		})
 	}
+	// Then point-in-time recovery, on every database at once: each waits
+	// for logs to reach the storage.
+	t.Run("point-in-time recovery", func(t *testing.T) { //nolint:paralleltest // its subtests run in parallel.
+		for _, d := range installation.Databases {
+			if !d.PITR || d.BackupStorage == "" {
+				continue
+			}
+			t.Run(d.Name, func(t *testing.T) {
+				t.Parallel()
+				shortenOplogSpan(ctx, t, d)
+				checkPITR(ctx, t, d, reports[d.Key()])
+			})
+		}
+	})
 	// Last: a restore rolls the database, and a failed one leaves it down.
 	t.Run("v1 backups restore", func(t *testing.T) { //nolint:paralleltest // restores run in turn.
 		for _, d := range installation.Databases {
@@ -594,6 +615,7 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 		assert.Equal(t, in.GetUID(), owner, "%s: the Instance doesn't control the cluster", d.Key())
 		checkPinGone(t, d, cr)
 		checkNeverRejected(ctx, t, d)
+		checkNoV2Imports(ctx, t, []*framework.Database{d})
 		checkConnectionDetails(ctx, t, d, in)
 		if d.Engine == framework.PostgreSQL {
 			expectFailure(t, pgSchemaIssue, func() error { return checkPGSchema(ctx, d) })
