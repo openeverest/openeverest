@@ -65,6 +65,11 @@ type Database struct {
 	BackupStorage string
 	// PITR turns on point-in-time recovery.
 	PITR bool
+
+	// bypass is the Service the workload reaches the database through
+	// instead of its proxy, when the proxy turned the client away at setup
+	// (Workload.checkProxy). Empty goes through the proxy.
+	bypass string
 }
 
 // Key returns namespace/name.
