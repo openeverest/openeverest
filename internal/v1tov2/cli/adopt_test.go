@@ -15,7 +15,9 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	convinstance "github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
@@ -44,8 +47,8 @@ const adoptNS = "db-a"
 var psmdbGVK = schema.GroupVersionKind{Group: "psmdb.percona.com", Version: "v1", Kind: "PerconaServerMongoDB"}
 
 // adoptFixture is a migration switched to v2, with the databases names
-// planned, whose clusters a DatabaseCluster still controls: their
-// handover fails.
+// planned, whose handover the API server refuses: it admits the dry run
+// of the handover patch, and fails the patch itself.
 //
 //nolint:ireturn // the fake client is only a client.WithWatch.
 func adoptFixture(t *testing.T, names ...string) (client.Client, string) {
@@ -59,9 +62,6 @@ func adoptFixture(t *testing.T, names ...string) (client.Client, string) {
 		cr.SetNamespace(adoptNS)
 		cr.SetName(name)
 		cr.SetUID(types.UID("cr-" + name))
-		cr.SetOwnerReferences([]metav1.OwnerReference{{
-			APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseCluster", Name: name, UID: "dc", Controller: new(true),
-		}})
 		objs = append(objs, cr)
 
 		in := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"providerRef": map[string]any{"name": "psmdb"}}}}
@@ -83,7 +83,16 @@ func adoptFixture(t *testing.T, names ...string) (client.Client, string) {
 	_, lockSHA, err := planfile.ReadLock(workdir)
 	require.NoError(t, err)
 
-	c := v1test.NewClient(t, nil, objs...)
+	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+			po := &client.PatchOptions{}
+			po.ApplyOptions(opts)
+			if obj.GetObjectKind().GroupVersionKind() == psmdbGVK && len(po.DryRun) == 0 {
+				return errHandoverRefused
+			}
+			return c.Patch(ctx, obj, p, opts...)
+		},
+	})
 	_, err = state.NewStore(c, defaultNamespace).Update(t.Context(), func(p *state.Progress) error {
 		p.MigrationID = "7c1d"
 		p.Cluster = testCluster()
@@ -100,6 +109,9 @@ func adoptFixture(t *testing.T, names ...string) (client.Client, string) {
 	require.NoError(t, err)
 	return c, workdir
 }
+
+// errHandoverRefused is the error of the handover patch of adoptFixture.
+var errHandoverRefused = errors.New("the handover patch is refused")
 
 func adoptApp(c client.Client, terminal bool) *app {
 	a := mutatingApp(c, terminal, nil)
@@ -163,7 +175,7 @@ func TestAdoptStopsAtTheFirstFailure(t *testing.T) {
 			stdout, _, err := executeIn(t, adoptApp(c, false), "", args...)
 			require.Error(t, err)
 			assert.Equal(t, ExitFailed, ExitStatus(err))
-			assert.Contains(t, err.Error(), "is controlled by DatabaseCluster")
+			assert.Contains(t, err.Error(), errHandoverRefused.Error())
 			assert.Contains(t, stdout, "[adopt 1/1] Submit every Instance to admission, as a dry run")
 
 			res, failure := readAdoptReport(t, workdir)
@@ -227,6 +239,21 @@ func TestAdoptRefuses(t *testing.T) {
 				require.NoError(t, os.WriteFile(f, append(b, '\n'), 0o600)) //nolint:gosec // the test's own file.
 			},
 			want: "the plan directory changed since plan wrote it",
+			exit: ExitBlocked,
+		},
+		{
+			name: "a cluster another object controls",
+			args: []string{"--all", "--yes"},
+			mutate: func(t *testing.T, c client.Client, _ string) {
+				t.Helper()
+				cr, err := kube.Get(t.Context(), c, psmdbGVK, adoptNS, "b")
+				require.NoError(t, err)
+				cr.SetOwnerReferences([]metav1.OwnerReference{{
+					APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseCluster", Name: "b", UID: "dc", Controller: new(true),
+				}})
+				require.NoError(t, c.Update(t.Context(), cr))
+			},
+			want: "adopting would fail, so nothing was adopted:\n  db-a/b: PerconaServerMongoDB db-a/b is controlled by DatabaseCluster b (uid dc)",
 			exit: ExitBlocked,
 		},
 		{

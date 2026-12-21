@@ -171,18 +171,11 @@ func (a *adoption) handOver(ctx context.Context, sc *steps.Context, in *unstruct
 				ref.Kind, ref.Key(), owner.Kind, owner.Name, owner.UID,
 			)
 		}
-		var strip []string
-		var ops []patchOp
-		if isCR {
-			ops, strip = handoverOps(obj, in, a.db.Plan.StripPaths)
-		} else {
-			ops = append(guardOps(obj), addOwnerOp(obj, controllerRef(in)))
-		}
-		raw, err := json.Marshal(ops)
+		patch, strip, err := handoverPatch(obj, in, a.db.Plan.StripPaths, isCR)
 		if err != nil {
 			return fmt.Errorf("encode the patch of %s: %w", ref, err)
 		}
-		err = sc.Client.Patch(ctx, obj, client.RawPatch(types.JSONPatchType, raw))
+		err = sc.Client.Patch(ctx, obj, patch)
 		if err == nil {
 			sc.Out.Actionf("make Instance %s the controller of %s %s", in.GetName(), ref.Kind, ref.Key())
 			for _, p := range strip {
@@ -196,6 +189,26 @@ func (a *adoption) handOver(ctx context.Context, sc *steps.Context, in *unstruct
 		}
 		return fmt.Errorf("hand %s over: %w", ref, err)
 	}
+}
+
+// handoverPatch returns the JSON patch that hands obj over to the
+// Instance in, and the paths it strips: those of strip set on the custom
+// resource, when isCR.
+//
+//nolint:ireturn // a raw JSON patch, as client.Patch.
+func handoverPatch(obj, in *unstructured.Unstructured, strip []string, isCR bool) (client.Patch, []string, error) {
+	var stripped []string
+	var ops []patchOp
+	if isCR {
+		ops, stripped = handoverOps(obj, in, strip)
+	} else {
+		ops = append(guardOps(obj), addOwnerOp(obj, controllerRef(in)))
+	}
+	raw, err := json.Marshal(ops)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client.RawPatch(types.JSONPatchType, raw), stripped, nil
 }
 
 // verifyHandover checks the Instance controls every object of the

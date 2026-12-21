@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	jsonpatch "github.com/evanphx/json-patch/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -34,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -291,6 +293,7 @@ func TestAdmissionStepReportsEveryRefusal(t *testing.T) {
 		secret("b-encryption-v1", map[string]string{"k": "1"}),
 		secret("b-mongodb-encryption-key", map[string]string{"k": "other"}),
 		secret("ok-encryption-v1", map[string]string{"k": "1"}),
+		newCR("a"), newCR("b"), newCR("ok"),
 	}
 	var dryRuns int
 	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), interceptor.Funcs{
@@ -754,4 +757,113 @@ func TestDatabasesSmallestFirst(t *testing.T) {
 	p.Instances = p.Instances[:1]
 	_, err = Databases(p)
 	assert.ErrorContains(t, err, "the plan has no Instance for db-a/small")
+}
+
+// pgDatabase returns a PG database whose plan strips only /spec/pmm, as
+// plan does for PG: the CRD requires the pgBackRest repos, so v1's stay.
+func pgDatabase(t *testing.T) (*Database, *unstructured.Unstructured) {
+	t.Helper()
+	gvk, ok := inventory.EnginePostgreSQL.PerconaGVK()
+	require.True(t, ok)
+	cr := &unstructured.Unstructured{Object: map[string]any{
+		"spec": map[string]any{
+			"crVersion": "2.8.2",
+			"backups": map[string]any{"pgbackrest": map[string]any{
+				"repos": []any{map[string]any{"name": "repo1", "s3": map[string]any{"bucket": "bucket-1"}}},
+			}},
+			"pmm": map[string]any{"enabled": true, "image": "percona/pmm-client:3"},
+		},
+	}}
+	cr.SetGroupVersionKind(gvk)
+	cr.SetNamespace(testNS)
+	cr.SetName("pg")
+	cr.SetUID("pg-uid")
+	d := newDatabase("pg")
+	d.Plan.Engine = string(inventory.EnginePostgreSQL)
+	d.Plan.Handover = []kube.ObjRef{kube.RefOf(cr)}
+	d.Plan.StripPaths = []string{"/spec/pmm"}
+	d.Plan.InitImagePin = nil
+	d.Copies = nil
+	return d, cr
+}
+
+func TestAdmissionDryRunsTheHandover(t *testing.T) {
+	t.Parallel()
+
+	// requireRepos stands for the PG CRD, which requires pgBackRest repos.
+	requireRepos := func(obj client.Object) error {
+		u, ok := obj.(*unstructured.Unstructured)
+		if !ok {
+			return nil
+		}
+		if repos, _, _ := unstructured.NestedSlice(u.Object, "spec", "backups", "pgbackrest", "repos"); len(repos) == 0 {
+			return apierrors.NewInvalid(schema.GroupKind{Group: "pgv2.percona.com", Kind: "PerconaPGCluster"}, u.GetName(), nil)
+		}
+		return nil
+	}
+	testCases := []struct {
+		name  string
+		strip []string
+		err   string
+	}{
+		{name: "v1's repos stay, PMM goes", strip: []string{"/spec/pmm"}},
+		{
+			name:  "a plan that strips the repos",
+			strip: []string{"/spec/pmm", "/spec/backups/pgbackrest/repos"},
+			err:   "db-a/pg: the handover of PerconaPGCluster db-a/pg is refused: PerconaPGCluster.pgv2.percona.com \"pg\" is invalid",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d, cr := pgDatabase(t)
+			d.Plan.StripPaths = tc.strip
+			var admitted *unstructured.Unstructured
+			c := interceptor.NewClient(v1test.NewClient(t, nil, cr.DeepCopy()), interceptor.Funcs{
+				Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+					po := &client.PatchOptions{}
+					po.ApplyOptions(opts)
+					require.Equal(t, []string{metav1.DryRunAll}, po.DryRun, "admission changes nothing")
+					// What the API server validates: the CR with the patch
+					// applied.
+					data, err := p.Data(obj)
+					require.NoError(t, err)
+					jp, err := jsonpatch.DecodePatch(data)
+					require.NoError(t, err)
+					current, err := json.Marshal(obj)
+					require.NoError(t, err)
+					patched, err := jp.Apply(current)
+					if err != nil {
+						return apierrors.NewInvalid(cr.GroupVersionKind().GroupKind(), obj.GetName(), nil)
+					}
+					admitted = &unstructured.Unstructured{}
+					require.NoError(t, json.Unmarshal(patched, &admitted.Object))
+					if err := requireRepos(admitted); err != nil {
+						return err
+					}
+					return c.Patch(ctx, obj, p, opts...)
+				},
+			})
+			sc, _ := newContext(t, c)
+			err := AdmissionStep([]*Database{d}, migration).Run(t.Context(), sc)
+			if tc.err != "" {
+				require.ErrorIs(t, err, report.ErrPrecondition)
+				require.ErrorContains(t, err, tc.err)
+			} else {
+				require.NoError(t, err)
+				require.NotNil(t, admitted, "the handover is submitted as a dry run")
+				repos, _, _ := unstructured.NestedSlice(admitted.Object, "spec", "backups", "pgbackrest", "repos")
+				assert.Len(t, repos, 1, "v1's repos stay")
+				_, has, _ := unstructured.NestedMap(admitted.Object, "spec", "pmm")
+				assert.False(t, has, "/spec/pmm is stripped in the handover patch")
+				owner := metav1.GetControllerOf(admitted)
+				require.NotNil(t, owner)
+				assert.Equal(t, "Instance", owner.Kind)
+			}
+			got, err := kube.Get(t.Context(), c, cr.GroupVersionKind(), testNS, "pg")
+			require.NoError(t, err)
+			assert.Equal(t, cr.Object["spec"], got.Object["spec"], "the dry run changed nothing")
+			assert.Empty(t, got.GetOwnerReferences())
+		})
+	}
 }
