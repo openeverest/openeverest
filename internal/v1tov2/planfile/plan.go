@@ -101,6 +101,9 @@ type TokenCopy struct {
 	Target       string `json:"target"`
 	TargetKey    string `json:"targetKey"`
 	SourceSHA256 string `json:"sourceSha256,omitempty"`
+	// Labels are the labels of Target, which make it a credentials Secret
+	// of the destination's class.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 // DatabasePlan is what the migration does with one database.
@@ -177,6 +180,10 @@ const (
 	VerbStrip   Verb = "strip"
 	VerbCreate  Verb = "create"
 	VerbInstall Verb = "install"
+	// VerbKeep is an object of v1 a phase deliberately leaves in place,
+	// e.g. a CRD of v1's release, whose deletion would delete every
+	// DatabaseCluster.
+	VerbKeep Verb = "keep"
 )
 
 // Action is one change switch or finalize makes.

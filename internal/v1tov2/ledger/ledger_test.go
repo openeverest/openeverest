@@ -1,0 +1,181 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ledger
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
+)
+
+func survey(t *testing.T, objs ...client.Object) *Survey {
+	t.Helper()
+	ctx := t.Context()
+	c := v1test.NewClient(t, nil, objs...)
+	inv, err := inventory.Discover(ctx, c, v1test.SystemNamespace, v1test.ReleaseName)
+	require.NoError(t, err)
+	rels, err := helmx.DiscoverV1Releases(ctx, c, v1test.SystemNamespace, v1test.ReleaseName, inv.DBNamespaces)
+	require.NoError(t, err)
+	s, err := Build(ctx, c, Input{SystemNamespace: v1test.SystemNamespace, Releases: rels, Inventory: inv})
+	require.NoError(t, err)
+	return s
+}
+
+func names(refs []kube.ObjRef) []string {
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		out[i] = r.Kind + " " + r.Key()
+	}
+	return out
+}
+
+func TestBuild(t *testing.T) {
+	t.Parallel()
+	s := survey(t, v1test.Rendered(t)...)
+	l := s.Ledger
+
+	assert.NotEmpty(t, l.SystemNamespaceUID)
+	require.Len(t, l.V1Releases, 1)
+	r := l.V1Releases[0]
+	assert.Equal(t, v1test.ReleaseName, r.Name)
+	assert.Len(t, r.Records, 2, "both revisions' Secrets")
+	for _, o := range r.Objects {
+		assert.NotEmpty(t, o.UID, "%s is recorded by UID", o.Key())
+	}
+	want := []string{
+		"Namespace everest-system", "Namespace everest-monitoring", "CustomResourceDefinition databaseclusters.everest.percona.com",
+		"Deployment everest-system/everest-operator", "Deployment everest-system/everest-server",
+		"Service everest-system/everest-operator-webhook-service",
+		"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration",
+		"Secret everest-system/everest-jwt", "ConfigMap everest-system/everest-settings",
+	}
+	assert.Equal(t, want, names(r.Objects),
+		"the live objects of the manifest, namespaced in the release's namespace by default; everest-gone is gone",
+	)
+
+	assert.Equal(t, []string{"Namespace everest-monitoring"}, names(s.Namespaces))
+	assert.ElementsMatch(t, []string{"Namespace everest", "Namespace everest-system"}, names(s.KeptNamespaces))
+	assert.Len(t, l.Workloads, 2)
+	for _, w := range l.Workloads {
+		assert.Equal(t, int32(1), w.Replicas)
+	}
+	assert.Equal(t, []string{"ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration"}, names(l.Webhooks))
+	assert.Equal(t, []string{"CustomResourceDefinition databaseclusters.everest.percona.com"}, names(s.CRDs))
+	assert.False(t, s.OLMInstalledByV1)
+
+	kinds := make(map[string]int)
+	for _, o := range l.V1Objects {
+		kinds[o.Kind]++
+	}
+	wantKinds := map[string]int{
+		"DatabaseCluster": 3, "BackupStorage": 1, "MonitoringConfig": 1, "DatabaseClusterBackup": 1,
+		"DatabaseClusterRestore": 1, "DataImportJob": 1,
+	}
+	assert.Equal(t, wantKinds, kinds)
+	assert.Equal(t, []string{"BackupStorage everest/mig-s3"}, names(s.InUse), "finalize strips in-use-protection")
+	finalized := make([]string, 0, len(s.Finalized))
+	for _, f := range s.Finalized {
+		finalized = append(finalized, f.Object.Kind+" "+f.Object.Key())
+	}
+	assert.Contains(t, finalized, "DatabaseCluster everest/mig-pxc")
+	assert.Contains(t, finalized, "DatabaseClusterBackup everest/mig-pxc-backup")
+	assert.Len(t, l.PerconaCRs, 3)
+}
+
+func TestActions(t *testing.T) {
+	t.Parallel()
+	s := survey(t, v1test.Rendered(t)...)
+	extra := map[string][]planfile.Action{
+		StepInstallCore: {{Verb: planfile.VerbInstall, Object: kube.ObjRef{Kind: "Release", Namespace: v1test.SystemNamespace, Name: "core"}}},
+	}
+	actions := Actions(s, ActionOptions{SystemNamespace: v1test.SystemNamespace, Extra: extra})
+
+	by := func(name string) planfile.Action {
+		t.Helper()
+		for _, a := range actions {
+			if a.Object.Kind+" "+a.Object.Key() == name {
+				return a
+			}
+		}
+		require.Failf(t, "no action", "on %s", name)
+		return planfile.Action{}
+	}
+	steps := func(a planfile.Action) string { return a.Phase + "/" + a.Step + " " + string(a.Verb) }
+
+	assert.Equal(t, "switch/freeze-v1 delete", steps(by("ValidatingWebhookConfiguration everest-operator-validating-webhook-configuration")))
+	assert.Equal(t, "switch/freeze-v1 scale", steps(by("Deployment everest-system/everest-operator")))
+	assert.Equal(t, "switch/remove-v1-release keep", steps(by("CustomResourceDefinition databaseclusters.everest.percona.com")),
+		"the CRD survives switch",
+	)
+	assert.Equal(t, "switch/remove-v1-release patch", steps(by("Namespace everest-system")), "the system namespace is kept")
+	assert.Equal(t, "switch/remove-v1-release delete", steps(by("Namespace everest-monitoring")))
+	assert.Equal(t, "switch/create-platform patch", steps(by("Secret everest-system/everest-jwt")), "a platform Secret is carried over")
+	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
+	assert.Equal(t, "switch/remove-v1-release delete", steps(by("Secret everest-system/sh.helm.release.v1.everest.v1")))
+	assert.Equal(t, "switch/detach strip", steps(by("DatabaseCluster everest/mig-pxc")), "first acted on at detach")
+	assert.Equal(t, "finalize/strip-finalizers strip", steps(by("BackupStorage everest/mig-s3")))
+
+	seen := make(map[string]bool)
+	last := -1
+	order := append(SwitchSteps(), FinalizeSteps()...)
+	for _, a := range actions {
+		key := a.Phase + "/" + a.Object.Kind + "/" + a.Object.Key()
+		assert.False(t, seen[key], "%s is listed once per phase", key)
+		seen[key] = true
+		i := indexOf(order, a.Step)
+		require.GreaterOrEqual(t, i, 0, "step %s", a.Step)
+		assert.GreaterOrEqual(t, i, last, "actions are in the order of the steps")
+		last = i
+	}
+
+	pins := 0
+	for _, a := range actions {
+		if a.Step == StepPinInitImages {
+			pins++
+		}
+	}
+	assert.Equal(t, 2, pins, "the PXC and PSMDB custom resources")
+}
+
+func indexOf(steps []string, step string) int {
+	for i, s := range steps {
+		if s == step {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestServerTLSSecret(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, v1test.Rendered(t)...)
+	rels, err := helmx.DiscoverV1Releases(t.Context(), c, v1test.SystemNamespace, v1test.ReleaseName, nil)
+	require.NoError(t, err)
+	name, err := ServerTLSSecret(t.Context(), c, rels)
+	require.NoError(t, err)
+	assert.Empty(t, name, "v1's server serves plain HTTP by default")
+
+	name, err = ServerTLSSecret(t.Context(), c, nil)
+	require.NoError(t, err)
+	assert.Empty(t, name)
+}
