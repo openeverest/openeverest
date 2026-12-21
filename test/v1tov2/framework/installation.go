@@ -296,6 +296,9 @@ func (in *Installation) Setup(ctx context.Context, c *Cluster, cfg *Config) erro
 			return err
 		}
 	}
+	if err := (&Workload{Cluster: c}).EnsureClients(ctx, in.Databases); err != nil {
+		return err
+	}
 	Logf("installation ready in %s", time.Since(start).Round(time.Second))
 	return nil
 }

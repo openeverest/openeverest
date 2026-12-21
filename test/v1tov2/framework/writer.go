@@ -16,33 +16,77 @@ package framework
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 )
 
+// OutageFailures is how many writes in a row must fail for the writer to
+// count an outage: one failed write is noise, not an outage.
+const OutageFailures = 3
+
+// transportRetries is how often a write is retried when kubectl couldn't
+// reach the client pod, before it counts as failed.
+const transportRetries = 3
+
 // WriterStats is what a background writer saw.
 type WriterStats struct {
+	// Token tells the writer's rows from those of every other writer.
+	Token string `json:"token"`
 	// Writes is how many writes the database acknowledged.
 	Writes int `json:"writes"`
-	// Errors is how many failed.
+	// Errors is how many writes the database failed.
 	Errors int `json:"errors"`
+	// TransportErrors is how many times kubectl couldn't reach the client
+	// pod; the write was retried, and only counts as failed if every retry
+	// did.
+	TransportErrors int `json:"transportErrors"`
 	// LastError is the last failure.
 	LastError string `json:"lastError,omitempty"`
-	// LongestOutage is the longest time between a failed write and the next
-	// acknowledged one.
-	LongestOutage time.Duration `json:"longestOutage"`
-	// FirstID and LastID are the ids of the first and last acknowledged
-	// rows.
-	FirstID int `json:"firstId"`
-	LastID  int `json:"lastId"`
+	// Outages are the runs of OutageFailures or more failed writes.
+	Outages []Outage `json:"outages,omitempty"`
+	// Acknowledged are the sequence numbers the database acknowledged.
+	Acknowledged []int `json:"acknowledged"`
+}
+
+// Outage is a run of failed writes.
+type Outage struct {
+	Start    time.Time     `json:"start"`
+	Duration time.Duration `json:"duration"`
+	Failures int           `json:"failures"`
+}
+
+// ErrorRate is the share of writes that failed.
+func (s WriterStats) ErrorRate() float64 {
+	if n := s.Writes + s.Errors; n > 0 {
+		return float64(s.Errors) / float64(n)
+	}
+	return 0
+}
+
+// LongestOutage is the longest outage, 0 without one.
+func (s WriterStats) LongestOutage() time.Duration {
+	var d time.Duration
+	for _, o := range s.Outages {
+		d = max(d, o.Duration)
+	}
+	return d
+}
+
+// String summarizes the stats for a log.
+func (s WriterStats) String() string {
+	return fmt.Sprintf("%d writes, %d failed (%.1f%%), %d transport errors, %d outages (longest %s)",
+		s.Writes, s.Errors, 100*s.ErrorRate(), s.TransportErrors, len(s.Outages), s.LongestOutage(),
+	)
 }
 
 // Writers write to every database in the background while a phase of the
 // tool runs, through the client endpoint with the v1 credentials, as an
 // application would. They tell whether the phase interrupted the databases,
-// and Verify tells whether every acknowledged write survived.
+// and VerifyWrites tells whether every acknowledged write survived.
 type Writers struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -50,18 +94,16 @@ type Writers struct {
 	stats  map[string]*WriterStats
 }
 
-// writerFirstID is the first row id the writers use, above the rows that
-// scenarios write themselves.
-const writerFirstID = 100000
-
 // StartWriters starts a writer per database, each writing a row every
-// interval.
-func StartWriters(ctx context.Context, c *Cluster, dbs []*Database, interval time.Duration) *Writers {
+// interval under a token of its own, which name (the scenario) and the
+// time make unique: rows of an earlier run can't pass for this one's.
+func StartWriters(ctx context.Context, c *Cluster, dbs []*Database, name string, interval time.Duration) *Writers {
 	ctx, cancel := context.WithCancel(ctx)
 	ws := &Writers{cancel: cancel, stats: make(map[string]*WriterStats)}
 	w := &Workload{Cluster: c}
+	token := fmt.Sprintf("%.40s-%s", name, strconv.FormatInt(time.Now().UnixNano(), 36))
 	for _, d := range dbs {
-		st := &WriterStats{}
+		st := &WriterStats{Token: token}
 		ws.stats[d.Key()] = st
 		ws.wg.Go(func() { ws.write(ctx, w, d, st, interval) })
 	}
@@ -76,7 +118,10 @@ func (ws *Writers) Stop() map[string]WriterStats {
 	defer ws.mu.Unlock()
 	out := make(map[string]WriterStats, len(ws.stats))
 	for k, v := range ws.stats {
-		out[k] = *v
+		s := *v
+		s.Acknowledged = slices.Clone(v.Acknowledged)
+		s.Outages = slices.Clone(v.Outages)
+		out[k] = s
 	}
 	return out
 }
@@ -108,60 +153,82 @@ func (ws *Writers) WaitWrites(ctx context.Context, timeout time.Duration) error 
 }
 
 func (ws *Writers) write(ctx context.Context, w *Workload, d *Database, st *WriterStats, interval time.Duration) {
-	var failingSince time.Time
+	var failing []time.Time
 	t := time.NewTicker(interval)
 	defer t.Stop()
-	for id := writerFirstID; ; id++ {
-		err := w.Write(ctx, d, id, "w"+strconv.Itoa(id))
+	for seq := 1; ; seq++ {
+		start := time.Now()
+		var err error
+		transport := 0
+		for range transportRetries {
+			if err = w.Append(ctx, d, st.Token, seq); err == nil || !errors.Is(err, ErrTransport) {
+				break
+			}
+			transport++
+		}
 		if ctx.Err() != nil {
 			return
 		}
 		ws.mu.Lock()
-		switch {
-		case err != nil:
+		st.TransportErrors += transport
+		if err != nil {
 			st.Errors++
 			st.LastError = err.Error()
-			if failingSince.IsZero() {
-				failingSince = time.Now()
-			}
-		default:
+			failing = append(failing, start)
+		} else {
 			st.Writes++
-			if st.FirstID == 0 {
-				st.FirstID = id
+			st.Acknowledged = append(st.Acknowledged, seq)
+			if len(failing) >= OutageFailures {
+				st.Outages = append(st.Outages, Outage{Start: failing[0], Duration: time.Since(failing[0]), Failures: len(failing)})
 			}
-			st.LastID = id
-			if !failingSince.IsZero() {
-				st.LongestOutage = max(st.LongestOutage, time.Since(failingSince))
-				failingSince = time.Time{}
-			}
+			failing = nil
 		}
 		ws.mu.Unlock()
 		select {
 		case <-ctx.Done():
+			ws.mu.Lock()
+			if len(failing) >= OutageFailures {
+				st.Outages = append(st.Outages, Outage{Start: failing[0], Duration: time.Since(failing[0]), Failures: len(failing)})
+			}
+			ws.mu.Unlock()
 			return
 		case <-t.C:
 		}
 	}
 }
 
-// VerifyWrites checks that the first and the last row each writer had
-// acknowledged read back, through the client endpoint.
+// VerifyWrites checks that every write each writer had acknowledged reads
+// back, with one query per database, through the client endpoint.
 func VerifyWrites(ctx context.Context, c *Cluster, dbs []*Database, stats map[string]WriterStats) error {
 	w := &Workload{Cluster: c}
+	var errs []error
 	for _, d := range dbs {
 		st := stats[d.Key()]
 		if st.Writes == 0 {
-			return fmt.Errorf("%s: no write was acknowledged", d.Key())
+			errs = append(errs, fmt.Errorf("%s: no write was acknowledged", d.Key()))
+			continue
 		}
-		for _, id := range []int{st.FirstID, st.LastID} {
-			got, err := w.Read(ctx, d, id)
-			if err != nil {
-				return fmt.Errorf("%s: read row %d: %w", d.Key(), id, err)
+		var got map[int]bool
+		err := Eventually(ctx, 2*time.Minute, 5*time.Second, "read the writes of "+d.Key(), func() error {
+			var err error
+			got, err = w.Sequence(ctx, d, st.Token)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		var lost []int
+		for _, seq := range st.Acknowledged {
+			if !got[seq] {
+				lost = append(lost, seq)
 			}
-			if want := "w" + strconv.Itoa(id); got != want {
-				return fmt.Errorf("%s: row %d reads %q, want %q", d.Key(), id, got, want)
-			}
+		}
+		if len(lost) > 0 {
+			errs = append(errs, fmt.Errorf("%s lost %d of %d acknowledged writes of %s: %v",
+				d.Key(), len(lost), len(st.Acknowledged), st.Token, lost,
+			))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
