@@ -225,6 +225,49 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRunAsksAgainAtTheFirstAdoptionAndFinalize(t *testing.T) {
+	t.Parallel()
+
+	c := v1test.NewClient(t, nil, v1test.NewKubeSystem())
+	f := &fakeChain{yes: make(map[string]bool)}
+	args := []string{"run", "--workdir", t.TempDir(), "--finalize"}
+	_, _, err := executeIn(t, runApp(c, true, f), "k3d-everest\n", args...)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"assess", "plan", "prepare", "switch", "adopt", "finalize"}, f.ran)
+	assert.True(t, f.yes[state.PhaseSwitch], "gate 1 confirms switch")
+	assert.False(t, f.yes[state.PhaseAdopt], "adopt asks again: gate 2")
+	assert.False(t, f.yes[state.PhaseFinalize], "finalize asks again")
+}
+
+func TestRunUntilPlanTakesNoLock(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		until string
+		err   error
+	}{
+		{until: "assess"},
+		{until: "plan"},
+		{until: "prepare", err: state.ErrLocked},
+	} {
+		t.Run(tc.until, func(t *testing.T) {
+			t.Parallel()
+			// Another run holds the lock.
+			c := v1test.NewClient(t, nil, v1test.NewKubeSystem(), liveLease())
+			f := &fakeChain{yes: make(map[string]bool)}
+			args := []string{"run", "--workdir", t.TempDir(), "--yes", "--until", tc.until}
+			_, _, err := executeIn(t, runApp(c, false, f), "", args...)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				assert.Empty(t, f.ran)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.until, f.ran[len(f.ran)-1])
+		})
+	}
+}
+
 func TestRunPassesFlagsOn(t *testing.T) {
 	t.Parallel()
 

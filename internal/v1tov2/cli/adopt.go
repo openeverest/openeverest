@@ -58,7 +58,8 @@ backups so that they are listed and restorable.
 Before adopting any database, it submits every Instance to admission as a
 dry run, so that a provider refuses a conversion before anything changes.
 It adopts the databases one by one, smallest first, and stops at the
-first that fails unless --continue-on-error is given.
+first that fails unless --continue-on-error is given. Even then it stops
+at a failed verification, which a person must look at first.
 
 Adoption rolls the pods of each database once, as the providers add labels
 and settings to them: a brief outage for a database with one replica. Once
@@ -69,7 +70,7 @@ type the name of the kubeconfig context first, unless --yes is given.`,
 		flags: func(fs *pflag.FlagSet) {
 			fs.BoolVar(&o.all, "all", false, "adopt every database of the plan")
 			fs.BoolVar(&o.continueOnError, "continue-on-error", false,
-				"adopt the next database when one fails, instead of stopping",
+				"adopt the next database when one fails in a way that is safe to run again, instead of stopping",
 			)
 			fs.DurationVar(&o.timeout, "adopt-timeout", adopt.DefaultTimeout,
 				"how long to wait for the provider to take each database over",
@@ -153,7 +154,10 @@ func runAdopt(ctx context.Context, env *Env, o *adoptOptions) (any, error) {
 }
 
 // adoptEach adopts the databases todo in order, and stops at the first
-// failure unless continueOnError. It records what it did in res.
+// failure. With continueOnError, it goes on past the failures that are
+// safe to run again, but still stops at one that isn't, such as a failed
+// verification: a person must look before anything else runs. It records
+// what it did in res.
 func adoptEach(ctx context.Context, eng *steps.Engine, todo []*adopt.Database, opts adopt.Options, continueOnError bool, res *AdoptResult) []error {
 	var errs []error
 	for i, d := range todo {
@@ -164,7 +168,7 @@ func adoptEach(ctx context.Context, eng *steps.Engine, todo []*adopt.Database, o
 			errs = append(errs, err)
 		}
 		res.Databases = append(res.Databases, r)
-		if err != nil && !continueOnError {
+		if err != nil && (!continueOnError || !safeToGoOn(ctx, err)) {
 			for _, rest := range todo[i+1:] {
 				res.NotAttempted = append(res.NotAttempted, rest.Key())
 			}
@@ -172,6 +176,17 @@ func adoptEach(ctx context.Context, eng *steps.Engine, todo []*adopt.Database, o
 		}
 	}
 	return errs
+}
+
+// safeToGoOn reports whether adopt may go on to the next database after
+// the failure err: the failure is safe to run again, and isn't a failed
+// verification.
+func safeToGoOn(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, report.ErrVerification) {
+		return false
+	}
+	f := report.FailureOf(err)
+	return f == nil || f.RerunSafe
 }
 
 // readPlan reads the plan and the lockfile of workdir, and refuses them

@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -53,7 +55,16 @@ var psmdbGVK = schema.GroupVersionKind{Group: "psmdb.percona.com", Version: "v1"
 //nolint:ireturn // the fake client is only a client.WithWatch.
 func adoptFixture(t *testing.T, names ...string) (client.Client, string) {
 	t.Helper()
-	objs := make([]client.Object, 0, 3+len(names))
+	return adoptFixtureFailing(t, errHandoverRefused, names...)
+}
+
+// adoptFixtureFailing is adoptFixture, whose handover patch fails with
+// handoverErr.
+//
+//nolint:ireturn // the fake client is only a client.WithWatch.
+func adoptFixtureFailing(t *testing.T, handoverErr error, names ...string) (client.Client, string) {
+	t.Helper()
+	objs := make([]client.Object, 0, 3+3*len(names))
 	objs = append(objs, v1test.NewKubeSystem(), v1test.NewNamespace(defaultNamespace, nil), v1test.NewDBNamespace(adoptNS))
 	plan := &planfile.Plan{}
 	for _, name := range names {
@@ -62,7 +73,16 @@ func adoptFixture(t *testing.T, names ...string) (client.Client, string) {
 		cr.SetNamespace(adoptNS)
 		cr.SetName(name)
 		cr.SetUID(types.UID("cr-" + name))
-		objs = append(objs, cr)
+		labels := map[string]string{"app.kubernetes.io/instance": name}
+		objs = append(objs, cr,
+			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+				Namespace: adoptNS, Name: "mongod-data-" + name + "-rs0-0", UID: types.UID("pvc-" + name), Labels: labels,
+			}},
+			&corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+				Namespace: adoptNS, Name: name + "-rs0-0", UID: types.UID("pod-" + name), Labels: labels,
+				OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "StatefulSet", Name: name + "-rs0", UID: "sts"}},
+			}},
+		)
 
 		in := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"providerRef": map[string]any{"name": "psmdb"}}}}
 		in.SetGroupVersionKind(adopt.InstanceGVK())
@@ -88,7 +108,7 @@ func adoptFixture(t *testing.T, names ...string) (client.Client, string) {
 			po := &client.PatchOptions{}
 			po.ApplyOptions(opts)
 			if obj.GetObjectKind().GroupVersionKind() == psmdbGVK && len(po.DryRun) == 0 {
-				return errHandoverRefused
+				return handoverErr
 			}
 			return c.Patch(ctx, obj, p, opts...)
 		},
@@ -200,6 +220,27 @@ func TestAdoptStopsAtTheFirstFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAdoptContinuesOnlyPastFailuresSafeToRunAgain(t *testing.T) {
+	t.Parallel()
+
+	// A failure that leaves the database for a person to look at, as a
+	// failed verification does.
+	unsafe := fmt.Errorf("%w: Secret everest-secrets-a has another MONGODB_DATABASE_ADMIN_PASSWORD", report.ErrVerification)
+	c, workdir := adoptFixtureFailing(t, unsafe, "a", "b")
+	args := []string{"adopt", "--workdir", workdir, "--yes", "--all", "--continue-on-error"}
+	_, _, err := executeIn(t, adoptApp(c, false), "", args...)
+	require.Error(t, err)
+	assert.Equal(t, ExitVerification, ExitStatus(err))
+
+	res, failure := readAdoptReport(t, workdir)
+	require.Len(t, res.Databases, 1)
+	assert.Equal(t, "db-a/a", res.Databases[0].Database)
+	assert.Equal(t, []string{"db-a/b"}, res.NotAttempted, "adopt stops even with --continue-on-error")
+	require.NotNil(t, failure)
+	assert.False(t, failure.RerunSafe)
+	assert.False(t, instanceExists(t, c, "b"))
 }
 
 func TestAdoptRefuses(t *testing.T) {

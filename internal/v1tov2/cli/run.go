@@ -83,6 +83,10 @@ refuses to start, unless --until stops it before switch.
 
 It takes every flag of the phases it runs.`,
 		mutating: true,
+		// assess and plan change nothing in the cluster.
+		lockFree: func() bool {
+			return o.until == phaseAssess || o.until == phasePlan
+		},
 		flags: func(fs *pflag.FlagSet) {
 			fs.StringVar(&o.until, "until", "",
 				"stop after this phase: "+strings.Join(runOrder, ", "),
