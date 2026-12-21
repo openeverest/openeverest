@@ -1,0 +1,757 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package adopt
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
+)
+
+const (
+	testNS     = "db-a"
+	systemNS   = "everest-system"
+	dcUID      = "dc-uid-1"
+	crUID      = "cr-uid-1"
+	migration  = "mig-1"
+	pinnedInit = "docker.io/percona/percona-server-mongodb-operator:1.23.1"
+)
+
+//nolint:gochecknoglobals // a constant.
+var psmdbGVK = schema.GroupVersionKind{Group: "psmdb.percona.com", Version: "v1", Kind: "PerconaServerMongoDB"}
+
+// newCR returns a PSMDB custom resource as v1 leaves it after switch.
+func newCR(name string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{Object: map[string]any{
+		"spec": map[string]any{
+			"crVersion": "1.23.1",
+			"initImage": pinnedInit,
+			"secrets": map[string]any{
+				"users":         "everest-secrets-" + name,
+				"encryptionKey": name + "-mongodb-encryption-key",
+			},
+			"backup": map[string]any{
+				"enabled":  true,
+				"storages": map[string]any{"s3-main": map[string]any{"type": "s3"}},
+				"pitr":     map[string]any{"enabled": true},
+			},
+			"pmm": map[string]any{"enabled": true, "image": "percona/pmm-client:3"},
+		},
+		"status": map[string]any{"state": "ready"},
+	}}
+	u.SetGroupVersionKind(psmdbGVK)
+	u.SetNamespace(testNS)
+	u.SetName(name)
+	u.SetUID(types.UID(crUID + "-" + name))
+	return u
+}
+
+// newDatabase returns the database name of the plan, a PSMDB replica set
+// whose Instance has no monitoring.
+func newDatabase(name string) *Database {
+	in := &unstructured.Unstructured{Object: map[string]any{
+		"spec": map[string]any{
+			"providerRef": map[string]any{"name": "percona-server-mongodb"},
+			"backup":      map[string]any{"enabled": true, "classRef": map[string]any{"name": "psmdb"}},
+		},
+	}}
+	in.SetGroupVersionKind(InstanceGVK())
+	in.SetNamespace(testNS)
+	in.SetName(name)
+	in.SetAnnotations(map[string]string{instance.AnnotationAdoptedFromUID: dcUID + "-" + name})
+	return &Database{
+		Plan: planfile.DatabasePlan{
+			Namespace: testNS, Name: name, Engine: "psmdb",
+			Instance: planfile.InstancePath(testNS, name),
+			Handover: []kube.ObjRef{{
+				APIVersion: psmdbGVK.GroupVersion().String(), Kind: psmdbGVK.Kind,
+				Namespace: testNS, Name: name, UID: types.UID(crUID + "-" + name),
+			}},
+			StripPaths:   []string{"/spec/backup/storages", "/spec/backup/pitr", "/spec/notThere"},
+			InitImagePin: &planfile.PinPlan{Field: "/spec/initImage", Image: pinnedInit},
+			Restarts:     planfile.RestartImpact{Replicas: 1, Pods: 1, SingleReplica: true},
+			Backup:       &planfile.BackupPlan{Storages: []string{"s3-main"}},
+		},
+		Instance: in,
+		Copies: []planfile.SecretCopy{{SecretCopy: instance.SecretCopy{
+			Namespace: testNS, Source: name + "-encryption-v1", Target: name + "-mongodb-encryption-key", Holds: "the key the data is encrypted with",
+		}}},
+	}
+}
+
+func secret(name string, data map[string]string) *corev1.Secret {
+	s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNS, Name: name}, Data: make(map[string][]byte)}
+	for k, v := range data {
+		s.Data[k] = []byte(v)
+	}
+	return s
+}
+
+// newContext returns the context of steps over c, with its output.
+func newContext(t *testing.T, c client.Client) (*steps.Context, *bytes.Buffer) {
+	t.Helper()
+	var out bytes.Buffer
+	store := state.NewStore(c, systemNS)
+	_, err := store.Update(t.Context(), func(p *state.Progress) error {
+		p.MigrationID = migration
+		p.State = state.StateSwitched
+		return nil
+	})
+	require.NoError(t, err)
+	return &steps.Context{
+		Client:   c,
+		Progress: store,
+		Ledger:   state.NewLedgerStore(state.NewBlobStore(c, systemNS), store, t.TempDir()),
+		Out:      steps.NewPrinter(&out, false, nil),
+		Workdir:  t.TempDir(),
+	}, &out
+}
+
+func testOptions() Options {
+	return Options{
+		MigrationID: migration, SystemNamespace: systemNS,
+		Timeout: 2 * time.Second, BackupTimeout: time.Second, Poll: 10 * time.Millisecond,
+		StablePolls: 2, NotControlledGrace: 50 * time.Millisecond, ConnectionTimeout: 50 * time.Millisecond,
+	}.withDefaults()
+}
+
+func TestHandoverOps(t *testing.T) {
+	t.Parallel()
+
+	in := newDatabase("orders").Instance.DeepCopy()
+	in.SetUID("instance-uid")
+	cr := newCR("orders")
+	cr.SetResourceVersion("42")
+
+	testCases := []struct {
+		name   string
+		mutate func(cr, in *unstructured.Unstructured)
+		strip  []string
+		want   string
+	}{
+		{
+			name:  "strips what is set, turns PMM off, and adds the controller",
+			strip: []string{"/spec/backup/pitr", "/spec/notThere", "/spec/backup/storages"},
+			want: `[
+				{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
+				{"op":"test","path":"/metadata/resourceVersion","value":"42"},
+				{"op":"remove","path":"/spec/backup/storages"},
+				{"op":"remove","path":"/spec/backup/pitr"},
+				{"op":"replace","path":"/spec/pmm/enabled","value":false},
+				{"op":"add","path":"/metadata/ownerReferences","value":[{
+					"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",
+					"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}]}
+			]`,
+		},
+		{
+			name: "keeps PMM of a monitored Instance, and appends to the owner references",
+			mutate: func(cr, in *unstructured.Unstructured) {
+				require.NoError(t, unstructured.SetNestedSlice(in.Object, []any{map[string]any{"name": "pmm"}}, "spec", "monitoring", "destinations"))
+				cr.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "v1", Kind: "ConfigMap", Name: "x", UID: "x"}})
+			},
+			want: `[
+				{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
+				{"op":"test","path":"/metadata/resourceVersion","value":"42"},
+				{"op":"add","path":"/metadata/ownerReferences/-","value":{
+					"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",
+					"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}}
+			]`,
+		},
+		{
+			name:  "doesn't turn off PMM the plan strips",
+			strip: []string{"/spec/pmm"},
+			want: `[
+				{"op":"test","path":"/metadata/uid","value":"cr-uid-1-orders"},
+				{"op":"test","path":"/metadata/resourceVersion","value":"42"},
+				{"op":"remove","path":"/spec/pmm"},
+				{"op":"add","path":"/metadata/ownerReferences","value":[{
+					"apiVersion":"core.openeverest.io/v1alpha1","kind":"Instance","name":"orders",
+					"uid":"instance-uid","controller":true,"blockOwnerDeletion":true}]}
+			]`,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cr, in := cr.DeepCopy(), in.DeepCopy()
+			if tc.mutate != nil {
+				tc.mutate(cr, in)
+			}
+			ops, _ := handoverOps(cr, in, tc.strip)
+			got, err := json.Marshal(ops)
+			require.NoError(t, err)
+			assert.JSONEq(t, tc.want, string(got))
+		})
+	}
+}
+
+func TestSortForRemoval(t *testing.T) {
+	t.Parallel()
+
+	got := sortForRemoval([]string{"/spec/a/1", "/spec/a", "/spec/a/10", "/spec/a/2", "/spec/b", "/spec/a/2"})
+	assert.Equal(t, []string{"/spec/b", "/spec/a/10", "/spec/a/2", "/spec/a/1", "/spec/a"}, got)
+}
+
+func TestCopySecret(t *testing.T) {
+	t.Parallel()
+
+	cp := planfile.SecretCopy{SecretCopy: instance.SecretCopy{
+		Namespace: testNS, Source: "keys-v1", Target: "orders-mongodb-encryption-key", Holds: "the key the data is encrypted with",
+	}}
+	src := secret("keys-v1", map[string]string{"encryption-key": "k1"})
+	testCases := []struct {
+		name    string
+		target  *corev1.Secret
+		dryRun  bool
+		created bool
+		err     string
+	}{
+		{name: "creates the copy", created: true},
+		{name: "a dry run creates nothing", dryRun: true, created: true},
+		{name: "keeps a copy with the same data", target: secret(cp.Target, map[string]string{"encryption-key": "k1"})},
+		{
+			name:   "refuses to replace another encryption key",
+			target: secret(cp.Target, map[string]string{"encryption-key": "k2"}),
+			err:    "exists with other data",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			objs := []client.Object{src.DeepCopy()}
+			if tc.target != nil {
+				objs = append(objs, tc.target)
+			}
+			c := v1test.NewClient(t, nil, objs...)
+			created, err := copySecret(t.Context(), c, cp, migration, tc.dryRun)
+			if tc.err != "" {
+				require.ErrorIs(t, err, errDifferentData)
+				assert.ErrorContains(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.created, created)
+			got := &corev1.Secret{}
+			err = c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: cp.Target}, got)
+			if tc.dryRun {
+				assert.True(t, apierrors.IsNotFound(err), "a dry run creates nothing")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, src.Data, got.Data)
+			if tc.created {
+				assert.Equal(t, state.ManagedBy, got.Labels[state.ManagedByLabel])
+				assert.Equal(t, migration, got.Annotations[state.CreatedByAnnotation])
+				assert.Equal(t, "keys-v1", got.Annotations[CopiedFromAnnotation])
+			}
+		})
+	}
+}
+
+func TestAdmissionStepReportsEveryRefusal(t *testing.T) {
+	t.Parallel()
+
+	a, b, ok := newDatabase("a"), newDatabase("b"), newDatabase("ok")
+	objs := []client.Object{
+		secret("a-encryption-v1", map[string]string{"k": "1"}),
+		secret("b-encryption-v1", map[string]string{"k": "1"}),
+		secret("b-mongodb-encryption-key", map[string]string{"k": "other"}),
+		secret("ok-encryption-v1", map[string]string{"k": "1"}),
+	}
+	var dryRuns int
+	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*corev1.ConfigMap); ok {
+				// The progress record.
+				return c.Create(ctx, obj, opts...)
+			}
+			co := &client.CreateOptions{}
+			co.ApplyOptions(opts)
+			require.Equal(t, []string{metav1.DryRunAll}, co.DryRun, "admission creates nothing")
+			dryRuns++
+			if obj.GetName() == "a" {
+				return apierrors.NewForbidden(schema.GroupResource{Group: "core.openeverest.io", Resource: "instances"}, "a",
+					errors.New("spec.components.engine.replicas: must be at least 1"),
+				)
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+	sc, _ := newContext(t, c)
+	err := AdmissionStep([]*Database{a, b, ok}, migration).Run(t.Context(), sc)
+	require.ErrorIs(t, err, report.ErrPrecondition)
+	require.ErrorContains(t, err, "db-a/a: the Instance is refused")
+	require.ErrorContains(t, err, "must be at least 1")
+	require.ErrorContains(t, err, "db-a/b: the Secret db-a/b-mongodb-encryption-key exists with other data")
+	assert.NotContains(t, err.Error(), "db-a/ok")
+	assert.Equal(t, 5, dryRuns, "the copies of a and ok, and the three Instances")
+}
+
+func TestCompareSnapshots(t *testing.T) {
+	t.Parallel()
+
+	before := &state.Snapshot{
+		CR:   kube.ObjRef{Kind: "PerconaServerMongoDB", UID: "cr"},
+		PVCs: map[string]types.UID{"data-0": "p0", "data-1": "p1"},
+		Pods: []state.PodRecord{
+			{Name: "rs0-0", UID: "u0", Restarts: map[string]int32{"mongod": 0}},
+			{Name: "rs0-1", UID: "u1", Restarts: map[string]int32{"mongod": 1}},
+			{Name: "rs0-2", UID: "u2", Restarts: map[string]int32{"mongod": 0}},
+		},
+		Credentials: map[string]map[string]string{"users": {"ADMIN_PASSWORD": "h1", "ADMIN_USER": "h2"}},
+	}
+	testCases := []struct {
+		name      string
+		mutate    func(*state.Snapshot)
+		problems  []string
+		notes     []string
+		replaced  []string
+		restarted []string
+	}{
+		{name: "nothing changed"},
+		{
+			name: "pods replaced and restarted, keys added",
+			mutate: func(s *state.Snapshot) {
+				s.Pods[0].UID = "new"
+				s.Pods[1].Restarts["mongod"] = 2
+				s.Pods = s.Pods[:2]
+				s.Credentials["users"]["URI"] = "h3"
+			},
+			notes:     []string{"the operator added keys to Secret users: URI"},
+			replaced:  []string{"rs0-0", "rs0-2"},
+			restarted: []string{"rs0-1"},
+		},
+		{
+			name: "what adoption must keep",
+			mutate: func(s *state.Snapshot) {
+				s.CR.UID = "other"
+				delete(s.PVCs, "data-0")
+				s.PVCs["data-1"] = "p1-new"
+				s.Credentials["users"]["ADMIN_PASSWORD"] = "other"
+				delete(s.Credentials["users"], "ADMIN_USER")
+			},
+			problems: []string{
+				"the PerconaServerMongoDB was re-created (uid other, was cr)",
+				"PVC data-0 is gone",
+				"PVC data-1 was re-created (uid p1-new, was p1)",
+				"Secret users has another ADMIN_PASSWORD",
+				"Secret users lost key ADMIN_USER",
+			},
+		},
+		{
+			name:     "a credentials Secret gone",
+			mutate:   func(s *state.Snapshot) { delete(s.Credentials, "users") },
+			problems: []string{"Secret users is gone"},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := json.Marshal(before)
+			require.NoError(t, err)
+			after := &state.Snapshot{}
+			require.NoError(t, json.Unmarshal(raw, after))
+			if tc.mutate != nil {
+				tc.mutate(after)
+			}
+			c := compareSnapshots(before, after)
+			assert.Equal(t, tc.problems, c.problems)
+			assert.Equal(t, tc.notes, c.notes)
+			assert.Equal(t, tc.replaced, c.replaced)
+			assert.Equal(t, tc.restarted, c.restarted)
+		})
+	}
+}
+
+// adoptionCluster returns a cluster with the database d after switch: its
+// custom resource, its pod and PVC, and its Secrets.
+//
+//nolint:ireturn // the fake client is only a client.WithWatch.
+func adoptionCluster(t *testing.T, d *Database) client.WithWatch {
+	t.Helper()
+	name := d.Plan.Name
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Namespace: testNS, Name: name + "-rs0-0", UID: "pod-0",
+		Labels:          map[string]string{"app.kubernetes.io/instance": name},
+		OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "StatefulSet", Name: name + "-rs0", UID: "sts"}},
+	}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+		Namespace: testNS, Name: "mongod-data-" + name + "-rs0-0", UID: "pvc-0",
+		Labels: map[string]string{"app.kubernetes.io/instance": name},
+	}}
+	return v1test.NewClient(t, nil,
+		newCR(name), pod, pvc,
+		secret(name+"-encryption-v1", map[string]string{"encryption-key": "k1"}),
+		secret("everest-secrets-"+name, map[string]string{
+			"MONGODB_DATABASE_ADMIN_USER": "databaseAdmin", "MONGODB_DATABASE_ADMIN_PASSWORD": "s3cret",
+		}),
+	)
+}
+
+func runSteps(t *testing.T, sc *steps.Context, d *Database, res *Result, ids ...string) error {
+	t.Helper()
+	for _, s := range Steps(d, testOptions(), res) {
+		for _, id := range ids {
+			if s.ID != id {
+				continue
+			}
+			if err := s.Run(t.Context(), sc); err != nil {
+				return err
+			}
+			if s.Verify != nil {
+				if err := s.Verify(t.Context(), sc); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func TestAdoptHandsTheClusterOver(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	sc, out := newContext(t, c)
+	res := &Result{}
+	require.NoError(t, runSteps(t, sc, d, res, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
+
+	p, err := sc.Progress.Load(t.Context())
+	require.NoError(t, err)
+	dp := p.Database(testNS, "orders")
+	require.NotNil(t, dp)
+	assert.Equal(t, state.DBAdopting, dp.State, "past the point of no return")
+	assert.Equal(t, state.StateAdopting, p.State)
+	assert.Equal(t, StepHandover, dp.Step)
+
+	in, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "orders")
+	require.NoError(t, err)
+	assert.Equal(t, migration, in.GetAnnotations()[state.CreatedByAnnotation])
+	assert.Equal(t, in.GetUID(), dp.InstanceUID)
+
+	cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+	require.NoError(t, err)
+	want := []metav1.OwnerReference{{
+		APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders", UID: in.GetUID(),
+		Controller: new(true), BlockOwnerDeletion: new(true),
+	}}
+	assert.Equal(t, want, cr.GetOwnerReferences())
+	_, has, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "storages")
+	assert.False(t, has, "the v1 storages are stripped")
+	_, has, _ = unstructured.NestedMap(cr.Object, "spec", "backup", "pitr")
+	assert.False(t, has, "PITR is stripped")
+	enabled, _, _ := unstructured.NestedBool(cr.Object, "spec", "pmm", "enabled")
+	assert.False(t, enabled, "PMM is off: the Instance has no monitoring")
+	assert.Contains(t, out.String(), "make Instance orders the controller of PerconaServerMongoDB db-a/orders")
+
+	// Run again, as after a crash: nothing changes.
+	rv := cr.GetResourceVersion()
+	require.NoError(t, runSteps(t, sc, d, res, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
+	cr, err = kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+	require.NoError(t, err)
+	assert.Equal(t, rv, cr.GetResourceVersion(), "the handover is done once")
+}
+
+func TestAdoptRefuses(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		setup func(t *testing.T, c client.Client)
+		step  string
+		err   string
+	}{
+		{
+			name: "an Instance that adopts another database",
+			setup: func(t *testing.T, c client.Client) {
+				t.Helper()
+				in := newDatabase("orders").Instance.DeepCopy()
+				in.SetAnnotations(nil)
+				require.NoError(t, c.Create(t.Context(), in))
+			},
+			step: StepCreateInstance,
+			err:  "an Instance db-a/orders exists that doesn't adopt this database",
+		},
+		{
+			name: "a cluster another object controls",
+			setup: func(t *testing.T, c client.Client) {
+				t.Helper()
+				cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+				require.NoError(t, err)
+				cr.SetOwnerReferences([]metav1.OwnerReference{{
+					APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseCluster", Name: "orders", UID: "dc", Controller: new(true),
+				}})
+				require.NoError(t, c.Update(t.Context(), cr))
+			},
+			step: StepHandover,
+			err:  "PerconaServerMongoDB db-a/orders is controlled by DatabaseCluster orders (uid dc)",
+		},
+		{
+			name: "a cluster re-created since prepare",
+			setup: func(t *testing.T, c client.Client) {
+				t.Helper()
+				cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+				require.NoError(t, err)
+				require.NoError(t, c.Delete(t.Context(), cr))
+				cr = newCR("orders")
+				cr.SetUID("another")
+				require.NoError(t, c.Create(t.Context(), cr))
+			},
+			step: StepHandover,
+			err:  "was re-created since prepare",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase("orders")
+			c := adoptionCluster(t, d)
+			sc, _ := newContext(t, c)
+			tc.setup(t, c)
+			ids := []string{StepCopySecrets, StepSnapshot, StepCreateInstance}
+			if tc.step == StepHandover {
+				ids = append(ids, StepHandover)
+			}
+			err := runSteps(t, sc, d, &Result{}, ids...)
+			require.ErrorContains(t, err, tc.err)
+		})
+	}
+}
+
+func TestWaitReadyFailsOnResourceNotControlled(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	sc, _ := newContext(t, c)
+	require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance))
+	setInstanceStatus(t, c, "orders", map[string]any{"conditions": []any{
+		map[string]any{
+			"type": "Synced", "status": "False", "reason": "ResourceNotControlled", "lastTransitionTime": "2026-12-14T18:00:00Z",
+			"message": "PerconaServerMongoDB db-a/orders exists and the Instance does not control it",
+		},
+	}})
+	err := runSteps(t, sc, d, &Result{}, StepWaitReady)
+	require.ErrorIs(t, err, errNotControlled)
+	assert.ErrorContains(t, err, "PerconaServerMongoDB db-a/orders exists and the Instance does not control it")
+}
+
+func setInstanceStatus(t *testing.T, c client.Client, name string, status map[string]any) {
+	t.Helper()
+	in, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, name)
+	require.NoError(t, err)
+	in.Object["status"] = status
+	require.NoError(t, c.Update(t.Context(), in))
+}
+
+func TestVerify(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		mutate func(t *testing.T, c client.Client)
+		err    string
+	}{
+		{
+			name: "kept",
+			mutate: func(t *testing.T, c client.Client) {
+				t.Helper()
+				// The provider's apply dropped the pin, and the roll
+				// replaced the pod.
+				cr, err := kube.Get(t.Context(), c, psmdbGVK, testNS, "orders")
+				require.NoError(t, err)
+				unstructured.RemoveNestedField(cr.Object, "spec", "initImage")
+				require.NoError(t, c.Update(t.Context(), cr))
+				replacePod(t, c)
+			},
+		},
+		{
+			name: "a credential changed",
+			mutate: func(t *testing.T, c client.Client) {
+				t.Helper()
+				s := secret("everest-secrets-orders", map[string]string{
+					"MONGODB_DATABASE_ADMIN_USER": "databaseAdmin", "MONGODB_DATABASE_ADMIN_PASSWORD": "new",
+				})
+				require.NoError(t, c.Update(t.Context(), s))
+			},
+			err: "Secret everest-secrets-orders has another MONGODB_DATABASE_ADMIN_PASSWORD",
+		},
+		{
+			name:   "the init image still pinned",
+			mutate: func(*testing.T, client.Client) {},
+			err:    "the init image switch pinned is still set (/spec/initImage: " + pinnedInit + ")",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase("orders")
+			c := adoptionCluster(t, d)
+			sc, out := newContext(t, c)
+			require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
+			conn := secret("orders-conn", map[string]string{"username": "databaseAdmin", "password": "s3cret"})
+			if tc.err != "" && tc.name == "a credential changed" {
+				conn.Data["password"] = []byte("new")
+			}
+			require.NoError(t, c.Create(t.Context(), conn))
+			setInstanceStatus(t, c, "orders", map[string]any{"connectionSecretRef": map[string]any{"name": "orders-conn"}})
+			tc.mutate(t, c)
+
+			res := &Result{}
+			err := runSteps(t, sc, d, res, StepVerify)
+			p, perr := sc.Progress.Load(t.Context())
+			require.NoError(t, perr)
+			dp := p.Database(testNS, "orders")
+			if tc.err != "" {
+				require.ErrorIs(t, err, report.ErrVerification)
+				require.ErrorContains(t, err, tc.err)
+				assert.Equal(t, state.DBVerificationFailed, dp.State)
+				assert.Contains(t, dp.Error, tc.err)
+				f := report.FailureOf(err)
+				require.NotNil(t, f)
+				assert.False(t, f.RerunSafe)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, state.DBAdopted, dp.State)
+			assert.Equal(t, state.StateAdopted, p.State)
+			assert.Equal(t, []string{"orders-rs0-0"}, dp.ReplacedPods)
+			assert.Equal(t, []string{"orders-rs0-0"}, res.ReplacedPods)
+			assert.Contains(t, out.String(), "the connection details orders-conn hold the password of user databaseAdmin")
+		})
+	}
+}
+
+func replacePod(t *testing.T, c client.Client) {
+	t.Helper()
+	pod := &corev1.Pod{}
+	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: testNS, Name: "orders-rs0-0"}, pod))
+	require.NoError(t, c.Delete(t.Context(), pod))
+	pod.ResourceVersion, pod.UID = "", "pod-0-new"
+	require.NoError(t, c.Create(t.Context(), pod))
+}
+
+func TestBackupAndImport(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	v1Backup := &unstructured.Unstructured{Object: map[string]any{
+		"spec":   map[string]any{"dbClusterName": "orders", "backupStorageName": "s3-main"},
+		"status": map[string]any{"state": "Succeeded"},
+	}}
+	v1Backup.SetGroupVersionKind(v1BackupGVK)
+	v1Backup.SetNamespace(testNS)
+	v1Backup.SetName("orders-b1")
+	require.NoError(t, c.Create(t.Context(), v1Backup))
+	sc, out := newContext(t, c)
+
+	// A provider that completes each backup and import at once.
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go complete(t, c, done)
+
+	res := &Result{}
+	require.NoError(t, runSteps(t, sc, d, res, StepBackup, StepImport))
+	assert.Equal(t, []string{"orders-post-adoption-s3-main"}, res.Backups)
+	assert.Equal(t, []ImportResult{{Name: "v1-psmdb-s3-main", Storage: "s3-main", Discovered: 0, V1Backups: 1}}, res.Imports)
+	assert.Contains(t, res.Notes[0], "found 0 backups in s3-main, fewer than the 1 of db-a/orders under v1")
+	assert.Contains(t, out.String(), "warning:")
+
+	b, err := kube.Get(t.Context(), c, backupGVK, testNS, "orders-post-adoption-s3-main")
+	require.NoError(t, err)
+	spec, _, _ := unstructured.NestedMap(b.Object, "spec")
+	want := map[string]any{
+		"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": "orders"}},
+		"classRef":   map[string]any{"name": "psmdb"},
+		"storageRef": map[string]any{"name": "s3-main"},
+	}
+	assert.Equal(t, want, spec)
+}
+
+// complete marks every Backup and BackupImport of c Succeeded, until done.
+func complete(t *testing.T, c client.Client, done chan struct{}) {
+	t.Helper()
+	ctx := context.Background()
+	for {
+		select {
+		case <-done:
+			return
+		case <-time.After(5 * time.Millisecond):
+		}
+		for _, gvk := range []schema.GroupVersionKind{backupGVK, backupImportGVK} {
+			l, err := kube.List(ctx, c, gvk, testNS)
+			if err != nil {
+				continue
+			}
+			for i := range l {
+				if s, _, _ := unstructured.NestedString(l[i].Object, "status", "state"); s == "" {
+					l[i].Object["status"] = map[string]any{"state": "Succeeded"}
+					_ = c.Update(ctx, &l[i])
+				}
+			}
+		}
+	}
+}
+
+func TestDatabasesSmallestFirst(t *testing.T) {
+	t.Parallel()
+
+	big, small := newDatabase("big"), newDatabase("small")
+	big.Plan.Restarts.Pods = 5
+	p := &planfile.Plan{
+		Instances: []*unstructured.Unstructured{big.Instance, small.Instance},
+		Databases: []planfile.DatabasePlan{big.Plan, small.Plan},
+		Secrets: planfile.Secrets{Copies: []planfile.SecretCopy{
+			{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "u", Target: "everest-secrets-small"}},
+			{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "k", Target: "small-mongodb-keyfile"}},
+			{SecretCopy: instance.SecretCopy{Namespace: testNS, Source: "k", Target: "small-x-mongodb-keyfile"}},
+			{SecretCopy: instance.SecretCopy{Namespace: "other", Source: "u", Target: "everest-secrets-big"}},
+		}},
+	}
+	dbs, err := Databases(p)
+	require.NoError(t, err)
+	require.Len(t, dbs, 2)
+	assert.Equal(t, "db-a/small", dbs[0].Key())
+	assert.Len(t, dbs[0].Copies, 2)
+	assert.Empty(t, dbs[1].Copies)
+
+	p.Instances = p.Instances[:1]
+	_, err = Databases(p)
+	assert.ErrorContains(t, err, "the plan has no Instance for db-a/small")
+}
