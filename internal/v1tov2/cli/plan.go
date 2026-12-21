@@ -95,12 +95,16 @@ func runPlan(ctx context.Context, env *Env, o *planOptions) (any, error) {
 	}
 	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release, Ignore: env.IgnoreBlockers, Providers: chosen})
 	if a.Blocked {
-		if !opts.JSON {
-			if err := a.WriteTable(env.Out); err != nil {
-				return a, err
-			}
+		var err error
+		if opts.JSON {
+			err = writeJSON(env.Out, a)
+		} else {
+			err = a.WriteTable(env.Out)
 		}
-		return a, fmt.Errorf("%w (%s): run assess for the details", report.ErrBlocked, a.Counts())
+		if err != nil {
+			return a, err
+		}
+		return a, fmt.Errorf("%w (%s)", report.ErrBlocked, a.Counts())
 	}
 	releases, err := helmx.DiscoverV1Releases(ctx, env.Client, opts.Namespace, opts.Release, inv.DBNamespaces)
 	if err != nil {
