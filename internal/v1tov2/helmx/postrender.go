@@ -128,21 +128,19 @@ func clean(u *unstructured.Unstructured) *unstructured.Unstructured {
 // spec.startingCSV of the rendered OLM Subscriptions to csvs[namespace/
 // name], and keeps their install plans on manual approval, so that OLM
 // installs the operator version v1 ran rather than the channel's latest.
-// A Subscription rendered without a namespace is looked up by name alone.
-func SetSubscriptionStartingCSV(csvs map[string]string) postrender.PostRenderer { //nolint:ireturn // Helm's interface.
+// A Subscription rendered without a namespace is in the release's
+// namespace, releaseNamespace.
+func SetSubscriptionStartingCSV(releaseNamespace string, csvs map[string]string) postrender.PostRenderer { //nolint:ireturn // Helm's interface.
 	return objectsFunc(func(objs []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
 		for _, u := range objs {
 			if u.GetKind() != "Subscription" || u.GroupVersionKind().Group != "operators.coreos.com" {
 				continue
 			}
-			csv, ok := csvs[u.GetNamespace()+"/"+u.GetName()]
-			if !ok && u.GetNamespace() == "" {
-				for key, v := range csvs {
-					if _, name, _ := cutLast(key); name == u.GetName() {
-						csv, ok = v, true
-					}
-				}
+			ns := u.GetNamespace()
+			if ns == "" {
+				ns = releaseNamespace
 			}
+			csv, ok := csvs[ns+"/"+u.GetName()]
 			if !ok {
 				continue
 			}
@@ -155,15 +153,6 @@ func SetSubscriptionStartingCSV(csvs map[string]string) postrender.PostRenderer 
 		}
 		return objs, nil
 	})
-}
-
-func cutLast(key string) (string, string, bool) {
-	for i := len(key) - 1; i >= 0; i-- {
-		if key[i] == '/' {
-			return key[:i], key[i+1:], true
-		}
-	}
-	return "", key, false
 }
 
 // Chain returns a post-renderer that runs each of prs in turn, skipping

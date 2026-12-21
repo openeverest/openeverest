@@ -16,6 +16,7 @@ package helmx
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -134,7 +135,7 @@ func TestReplace(t *testing.T) {
 func TestSetSubscriptionStartingCSV(t *testing.T) {
 	t.Parallel()
 
-	objs := run(t, SetSubscriptionStartingCSV(map[string]string{
+	objs := run(t, SetSubscriptionStartingCSV("everest-system", map[string]string{
 		"db-a/percona-xtradb-cluster-operator": "percona-xtradb-cluster-operator.v1.19.0",
 	}))
 	pxc, psmdb := objs[3], objs[4]
@@ -144,6 +145,18 @@ func TestSetSubscriptionStartingCSV(t *testing.T) {
 	assert.Equal(t, "Manual", approval)
 	_, found, _ := unstructured.NestedString(psmdb.Object, "spec", "startingCSV")
 	assert.False(t, found, "a Subscription without an exported CSV is left as rendered")
+
+	// Rendered without a namespace, a Subscription is in the release's
+	// namespace: one of the same name in another namespace isn't it.
+	unnamespaced := func(releaseNamespace string) bool {
+		out, err := SetSubscriptionStartingCSV(releaseNamespace, map[string]string{
+			"db-a/percona-xtradb-cluster-operator": "percona-xtradb-cluster-operator.v1.19.0",
+		}).Run(bytes.NewBufferString(strings.ReplaceAll(rendered, "  namespace: db-a\n", "")))
+		require.NoError(t, err)
+		return strings.Contains(out.String(), "startingCSV")
+	}
+	assert.True(t, unnamespaced("db-a"))
+	assert.False(t, unnamespaced("db-b"))
 }
 
 func TestChain(t *testing.T) {

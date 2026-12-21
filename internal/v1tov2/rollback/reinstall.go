@@ -85,6 +85,30 @@ func replayChart(rel *release.Release) (*chart.Chart, error) {
 	return ch, nil
 }
 
+// maxRecordSize is the most a Helm record Secret holds, less a margin for
+// what the reinstall changes in it: its status, times and post-rendered
+// manifest.
+const maxRecordSize = 1<<20 - 64<<10
+
+// checkRecordSize returns an error when the record of the reinstall of rel
+// with ch would not fit in its Secret, rather than Helm failing after
+// it took the release's objects over.
+func checkRecordSize(rel *release.Release, ch *chart.Chart) error {
+	replayed := *rel
+	replayed.Chart = ch
+	b, err := helmx.EncodeRecord(&replayed)
+	if err != nil {
+		return err
+	}
+	if len(b) > maxRecordSize {
+		return fmt.Errorf("the record of the reinstall of the v1 release %s/%s would be %d KiB, more than the %d KiB a Secret holds: "+
+			"its chart's files are too large to replay; reinstall the release with helm, then run rollback again",
+			rel.Namespace, rel.Name, len(b)>>10, maxRecordSize>>10,
+		)
+	}
+	return nil
+}
+
 // postRenderer returns the post-renderer of the reinstall of rel: it sets
 // each Subscription's startingCSV to the CSV v1 ran, on manual approval,
 // and replaces the platform objects rel renders with their exported
@@ -103,7 +127,7 @@ func (r *rollback) postRenderer(rel *release.Release, csvs map[string]string) (p
 			platform = append(platform, exp)
 		}
 	}
-	prs := []postrender.PostRenderer{helmx.SetSubscriptionStartingCSV(csvs)}
+	prs := []postrender.PostRenderer{helmx.SetSubscriptionStartingCSV(rel.Namespace, csvs)}
 	if len(platform) > 0 {
 		prs = append(prs, helmx.Replace(platform...))
 	}
@@ -153,7 +177,7 @@ func (r *rollback) reinstallV1(ctx context.Context, sc *steps.Context) error {
 		}
 	}
 	for _, w := range l.Workloads {
-		u, ok, err := getRecorded(ctx, sc, w.ObjRef)
+		u, ok, err := r.getWorkload(ctx, sc, l, w.ObjRef)
 		if err != nil {
 			return err
 		}
@@ -173,6 +197,30 @@ func (r *rollback) reinstallV1(ctx context.Context, sc *steps.Context) error {
 	return nil
 }
 
+// getWorkload returns the Deployment ref names that freeze-v1 scaled
+// down: the same object, or, when the reinstall created it again, the one
+// a v1 release of the ledger owns now.
+func (r *rollback) getWorkload(ctx context.Context, sc *steps.Context, l *state.Ledger, ref kube.ObjRef) (*unstructured.Unstructured, bool, error) {
+	u, why, err := lookupRecorded(ctx, sc, kube.ObjRef{APIVersion: ref.APIVersion, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name})
+	if err != nil || u == nil {
+		if why != "" {
+			sc.Out.Actionf("skip %s: %s", ref, why)
+		}
+		return nil, false, err
+	}
+	if ref.UID == "" || u.GetUID() == ref.UID {
+		return u, true, nil
+	}
+	a := u.GetAnnotations()
+	if slices.ContainsFunc(l.V1Releases, func(rr state.ReleaseRecord) bool {
+		return a[helmReleaseNameAnnotation] == rr.Name && a[helmReleaseNamespaceAnnotation] == rr.Namespace
+	}) {
+		return u, true, nil
+	}
+	sc.Out.Actionf("skip %s: another object has its name now (uid %s), not of v1's releases", ref, u.GetUID())
+	return nil, false, nil
+}
+
 func (r *rollback) reinstallRelease(ctx context.Context, sc *steps.Context, h HelmClient, rr state.ReleaseRecord, csvs map[string]string) error {
 	name := fmt.Sprintf("%s/%s", rr.Namespace, rr.Name)
 	rel := r.o.Export.Release(rr.Namespace, rr.Name, rr.Revision)
@@ -187,24 +235,10 @@ func (r *rollback) reinstallRelease(ctx context.Context, sc *steps.Context, h He
 	if err != nil {
 		return err
 	}
-	ch, err := replayChart(rel)
+	src, opts, err := r.replay(rel, csvs)
 	if err != nil {
 		return err
 	}
-	pr, err := r.postRenderer(rel, csvs)
-	if err != nil {
-		return err
-	}
-	opts := helmx.InstallOpts{
-		Release:       rr.Name,
-		Namespace:     rr.Namespace,
-		Values:        rel.Config,
-		PostRender:    pr,
-		TakeOwnership: true,
-		DisableHooks:  true,
-		Timeout:       r.o.installTimeout(),
-	}
-	src := helmx.ChartSource{Chart: ch}
 	if err := waitNamespacesDeleted(ctx, sc, rel); err != nil {
 		return err
 	}
@@ -233,6 +267,30 @@ func (r *rollback) reinstallRelease(ctx context.Context, sc *steps.Context, h He
 		sc.Out.Actionf("upgrade release %s to itself, revision %d, to recreate %s", name, res.Record.Revision, summarize(missing))
 	}
 	return nil
+}
+
+// replay returns the chart and the options that replay rel.
+func (r *rollback) replay(rel *release.Release, csvs map[string]string) (helmx.ChartSource, helmx.InstallOpts, error) {
+	ch, err := replayChart(rel)
+	if err != nil {
+		return helmx.ChartSource{}, helmx.InstallOpts{}, err
+	}
+	if err := checkRecordSize(rel, ch); err != nil {
+		return helmx.ChartSource{}, helmx.InstallOpts{}, err
+	}
+	pr, err := r.postRenderer(rel, csvs)
+	if err != nil {
+		return helmx.ChartSource{}, helmx.InstallOpts{}, err
+	}
+	return helmx.ChartSource{Chart: ch}, helmx.InstallOpts{
+		Release:       rel.Name,
+		Namespace:     rel.Namespace,
+		Values:        rel.Config,
+		PostRender:    pr,
+		TakeOwnership: true,
+		DisableHooks:  true,
+		Timeout:       r.o.installTimeout(),
+	}, nil
 }
 
 // cleanRecords deletes the records of rr's release that an interrupted

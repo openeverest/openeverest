@@ -17,6 +17,7 @@ package rollback
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"maps"
 	"strings"
 	"testing"
@@ -176,6 +177,8 @@ func TestReinstallV1Paths(t *testing.T) {
 		wantCalls []string
 		wantErr   string
 		wantGone  string
+		// wantReplicas are the operator's replicas after, 1 when nil.
+		wantReplicas *int32
 	}{
 		{name: "record intact, objects intact", objs: append(everything(), recSecret.DeepCopy())},
 		{name: "record intact, a Subscription gone", objs: append(everything()[:3], recSecret.DeepCopy()), wantCalls: []string{"upgrade everest/everest"}},
@@ -187,6 +190,21 @@ func TestReinstallV1Paths(t *testing.T) {
 			wantGone:  helmx.RecordName(rel.Name, 2),
 		},
 		{name: "a v2 release of the name", objs: []client.Object{recordSecret(t, v2, "v2-1")}, wantErr: "not v1's"},
+		{
+			// The install created the Deployment again, at the manifest's
+			// replicas: it gets the recorded ones too.
+			name: "record gone, the Deployment created again",
+			objs: append(everything()[1:], recreated(operator, map[string]string{
+				helmReleaseNameAnnotation: rel.Name, helmReleaseNamespaceAnnotation: rel.Namespace,
+			})),
+			wantCalls: []string{"install everest/everest"},
+		},
+		{
+			name:         "another Deployment of the name, not v1's",
+			objs:         append(everything()[1:], recreated(operator, nil)),
+			wantCalls:    []string{"install everest/everest"},
+			wantReplicas: new(int32),
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -202,12 +220,41 @@ func TestReinstallV1Paths(t *testing.T) {
 			assert.Equal(t, tc.wantCalls, h.calls)
 			d := &appsv1.Deployment{}
 			require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(operator), d))
-			assert.Equal(t, int32(1), *d.Spec.Replicas, "scaled back")
+			want := int32(1)
+			if tc.wantReplicas != nil {
+				want = *tc.wantReplicas
+			}
+			assert.Equal(t, want, *d.Spec.Replicas, "scaled back")
 			if tc.wantGone != "" {
 				assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKey{Namespace: rel.Namespace, Name: tc.wantGone}, &corev1.Secret{})))
 			}
 		})
 	}
+}
+
+func TestCheckRecordSize(t *testing.T) {
+	t.Parallel()
+
+	_, rel := dbNamespaceRecord(t)
+	ch, err := replayChart(rel)
+	require.NoError(t, err)
+	require.NoError(t, checkRecordSize(rel, ch))
+
+	big := make([]byte, 2<<20)
+	_, err = rand.Read(big) // incompressible
+	require.NoError(t, err)
+	ch.Files = append(ch.Files, &chart.File{Name: "big.bin", Data: big})
+	err = checkRecordSize(rel, ch)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "more than the 960 KiB a Secret holds")
+}
+
+// recreated returns d created again: another UID, with annotations.
+func recreated(d *appsv1.Deployment, annotations map[string]string) *appsv1.Deployment {
+	c := d.DeepCopy()
+	c.UID = "recreated"
+	c.Annotations = annotations
+	return c
 }
 
 // libraryChart returns a chart of version, with a library subchart whose
