@@ -74,8 +74,8 @@ func TestSelectPostgreSQLSchema(t *testing.T) {
 		"No release of provider-percona-postgresql has the fixes adoption needs yet: adoption must not create a postgres " +
 			"schema that shadows public for the postgres user (" + pgSchemaIssue + "). Wait for one, and for a version of " +
 			"this tool that accepts it.",
-		"To migrate with a release that isn't adoption-ready anyway, pin it with --provider postgresql=<version>; adoption " +
-			"may fail or change the clusters.",
+		"To migrate anyway with a release that isn't adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the newest " +
+			"that runs on OpenEverest 2.0.0-alpha.2 (--provider postgresql=0.8.0). Adoption may fail or change the clusters.",
 	}, pg.Advice,
 	)
 
@@ -91,6 +91,19 @@ func TestSelectPostgreSQLSchema(t *testing.T) {
 		require.Len(t, pg.Warnings, 1)
 		assert.Contains(t, pg.Warnings[0], "provider-percona-postgresql 0.8.0 is pinned below the adoption-ready floor")
 		assert.Contains(t, pg.Warnings[0], pgSchemaIssue)
+		assert.Contains(t, pg.Floor.PinRisk, "DROP SCHEMA postgres", "says how to undo what 0.8.0 does")
+	})
+
+	t.Run("no pin is advised for a release the index marks broken", func(t *testing.T) {
+		t.Parallel()
+
+		idx := loadIndex(t)
+		setAdoption(idx, "percona-postgresql", "0.8.0", broken("", ""))
+		pg := selection(t, selectIndex(t, idx, v117(), defaults), providers.PostgreSQL)
+		require.Nil(t, pg.Chosen)
+		for _, a := range pg.Advice {
+			assert.NotContains(t, a, "--provider postgresql=", "0.8.0, the only release on the core, can't be pinned")
+		}
 	})
 }
 
@@ -154,15 +167,38 @@ func TestSelectAdoptionStatus(t *testing.T) {
 		t.Parallel()
 
 		idx := loadIndex(t)
-		setAdoption(idx, "percona-xtradb-cluster", "0.6.0", &providers.Adoption{Status: "degraded", Reason: "slow"})
+		setAdoption(idx, "percona-xtradb-cluster", "0.6.0", &providers.Adoption{Status: "risky", Reason: "slow"})
+		pxc := selection(t, selectIndex(t, idx, v117(), providers.Options{Window: alpha2}), providers.PXC)
+		require.Nil(t, pxc.Chosen, "never chosen by the tool itself")
+		reason := `the Plugin Hub index gives it the adoption status "risky", which this version of the tool doesn't know, ` +
+			"so the tool uses it only when pinned: slow"
+		assert.Equal(t, map[providers.Rule]string{providers.RuleAdoptionStatus: reason}, rejections(pxc.Candidates[0]))
+		assert.Contains(t, pxc.Advice, "provider-percona-xtradb-cluster 0.6.0 isn't chosen: "+reason+". To use it anyway, pin it "+
+			"with --provider pxc=0.6.0; or wait for a version of this tool that knows the status.",
+		)
+
+		opts := providers.Options{Window: alpha2, Pins: map[providers.Extension]string{providers.PXC: "0.6.0"}}
+		pinned := selection(t, selectIndex(t, idx, v117(), opts), providers.PXC)
+		require.NotNil(t, pinned.Chosen, "a pin uses it")
+		assert.Equal(t, "0.6.0", pinned.Chosen.Version)
+		assert.Equal(t, "risky", pinned.AdoptionStatus)
+		assert.False(t, pinned.BelowFloor)
+		assert.Equal(t, []string{
+			`provider-percona-xtradb-cluster 0.6.0 is pinned although the Plugin Hub index gives it the adoption status "risky", ` +
+				"which this version of the tool doesn't know; adoption may fail or change the clusters",
+		}, pinned.Warnings,
+		)
+	})
+
+	t.Run("ok", func(t *testing.T) {
+		t.Parallel()
+
+		idx := loadIndex(t)
+		setAdoption(idx, "percona-xtradb-cluster", "0.6.0", &providers.Adoption{Status: providers.AdoptionStatusOK})
 		pxc := selection(t, selectIndex(t, idx, v117(), providers.Options{Window: alpha2}), providers.PXC)
 		require.NotNil(t, pxc.Chosen)
 		assert.Equal(t, "0.6.0", pxc.Chosen.Version)
-		assert.Equal(t, []string{
-			`the Plugin Hub index gives provider-percona-xtradb-cluster 0.6.0 the adoption status "degraded", which this ` +
-				"version of the tool doesn't know and ignores",
-		}, pxc.Warnings,
-		)
+		assert.Empty(t, pxc.Warnings)
 	})
 }
 
@@ -191,9 +227,22 @@ func TestParseIndexAdoption(t *testing.T) {
 			broken: true,
 		},
 		{
+			name:   "broken, in another case and with spaces",
+			field:  `, "adoption": {"status": " Broken\t"}`,
+			want:   broken("", ""),
+			broken: true,
+		},
+		{name: "ok", field: `, "adoption": {"status": "OK "}`, want: &providers.Adoption{Status: providers.AdoptionStatusOK}},
+		{
 			name:    "a status the tool doesn't know",
-			field:   `, "adoption": {"status": "degraded"}`,
+			field:   `, "adoption": {"status": "Degraded"}`,
 			want:    &providers.Adoption{Status: "degraded"},
+			unknown: true,
+		},
+		{
+			name:    "a misspelt status",
+			field:   `, "adoption": {"status": "brokn"}`,
+			want:    &providers.Adoption{Status: "brokn"},
 			unknown: true,
 		},
 		{name: "true", field: `, "adoption": true`, want: &providers.Adoption{}},

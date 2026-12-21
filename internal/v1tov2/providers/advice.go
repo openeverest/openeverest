@@ -68,7 +68,7 @@ func (s *selector) adviseUnreachable(e Extension, info extensionInfo, evals []ev
 	if a := s.contractAdvice(info, evals); a != "" {
 		advice = append(advice, a)
 	}
-	advice = append(advice, adoptionAdvice(info, evals)...)
+	advice = append(advice, adoptionAdvice(e, info, evals)...)
 	// The floor holds the extension back only when every release is below
 	// it.
 	if slices.ContainsFunc(evals, func(ev evaluation) bool { return !ev.breaks(RuleFloor) }) {
@@ -100,11 +100,14 @@ func (s *selector) adviseUnreachable(e Extension, info extensionInfo, evals []ev
 	}
 	// A pin bypasses the floor, which helps only a release that runs on the
 	// target core and that the index doesn't mark broken for adoption.
-	if slices.ContainsFunc(evals, func(ev evaluation) bool {
-		return !ev.breaks(RuleContract) && !ev.breaks(RuleAdoptionStatus)
-	}) {
+	if i := slices.IndexFunc(evals, func(ev evaluation) bool {
+		return !ev.breaks(RuleContract) && !ev.release.Adoption.Broken()
+	}); i >= 0 {
 		advice = append(advice, fmt.Sprintf(
-			"To migrate with a release that isn't adoption-ready anyway, pin it with --provider %s=<version>; adoption may fail or change the clusters.", e))
+			"To migrate anyway with a release that isn't adoption-ready, pin it: %s %s is the newest that runs on %s "+
+				"(--provider %s=%s). Adoption may fail or change the clusters.",
+			info.name, evals[i].release.Version, s.coreName(), e, evals[i].release.Version,
+		))
 	}
 	return advice
 }
@@ -154,10 +157,18 @@ func (s *selector) contractAdvice(info extensionInfo, evals []evaluation) string
 
 // adoptionAdvice says which releases that run on the target core the index
 // marks broken for adoption, and why.
-func adoptionAdvice(info extensionInfo, evals []evaluation) []string {
+func adoptionAdvice(e Extension, info extensionInfo, evals []evaluation) []string {
 	var advice []string
 	for _, ev := range evals {
 		if !ev.breaks(RuleAdoptionStatus) || ev.breaks(RuleContract) {
+			continue
+		}
+		if ev.release.Adoption.Unknown() {
+			advice = append(advice, fmt.Sprintf(
+				"%s %s isn't chosen: %s. To use it anyway, pin it with --provider %s=%s; or wait for a version of this "+
+					"tool that knows the status.",
+				info.name, ev.release.Version, ev.release.Adoption, e, ev.release.Version,
+			))
 			continue
 		}
 		advice = append(advice, fmt.Sprintf(

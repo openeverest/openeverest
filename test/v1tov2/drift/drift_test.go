@@ -151,7 +151,9 @@ func checkSkew(e providers.Extension, v1, provider semver.Version) error {
 }
 
 // newestOnCore returns the newest release of s that runs on the target
-// core, "" when none does.
+// core and that the Plugin Hub index doesn't hold back from adoption, ""
+// when none does. A release the index holds back isn't one users get, and
+// one it marks broken can't be pinned to read its chart.
 func newestOnCore(s *providers.Selection) string {
 	if s == nil {
 		return ""
@@ -161,7 +163,9 @@ func newestOnCore(s *providers.Selection) string {
 	}
 	var out []string
 	for _, c := range s.Candidates {
-		if !slices.ContainsFunc(c.Rejections, func(r providers.Rejection) bool { return r.Rule == providers.RuleContract }) {
+		if !slices.ContainsFunc(c.Rejections, func(r providers.Rejection) bool {
+			return r.Rule == providers.RuleContract || r.Rule == providers.RuleAdoptionStatus
+		}) {
 			out = append(out, c.Version)
 		}
 	}
@@ -272,4 +276,28 @@ func maxVersion(a, b semver.Version) semver.Version {
 		return b
 	}
 	return a
+}
+
+// TestNewestOnCore needs no network.
+func TestNewestOnCore(t *testing.T) {
+	t.Parallel()
+
+	rejected := func(version string, rules ...providers.Rule) providers.Candidate {
+		c := providers.Candidate{Version: version}
+		for _, r := range rules {
+			c.Rejections = append(c.Rejections, providers.Rejection{Rule: r})
+		}
+		return c
+	}
+	assert.Empty(t, newestOnCore(nil))
+	assert.Equal(t, "0.7.0", newestOnCore(&providers.Selection{Chosen: &providers.Release{Version: "0.7.0"}}))
+	assert.Equal(t, "0.6.0", newestOnCore(&providers.Selection{Candidates: []providers.Candidate{
+		rejected("0.9.0", providers.RuleContract),
+		rejected("0.8.0", providers.RuleAdoptionStatus),
+		rejected("0.6.0", providers.RuleFloor),
+		rejected("0.7.0", providers.RuleContract, providers.RuleFloor),
+	}}), "the newest on the core that the Plugin Hub doesn't hold back")
+	assert.Empty(t, newestOnCore(&providers.Selection{Candidates: []providers.Candidate{
+		rejected("0.8.0", providers.RuleAdoptionStatus),
+	}}))
 }

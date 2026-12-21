@@ -21,9 +21,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/release"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
@@ -384,6 +386,9 @@ func TestCheckGitOps(t *testing.T) {
 	labelNamespace := func(objs objects, name, key, value string) objects {
 		for _, o := range objs {
 			if ns, ok := o.(*corev1.Namespace); ok && ns.Name == name {
+				if ns.Labels == nil {
+					ns.Labels = make(map[string]string)
+				}
 				ns.Labels[key] = value
 			}
 		}
@@ -407,7 +412,8 @@ func TestCheckGitOps(t *testing.T) {
 			want: []found{{installationScope, GitOpsManaged, Warning}},
 			message: "Argo CD manages v1 objects that the migration removes or changes: Namespace everest (label " +
 				"argocd.argoproj.io/instance), DatabaseCluster everest/mig-pxc (annotation argocd.argoproj.io/tracking-id), " +
-				"MonitoringConfig everest/mig-pmm (label app.kubernetes.io/instance=dbs). While it runs, it will fight the migration",
+				"MonitoringConfig everest/mig-pmm (label app.kubernetes.io/instance=dbs, which Argo CD tracks by default and " +
+				"other tools set too). While it runs, it will fight the migration",
 			remedy: "turn automated sync off in the Applications that manage them",
 		},
 		{
@@ -428,6 +434,60 @@ func TestCheckGitOps(t *testing.T) {
 			want:    []found{{installationScope, GitOpsManaged, Warning}},
 			message: "Flux manages v1 objects that the migration removes or changes: BackupStorage everest/mig-s3 (label helm.toolkit.fluxcd.io/name).",
 			remedy:  "suspend the Flux Kustomizations and HelmReleases that manage them",
+		},
+		{
+			name: "Flux, by annotation",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return annotate(t, installation(t), "MonitoringConfig", "mig-pmm", "kustomize.toolkit.fluxcd.io/checksum", "x")
+			},
+			want:    []found{{installationScope, GitOpsManaged, Warning}},
+			message: "Flux manages v1 objects that the migration removes or changes: MonitoringConfig everest/mig-pmm (annotation kustomize.toolkit.fluxcd.io/checksum).",
+		},
+		{
+			name: "a Flux HelmRelease of v1",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				rel := v1test.NewHelmRelease(v1test.ReleaseName, 2, release.StatusDeployed, v1test.Version)
+				rel.Manifest = "---\n# Source: everest/templates/namespace.yaml\n---\napiVersion: apps/v1\nkind: Deployment\n" +
+					"metadata:\n  name: everest-server\n  labels:\n    app.kubernetes.io/instance: everest\n" +
+					"    helm.toolkit.fluxcd.io/name: everest\n    helm.toolkit.fluxcd.io/namespace: flux-system\n"
+				return installation(t).withReleases(t, rel)
+			},
+			want: []found{{installationScope, GitOpsManaged, Warning}},
+			message: "Flux manages v1 objects that the migration removes or changes: the Helm release everest-system/everest of " +
+				"OpenEverest v1 (label helm.toolkit.fluxcd.io/name on its Deployment everest-server).",
+			remedy: "flux suspend helmrelease <name>",
+		},
+		{
+			name: "Rancher Fleet",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return labelNamespace(installation(t), v1test.SystemNamespace, "objectset.rio.cattle.io/hash", "0123")
+			},
+			want: []found{{installationScope, GitOpsManaged, Warning}},
+			message: "Rancher Fleet manages v1 objects that the migration removes or changes: Namespace everest-system (label " +
+				"objectset.rio.cattle.io/hash).",
+			remedy: "pause the Fleet GitRepos that deploy them (spec.paused: true)",
+		},
+		{
+			name: "more objects than a finding names",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				objs := installation(t)
+				for _, dc := range []string{"mig-pxc", "mig-psmdb", "mig-pg"} {
+					objs = annotate(t, objs, "DatabaseCluster", dc, "argocd.argoproj.io/tracking-id", "dbs:"+dc)
+				}
+				objs = annotate(t, objs, "BackupStorage", "mig-s3", "argocd.argoproj.io/tracking-id", "dbs:s3")
+				objs = annotate(t, objs, "MonitoringConfig", "mig-pmm", "argocd.argoproj.io/tracking-id", "dbs:pmm")
+				return labelNamespace(objs, "everest", "argocd.argoproj.io/instance", "namespaces")
+			},
+			want: []found{{installationScope, GitOpsManaged, Warning}},
+			message: "Argo CD manages v1 objects that the migration removes or changes: Namespace everest (label " +
+				"argocd.argoproj.io/instance), DatabaseCluster everest/mig-pg (annotation argocd.argoproj.io/tracking-id), " +
+				"DatabaseCluster everest/mig-psmdb (annotation argocd.argoproj.io/tracking-id), DatabaseCluster everest/mig-pxc " +
+				"(annotation argocd.argoproj.io/tracking-id), BackupStorage everest/mig-s3 (annotation " +
+				"argocd.argoproj.io/tracking-id) and 1 more.",
 		},
 		{
 			name: "Helm, which applies once",
@@ -459,4 +519,86 @@ func TestCheckGitOps(t *testing.T) {
 			assert.Contains(t, f.Remedy, tc.remedy)
 		})
 	}
+}
+
+func TestCheckGCSBackups(t *testing.T) {
+	t.Parallel()
+
+	const pg = "database everest/mig-pg"
+	testCases := []struct {
+		name    string
+		objects func(t *testing.T) objects
+		want    []found
+		message string
+	}{
+		{
+			name: "backups of a PostgreSQL database",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).with(gcsStorage(t),
+					backupOf(t, "mig-pg", "mig-pg-1", "mig-gcs", "Succeeded"),
+					backupOf(t, "mig-pg", "mig-pg-2", "mig-gcs", "Succeeded"),
+					// A failed backup keeps nothing.
+					backupOf(t, "mig-pg", "mig-pg-3", "mig-gcs", "Failed"),
+				)
+			},
+			want: []found{{pg, GCSBackups, Warning}},
+			message: "2 backups of the database (mig-pg-1, mig-pg-2) are kept in BackupStorage mig-gcs, which is Google Cloud " +
+				"Storage. v2 lists them, but can't restore a PostgreSQL database from Google Cloud Storage yet. Their data " +
+				"stays in the bucket mig-backups: the upgrade doesn't touch it.",
+		},
+		{
+			name: "a backup of a PXC database",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).
+					set(t, "DatabaseClusterBackup", "mig-pxc-backup", "mig-gcs", "spec", "backupStorageName").
+					with(gcsStorage(t))
+			},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := assessObjects(t, tc.objects(t))
+			assert.Equal(t, tc.want, findings(a))
+			assert.False(t, a.Blocked)
+			if tc.message == "" {
+				return
+			}
+			f := firstOf(t, a, GCSBackups)
+			assert.Equal(t, tc.message, f.Message)
+			assert.Contains(t, f.Remedy, "take a new backup of the database to Amazon S3")
+		})
+	}
+}
+
+// TestPinWithAnUnknownAdoptionStatus warns about a pinned release that the
+// Plugin Hub index gives a status this tool doesn't know.
+func TestPinWithAnUnknownAdoptionStatus(t *testing.T) {
+	t.Parallel()
+
+	sel := &providers.Selection{
+		Extension: providers.PXC, Name: "provider-percona-xtradb-cluster", Pin: "0.6.0",
+		Chosen: &providers.Release{Version: "0.6.0"}, AdoptionStatus: "risky",
+	}
+	fs := belowFloor(sel)
+	require.Len(t, fs, 1)
+	assert.Equal(t, ProviderPinBelowFloor, fs[0].Code)
+	assert.Equal(t, Warning, fs[0].Severity)
+	assert.Equal(t, `provider-percona-xtradb-cluster 0.6.0, pinned with --provider pxc=0.6.0, has the adoption status "risky" `+
+		"in the Plugin Hub index, which this version of the tool doesn't know.", fs[0].Message,
+	)
+	assert.Equal(t, remedyProviderPinBelowFloor, fs[0].Remedy)
+
+	sel.BelowFloor, sel.Floor = true, providers.Floor{Version: "0.7.0", PinRisk: "Mind X."}
+	fs = belowFloor(sel)
+	require.Len(t, fs, 1)
+	assert.Equal(t, "provider-percona-xtradb-cluster 0.6.0, pinned with --provider pxc=0.6.0, is below the adoption-ready "+
+		"floor: 0.7.0 is the oldest release adoption is known to work with, and has the adoption status \"risky\" in the "+
+		"Plugin Hub index, which this version of the tool doesn't know.", fs[0].Message,
+	)
+	assert.Equal(t, remedyProviderPinBelowFloor+" Mind X.", fs[0].Remedy)
+
+	assert.Empty(t, belowFloor(&providers.Selection{Chosen: &providers.Release{Version: "0.6.0"}}))
 }

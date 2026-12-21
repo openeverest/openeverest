@@ -27,6 +27,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -65,7 +66,19 @@ var ErrNoAPIKey = errors.New("no API key")
 // proxy environment variables (HTTPS_PROXY, HTTP_PROXY, NO_PROXY), and
 // gives up after Timeout. With s.Address, it connects there instead.
 func Version(ctx context.Context, s Server) (string, error) {
-	return version(ctx, newClient(s), s)
+	c := newClient(s)
+	defer c.CloseIdleConnections()
+	return version(ctx, c, s)
+}
+
+// Redact returns rawURL without the password it may hold, as reports may
+// show it.
+func Redact(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User == nil {
+		return rawURL
+	}
+	return u.Redacted()
 }
 
 func newClient(s Server) *http.Client {
@@ -76,47 +89,55 @@ func newClient(s Server) *http.Client {
 		// v1 skips verification when the MonitoringConfig says so.
 		InsecureSkipVerify: !s.VerifyTLS, //nolint:gosec // as the v1 MonitoringConfig is set up
 	}
+	c := &http.Client{Timeout: Timeout, Transport: transport}
 	if s.Address != "" {
 		transport.Proxy = nil
 		dialer := &net.Dialer{Timeout: Timeout}
 		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return dialer.DialContext(ctx, network, s.Address)
 		}
+		// Every connection goes to Address, whatever a redirect names.
+		c.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
+			return fmt.Errorf("the server redirects to %s, which the tool can't follow through a port-forward; "+
+				"set the MonitoringConfig's URL to it", req.URL.Redacted(),
+			)
+		}
 	}
-	return &http.Client{Timeout: Timeout, Transport: transport}
+	return c
 }
 
 func version(ctx context.Context, client *http.Client, s Server) (string, error) {
 	if s.APIKey == "" {
 		return "", ErrNoAPIKey
 	}
-	url := strings.TrimRight(s.URL, "/") + "/v1/version"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	target := strings.TrimRight(s.URL, "/") + "/v1/version"
+	shown := Redact(target)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return "", fmt.Errorf("GET %s: %w", url, err)
+		return "", fmt.Errorf("GET %s: %w", shown, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.APIKey)
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("GET %s: %w", url, err)
+		return "", fmt.Errorf("GET %s: %w", shown, err)
 	}
 	defer resp.Body.Close() //nolint:errcheck
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
-		return "", fmt.Errorf("GET %s: %w", url, err)
+		return "", fmt.Errorf("GET %s: %w", shown, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GET %s: %s", url, resp.Status)
+		return "", fmt.Errorf("GET %s: %s", shown, resp.Status)
 	}
 	var answer struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(body, &answer); err != nil {
-		return "", fmt.Errorf("GET %s: read the answer: %w", url, err)
+		return "", fmt.Errorf("GET %s: read the answer: %w", shown, err)
 	}
 	if answer.Version == "" {
-		return "", fmt.Errorf("GET %s: the answer has no version", url)
+		return "", fmt.Errorf("GET %s: the answer has no version", shown)
 	}
 	return answer.Version, nil
 }

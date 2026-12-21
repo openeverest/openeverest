@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -276,11 +275,7 @@ func storageParameters(region, endpoint string, forcePathStyle bool, object stri
 		return params
 	}
 
-	u, err := url.Parse(endpoint)
-	host := ""
-	if err == nil {
-		host = strings.ToLower(u.Hostname())
-	}
+	host := inventory.EndpointHost(endpoint)
 	switch {
 	case strings.HasSuffix(host, ".amazonaws.com"), strings.HasSuffix(host, ".amazonaws.com.cn"):
 	case host == inventory.GCSHost:

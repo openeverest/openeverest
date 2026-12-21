@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
@@ -40,26 +41,39 @@ import (
 type service struct {
 	Namespace, Name string
 	Port            int32
+	// host is the name of the URL that named it.
+	host string
 }
+
+// errNoService is the error of a Service the cluster doesn't have.
+var errNoService = errors.New("no Service")
 
 func (s service) String() string {
 	return fmt.Sprintf("%s/%s:%d", s.Namespace, s.Name, s.Port)
 }
 
 // serviceOf returns the Service rawURL names by its cluster DNS name,
-// <name>.<namespace>.svc[.<cluster domain>], with the URL's port, or the
-// scheme's. Such a name resolves inside the cluster only: v1 talks to the
-// PMM server from there, the tool usually doesn't.
+// <name>.<namespace>.svc or <name>.<namespace>.svc.<cluster domain>, with
+// the URL's port, or the scheme's. Such a name usually resolves inside the
+// cluster only: v1 talks to the PMM server from there, the tool usually
+// doesn't.
 func serviceOf(rawURL string) (service, bool) {
 	u, err := url.Parse(rawURL)
-	if err != nil {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return service{}, false
 	}
-	labels := strings.Split(strings.TrimSuffix(u.Hostname(), "."), ".")
-	if len(labels) < 3 || labels[2] != "svc" || labels[0] == "" || labels[1] == "" {
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	labels := strings.Split(host, ".")
+	if len(labels) < 3 || labels[2] != "svc" ||
+		len(validation.IsDNS1035Label(labels[0])) > 0 || len(validation.IsDNS1123Label(labels[1])) > 0 {
 		return service{}, false
 	}
-	s := service{Namespace: labels[1], Name: labels[0]}
+	for _, l := range labels[3:] {
+		if len(validation.IsDNS1123Label(l)) > 0 {
+			return service{}, false
+		}
+	}
+	s := service{Namespace: labels[1], Name: labels[0], host: host}
 	switch p := u.Port(); {
 	case p != "":
 		n, err := strconv.ParseInt(p, 10, 32)
@@ -101,7 +115,7 @@ func portNameOf(ctx context.Context, c client.Reader, s service) (string, error)
 	var svc corev1.Service
 	if err := c.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: s.Name}, &svc); err != nil {
 		if apierrors.IsNotFound(err) {
-			return "", fmt.Errorf("no Service %s/%s", s.Namespace, s.Name)
+			return "", fmt.Errorf("%w %s/%s", errNoService, s.Namespace, s.Name)
 		}
 		return "", fmt.Errorf("read Service %s/%s: %w", s.Namespace, s.Name, err)
 	}

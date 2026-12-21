@@ -131,19 +131,32 @@ func checkProviderRelease(in *Input, e inventory.Engine) []Finding {
 	return []Finding{blocker(NoProviderRelease, msg, remedyOf(sel, ""))}
 }
 
-// belowFloor warns about a pinned release below the adoption-ready floor.
+// belowFloor warns about a pinned release below the adoption-ready floor,
+// or with an adoption status the tool doesn't know.
 func belowFloor(sel *providers.Selection) []Finding {
-	if sel == nil || sel.Chosen == nil || !sel.BelowFloor {
+	if sel == nil || sel.Chosen == nil || (!sel.BelowFloor && sel.AdoptionStatus == "") {
 		return nil
 	}
-	floor := fmt.Sprintf("%s is the oldest release adoption is known to work with", sel.Floor.Version)
-	if sel.Floor.Version == "" {
-		floor = missing(sel.Floor.Needs)
+	pinned := fmt.Sprintf("%s %s, pinned with --provider %s=%s,", sel.Name, sel.Chosen.Version, sel.Extension, sel.Pin)
+	var why []string
+	if sel.BelowFloor {
+		floor := fmt.Sprintf("%s is the oldest release adoption is known to work with", sel.Floor.Version)
+		if sel.Floor.Version == "" {
+			floor = missing(sel.Floor.Needs)
+		}
+		why = append(why, "is below the adoption-ready floor: "+floor)
 	}
-	msg := fmt.Sprintf("%s %s, pinned with --provider %s=%s, is below the adoption-ready floor: %s.",
-		sel.Name, sel.Chosen.Version, sel.Extension, sel.Pin, floor,
-	)
-	return []Finding{warning(ProviderPinBelowFloor, msg, remedyProviderPinBelowFloor)}
+	if sel.AdoptionStatus != "" {
+		why = append(why, fmt.Sprintf("has the adoption status %q in the Plugin Hub index, which this version of the tool "+
+			"doesn't know", sel.AdoptionStatus,
+		))
+	}
+	remedy := remedyProviderPinBelowFloor
+	if sel.BelowFloor && sel.Floor.PinRisk != "" {
+		remedy += " " + sel.Floor.PinRisk
+	}
+	msg := fmt.Sprintf("%s %s.", pinned, strings.Join(why, ", and "))
+	return []Finding{warning(ProviderPinBelowFloor, msg, remedy)}
 }
 
 // missing says what adoption still needs, when no release is adoption-ready:
@@ -269,26 +282,35 @@ func checkResourceMinimums(in *Input, db *inventory.Database) []Finding {
 	if !ok {
 		return nil
 	}
+	// What the release refuses is providers.Admit's to say, as for the
+	// conversion; m only describes what it admits.
+	cpu, memory, storage := db.Resources.Limits.CPU, db.Resources.Limits.Memory, db.Storage.Size
+	refused := make(map[providers.AdmissionRule]bool)
+	for _, r := range providers.Admit(sel.Extension, version, providers.Shape{
+		Name: db.Name, CPU: &cpu, Memory: &memory, Storage: &storage,
+	}) {
+		refused[r.Rule] = true
+	}
 
 	var admits, has, raise []string
-	check := func(what string, value, minimum resource.Quantity) {
+	check := func(rule providers.AdmissionRule, what string, value, minimum resource.Quantity) {
 		if minimum.IsZero() {
 			return
 		}
 		admits = append(admits, fmt.Sprintf("a %s of at least %s", what, minimum.String()))
 		switch {
+		case !refused[rule]:
+			return
 		case value.IsZero():
 			has = append(has, "no "+what)
-		case value.Cmp(minimum) < 0:
-			has = append(has, fmt.Sprintf("a %s of %s", what, value.String()))
 		default:
-			return
+			has = append(has, fmt.Sprintf("a %s of %s", what, value.String()))
 		}
 		raise = append(raise, fmt.Sprintf("its %s to at least %s", what, minimum.String()))
 	}
-	check("CPU limit", db.Resources.Limits.CPU, m.CPU)
-	check("memory limit", db.Resources.Limits.Memory, m.Memory)
-	check("storage size", db.Storage.Size, m.Storage)
+	check(providers.AdmitCPU, "CPU limit", cpu, m.CPU)
+	check(providers.AdmitMemory, "memory limit", memory, m.Memory)
+	check(providers.AdmitStorage, "storage size", storage, m.Storage)
 	if len(has) == 0 {
 		return nil
 	}

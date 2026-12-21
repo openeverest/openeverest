@@ -53,6 +53,9 @@ const (
 	remedyGitOpsFlux = "Before the migration, suspend the Flux Kustomizations and HelmReleases that manage them (flux suspend " +
 		"kustomization <name>, flux suspend helmrelease <name>). Once the databases are adopted, replace the v1 objects in Git " +
 		"with the v2 ones the plan writes, before resuming them."
+	remedyGitOpsFleet = "Before the migration, pause the Fleet GitRepos that deploy them (spec.paused: true), so that Fleet " +
+		"neither applies Git again nor corrects drift. Once the databases are adopted, replace the v1 objects in Git with the v2 " +
+		"ones the plan writes, before unpausing them."
 )
 
 // maxGitOpsListed is how many objects a GitOpsManaged finding names.
@@ -196,10 +199,23 @@ func checkGitOps(in *Input) []Finding {
 	inv := in.Inventory
 	byManager := make(map[string][]string)
 	add := func(g *inventory.GitOps, what string) {
-		if g != nil {
-			byManager[g.Manager] = append(byManager[g.Manager], fmt.Sprintf("%s (%s)", what, g.Mark))
+		if g == nil {
+			return
 		}
+		mark := g.Mark
+		if g.Object != "" {
+			mark += " on its " + g.Object
+		}
+		byManager[g.Manager] = append(byManager[g.Manager], fmt.Sprintf("%s (%s)", what, mark))
 	}
+	if inv.Release != nil {
+		add(inv.Release.GitOps, fmt.Sprintf("the Helm release %s/%s of OpenEverest v1", inv.Release.Namespace, inv.Release.Name))
+	}
+	for i := range inv.DBNamespaceReleases {
+		r := &inv.DBNamespaceReleases[i]
+		add(r.GitOps, fmt.Sprintf("the Helm release %s/%s", r.Namespace, r.Name))
+	}
+	add(inv.NamespaceGitOps, "Namespace "+inv.Namespace)
 	for _, ns := range inv.DBNamespaces {
 		if g, ok := inv.DBNamespacesGitOps[ns]; ok {
 			add(&g, "Namespace "+ns)
@@ -217,7 +233,12 @@ func checkGitOps(in *Input) []Finding {
 	}
 
 	var out []Finding
-	for _, manager := range []string{inventory.GitOpsArgoCD, inventory.GitOpsFlux} {
+	for _, m := range []struct{ manager, remedy string }{
+		{inventory.GitOpsArgoCD, remedyGitOpsArgoCD},
+		{inventory.GitOpsFlux, remedyGitOpsFlux},
+		{inventory.GitOpsFleet, remedyGitOpsFleet},
+	} {
+		manager := m.manager
 		objs := byManager[manager]
 		if len(objs) == 0 {
 			continue
@@ -229,11 +250,7 @@ func checkGitOps(in *Input) []Finding {
 		msg := fmt.Sprintf("%s manages v1 objects that the migration removes or changes: %s. While it runs, it will fight the "+
 			"migration: it puts back what the migration removes, and reverts what it changes.", manager, listed,
 		)
-		remedy := remedyGitOpsArgoCD
-		if manager == inventory.GitOpsFlux {
-			remedy = remedyGitOpsFlux
-		}
-		out = append(out, warning(GitOpsManaged, msg, remedy))
+		out = append(out, warning(GitOpsManaged, msg, m.remedy))
 	}
 	return out
 }

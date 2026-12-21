@@ -31,6 +31,9 @@ type Floor struct {
 	Needs []Fix `json:"needs,omitempty"`
 	// Note says why the floor is where it is.
 	Note string `json:"note,omitempty"`
+	// PinRisk says what a release below the floor does to the clusters it
+	// adopts, and how to undo it, for those who pin one anyway.
+	PinRisk string `json:"pinRisk,omitempty"`
 }
 
 // Fix is a change adoption needs.
@@ -87,6 +90,11 @@ func DefaultFloors() map[Extension]Floor {
 			},
 			Note: "0.8.0 keeps an existing cluster's crVersion and the postgres user's Secret, but its adoption changes " +
 				"which schema the postgres user's unqualified names resolve to",
+			PinRisk: "With 0.8.0, adoption creates a schema named postgres in each database, which comes before public in the " +
+				"postgres user's default search_path (\"$user\", public): from then on, tables and other objects that user " +
+				"creates or looks up without a schema name go to postgres, not public. After adoption, drop that schema " +
+				"where it is empty (DROP SCHEMA postgres), or set the user's search_path to public " +
+				"(ALTER ROLE postgres SET search_path = public), and check the applications that connect as postgres.",
 		},
 		PMM: {
 			// No release of monitoring-pmm can make up for what is

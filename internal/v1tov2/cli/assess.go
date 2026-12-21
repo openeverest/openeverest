@@ -76,6 +76,19 @@ does, and 1 when it can't assess the installation.`,
 	}
 }
 
+// assessInput returns what assess.Assess checks inv with, the providers of
+// chosen, and the PMM servers it asks with c: every phase that gates on
+// assess builds its input here, so that the gates check the same things.
+func (env *Env) assessInput(ctx context.Context, c client.Reader, inv *inventory.Inventory, chosen *providers.Result) *assess.Input {
+	return &assess.Input{
+		Inventory:   inv,
+		ReleaseName: env.Options.Release,
+		Providers:   chosen,
+		Ignore:      env.IgnoreBlockers,
+		PMMServers:  askPMMServers(ctx, c, inv, env.pmmReach(c)),
+	}
+}
+
 // runAssess assesses the installation c reads, and takes the rest from env.
 // It takes a client.Reader, as it must not change anything.
 func runAssess(ctx context.Context, c client.Reader, env *Env, o *assessOptions) (any, error) {
@@ -95,13 +108,7 @@ func runAssess(ctx context.Context, c client.Reader, env *Env, o *assessOptions)
 			return nil, err
 		}
 	}
-	a := assess.Assess(&assess.Input{
-		Inventory:   inv,
-		ReleaseName: opts.Release,
-		Providers:   chosen,
-		Ignore:      env.IgnoreBlockers,
-		PMMServers:  askPMMServers(ctx, c, inv, env.app.pmmVersion, env.forwarder(c)),
-	})
+	a := assess.Assess(env.assessInput(ctx, c, inv, chosen))
 	if opts.JSON {
 		err = writeJSON(out, a)
 	} else {

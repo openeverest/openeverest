@@ -75,12 +75,13 @@ func minimumsOf(e Extension) []minimumsSince {
 }
 
 // ResourceMinimums returns the minimums release version of e's provider
-// enforces on the engine, and false when it enforces none, or version isn't
-// SemVer.
+// enforces on the engine, and false when it enforces none. A version that
+// isn't SemVer gets the latest release's, as with Admit.
 func ResourceMinimums(e Extension, version string) (Minimums, bool) {
 	v, err := semver.ParseTolerant(version)
 	if err != nil {
-		return Minimums{}, false
+		// As Admit: the latest release's.
+		return minimumsAt(e, nil)
 	}
 	return minimumsAt(e, &v)
 }

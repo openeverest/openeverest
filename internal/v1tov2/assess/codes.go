@@ -55,10 +55,11 @@ const (
 	// uses is of a PMM 2 server, which v2 doesn't support. It isn't carried
 	// over.
 	UnusedPMM2Monitoring Code = "UnusedPMM2Monitoring"
-	// GitOpsManaged (warning): a GitOps controller, Argo CD or Flux,
-	// applies v1 objects the migration removes or changes: DatabaseClusters,
-	// BackupStorages, MonitoringConfigs or DB namespaces, as their labels
-	// and annotations show. It would fight the migration, so it must be
+	// GitOpsManaged (warning): a GitOps controller, Argo CD, Flux or
+	// Rancher Fleet, applies v1 objects the migration removes or changes:
+	// v1's Helm releases, its namespace and DB namespaces, DatabaseClusters,
+	// BackupStorages or MonitoringConfigs, as their labels and annotations
+	// show. It would fight the migration, so it must be
 	// paused first. One finding per controller.
 	GitOpsManaged Code = "GitOpsManaged"
 	// UnusedProviderPin (warning): --provider pins the release of an engine
@@ -89,8 +90,10 @@ const (
 	// says what to do.
 	NoProviderRelease Code = "NoProviderRelease"
 	// ProviderPinBelowFloor (warning): the release --provider pins is below
-	// the oldest release adoption is known to work with. A finding about the
-	// installation when the pin is of monitoring-pmm.
+	// the oldest release adoption is known to work with, or the Plugin Hub
+	// index gives it an adoption status this version of the tool doesn't
+	// know. A finding about the installation when the pin is of
+	// monitoring-pmm.
 	ProviderPinBelowFloor Code = "ProviderPinBelowFloor"
 )
 
@@ -123,6 +126,11 @@ const (
 	// Blob Storage. v2 won't list them or restore from them; the upgrade
 	// leaves their data in place.
 	AzureBackups Code = "AzureBackups"
+	// GCSBackups (warning): backups of a MongoDB or PostgreSQL database are
+	// kept in Google Cloud Storage. v2 lists them, but can't restore those
+	// engines from Google Cloud Storage yet; the upgrade leaves their data
+	// in place.
+	GCSBackups Code = "GCSBackups"
 	// PMM2Monitoring (blocker, ignorable): the database is monitored by a PMM 2
 	// server, which v2 doesn't support: the PMM server answers so when
 	// assess asks it (GET /v1/version), or else the MonitoringConfig's

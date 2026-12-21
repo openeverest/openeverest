@@ -185,6 +185,10 @@ type Selection struct {
 	Chosen *Release `json:"chosen,omitempty"`
 	// BelowFloor is set when Chosen, a pinned release, is below Floor.
 	BelowFloor bool `json:"belowFloor,omitempty"`
+	// AdoptionStatus is the adoption status of Chosen, a pinned release,
+	// when the Plugin Hub index gives it one this version of the tool
+	// doesn't know.
+	AdoptionStatus string `json:"adoptionStatus,omitempty"`
 	// Reason says why Chosen was chosen, or why there is none.
 	Reason string `json:"reason"`
 	// Candidates lists the releases considered, newest first, down to the
@@ -370,6 +374,9 @@ type evaluation struct {
 	warnings     []string
 	// belowFloor is set for a pinned release below the floor.
 	belowFloor bool
+	// adoptionStatus is the adoption status, unknown to the tool, of a
+	// pinned release.
+	adoptionStatus string
 }
 
 func (ev *evaluation) reject(r Rule, reason string) {
@@ -404,6 +411,7 @@ func (s *selector) selectOne(ctx context.Context, e Extension) Selection {
 				OperatorVersion: ev.candidate.OperatorVersion,
 			}
 			sel.BelowFloor = ev.belowFloor
+			sel.AdoptionStatus = ev.adoptionStatus
 			break
 		}
 	}
@@ -475,11 +483,15 @@ func (s *selector) evaluate(ctx context.Context, e Extension, info extensionInfo
 	switch a := r.Adoption; {
 	case a.Broken():
 		ev.reject(RuleAdoptionStatus, a.String())
-	case a.Unknown():
+	case a.Unknown() && pinned:
+		ev.adoptionStatus = a.Status
 		ev.warnings = append(ev.warnings, fmt.Sprintf(
-			"the Plugin Hub index gives %s %s the adoption status %q, which this version of the tool doesn't know and ignores",
+			"%s %s is pinned although the Plugin Hub index gives it the adoption status %q, which this version of the "+
+				"tool doesn't know; adoption may fail or change the clusters",
 			info.name, r.Version, a.Status,
 		))
+	case a.Unknown():
+		ev.reject(RuleAdoptionStatus, a.String())
 	}
 	if why := s.floors[e].check(r.version); why != "" {
 		if pinned {

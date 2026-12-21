@@ -31,9 +31,11 @@
 //  4. has a bundle for every engine build in use (RuleBuilds);
 //  5. is at or above the adoption-ready floor the tool carries for the
 //     engine (RuleFloor);
-//  6. is not marked broken for adoption in the index (RuleAdoptionStatus,
-//     openeverest/hub#193): the floor protects the releases this tool knows
-//     of, the index the ones that break adoption after it is released.
+//  6. has no adoption status in the index other than ok
+//     (RuleAdoptionStatus, openeverest/hub#193): the floor protects the
+//     releases this tool knows of, the index the ones that break adoption
+//     after it is released. broken is final; a status this tool doesn't
+//     know only keeps the tool from choosing the release by itself.
 //
 // The index provides rules 1, 5 and 6. Rules 2 to 4 need the provider chart: the
 // operator version is the appVersion of the operator chart it bundles, and the
@@ -45,7 +47,7 @@
 // monitored, with rules 1, 5 and 6 only.
 //
 // A pin (--provider <engine>=<version>) replaces "newest" and bypasses the
-// floor only, with a warning: a release the index marks broken for adoption
-// can't be pinned. When nothing qualifies, the result says why for
+// floor and an adoption status this tool doesn't know, with a warning: a
+// release the index marks broken for adoption can't be pinned. When nothing qualifies, the result says why for
 // every release considered and what to do.
 package providers

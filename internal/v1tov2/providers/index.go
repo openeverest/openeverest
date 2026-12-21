@@ -106,9 +106,15 @@ type IndexRelease struct {
 	Adoption *Adoption `json:"adoption,omitempty"`
 }
 
-// AdoptionStatusBroken is the adoption status of a release that must not
-// adopt v1 clusters.
-const AdoptionStatusBroken = "broken"
+// The adoption statuses this version of the tool knows.
+const (
+	// AdoptionStatusOK is the adoption status of a release that may adopt
+	// v1 clusters, as is a release without one.
+	AdoptionStatusOK = "ok"
+	// AdoptionStatusBroken is the adoption status of a release that must
+	// not adopt v1 clusters.
+	AdoptionStatusBroken = "broken"
+)
 
 // Adoption is the adoption field of a release in the Plugin Hub index:
 //
@@ -117,11 +123,15 @@ const AdoptionStatusBroken = "broken"
 //	  reason: Rolls every mongod pod on adoption
 //	  issue: https://github.com/openeverest/provider-percona-server-mongodb/issues/NNN
 //
-// A release whose status is broken is never chosen, pinned or not. Other
-// statuses are for later versions of the tool: this one warns and ignores
-// them. Fields the tool doesn't know are ignored. A value that isn't an
-// object reads as broken, false included, so that a malformed entry never
-// lets a release through, and never fails reading the index.
+// The status is read in lower case, without surrounding spaces. A release
+// without the field, or whose status is ok, may be chosen. A release whose
+// status is broken is never chosen, pinned or not. Any other status is for
+// later versions of the tool: this one doesn't choose such a release by
+// itself, but uses it when pinned, with a warning. Fields the tool doesn't
+// know are ignored. Reading the field never fails reading the index. A
+// value that isn't an object reads as broken, as does an object without a
+// status or with a field that isn't a string, so that a malformed entry
+// never lets a release through; true alone reads as no status.
 type Adoption struct {
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
@@ -156,6 +166,7 @@ func (a *Adoption) UnmarshalJSON(data []byte) error {
 			a.Malformed = true
 		}
 	}
+	a.Status = strings.ToLower(strings.TrimSpace(a.Status))
 	if a.Malformed || a.Status == "" {
 		a.Status, a.Malformed = AdoptionStatusBroken, true
 	}
@@ -163,9 +174,9 @@ func (a *Adoption) UnmarshalJSON(data []byte) error {
 }
 
 // Unknown reports whether the status is one this version of the tool
-// doesn't know, which it ignores.
+// doesn't know: the release is used only when pinned.
 func (a *Adoption) Unknown() bool {
-	return a != nil && a.Status != "" && a.Status != AdoptionStatusBroken
+	return a != nil && a.Status != "" && a.Status != AdoptionStatusOK && a.Status != AdoptionStatusBroken
 }
 
 // Broken reports whether the release must not adopt v1 clusters.
@@ -173,8 +184,21 @@ func (a *Adoption) Broken() bool {
 	return a != nil && a.Status == AdoptionStatusBroken
 }
 
-// String says why the release must not adopt v1 clusters.
+// String says why the release must not adopt v1 clusters, or, for a status
+// the tool doesn't know, why it isn't chosen unless pinned.
 func (a *Adoption) String() string {
+	if a.Unknown() {
+		s := fmt.Sprintf("the Plugin Hub index gives it the adoption status %q, which this version of the tool doesn't know, "+
+			"so the tool uses it only when pinned", a.Status,
+		)
+		if a.Reason != "" {
+			s += ": " + a.Reason
+		}
+		if a.Issue != "" {
+			s += " (" + a.Issue + ")"
+		}
+		return s
+	}
 	if a.Malformed {
 		return "the Plugin Hub index marks it for adoption in a form this tool can't read, so the tool doesn't use it"
 	}

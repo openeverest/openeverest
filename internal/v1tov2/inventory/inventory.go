@@ -71,6 +71,9 @@ type Inventory struct {
 	// DBNamespacesGitOps maps the DB namespaces a GitOps controller applies,
 	// as their metadata shows, to that controller.
 	DBNamespacesGitOps map[string]GitOps `json:"dbNamespacesGitOps,omitempty"`
+	// NamespaceGitOps is the GitOps controller that applies Namespace, as
+	// its metadata shows.
+	NamespaceGitOps *GitOps `json:"namespaceGitOps,omitempty"`
 	// Operators are the Percona operators installed in the DB namespaces,
 	// sorted by namespace, engine and version.
 	Operators []Operator `json:"operators"`
@@ -150,6 +153,13 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 		return nil, err
 	}
 
+	var system corev1.Namespace
+	switch err := c.Get(ctx, client.ObjectKey{Name: namespace}, &system); {
+	case err == nil:
+		inv.NamespaceGitOps = GitOpsOf(&system)
+	case !apierrors.IsNotFound(err):
+		return nil, fmt.Errorf("read namespace %s: %w", namespace, err)
+	}
 	namespaces, err := dbNamespaceObjects(ctx, c)
 	if err != nil {
 		return nil, err

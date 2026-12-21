@@ -16,8 +16,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"slices"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,28 +35,50 @@ import (
 // the cluster's configuration.
 type forwarder func(context.Context, service) (addr string, stop func(), err error)
 
-// forwarder returns the forwarder of env's cluster.
-func (env *Env) forwarder(c client.Reader) forwarder {
-	return func(ctx context.Context, s service) (string, func(), error) {
-		cfg, err := env.app.restConfig(env.Options.kube())
-		if err != nil {
-			return "", nil, err
-		}
-		return env.app.portForward(ctx, cfg, c, s)
+// pmmReach is how the tool reaches PMM servers.
+type pmmReach struct {
+	// ask asks a server its version.
+	ask func(context.Context, pmm.Server) (string, error)
+	// forward forwards a local port to a Service of the cluster.
+	forward forwarder
+	// resolves reports whether host resolves where the tool runs.
+	resolves func(ctx context.Context, host string) bool
+}
+
+// pmmReach returns how the tool reaches the PMM servers of env's cluster,
+// read with c.
+func (env *Env) pmmReach(c client.Reader) pmmReach {
+	return pmmReach{
+		ask: env.app.pmmVersion,
+		forward: func(ctx context.Context, s service) (string, func(), error) {
+			cfg, err := env.app.restConfig(env.Options.kube())
+			if err != nil {
+				return "", nil, err
+			}
+			return env.app.portForward(ctx, cfg, c, s)
+		},
+		resolves: env.app.resolves,
 	}
+}
+
+// resolves reports whether host resolves, within a second.
+func resolves(ctx context.Context, host string) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupHost(ctx, host)
+	return err == nil && len(addrs) > 0
 }
 
 // askPMMServers asks the PMM server of each MonitoringConfig a database of
 // inv uses its version, with the API key of the MonitoringConfig's
 // credentials Secret, and returns the answers by namespace/name of the
 // MonitoringConfig. A server whose URL names a Service of the cluster
-// (<name>.<namespace>.svc…), which resolves only there, is reached through
-// a port-forward to the Service, as kubectl port-forward does. It reads the
-// Secrets and writes nothing, to the cluster or to the servers. A server
-// that doesn't answer gets the reason, which assess reports as a warning.
-func askPMMServers(ctx context.Context, c client.Reader, inv *inventory.Inventory,
-	ask func(context.Context, pmm.Server) (string, error), forward forwarder,
-) map[string]assess.PMMServer {
+// (<name>.<namespace>.svc…), which usually resolves only there, is reached
+// through a port-forward to the Service, as kubectl port-forward does. It
+// reads the Secrets and writes nothing, to the cluster or to the servers. A
+// server that doesn't answer gets the reason, which assess reports as a
+// warning.
+func askPMMServers(ctx context.Context, c client.Reader, inv *inventory.Inventory, reach pmmReach) map[string]assess.PMMServer {
 	out := make(map[string]assess.PMMServer)
 	for i := range inv.MonitoringConfigs {
 		mc := &inv.MonitoringConfigs[i]
@@ -67,7 +92,7 @@ func askPMMServers(ctx context.Context, c client.Reader, inv *inventory.Inventor
 			out[mc.Key()] = assess.PMMServer{Error: err.Error()}
 			continue
 		}
-		v, err := askPMMServer(ctx, pmm.Server{URL: mc.URL, APIKey: key, VerifyTLS: mc.VerifyTLS}, ask, forward)
+		v, err := reach.version(ctx, pmm.Server{URL: mc.URL, APIKey: key, VerifyTLS: mc.VerifyTLS})
 		if err != nil {
 			out[mc.Key()] = assess.PMMServer{Error: err.Error()}
 			continue
@@ -77,22 +102,29 @@ func askPMMServers(ctx context.Context, c client.Reader, inv *inventory.Inventor
 	return out
 }
 
-// askPMMServer asks s its version, through a port-forward when its URL
-// names a Service of the cluster.
-func askPMMServer(ctx context.Context, s pmm.Server,
-	ask func(context.Context, pmm.Server) (string, error), forward forwarder,
-) (string, error) {
+// pmmDeadline bounds reaching a server, the port-forward included.
+const pmmDeadline = 2 * pmm.Timeout
+
+// version asks s its version, within pmmDeadline. When its URL names a
+// Service of the cluster that doesn't resolve here, it asks through a
+// port-forward to the Service, unless the cluster has no such Service.
+func (r pmmReach) version(ctx context.Context, s pmm.Server) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, pmmDeadline)
+	defer cancel()
 	svc, ok := serviceOf(s.URL)
-	if !ok {
-		return ask(ctx, s)
+	if !ok || r.resolves(ctx, svc.host) {
+		return r.ask(ctx, s)
 	}
-	addr, stop, err := forward(ctx, svc)
-	if err != nil {
-		return "", fmt.Errorf("reach %s, in the cluster: %w", s.URL, err)
+	addr, stop, err := r.forward(ctx, svc)
+	switch {
+	case errors.Is(err, errNoService):
+		return r.ask(ctx, s) // a name like a Service's, of another cluster
+	case err != nil:
+		return "", fmt.Errorf("reach %s, in the cluster: %w", pmm.Redact(s.URL), err)
 	}
 	defer stop()
 	s.Address = addr
-	return ask(ctx, s)
+	return r.ask(ctx, s)
 }
 
 // pmmAPIKey reads the API key of the PMM server of mc.

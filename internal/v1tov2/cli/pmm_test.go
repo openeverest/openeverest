@@ -17,11 +17,13 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -143,7 +145,8 @@ func TestAssessAsksThePMMServer(t *testing.T) {
 			a.restConfig = func(kube.Options) (*rest.Config, error) { return &rest.Config{}, nil }
 			if tc.forwardTo != "" {
 				a.portForward = func(_ context.Context, _ *rest.Config, _ client.Reader, s service) (string, func(), error) {
-					assert.Equal(t, service{Namespace: "pmm", Name: "monitoring-service", Port: 80}, s)
+					want := service{Namespace: "pmm", Name: "monitoring-service", Port: 80, host: "monitoring-service.pmm.svc.cluster.local"}
+					assert.Equal(t, want, s)
 					return tc.forwardTo, func() {}, nil
 				}
 			}
@@ -195,27 +198,30 @@ func TestAskPMMServers(t *testing.T) {
 	}
 
 	c, inv := discover(t, monitoredPXC(t, "https://pmm.example.com/", true))
-	got := askPMMServers(t.Context(), c, inv, ask, noForward)
+	got := askPMMServers(t.Context(), c, inv, pmmReach{ask: ask, forward: noForward, resolves: neverResolves})
 	assert.Equal(t, map[string]assess.PMMServer{"everest/mig-pmm": {Version: "3.4.1"}}, got)
 	assert.Equal(t, []pmm.Server{{URL: "https://pmm.example.com/", APIKey: "placeholder", VerifyTLS: true}}, asked)
 
 	asked = nil
 	c, inv = discover(t, monitoredPXC(t, "https://pmm.example.com", false))
-	got = askPMMServers(t.Context(), c, inv, ask, noForward)
+	got = askPMMServers(t.Context(), c, inv, pmmReach{ask: ask, forward: noForward, resolves: neverResolves})
 	noKey := assess.PMMServer{Error: "the Secret of the PMM server's API key, everest/mig-pmm, has no apiKey"}
 	assert.Equal(t, map[string]assess.PMMServer{"everest/mig-pmm": noKey}, got)
 	assert.Empty(t, asked, "no server is asked without an API key")
 
 	c, inv = discover(t, v1test.Installation(t))
-	assert.Empty(t, askPMMServers(t.Context(), c, inv, ask, noForward), "a MonitoringConfig no database uses isn't asked")
+	assert.Empty(t, askPMMServers(t.Context(), c, inv, pmmReach{ask: ask, forward: noForward, resolves: neverResolves}), "a MonitoringConfig no database uses isn't asked")
 	assert.Empty(t, asked)
 
 	objs := monitoredPXC(t, "https://pmm.example.com", true)
 	objs = objs[:len(objs)-1]
 	c, inv = discover(t, objs)
 	noSecret := assess.PMMServer{Error: "the Secret of the PMM server's API key, everest/mig-pmm, doesn't exist"}
-	assert.Equal(t, map[string]assess.PMMServer{"everest/mig-pmm": noSecret}, askPMMServers(t.Context(), c, inv, ask, noForward))
+	assert.Equal(t, map[string]assess.PMMServer{"everest/mig-pmm": noSecret}, askPMMServers(t.Context(), c, inv, pmmReach{ask: ask, forward: noForward, resolves: neverResolves}))
 }
+
+// neverResolves resolves no host name.
+func neverResolves(context.Context, string) bool { return false }
 
 // noForward is the forwarder of tests whose PMM servers are outside the
 // cluster.
@@ -226,19 +232,31 @@ func noForward(context.Context, service) (string, func(), error) {
 func TestServiceOf(t *testing.T) {
 	t.Parallel()
 
+	svc := func(ns, name string, port int32, host string) service {
+		return service{Namespace: ns, Name: name, Port: port, host: host}
+	}
 	testCases := map[string]struct {
 		want service
 		ok   bool
 	}{
-		"https://monitoring-service.pmm.svc.cluster.local": {want: service{Namespace: "pmm", Name: "monitoring-service", Port: 443}, ok: true},
-		"https://monitoring-service.pmm.svc":               {want: service{Namespace: "pmm", Name: "monitoring-service", Port: 443}, ok: true},
-		"http://pmm.monitoring.svc.k8s.example:8080/":      {want: service{Namespace: "monitoring", Name: "pmm", Port: 8080}, ok: true},
-		"http://pmm.monitoring.svc.cluster.local.":         {want: service{Namespace: "monitoring", Name: "pmm", Port: 80}, ok: true},
-		"https://pmm.example.com":                          {},
-		"https://10.0.0.1":                                 {},
-		"https://pmm.svc":                                  {},
-		"https://monitoring-service.pmm":                   {},
-		"://":                                              {},
+		"https://monitoring-service.pmm.svc.cluster.local": {
+			want: svc("pmm", "monitoring-service", 443, "monitoring-service.pmm.svc.cluster.local"), ok: true,
+		},
+		"https://monitoring-service.pmm.svc": {want: svc("pmm", "monitoring-service", 443, "monitoring-service.pmm.svc"), ok: true},
+		"http://pmm.monitoring.svc.k8s.example:8080/": {
+			want: svc("monitoring", "pmm", 8080, "pmm.monitoring.svc.k8s.example"), ok: true,
+		},
+		"http://PMM.Monitoring.svc.cluster.local.": {want: svc("monitoring", "pmm", 80, "pmm.monitoring.svc.cluster.local"), ok: true},
+		"https://pmm.example.com":                  {},
+		"https://10.0.0.1":                         {},
+		"https://pmm.svc":                          {},
+		"https://monitoring-service.pmm":           {},
+		"https://1pmm.monitoring.svc":              {},
+		"https://pmm.mon_itoring.svc":              {},
+		"https://pmm.monitoring.svc.ex_ample.com":  {},
+		"ftp://pmm.monitoring.svc":                 {},
+		"https://pmm.monitoring.svc:http":          {},
+		"://":                                      {},
 	}
 	for raw, tc := range testCases {
 		t.Run(raw, func(t *testing.T) {
@@ -332,15 +350,78 @@ func TestAskPMMServerInTheCluster(t *testing.T) {
 	srv := pmmVersionServer(t, "3.5.0")
 	stopped := false
 	forward := func(_ context.Context, s service) (string, func(), error) {
-		assert.Equal(t, service{Namespace: "pmm", Name: "monitoring-service", Port: 80}, s)
+		assert.Equal(t, service{Namespace: "pmm", Name: "monitoring-service", Port: 80, host: "monitoring-service.pmm.svc.cluster.local"}, s)
 		return strings.TrimPrefix(srv.URL, "http://"), func() { stopped = true }, nil
 	}
 	s := pmm.Server{URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: "placeholder"}
-	got, err := askPMMServer(t.Context(), s, pmm.Version, forward)
+	got, err := pmmReach{ask: pmm.Version, forward: forward, resolves: neverResolves}.version(t.Context(), s)
 	require.NoError(t, err)
 	assert.Equal(t, "3.5.0", got)
 	assert.True(t, stopped, "the port-forward is stopped")
 
-	_, err = askPMMServer(t.Context(), s, pmm.Version, noForward)
+	_, err = pmmReach{ask: pmm.Version, forward: noForward, resolves: neverResolves}.version(t.Context(), s)
 	require.EqualError(t, err, "reach http://monitoring-service.pmm.svc.cluster.local, in the cluster: no port-forward in this test")
+
+	withPassword := pmm.Server{URL: "http://admin:s3cret@monitoring-service.pmm.svc", APIKey: "placeholder"} //nolint:gosec // a test URL
+	_, err = pmmReach{ask: pmm.Version, forward: noForward, resolves: neverResolves}.version(t.Context(), withPassword)
+	require.EqualError(t, err, "reach http://admin:xxxxx@monitoring-service.pmm.svc, in the cluster: no port-forward in this test")
+}
+
+// TestAskPMMServerDirectly asks a server whose URL looks like a Service's
+// directly, when the name resolves where the tool runs, as in a Pod, or when
+// the cluster has no such Service.
+func TestAskPMMServerDirectly(t *testing.T) {
+	t.Parallel()
+
+	s := pmm.Server{URL: "https://monitoring-service.pmm.svc.cluster.local", APIKey: "placeholder"}
+	var asked []pmm.Server
+	ask := func(_ context.Context, s pmm.Server) (string, error) {
+		asked = append(asked, s)
+		return "3.5.0", nil
+	}
+	resolvesIt := func(_ context.Context, host string) bool {
+		assert.Equal(t, "monitoring-service.pmm.svc.cluster.local", host)
+		return true
+	}
+	forwarded := false
+	forward := func(context.Context, service) (string, func(), error) {
+		forwarded = true
+		return "", nil, fmt.Errorf("%w pmm/monitoring-service", errNoService)
+	}
+
+	_, err := pmmReach{ask: ask, forward: forward, resolves: resolvesIt}.version(t.Context(), s)
+	require.NoError(t, err)
+	assert.False(t, forwarded, "a name that resolves is asked directly")
+
+	_, err = pmmReach{ask: ask, forward: forward, resolves: neverResolves}.version(t.Context(), s)
+	require.NoError(t, err)
+	assert.True(t, forwarded)
+	assert.Equal(t, []pmm.Server{s, s}, asked, "both asked directly, without an Address")
+}
+
+// TestAskPMMServerGivesUp bounds the port-forward and the request with
+// pmmDeadline.
+func TestAskPMMServerGivesUp(t *testing.T) {
+	t.Parallel()
+
+	s := pmm.Server{URL: "https://monitoring-service.pmm.svc", APIKey: "placeholder"}
+	start := time.Now()
+	forward := func(ctx context.Context, _ service) (string, func(), error) {
+		deadline, ok := ctx.Deadline()
+		require.True(t, ok, "the port-forward has a deadline")
+		assert.WithinDuration(t, start.Add(pmmDeadline), deadline, time.Second)
+		return "", nil, errors.New("hangs")
+	}
+	_, err := pmmReach{ask: pmm.Version, forward: forward, resolves: neverResolves}.version(t.Context(), s)
+	require.ErrorContains(t, err, "hangs")
+
+	// A deadline of the caller's that comes first holds.
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	hang := func(ctx context.Context, _ service) (string, func(), error) {
+		<-ctx.Done()
+		return "", nil, ctx.Err()
+	}
+	_, err = pmmReach{ask: pmm.Version, forward: hang, resolves: neverResolves}.version(ctx, s)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

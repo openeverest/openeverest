@@ -16,6 +16,7 @@ package assess
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -51,7 +52,9 @@ const (
 	remedyAzureBackupStorage = "In v1, point the backup schedules and point-in-time recovery that write to it at S3 storage, or remove " +
 		"those schedules and turn point-in-time recovery off, then run assess again."
 	remedyAzureBackups = "To have a backup that v2 can restore, take a new backup of the database to S3 storage in v1 before upgrading."
-	remedyGCSStorage   = "In v1, point the backup schedules and point-in-time recovery that write to it at Amazon S3 or " +
+	remedyGCSBackups   = "To have a backup that v2 can restore, take a new backup of the database to Amazon S3 or another " +
+		"S3-compatible storage in v1 before upgrading."
+	remedyGCSStorage = "In v1, point the backup schedules and point-in-time recovery that write to it at Amazon S3 or " +
 		"another S3-compatible storage, or remove those schedules and turn point-in-time recovery off, then run assess " +
 		"again. Backups already in Google Cloud Storage stay there."
 	remedyPMM2Monitoring = "Upgrade the PMM server to PMM 3 and wait until v1 reports its new version in the MonitoringConfig's " +
@@ -168,6 +171,35 @@ func engineName(e inventory.Engine) string {
 	default:
 		return string(e)
 	}
+}
+
+// checkGCSBackups warns about the backups of a MongoDB or PostgreSQL
+// database kept in Google Cloud Storage: v2 lists them, but can't restore
+// those engines from there yet.
+func checkGCSBackups(in *Input, db *inventory.Database) []Finding {
+	if db.Engine != inventory.EnginePSMDB && db.Engine != inventory.EnginePostgreSQL {
+		return nil
+	}
+	byStorage := keptBackups(in.Inventory, db)
+	var out []Finding
+	for _, name := range slices.Sorted(maps.Keys(byStorage)) {
+		bs := backupStorage(in.Inventory, db.Namespace, name)
+		if bs == nil || !bs.GCS() {
+			continue
+		}
+		backups := byStorage[name]
+		are, them, their := "are", "them", "Their"
+		if len(backups) == 1 {
+			are, them, their = "is", "it", "Its"
+		}
+		msg := fmt.Sprintf("%s of the database (%s) %s kept in BackupStorage %s, which is Google Cloud Storage. v2 lists %s, "+
+			"but can't restore a %s database from Google Cloud Storage yet. %s data stays in the bucket %s: the upgrade "+
+			"doesn't touch it.",
+			plural(len(backups), "backup"), listNames(backups), are, name, them, engineName(db.Engine), their, bs.Bucket,
+		)
+		out = append(out, warning(GCSBackups, msg, remedyGCSBackups))
+	}
+	return out
 }
 
 // checkAzureBackups warns about the database's backups kept in Azure

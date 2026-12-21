@@ -19,12 +19,15 @@ import (
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 )
 
 // The GitOps controllers whose marks GitOpsOf recognises.
 const (
 	GitOpsArgoCD = "Argo CD"
 	GitOpsFlux   = "Flux"
+	GitOpsFleet  = "Rancher Fleet"
 )
 
 const (
@@ -45,40 +48,91 @@ const (
 //nolint:gochecknoglobals // a table of constants
 var fluxPrefixes = []string{"kustomize.toolkit.fluxcd.io/", "helm.toolkit.fluxcd.io/"}
 
+// fleetPrefixes are the prefixes of the labels and annotations Rancher
+// Fleet sets on what it deploys, such as objectset.rio.cattle.io/hash.
+//
+//nolint:gochecknoglobals // a table of constants
+var fleetPrefixes = []string{"objectset.rio.cattle.io/", "fleet.cattle.io/"}
+
 // GitOps is a GitOps controller that applies an object, as the object's
 // metadata shows.
 type GitOps struct {
-	// Manager is GitOpsArgoCD or GitOpsFlux.
+	// Manager is GitOpsArgoCD, GitOpsFlux or GitOpsFleet.
 	Manager string `json:"manager"`
 	// Mark is the label or annotation that shows it, e.g. "annotation
 	// argocd.argoproj.io/tracking-id".
 	Mark string `json:"mark"`
+	// Object is, for a Helm release, the object of its manifest that
+	// carries Mark, e.g. "Deployment everest-server".
+	Object string `json:"object,omitempty"`
 }
 
 // GitOpsOf returns the GitOps controller that applies the object of meta, or
-// nil when its metadata shows none. Only Argo CD and Flux are recognised:
-// they keep reapplying what is in Git, while kubectl apply and Helm don't.
+// nil when its metadata shows none. Only Argo CD, Flux and Rancher Fleet
+// are recognised: they keep reapplying what is in Git, while kubectl apply
+// and Helm don't.
 func GitOpsOf(meta metav1.Object) *GitOps {
 	if meta == nil {
 		return nil
 	}
-	annotations, labels := meta.GetAnnotations(), meta.GetLabels()
-	if k := keyWithPrefix(annotations, argoCDPrefix); k != "" {
-		return &GitOps{Manager: GitOpsArgoCD, Mark: "annotation " + k}
+	if g := gitOpsMarkOf(meta.GetLabels(), meta.GetAnnotations()); g != nil {
+		return g
 	}
-	if k := keyWithPrefix(labels, argoCDPrefix); k != "" {
-		return &GitOps{Manager: GitOpsArgoCD, Mark: "label " + k}
-	}
-	if k := keyWithPrefix(labels, fluxPrefixes...); k != "" {
-		return &GitOps{Manager: GitOpsFlux, Mark: "label " + k}
-	}
-	if k := keyWithPrefix(annotations, fluxPrefixes...); k != "" {
-		return &GitOps{Manager: GitOpsFlux, Mark: "annotation " + k}
-	}
+	labels, annotations := meta.GetLabels(), meta.GetAnnotations()
 	if labels[argoCDTrackingLabel] != "" && annotations[helmReleaseAnnotation] == "" {
-		return &GitOps{Manager: GitOpsArgoCD, Mark: "label " + argoCDTrackingLabel + "=" + labels[argoCDTrackingLabel]}
+		return &GitOps{
+			Manager: GitOpsArgoCD,
+			Mark: "label " + argoCDTrackingLabel + "=" + labels[argoCDTrackingLabel] + ", which Argo CD tracks by default " +
+				"and other tools set too",
+		}
 	}
 	return nil
+}
+
+// gitOpsMarkOf returns the GitOps controller whose own labels or
+// annotations are among labels and annotations, or nil.
+func gitOpsMarkOf(labels, annotations map[string]string) *GitOps {
+	for _, m := range []struct {
+		manager  string
+		prefixes []string
+	}{
+		{GitOpsArgoCD, []string{argoCDPrefix}},
+		{GitOpsFlux, fluxPrefixes},
+		{GitOpsFleet, fleetPrefixes},
+	} {
+		if k := keyWithPrefix(annotations, m.prefixes...); k != "" {
+			return &GitOps{Manager: m.manager, Mark: "annotation " + k}
+		}
+		if k := keyWithPrefix(labels, m.prefixes...); k != "" {
+			return &GitOps{Manager: m.manager, Mark: "label " + k}
+		}
+	}
+	return nil
+}
+
+// gitOpsOfManifest returns the GitOps controller that applies the Helm
+// release whose manifest is manifest, as the labels or annotations it sets
+// on what it renders show: Flux's helm-controller and Fleet install charts
+// with Helm, and add their marks with a post-renderer, which Helm stores in
+// the manifest. Only their own marks count: the manifest has none of the
+// annotations Helm adds as it installs, so the objects' instance labels tell
+// nothing.
+func gitOpsOfManifest(manifest string) *GitOps {
+	dec := utilyaml.NewYAMLOrJSONDecoder(strings.NewReader(manifest), 4096)
+	for {
+		var obj map[string]any
+		if err := dec.Decode(&obj); err != nil {
+			return nil // the end of the manifest, or what isn't an object
+		}
+		if obj == nil {
+			continue
+		}
+		u := unstructured.Unstructured{Object: obj}
+		if g := gitOpsMarkOf(u.GetLabels(), u.GetAnnotations()); g != nil {
+			g.Object = u.GetKind() + " " + u.GetName()
+			return g
+		}
+	}
 }
 
 // keyWithPrefix returns the first key of m, in order, with one of prefixes,

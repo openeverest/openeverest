@@ -374,8 +374,28 @@ func TestProviderChecks(t *testing.T) {
 				"(https://github.com/openeverest/provider-percona-postgresql/issues/152).",
 			remedy: "No release of provider-percona-postgresql has the fixes adoption needs yet: adoption must not create a postgres " +
 				"schema that shadows public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152). " +
-				"Wait for one, and for a version of this tool that accepts it. To migrate with a release that isn't adoption-ready " +
-				"anyway, pin it with --provider postgresql=<version>",
+				"Wait for one, and for a version of this tool that accepts it. To migrate anyway with a release that isn't " +
+				"adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the newest that runs on OpenEverest 2.0.0-alpha.2 " +
+				"(--provider postgresql=0.8.0).",
+		},
+		{
+			name:    "today, pinning provider-percona-postgresql 0.8.0",
+			objects: installation,
+			selection: selection{
+				today: true,
+				pins:  map[providers.Extension]string{providers.PostgreSQL: "0.8.0"},
+			},
+			want: []found{
+				{"engine postgresql", ProviderPinBelowFloor, Warning},
+				{psmdbEngine, NoProviderRelease, Blocker},
+				{psmdb, ResourcesBelowProviderMinimum, Blocker},
+			},
+			code: ProviderPinBelowFloor,
+			message: "provider-percona-postgresql 0.8.0, pinned with --provider postgresql=0.8.0, is below the adoption-ready " +
+				"floor: no release has the fixes adoption needs yet: adoption must not create a postgres schema that shadows " +
+				"public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152).",
+			remedy: "drop the pin. Adoption with it may fail or change the databases. With 0.8.0, adoption creates a schema named " +
+				"postgres in each database",
 		},
 		{
 			name:    "today, but for provider-percona-postgresql#152",

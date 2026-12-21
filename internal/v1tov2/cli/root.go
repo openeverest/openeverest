@@ -164,6 +164,8 @@ type app struct {
 	pmmVersion func(context.Context, pmm.Server) (string, error)
 	// portForward forwards a local port to a Service of the cluster.
 	portForward func(context.Context, *rest.Config, client.Reader, service) (string, func(), error)
+	// resolves reports whether a host name resolves.
+	resolves func(context.Context, string) bool
 }
 
 func newApp() *app {
@@ -180,6 +182,7 @@ func newApp() *app {
 		pull:        pullChart,
 		pmmVersion:  pmm.Version,
 		portForward: portForward,
+		resolves:    resolves,
 	}
 }
 

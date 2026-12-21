@@ -48,7 +48,7 @@ func TestGitOpsOf(t *testing.T) {
 		{
 			name:   "Argo CD's default tracking label",
 			labels: map[string]string{"app.kubernetes.io/instance": "dbs"},
-			want:   &GitOps{Manager: GitOpsArgoCD, Mark: "label app.kubernetes.io/instance=dbs"},
+			want:   &GitOps{Manager: GitOpsArgoCD, Mark: "label app.kubernetes.io/instance=dbs, which Argo CD tracks by default and other tools set too"},
 		},
 		{
 			name:        "Helm's instance label",
@@ -64,6 +64,22 @@ func TestGitOpsOf(t *testing.T) {
 			name:   "Flux's HelmRelease",
 			labels: map[string]string{"helm.toolkit.fluxcd.io/name": "dbs"},
 			want:   &GitOps{Manager: GitOpsFlux, Mark: "label helm.toolkit.fluxcd.io/name"},
+		},
+		{
+			name:        "Flux, by annotation",
+			annotations: map[string]string{"kustomize.toolkit.fluxcd.io/checksum": "x"},
+			want:        &GitOps{Manager: GitOpsFlux, Mark: "annotation kustomize.toolkit.fluxcd.io/checksum"},
+		},
+		{
+			name:        "Rancher Fleet",
+			annotations: map[string]string{"objectset.rio.cattle.io/id": "default-dbs"},
+			labels:      map[string]string{"objectset.rio.cattle.io/hash": "0123"},
+			want:        &GitOps{Manager: GitOpsFleet, Mark: "annotation objectset.rio.cattle.io/id"},
+		},
+		{
+			name:   "Rancher Fleet, by its own label",
+			labels: map[string]string{"fleet.cattle.io/bundle-name": "dbs"},
+			want:   &GitOps{Manager: GitOpsFleet, Mark: "label fleet.cattle.io/bundle-name"},
 		},
 		{
 			name:        "kubectl apply",
@@ -91,12 +107,15 @@ func TestBackupStorageGCS(t *testing.T) {
 		bs   BackupStorage
 		want bool
 	}{
-		"GCS":             {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://storage.googleapis.com"}, want: true},
-		"GCS, upper case": {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://Storage.GoogleAPIs.com/"}, want: true},
-		"Amazon S3":       {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://s3.us-east-2.amazonaws.com"}},
-		"no endpoint":     {bs: BackupStorage{Type: BackupStorageTypeS3}},
-		"Azure":           {bs: BackupStorage{Type: BackupStorageTypeAzure, EndpointURL: "https://storage.googleapis.com"}},
-		"not a URL":       {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "::"}},
+		"GCS":                    {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://storage.googleapis.com"}, want: true},
+		"GCS, upper case":        {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://Storage.GoogleAPIs.com/"}, want: true},
+		"Amazon S3":              {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://s3.us-east-2.amazonaws.com"}},
+		"no endpoint":            {bs: BackupStorage{Type: BackupStorageTypeS3}},
+		"Azure":                  {bs: BackupStorage{Type: BackupStorageTypeAzure, EndpointURL: "https://storage.googleapis.com"}},
+		"not a URL":              {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "::"}},
+		"GCS, without a scheme":  {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "storage.googleapis.com"}, want: true},
+		"GCS, with a port":       {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://storage.googleapis.com:443"}, want: true},
+		"a host that ends alike": {bs: BackupStorage{Type: BackupStorageTypeS3, EndpointURL: "https://evilstorage.googleapis.com.example"}},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -116,6 +135,8 @@ func TestDiscoverGitOpsAndPMMSettings(t *testing.T) {
 		switch {
 		case o.GetName() == dbNamespace && o.GetNamespace() == "":
 			o.SetLabels(map[string]string{DBNamespaceLabel: DBNamespaceLabelValue, "kustomize.toolkit.fluxcd.io/name": "ns"})
+		case o.GetName() == systemNamespace && o.GetNamespace() == "":
+			o.SetAnnotations(map[string]string{"argocd.argoproj.io/tracking-id": "everest:/Namespace:everest-system"})
 		case o.GetName() == "mig-pxc" && o.GetObjectKind().GroupVersionKind().Kind == "DatabaseCluster",
 			o.GetName() == "mig-s3":
 			o.SetAnnotations(map[string]string{"argocd.argoproj.io/tracking-id": "dbs:x"})
@@ -123,12 +144,16 @@ func TestDiscoverGitOpsAndPMMSettings(t *testing.T) {
 			u, ok := o.(*unstructured.Unstructured)
 			require.True(t, ok)
 			require.NoError(t, unstructured.SetNestedField(u.Object, false, "spec", "verifyTLS"))
+			require.NoError(t, unstructured.SetNestedField(u.Object, "https://admin:s3cret@pmm.example.com", "spec", "pmm", "url"))
 		}
 	}
 	inv, err := Discover(t.Context(), v1test.NewClient(t, servedKinds(), objs...), systemNamespace, releaseName)
 	require.NoError(t, err)
 
 	argo := &GitOps{Manager: GitOpsArgoCD, Mark: "annotation argocd.argoproj.io/tracking-id"}
+	assert.Equal(t, argo, inv.NamespaceGitOps)
+	require.NotNil(t, inv.Release)
+	assert.Nil(t, inv.Release.GitOps, "Helm installed it")
 	assert.Equal(t, map[string]GitOps{dbNamespace: {Manager: GitOpsFlux, Mark: "label kustomize.toolkit.fluxcd.io/name"}}, inv.DBNamespacesGitOps)
 	for _, db := range inv.Databases {
 		if db.Name == "mig-pxc" {
@@ -144,5 +169,69 @@ func TestDiscoverGitOpsAndPMMSettings(t *testing.T) {
 	assert.Nil(t, mc.GitOps)
 	assert.False(t, mc.VerifyTLS)
 	assert.Equal(t, "mig-pmm", mc.CredentialsSecretName)
+	assert.Equal(t, "https://admin:xxxxx@pmm.example.com", mc.URL, "the URL's password is redacted")
 	assert.Equal(t, "everest/mig-pmm", mc.Key())
+
+	// spec.verifyTLS defaults to true, as in v1's CRD.
+	objs = v1test.Installation(t)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "MonitoringConfig" {
+			unstructured.RemoveNestedField(u.Object, "spec", "verifyTLS")
+		}
+	}
+	inv, err = Discover(t.Context(), v1test.NewClient(t, servedKinds(), objs...), systemNamespace, releaseName)
+	require.NoError(t, err)
+	require.Len(t, inv.MonitoringConfigs, 1)
+	assert.True(t, inv.MonitoringConfigs[0].VerifyTLS, "verifyTLS unset")
+	assert.Nil(t, inv.NamespaceGitOps)
+}
+
+func TestGitOpsOfManifest(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		manifest string
+		want     *GitOps
+	}{
+		"Helm alone": {manifest: `---
+# Source: everest/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: everest-server
+  labels:
+    app.kubernetes.io/instance: everest
+`},
+		"Flux's helm-controller": {
+			manifest: `---
+# Source: everest/templates/sa.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: everest
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: everest-server
+  labels:
+    helm.toolkit.fluxcd.io/name: everest
+    helm.toolkit.fluxcd.io/namespace: flux-system
+`,
+			want: &GitOps{Manager: GitOpsFlux, Mark: "label helm.toolkit.fluxcd.io/name", Object: "Deployment everest-server"},
+		},
+		"Rancher Fleet": {
+			manifest: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\n  annotations:\n    objectset.rio.cattle.io/id: default-everest\n",
+			want:     &GitOps{Manager: GitOpsFleet, Mark: "annotation objectset.rio.cattle.io/id", Object: "ConfigMap c"},
+		},
+		"empty":               {},
+		"not YAML":            {manifest: "\t: ["},
+		"comments, no object": {manifest: "# Source: x\n---\n"},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, gitOpsOfManifest(tc.manifest))
+		})
+	}
 }

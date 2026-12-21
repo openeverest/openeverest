@@ -76,7 +76,10 @@ var wantHeldBack = map[inventory.Engine]string{
 
 // wantPinned holds, per engine, the release a user may pin with --provider
 // although it is below the adoption floor, taking the risk the
-// ProviderPinBelowFloor warning gives.
+// ProviderPinBelowFloor warning gives. PostgreSQL 0.8.0 is held back by the
+// tool's floor, not by a mark in the Plugin Hub index, which no pin
+// overrides: on pull requests the index is pinned, so this holds; at night
+// the live index is read, and the test skips a release it marks.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
 var wantPinned = map[inventory.Engine]string{
@@ -226,6 +229,11 @@ func TestAssess(t *testing.T) {
 		writeArtifact(t, "assess.json", pinned.Stdout)
 		p := &assess.Assessment{}
 		require.NoError(t, pinned.DecodeJSON(p), pinned.String())
+		if marked := heldBackByHub(p, wantPinned); len(marked) > 0 && cfg.Index == "" {
+			t.Skipf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
+				"pin another release in wantPinned", strings.Join(marked, ", "),
+			)
+		}
 
 		chosen := maps.Clone(wantChosen)
 		maps.Copy(chosen, wantPinned)
@@ -281,6 +289,29 @@ func TestAssessBlocksPausedDatabase(t *testing.T) {
 	assert.True(t, paused.Blocked)
 	assert.Contains(t, codes(paused.Findings), assess.Paused)
 	assert.NotContains(t, codes(paused.Findings), assess.NotReady, "Paused replaces NotReady")
+}
+
+// heldBackByHub returns the releases of pins, as "<engine> <version>", that
+// the Plugin Hub index holds back from adoption.
+func heldBackByHub(a *assess.Assessment, pins map[inventory.Engine]string) []string {
+	var out []string
+	if a.Providers == nil {
+		return nil
+	}
+	for _, s := range a.Providers.Selections {
+		version, ok := pins[inventory.Engine(s.Extension)]
+		if !ok || s.Chosen != nil {
+			continue
+		}
+		for _, c := range s.Candidates {
+			if c.Version == version && slices.ContainsFunc(c.Rejections, func(r providers.Rejection) bool {
+				return r.Rule == providers.RuleAdoptionStatus
+			}) {
+				out = append(out, string(s.Extension)+" "+version)
+			}
+		}
+	}
+	return out
 }
 
 // checkProviders checks that assess chose, per engine, the provider

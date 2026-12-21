@@ -59,11 +59,25 @@ const GCSHost = "storage.googleapis.com"
 // GCS reports whether the storage is Google Cloud Storage: S3 storage whose
 // endpoint is GCSHost.
 func (bs *BackupStorage) GCS() bool {
-	if bs.Type != BackupStorageTypeS3 || bs.EndpointURL == "" {
-		return false
+	return bs.Type == BackupStorageTypeS3 && EndpointHost(bs.EndpointURL) == GCSHost
+}
+
+// EndpointHost returns the host of a storage endpoint, in lower case and
+// without its port, or "". An endpoint without a scheme, which v1's API
+// refuses but a manifest applied with kubectl may have, is read as HTTPS.
+func EndpointHost(endpoint string) string {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return ""
 	}
-	u, err := url.Parse(bs.EndpointURL)
-	return err == nil && strings.EqualFold(u.Hostname(), GCSHost)
+	if !strings.Contains(endpoint, "://") {
+		endpoint = "https://" + endpoint
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 }
 
 // MonitoringConfig is a v1 MonitoringConfig: a PMM server the databases of
@@ -73,7 +87,8 @@ type MonitoringConfig struct {
 	Name      string `json:"name"`
 	// Type is spec.type, always pmm.
 	Type string `json:"type"`
-	// URL is spec.pmm.url, the PMM server's.
+	// URL is spec.pmm.url, the PMM server's, without the password it may
+	// hold: reports show it, and the API key is what the tool sends.
 	URL string `json:"url"`
 	// PMMServerVersion is status.pmmServerVersion, the version of the PMM
 	// server v1 last read, e.g. 3.4.1. It is "" when v1 couldn't reach the
@@ -156,7 +171,7 @@ func monitoringConfigs(ctx context.Context, c client.Reader, namespace string) (
 			Namespace:             u.GetNamespace(),
 			Name:                  u.GetName(),
 			Type:                  v1.Spec.Type,
-			URL:                   v1.Spec.PMM.URL,
+			URL:                   withoutPassword(v1.Spec.PMM.URL),
 			PMMServerVersion:      v1.Status.PMMServerVersion,
 			CredentialsSecretName: v1.Spec.CredentialsSecretName,
 			VerifyTLS:             v1.Spec.VerifyTLS == nil || *v1.Spec.VerifyTLS,
@@ -187,4 +202,13 @@ func listAs[V, T any](
 		out = append(out, newT(u, &v))
 	}
 	return out, nil
+}
+
+// withoutPassword returns rawURL with the password it may hold redacted.
+func withoutPassword(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User == nil {
+		return rawURL
+	}
+	return u.Redacted()
 }

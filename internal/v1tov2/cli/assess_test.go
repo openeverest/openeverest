@@ -123,6 +123,7 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (string, func(), error) {
 		return "", nil, errors.New("no port-forward in this test")
 	}
+	a.resolves = func(context.Context, string) bool { return false }
 	return a
 }
 

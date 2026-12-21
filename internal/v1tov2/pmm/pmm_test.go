@@ -179,3 +179,57 @@ func TestNewClient(t *testing.T) {
 	}
 	assert.LessOrEqual(t, Timeout, 10*time.Second, "a short timeout")
 }
+
+func TestVersionShowsNoSecret(t *testing.T) {
+	t.Parallel()
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The API key is right, and the server fails all the same.
+		assert.Equal(t, "Bearer "+apiKey, r.Header.Get("Authorization"))
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	t.Cleanup(failing.Close)
+
+	_, err := Version(t.Context(), Server{URL: failing.URL, APIKey: apiKey})
+	require.ErrorContains(t, err, "500 Internal Server Error")
+	assert.NotContains(t, err.Error(), apiKey)
+
+	withPassword := strings.Replace(failing.URL, "http://", "http://admin:s3cret@", 1)
+	_, err = Version(t.Context(), Server{URL: withPassword, APIKey: apiKey})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "s3cret", "the URL's password is redacted")
+	assert.Contains(t, err.Error(), "admin:xxxxx@")
+
+	assert.Equal(t, "https://pmm.example.com", Redact("https://pmm.example.com"))
+	assert.Equal(t, "https://admin:xxxxx@pmm.example.com", Redact("https://admin:pw@pmm.example.com"))
+	assert.Equal(t, "::", Redact("::"))
+}
+
+func TestVersionReadsAMiBAtMost(t *testing.T) {
+	t.Parallel()
+
+	huge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version":"3.4.1","padding":"` + strings.Repeat("x", 2*maxResponse) + `"}`))
+	}))
+	t.Cleanup(huge.Close)
+
+	_, err := Version(t.Context(), Server{URL: huge.URL, APIKey: apiKey})
+	require.ErrorContains(t, err, "read the answer")
+}
+
+func TestVersionDoesntFollowRedirectsThroughAPortForward(t *testing.T) {
+	t.Parallel()
+
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://monitoring-service.pmm.svc.cluster.local/v1/version", http.StatusMovedPermanently)
+	}))
+	t.Cleanup(redirecting.Close)
+
+	_, err := Version(t.Context(), Server{
+		URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: apiKey,
+		Address: strings.TrimPrefix(redirecting.URL, "http://"),
+	})
+	require.ErrorContains(t, err, "the server redirects to https://monitoring-service.pmm.svc.cluster.local/v1/version, "+
+		"which the tool can't follow through a port-forward",
+	)
+}

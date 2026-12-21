@@ -200,6 +200,7 @@ func databaseChecks() []databaseCheck {
 		checkAzureBackupStorage,
 		checkGCSStorage,
 		checkAzureBackups,
+		checkGCSBackups,
 		checkMonitoring,
 		checkOperationsInProgress,
 		checkProviderClusterProblems,
