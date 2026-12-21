@@ -39,6 +39,10 @@ const LaneSwitch = "switch"
 // steps in turn, and resumed.
 const LaneSwitchInterrupted = "switch-interrupted"
 
+// LaneRollback is the lane of rollback, which switches and rolls back
+// again and again, upgrades v1, and ends with a database adopted.
+const LaneRollback = "rollback"
+
 // Lanes are the lanes the suite knows, with what each runs. A phase PR adds
 // its lane here, and a job (or matrix entry) passing it to
 // v1-to-v2-e2e-run.yml.
@@ -50,6 +54,7 @@ var Lanes = map[string]string{
 	LaneSwitch:      "plan, prepare and switch, which leave v1 switched to v2",
 	LaneSwitchInterrupted: "plan, prepare, and switch crashed after each step and resumed, " +
 		"which leave v1 switched to v2",
+	LaneRollback: "switch and rollback, which upgrade v1 and leave a database adopted",
 }
 
 // lanesRan counts the tests that ran in the selected lane.

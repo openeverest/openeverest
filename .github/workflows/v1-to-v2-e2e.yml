@@ -141,7 +141,11 @@ jobs:
       fail-fast: false
       matrix:
         # Every lane of framework.Lanes, each on a cluster of its own.
-        lane: [default, plan-prepare, switch, switch-interrupted]
+        lane: [default, plan-prepare, switch, switch-interrupted, rollback]
+        include:
+          # Eight switches and rollbacks, and a v1 upgrade.
+          - lane: rollback
+            timeout: 120
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
       name: smoke-${{ matrix.lane }}
@@ -151,7 +155,7 @@ jobs:
       v1-version: "1.17.1"
       pmm: false
       index: ${{ needs.prepare.outputs.index }}
-      timeout-minutes: 60
+      timeout-minutes: ${{ matrix.timeout || 60 }}
 
   tier1:
     name: Tier 1
@@ -163,7 +167,11 @@ jobs:
         source: [everestctl, helm]
         v1-version: ["1.17.1", "1.18.0"]
         # A phase PR adds its lane here, to smoke's (and to framework.Lanes).
-        lane: [default, plan-prepare, switch, switch-interrupted]
+        lane: [default, plan-prepare, switch, switch-interrupted, rollback]
+        include:
+          # Eleven switches and rollbacks, and a v1 upgrade.
+          - lane: rollback
+            timeout: 180
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
       name: tier1-${{ matrix.lane }}-${{ matrix.source }}-${{ matrix.v1-version }}
@@ -172,7 +180,7 @@ jobs:
       v1-version: ${{ matrix.v1-version }}
       lane: ${{ matrix.lane }}
       index: ${{ needs.prepare.outputs.index }}
-      timeout-minutes: 120
+      timeout-minutes: ${{ matrix.timeout || 120 }}
 
   drift:
     name: Drift
