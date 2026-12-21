@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -50,7 +51,11 @@ func (a *adoption) verify(ctx context.Context, sc *steps.Context) error {
 	if err != nil {
 		return err
 	}
-	c := compareSnapshots(before, after)
+	var droppable []string
+	if a.db.pmmOff() {
+		droppable = pmmTokenKeys(a.db.Engine())
+	}
+	c := compareSnapshots(before, after, droppable...)
 	if len(after.Pods) == 0 && len(before.Pods) > 0 {
 		c.problems = append(c.problems, fmt.Sprintf("no pod of %s runs", a.db.Key()))
 	}
@@ -177,7 +182,27 @@ type comparison struct {
 	restarted []string
 }
 
-func compareSnapshots(b, a *state.Snapshot) comparison {
+// pmmTokenKeys are the keys of the users Secret of engine that hold the
+// PMM server's token, which the provider removes from an unmonitored
+// database's Secret, so that no stale credential of PMM lingers there.
+// PostgreSQL keeps it in a Secret of its own, not among the credentials,
+// which the provider deletes.
+func pmmTokenKeys(engine inventory.Engine) []string {
+	switch engine {
+	case inventory.EnginePXC:
+		return []string{"pmmservertoken"}
+	case inventory.EnginePSMDB:
+		return []string{"PMM_SERVER_TOKEN"}
+	case inventory.EnginePostgreSQL:
+		return nil
+	}
+	return nil
+}
+
+// compareSnapshots compares the snapshot of a database before adoption, b,
+// with the one after, a. A credentials Secret may lose only the keys of
+// droppable: the PMM token, when the database is unmonitored under v2.
+func compareSnapshots(b, a *state.Snapshot, droppable ...string) comparison {
 	var c comparison
 	if b.CR.UID != a.CR.UID {
 		c.problems = append(c.problems, fmt.Sprintf("the %s was re-created (uid %s, was %s)", b.CR.Kind, a.CR.UID, b.CR.UID))
@@ -191,7 +216,7 @@ func compareSnapshots(b, a *state.Snapshot) comparison {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(b.Credentials)) {
-		c.compareSecret(name, b.Credentials[name], a.Credentials)
+		c.compareSecret(name, b.Credentials[name], a.Credentials, droppable)
 	}
 	c.comparePods(b.Pods, a.Pods)
 	return c
@@ -199,7 +224,7 @@ func compareSnapshots(b, a *state.Snapshot) comparison {
 
 // compareSecret compares the key hashes of the credentials Secret name,
 // before, with those of the Secrets after.
-func (c *comparison) compareSecret(name string, before map[string]string, after map[string]map[string]string) {
+func (c *comparison) compareSecret(name string, before map[string]string, after map[string]map[string]string, droppable []string) {
 	keys, ok := after[name]
 	if !ok {
 		c.problems = append(c.problems, fmt.Sprintf("Secret %s is gone", name))
@@ -211,6 +236,8 @@ func (c *comparison) compareSecret(name string, before map[string]string, after 
 	}
 	for _, k := range slices.Sorted(maps.Keys(before)) {
 		switch h, ok := keys[k]; {
+		case !ok && slices.Contains(droppable, k):
+			c.notes = append(c.notes, fmt.Sprintf("the provider removed key %s from Secret %s: the database is unmonitored under v2", k, name))
 		case !ok:
 			c.problems = append(c.problems, fmt.Sprintf("Secret %s lost key %s%s", name, k, tls))
 		case h != before[k]:

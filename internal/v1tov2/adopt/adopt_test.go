@@ -498,6 +498,43 @@ func TestCompareSnapshots(t *testing.T) {
 	}
 }
 
+// TestCompareSnapshotsPMMToken: the provider removes the PMM token from
+// the users Secret of a database unmonitored under v2, which verify
+// accepts then only; any other key lost still fails.
+func TestCompareSnapshotsPMMToken(t *testing.T) {
+	t.Parallel()
+
+	for _, engine := range []inventory.Engine{inventory.EnginePXC, inventory.EnginePSMDB} {
+		token := pmmTokenKeys(engine)
+		require.Len(t, token, 1, engine)
+		before := &state.Snapshot{Credentials: map[string]map[string]string{"users": {"root": "h1", token[0]: "h2"}}}
+		after := &state.Snapshot{Credentials: map[string]map[string]string{"users": {"root": "h1"}}}
+
+		c := compareSnapshots(before, after, pmmTokenKeys(engine)...)
+		assert.Empty(t, c.problems, "%s: monitoring dropped", engine)
+		assert.Equal(t, []string{"the provider removed key " + token[0] + " from Secret users: the database is unmonitored under v2"}, c.notes)
+
+		c = compareSnapshots(before, after)
+		assert.Equal(t, []string{"Secret users lost key " + token[0]}, c.problems, "%s: monitoring kept", engine)
+
+		delete(after.Credentials["users"], "root")
+		c = compareSnapshots(before, after, pmmTokenKeys(engine)...)
+		assert.Equal(t, []string{"Secret users lost key root"}, c.problems, "%s: another key lost", engine)
+	}
+	assert.Empty(t, pmmTokenKeys(inventory.EnginePostgreSQL), "PG's token is in a Secret of its own, not among the credentials")
+}
+
+// TestPMMTokenDroppableOnlyWhenUnmonitored: verify lets the token go
+// only when the plan leaves the database unmonitored.
+func TestPMMTokenDroppableOnlyWhenUnmonitored(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	assert.True(t, d.pmmOff(), "an Instance with no monitoring destination")
+	require.NoError(t, unstructured.SetNestedSlice(d.Instance.Object, []any{map[string]any{"name": "pmm"}}, "spec", "monitoring", "destinations"))
+	assert.False(t, d.pmmOff(), "an Instance with a monitoring destination")
+}
+
 // adoptionCluster returns a cluster with the database d after switch: its
 // custom resource, its pod and PVC, and its Secrets.
 //
