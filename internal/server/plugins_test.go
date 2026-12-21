@@ -298,6 +298,99 @@ func TestPluginProxy_OnlyDeclaredAssetsAreServedWithoutToken(t *testing.T) {
 	}
 }
 
+func TestPluginProxy_ResponsesGetSecurityHeaders(t *testing.T) {
+	t.Parallel()
+
+	const policy = `p, role:user, plugins, use, main/sql-explorer
+g, alice, role:user`
+
+	testCases := []struct {
+		desc    string
+		target  string
+		header  http.Header
+		backend http.Header
+		wantCSP []string
+	}{
+		{
+			desc:    "declared SVG icon, no token",
+			target:  testPluginBase + "/icon.svg",
+			backend: http.Header{"Content-Type": {"image/svg+xml"}},
+			wantCSP: []string{pluginResponseCSP},
+		},
+		{
+			desc:    "backend CSP is kept",
+			backend: http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Content-Security-Policy": {"default-src 'self'"}},
+			wantCSP: []string{"default-src 'self'", pluginResponseCSP},
+		},
+		{
+			desc:    "JSON",
+			backend: http.Header{"Content-Type": {"application/json"}},
+			wantCSP: []string{pluginResponseCSP},
+		},
+		{
+			desc:    "no Content-Type",
+			backend: http.Header{"Content-Type": nil},
+			wantCSP: []string{pluginResponseCSP},
+		},
+		{
+			desc:    "unparsable Content-Type",
+			backend: http.Header{"Content-Type": {"text/"}},
+			wantCSP: []string{pluginResponseCSP},
+		},
+		{
+			desc:    "declared bundle, no token",
+			target:  testPluginBase + "/dist/bundle.js",
+			backend: http.Header{"Content-Type": {"text/javascript; charset=utf-8"}},
+		},
+		{
+			desc:    "legacy JavaScript type",
+			backend: http.Header{"Content-Type": {"Application/X-JavaScript"}},
+		},
+		{
+			desc: "backend nosniff and CORP are overridden",
+			backend: http.Header{
+				"Content-Type":                 {"image/png"},
+				"X-Content-Type-Options":       {"off"},
+				"Cross-Origin-Resource-Policy": {"cross-origin"},
+			},
+			wantCSP: []string{pluginResponseCSP},
+		},
+		{
+			desc: "service worker scope and Clear-Site-Data are dropped",
+			backend: http.Header{
+				"Content-Type":           {"application/javascript"},
+				"Service-Worker-Allowed": {"/"},
+				"Clear-Site-Data":        {`"storage"`},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				maps.Copy(w.Header(), tc.backend)
+				_, _ = w.Write([]byte("x"))
+			}))
+			t.Cleanup(backend.Close)
+			e := newTestPluginServer(t, backend.URL, policy)
+
+			target, header := tc.target, tc.header
+			if target == "" {
+				target, header = testPluginBase+"/api/asset", bearer("alice")
+			}
+			rec := serve(t, e, http.MethodGet, target, header)
+
+			require.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, tc.wantCSP, rec.Header().Values("Content-Security-Policy"))
+			assert.Equal(t, []string{"nosniff"}, rec.Header().Values("X-Content-Type-Options"))
+			assert.Equal(t, []string{"same-origin"}, rec.Header().Values("Cross-Origin-Resource-Policy"))
+			assert.Empty(t, rec.Header().Values("Service-Worker-Allowed"))
+			assert.Empty(t, rec.Header().Values("Clear-Site-Data"))
+		})
+	}
+}
+
 func TestPluginProxy_CallerCredentialsNeverReachBackend(t *testing.T) {
 	t.Parallel()
 
