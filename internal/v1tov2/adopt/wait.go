@@ -48,7 +48,7 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 	return steps.WaitFor(ctx, sc, what, a.opts.Timeout, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
 		in, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
 		if apierrors.IsNotFound(err) {
-			return false, "", fmt.Errorf("the Instance %s is gone", a.db.Key())
+			return false, "", steps.StopWaiting(fmt.Errorf("the Instance %s is gone", a.db.Key()))
 		}
 		if err != nil {
 			stable = 0
@@ -61,10 +61,10 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 				notControlledSince = time.Now()
 			}
 			if time.Since(notControlledSince) > a.opts.NotControlledGrace {
-				return false, "", fmt.Errorf("%w: %s. The tool hands over only the objects the plan lists; "+
+				return false, "", steps.StopWaiting(fmt.Errorf("%w: %s. The tool hands over only the objects the plan lists; "+
 					"make the Instance the controller of that object only if it is the database's, then run adopt again",
 					errNotControlled, c.Message,
-				)
+				))
 			}
 		} else {
 			notControlledSince = time.Time{}

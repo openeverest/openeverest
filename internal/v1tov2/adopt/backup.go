@@ -232,7 +232,7 @@ func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk sch
 		obj, err := kube.Get(ctx, sc.Client, gvk, a.db.Plan.Namespace, name)
 		if err != nil {
 			if apierrors.IsNotFound(err) {
-				return false, "", fmt.Errorf("%s is gone", what)
+				return false, "", steps.StopWaiting(fmt.Errorf("%s is gone", what))
 			}
 			return false, err.Error(), nil
 		}
@@ -242,7 +242,7 @@ func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk sch
 		case string(backupv1alpha1.BackupStateSucceeded):
 			return true, s, nil
 		case string(backupv1alpha1.BackupStateFailed), string(backupv1alpha1.BackupStateError):
-			return false, "", fmt.Errorf("%s is %s: %s", what, s, msg)
+			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s", what, s, msg))
 		case "":
 			return false, "pending", nil
 		default:
