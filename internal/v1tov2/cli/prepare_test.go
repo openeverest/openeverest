@@ -225,6 +225,30 @@ func TestPrepareTakeBackups(t *testing.T) {
 	assert.Equal(t, p.MigrationID, u.GetAnnotations()[state.CreatedByAnnotation], "the backup is marked as the migration's")
 }
 
+func TestPrepareTakenBackupFails(t *testing.T) {
+	t.Parallel()
+	objs := migratable(t)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GetName() == "mig-pg-recent" {
+			require.NoError(t, unstructured.SetNestedField(u.Object, testNow.Add(-48*time.Hour).Format(time.RFC3339), "status", "completed"))
+		}
+	}
+	// The v1 operator fails each backup as soon as it is created.
+	c, workdir := planned(t, objs, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if u, ok := obj.(*unstructured.Unstructured); ok && u.GetKind() == "DatabaseClusterBackup" {
+				require.NoError(t, unstructured.SetNestedField(u.Object, "Failed", "status", "state"))
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+
+	start := time.Now()
+	_, _, err := executeIn(t, migrationApp(c), "", "prepare", "--workdir", workdir, "--take-backups", "--backup-timeout", "30s")
+	require.ErrorContains(t, err, "failed; look at it with kubectl describe")
+	assert.Less(t, time.Since(start), 20*time.Second, "a failed backup ends the wait at once")
+}
+
 func TestPrepareResumesAfterACrash(t *testing.T) {
 	t.Parallel()
 	c, workdir := planned(t, migratable(t))
