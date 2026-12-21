@@ -29,6 +29,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // leftWebhook is a webhook configuration a v2 operator left behind.
@@ -220,10 +221,11 @@ func (r *rollback) deleteV2Leftovers(ctx context.Context, sc *steps.Context) err
 	return nil
 }
 
-// runTimeSecrets are the Secrets v2's operators create at run time in
-// their namespace, which no release uninstalls: the PXC operator's
-// certificate for its webhook.
-var runTimeSecrets = []string{"pxc-webhook-ssl"} //nolint:gochecknoglobals // a constant list.
+// runTimeSecrets are the Secrets v2 creates at run time in its
+// namespaces, which no release uninstalls: the PXC operator's certificate
+// for its webhook, and the server's registry of auth tokens, which v1
+// doesn't have.
+var runTimeSecrets = []string{"pxc-webhook-ssl", common.EverestAuthTokensSecretName} //nolint:gochecknoglobals // a constant list.
 
 // deleteRunTimeSecrets deletes the runTimeSecrets created since switch
 // started in the namespaces switch installed v2 in.
@@ -245,7 +247,7 @@ func (r *rollback) deleteRunTimeSecrets(ctx context.Context, sc *steps.Context, 
 			if err := sc.Client.Delete(ctx, s, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
 				return fmt.Errorf("delete the Secret %s/%s: %w", ns, name, err)
 			}
-			sc.Out.Actionf("delete the Secret %s/%s: a v2 operator created it", ns, name)
+			sc.Out.Actionf("delete the Secret %s/%s: v2 created it", ns, name)
 		}
 	}
 	return nil
