@@ -13,21 +13,25 @@
 // limitations under the License.
 
 // Package framework is the e2e suite of everest-v1-to-v2: it builds a real
-// OpenEverest v1 installation on k3d, puts data in its databases, records
-// what the upgrade must keep, and checks it was kept.
+// OpenEverest v1 installation on kind or k3d, puts data in its databases,
+// records what the upgrade must keep, and checks it was kept.
 //
 // It has three layers, which scenarios compose:
 //
-//   - fixtures build the installation: the k3d cluster (cluster.go), v1
-//     from its Helm charts (v1.go), MinIO and PMM (deps.go), and the v1
-//     objects a v1 user creates (objects.go, databases.go);
+//   - fixtures build the installation: the cluster (cluster.go), v1 with
+//     everestctl or Helm (v1.go), SeaweedFS and PMM (deps.go), and the v1
+//     objects a v1 user creates through the v1 API (installation.go,
+//     databases.go, v1api.go);
 //   - the workload writes and reads rows through each database's client
-//     endpoint with the v1 credentials (workload.go), and Snapshot records
-//     the identity of what the upgrade must keep (snapshot.go);
-//   - checks compare snapshots (checks.go).
+//     endpoint with the v1 credentials (workload.go), and writers do so in
+//     the background while a phase runs (writer.go);
+//   - checks record what identifies each database (snapshot.go) and every
+//     object of the cluster (objects.go), and compare them before and after
+//     a phase (checks.go, state.go).
 //
 // The tool under test is built from the repository and run as a binary
-// (tool.go), so that its exit status is tested too.
+// (tool.go), so that its exit status is tested too. Lanes (lanes.go) select
+// the scenarios a run executes.
 package framework
 
 import (
@@ -71,6 +75,9 @@ type Config struct {
 	// runs the default scenarios. Each such scenario skips unless its lane
 	// is selected.
 	Lane string
+	// Index is the Plugin Hub index the tool reads, --index of the phases
+	// that take it. E2E_INDEX; empty reads the live index.
+	Index string
 	// Tool is the everest-v1-to-v2 binary to test. E2E_TOOL; when empty, the
 	// suite builds it from the repository.
 	Tool string
@@ -97,6 +104,7 @@ func ConfigFromEnv() *Config {
 		Profile:         Profile(env("E2E_PROFILE", string(ProfileFull))),
 		PMM:             os.Getenv("E2E_PMM") != "0",
 		Lane:            os.Getenv("E2E_LANE"),
+		Index:           os.Getenv("E2E_INDEX"),
 		Tool:            os.Getenv("E2E_TOOL"),
 		ToolArgs:        strings.Fields(os.Getenv("E2E_TOOL_ARGS")),
 		Artifacts:       os.Getenv("E2E_ARTIFACTS"),

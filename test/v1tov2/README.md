@@ -1,74 +1,139 @@
 # everest-v1-to-v2 e2e suite
 
-The suite installs a real OpenEverest v1 on a local k3d (or kind) cluster, puts databases and data in it, and drives `everest-v1-to-v2` against it. It checks what the tool reports and what it changes, with a writer running against every database. Its design follows the "E2E tiers" and "Fault injection" decisions of [#2467](https://github.com/openeverest/openeverest/issues/2467).
+The suite installs a real OpenEverest v1 on a kind (CI) or k3d (local) cluster, puts databases and data in it, and drives `everest-v1-to-v2` against it. It checks what the tool reports and what it changes, with a writer running against every database. Its design follows the "E2E tiers" and "Fault injection" decisions of [#2467](https://github.com/openeverest/openeverest/issues/2467).
 
 ## Running it locally
 
-You need Docker, `k3d` (or `kind`), `kubectl`, `helm` and Go. Then:
+You need Docker, `k3d` or `kind`, `kubectl`, `helm` and Go. Then:
 
 ```sh
-make test-v1-to-v2-e2e                                     # everything, full profile, fresh cluster
-E2E_PROFILE=smoke make test-v1-to-v2-e2e                    # PXC, PSMDB and PG in one namespace
+make test-v1-to-v2-e2e                                         # the default lane, full profile, fresh k3d cluster
+E2E_CLUSTER_PROVIDER=kind E2E_PROFILE=smoke make test-v1-to-v2-e2e  # what the PR smoke lane runs
 E2E_REUSE_CLUSTER=1 E2E_RUN=TestAssess make test-v1-to-v2-e2e  # iterate on a test
 ```
 
-A fresh run takes about 7 minutes to set up v1, its databases and their first backups. With `E2E_REUSE_CLUSTER=1` the suite keeps the cluster and, on the next run, reuses it: setup is idempotent and takes under a minute. Delete it with `k3d cluster delete v1tov2-e2e`.
+A fresh run takes 7 to 15 minutes to set up v1, its databases and their first backups. With `E2E_REUSE_CLUSTER=1` the suite keeps the cluster and reuses it on the next run: setup is idempotent and takes under a minute. Objects that already exist are kept as they are, so start from a fresh cluster when you change a profile. Delete the cluster with `k3d cluster delete v1tov2-e2e` (or `kind delete cluster --name v1tov2-e2e`).
 
-Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directory under `$TMPDIR`, printed at the start): the tool's workdir and reports per test, `baseline.json` (the snapshot taken after setup), and on failure `diagnostics-*` dumps of the cluster.
+On kind, the suite makes a 4-node cluster (`kind.yaml`). Each node advertises the host's CPUs, so the full profile's ~7 CPUs of requests schedule on a 4-vCPU host. It also gives LoadBalancer Services an address, as k3d does.
+
+Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directory under `$TMPDIR`, printed at the start):
+
+- the tool's workdir per test, with each run's stderr (`run-NN-<phase>.stderr`) and reports;
+- the before and after states each phase was compared on (`<test>/before-*.json`, `after-*.json`);
+- `baseline.json`, the snapshot taken after setup;
+- on failure, `diagnostics-*` dumps of the cluster.
 
 ## Environment
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `E2E_CLUSTER` | `v1tov2-e2e` | Name of the cluster |
-| `E2E_CLUSTER_PROVIDER` | `k3d` | `k3d`, or `kind` (what CI uses: the CNCF runners don't run k3d's networking) |
+| `E2E_CLUSTER_PROVIDER` | `k3d` | `k3d`, or `kind`, which CI uses |
 | `E2E_REUSE_CLUSTER` | | `1` reuses the cluster when it exists, and keeps it |
 | `E2E_KEEP_CLUSTER` | | `1` keeps the cluster after the run |
 | `E2E_K3D_ARGS` | | Extra arguments of `k3d cluster create` / `kind create cluster` |
-| `E2E_V1_VERSION` | `1.17.1` | OpenEverest v1 version to install |
+| `E2E_V1_VERSION` | `1.17.1` | OpenEverest v1 version to install. everestctl's checksum must be in `framework/tool.go` |
 | `E2E_SOURCE` | `everestctl` | How v1 is installed: `everestctl` (releases `everest-system` and one `everest-db-namespace` release per namespace, named after it) or `helm` (release `everest`) |
 | `E2E_PROFILE` | `full` | `full` or `smoke`, see below |
 | `E2E_PMM` | on | `0` leaves out PMM and monitoring |
-| `E2E_LANE` | | Lane of scenarios to run (`cfg.Lane`); a scenario of a lane skips unless that lane is selected. Empty runs the default scenarios |
+| `E2E_LANE` | `default` | Lane of scenarios to run, one of `framework.Lanes`; an unknown lane fails the run |
+| `E2E_INDEX` | live | Plugin Hub index of the phases that take `--index` (assess, plan) |
 | `E2E_TOOL` | | `everest-v1-to-v2` binary to test; empty builds it from the checkout |
 | `E2E_TOOL_ARGS` | | Extra arguments of every tool command, space-separated |
 | `E2E_ARTIFACTS` | temp dir | Where the artifacts go |
 | `E2E_RUN` | | Tests to run, as `go test -run` (make variable) |
+| `E2E_TIMEOUT` | `110m` | `go test -timeout` (make variable) |
 
 ## Profiles
 
-- **full**: namespaces `everest` and `a-team`. PXC with HAProxy and with ProxySQL (custom users Secret), a PSMDB replica set exposed through a LoadBalancer with a load balancer config, a sharded PSMDB, PG with PgBouncer and a pod scheduling policy. All on S3 (SeaweedFS) with schedules and PITR, monitored by PMM 3, each with an on-demand backup; RBAC enabled with an extra account.
+- **full**: namespaces `everest` and `a-team`.
+  - PXC with HAProxy, and PXC with ProxySQL and a custom users Secret.
+  - A PSMDB replica set exposed through a LoadBalancer with a load balancer config.
+  - A sharded PSMDB.
+  - PG with PgBouncer and a pod scheduling policy.
+  - Every database on S3 (SeaweedFS) with schedules and PITR, monitored by PMM 3, and with an on-demand backup.
+  - RBAC enabled, with an extra account.
 - **smoke**: the `everest` namespace alone, without PMM, accounts or RBAC.
 
 ## Lanes
 
 | Lane | Where | When |
 |---|---|---|
-| PR smoke | `v1-to-v2-e2e.yml`, smoke profile, v1 1.17.1 with everestctl | Pull requests that touch `cmd/everest-v1-to-v2`, `internal/v1tov2` or `test/v1tov2`, or that carry `v1-to-v2-e2e` (the labeler applies it to those) |
-| Tier 1 | `v1-to-v2-e2e.yml`, full profile, {everestctl, helm} × {1.17.1, 1.18.0} | Pull requests labelled `v1-to-v2-e2e-full`, nightly, and on demand |
-| Drift | `v1-to-v2-e2e.yml`, `make test-v1-to-v2-drift` | Daily, and on demand |
-| Release gate | `release-e2e.yml` dispatched with `v1_to_v2_release=<tag>` | Before announcing a release: the suite of the ref dispatched (the release tag), against the published binary |
+| PR smoke | `v1-to-v2-e2e.yml`: smoke profile, v1 1.17.1 with everestctl, pinned Hub index | Pull requests that touch the tool, the suite, or what they build on (`contract/`, `pkg/`, `dev/`, `go.mod`, `go.sum`, `Makefile`), or that carry `v1-to-v2-e2e` |
+| Tier 1 | `v1-to-v2-e2e.yml`: full profile over {everestctl, helm} × {1.17.1, 1.18.0} × `framework.Lanes` | Pull requests labelled `v1-to-v2-e2e-full` (pinned index), nightly (live index), on demand |
+| Drift | `v1-to-v2-e2e.yml`: `make test-v1-to-v2-drift` | Daily, on demand |
+| Release gate | `release-e2e.yml`, dispatched from the release tag with `v1_to_v2_release=<tag>` | Before announcing a release: the suite of the tag, against the published binary |
 
-Every lane runs `.github/workflows/v1-to-v2-e2e-run.yml`. It writes a job summary with a row per test and subtest (`cmd/e2e-summary` renders `go test -json`) and uploads the artifacts, which include the cluster diagnostics when a lane fails.
+The labeler would apply `v1-to-v2-e2e` to the pull requests the smoke lane runs on, but it doesn't start (#4003). The lane checks the paths itself.
 
-The drift check (`drift/`) needs no cluster: it fails when the newest v1 release on GitHub is missing from the tool's `providers.DefaultV1Releases`, or when the operator an engine's newest provider release bundles is further from the operator the newest v1 line installs than the tool allows (`providers.DefaultOperatorMinorSkew`). It runs the tool's own selection, so the rules live in one place.
+Every lane runs `.github/workflows/v1-to-v2-e2e-run.yml` on `ubuntu-latest`. The CNCF runners can't run PXC in kind: their host's mysqld AppArmor profile confines mysqld inside the kind nodes, and it must not be unloaded on those shared nodes. The run workflow:
+
+- writes a job summary with a row per test and subtest (`cmd/e2e-summary` renders `go test -json`), and the peak memory and disk use;
+- uploads the artifacts, with the cluster diagnostics when the lane fails or is cancelled.
+
+A failed nightly opens or comments on the issue "everest-v1-to-v2 nightly e2e is failing".
+
+The drift check (`drift/`) needs no cluster. It fails in two cases:
+
+- the newest v1 release on GitHub is missing from the tool's `providers.DefaultV1Releases`;
+- the operator an engine's newest provider release bundles is further from the operator the newest v1 line installs than the tool allows (`providers.DefaultOperatorMinorSkew`).
+
+Drift already tracked (`knownDrift`) is skipped, so that a red lane means new drift. The check runs the tool's own selection, so the rules live in one place.
 
 ## Layout
 
-- `framework/`: what the tests build on, in layers. **Fixture**: `cluster.go` (the cluster), `v1.go` (installing v1 with either source), `deps.go` (S3, PMM), `installation.go` (the profiles, and creating them through the v1 API, `v1api.go`). **Workload**: `workload.go` (reading and writing rows with each engine's client, in the database pods), `writer.go` (a writer per database during an operation). **Checks**: `snapshot.go` (what identifies each database: its custom resource, PVCs, pods, Services, credentials, rows), `checks.go` (diffing two snapshots for what a phase must keep). And `tool.go`, which runs the tool, with `FaultEnv` for `EVEREST_V1TOV2_FAULT`.
-- `main_test.go`: `TestMain` sets up the cluster and installation once for all tests, seeds a row in each database and takes the baseline snapshot.
+- `framework/` holds what the tests build on, in layers:
+  - **Fixture**:
+    - `cluster.go`: the cluster;
+    - `v1.go`: installing v1 with either source;
+    - `deps.go`: S3 and PMM;
+    - `installation.go`: the profiles, and creating them through the v1 API (`v1api.go`).
+  - **Workload**:
+    - `workload.go`: reading and writing rows with each engine's client, from a client pod per engine and namespace, through the database's Service;
+    - `writer.go`: a writer per database during a phase. Each write has a token unique to the run and the scenario, and is retried on transport errors. An outage is `OutageFailures` failed writes in a row. Every acknowledged write is read back in one query per database.
+  - **Checks**:
+    - `snapshot.go`: what identifies each database: its custom resource, PVCs, pods and restarts, Services with their ports, annotations and load balancer address, credentials and rows;
+    - `objects.go`: every object of the cluster, hashed by part;
+    - `checks.go` and `state.go`: comparing them.
+  - **Lanes**: `lanes.go`.
+  - **Tool**: `tool.go` runs the tool, with a timeout and `FaultEnv` for `EVEREST_V1TOV2_FAULT`.
+- `main_test.go`: `TestMain` checks the lane, sets up the cluster and the installation once for all tests, seeds a row in each database and takes the baseline snapshot. It fails a run in which no test of the lane ran.
 - `assess_test.go`: the assess scenarios.
 
 ## Adding a scenario
 
-Each phase gets a test file, `<phase>_test.go`, with the `e2e` build tag. A scenario usually:
+Each phase gets a test file, `<phase>_test.go`, with the `e2e` build tag. A scenario that changes v1 for good belongs in a lane of its own: add the lane to `framework.Lanes` and to the `lane` list of tier 1's matrix in `v1-to-v2-e2e.yml`.
 
-1. starts writers on the databases it touches: `framework.StartWriters(ctx, cluster, dbs, 2*time.Second)`;
-2. runs the tool: `res, err := newTool(t).Run(ctx, "<phase>", ...)`; for interrupt-resume, run it with `RunEnv(ctx, []string{framework.FaultEnv("crash-mid:<phase>/<step>")}, ...)` then again without;
-3. stops the writers and checks every acknowledged write survived: `framework.VerifyWrites`;
-4. takes a snapshot and diffs it with the baseline, with what the phase must keep: `framework.Diff(baseline, after, framework.Kept{...})`;
-5. saves what it learned under `cfg.Artifacts` (`writeArtifact`).
+```go
+func TestSwitch(t *testing.T) {
+	framework.Lane(t, cfg, "switch") // skips unless E2E_LANE=switch
+	ctx := context.Background()
+	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
-A scenario that only belongs in a lane of its own (fault injection, phases that change v1 for good) skips unless `cfg.Lane` names its lane; a workflow then runs it by passing `lane:` to `v1-to-v2-e2e-run.yml`, so adding a lane is a new lane name and a job (or matrix entry) that passes it.
+	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
+	t.Cleanup(func() { writers.Stop() })
+	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+	before := framework.Capture(ctx, t, cluster, installation.Databases, seeded, cfg.Artifacts)
 
-Tests share one installation and run in file order. A scenario that changes it (pauses a database, switches a namespace) must either undo the change in `t.Cleanup` and take a new baseline, as `TestAssessBlocksPausedDatabase` does, or run last. Phases after `switch` change v1 for good: put them in their own lane (an `E2E_RUN` pattern) with a fresh cluster, rather than after the read-only scenarios.
+	res, err := newTool(t).Run(ctx, "switch", "--namespace", "everest")
+	// For interrupt-resume: RunEnv(ctx, []string{framework.FaultEnv("crash-mid:switch/<step>")}, ...), then Run again.
+	require.NoError(t, err)
+	require.Equal(t, 0, res.ExitCode, res.String())
+
+	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+	stats := writers.Stop()
+	for key, st := range stats {
+		assert.LessOrEqual(t, st.LongestOutage(), 30*time.Second, key) // the phase's outage budget
+	}
+	require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+	framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
+		framework.Allow{Group: "operators.coreos.com", Namespace: "everest", Why: "switch removes v1's OLM subscriptions"},
+		// ...every change the phase is expected to make, and nothing else.
+	)
+}
+```
+
+- `Capture` takes the state just before the phase.
+- `AssertUnchanged` fails on every change to what `Kept` says a database keeps, and on every object created, deleted, replaced or changed that no `Allow` allows. An `Allow` matches by group, kind, namespace and name (`path.Match` patterns). It can be narrowed to some changes and some parts (`PartSpec`, `PartLabels`, `PartAnnotations`, `PartOwnerReferences`, `PartFinalizers`).
+
+Tests of a lane share one installation and run in file order. A scenario that changes it must either undo the change in `t.Cleanup`, as `TestAssessBlocksPausedDatabase` does, or run last in its lane.

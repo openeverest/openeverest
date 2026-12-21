@@ -43,8 +43,10 @@ var (
 	cluster      *framework.Cluster
 	installation *framework.Installation
 	toolPath     string
-	// baseline is the snapshot taken once the installation is ready. A test
-	// that changes the installation restores it and takes a new one.
+	// baseline is the snapshot taken once the installation is ready, kept
+	// in the artifacts. A phase is checked against a State it captures just
+	// before it runs, not against the baseline: a pod that restarted on its
+	// own since setup isn't the phase's doing.
 	baseline *framework.Snapshot
 	// seeded are the rows TestMain writes to every database.
 	seeded = framework.Rows{1: "written-by-v1"}
@@ -62,6 +64,10 @@ func runSuite(m *testing.M) int {
 	ctx, cancel := context.WithTimeout(context.Background(), suiteTimeout)
 	defer cancel()
 	cfg = framework.ConfigFromEnv()
+	if err := cfg.CheckLane(); err != nil {
+		framework.Logf("%v", err)
+		return 1
+	}
 	if err := setUp(ctx); err != nil {
 		framework.Logf("setting up the suite failed: %v", err)
 		if cluster != nil {
@@ -71,6 +77,10 @@ func runSuite(m *testing.M) int {
 		return 1
 	}
 	code := m.Run()
+	if code == 0 && !framework.LaneRan() {
+		framework.Logf("no test of lane %s ran: check E2E_LANE and E2E_RUN", cfg.SelectedLane())
+		code = 1
+	}
 	if code != 0 {
 		dumpDiagnostics(context.WithoutCancel(ctx), "failure")
 	}
@@ -183,10 +193,5 @@ func newTool(t *testing.T) *framework.Tool {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatalf("create the work directory: %v", err)
 	}
-	var args []string
-	// TODO(#3997): drop once the tool finds the v1 release itself.
-	if installation.V1.Source == framework.SourceEverestctl {
-		args = append(args, "--release", installation.V1.ReleaseName())
-	}
-	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: append(args, cfg.ToolArgs...)}
+	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Index: cfg.Index}
 }

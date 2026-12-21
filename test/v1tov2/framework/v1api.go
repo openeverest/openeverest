@@ -144,10 +144,13 @@ func (a *V1API) Do(ctx context.Context, method, path string, body, out any) erro
 }
 
 // Create posts an object to the v1 API, and does nothing when it already
-// exists.
+// exists, which happens on a reused cluster. It says so in the log: an
+// object a changed profile would create differently stays as it was. Run
+// on a fresh cluster when the profile changes.
 func (a *V1API) Create(ctx context.Context, path string, body any) error {
 	err := a.Do(ctx, http.MethodPost, path, body, nil)
 	if errors.Is(err, ErrConflict) {
+		Logf("POST %s: already exists, kept as it is", path)
 		return nil
 	}
 	return err
