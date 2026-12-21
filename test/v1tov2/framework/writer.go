@@ -58,7 +58,7 @@ const writerFirstID = 100000
 // interval.
 func StartWriters(ctx context.Context, c *Cluster, dbs []*Database, interval time.Duration) *Writers {
 	ctx, cancel := context.WithCancel(ctx)
-	ws := &Writers{cancel: cancel, stats: map[string]*WriterStats{}}
+	ws := &Writers{cancel: cancel, stats: make(map[string]*WriterStats)}
 	w := &Workload{Cluster: c}
 	for _, d := range dbs {
 		st := &WriterStats{}

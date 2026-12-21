@@ -80,7 +80,7 @@ func summarize(in io.Reader, out io.Writer, title string) error {
 // results, and the output of the package outside any test.
 func parse(in io.Reader) ([]string, map[string]*result, []string, error) {
 	var order []string
-	results := map[string]*result{}
+	results := make(map[string]*result)
 	var pkgOutput []string
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)

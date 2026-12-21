@@ -79,7 +79,7 @@ type Rows map[int]string
 // TakeSnapshot records the databases, and reads rows back through each
 // one's client endpoint.
 func TakeSnapshot(ctx context.Context, c *Cluster, dbs []*Database, rows Rows) (*Snapshot, error) {
-	s := &Snapshot{Taken: time.Now().UTC(), Databases: map[string]*DatabaseSnapshot{}}
+	s := &Snapshot{Taken: time.Now().UTC(), Databases: make(map[string]*DatabaseSnapshot)}
 	w := &Workload{Cluster: c}
 	for _, d := range dbs {
 		ds, err := snapshotDatabase(ctx, c.Client, d)
@@ -117,11 +117,11 @@ func snapshotDatabase(ctx context.Context, c client.Client, d *Database) (*Datab
 	}
 	ds := &DatabaseSnapshot{
 		Upstream:    ObjectID{UID: up.GetUID()},
-		PVCs:        map[string]ObjectID{},
-		Pods:        map[string]PodID{},
-		Services:    map[string]ServiceID{},
-		Credentials: map[string]string{},
-		Rows:        map[int]string{},
+		PVCs:        make(map[string]ObjectID),
+		Pods:        make(map[string]PodID),
+		Services:    make(map[string]ServiceID),
+		Credentials: make(map[string]string),
+		Rows:        make(map[int]string),
 	}
 	ds.CRVersion, _, _ = unstructured.NestedString(up.Object, "spec", "crVersion")
 	sel := client.MatchingLabels{"app.kubernetes.io/instance": d.Name}

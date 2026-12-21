@@ -76,8 +76,8 @@ func TestNewestV1OperatorsMatchProviders(t *testing.T) {
 	charts, err := providers.NewOCICharts()
 	require.NoError(t, err)
 
-	inst := providers.Installation{V1Version: v1.Line + ".0", Engines: map[providers.Extension]providers.Engine{}}
-	v1Ops := map[providers.Extension]semver.Version{}
+	inst := providers.Installation{V1Version: v1.Line + ".0", Engines: make(map[providers.Extension]providers.Engine)}
+	v1Ops := make(map[providers.Extension]semver.Version)
 	for _, e := range engines {
 		op := newestVersion(v1.Operators[e])
 		v1Ops[e] = op
@@ -92,7 +92,7 @@ func TestNewestV1OperatorsMatchProviders(t *testing.T) {
 	// the operator it bundles.
 	res, err := providers.Select(ctx, inst, idx, charts, providers.Options{})
 	require.NoError(t, err)
-	pins := map[providers.Extension]string{}
+	pins := make(map[providers.Extension]string)
 	for _, e := range engines {
 		if v := newestOnCore(res.Selection(e)); v != "" {
 			pins[e] = v

@@ -63,7 +63,7 @@ var wantChosen = map[inventory.Engine]string{
 // wantBlockers returns the blockers assess must report, by scope (as
 // allFindings names them), and no others.
 func wantBlockers() map[string][]assess.Code {
-	want := map[string][]assess.Code{}
+	want := make(map[string][]assess.Code)
 	for _, d := range installation.Databases {
 		if _, ok := wantChosen[inventory.Engine(d.Engine)]; !ok {
 			want["engine "+string(d.Engine)] = []assess.Code{assess.NoProviderRelease}
@@ -126,7 +126,7 @@ func TestAssess(t *testing.T) {
 		for _, s := range a.Providers.Selections {
 			t.Logf("%s: %s", s.Extension, describeSelection(&s))
 		}
-		chosen := map[inventory.Engine]*assess.ProviderRelease{}
+		chosen := make(map[inventory.Engine]*assess.ProviderRelease)
 		for _, e := range a.Engines {
 			chosen[e.Engine] = e.Provider
 			want, ok := wantChosen[e.Engine]
@@ -147,7 +147,7 @@ func TestAssess(t *testing.T) {
 	})
 
 	t.Run("blockers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
-		got := map[string][]assess.Code{}
+		got := make(map[string][]assess.Code)
 		for _, f := range allFindings(a) {
 			switch f.Severity {
 			case assess.Blocker:

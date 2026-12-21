@@ -337,7 +337,7 @@ func (in *Installation) createConfigs(ctx context.Context, c *Cluster, api *V1AP
 		}
 	}
 	if in.PMM {
-		monitored := map[string]bool{}
+		monitored := make(map[string]bool)
 		for _, d := range in.Databases {
 			if d.MonitoringConfig != "" {
 				monitored[d.Namespace] = true
