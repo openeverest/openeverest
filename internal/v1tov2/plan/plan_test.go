@@ -90,6 +90,10 @@ func TestBuild(t *testing.T) {
 	require.Len(t, l.V1.Releases, 1, "the main release; the fixtures have no DB namespace release")
 
 	for _, d := range p.Databases {
+		require.NotNil(t, d.Backup, d.Key())
+		assert.Equal(t, []string{"mig-s3"}, d.Backup.Imports,
+			"%s: adopt imports from the namespace's only storage, which prepare takes a backup to", d.Key(),
+		)
 		assert.Empty(t, d.SecretCopies, "the provider uses v1's names of the Secrets of %s", d.Key())
 		for _, path := range d.StripPaths {
 			assert.NotContains(t, path, "/spec/pmm", "adopt turns v1's PMM off itself")

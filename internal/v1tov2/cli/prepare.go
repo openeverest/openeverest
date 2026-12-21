@@ -143,7 +143,7 @@ func readPrepareInput(ctx context.Context, env *Env, o *prepareOptions) (*prepar
 	if err := checkSamePlan(env, in.inv, pl); err != nil {
 		return nil, err
 	}
-	checks, err := prepare.CheckBackups(ctx, env.Client, in.inv, o.maxBackupAge, env.app.now())
+	checks, err := prepare.CheckBackups(ctx, env.Client, in.inv, pl, o.maxBackupAge, env.app.now())
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +290,7 @@ func checkBackupsBlock(env *Env, o *prepareOptions, checks []prepare.BackupCheck
 		if c.Recent || (o.takeBackups && c.Storage != "") {
 			continue
 		}
-		why := "no storage to take one to"
+		why := "no storage to take one to: " + c.NoStorage
 		if c.Storage != "" {
 			why = "pass --take-backups to take one to " + c.Storage
 		}

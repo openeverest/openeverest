@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -223,6 +224,14 @@ func TestPrepareTakeBackups(t *testing.T) {
 	p, err := state.NewStore(c, defaultNamespace).Load(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, p.MigrationID, u.GetAnnotations()[state.CreatedByAnnotation], "the backup is marked as the migration's")
+
+	storage, _, _ := unstructured.NestedString(u.Object, "spec", "backupStorageName")
+	pl, _, err := planfile.ReadPlan(workdir)
+	require.NoError(t, err)
+	i := slices.IndexFunc(pl.Databases, func(d planfile.DatabasePlan) bool { return d.Name == "mig-pg" })
+	require.GreaterOrEqual(t, i, 0)
+	require.NotNil(t, pl.Databases[i].Backup)
+	assert.Contains(t, pl.Databases[i].Backup.Imports, storage, "adopt imports the backup prepare took")
 }
 
 func TestPrepareTakenBackupFails(t *testing.T) {

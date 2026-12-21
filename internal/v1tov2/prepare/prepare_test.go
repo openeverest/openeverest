@@ -44,7 +44,7 @@ func TestCheckBackups(t *testing.T) {
 	inv, err := inventory.Discover(t.Context(), c, v1test.SystemNamespace, v1test.ReleaseName)
 	require.NoError(t, err)
 
-	checks, err := CheckBackups(t.Context(), c, inv, 24*time.Hour, now)
+	checks, err := CheckBackups(t.Context(), c, inv, nil, 24*time.Hour, now)
 	require.NoError(t, err)
 	require.Len(t, checks, 3)
 	by := make(map[string]BackupCheck)
@@ -58,13 +58,55 @@ func TestCheckBackups(t *testing.T) {
 	assert.Empty(t, by["mig-pg"].Latest)
 	assert.Equal(t, "mig-s3", by["mig-pg"].Storage, "the namespace's only storage")
 
-	checks, err = CheckBackups(t.Context(), c, inv, 365*24*time.Hour, now)
+	checks, err = CheckBackups(t.Context(), c, inv, nil, 365*24*time.Hour, now)
 	require.NoError(t, err)
 	for _, chk := range checks {
 		if chk.Name == "mig-pxc" {
 			assert.True(t, chk.Recent)
 		}
 	}
+}
+
+func TestCheckBackupsImportable(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	c := v1test.NewClient(t, nil, v1test.Installation(t)...)
+	inv, err := inventory.Discover(t.Context(), c, v1test.SystemNamespace, v1test.ReleaseName)
+	require.NoError(t, err)
+	plan := &planfile.Plan{}
+	for _, db := range inv.Databases {
+		dp := planfile.DatabasePlan{Namespace: db.Namespace, Name: db.Name}
+		if db.Name == "mig-pg" {
+			dp.Backup = &planfile.BackupPlan{Imports: []string{"mig-s3"}}
+		}
+		plan.Databases = append(plan.Databases, dp)
+	}
+
+	checks, err := CheckBackups(t.Context(), c, inv, plan, 24*time.Hour, now)
+	require.NoError(t, err)
+	for _, chk := range checks {
+		if chk.Name == "mig-pg" {
+			assert.Equal(t, "mig-s3", chk.Storage, "a storage adopt imports from")
+			continue
+		}
+		assert.Empty(t, chk.Storage, "%s: adopt wouldn't import a backup to mig-s3", chk.Key())
+		assert.Equal(t, "its storage mig-s3 isn't one v2 imports backups from", chk.NoStorage)
+	}
+}
+
+func TestStorageOf(t *testing.T) {
+	t.Parallel()
+	db := &inventory.Database{}
+	s, why := storageOf(db, nil, []string{"a", "b"}, nil)
+	assert.Empty(t, s)
+	assert.Equal(t, "its namespace has 2 BackupStorages and it uses none of them", why)
+	s, _ = storageOf(db, &v1Backup{storage: "b"}, []string{"a"}, nil)
+	assert.Equal(t, "b", s, "its latest backup's storage before the namespace's only one")
+	db.Backup.PITR = inventory.PITR{Enabled: true, BackupStorageName: "c"}
+	s, _ = storageOf(db, &v1Backup{storage: "b"}, []string{"a"}, []string{"a", "b"})
+	assert.Equal(t, "b", s, "c isn't imported")
+	_, why = storageOf(&inventory.Database{}, nil, nil, nil)
+	assert.Equal(t, "its namespace has no BackupStorage", why)
 }
 
 func TestDiffActions(t *testing.T) {
