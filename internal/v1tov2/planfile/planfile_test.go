@@ -115,12 +115,6 @@ func TestPlanRoundTrip(t *testing.T) {
 		MonitoringDestinations: []*unstructured.Unstructured{object("monitoring.openeverest.io/v1alpha1", "MonitoringDestination", "db-a", "pmm")},
 		PlatformConfigMaps:     []*unstructured.Unstructured{object("v1", "ConfigMap", "everest-system", "everest-rbac")},
 		Secrets: Secrets{
-			Copies: []SecretCopy{{
-				SecretCopy: instance.SecretCopy{
-					Namespace: "db-a", Source: "everest-secrets-orders", Target: "orders-credentials", Holds: "the users' credentials",
-				},
-				SourceSHA256: "9c1e",
-			}},
 			Changes: []SecretChange{{
 				Namespace: "db-a", Name: "s3-creds", Labels: map[string]string{"a": "b"},
 				RemoveOwnerReferences: []metav1.OwnerReference{{APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: "bs1", UID: "uid-bs1"}},
@@ -131,8 +125,14 @@ func TestPlanRoundTrip(t *testing.T) {
 			{Namespace: "db-b", Name: "users", Engine: "psmdb", Instance: InstancePath("db-b", "users")},
 			{
 				Namespace: "db-a", Name: "orders", Engine: "pxc", Instance: InstancePath("db-a", "orders"),
-				Handover:     []kube.ObjRef{{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: "db-a", Name: "orders", UID: "cr1"}},
-				StripPaths:   []string{"/spec/backup/storages"},
+				Handover:   []kube.ObjRef{{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: "db-a", Name: "orders", UID: "cr1"}},
+				StripPaths: []string{"/spec/backup/storages"},
+				SecretCopies: []SecretCopy{{
+					SecretCopy: instance.SecretCopy{
+						Namespace: "db-a", Source: "everest-secrets-orders", Target: "orders-credentials", Holds: "the users' credentials",
+					},
+					SourceSHA256: "9c1e",
+				}},
 				InitImagePin: &PinPlan{Field: "/spec/initContainer/image", Image: "percona/pxc-operator:1.19.0"},
 				Restarts:     RestartImpact{Replicas: 3, Pods: 5, Reasons: []string{"pod labels change"}},
 				Dropped:      []Note{{Object: "DatabaseCluster db-a/orders", Field: "spec.proxy.expose", Message: "dropped"}},

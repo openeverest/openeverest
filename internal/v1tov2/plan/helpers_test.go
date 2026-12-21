@@ -27,10 +27,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chart"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
@@ -181,4 +184,18 @@ func testInput(t *testing.T, c client.Reader, pmm bool) Input {
 		SystemNamespace: v1test.SystemNamespace, Inventory: inv, Releases: rels, Selection: sel, Charts: charts,
 		Core: CoreChart{Path: coreChartDir(t, "2.0.0-alpha.2")},
 	}
+}
+
+// instanceOf returns the Instance of the database d in p.
+func instanceOf(t *testing.T, p *planfile.Plan, d planfile.DatabasePlan) *corev1alpha1.Instance {
+	t.Helper()
+	for _, u := range p.Instances {
+		if u.GetNamespace() == d.Namespace && u.GetName() == d.Name {
+			var inst corev1alpha1.Instance
+			require.NoError(t, k8sruntime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &inst))
+			return &inst
+		}
+	}
+	require.Failf(t, "no Instance", "the plan has no Instance for %s", d.Key())
+	return nil
 }

@@ -104,11 +104,15 @@ func TestPrepare(t *testing.T) {
 	assert.True(t, p.PhaseDone(state.PhasePrepare))
 	_, lockSHA, err := planfile.ReadLock(workdir)
 	require.NoError(t, err)
-	assert.Equal(t, lockSHA, p.LockSHA256)
-	assert.Len(t, p.Databases, 2)
-	for _, d := range p.Databases {
-		assert.Equal(t, state.DBv1, d.State)
+	assert.Equal(t, lockSHA, p.LockSHA256, "adopt refuses another lockfile")
+	pl, _, err := planfile.ReadPlan(workdir)
+	require.NoError(t, err)
+	require.Len(t, p.Databases, 2)
+	planned := make([]state.DatabaseProgress, 0, len(pl.Databases))
+	for _, d := range pl.Databases {
+		planned = append(planned, state.DatabaseProgress{Namespace: d.Namespace, Name: d.Name, Engine: d.Engine, State: state.DBv1})
 	}
+	assert.ElementsMatch(t, planned, p.Databases, "every planned database, in v1")
 
 	blobs := state.NewBlobStore(c, defaultNamespace)
 	progress := state.NewStore(c, defaultNamespace)

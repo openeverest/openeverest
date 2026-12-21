@@ -168,7 +168,7 @@ func runPrepare(ctx context.Context, env *Env, o *prepareOptions) (any, error) {
 	if err := env.Header(ctx, lock, lockSHA); err != nil {
 		return nil, err
 	}
-	progress, err := startPrepare(ctx, env, before, lockSHA, inv)
+	progress, err := startPrepare(ctx, env, before, lockSHA, in.plan.Databases)
 	if err != nil {
 		return nil, err
 	}
@@ -307,8 +307,9 @@ func checkBackupsBlock(env *Env, o *prepareOptions, checks []prepare.BackupCheck
 
 // startPrepare starts the migration's progress record, or a new migration
 // after a rollback, and starts prepare over when the lockfile changed
-// since it last ran.
-func startPrepare(ctx context.Context, env *Env, before *state.Progress, lockSHA string, inv *inventory.Inventory,
+// since it last ran. The record holds the lockfile's hash, which adopt
+// checks, and every planned database, in v1 until adopt moves it.
+func startPrepare(ctx context.Context, env *Env, before *state.Progress, lockSHA string, planned []planfile.DatabasePlan,
 ) (*state.Progress, error) {
 	now := env.app.now()
 	if before != nil && before.MigrationID != "" && before.State != state.StateRolledBack {
@@ -339,9 +340,9 @@ func startPrepare(ctx context.Context, env *Env, before *state.Progress, lockSHA
 			})
 		}
 		p.Cluster, p.Tool, p.LockSHA256 = env.Cluster, toolVersion(), lockSHA
-		dbs := make([]state.DatabaseProgress, 0, len(inv.Databases))
-		for _, db := range inv.Databases {
-			d := state.DatabaseProgress{Namespace: db.Namespace, Name: db.Name, Engine: string(db.Engine), State: state.DBv1}
+		dbs := make([]state.DatabaseProgress, 0, len(planned))
+		for _, db := range planned {
+			d := state.DatabaseProgress{Namespace: db.Namespace, Name: db.Name, Engine: db.Engine, State: state.DBv1}
 			if old := p.Database(db.Namespace, db.Name); old != nil && !fresh {
 				d = *old
 			}
