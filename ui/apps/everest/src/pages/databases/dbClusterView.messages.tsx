@@ -24,6 +24,10 @@ export const Messages = {
   noAccess:
     "You don't have access to instances in any namespace. Ask your administrator for access.",
   createDatabase: 'Create',
+  loadError: "Couldn't load instances.",
+  partialLoadError: "Some instances couldn't be loaded.",
+  refreshError: "Couldn't refresh instances.",
+  retry: 'Retry',
   statusFilter: {
     error: 'Error',
     attention: 'Warning',
