@@ -105,9 +105,12 @@ type Lease struct {
 	Broken string
 
 	mu sync.Mutex
-	// renewed is when the lease was last taken or renewed, on the local
-	// monotonic clock.
-	renewed time.Time
+	// renewed is when the request that last took or renewed the lease was
+	// sent, with the monotonic clock reading time.Now gives it; renewedWall
+	// is the same time on the wall clock alone, which, unlike the monotonic
+	// clock, goes on while the machine is suspended.
+	renewed     time.Time
+	renewedWall time.Time
 	// lost is why the lease was lost, nil while it is held.
 	lost error
 }
@@ -144,7 +147,6 @@ func AcquireLease(ctx context.Context, c client.Client, namespace string, opts L
 	if err := l.take(ctx); err != nil {
 		return nil, nil, err
 	}
-	l.renewed = time.Now()
 	lctx, cancel := context.WithCancelCause(ctx)
 	l.cancel = cancel
 	go l.renewLoop(lctx)
@@ -164,7 +166,10 @@ func (l *Lease) Valid() error {
 	if l.lost != nil {
 		return l.lost
 	}
-	if since := time.Since(l.renewed); since > l.opts.Duration {
+	// The larger of the two clocks: the monotonic one is immune to clock
+	// steps, the wall one counts the time the machine was suspended.
+	since := max(time.Since(l.renewed), time.Now().Round(0).Sub(l.renewedWall))
+	if since > l.opts.Duration {
 		return fmt.Errorf("%w: not renewed for %s", ErrLockLost, since.Round(time.Second))
 	}
 	return nil
@@ -225,13 +230,23 @@ func (l *Lease) take(ctx context.Context) error {
 	}
 	now := metav1.NewMicroTime(l.opts.Now())
 	lease.Spec = l.spec(now, transitions)
+	sent := time.Now()
 	if err := l.c.Update(ctx, lease); err != nil {
 		if apierrors.IsConflict(err) {
 			return fmt.Errorf("%w: another run took the Lease %s at the same time", ErrLocked, l.key)
 		}
 		return fmt.Errorf("take the Lease %s: %w", l.key, err)
 	}
+	l.setRenewed(sent)
 	return nil
+}
+
+// setRenewed records that the lease was taken or renewed by a request sent
+// at sent. Counting from before the request errs on the safe side.
+func (l *Lease) setRenewed(sent time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.renewed, l.renewedWall = sent, sent.Round(0)
 }
 
 // observe reads lease again until it stays unchanged for its duration on
@@ -281,12 +296,14 @@ func (l *Lease) create(ctx context.Context) error {
 		},
 		Spec: l.spec(metav1.NewMicroTime(l.opts.Now()), 0),
 	}
+	sent := time.Now()
 	if err := l.c.Create(ctx, lease); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return l.take(ctx)
 		}
 		return fmt.Errorf("create the Lease %s: %w", l.key, err)
 	}
+	l.setRenewed(sent)
 	return nil
 }
 
@@ -353,11 +370,10 @@ func (l *Lease) renewWithRetry(ctx context.Context) error {
 	deadline := l.renewed.Add(l.opts.Duration - l.opts.Observe)
 	l.mu.Unlock()
 	for {
+		sent := time.Now()
 		err := l.renew(ctx)
 		if err == nil {
-			l.mu.Lock()
-			l.renewed = time.Now()
-			l.mu.Unlock()
+			l.setRenewed(sent)
 			return nil
 		}
 		if errors.Is(err, errTakenOver) || !time.Now().Add(l.opts.Observe).Before(deadline) {

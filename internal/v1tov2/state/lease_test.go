@@ -202,3 +202,36 @@ func (f *flakyClient) Update(ctx context.Context, obj client.Object, opts ...cli
 	}
 	return f.Client.Update(ctx, obj, opts...)
 }
+
+// Valid closes the fence once the lease wasn't renewed within its
+// duration, even before the renewal that would find it lost.
+func TestLeaseValidExpires(t *testing.T) {
+	t.Parallel()
+	c, ns := leaseClient(t)
+
+	a, _, err := AcquireLease(t.Context(), c, ns, LeaseOptions{Holder: "host-a/1/x", Duration: time.Second, Renew: time.Hour})
+	require.NoError(t, err)
+	require.NoError(t, a.Valid())
+	time.Sleep(1200 * time.Millisecond)
+	require.ErrorIs(t, a.Valid(), ErrLockLost, "not renewed within its duration")
+	assert.Contains(t, a.Valid().Error(), "not renewed for")
+	require.NoError(t, a.Release(t.Context()))
+}
+
+// The monotonic clock stops while the machine is suspended; the wall clock
+// doesn't, so Valid counts the time asleep.
+func TestLeaseValidAfterSuspend(t *testing.T) {
+	t.Parallel()
+	c, ns := leaseClient(t)
+
+	a, _, err := AcquireLease(t.Context(), c, ns, LeaseOptions{Holder: "host-a/1/x", Renew: time.Hour})
+	require.NoError(t, err)
+	require.NoError(t, a.Valid())
+	// As after two minutes of suspend: the wall clock moved on, the
+	// monotonic one didn't.
+	a.mu.Lock()
+	a.renewedWall = a.renewedWall.Add(-2 * time.Minute)
+	a.mu.Unlock()
+	require.ErrorIs(t, a.Valid(), ErrLockLost)
+	require.NoError(t, a.Release(t.Context()))
+}

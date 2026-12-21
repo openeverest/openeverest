@@ -69,7 +69,9 @@ const (
 	ExitFailed = 1
 	// ExitBlocked is the exit status of a phase that found what blocks the
 	// upgrade, refused to start, or wasn't confirmed: before it changed
-	// anything.
+	// anything. A refusal a step finds after earlier steps of the same run
+	// wrote something still exits 2 when that failed step itself changed
+	// nothing (steps.Failure.NothingChanged): what changes is per step.
 	ExitBlocked = 2
 	// ExitVerification is the exit status of a phase that made a change and
 	// then found a database not as it must be.

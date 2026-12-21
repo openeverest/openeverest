@@ -17,6 +17,7 @@ package helmx
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,8 +25,10 @@ import (
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/release"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -434,4 +437,54 @@ func TestRecoverKeepsAReleaseThatDeployed(t *testing.T) {
 	assert.True(t, res.Upgraded)
 	assert.Equal(t, 3, res.Record.Revision)
 	require.NoError(t, get(t, c, &corev1.ConfigMap{}, ns, "a"))
+}
+
+// Recovery never deletes a Namespace, CRD or PVC, even one the
+// interrupted install created itself: deleting it deletes what it holds.
+func TestRecoverNeverDeletesProtectedKinds(t *testing.T) {
+	t.Parallel()
+	cfg := kubetest.Config(t)
+	c := kubetest.Client(t, cfg)
+	ns := kubetest.Namespace(t, c)
+	h := helmClient(t, cfg)
+	ctx := t.Context()
+	extra := ns + "-extra"
+	ch := &chart.Chart{
+		Metadata: &chart.Metadata{APIVersion: chart.APIVersionV2, Name: CoreChart, Version: "2.0.0", Type: "application"},
+		Templates: []*chart.File{
+			{Name: "templates/ns.yaml", Data: []byte("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: " + extra + "\n")},
+			{Name: "templates/pvc.yaml", Data: []byte("apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data\n" +
+				"spec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 1Gi\n")},
+			{Name: "templates/crd.yaml", Data: []byte("apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n" +
+				"  name: widgets." + extra + ".example.com\nspec:\n  group: " + extra + ".example.com\n  scope: Namespaced\n" +
+				"  names: {plural: widgets, singular: widget, kind: Widget}\n" +
+				"  versions: [{name: v1, served: true, storage: true, schema: {openAPIV3Schema: {type: object}}}]\n")},
+		},
+	}
+	src := ChartSource{Chart: ch}
+
+	// The PVC never binds in envtest, so the install fails once it created
+	// everything, its release left failed.
+	_, err := h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns, Wait: true, Timeout: 3 * time.Second})
+	require.Error(t, err)
+	records, err := h.RecordsOf(ctx, ns, "everest-system")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.Equal(t, release.StatusFailed.String(), records[0].Status)
+
+	_, err = h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns})
+	require.ErrorIs(t, err, ErrNotOurs)
+	for _, kind := range []string{"Namespace " + extra, "PersistentVolumeClaim " + ns + "/data", "CustomResourceDefinition widgets." + extra} {
+		assert.Contains(t, err.Error(), kind)
+	}
+	got := &corev1.Namespace{}
+	require.NoError(t, get(t, c, got, "", extra))
+	assert.Nil(t, got.DeletionTimestamp)
+	pvc := &corev1.PersistentVolumeClaim{}
+	require.NoError(t, get(t, c, pvc, ns, "data"))
+	assert.Nil(t, pvc.DeletionTimestamp)
+	crd := &unstructured.Unstructured{}
+	crd.SetGroupVersionKind(apiextensionsv1.SchemeGroupVersion.WithKind("CustomResourceDefinition"))
+	require.NoError(t, get(t, c, crd, "", "widgets."+extra+".example.com"))
+	assert.Nil(t, crd.GetDeletionTimestamp())
 }
