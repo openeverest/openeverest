@@ -15,6 +15,7 @@
 package ledger
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,6 +26,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
 )
 
@@ -105,10 +107,24 @@ func TestBuild(t *testing.T) {
 func TestActions(t *testing.T) {
 	t.Parallel()
 	s := survey(t, v1test.Rendered(t)...)
-	extra := map[string][]planfile.Action{
-		StepInstallCore: {{Verb: planfile.VerbInstall, Object: kube.ObjRef{Kind: "Release", Namespace: v1test.SystemNamespace, Name: "core"}}},
+	plan := &planfile.Plan{}
+	for _, cr := range s.Ledger.PerconaCRs {
+		if field := InitImageField(inventory.Engine(cr.Engine)); field != "" {
+			plan.Databases = append(plan.Databases, planfile.DatabasePlan{
+				Namespace: cr.Namespace, Name: cr.Name, Engine: cr.Engine, InitImagePin: &planfile.PinPlan{Field: field, Image: "init:1"},
+			})
+		}
 	}
-	actions := Actions(s, ActionOptions{SystemNamespace: v1test.SystemNamespace, Extra: extra})
+	core := planfile.ChartLock{Release: "core", Version: "2.0.0", File: "charts/openeverest-2.0.0.tgz"}
+	extensions := []planfile.ChartLock{
+		{Extension: "pmm", Release: "monitoring-pmm", Chart: "monitoring-pmm", Version: "0.1.0"},
+		{Extension: "postgresql", Release: "provider-percona-postgresql", Chart: "provider-percona-postgresql", Version: "0.8.0"},
+		{Extension: "pxc", Release: "provider-percona-xtradb-cluster", Chart: "provider-percona-xtradb-cluster", Version: "0.6.0"},
+	}
+	actions := Actions(ActionsInput{
+		Survey: s, Plan: plan, Core: &core, Extensions: extensions, SystemNamespace: v1test.SystemNamespace,
+		DBNamespaces: []string{v1test.DBNamespace},
+	})
 
 	by := func(name string) planfile.Action {
 		t.Helper()
@@ -131,6 +147,29 @@ func TestActions(t *testing.T) {
 	assert.Equal(t, "switch/remove-v1-release delete", steps(by("Namespace everest-monitoring")))
 	assert.Equal(t, "switch/create-platform patch", steps(by("Secret everest-system/everest-jwt")), "a platform Secret is carried over")
 	assert.Equal(t, "switch/install-core install", steps(by("Release everest-system/core")))
+	assert.Equal(t, "switch/create-platform patch", steps(by("Secret everest-system/everest-blocklist")),
+		"a platform object the release doesn't render is handed over too",
+	)
+	for _, a := range actions {
+		if a.Step == StepRemoveV1Release {
+			assert.NotEqual(t, V1Group, groupOf(a.Object), "v1's objects are left to finalize: %s", a.Object)
+		}
+	}
+	var installs, crds []string
+	for _, a := range actions {
+		switch a.Step {
+		case StepInstallProviders:
+			installs = append(installs, a.Object.Name)
+		case StepApplyCRDs:
+			crds = append(crds, a.Object.Name)
+		}
+	}
+	assert.Equal(t, []string{"provider-percona-xtradb-cluster", "provider-percona-postgresql", "monitoring-pmm"}, installs,
+		"the providers first, in engine order",
+	)
+	assert.Equal(t, []string{"provider-percona-xtradb-cluster 0.6.0", "provider-percona-postgresql 0.8.0"}, crds,
+		"the operator CRDs of each provider",
+	)
 	assert.Equal(t, "switch/remove-v1-release delete", steps(by("Secret everest-system/sh.helm.release.v1.everest.v1")))
 	assert.Equal(t, "switch/detach strip", steps(by("DatabaseCluster everest/mig-pxc")), "first acted on at detach")
 	assert.Equal(t, "finalize/strip-finalizers strip", steps(by("BackupStorage everest/mig-s3")))
@@ -155,6 +194,54 @@ func TestActions(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 2, pins, "the PXC and PSMDB custom resources")
+}
+
+func groupOf(r kube.ObjRef) string {
+	group, _, ok := strings.Cut(r.APIVersion, "/")
+	if !ok {
+		return ""
+	}
+	return group
+}
+
+func TestActionsAtSwitch(t *testing.T) {
+	t.Parallel()
+	s := survey(t, v1test.Rendered(t)...)
+	actions := Actions(ActionsInput{Ledger: s.Ledger, SystemNamespace: v1test.SystemNamespace})
+
+	var rules []string
+	for _, a := range actions {
+		if a.Object.Name == "*" || a.Object.Kind == "*" {
+			rules = append(rules, a.Step+" "+a.Object.Kind)
+		}
+		assert.NotEqual(t, state.PhaseFinalize+"/"+StepDeleteV1CRDs, a.Phase+"/"+a.Step, "the CRDs are read at finalize")
+	}
+	assert.Contains(t, rules, StepOwnerAudit+" *", "without the survey, owner-audit is listed by its rule")
+	assert.Contains(t, rules, StepDetach+" PerconaXtraDBClusterBackup")
+	detached := 0
+	for _, a := range actions {
+		if a.Step == StepDetach && groupOf(a.Object) == V1Group {
+			detached++
+		}
+	}
+	assert.Len(t, s.Ledger.V1Objects, detached, "every v1 object is detached")
+}
+
+func TestSwitchSteps(t *testing.T) {
+	t.Parallel()
+	steps := SwitchSteps()
+	assert.Len(t, steps, 14)
+	assert.Equal(t, indexOf(steps, StepInstallCore)-1, indexOf(steps, StepCheckOverlap), "check-overlap runs right before the first install")
+}
+
+func TestInstallOrder(t *testing.T) {
+	t.Parallel()
+	got := InstallOrder([]planfile.ChartLock{{Extension: "pmm"}, {Extension: "postgresql"}, {Extension: "psmdb"}, {Extension: "pxc"}})
+	exts := make([]string, len(got))
+	for i, c := range got {
+		exts[i] = c.Extension
+	}
+	assert.Equal(t, []string{"pxc", "psmdb", "postgresql", "pmm"}, exts)
 }
 
 func indexOf(steps []string, step string) int {
