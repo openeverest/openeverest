@@ -17,8 +17,10 @@ package rollback
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -36,48 +38,114 @@ func olmGVK(kind string) schema.GroupVersionKind {
 // csvSucceeded is the phase of an installed ClusterServiceVersion.
 const csvSucceeded = "Succeeded"
 
+// olmNamespaceTimeout is how much longer the wait for OLM's operators
+// is for each DB namespace after the first.
+const olmNamespaceTimeout = 3 * time.Minute
+
+// olmStuckAfter is how long a Subscription condition that says OLM can't
+// install has to hold before the wait stops: both hold for a while when
+// OLM's catalog is starting.
+const olmStuckAfter = 3 * time.Minute
+
+// olmTimeout bounds the wait for OLM to install the operators of
+// namespaces DB namespaces.
+func olmTimeout(namespaces int) time.Duration {
+	return csvTimeout + time.Duration(max(namespaces-1, 0))*olmNamespaceTimeout
+}
+
+// olmNamespace is what approve-installplans waits for in a DB namespace.
+type olmNamespace struct {
+	rec      state.OLMRecord
+	expected []string
+	others   map[string][]string
+}
+
 // approveInstallPlans has OLM install, in each DB namespace, the operators
 // at the versions v1 ran: it approves each pending InstallPlan whose CSVs
 // are all among those, and only those, as the DB namespaces' post-install
-// hook would, then waits for the CSVs to succeed. Any other InstallPlan is
-// left unapproved, and reported.
+// hook would, then waits for the CSVs to succeed, in every namespace at
+// once. Any other InstallPlan is left unapproved, and reported. It stops
+// early when a Subscription says OLM can't resolve or reach its catalog.
 func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) error {
 	l, err := ledger(ctx, sc)
 	if err != nil {
 		return err
 	}
+	var namespaces []*olmNamespace
 	for _, o := range l.OLM {
-		if err := approveNamespace(ctx, sc, o); err != nil {
-			return err
+		var expected []string
+		for _, s := range o.Subscriptions {
+			if s.InstalledCSV != "" && !slices.Contains(expected, s.InstalledCSV) {
+				expected = append(expected, s.InstalledCSV)
+			}
+		}
+		if len(expected) > 0 {
+			slices.Sort(expected)
+			namespaces = append(namespaces, &olmNamespace{rec: o, expected: expected, others: make(map[string][]string)})
+		}
+	}
+	if len(namespaces) == 0 {
+		return nil
+	}
+	what := fmt.Sprintf("OLM to install v1's operators in %d namespaces", len(namespaces))
+	err = steps.WaitFor(ctx, sc, what, olmTimeout(len(namespaces)), poll, func(ctx context.Context) (bool, string, error) {
+		var status []string
+		for _, n := range namespaces {
+			if err := approvePlans(ctx, sc, n.rec.Namespace, n.expected, n.others); err != nil {
+				return false, "", err
+			}
+			pending, err := pendingCSVs(ctx, sc, n.rec.Namespace, n.expected)
+			if err != nil {
+				return false, "", err
+			}
+			if len(pending) == 0 {
+				continue
+			}
+			if err := subscriptionsStuck(ctx, sc, n.rec); err != nil {
+				return false, "", steps.StopWaiting(err)
+			}
+			status = append(status, n.rec.Namespace+": "+strings.Join(pending, ", "))
+		}
+		return len(status) == 0, strings.Join(status, "; "), nil
+	})
+	for _, n := range namespaces {
+		for _, name := range slices.Sorted(maps.Keys(n.others)) {
+			sc.Out.Actionf("left unapproved: InstallPlan %s/%s for %s, which v1 didn't run", n.rec.Namespace, name, strings.Join(n.others[name], ", "))
+		}
+	}
+	return err
+}
+
+// subscriptionsStuck returns an error when a Subscription of o has said
+// for olmStuckAfter that OLM can't resolve it or reach its catalog.
+func subscriptionsStuck(ctx context.Context, sc *steps.Context, o state.OLMRecord) error {
+	for _, s := range o.Subscriptions {
+		sub, err := kube.Get(ctx, sc.Client, olmGVK("Subscription"), s.Namespace, s.Name)
+		if ignoreGone(err) != nil {
+			return fmt.Errorf("read Subscription %s/%s: %w", s.Namespace, s.Name, err)
+		}
+		if err != nil {
+			continue
+		}
+		conditions, _, _ := unstructured.NestedSlice(sub.Object, "status", "conditions")
+		for _, c := range conditions {
+			cond, _ := c.(map[string]any)
+			typ, _ := cond["type"].(string)
+			if (typ != "ResolutionFailed" && typ != "CatalogSourcesUnhealthy") || cond["status"] != "True" {
+				continue
+			}
+			since, _ := cond["lastTransitionTime"].(string)
+			at, err := time.Parse(time.RFC3339, since)
+			if err != nil || time.Since(at) < olmStuckAfter {
+				continue
+			}
+			msg, _ := cond["message"].(string)
+			return fmt.Errorf("OLM can't install the Subscription %s/%s: %s since %s: %s. Fix OLM's catalog, then run rollback again",
+				s.Namespace, s.Name, typ, since, msg,
+			)
 		}
 	}
 	return nil
-}
-
-func approveNamespace(ctx context.Context, sc *steps.Context, o state.OLMRecord) error {
-	var expected []string
-	for _, s := range o.Subscriptions {
-		if s.InstalledCSV != "" && !slices.Contains(expected, s.InstalledCSV) {
-			expected = append(expected, s.InstalledCSV)
-		}
-	}
-	if len(expected) == 0 {
-		return nil
-	}
-	slices.Sort(expected)
-	others := make(map[string][]string)
-	what := fmt.Sprintf("OLM to install %s in %s", strings.Join(expected, ", "), o.Namespace)
-	err := steps.WaitFor(ctx, sc, what, csvTimeout, poll, func(ctx context.Context) (bool, string, error) {
-		if err := approvePlans(ctx, sc, o.Namespace, expected, others); err != nil {
-			return false, "", err
-		}
-		pending, err := pendingCSVs(ctx, sc, o.Namespace, expected)
-		return len(pending) == 0, strings.Join(pending, ", "), err
-	})
-	for name, csvs := range others {
-		sc.Out.Actionf("left unapproved: InstallPlan %s/%s for %s, which v1 didn't run", o.Namespace, name, strings.Join(csvs, ", "))
-	}
-	return err
 }
 
 // approvePlans approves the pending InstallPlans of namespace whose CSVs

@@ -446,6 +446,37 @@ func TestApproveInstallPlans(t *testing.T) {
 	assert.Contains(t, f.out.String(), "left unapproved: InstallPlan db/install-newer for pxc.v1.19.0")
 }
 
+// TestApproveInstallPlansStuck: the wait stops when a Subscription has
+// said for a while that OLM can't resolve it, not when it just started
+// to.
+func TestApproveInstallPlansStuck(t *testing.T) {
+	t.Parallel()
+
+	subscription := func(ns string, since time.Time) *unstructured.Unstructured {
+		u := obj("operators.coreos.com/v1alpha1", "Subscription", ns, "pxc", types.UID("sub-"+ns))
+		u.Object["status"] = map[string]any{"conditions": []any{map[string]any{
+			"type": "ResolutionFailed", "status": "True", "message": "no operators found in channel",
+			"lastTransitionTime": since.UTC().Format(time.RFC3339),
+		}}}
+		return u
+	}
+	rec := func(ns string) state.OLMRecord {
+		return state.OLMRecord{Namespace: ns, Subscriptions: []state.SubscriptionRecord{{
+			ObjRef:       kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "Subscription", Namespace: ns, Name: "pxc"},
+			InstalledCSV: "pxc.v1.18.0",
+		}}}
+	}
+	l := &state.Ledger{OLM: []state.OLMRecord{rec("db-a"), rec("db-b")}}
+	f := newFixture(t, l, subscription("db-a", time.Now()), subscription("db-b", time.Now().Add(-time.Hour)))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	err := stepByID(t, (&fakeHelm{}).options(Options{}), StepApproveInstallPlans)(ctx, f)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "OLM can't install the Subscription db-b/pxc: ResolutionFailed")
+	assert.Contains(t, err.Error(), "no operators found in channel")
+	assert.Equal(t, csvTimeout+olmNamespaceTimeout, olmTimeout(2))
+}
+
 func toAny(s []string) []any {
 	a := make([]any, len(s))
 	for i, v := range s {

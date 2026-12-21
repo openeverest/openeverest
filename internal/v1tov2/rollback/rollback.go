@@ -190,7 +190,7 @@ func (r *rollback) restoreV1() []steps.Step {
 		},
 		{
 			ID: StepApproveInstallPlans, Title: "Have OLM install v1's operators, at the versions v1 ran",
-			Timeout: csvTimeout + time.Minute, Impact: impactOperators, Run: r.approveInstallPlans,
+			Timeout: olmTimeout(r.o.OLMNamespaces) + time.Minute, Impact: impactOperators, Run: r.approveInstallPlans,
 		},
 		{ID: StepVerify, Title: "Check that v1 and every database are back", Timeout: r.o.readyTimeout() + 2*time.Minute, Run: r.verify},
 	}
