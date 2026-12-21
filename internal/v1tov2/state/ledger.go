@@ -114,6 +114,11 @@ type OLMRecord struct {
 	OperatorGroups []kube.ObjRef     `json:"operatorGroups,omitempty"`
 	// Deployments are the Deployments OLM owns (label olm.owner).
 	Deployments []kube.ObjRef `json:"deployments,omitempty"`
+	// Leftovers are what v1's operators created in the namespace at run
+	// time, which nothing deletes with them and v2 doesn't use: their
+	// leader-election Leases and the PXC operator's webhook certificate.
+	// Finalize deletes them.
+	Leftovers []kube.ObjRef `json:"leftovers,omitempty"`
 }
 
 // SubscriptionRecord is an OLM Subscription.

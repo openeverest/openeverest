@@ -29,6 +29,7 @@ import (
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,6 +54,13 @@ const (
 
 // olmOwnerLabel marks the Deployments OLM creates for an operator.
 const olmOwnerLabel = "olm.owner"
+
+// The PXC operator's Deployment, and the Secret it keeps its webhook's
+// certificate in, in the namespace it runs in.
+const (
+	pxcOperatorDeployment = "percona-xtradb-cluster-operator"
+	pxcWebhookSecret      = "pxc-webhook-ssl" //nolint:gosec // a Secret's name.
+)
 
 // Input is what Build reads the cluster for.
 type Input struct {
@@ -417,7 +425,12 @@ func (b *builder) olm(ctx context.Context) error {
 				APIVersion: "apps/v1", Kind: "Deployment", Namespace: d.Namespace, Name: d.Name, UID: d.UID,
 			})
 		}
-		if len(rec.Subscriptions)+len(rec.CSVs)+len(rec.InstallPlans)+len(rec.OperatorGroups)+len(rec.Deployments) > 0 {
+		leftovers, err := b.operatorLeftovers(ctx, ns, rec.Deployments)
+		if err != nil {
+			return err
+		}
+		rec.Leftovers = leftovers
+		if len(rec.Subscriptions)+len(rec.CSVs)+len(rec.InstallPlans)+len(rec.OperatorGroups)+len(rec.Deployments)+len(rec.Leftovers) > 0 {
 			b.s.Ledger.OLM = append(b.s.Ledger.OLM, rec)
 		}
 	}
@@ -585,4 +598,41 @@ func compareRefs(a, b kube.ObjRef) int {
 
 func sortRefs(refs []kube.ObjRef) {
 	slices.SortFunc(refs, compareRefs)
+}
+
+// operatorLeftovers returns what the operators OLM runs in ns, whose
+// Deployments are deployments, created there at run time: the Leases a pod
+// of theirs holds, and the PXC operator's webhook certificate Secret.
+func (b *builder) operatorLeftovers(ctx context.Context, ns string, deployments []kube.ObjRef) ([]kube.ObjRef, error) {
+	if len(deployments) == 0 {
+		return nil, nil
+	}
+	var leases coordinationv1.LeaseList
+	if err := b.c.List(ctx, &leases, client.InNamespace(ns)); err != nil {
+		return nil, fmt.Errorf("list the Leases of %s: %w", ns, err)
+	}
+	var out []kube.ObjRef
+	for i := range leases.Items {
+		l := &leases.Items[i]
+		if l.Spec.HolderIdentity == nil || !slices.ContainsFunc(deployments, func(d kube.ObjRef) bool {
+			// A leader's identity is its pod's name, then "_" and a UUID.
+			return strings.HasPrefix(*l.Spec.HolderIdentity, d.Name+"-")
+		}) {
+			continue
+		}
+		out = append(out, kube.ObjRef{APIVersion: "coordination.k8s.io/v1", Kind: "Lease", Namespace: ns, Name: l.Name, UID: l.UID})
+	}
+	if !slices.ContainsFunc(deployments, func(d kube.ObjRef) bool { return d.Name == pxcOperatorDeployment }) {
+		return out, nil
+	}
+	var s corev1.Secret
+	err := b.c.Get(ctx, client.ObjectKey{Namespace: ns, Name: pxcWebhookSecret}, &s)
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return nil, fmt.Errorf("get Secret %s/%s: %w", ns, pxcWebhookSecret, err)
+	case len(s.OwnerReferences) == 0:
+		out = append(out, kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: ns, Name: s.Name, UID: s.UID})
+	}
+	return out, nil
 }
