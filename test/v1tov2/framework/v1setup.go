@@ -26,6 +26,10 @@ import (
 // the operators, which a loaded runner takes minutes over.
 const v1InstallTimeout = "20m"
 
+// wait is the flag of Helm and kubectl that makes them wait for what they
+// changed.
+const wait = "--wait"
+
 // helmInstallV1 runs helm upgrade --install for a v1 chart whose hook
 // installs the operators of namespace, and retries it once. It is v1's
 // setup, not the thing under test: OLM sometimes installs the CSVs without
@@ -34,7 +38,7 @@ const v1InstallTimeout = "20m"
 // forever. Before the retry it logs why the hook is slow and clears that
 // state.
 func helmInstallV1(ctx context.Context, c *Cluster, namespace string, args ...string) error {
-	args = append(args, "--wait", "--timeout", v1InstallTimeout)
+	args = append(args, wait, "--timeout", v1InstallTimeout)
 	_, err := c.Helm(ctx, args...)
 	if err == nil {
 		return nil
@@ -101,7 +105,7 @@ func clearStuckOLM(ctx context.Context, c *Cluster, namespace string) error {
 		return nil
 	}
 	Logf("deleting the Subscriptions, InstallPlans and CSVs of %s, which OLM got stuck on", namespace)
-	_, err = c.Kubectl(ctx, "-n", namespace, "delete", "--wait", "--timeout", "5m",
+	_, err = c.Kubectl(ctx, "-n", namespace, "delete", wait, "--timeout", "5m",
 		"subscriptions.operators.coreos.com,installplans.operators.coreos.com,clusterserviceversions.operators.coreos.com",
 		"--all",
 	)

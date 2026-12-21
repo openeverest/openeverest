@@ -216,3 +216,40 @@ func Get(ctx context.Context, c client.Reader, gvk schema.GroupVersionKind, ns, 
 	}
 	return u, nil
 }
+
+// Upgrade upgrades v1 to version as its documentation says to for how it was
+// installed: everestctl upgrade for everestctl, and for Helm the CRDs, the
+// core release and each DB namespace's release, since everestctl only knows
+// DB namespaces that are releases of their own. It returns what the commands
+// printed.
+func (v *V1Install) Upgrade(ctx context.Context, c *Cluster, version string) (string, error) {
+	if v.Source != SourceHelm {
+		everestctl, err := Everestctl(ctx, version)
+		if err != nil {
+			return "", err
+		}
+		return Run(ctx, everestctl, "upgrade", "--kubeconfig", c.Kubeconfig, "--version", version, "--disable-telemetry")
+	}
+	// release, chart, namespace, and how the release takes the chart: the
+	// CRDs come in the core chart's crds/, which Helm never upgrades.
+	upgrades := [][4]string{
+		{"everest-crds", "everest-crds", SystemNamespace, "--take-ownership"},
+		{v.ReleaseName(), "openeverest", SystemNamespace, "--reset-then-reuse-values"},
+	}
+	for _, ns := range v.ExtraNamespaces {
+		upgrades = append(upgrades, [4]string{ns, "everest-db-namespace", ns, "--reset-then-reuse-values"})
+	}
+	var out strings.Builder
+	for _, u := range upgrades {
+		args := []string{
+			"upgrade", "--install", u[0], u[1], "--namespace", u[2], u[3],
+			"--repo", V1ChartRepo, "--version", version, wait, "--timeout", "15m",
+		}
+		o, err := c.Helm(ctx, args...)
+		fmt.Fprintf(&out, "$ helm %s\n%s\n", strings.Join(args, " "), o)
+		if err != nil {
+			return out.String(), err
+		}
+	}
+	return out.String(), nil
+}

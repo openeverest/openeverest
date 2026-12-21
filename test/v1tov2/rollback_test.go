@@ -588,8 +588,9 @@ func v1WritesAndBacksUp(ctx context.Context, t *testing.T) {
 	}))
 }
 
-// upgradeV1 upgrades v1 with its everestctl, as a user would after giving
-// up on the migration for now, and checks that it serves every database.
+// upgradeV1 upgrades v1 the way it was installed, as a user would after
+// giving up on the migration for now, and checks that it serves every
+// database.
 func upgradeV1(ctx context.Context, t *testing.T) {
 	t.Helper()
 	to := os.Getenv(upgradeToEnv)
@@ -599,10 +600,8 @@ func upgradeV1(ctx context.Context, t *testing.T) {
 	if to == "none" || to == cfg.V1Version {
 		t.Skipf("v1 %s: no upgrade to %s", cfg.V1Version, to)
 	}
-	everestctl, err := framework.Everestctl(ctx, to)
-	require.NoError(t, err)
-	out, err := framework.Run(ctx, everestctl, "upgrade", "--kubeconfig", cluster.Kubeconfig, "--version", to, "--disable-telemetry")
-	writeArtifact(t, "everestctl-upgrade.txt", out)
+	out, err := installation.V1.Upgrade(ctx, cluster, to)
+	writeArtifact(t, "v1-upgrade.txt", out)
 	require.NoError(t, err, out)
 	require.NoError(t, installation.WaitReady(ctx, cluster, 15*time.Minute))
 	helm := helmReleases(ctx, t)
