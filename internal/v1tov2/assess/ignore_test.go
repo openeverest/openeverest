@@ -43,7 +43,7 @@ func TestParseIgnored(t *testing.T) {
 		assert.False(t, Ignorable(c), c)
 		_, err := ParseIgnored([]string{string(c)})
 		require.ErrorIs(t, err, ErrNotIgnorable, c)
-		assert.Contains(t, err.Error(), "those that may: PMM2Monitoring")
+		assert.Contains(t, err.Error(), "those that may: NoMonitoringRelease, NoRecentBackup, PMM2Monitoring")
 	}
 	for _, c := range IgnorableCodes() {
 		assert.True(t, Ignorable(c), c)

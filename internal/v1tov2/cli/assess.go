@@ -83,7 +83,7 @@ func runAssess(ctx context.Context, c client.Reader, env *Env, o *assessOptions)
 	}
 	var chosen *providers.Result
 	if inst := assess.ProviderInstallation(inv); len(inst.Engines) > 0 {
-		chosen, err = selectProviders(ctx, inst, &o.providers, pins, opts.Workdir, env.Selection)
+		chosen, _, err = selectProviders(ctx, inst, &o.providers, pins, opts.Workdir, env.Selection)
 		if err != nil {
 			return nil, err
 		}
