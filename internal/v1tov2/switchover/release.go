@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -97,7 +98,7 @@ func releaseAction(r kube.ObjRef, platform []kube.ObjRef) releaseObjectAction {
 	switch {
 	case r.Kind == kindCRD && gv.Group == crdGVK().Group:
 		return actionKeepCRD
-	case isV1Group(gv.Group):
+	case ledger.IsV1Group(gv.Group):
 		return actionKeepV1Object
 	case gv.Group == "" && r.Kind == "Namespace":
 		return actionNamespace

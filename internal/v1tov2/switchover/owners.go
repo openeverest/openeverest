@@ -28,24 +28,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
-// v1Group is the API group of v1's objects; v1.17 added subgroups of it,
-// such as enginefeatures.everest.percona.com.
-const v1Group = "everest.percona.com"
-
-// isV1Group reports whether group is one of v1's.
-func isV1Group(group string) bool {
-	return group == v1Group || strings.HasSuffix(group, "."+v1Group)
-}
-
 // isV1Owner reports whether ref names a v1 object.
 func isV1Owner(ref metav1.OwnerReference) bool {
 	gv, err := schema.ParseGroupVersion(ref.APIVersion)
-	return err == nil && isV1Group(gv.Group)
+	return err == nil && ledger.IsV1Group(gv.Group)
 }
 
 // skippedGroups are groups whose objects the owner audit doesn't read:
@@ -73,7 +65,7 @@ func namespacedKinds(sc *steps.Context) ([]schema.GroupVersionKind, error) {
 	var out []schema.GroupVersionKind
 	for _, l := range lists {
 		gv, err := schema.ParseGroupVersion(l.GroupVersion)
-		if err != nil || isV1Group(gv.Group) || slices.Contains(skippedGroups(), gv.Group) {
+		if err != nil || ledger.IsV1Group(gv.Group) || slices.Contains(skippedGroups(), gv.Group) {
 			continue
 		}
 		for _, r := range l.APIResources {

@@ -26,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
@@ -62,7 +63,7 @@ func v1Finalizer(kind, f string) bool {
 	if f == inUseProtection && (kind == "BackupStorage" || kind == "MonitoringConfig") {
 		return false
 	}
-	return strings.HasPrefix(f, v1Group+"/") || f == metav1.FinalizerDeleteDependents
+	return strings.HasPrefix(f, ledger.V1Group+"/") || f == metav1.FinalizerDeleteDependents
 }
 
 // backupFinalizer reports whether f deletes a Percona backup's data.
