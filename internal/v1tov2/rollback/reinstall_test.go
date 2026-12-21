@@ -317,3 +317,40 @@ func TestReinstallFromRecord(t *testing.T) {
 	assert.Equal(t, release.StatusDeployed.String(), recs[0].Status)
 	assert.NotEqual(t, pendingSecret.UID, recs[0].Secret.UID)
 }
+
+// TestRemovePinsOwnership checks, against an API server, that removing a
+// pin that switch applied as a provider's field manager leaves that
+// manager owning nothing: the provider would otherwise keep the field
+// after a later adoption.
+func TestRemovePinsOwnership(t *testing.T) {
+	t.Parallel()
+	cfg := kubetest.Config(t)
+	c := kubetest.Client(t, cfg)
+	ns := kubetest.Namespace(t, c)
+	ctx := t.Context()
+
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "cluster"}, Data: map[string]string{"size": "3"}}
+	require.NoError(t, c.Create(ctx, cm))
+	pin := obj("v1", "ConfigMap", ns, "cluster", "")
+	pin.Object["data"] = map[string]any{"initImage": "percona/init:1"}
+	require.NoError(t, c.Apply(ctx, client.ApplyConfigurationFromUnstructured(pin), client.FieldOwner("provider-percona-xtradb-cluster"), client.ForceOwnership))
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(cm), cm))
+
+	l := &state.Ledger{Pins: []state.PinRecord{{
+		Object: kube.ObjRef{APIVersion: "v1", Kind: "ConfigMap", Namespace: ns, Name: "cluster", UID: cm.UID},
+		Field:  "/data/initImage", Image: "percona/init:1",
+	}}}
+	progress := state.NewStore(c, ns)
+	ls := state.NewLedgerStore(state.NewBlobStore(c, ns), progress, "")
+	require.NoError(t, ls.Save(ctx, l))
+	var out bytes.Buffer
+	sc := &steps.Context{Client: c, REST: cfg, Ledger: ls, Progress: progress, Out: steps.NewPrinter(&out, false, nil)}
+	run := stepByID(t, Options{SystemNamespace: ns}, StepRemovePins)
+	require.NoError(t, run(ctx, &fixture{c: c, sc: sc, out: &out}), out.String())
+
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(cm), cm))
+	assert.Equal(t, map[string]string{"size": "3"}, cm.Data)
+	for _, mf := range cm.ManagedFields {
+		assert.NotEqual(t, "provider-percona-xtradb-cluster", mf.Manager, "the provider still owns %s", mf.FieldsV1)
+	}
+}
