@@ -35,12 +35,14 @@ import (
 // adopt, and marks the BackupStorages and MonitoringDestinations it
 // creates as its own.
 func userKinds() []schema.GroupVersionKind {
-	kinds := []schema.GroupVersionKind{
+	v2 := v2Kinds()
+	kinds := make([]schema.GroupVersionKind, 0, 3+len(v2))
+	kinds = append(kinds,
 		corev1alpha1.GroupVersion.WithKind("Instance"),
 		backupv1alpha1.GroupVersion.WithKind("Backup"),
 		backupv1alpha1.GroupVersion.WithKind("Restore"),
-	}
-	return append(kinds, v2Kinds()...)
+	)
+	return append(kinds, v2...)
 }
 
 // CheckNoUserV2Objects returns an error that wraps report.ErrPrecondition
