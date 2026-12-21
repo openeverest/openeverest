@@ -191,6 +191,74 @@ func TestPrepareNoRecentBackup(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, p.IgnoredBlockers, 1)
 	assert.Equal(t, string(assess.NoRecentBackup), p.IgnoredBlockers[0].Code)
+
+	_, stderr, err = executeIn(t, migrationApp(c), "", "prepare", "--workdir", workdir,
+		"--ignore-blocker", string(assess.NoRecentBackup),
+	)
+	require.NoError(t, err, stderr)
+	p, err = state.NewStore(c, defaultNamespace).Load(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, p.IgnoredBlockers, 1, "a re-run doesn't record the ignored blocker again")
+}
+
+func TestPrepareAgainLater(t *testing.T) {
+	t.Parallel()
+	c, workdir := planned(t, migratable(t))
+	_, stderr, err := executeIn(t, migrationApp(c), "", "prepare", "--workdir", workdir)
+	require.NoError(t, err, stderr)
+
+	later := migrationApp(c)
+	later.now = func() time.Time { return testNow.Add(72 * time.Hour) }
+	stdout, stderr, err := executeIn(t, later, "", "prepare", "--workdir", workdir)
+	require.NoError(t, err, "the backups were checked once: %s", stderr)
+	assert.Equal(t, 5, strings.Count(stdout, "done earlier"), stdout)
+}
+
+func TestPrepareWaitsForItsBackup(t *testing.T) {
+	t.Parallel()
+	objs := migratable(t)
+	for _, o := range objs {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GetName() == "mig-pg-recent" {
+			require.NoError(t, unstructured.SetNestedField(u.Object, testNow.Add(-48*time.Hour).Format(time.RFC3339), "status", "completed"))
+		}
+	}
+	// The v1 operator starts each backup, and is slow.
+	c, workdir := planned(t, objs, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if u, ok := obj.(*unstructured.Unstructured); ok && u.GetKind() == "DatabaseClusterBackup" {
+				require.NoError(t, unstructured.SetNestedField(u.Object, "Running", "status", "state"))
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+	args := []string{"prepare", "--workdir", workdir, "--take-backups", "--backup-timeout", "1s"}
+	_, _, err := executeIn(t, migrationApp(c), "", args...)
+	require.ErrorContains(t, err, "Running")
+
+	name := prepare.BackupName("mig-pg", testNow)
+	_, _, err = executeIn(t, migrationApp(c), "", args...)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, report.ErrBlocked, "its own backup in progress doesn't block prepare")
+	require.ErrorContains(t, err, "Running", "prepare waits for it again")
+
+	u, err := kube.Get(t.Context(), c, inventory.DatabaseClusterBackupGVK(), v1test.DBNamespace, name)
+	require.NoError(t, err)
+	require.NoError(t, unstructured.SetNestedField(u.Object, "Succeeded", "status", "state"))
+	require.NoError(t, unstructured.SetNestedField(u.Object, testNow.Format(time.RFC3339), "status", "completed"))
+	require.NoError(t, c.Update(t.Context(), u))
+
+	stdout, stderr, err := executeIn(t, migrationApp(c), "", args...)
+	require.NoError(t, err, stderr)
+	assert.Contains(t, stdout, "everest/mig-pg: backup "+name+", completed")
+	list, err := kube.List(t.Context(), c, inventory.DatabaseClusterBackupGVK(), v1test.DBNamespace)
+	require.NoError(t, err)
+	taken := 0
+	for i := range list {
+		if strings.HasPrefix(list[i].GetName(), "mig-pg-pre-v2-") {
+			taken++
+		}
+	}
+	assert.Equal(t, 1, taken, "the backup taken first is reused")
 }
 
 func TestPrepareTakeBackups(t *testing.T) {
