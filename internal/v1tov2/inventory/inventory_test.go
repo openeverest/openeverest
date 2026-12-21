@@ -41,6 +41,8 @@ const (
 	systemNamespace = v1test.SystemNamespace
 	releaseName     = v1test.ReleaseName
 	dbNamespace     = v1test.DBNamespace
+	// s3Endpoint is the endpoint of the BackupStorage fixture.
+	s3Endpoint = "https://s3.us-east-2.amazonaws.com"
 )
 
 // servedKinds are the kinds of a cluster v1 is installed on.
@@ -127,10 +129,10 @@ const v1Inventory = `{
   ],
   "databasesOutsideDbNamespaces": [],
   "backupStorages": [
-    {"namespace": "everest", "name": "mig-s3", "type": "s3", "bucket": "mig-backups"}
+    {"namespace": "everest", "name": "mig-s3", "type": "s3", "bucket": "mig-backups", "endpointUrl": "https://s3.us-east-2.amazonaws.com"}
   ],
   "monitoringConfigs": [
-    {"namespace": "everest", "name": "mig-pmm", "type": "pmm", "url": "https://pmm.example.com"}
+    {"namespace": "everest", "name": "mig-pmm", "type": "pmm", "url": "https://pmm.example.com", "credentialsSecretName": "mig-pmm", "verifyTls": true}
   ],
   "backups": [
     {"namespace": "everest", "name": "mig-pxc-backup", "database": "mig-pxc", "state": "Succeeded", "backupStorageName": "mig-s3"}
@@ -399,8 +401,8 @@ func TestDiscoverInstallations(t *testing.T) {
 				assert.True(t, inv.DataImports[0].InProgress())
 
 				wantStorages := []BackupStorage{
-					{Namespace: "a-team", Name: "a-team-azure", Type: BackupStorageTypeAzure, Bucket: "mig-backups"},
-					{Namespace: "everest", Name: "mig-s3", Type: BackupStorageTypeS3, Bucket: "mig-backups"},
+					{Namespace: "a-team", Name: "a-team-azure", Type: BackupStorageTypeAzure, Bucket: "mig-backups", EndpointURL: s3Endpoint},
+					{Namespace: "everest", Name: "mig-s3", Type: BackupStorageTypeS3, Bucket: "mig-backups", EndpointURL: s3Endpoint},
 				}
 				assert.Equal(t, wantStorages, inv.BackupStorages)
 				require.Len(t, inv.MonitoringConfigs, 2)

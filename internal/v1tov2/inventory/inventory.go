@@ -68,6 +68,12 @@ type Inventory struct {
 	DBNamespaceReleases []Release `json:"dbNamespaceReleases"`
 	// DBNamespaces are the namespaces v1 manages databases in, sorted.
 	DBNamespaces []string `json:"dbNamespaces"`
+	// DBNamespacesGitOps maps the DB namespaces a GitOps controller applies,
+	// as their metadata shows, to that controller.
+	DBNamespacesGitOps map[string]GitOps `json:"dbNamespacesGitOps,omitempty"`
+	// NamespaceGitOps is the GitOps controller that applies Namespace, as
+	// its metadata shows.
+	NamespaceGitOps *GitOps `json:"namespaceGitOps,omitempty"`
 	// Operators are the Percona operators installed in the DB namespaces,
 	// sorted by namespace, engine and version.
 	Operators []Operator `json:"operators"`
@@ -147,8 +153,25 @@ func Discover(ctx context.Context, c client.Reader, namespace, release string) (
 		return nil, err
 	}
 
-	if inv.DBNamespaces, err = dbNamespaces(ctx, c); err != nil {
+	var system corev1.Namespace
+	switch err := c.Get(ctx, client.ObjectKey{Name: namespace}, &system); {
+	case err == nil:
+		inv.NamespaceGitOps = GitOpsOf(&system)
+	case !apierrors.IsNotFound(err):
+		return nil, fmt.Errorf("read namespace %s: %w", namespace, err)
+	}
+	namespaces, err := dbNamespaceObjects(ctx, c)
+	if err != nil {
 		return nil, err
+	}
+	for _, ns := range namespaces {
+		inv.DBNamespaces = append(inv.DBNamespaces, ns.Name)
+		if g := GitOpsOf(&ns); g != nil {
+			if inv.DBNamespacesGitOps == nil {
+				inv.DBNamespacesGitOps = make(map[string]GitOps)
+			}
+			inv.DBNamespacesGitOps[ns.Name] = *g
+		}
 	}
 	if inv.DBNamespaceReleases, err = dbNamespaceReleases(ctx, c, namespace, inv.DBNamespaces); err != nil {
 		return nil, err
@@ -258,16 +281,25 @@ func DBNamespaces(ctx context.Context, c client.Reader) ([]string, error) {
 }
 
 func dbNamespaces(ctx context.Context, c client.Reader) ([]string, error) {
+	namespaces, err := dbNamespaceObjects(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(namespaces))
+	for _, ns := range namespaces {
+		out = append(out, ns.Name)
+	}
+	return out, nil
+}
+
+// dbNamespaceObjects returns the DB namespaces, sorted by name.
+func dbNamespaceObjects(ctx context.Context, c client.Reader) ([]corev1.Namespace, error) {
 	var l corev1.NamespaceList
 	if err := c.List(ctx, &l, client.MatchingLabels{DBNamespaceLabel: DBNamespaceLabelValue}); err != nil {
 		return nil, fmt.Errorf("list the DB namespaces: %w", err)
 	}
-	out := make([]string, 0, len(l.Items))
-	for _, ns := range l.Items {
-		out = append(out, ns.Name)
-	}
-	slices.Sort(out)
-	return out, nil
+	slices.SortFunc(l.Items, func(a, b corev1.Namespace) int { return cmp.Compare(a.Name, b.Name) })
+	return l.Items, nil
 }
 
 func operators(ctx context.Context, c client.Reader, namespace string) ([]Operator, error) {

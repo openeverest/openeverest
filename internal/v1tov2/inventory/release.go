@@ -59,6 +59,9 @@ type Release struct {
 	// e.g. 1.17.1.
 	ChartVersion string `json:"chartVersion"`
 	AppVersion   string `json:"appVersion,omitempty"`
+	// GitOps is the GitOps controller that installs the release with Helm,
+	// as the marks it leaves on the objects of the manifest show.
+	GitOps *GitOps `json:"gitOps,omitempty"`
 }
 
 // helmRelease is the part of Helm's release record the tool reads.
@@ -76,6 +79,7 @@ type helmRelease struct {
 			AppVersion string `json:"appVersion"`
 		} `json:"metadata"`
 	} `json:"chart"`
+	Manifest string `json:"manifest"`
 }
 
 // readRelease returns the latest revision of the Helm release name in
@@ -120,6 +124,7 @@ func releaseOf(s *corev1.Secret) (*Release, error) {
 		Chart:        rel.Chart.Metadata.Name,
 		ChartVersion: rel.Chart.Metadata.Version,
 		AppVersion:   rel.Chart.Metadata.AppVersion,
+		GitOps:       gitOpsOfManifest(rel.Manifest),
 	}, nil
 }
 

@@ -163,3 +163,52 @@ func TestObjectStateAggregatedClusterRole(t *testing.T) {
 	)
 	assert.NotEqual(t, spec(role("Role", true, "get")), spec(role("Role", true, "list")), "only ClusterRoles aggregate")
 }
+
+func TestObjectStateOperatorGroupClusterRole(t *testing.T) {
+	t.Parallel()
+	selector := func(api string) any {
+		return map[string]any{"matchLabels": map[string]any{"olm.opgroup.permissions/aggregate-to-admin-" + api: "true"}}
+	}
+	role := func(owner, verb string, selectors ...any) *unstructured.Unstructured {
+		o := map[string]any{
+			"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+			"metadata": map[string]any{
+				"name":   "olm.og.everest-databases.admin-abc",
+				"labels": map[string]any{"olm.owner": "everest-databases", "olm.owner.namespace": "everest", "olm.owner.kind": owner},
+			},
+			"rules": []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"pods"}, "verbs": []any{verb}}},
+		}
+		if len(selectors) > 0 {
+			o["aggregationRule"] = map[string]any{"clusterRoleSelectors": selectors}
+		}
+		return &unstructured.Unstructured{Object: o}
+	}
+	spec := func(o *unstructured.Unstructured) string { return objectState(o).Parts[PartSpec] }
+
+	assert.Equal(t,
+		spec(role("OperatorGroup", "get", selector("pxc"), selector("psmdb"))),
+		spec(role("OperatorGroup", "list", selector("psmdb"), selector("pxc"))),
+		"OLM writes the selectors of an OperatorGroup's ClusterRole in any order, and the rules follow",
+	)
+	assert.Equal(t, spec(role("OperatorGroup", "get")), spec(role("OperatorGroup", "list")),
+		"the rules of an OperatorGroup's ClusterRole churn, with no aggregationRule too",
+	)
+	assert.NotEqual(t,
+		spec(role("OperatorGroup", "get", selector("pxc"))),
+		spec(role("OperatorGroup", "get", selector("pxc"), selector("psmdb"))),
+		"the selectors are the desired state",
+	)
+	assert.NotEqual(t, spec(role("ClusterServiceVersion", "get")), spec(role("ClusterServiceVersion", "list")),
+		"only an OperatorGroup's ClusterRoles, by OLM's label, not by name",
+	)
+	assert.NotEqual(t,
+		spec(role("ClusterServiceVersion", "get", selector("pxc"), selector("psmdb"))),
+		spec(role("ClusterServiceVersion", "get", selector("psmdb"), selector("pxc"))),
+		"the order of another ClusterRole's selectors is its own",
+	)
+	o := role("OperatorGroup", "get", selector("pxc"), selector("psmdb"))
+	_ = spec(o)
+	assert.Len(t, o.Object["rules"], 1, "the object itself isn't changed")
+	selectors, _, _ := unstructured.NestedSlice(o.Object, "aggregationRule", "clusterRoleSelectors")
+	assert.Equal(t, []any{selector("pxc"), selector("psmdb")}, selectors, "nor are its selectors sorted")
+}

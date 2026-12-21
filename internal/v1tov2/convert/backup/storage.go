@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -34,6 +33,7 @@ import (
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
 	backupcontroller "github.com/openeverest/openeverest/v2/internal/controller/backup"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 )
 
@@ -45,8 +45,6 @@ const (
 	// defaultRegion is the region of a v1 storage that names none, as the
 	// AWS SDKs and MinIO assume.
 	defaultRegion = "us-east-1"
-	// gcsHost is the host of Google Cloud Storage's S3 interoperability API.
-	gcsHost = "storage.googleapis.com"
 
 	// The metadata that shows what applies an object from manifests.
 	lastAppliedAnnotation = "kubectl.kubernetes.io/last-applied-configuration"
@@ -277,14 +275,10 @@ func storageParameters(region, endpoint string, forcePathStyle bool, object stri
 		return params
 	}
 
-	u, err := url.Parse(endpoint)
-	host := ""
-	if err == nil {
-		host = strings.ToLower(u.Hostname())
-	}
+	host := inventory.EndpointHost(endpoint)
 	switch {
 	case strings.HasSuffix(host, ".amazonaws.com"), strings.HasSuffix(host, ".amazonaws.com.cn"):
-	case host == gcsHost:
+	case host == inventory.GCSHost:
 		params.Implementation = s3class.ImplementationGCS
 		n.changef(object, "spec.endpointURL",
 			"the endpoint is Google Cloud Storage, which v2 records as the implementation %s: some database engines can't write to it in v2",

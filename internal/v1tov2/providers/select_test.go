@@ -131,15 +131,28 @@ func stampReleases(idx *providers.Index, entry, contractVersion string, versions
 	}
 }
 
-func selectFixture(t *testing.T, inst providers.Installation, opts providers.Options) *providers.Result {
-	t.Helper()
-	res, err := providers.Select(t.Context(), inst, loadIndex(t), providers.DirCharts{Dir: chartsFixture}, opts)
-	require.NoError(t, err)
-	return res
+// ruleFloors are the floors the tests of the rules choose with: the
+// defaults, but the PostgreSQL floor at 0.8.0, as it was before
+// provider-percona-postgresql#152 held every release back, so that the
+// PostgreSQL fixtures still exercise rules 2 to 4. TestSelectV117 and
+// TestSelectPostgreSQLSchema choose with the defaults.
+func ruleFloors() map[providers.Extension]providers.Floor {
+	floors := providers.DefaultFloors()
+	floors[providers.PostgreSQL] = providers.Floor{Version: "0.8.0"}
+	return floors
 }
 
+func selectFixture(t *testing.T, inst providers.Installation, opts providers.Options) *providers.Result {
+	t.Helper()
+	return selectIndex(t, loadIndex(t), inst, opts)
+}
+
+// selectIndex chooses from idx, with ruleFloors unless opts sets floors.
 func selectIndex(t *testing.T, idx *providers.Index, inst providers.Installation, opts providers.Options) *providers.Result {
 	t.Helper()
+	if opts.Floors == nil {
+		opts.Floors = ruleFloors()
+	}
 	res, err := providers.Select(t.Context(), inst, idx, providers.DirCharts{Dir: chartsFixture}, opts)
 	require.NoError(t, err)
 	return res
@@ -169,7 +182,7 @@ func rejections(c providers.Candidate) map[providers.Rule]string {
 func TestSelectV117(t *testing.T) {
 	t.Parallel()
 
-	res := selectFixture(t, v117(), providers.Options{Window: alpha2})
+	res := selectFixture(t, v117(), providers.Options{Window: alpha2, Floors: providers.DefaultFloors()})
 
 	assert.Equal(t, providers.ContractWindow{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"}, res.Contract)
 	assert.Equal(t, providers.IndexInfo{Source: indexFixture, GeneratedAt: "2026-12-19T05:44:50Z"}, res.Index)
@@ -196,15 +209,10 @@ func TestSelectV117(t *testing.T) {
 	assert.Len(t, pxc.Candidates, 1)
 	assert.Empty(t, pxc.Advice)
 
+	// Every PostgreSQL release is held back until one fixes
+	// provider-percona-postgresql#152: TestSelectPostgreSQLSchema.
 	pg := selection(t, res, providers.PostgreSQL)
-	assert.Equal(t, &providers.Release{
-		Version:         "0.8.0",
-		Chart:           pgRef,
-		Digest:          "sha256:0affd6271c52f3e85141461c6c581fa723cfa6e9f2bed233cc325274c779522d",
-		ContractVersion: "2.0.0-alpha.2",
-		OperatorVersion: "3.1.1",
-	}, pg.Chosen,
-	)
+	assert.Nil(t, pg.Chosen)
 	assert.Equal(t, "provider-percona-postgresql", pg.Name)
 
 	// 0.7.0 bundles the PSMDB operator 1.24.0, a minor ahead of v1's, and
@@ -829,7 +837,7 @@ func TestSelectMonitoring(t *testing.T) {
 func TestSelectChartError(t *testing.T) {
 	t.Parallel()
 
-	res, err := providers.Select(t.Context(), v117(), loadIndex(t), noCharts{}, providers.Options{Window: alpha2})
+	res, err := providers.Select(t.Context(), v117(), loadIndex(t), noCharts{}, providers.Options{Window: alpha2, Floors: ruleFloors()})
 	require.NoError(t, err)
 	require.EqualError(t, res.Errors(), "choose a release of provider-percona-xtradb-cluster: registry unreachable\n"+
 		"choose a release of provider-percona-server-mongodb: registry unreachable\n"+
@@ -868,7 +876,7 @@ func TestSelectBeforeContractStamping(t *testing.T) {
 
 	idx := loadIndex(t)
 	stamp(idx, "", "")
-	res, err := providers.Select(t.Context(), v117(), idx, noCharts{}, providers.Options{Window: alpha2})
+	res, err := providers.Select(t.Context(), v117(), idx, noCharts{}, providers.Options{Window: alpha2, Floors: ruleFloors()})
 	require.NoError(t, err)
 
 	stamping := map[providers.Extension]string{

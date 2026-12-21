@@ -15,11 +15,14 @@
 package plan
 
 import (
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	helmrelease "helm.sh/helm/v3/pkg/release"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -109,6 +112,45 @@ func TestBuild(t *testing.T) {
 	assert.Equal(t, map[string]int{"apply-crds": 3, "install-core": 1, "install-providers": 3}, installs,
 		"the CRDs of three providers, core and three providers",
 	)
+}
+
+// TestBuildDroppedValues plans an installation whose v1 release was
+// installed with values of the operator, the proxy and the server: plan
+// notes the first two as dropped, as switch prints them, and not the
+// server's, which switch carries over.
+func TestBuildDroppedValues(t *testing.T) {
+	t.Parallel()
+	rel := v1test.NewHelmRelease(v1test.ReleaseName, 2, helmrelease.StatusDeployed, v1test.Version)
+	rel.Config = map[string]any{
+		"operator": map[string]any{
+			"resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
+			"affinity":  map[string]any{"nodeAffinity": map[string]any{"x": "y"}},
+		},
+		"proxy":     map[string]any{"httpProxy": "http://proxy:3128"},
+		"server":    map[string]any{"resources": map[string]any{"limits": map[string]any{"cpu": "1"}}},
+		"telemetry": false,
+	}
+	objs := slices.DeleteFunc(installation(t), func(o client.Object) bool {
+		_, ok := o.(*corev1.Secret)
+		return ok && strings.HasPrefix(o.GetName(), "sh.helm.release.v1.")
+	})
+	objs = append(objs, v1test.ReleaseSecrets(t, rel)...)
+	c := v1test.NewClient(t, nil, objs...)
+
+	res, err := Build(t.Context(), c, testInput(t, c, false))
+	require.NoError(t, err)
+	got := make(map[string]string)
+	for _, n := range res.Summary.Notes {
+		if strings.HasPrefix(n.Object, "Helm release ") {
+			assert.Equal(t, "Helm release "+v1test.SystemNamespace+"/"+v1test.ReleaseName, n.Object)
+			got[n.Field] = n.Message
+		}
+	}
+	assert.Equal(t, []string{"operator.affinity.nodeAffinity.x", "operator.resources.limits.cpu", "proxy.httpProxy"},
+		slices.Sorted(maps.Keys(got)),
+	)
+	assert.Contains(t, got["operator.resources.limits.cpu"], "dropped: the Everest operator it configures is gone in v2")
+	assert.Contains(t, got["proxy.httpProxy"], "dropped: v2's chart has no proxy values")
 }
 
 func TestBuildDeterministic(t *testing.T) {

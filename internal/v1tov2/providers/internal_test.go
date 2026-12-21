@@ -400,8 +400,9 @@ func TestResourceMinimums(t *testing.T) {
 	assert.False(t, ok)
 	_, ok = ResourceMinimums(PostgreSQL, "0.7.3")
 	assert.False(t, ok)
-	_, ok = ResourceMinimums(PSMDB, "latest")
-	assert.False(t, ok)
+	m, ok = ResourceMinimums(PSMDB, "latest")
+	assert.True(t, ok, "a version that isn't SemVer gets the latest release's, as Admit does")
+	assert.Equal(t, "600m", m.CPU.String())
 }
 
 func TestClusterProblemsOfUnknownValues(t *testing.T) {

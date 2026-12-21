@@ -34,8 +34,10 @@ import (
 	"github.com/openeverest/openeverest/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/pmm"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -59,6 +61,14 @@ func migrationApp(c client.Client) *app {
 	a.pull = func(context.Context, string, planfile.ChartLock) error {
 		return errors.New("the tests reach no registry")
 	}
+	a.pmmVersion = func(context.Context, pmm.Server) (string, error) {
+		return "", errors.New("no PMM server in this test")
+	}
+	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (string, func(), error) {
+		return "", nil, errors.New("no port-forward in this test")
+	}
+	a.resolves = func(context.Context, string) bool { return false }
+	a.discover = func(*rest.Config) (func() error, error) { return func() error { return nil }, nil }
 	return a
 }
 
@@ -133,10 +143,16 @@ func coreChart(t *testing.T) string {
 	return dir
 }
 
-// planArgs are the arguments of plan in the tests.
+// planArgs are the arguments of plan in the tests. They pin
+// provider-percona-postgresql 0.8.0, below the floor until
+// provider-percona-postgresql#152 is fixed, as a user who accepts the risk
+// does. The core chart is the last argument.
 func planArgs(t *testing.T, workdir string) []string {
 	t.Helper()
-	return []string{"plan", "--workdir", workdir, "--index", indexFixture, "--charts", providerCharts(t), "--core-chart", coreChart(t)}
+	return []string{
+		"plan", "--workdir", workdir, "--index", indexFixture, "--charts", providerCharts(t), "--provider", "postgresql=0.8.0",
+		"--core-chart", coreChart(t),
+	}
 }
 
 func TestPlan(t *testing.T) {
@@ -147,6 +163,7 @@ func TestPlan(t *testing.T) {
 	stdout, stderr, err := run(t, migrationApp(c), planArgs(t, workdir)...)
 	require.NoError(t, err, stderr)
 	assert.Contains(t, stdout, "OpenEverest v1 1.17.1 to v2 2.0.0-alpha.2")
+	assert.Contains(t, stdout, "Warning, engine postgresql (ProviderPinBelowFloor): ", "plan warns of the pin below the floor")
 	assert.Contains(t, stdout, "everest/mig-pxc")
 	assert.Contains(t, stdout, "Next: everest-v1-to-v2 prepare")
 
@@ -203,6 +220,74 @@ func TestPlanBlocked(t *testing.T) {
 	var a assess.Assessment
 	require.NoError(t, json.Unmarshal([]byte(stdout), &a), "--json prints the assessment")
 	assert.True(t, a.Blocked)
+}
+
+// TestPlanAsksThePMMServer runs plan on a database monitored by a PMM 2
+// server, and a PMM 3 one: plan's gate asks the server, as assess does.
+func TestPlanAsksThePMMServer(t *testing.T) {
+	t.Parallel()
+	pmmCodes := func(a assess.Assessment) []assess.Code {
+		var codes []assess.Code
+		for _, d := range a.Databases {
+			for _, f := range d.Findings {
+				if f.Code == assess.PMM2Monitoring || f.Code == assess.PMMVersionUnknown {
+					codes = append(codes, f.Code)
+				}
+			}
+		}
+		return codes
+	}
+	for _, tc := range []struct {
+		version string
+		want    []assess.Code
+	}{
+		{version: "2.44.1", want: []assess.Code{assess.PMM2Monitoring}},
+		{version: "3.4.1"},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			t.Parallel()
+			c := v1test.NewClient(t, nil, monitoredPXC(t, pmmVersionServer(t, tc.version).URL, true)...)
+			a := migrationApp(c)
+			a.pmmVersion = pmm.Version
+			workdir := filepath.Join(t.TempDir(), "workdir")
+
+			// monitoring-pmm has no release that takes monitoring over yet
+			// (#3915), so plan is blocked whatever the server.
+			stdout, _, err := run(t, a, append(planArgs(t, workdir), "--json")...)
+			require.ErrorIs(t, err, report.ErrBlocked)
+			var got assess.Assessment
+			require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+			assert.Equal(t, tc.version, got.PMMServers["everest/mig-pmm"].Version)
+			assert.Equal(t, tc.want, pmmCodes(got))
+			assert.NoFileExists(t, filepath.Join(workdir, planfile.LockFile))
+		})
+	}
+}
+
+// TestPlanHoldsBackPostgreSQL runs plan without the pin of planArgs:
+// provider-percona-postgresql 0.8.0 is below the floor, so plan blocks the
+// PostgreSQL database.
+func TestPlanHoldsBackPostgreSQL(t *testing.T) {
+	t.Parallel()
+	c := v1test.NewClient(t, nil, migratable(t)...)
+	workdir := filepath.Join(t.TempDir(), "workdir")
+	args := slices.DeleteFunc(planArgs(t, workdir), func(a string) bool { return a == "--provider" || a == "postgresql=0.8.0" })
+
+	stdout, _, err := run(t, migrationApp(c), append(args, "--json")...)
+	require.ErrorIs(t, err, report.ErrBlocked)
+	var a assess.Assessment
+	require.NoError(t, json.Unmarshal([]byte(stdout), &a))
+	var codes []assess.Code
+	for _, e := range a.Engines {
+		if e.Engine != inventory.EnginePostgreSQL {
+			continue
+		}
+		for _, f := range e.Findings {
+			codes = append(codes, f.Code)
+		}
+	}
+	assert.Equal(t, []assess.Code{assess.NoProviderRelease}, codes)
+	assert.NoFileExists(t, filepath.Join(workdir, planfile.LockFile))
 }
 
 func TestPlanAfterSwitch(t *testing.T) {

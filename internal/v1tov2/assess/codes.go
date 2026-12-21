@@ -55,6 +55,24 @@ const (
 	// uses is of a PMM 2 server, which v2 doesn't support. It isn't carried
 	// over.
 	UnusedPMM2Monitoring Code = "UnusedPMM2Monitoring"
+	// GitOpsManaged (warning): a GitOps controller, Argo CD, Flux or
+	// Rancher Fleet, applies v1 objects the migration removes or changes:
+	// v1's Helm releases, its namespace and DB namespaces, DatabaseClusters,
+	// BackupStorages or MonitoringConfigs, as their labels and annotations
+	// show. It would fight the migration, so it must be
+	// paused first. One finding per controller.
+	GitOpsManaged Code = "GitOpsManaged"
+	// APIGroupDiscoveryFailed (warning): discovery of an API group version
+	// fails. switch works around what is broken before it starts, but the
+	// cluster has the problem already.
+	APIGroupDiscoveryFailed Code = "APIGroupDiscoveryFailed"
+	// APIServiceUnavailable (warning): an APIService isn't Available, as
+	// for APIGroupDiscoveryFailed.
+	APIServiceUnavailable Code = "APIServiceUnavailable"
+	// WebhookServiceUnavailable (warning): the Service an admission webhook
+	// calls doesn't exist or has no ready endpoints, as for
+	// APIGroupDiscoveryFailed.
+	WebhookServiceUnavailable Code = "WebhookServiceUnavailable"
 	// UnusedProviderPin (warning): --provider pins the release of an engine
 	// no database uses, or of monitoring-pmm while no database is
 	// monitored. The pin is ignored.
@@ -83,8 +101,10 @@ const (
 	// says what to do.
 	NoProviderRelease Code = "NoProviderRelease"
 	// ProviderPinBelowFloor (warning): the release --provider pins is below
-	// the oldest release adoption is known to work with. A finding about the
-	// installation when the pin is of monitoring-pmm.
+	// the oldest release adoption is known to work with, or the Plugin Hub
+	// index gives it an adoption status this version of the tool doesn't
+	// know. A finding about the installation when the pin is of
+	// monitoring-pmm.
 	ProviderPinBelowFloor Code = "ProviderPinBelowFloor"
 )
 
@@ -108,20 +128,31 @@ const (
 	// enabled or not, or its point-in-time recovery, if enabled, writes to
 	// Azure Blob Storage, which v2 doesn't support.
 	AzureBackupStorage Code = "AzureBackupStorage"
+	// GCSStorage (blocker): a backup schedule of a MongoDB or PostgreSQL
+	// database, enabled or not, or its point-in-time recovery, if enabled,
+	// writes to Google Cloud Storage, which v2's backups of those engines
+	// don't support yet.
+	GCSStorage Code = "GCSStorage"
 	// AzureBackups (warning): backups of the database are kept in Azure
 	// Blob Storage. v2 won't list them or restore from them; the upgrade
 	// leaves their data in place.
 	AzureBackups Code = "AzureBackups"
+	// GCSBackups (warning): backups of a MongoDB or PostgreSQL database are
+	// kept in Google Cloud Storage. v2 lists them, but can't restore those
+	// engines from Google Cloud Storage yet; the upgrade leaves their data
+	// in place.
+	GCSBackups Code = "GCSBackups"
 	// PMM2Monitoring (blocker, ignorable): the database is monitored by a PMM 2
-	// server, which v2 doesn't support: the MonitoringConfig's
-	// status.pmmServerVersion says so or, when v1 didn't record it, v1 set
-	// the database's PMM client up for PMM 2, with a PMM 2 client image or
-	// a PMM 2 API key and no PMM 3 token. Ignored, the database is upgraded
-	// without monitoring.
+	// server, which v2 doesn't support: the PMM server answers so when
+	// assess asks it (GET /v1/version), or else the MonitoringConfig's
+	// status.pmmServerVersion says so; or v1 set the database's PMM client
+	// up for PMM 2, with a PMM 2 client image or a PMM 2 API key and no PMM
+	// 3 token. Ignored, the database is upgraded without monitoring.
 	PMM2Monitoring Code = "PMM2Monitoring"
 	// PMMVersionUnknown (warning): the database is monitored by a PMM
-	// server whose version v1 didn't record, and its PMM client has
-	// neither a PMM 3 token nor anything of PMM 2.
+	// server whose version assess couldn't learn: the server didn't answer
+	// assess and v1 didn't record it, or, when assess didn't ask, its PMM
+	// client has neither a PMM 3 token nor anything of PMM 2.
 	PMMVersionUnknown Code = "PMMVersionUnknown"
 	// BackupInProgress (blocker): v1 is taking or deleting a backup.
 	BackupInProgress Code = "BackupInProgress"
@@ -143,6 +174,10 @@ const (
 	// the chosen one, or else the one NoProviderRelease works from, or else
 	// the newest.
 	ResourcesBelowProviderMinimum Code = "ResourcesBelowProviderMinimum"
+	// NotAdmittedByProvider (blocker): the provider release refuses the
+	// database as it is, for its name, its number of members or its number
+	// of config servers, as for ResourcesBelowProviderMinimum.
+	NotAdmittedByProvider Code = "NotAdmittedByProvider"
 	// NoMonitoringRelease (blocker): the database is monitored, and no
 	// release of monitoring-pmm can take its monitoring over.
 	NoMonitoringRelease Code = "NoMonitoringRelease"

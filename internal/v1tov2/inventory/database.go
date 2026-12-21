@@ -67,6 +67,9 @@ type Database struct {
 	PodSchedulingPolicyName string `json:"podSchedulingPolicyName,omitempty"`
 	// Percona is the Percona custom resource, nil when it is missing.
 	Percona *PerconaCluster `json:"percona,omitempty"`
+	// GitOps is the GitOps controller that applies the DatabaseCluster, if
+	// its metadata shows one.
+	GitOps *GitOps `json:"gitOps,omitempty"`
 	// Object is the DatabaseCluster as read.
 	Object *unstructured.Unstructured `json:"-"`
 }
@@ -284,6 +287,7 @@ func newDatabase(dc *unstructured.Unstructured) (Database, error) {
 		},
 		Backup:                  spec.Backup,
 		PodSchedulingPolicyName: spec.PodSchedulingPolicyName,
+		GitOps:                  GitOpsOf(dc),
 		Object:                  dc,
 	}
 	if s := spec.Sharding; s != nil && s.Enabled {

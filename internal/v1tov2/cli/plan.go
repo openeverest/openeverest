@@ -33,6 +33,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
 // planOptions are the flags of plan.
@@ -93,7 +94,7 @@ func runPlan(ctx context.Context, env *Env, o *planOptions) (any, error) {
 			return nil, err
 		}
 	}
-	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: opts.Release, Ignore: env.IgnoreBlockers, Providers: chosen})
+	a := assess.Assess(env.assessInput(ctx, env.Client, inv, chosen))
 	if a.Blocked {
 		var err error
 		if opts.JSON {
@@ -106,6 +107,7 @@ func runPlan(ctx context.Context, env *Env, o *planOptions) (any, error) {
 		}
 		return a, fmt.Errorf("%w (%s)", report.ErrBlocked, a.Counts())
 	}
+	printWarnings(env.Printer, a)
 	releases, err := helmx.DiscoverV1Releases(ctx, env.Client, opts.Namespace, opts.Release, inv.DBNamespaces)
 	if err != nil {
 		return nil, err
@@ -126,6 +128,26 @@ func runPlan(ctx context.Context, env *Env, o *planOptions) (any, error) {
 		return res.Summary, writeJSON(env.Out, res.Summary)
 	}
 	return res.Summary, writePlan(env.Out, opts.Workdir, res)
+}
+
+// printWarnings writes the warnings of a, which doesn't block: plan goes
+// on despite them, so that a pin below the adoption floor, say, is heard
+// where the plan is made.
+func printWarnings(p *steps.Printer, a *assess.Assessment) {
+	show := func(scope string, fs []assess.Finding) {
+		for _, f := range fs {
+			if f.Severity == assess.Warning {
+				p.Printf("Warning, %s (%s): %s", scope, f.Code, f.Message)
+			}
+		}
+	}
+	show("the installation", a.Findings)
+	for _, e := range a.Engines {
+		show("engine "+string(e.Engine), e.Findings)
+	}
+	for i := range a.Databases {
+		show(a.Databases[i].Key(), a.Databases[i].Findings)
+	}
 }
 
 // checkPlanAllowed refuses to plan again once switch has started: the

@@ -35,6 +35,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/pmm"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -159,20 +160,32 @@ type app struct {
 	selection providers.Options
 	// pull pulls a chart of the lockfile into the work directory again.
 	pull func(ctx context.Context, workdir string, c planfile.ChartLock) error
+	// pmmVersion asks a PMM server its version.
+	pmmVersion func(context.Context, pmm.Server) (string, error)
+	// portForward forwards a local port to a Service of the cluster.
+	portForward func(context.Context, *rest.Config, client.Reader, service) (string, func(), error)
+	// resolves reports whether a host name resolves.
+	resolves func(context.Context, string) bool
+	// discover returns what discovers every API group of a cluster.
+	discover func(*rest.Config) (func() error, error)
 }
 
 func newApp() *app {
 	return &app{
-		phases:     phases(),
-		newClient:  kube.NewClient,
-		restConfig: kube.RESTConfig,
-		clientFor:  kube.NewClientFor,
-		endpoint:   kube.EndpointOf,
-		now:        time.Now,
-		terminal:   isTerminal,
-		faults:     steps.FaultsFromEnv,
-		exit:       os.Exit,
-		pull:       pullChart,
+		phases:      phases(),
+		newClient:   kube.NewClient,
+		restConfig:  kube.RESTConfig,
+		clientFor:   kube.NewClientFor,
+		endpoint:    kube.EndpointOf,
+		now:         time.Now,
+		terminal:    isTerminal,
+		faults:      steps.FaultsFromEnv,
+		exit:        os.Exit,
+		pull:        pullChart,
+		pmmVersion:  pmm.Version,
+		portForward: portForward,
+		resolves:    resolves,
+		discover:    discover,
 	}
 }
 

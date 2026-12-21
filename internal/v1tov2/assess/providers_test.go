@@ -42,9 +42,12 @@ const (
 // selection says how to choose the provider releases in a test.
 type selection struct {
 	// today chooses as the tool does: with every default, so that no
-	// PSMDB release qualifies, as its operator is a minor ahead of v1's.
-	// Otherwise the PSMDB provider may be one operator minor ahead, as it
-	// will be once its e2e lane passes (openeverest/openeverest#3924).
+	// PSMDB release qualifies, as its operator is a minor ahead of v1's,
+	// and no PostgreSQL release does until one fixes
+	// provider-percona-postgresql#152. Otherwise the PSMDB provider may be
+	// one operator minor ahead, as it will be once its e2e lane passes
+	// (openeverest/openeverest#3924), and the PostgreSQL floor is 0.8.0, as
+	// it will be at the release that fixes #152.
 	today bool
 	// floors replaces the default floors of the extensions it has.
 	floors map[providers.Extension]providers.Floor
@@ -72,11 +75,12 @@ func choose(t *testing.T, inv *inventory.Inventory, s selection) *providers.Resu
 		}
 	}
 	floors := providers.DefaultFloors()
-	maps.Copy(floors, s.floors)
 	var skew map[providers.Extension]int
 	if !s.today {
 		skew = map[providers.Extension]int{providers.PSMDB: 1}
+		floors[providers.PostgreSQL] = providers.Floor{Version: "0.8.0"}
 	}
+	maps.Copy(floors, s.floors)
 	res, err := providers.Select(t.Context(), ProviderInstallation(inv), idx, providers.DirCharts{Dir: chartsFixture},
 		providers.Options{
 			Window:            &contract.Window{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"},
@@ -274,8 +278,9 @@ func TestProviderChecks(t *testing.T) {
 			name:    "a pinned release that doesn't qualify",
 			objects: providerReady,
 			selection: selection{
-				today: true,
-				pins:  map[providers.Extension]string{providers.PSMDB: "0.7.0"},
+				today:  true,
+				floors: map[providers.Extension]providers.Floor{providers.PostgreSQL: {Version: "0.8.0"}},
+				pins:   map[providers.Extension]string{providers.PSMDB: "0.7.0"},
 			},
 			want: []found{{psmdbEngine, NoProviderRelease, Blocker}},
 			code: NoProviderRelease,
@@ -358,6 +363,47 @@ func TestProviderChecks(t *testing.T) {
 			name:      "today",
 			objects:   installation,
 			selection: selection{today: true},
+			want: []found{
+				{"engine postgresql", NoProviderRelease, Blocker},
+				{psmdbEngine, NoProviderRelease, Blocker},
+				{psmdb, ResourcesBelowProviderMinimum, Blocker},
+			},
+			code: NoProviderRelease,
+			message: "No release of provider-percona-postgresql can take over the postgresql databases. 0.8.0: no release has the " +
+				"fixes adoption needs yet: adoption must not create a postgres schema that shadows public for the postgres user " +
+				"(https://github.com/openeverest/provider-percona-postgresql/issues/152).",
+			remedy: "No release of provider-percona-postgresql has the fixes adoption needs yet: adoption must not create a postgres " +
+				"schema that shadows public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152). " +
+				"Wait for one, and for a version of this tool that accepts it. To migrate anyway with a release that isn't " +
+				"adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the newest that runs on OpenEverest 2.0.0-alpha.2 " +
+				"(--provider postgresql=0.8.0).",
+		},
+		{
+			name:    "today, pinning provider-percona-postgresql 0.8.0",
+			objects: installation,
+			selection: selection{
+				today: true,
+				pins:  map[providers.Extension]string{providers.PostgreSQL: "0.8.0"},
+			},
+			want: []found{
+				{"engine postgresql", ProviderPinBelowFloor, Warning},
+				{psmdbEngine, NoProviderRelease, Blocker},
+				{psmdb, ResourcesBelowProviderMinimum, Blocker},
+			},
+			code: ProviderPinBelowFloor,
+			message: "provider-percona-postgresql 0.8.0, pinned with --provider postgresql=0.8.0, is below the adoption-ready " +
+				"floor: no release has the fixes adoption needs yet: adoption must not create a postgres schema that shadows " +
+				"public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152).",
+			remedy: "drop the pin. Adoption with it may fail or change the databases. With 0.8.0, adoption creates a schema named " +
+				"postgres in each database",
+		},
+		{
+			name:    "today, but for provider-percona-postgresql#152",
+			objects: installation,
+			selection: selection{
+				today:  true,
+				floors: map[providers.Extension]providers.Floor{providers.PostgreSQL: {Version: "0.8.0"}},
+			},
 			want: []found{
 				{psmdbEngine, NoProviderRelease, Blocker},
 				{psmdb, ResourcesBelowProviderMinimum, Blocker},

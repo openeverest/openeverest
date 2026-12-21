@@ -149,7 +149,7 @@ func readPrepareInput(ctx context.Context, env *Env, o *prepareOptions, before *
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSamePlan(env, withoutBackups(in.inv, taken), pl); err != nil {
+	if err := checkSamePlan(ctx, env, withoutBackups(in.inv, taken), pl); err != nil {
 		return nil, err
 	}
 	// Once check-backups is done, the backups were recent enough then:
@@ -281,7 +281,7 @@ func checkLock(env *Env, lock *planfile.Lock, planSHA string) error {
 
 // checkSamePlan refuses to prepare when the databases aren't those of the
 // plan, or something new blocks the upgrade.
-func checkSamePlan(env *Env, inv *inventory.Inventory, pl *planfile.Plan) error {
+func checkSamePlan(ctx context.Context, env *Env, inv *inventory.Inventory, pl *planfile.Plan) error {
 	planned := make([]string, 0, len(pl.Databases))
 	for _, d := range pl.Databases {
 		planned = append(planned, d.Key())
@@ -308,7 +308,7 @@ func checkSamePlan(env *Env, inv *inventory.Inventory, pl *planfile.Plan) error 
 			report.ErrBlocked, listOrNone(added), listOrNone(removed),
 		)
 	}
-	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: env.Options.Release, Ignore: env.IgnoreBlockers})
+	a := assess.Assess(env.assessInput(ctx, env.Client, inv, nil))
 	if a.Blocked {
 		if !env.Options.JSON {
 			if err := a.WriteTable(env.Out); err != nil {
