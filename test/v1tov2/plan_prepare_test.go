@@ -224,7 +224,7 @@ func migrationObjects() []framework.Allow {
 // Plan pins the releases of wantPinned below the adoption floor
 // (PostgreSQL 0.8.0, until provider-percona-postgresql#152), and must
 // first block on exactly the engines no provider release takes over yet
-// (PSMDB, until switch allows its operator skew), which the scenario then
+// if any, which the scenario then
 // deletes. Then plan, which must warn of each pin, with every database's writer running;
 // prepare, interrupted after its export, resumed, and run once more, which
 // must redo nothing. It checks that the plan validates, that the

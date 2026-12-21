@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -73,8 +74,8 @@ type Ledger struct {
 	StrippedFinalizers []FinalizerRecord `json:"strippedFinalizers,omitempty"`
 	AddedLabels        []LabelRecord     `json:"addedLabels,omitempty"`
 	Pins               []PinRecord       `json:"pins,omitempty"`
-	// SwitchSnapshot is the pods of the DB namespaces when switch started,
-	// written once.
+	// SwitchSnapshot is the pods of the DB namespaces when switch started:
+	// taken again by each run of switch until freeze-v1 is done, then kept.
 	SwitchSnapshot *PodSnapshot `json:"switchSnapshot,omitempty"`
 	// V2Releases are the releases switch installed, by record Secret UID.
 	V2Releases []ReleaseRecord `json:"v2Releases,omitempty"`
@@ -160,10 +161,65 @@ type PinRecord struct {
 	CRVersion string `json:"crVersion,omitempty"`
 }
 
-// PodSnapshot is the pods of the DB namespaces at a point in time.
+// PodSnapshot is the pods of the DB namespaces at a point in time, with
+// what switch verifies against: the StatefulSets of the databases, and
+// what of the cluster's API was broken already.
 type PodSnapshot struct {
 	At   metav1.Time `json:"at"`
 	Pods []PodRecord `json:"pods"`
+	// StatefulSets are the StatefulSets of the Percona clusters: one whose
+	// spec changes rolls its pods, later.
+	StatefulSets []StatefulSetRecord `json:"statefulSets,omitempty"`
+	// Broken is what of the cluster's API was broken before switch, and
+	// that switch leaves as it is, nil when nothing was.
+	Broken *BrokenAPI `json:"broken,omitempty"`
+}
+
+// StatefulSetRecord is a StatefulSet, its generation and its update
+// revision.
+type StatefulSetRecord struct {
+	kube.ObjRef
+
+	Generation     int64  `json:"generation"`
+	UpdateRevision string `json:"updateRevision,omitempty"`
+}
+
+// BrokenAPI is what of the cluster's API is broken: API groups discovery
+// fails for, unavailable APIServices, and Services that admission webhooks
+// call and that don't exist.
+type BrokenAPI struct {
+	// Groups are group/version, e.g. metrics.k8s.io/v1beta1.
+	Groups []string `json:"groups,omitempty"`
+	// APIServices are names, e.g. v1beta1.metrics.k8s.io.
+	APIServices []string `json:"apiServices,omitempty"`
+	// WebhookServices are namespace/name.
+	WebhookServices []string `json:"webhookServices,omitempty"`
+}
+
+// Empty reports whether nothing is broken.
+func (b *BrokenAPI) Empty() bool {
+	return b == nil || len(b.Groups)+len(b.APIServices)+len(b.WebhookServices) == 0
+}
+
+// String lists what is broken, by kind.
+func (b *BrokenAPI) String() string {
+	if b.Empty() {
+		return "nothing"
+	}
+	var parts []string
+	for _, p := range []struct {
+		what  string
+		items []string
+	}{
+		{"API groups discovery fails for", b.Groups},
+		{"unavailable APIServices", b.APIServices},
+		{"Services that admission webhooks call and that don't exist", b.WebhookServices},
+	} {
+		if len(p.items) > 0 {
+			parts = append(parts, p.what+": "+strings.Join(p.items, ", "))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // PodRecord is a pod and the restart count of each of its containers.

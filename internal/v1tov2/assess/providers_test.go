@@ -41,14 +41,14 @@ const (
 
 // selection says how to choose the provider releases in a test.
 type selection struct {
-	// today chooses as the tool does: with every default, so that no
-	// PSMDB release qualifies, as its operator is a minor ahead of v1's,
-	// and no PostgreSQL release does until one fixes
-	// provider-percona-postgresql#152. Otherwise the PSMDB provider may be
-	// one operator minor ahead, as it will be once its e2e lane passes
-	// (openeverest/openeverest#3924), and the PostgreSQL floor is 0.8.0, as
-	// it will be at the release that fixes #152.
-	today bool
+	// sameMinor chooses with the default floors, so that no PostgreSQL
+	// release qualifies until one fixes provider-percona-postgresql#152,
+	// and accepts only an operator on the minor v1 runs, for every engine,
+	// so that no PSMDB release qualifies, as its operator is a minor ahead
+	// of v1's. Otherwise the skew is the tool's default, by which the PSMDB
+	// provider may be one operator minor ahead, and the PostgreSQL floor is
+	// 0.8.0, as it will be at the release that fixes #152.
+	sameMinor bool
 	// floors replaces the default floors of the extensions it has.
 	floors map[providers.Extension]providers.Floor
 	pins   map[providers.Extension]string
@@ -76,8 +76,9 @@ func choose(t *testing.T, inv *inventory.Inventory, s selection) *providers.Resu
 	}
 	floors := providers.DefaultFloors()
 	var skew map[providers.Extension]int
-	if !s.today {
-		skew = map[providers.Extension]int{providers.PSMDB: 1}
+	if s.sameMinor {
+		skew = make(map[providers.Extension]int)
+	} else {
 		floors[providers.PostgreSQL] = providers.Floor{Version: "0.8.0"}
 	}
 	maps.Copy(floors, s.floors)
@@ -278,9 +279,9 @@ func TestProviderChecks(t *testing.T) {
 			name:    "a pinned release that doesn't qualify",
 			objects: providerReady,
 			selection: selection{
-				today:  true,
-				floors: map[providers.Extension]providers.Floor{providers.PostgreSQL: {Version: "0.8.0"}},
-				pins:   map[providers.Extension]string{providers.PSMDB: "0.7.0"},
+				sameMinor: true,
+				floors:    map[providers.Extension]providers.Floor{providers.PostgreSQL: {Version: "0.8.0"}},
+				pins:      map[providers.Extension]string{providers.PSMDB: "0.7.0"},
 			},
 			want: []found{{psmdbEngine, NoProviderRelease, Blocker}},
 			code: NoProviderRelease,
@@ -360,9 +361,9 @@ func TestProviderChecks(t *testing.T) {
 				"the fixes adoption needs yet: a fix (https://example.com/1).",
 		},
 		{
-			name:      "today",
+			name:      "operator on v1's minor only",
 			objects:   installation,
-			selection: selection{today: true},
+			selection: selection{sameMinor: true},
 			want: []found{
 				{"engine postgresql", NoProviderRelease, Blocker},
 				{psmdbEngine, NoProviderRelease, Blocker},
@@ -379,11 +380,11 @@ func TestProviderChecks(t *testing.T) {
 				"(--provider postgresql=0.8.0).",
 		},
 		{
-			name:    "today, pinning provider-percona-postgresql 0.8.0",
+			name:    "operator on v1's minor only, pinning provider-percona-postgresql 0.8.0",
 			objects: installation,
 			selection: selection{
-				today: true,
-				pins:  map[providers.Extension]string{providers.PostgreSQL: "0.8.0"},
+				sameMinor: true,
+				pins:      map[providers.Extension]string{providers.PostgreSQL: "0.8.0"},
 			},
 			want: []found{
 				{"engine postgresql", ProviderPinBelowFloor, Warning},
@@ -398,11 +399,11 @@ func TestProviderChecks(t *testing.T) {
 				"postgres in each database",
 		},
 		{
-			name:    "today, but for provider-percona-postgresql#152",
+			name:    "operator on v1's minor only, but for provider-percona-postgresql#152",
 			objects: installation,
 			selection: selection{
-				today:  true,
-				floors: map[providers.Extension]providers.Floor{providers.PostgreSQL: {Version: "0.8.0"}},
+				sameMinor: true,
+				floors:    map[providers.Extension]providers.Floor{providers.PostgreSQL: {Version: "0.8.0"}},
 			},
 			want: []found{
 				{psmdbEngine, NoProviderRelease, Blocker},

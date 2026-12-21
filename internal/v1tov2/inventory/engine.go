@@ -75,3 +75,17 @@ func DatabaseClusterGVK() schema.GroupVersionKind {
 func ClusterServiceVersionGVK() schema.GroupVersionKind {
 	return schema.GroupVersionKind{Group: "operators.coreos.com", Version: "v1alpha1", Kind: "ClusterServiceVersion"}
 }
+
+// Groups of v1's own kinds.
+const (
+	// V1Group is the API group of v1's kinds.
+	V1Group = "everest.percona.com"
+	// V1EngineFeaturesGroup is the API group of v1's engine features, such
+	// as SplitHorizonDNSConfig.
+	V1EngineFeaturesGroup = "enginefeatures.everest.percona.com"
+)
+
+// IsV1Group reports whether group is one of v1's own API groups.
+func IsV1Group(group string) bool {
+	return group == V1Group || group == V1EngineFeaturesGroup
+}

@@ -87,10 +87,10 @@ func TestWriteTable(t *testing.T) {
 			golden:    "blocked.txt",
 		},
 		{
-			name:      "today",
+			name:      "operator on v1's minor only",
 			objects:   installation,
-			selection: &selection{today: true},
-			golden:    "today.txt",
+			selection: &selection{sameMinor: true},
+			golden:    "same-minor.txt",
 		},
 		{
 			name: "no release and no databases",

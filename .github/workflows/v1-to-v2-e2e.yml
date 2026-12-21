@@ -141,7 +141,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every lane of framework.Lanes, each on a cluster of its own.
-        lane: [default, plan-prepare]
+        lane: [default, plan-prepare, switch, switch-interrupted]
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
       name: smoke-${{ matrix.lane }}
@@ -163,7 +163,7 @@ jobs:
         source: [everestctl, helm]
         v1-version: ["1.17.1", "1.18.0"]
         # A phase PR adds its lane here, to smoke's (and to framework.Lanes).
-        lane: [default, plan-prepare]
+        lane: [default, plan-prepare, switch, switch-interrupted]
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
       name: tier1-${{ matrix.lane }}-${{ matrix.source }}-${{ matrix.v1-version }}

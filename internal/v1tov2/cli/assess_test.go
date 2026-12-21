@@ -116,7 +116,12 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 		return readOnly(t, v1test.NewClient(t, nil, objs...), funcs), nil
 	}
 	a.endpoint = testEndpoint
-	a.selection = providers.Options{Window: &contract.Window{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"}}
+	// No operator minor skew, so that no PSMDB release qualifies: the
+	// release the index has bundles an operator a minor ahead of v1's.
+	a.selection = providers.Options{
+		Window:            &contract.Window{Min: "2.0.0-alpha.2", Current: "2.0.0-alpha.2"},
+		OperatorMinorSkew: make(map[providers.Extension]int),
+	}
 	a.pmmVersion = func(context.Context, pmm.Server) (string, error) {
 		return "", errors.New("no PMM server in this test")
 	}
