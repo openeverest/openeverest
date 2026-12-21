@@ -1,0 +1,292 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package rollback
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/postrender"
+	"helm.sh/helm/v3/pkg/release"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+)
+
+// Files of the chart replayChart builds.
+const (
+	replayDir      = "everest-v1-to-v2"
+	replayManifest = replayDir + "/manifest.yaml"
+)
+
+// replayChart returns the chart to reinstall the release rel from its
+// record: its chart's metadata, values, schema and files, with templates
+// that render exactly the manifest and hooks the record holds.
+//
+// A release record doesn't hold the chart's subcharts, so its templates
+// alone don't render: v1's include OLM, kube-state-metrics and the
+// monitoring operator, and helpers from the library chart common. The
+// manifest the record holds is what v1 had deployed, subcharts included,
+// so the release replays it instead of rendering the chart again.
+func replayChart(rel *release.Release) (*chart.Chart, error) {
+	if rel.Chart == nil || rel.Chart.Metadata == nil {
+		return nil, fmt.Errorf("the record of %s/%s, revision %d, has no chart", rel.Namespace, rel.Name, rel.Version)
+	}
+	orig := rel.Chart
+	md := *orig.Metadata
+	ch := &chart.Chart{
+		Metadata: &md,
+		Lock:     orig.Lock,
+		Values:   orig.Values,
+		Schema:   orig.Schema,
+		Files:    slices.Clone(orig.Files),
+	}
+	add := func(file, data string) {
+		ch.Files = append(ch.Files, &chart.File{Name: file, Data: []byte(data)})
+		ch.Templates = append(ch.Templates, &chart.File{
+			Name: "templates/" + strings.ReplaceAll(file, "/", "-"),
+			Data: []byte(`{{ .Files.Get "` + file + `" }}`),
+		})
+	}
+	add(replayManifest, rel.Manifest)
+	for i, h := range rel.Hooks {
+		add(replayDir+"/hooks/"+strconv.Itoa(i)+".yaml", h.Manifest)
+	}
+	return ch, nil
+}
+
+// postRenderer returns the post-renderer of the reinstall of rel: it sets
+// each Subscription's startingCSV to the CSV v1 ran, on manual approval,
+// and replaces the platform objects rel renders with their exported
+// versions, so that Helm writes v1's exact data.
+func (r *rollback) postRenderer(rel *release.Release, csvs map[string]string) (postrender.PostRenderer, error) { //nolint:ireturn // Helm's interface.
+	rendered, err := helmx.DecodeManifest(rel.Manifest)
+	if err != nil {
+		return nil, fmt.Errorf("decode the manifest of %s/%s: %w", rel.Namespace, rel.Name, err)
+	}
+	var platform []*unstructured.Unstructured
+	for _, exp := range r.o.Export.Platform {
+		m := helmx.MatchOf(exp)
+		if slices.ContainsFunc(rendered, func(u *unstructured.Unstructured) bool {
+			return u.GetKind() == m.Kind && u.GetName() == m.Name && (u.GetNamespace() == "" || u.GetNamespace() == m.Namespace || m.Namespace == "")
+		}) {
+			platform = append(platform, exp)
+		}
+	}
+	prs := []postrender.PostRenderer{helmx.SetSubscriptionStartingCSV(csvs)}
+	if len(platform) > 0 {
+		prs = append(prs, helmx.Replace(platform...))
+	}
+	return helmx.Chain(prs...), nil
+}
+
+// startingCSVs returns the CSV each recorded Subscription ran, by
+// namespace/name.
+func startingCSVs(l *state.Ledger) map[string]string {
+	csvs := make(map[string]string)
+	for _, o := range l.OLM {
+		for _, s := range o.Subscriptions {
+			if s.InstalledCSV != "" {
+				csvs[s.Namespace+"/"+s.Name] = s.InstalledCSV
+			}
+		}
+	}
+	return csvs
+}
+
+// reinstallV1 reinstalls the v1 releases, the main one first, from the
+// export:
+//
+//   - A release whose record switch left in place, because it stopped
+//     before taking the release apart, is upgraded to itself, if any
+//     object of its manifest is missing: that undoes freeze-v1 and
+//     remove-olm.
+//   - A release whose record is gone is installed again, taking over the
+//     objects that are left: the namespaces and platform objects.
+//
+// Both replay the recorded manifest and hooks, without running the hooks:
+// approve-installplans does what the DB namespaces' post-install hook does.
+// It then scales the v1 Deployments that freeze-v1 scaled down back up.
+func (r *rollback) reinstallV1(ctx context.Context, sc *steps.Context) error {
+	l, err := ledger(ctx, sc)
+	if err != nil {
+		return err
+	}
+	h, err := r.o.helm(sc)
+	if err != nil {
+		return err
+	}
+	csvs := startingCSVs(l)
+	for _, rr := range l.V1Releases {
+		if err := r.reinstallRelease(ctx, sc, h, rr, csvs); err != nil {
+			return err
+		}
+	}
+	for _, w := range l.Workloads {
+		u, ok, err := getRecorded(ctx, sc, w.ObjRef)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		replicas, found, _ := unstructured.NestedInt64(u.Object, "spec", "replicas")
+		if found && replicas == int64(w.Replicas) {
+			continue
+		}
+		ops := []map[string]any{testUID(u.GetUID()), addOp("/spec/replicas", w.Replicas)}
+		if err := jsonPatch(ctx, sc, u, ops); err != nil {
+			return err
+		}
+		sc.Out.Actionf("scale %s back to %d", w.ObjRef, w.Replicas)
+	}
+	return nil
+}
+
+func (r *rollback) reinstallRelease(ctx context.Context, sc *steps.Context, h HelmClient, rr state.ReleaseRecord, csvs map[string]string) error {
+	name := fmt.Sprintf("%s/%s", rr.Namespace, rr.Name)
+	rel := r.o.Export.Release(rr.Namespace, rr.Name, rr.Revision)
+	if rel == nil {
+		return fmt.Errorf("the export has no revision %d of the v1 release %s", rr.Revision, name)
+	}
+	original := make(map[types.UID]bool)
+	for _, s := range rr.Records {
+		original[s.UID] = true
+	}
+	last, err := r.cleanRecords(ctx, sc, rr, original)
+	if err != nil {
+		return err
+	}
+	ch, err := replayChart(rel)
+	if err != nil {
+		return err
+	}
+	pr, err := r.postRenderer(rel, csvs)
+	if err != nil {
+		return err
+	}
+	opts := helmx.InstallOpts{
+		Release:       rr.Name,
+		Namespace:     rr.Namespace,
+		Values:        rel.Config,
+		PostRender:    pr,
+		TakeOwnership: true,
+		DisableHooks:  true,
+		Timeout:       r.o.installTimeout(),
+	}
+	src := helmx.ChartSource{Chart: ch}
+	switch {
+	case last == nil:
+		res, err := h.Install(ctx, src, opts)
+		if err != nil {
+			return err
+		}
+		sc.Out.Actionf("install release %s (%s %s) from the export of revision %d: revision %d", name, rr.Chart, rr.Version, rr.Revision, res.Record.Revision)
+	case !original[last.Secret.UID]:
+		sc.Out.Actionf("release %s: reinstalled earlier, revision %d", name, last.Revision)
+	default:
+		missing, err := missingObjects(ctx, sc.Client, rel)
+		if err != nil {
+			return err
+		}
+		if len(missing) == 0 {
+			sc.Out.Actionf("release %s: intact, revision %d", name, last.Revision)
+			return nil
+		}
+		res, err := h.Upgrade(ctx, src, opts)
+		if err != nil {
+			return err
+		}
+		sc.Out.Actionf("upgrade release %s to itself, revision %d, to recreate %s", name, res.Record.Revision, summarize(missing))
+	}
+	return nil
+}
+
+// cleanRecords deletes the records of rr's release that an interrupted
+// rollback left pending or failed, and returns the latest record left, nil
+// for none. It refuses when a release of another chart has the name: the
+// v2 release must be gone first.
+func (r *rollback) cleanRecords(ctx context.Context, sc *steps.Context, rr state.ReleaseRecord, original map[types.UID]bool) (*helmx.Record, error) {
+	records, err := helmx.Records(ctx, sc.Client, rr.Namespace, rr.Name)
+	if err != nil {
+		return nil, err
+	}
+	var kept []helmx.Record
+	for _, rec := range records {
+		if !rec.IsV1() {
+			return nil, fmt.Errorf("the release %s/%s is of chart %s %s, not v1's: it must be uninstalled first (step %s)", rr.Namespace, rr.Name, rec.Chart, rec.Version, StepUninstallCore)
+		}
+		if original[rec.Secret.UID] || rec.Status == release.StatusDeployed.String() {
+			kept = append(kept, rec)
+			continue
+		}
+		uid := rec.Secret.UID
+		s := &unstructured.Unstructured{}
+		s.SetGroupVersionKind(schemaV1(kindSecret))
+		s.SetNamespace(rec.Secret.Namespace)
+		s.SetName(rec.Secret.Name)
+		if err := sc.Client.Delete(ctx, s, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
+			return nil, fmt.Errorf("delete the %s record of %s/%s, revision %d: %w", rec.Status, rr.Namespace, rr.Name, rec.Revision, err)
+		}
+		sc.Out.Actionf("delete the %s record of %s/%s, revision %d, an interrupted rollback left", rec.Status, rr.Namespace, rr.Name, rec.Revision)
+	}
+	if len(kept) == 0 {
+		return nil, nil //nolint:nilnil // no record is no error.
+	}
+	return &kept[len(kept)-1], nil
+}
+
+// missingObjects returns the objects of rel's manifest that don't exist.
+func missingObjects(ctx context.Context, c client.Reader, rel *release.Release) ([]string, error) {
+	objs, err := helmx.DecodeManifest(rel.Manifest)
+	if err != nil {
+		return nil, fmt.Errorf("decode the manifest of %s/%s: %w", rel.Namespace, rel.Name, err)
+	}
+	var missing []string
+	for _, o := range objs {
+		gvk := schema.FromAPIVersionAndKind(o.GetAPIVersion(), o.GetKind())
+		ns := o.GetNamespace()
+		if ns == "" {
+			ns = rel.Namespace
+		}
+		_, err := kube.Get(ctx, c, gvk, ns, o.GetName())
+		if err == nil {
+			continue
+		}
+		if ignoreGone(err) != nil {
+			return nil, fmt.Errorf("read %s %s: %w", o.GetKind(), o.GetName(), err)
+		}
+		missing = append(missing, o.GetKind()+" "+o.GetName())
+	}
+	return missing, nil
+}
+
+func summarize(names []string) string {
+	const most = 5
+	if len(names) <= most {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:most], ", "), len(names)-most)
+}

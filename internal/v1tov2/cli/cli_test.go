@@ -88,7 +88,7 @@ func TestHelp(t *testing.T) {
 func TestPhasesNotImplemented(t *testing.T) {
 	t.Parallel()
 
-	implemented := []string{"assess", "plan", "prepare", "switch"}
+	implemented := []string{"assess", "plan", "prepare", "rollback", "switch"}
 	testCases := []struct {
 		phase string
 		issue int
@@ -96,7 +96,6 @@ func TestPhasesNotImplemented(t *testing.T) {
 		{phase: "adopt", issue: 3920},
 		{phase: "finalize", issue: 3921},
 		{phase: "run", issue: 3921},
-		{phase: "rollback", issue: 3919},
 	}
 	require.Len(t, phases(), len(implemented)+len(testCases), "every phase is tested")
 	for _, p := range phases() {

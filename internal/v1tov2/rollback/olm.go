@@ -1,0 +1,128 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package rollback
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+)
+
+// OLM's kinds.
+func olmGVK(kind string) schema.GroupVersionKind {
+	return schema.GroupVersionKind{Group: "operators.coreos.com", Version: "v1alpha1", Kind: kind}
+}
+
+// csvSucceeded is the phase of an installed ClusterServiceVersion.
+const csvSucceeded = "Succeeded"
+
+// approveInstallPlans has OLM install, in each DB namespace, the operators
+// at the versions v1 ran: it approves each pending InstallPlan whose CSVs
+// are all among those, and only those, as the DB namespaces' post-install
+// hook would, then waits for the CSVs to succeed. Any other InstallPlan is
+// left unapproved, and reported.
+func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) error {
+	l, err := ledger(ctx, sc)
+	if err != nil {
+		return err
+	}
+	for _, o := range l.OLM {
+		if err := approveNamespace(ctx, sc, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func approveNamespace(ctx context.Context, sc *steps.Context, o state.OLMRecord) error {
+	var expected []string
+	for _, s := range o.Subscriptions {
+		if s.InstalledCSV != "" && !slices.Contains(expected, s.InstalledCSV) {
+			expected = append(expected, s.InstalledCSV)
+		}
+	}
+	if len(expected) == 0 {
+		return nil
+	}
+	slices.Sort(expected)
+	others := make(map[string][]string)
+	what := fmt.Sprintf("OLM to install %s in %s", strings.Join(expected, ", "), o.Namespace)
+	err := steps.WaitFor(ctx, sc, what, csvTimeout, poll, func(ctx context.Context) (bool, string, error) {
+		if err := approvePlans(ctx, sc, o.Namespace, expected, others); err != nil {
+			return false, "", err
+		}
+		pending, err := pendingCSVs(ctx, sc, o.Namespace, expected)
+		return len(pending) == 0, strings.Join(pending, ", "), err
+	})
+	for name, csvs := range others {
+		sc.Out.Actionf("left unapproved: InstallPlan %s/%s for %s, which v1 didn't run", o.Namespace, name, strings.Join(csvs, ", "))
+	}
+	return err
+}
+
+// approvePlans approves the pending InstallPlans of namespace whose CSVs
+// are all among expected, and adds the others to others.
+func approvePlans(ctx context.Context, sc *steps.Context, namespace string, expected []string, others map[string][]string) error {
+	plans, err := kube.List(ctx, sc.Client, olmGVK("InstallPlan"), namespace)
+	if err != nil {
+		return err
+	}
+	for i := range plans {
+		p := &plans[i]
+		if approved, _, _ := unstructured.NestedBool(p.Object, "spec", "approved"); approved {
+			continue
+		}
+		csvs, _, _ := unstructured.NestedStringSlice(p.Object, "spec", "clusterServiceVersionNames")
+		if len(csvs) == 0 || slices.ContainsFunc(csvs, func(c string) bool { return !slices.Contains(expected, c) }) {
+			others[p.GetName()] = csvs
+			continue
+		}
+		if err := jsonPatch(ctx, sc, p, []map[string]any{testUID(p.GetUID()), addOp("/spec/approved", true)}); err != nil {
+			return err
+		}
+		sc.Out.Actionf("approve %s for %s", kube.RefOf(p), strings.Join(csvs, ", "))
+	}
+	return nil
+}
+
+// pendingCSVs returns the CSVs of csvs in namespace that haven't
+// succeeded, with their phase.
+func pendingCSVs(ctx context.Context, sc *steps.Context, namespace string, csvs []string) ([]string, error) {
+	var pending []string
+	for _, name := range csvs {
+		csv, err := kube.Get(ctx, sc.Client, olmGVK("ClusterServiceVersion"), namespace, name)
+		if ignoreGone(err) != nil {
+			return nil, fmt.Errorf("read ClusterServiceVersion %s/%s: %w", namespace, name, err)
+		}
+		phase := "not created yet"
+		if err == nil {
+			if phase, _, _ = unstructured.NestedString(csv.Object, "status", "phase"); phase == "" {
+				phase = "no phase yet"
+			}
+		}
+		if phase != csvSucceeded {
+			pending = append(pending, name+": "+phase)
+		}
+	}
+	return pending, nil
+}

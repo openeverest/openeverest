@@ -1,0 +1,487 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package rollback
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/release"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/v1test"
+	"github.com/openeverest/openeverest/v2/pkg/common"
+)
+
+func stepByID(t *testing.T, o Options, id string) func(context.Context, *fixture) error {
+	t.Helper()
+	for _, s := range Steps(o) {
+		if s.ID == id {
+			return func(ctx context.Context, f *fixture) error { return s.Run(ctx, f.sc) }
+		}
+	}
+	t.Fatalf("no step %s", id)
+	return nil
+}
+
+// TestStepsDoNothingWithNothingRecorded runs every step but verify, which
+// waits for v1, on a ledger and an export that record nothing: nothing is
+// written, and Helm isn't asked for anything.
+func TestStepsDoNothingWithNothingRecorded(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range Steps(Options{}) {
+		if s.ID == StepVerify {
+			continue
+		}
+		t.Run(s.ID, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil)
+			h := &fakeHelm{}
+			run := stepByID(t, h.options(Options{}), s.ID)
+			require.NoError(t, run(t.Context(), f))
+			require.NoError(t, run(t.Context(), f), "a step runs again")
+			assert.Empty(t, f.writes.list())
+			assert.Empty(t, h.calls)
+		})
+	}
+}
+
+func TestDeleteV2Objects(t *testing.T) {
+	t.Parallel()
+
+	ours := map[string]string{state.ManagedByLabel: state.ManagedBy}
+	bsOurs := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "s3", "bs-1")
+	bsOurs.SetLabels(ours)
+	bsTheirs := obj("backup.openeverest.io/v1alpha1", "BackupStorage", "db", "theirs", "bs-2")
+	mdOurs := obj("monitoring.openeverest.io/v1alpha1", "MonitoringDestination", "db", "pmm", "md-1")
+	mdOurs.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
+	token := secret("db", "pmm-pmm-token", "s-1", ours)
+	blob := secret(sysNS, "everest-v1-to-v2-export-1-0", "s-2", map[string]string{state.ManagedByLabel: state.ManagedBy, state.BlobLabel: "export"})
+	creds := secret("db", "s3", "s-3", map[string]string{common.OpenEverestBackupStorageClassLabel: "s3"})
+	accounts := secret(sysNS, "everest-accounts", "s-4", ours)
+
+	// The fake client can't list the metadata of kinds it has no types of,
+	// as uninstall.Check does: the BackupStorage that isn't the migration's
+	// is checked apart.
+	f := newFixture(t, nil, bsTheirs)
+	theirs, err := ourObjects(t.Context(), f.c, bsTheirs.GroupVersionKind())
+	require.NoError(t, err)
+	assert.Empty(t, theirs)
+
+	f = newFixture(t, nil, bsOurs, mdOurs, token, blob, creds, accounts)
+	h := &fakeHelm{}
+	require.NoError(t, stepByID(t, h.options(Options{}), StepDeleteV2Objects)(t.Context(), f))
+
+	for _, u := range []*unstructured.Unstructured{bsOurs, mdOurs} {
+		_, err := kube.Get(t.Context(), f.c, u.GroupVersionKind(), u.GetNamespace(), u.GetName())
+		assert.True(t, apierrors.IsNotFound(err), "%s deleted", u.GetName())
+	}
+	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(token), &corev1.Secret{})))
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(blob), &corev1.Secret{}), "the migration's state stays")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(creds), &corev1.Secret{}), "v1's credentials stay")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(accounts), &corev1.Secret{}), "restore-platform restores it")
+}
+
+func TestDeleteV2ObjectsWaitsForWhatV2Protects(t *testing.T) {
+	t.Parallel()
+
+	held := secret("db", "theirs", "s-1", nil)
+	held.Finalizers = []string{common.OpenEverestInUseProtectionFinalizer}
+	f := newFixture(t, nil, held)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err := stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(ctx, f)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "v2 still protects Secret db/theirs")
+	assert.Contains(t, err.Error(), "delete them, then run rollback again")
+}
+
+func TestUninstallV2(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+	before, after := started.Add(-time.Hour), started.Add(time.Minute)
+	core := newRelease(sysNS, "everest-system", 1, release.StatusDeployed, helmx.CoreChart, "2.0.0", after)
+	v1Main := newRelease(sysNS, "everest-system", 1, release.StatusDeployed, helmx.CoreChart, "1.17.1", before)
+	pxc := newRelease(sysNS, "percona-xtradb-cluster", 1, release.StatusDeployed, "percona-xtradb-cluster", "0.6.0", after)
+	pendingPG := newRelease(sysNS, "percona-postgresql", 1, release.StatusPendingInstall, "percona-postgresql", "0.8.0", after)
+	oldOther := newRelease(sysNS, "other", 1, release.StatusFailed, "other", "1.0.0", before)
+	coreRec := state.ReleaseRecord{Name: "everest-system", Namespace: sysNS, Chart: helmx.CoreChart, Version: "2.0.0", Records: []kube.ObjRef{{UID: "core-1"}}}
+	pxcRec := state.ReleaseRecord{Name: "percona-xtradb-cluster", Namespace: sysNS, Chart: "percona-xtradb-cluster", Records: []kube.ObjRef{{UID: "pxc-1"}}}
+
+	testCases := []struct {
+		name      string
+		core      bool
+		records   []*corev1.Secret
+		ledger    []state.ReleaseRecord
+		wantCalls []string
+		wantErr   error
+	}{
+		{
+			name:      "the providers switch recorded, and an interrupted install",
+			records:   []*corev1.Secret{recordSecret(t, pxc, "pxc-1"), recordSecret(t, pendingPG, "pg-1"), recordSecret(t, oldOther, "o-1")},
+			ledger:    []state.ReleaseRecord{coreRec, pxcRec},
+			wantCalls: []string{"uninstall everest-system/percona-xtradb-cluster", "recover everest-system/percona-postgresql"},
+		},
+		{
+			name:      "core, recorded",
+			core:      true,
+			records:   []*corev1.Secret{recordSecret(t, core, "core-1")},
+			ledger:    []state.ReleaseRecord{coreRec, pxcRec},
+			wantCalls: []string{"uninstall everest-system/everest-system"},
+		},
+		{
+			name:      "core, created since switch but not recorded",
+			core:      true,
+			records:   []*corev1.Secret{recordSecret(t, core, "core-2")},
+			ledger:    []state.ReleaseRecord{coreRec},
+			wantCalls: []string{"uninstall everest-system/everest-system"},
+		},
+		{
+			name:    "core, neither recorded nor created since switch",
+			core:    true,
+			records: []*corev1.Secret{recordSecret(t, newRelease(sysNS, "everest-system", 1, release.StatusDeployed, helmx.CoreChart, "2.0.0", before), "core-2")},
+			ledger:  []state.ReleaseRecord{coreRec},
+			wantErr: helmx.ErrNotOurs,
+		},
+		{
+			name:    "the v1 release of the same name is never uninstalled",
+			core:    true,
+			records: []*corev1.Secret{recordSecret(t, v1Main, "v1-1")},
+			ledger:  []state.ReleaseRecord{coreRec},
+		},
+		{
+			name:   "nothing installed",
+			core:   true,
+			ledger: []state.ReleaseRecord{coreRec},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			objs := make([]client.Object, 0, len(tc.records))
+			h := &fakeHelm{releases: make(map[string]*release.Release)}
+			for _, s := range tc.records {
+				objs = append(objs, s)
+				rel, err := helmx.ReleaseFromRecord(s)
+				require.NoError(t, err)
+				h.releases[rel.Namespace+"/"+rel.Name] = rel
+			}
+			f := newFixture(t, &state.Ledger{V2Releases: tc.ledger}, objs...)
+			id := StepUninstallProviders
+			if tc.core {
+				id = StepUninstallCore
+			}
+			err := stepByID(t, h.options(Options{SwitchStarted: started}), id)(t.Context(), f)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.Empty(t, h.calls)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCalls, h.calls)
+		})
+	}
+}
+
+func TestRestoreOwnership(t *testing.T) {
+	t.Parallel()
+
+	storage := obj("everest.percona.com/v1alpha1", "BackupStorage", "db", "s3", "bs-1")
+	creds := secret("db", "s3", "s-1", map[string]string{common.OpenEverestBackupStorageClassLabel: "s3", "keep": "me"})
+	creds.Annotations = map[string]string{common.AttachedStoragesAnnotation: "0"}
+	backup := obj("pxc.percona.com/v1", "PerconaXtraDBClusterBackup", "db", "b-1", "pb-1")
+	moved := secret("db", "moved", "s-2", nil)
+
+	controller := true
+	toStorage := metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "BackupStorage", Name: "s3", UID: "bs-1", Controller: &controller}
+	toGone := metav1.OwnerReference{APIVersion: "everest.percona.com/v1alpha1", Kind: "DatabaseClusterBackup", Name: "b-1", UID: "dbb-1"}
+	l := &state.Ledger{
+		StrippedOwnerRefs: []state.OwnerRefRecord{
+			{Object: kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: "db", Name: "s3", UID: "s-1"}, OwnerRefs: []metav1.OwnerReference{toStorage}},
+			{Object: ref(backup), OwnerRefs: []metav1.OwnerReference{toGone}},
+			{Object: kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: "db", Name: "moved", UID: "s-old"}, OwnerRefs: []metav1.OwnerReference{toStorage}},
+		},
+		StrippedFinalizers: []state.FinalizerRecord{{Object: ref(backup), Finalizers: []string{"percona.com/delete-backup"}}},
+		AddedLabels:        []state.LabelRecord{{Object: kube.ObjRef{APIVersion: "v1", Kind: "Secret", Namespace: "db", Name: "s3", UID: "s-1"}, Labels: map[string]string{common.OpenEverestBackupStorageClassLabel: "s3"}}},
+	}
+	f := newFixture(t, l, storage, creds, backup, moved)
+	run := stepByID(t, (&fakeHelm{}).options(Options{}), StepRestoreOwnership)
+	require.NoError(t, run(t.Context(), f))
+
+	got := &corev1.Secret{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(creds), got))
+	assert.Equal(t, []metav1.OwnerReference{toStorage}, got.OwnerReferences)
+	assert.Equal(t, map[string]string{"keep": "me"}, got.Labels)
+	assert.Empty(t, got.Annotations)
+
+	b := f.get(t, ref(backup))
+	assert.Equal(t, []string{"percona.com/delete-backup"}, b.GetFinalizers())
+	assert.Empty(t, b.GetOwnerReferences(), "its owner is gone")
+	assert.Contains(t, f.out.String(), "skip the owner DatabaseClusterBackup b-1")
+
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(moved), got))
+	assert.Empty(t, got.OwnerReferences, "another object has the name now")
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
+func TestRemovePins(t *testing.T) {
+	t.Parallel()
+
+	pxc := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "pxc", "pxc-1")
+	require.NoError(t, unstructured.SetNestedField(pxc.Object, "percona/pxc-operator:1.18.0", "spec", "initContainer", "image"))
+	pxc.SetAnnotations(map[string]string{state.InitImagePinAnnotation: `{"field":"/spec/initContainer/image"}`, "other": "kept"})
+	psmdb := obj("psmdb.percona.com/v1", "PerconaServerMongoDB", "db", "mongo", "psmdb-1")
+	require.NoError(t, unstructured.SetNestedField(psmdb.Object, "pinned", "spec", "initImage"))
+	other := obj("psmdb.percona.com/v1", "PerconaServerMongoDB", "db", "other", "psmdb-new")
+	require.NoError(t, unstructured.SetNestedField(other.Object, "pinned", "spec", "initImage"))
+	l := &state.Ledger{Pins: []state.PinRecord{
+		{Object: ref(pxc), Field: "/spec/initContainer/image", Image: "percona/pxc-operator:1.18.0"},
+		{Object: ref(psmdb), Field: "/spec/initImage", Image: "pinned", Previous: "mine"},
+		{Object: kube.ObjRef{APIVersion: "psmdb.percona.com/v1", Kind: "PerconaServerMongoDB", Namespace: "db", Name: "other", UID: "psmdb-old"}, Field: "/spec/initImage", Image: "pinned"},
+	}}
+	f := newFixture(t, l, pxc, psmdb, other)
+	run := stepByID(t, (&fakeHelm{}).options(Options{}), StepRemovePins)
+	require.NoError(t, run(t.Context(), f))
+
+	got := f.get(t, ref(pxc))
+	_, found, _ := unstructured.NestedFieldNoCopy(got.Object, "spec", "initContainer", "image")
+	assert.False(t, found)
+	assert.Equal(t, map[string]string{"other": "kept"}, got.GetAnnotations())
+	img, _, _ := unstructured.NestedString(f.get(t, ref(psmdb)).Object, "spec", "initImage")
+	assert.Equal(t, "mine", img)
+	img, _, _ = unstructured.NestedString(f.get(t, ref(other)).Object, "spec", "initImage")
+	assert.Equal(t, "pinned", img, "another object has the name now")
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
+func TestRestorePlatform(t *testing.T) {
+	t.Parallel()
+
+	exported := obj("v1", "Secret", sysNS, "everest-accounts", "old-uid")
+	exported.SetLabels(map[string]string{"app.kubernetes.io/managed-by": "Helm"})
+	exported.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "everest-system", helmReleaseNamespaceAnnotation: sysNS})
+	exported.Object["data"] = map[string]any{"users.yaml": "djE="}
+	exported.Object["type"] = "Opaque"
+	rbac := obj("v1", "ConfigMap", sysNS, "everest-rbac", "old-rbac")
+	rbac.Object["data"] = map[string]any{"enabled": "true"}
+
+	live := secret(sysNS, "everest-accounts", "live-uid", map[string]string{"app.kubernetes.io/managed-by": state.ManagedBy})
+	live.Data = map[string][]byte{"users.yaml": []byte("v2")}
+	live.Type = corev1.SecretTypeOpaque
+	blocklist := secret(sysNS, "everest-blocklist", "bl-uid", map[string]string{state.ManagedByLabel: state.ManagedBy})
+	jwt := secret(sysNS, "everest-jwt", "jwt-uid", nil)
+
+	f := newFixture(t, nil, live, blocklist, jwt)
+	run := stepByID(t, (&fakeHelm{}).options(Options{Export: &Export{Platform: []*unstructured.Unstructured{exported, rbac}}}), StepRestorePlatform)
+	require.NoError(t, run(t.Context(), f))
+
+	got := &corev1.Secret{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(live), got))
+	assert.Equal(t, types.UID("live-uid"), got.UID)
+	assert.Equal(t, []byte("v1"), got.Data["users.yaml"])
+	assert.Equal(t, exported.GetLabels(), got.Labels)
+	assert.Equal(t, exported.GetAnnotations(), got.Annotations)
+	cm := &corev1.ConfigMap{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKey{Namespace: sysNS, Name: "everest-rbac"}, cm))
+	assert.Equal(t, "true", cm.Data["enabled"])
+	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(blocklist), got)), "switch created it")
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(jwt), got), "not the migration's")
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
+func TestRestoreHelmOwnership(t *testing.T) {
+	t.Parallel()
+
+	exp := obj("v1", "Namespace", "", "db", "")
+	exp.SetLabels(map[string]string{managedByLabel: "everest", "team": "a"})
+	exp.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "db", helmReleaseNamespaceAnnotation: "db"})
+	gone := obj("v1", "Namespace", "", "everest-olm", "")
+	gone.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "everest-system"})
+	live := v1test.NewNamespace("db", map[string]string{"other": "x"})
+
+	f := newFixture(t, nil, live)
+	run := stepByID(t, (&fakeHelm{}).options(Options{Export: &Export{Namespaces: []*unstructured.Unstructured{exp, gone}}}), StepRestoreHelmOwnership)
+	require.NoError(t, run(t.Context(), f))
+
+	got := &corev1.Namespace{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKey{Name: "db"}, got))
+	assert.Equal(t, map[string]string{managedByLabel: "everest", "other": "x"}, got.Labels)
+	assert.Equal(t, exp.GetAnnotations(), got.Annotations)
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
+func TestApproveInstallPlans(t *testing.T) {
+	t.Parallel()
+
+	plan := func(name string, approved bool, csvs ...string) *unstructured.Unstructured {
+		u := obj("operators.coreos.com/v1alpha1", "InstallPlan", "db", name, types.UID(name))
+		u.Object["spec"] = map[string]any{"approved": approved, "approval": "Manual", "clusterServiceVersionNames": toAny(csvs)}
+		return u
+	}
+	csv := func(name string) *unstructured.Unstructured {
+		u := obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "db", name, types.UID(name))
+		u.Object["status"] = map[string]any{"phase": csvSucceeded}
+		return u
+	}
+	sub := func(name, csv string) state.SubscriptionRecord {
+		return state.SubscriptionRecord{ObjRef: kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "Subscription", Namespace: "db", Name: name}, InstalledCSV: csv}
+	}
+	l := &state.Ledger{OLM: []state.OLMRecord{{
+		Namespace:     "db",
+		Subscriptions: []state.SubscriptionRecord{sub("pxc", "pxc.v1.18.0"), sub("psmdb", "psmdb.v1.21.0")},
+	}}}
+	f := newFixture(t, l,
+		plan("install-ours", false, "pxc.v1.18.0", "psmdb.v1.21.0"),
+		plan("install-newer", false, "pxc.v1.19.0"),
+		plan("install-old", true, "pxc.v1.17.0"),
+		csv("pxc.v1.18.0"), csv("psmdb.v1.21.0"),
+	)
+	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepApproveInstallPlans)(t.Context(), f))
+
+	approved := func(name string) bool {
+		b, _, _ := unstructured.NestedBool(f.get(t, kube.ObjRef{APIVersion: "operators.coreos.com/v1alpha1", Kind: "InstallPlan", Namespace: "db", Name: name}).Object, "spec", "approved")
+		return b
+	}
+	assert.True(t, approved("install-ours"))
+	assert.False(t, approved("install-newer"), "v1 didn't run that version")
+	assert.Contains(t, f.out.String(), "left unapproved: InstallPlan db/install-newer for pxc.v1.19.0")
+}
+
+func toAny(s []string) []any {
+	a := make([]any, len(s))
+	for i, v := range s {
+		a[i] = v
+	}
+	return a
+}
+
+func TestCheckNotAdopted(t *testing.T) {
+	t.Parallel()
+
+	controller := true
+	adopted := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "a", "a-1")
+	adopted.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "a", UID: "i-1", Controller: &controller}})
+	free := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "b", "b-1")
+	l := &state.Ledger{PerconaCRs: []state.PerconaCRRecord{{ObjRef: ref(adopted)}, {ObjRef: ref(free)}, {ObjRef: kube.ObjRef{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: "db", Name: "gone"}}}}
+
+	f := newFixture(t, l, adopted, free)
+	err := CheckNotAdopted(t.Context(), f.c, l)
+	require.ErrorIs(t, err, report.ErrPrecondition)
+	assert.Contains(t, err.Error(), "db/a (Instance a)")
+	assert.NotContains(t, err.Error(), "db/b")
+
+	f = newFixture(t, l, free)
+	require.NoError(t, CheckNotAdopted(t.Context(), f.c, l))
+}
+
+func TestVerifyPods(t *testing.T) {
+	t.Parallel()
+
+	pod := func(name string, uid types.UID, restarts int32) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: name, UID: uid},
+			Status:     corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "pxc", RestartCount: restarts}}},
+		}
+	}
+	l := &state.Ledger{
+		PerconaCRs: []state.PerconaCRRecord{{ObjRef: kube.ObjRef{Namespace: "db", Name: "mysql"}}},
+		SwitchSnapshot: &state.PodSnapshot{Pods: []state.PodRecord{
+			{Namespace: "db", Name: "mysql-pxc-0", UID: "p0", Restarts: map[string]int32{"pxc": 1}},
+			{Namespace: "db", Name: "mysql-pxc-1", UID: "p1", Restarts: map[string]int32{"pxc": 0}},
+			{Namespace: "db", Name: "mysql-pxc-2", UID: "p2", Restarts: map[string]int32{"pxc": 0}},
+			{Namespace: "db", Name: "mysql-backup-x1", UID: "j1"},
+			{Namespace: "db", Name: "percona-xtradb-cluster-operator-5d4-abc", UID: "op"},
+		}},
+	}
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "mysql-pxc"}}
+
+	f := newFixture(t, l, sts, pod("mysql-pxc-0", "p0", 1), pod("mysql-pxc-1", "p1", 0), pod("mysql-pxc-2", "p2", 0))
+	require.NoError(t, verifyPods(t.Context(), f.c, l), "a Job's pod and an operator's pod may go")
+
+	f = newFixture(t, l, sts, pod("mysql-pxc-0", "p0", 2), pod("mysql-pxc-1", "p1-new", 0))
+	err := verifyPods(t.Context(), f.c, l)
+	require.ErrorIs(t, err, report.ErrVerification)
+	assert.Contains(t, err.Error(), "container pxc of pod db/mysql-pxc-0 restarted 1 times")
+	assert.Contains(t, err.Error(), "pod db/mysql-pxc-1 was replaced")
+	assert.Contains(t, err.Error(), "pod db/mysql-pxc-2 was replaced")
+}
+
+func TestVerifyKept(t *testing.T) {
+	t.Parallel()
+
+	cr := obj("pxc.percona.com/v1", "PerconaXtraDBCluster", "db", "a", "a-new")
+	v2 := newRelease(sysNS, "everest-system", 1, release.StatusDeployed, helmx.CoreChart, "2.0.0", time.Now())
+	l := &state.Ledger{
+		SystemNamespaceUID: "other-uid",
+		PerconaCRs:         []state.PerconaCRRecord{{ObjRef: kube.ObjRef{APIVersion: "pxc.percona.com/v1", Kind: "PerconaXtraDBCluster", Namespace: "db", Name: "a", UID: "a-1"}}},
+		V2Releases:         []state.ReleaseRecord{{Name: "everest-system", Namespace: sysNS}},
+	}
+	f := newFixture(t, l, cr, recordSecret(t, v2, "r-1"))
+	r := &rollback{o: Options{SystemNamespace: sysNS}}
+	err := r.verifyKept(t.Context(), f.sc, l)
+	require.ErrorIs(t, err, report.ErrVerification)
+	assert.Contains(t, err.Error(), "the namespace everest-system was recreated")
+	assert.Contains(t, err.Error(), "was recreated (uid a-new)")
+	assert.Contains(t, err.Error(), "the v2 release everest-system/everest-system is still installed")
+}
+
+func TestArchive(t *testing.T) {
+	t.Parallel()
+
+	p := &state.Progress{State: state.StateRollingBack, Ledger: state.BlobRef{Name: "ledger", Generation: 3}, Export: state.BlobRef{Name: "export", Generation: 1}}
+	for _, ph := range []string{state.PhasePrepare, state.PhaseSwitch, state.PhaseRollback, state.AdoptScope("db", "a")} {
+		p.Phase(ph).State = state.StepDone
+	}
+	p.Databases = []state.DatabaseProgress{{Namespace: "db", Name: "a", State: state.DBv1, Step: "copy-secrets"}}
+	Archive(p, time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC), "host/1")
+
+	assert.Equal(t, state.StateRolledBack, p.State)
+	assert.Empty(t, p.Phases)
+	assert.True(t, p.Ledger.IsZero(), "the next prepare records a ledger anew")
+	assert.False(t, p.Export.IsZero())
+	assert.Equal(t, state.DatabaseProgress{Namespace: "db", Name: "a", State: state.DBv1}, p.Databases[0])
+	require.NotEmpty(t, p.History)
+	assert.Equal(t, "rolled back to v1", p.History[len(p.History)-1].Result)
+	require.NoError(t, state.CheckOrder(p, state.PhasePrepare, false))
+	require.ErrorIs(t, state.CheckOrder(p, state.PhaseSwitch, false), report.ErrPrecondition)
+	require.ErrorIs(t, state.CheckOrder(p, state.PhaseRollback, false), report.ErrPrecondition)
+}
