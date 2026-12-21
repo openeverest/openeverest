@@ -159,7 +159,11 @@ func (b *builder) releases(ctx context.Context) error {
 			}
 			return fmt.Errorf("get namespace %s: %w", name, err)
 		}
-		b.s.KeptNamespaces = append(b.s.KeptNamespaces, kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: name, UID: ns.UID})
+		ref := kube.ObjRef{APIVersion: "v1", Kind: kindNamespace, Name: name, UID: ns.UID}
+		b.s.KeptNamespaces = append(b.s.KeptNamespaces, ref)
+		if name != b.in.SystemNamespace {
+			b.s.Ledger.DBNamespaces = append(b.s.Ledger.DBNamespaces, ref)
+		}
 	}
 	return nil
 }

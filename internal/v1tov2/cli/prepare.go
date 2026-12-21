@@ -240,7 +240,8 @@ func runPrepare(ctx context.Context, env *Env, o *prepareOptions) (any, error) {
 			return nil, err
 		}
 		env.Printer.Printf("Prepared. The work directory %s holds credentials and is your rollback material; a copy is in the "+
-			"cluster (Secrets %s-%s-*). Next: %s switch", opts.Workdir, state.ManagedBy, state.ExportBlob, Name,
+			"cluster (Secrets %s-%s-*). Don't change v1 before switch: if it changes, run plan and prepare again. Next: %s switch",
+			opts.Workdir, state.ManagedBy, state.ExportBlob, Name,
 		)
 	} else if p, err := env.Progress.Load(ctx); err == nil {
 		progress = p
