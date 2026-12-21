@@ -18,6 +18,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,7 +121,9 @@ func TestDeleteV2CRDs(t *testing.T) {
 // TestDeleteV2CRDsFailsClosed: a CRD whose objects can't be counted, as
 // it serves no version or has no storage version, fails the step and is
 // kept; so is one an object of which was created before its freeze held,
-// which stays frozen.
+// which is unfrozen so that the object can be changed and deleted; so is
+// one whose freeze the API server doesn't prove. A CRD a crashed run left
+// frozen while it holds objects is unfrozen too.
 func TestDeleteV2CRDsFailsClosed(t *testing.T) {
 	t.Parallel()
 
@@ -149,16 +153,44 @@ func TestDeleteV2CRDsFailsClosed(t *testing.T) {
 	f = newFixture(t, nil, racing)
 	watching, ok := f.c.(client.WithWatch)
 	require.True(t, ok)
+	var once sync.Once
 	f.sc.Client = interceptor.NewClient(watching, interceptor.Funcs{
 		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
 			// A Provider is created while the freeze is on its way.
-			require.NoError(t, c.Create(ctx, obj("core.openeverest.io/v1alpha1", "Provider", "", "late", "p-late")))
+			once.Do(func() {
+				require.NoError(t, c.Create(ctx, obj("core.openeverest.io/v1alpha1", "Provider", "", "late", "p-late")))
+			})
 			return c.Patch(ctx, o, p, opts...)
 		},
 	})
 	require.ErrorContains(t, run(t.Context(), f), "providers.core.openeverest.io (1)")
-	rules, _, _ := unstructured.NestedSlice(kept(f, racing).Object, "spec", "versions")
-	assert.Contains(t, fmt.Sprint(rules), "rolling back to v1", "it stays frozen")
+	isFrozen := func(f *fixture, u *unstructured.Unstructured) bool {
+		versions, _, _ := unstructured.NestedSlice(kept(f, u).Object, "spec", "versions")
+		return strings.Contains(fmt.Sprint(versions), freezeMessage)
+	}
+	assert.False(t, isFrozen(f, racing), "unfrozen, so that the Provider can be changed and deleted")
+	assert.Contains(t, f.out.String(), "unfreeze the CRD providers.core.openeverest.io")
+
+	leftFrozen := crd("core.openeverest.io", "providers", "Provider", switchStarted.Add(time.Minute))
+	f = newFixture(t, nil, leftFrozen, obj("core.openeverest.io/v1alpha1", "Provider", "", "psmdb", "p-1"))
+	require.NoError(t, freezeCRD(t.Context(), f.sc, leftFrozen))
+	require.ErrorContains(t, run(t.Context(), f), "providers.core.openeverest.io (1)")
+	assert.False(t, isFrozen(f, leftFrozen), "a crashed run's freeze is removed")
+
+	unproven := crd("core.openeverest.io", "providers", "Provider", switchStarted.Add(time.Minute))
+	f = newFixture(t, nil, unproven)
+	watching, ok = f.c.(client.WithWatch)
+	require.True(t, ok)
+	f.sc.Client = interceptor.NewClient(watching, interceptor.Funcs{
+		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+			return nil // an API server that hasn't seen the freeze
+		},
+	})
+	quick := (&fakeHelm{}).options(Options{SwitchStarted: switchStarted, CRDFreezeTimeout: time.Second})
+	err := stepByID(t, quick, StepDeleteV2Leftovers)(t.Context(), f)
+	require.ErrorContains(t, err, "the freeze of the CRD providers.core.openeverest.io doesn't hold after 1s, so it isn't deleted")
+	require.ErrorContains(t, err, "a dry-run create passed")
+	kept(f, unproven)
 }
 
 // TestDeleteV2Leftovers: the webhook configuration a v2 operator created

@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,9 +31,11 @@ import (
 	"helm.sh/helm/v3/pkg/release"
 	helmtime "helm.sh/helm/v3/pkg/time"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -92,6 +95,10 @@ func newFixture(t *testing.T, l *state.Ledger, objs ...client.Object) *fixture {
 	w := &writes{}
 	c := interceptor.NewClient(base, interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if co := (&client.CreateOptions{}).ApplyOptions(opts); len(co.DryRun) > 0 && strings.HasSuffix(obj.GetObjectKind().GroupVersionKind().Group, v2GroupSuffix) {
+				// The API server enforcing the freeze of the CRDs.
+				return apierrors.NewInvalid(obj.GetObjectKind().GroupVersionKind().GroupKind(), obj.GetName(), field.ErrorList{field.Invalid(nil, obj, freezeMessage)})
+			}
 			w.add("create", obj)
 			return c.Create(ctx, obj, opts...)
 		},
@@ -209,9 +216,6 @@ func (h *fakeHelm) options(o Options) Options {
 	}
 	if o.Export == nil {
 		o.Export = &Export{}
-	}
-	if o.CRDFreezeSettle == 0 {
-		o.CRDFreezeSettle = time.Millisecond
 	}
 	return o
 }

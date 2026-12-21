@@ -15,7 +15,9 @@
 package rollback
 
 import (
+	"context"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -29,21 +31,37 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 )
 
-// TestFreezeCRD: on an API server, v2's Provider CRD takes the freeze;
-// it then rejects every create and update of a Provider, but deletes. The
-// step deletes the CRD once its last Provider is gone.
+// TestFreezeCRD: on an API server with every CRD of v2, the Provider CRD
+// takes the freeze; it then rejects every create and update of a
+// Provider, but deletes. The step finds the CRD holding a Provider and
+// unfreezes it, so the Provider can be changed and deleted again. Once it
+// is gone, the step freezes every CRD, proves each freeze with dry-run
+// creates of an object its schema accepts, and deletes them all.
 func TestFreezeCRD(t *testing.T) {
 	t.Parallel()
 	cfg := kubetest.Config(t)
 	c := kubetest.Client(t, cfg)
 	ctx := t.Context()
 
-	data, err := os.ReadFile("../../../config/crd/bases/core.openeverest.io_providers.yaml")
+	started := time.Now()
+	files, err := filepath.Glob("../../../config/crd/bases/*.openeverest.io_*.yaml")
 	require.NoError(t, err)
-	crd := &unstructured.Unstructured{}
-	require.NoError(t, yaml.Unmarshal(data, &crd.Object))
-	require.NoError(t, c.Create(ctx, crd))
-	t.Cleanup(func() { _ = c.Delete(ctx, crd) })
+	require.NotEmpty(t, files)
+	crds := make([]*unstructured.Unstructured, 0, len(files))
+	var crd *unstructured.Unstructured
+	for _, file := range files {
+		data, err := os.ReadFile(file) //nolint:gosec // a file of the repository.
+		require.NoError(t, err)
+		u := &unstructured.Unstructured{}
+		require.NoError(t, yaml.Unmarshal(data, &u.Object))
+		require.NoError(t, c.Create(ctx, u))
+		t.Cleanup(func() { _ = c.Delete(context.WithoutCancel(ctx), u) })
+		crds = append(crds, u)
+		if u.GetName() == "providers.core.openeverest.io" {
+			crd = u
+		}
+	}
+	require.NotNil(t, crd)
 	provider := func(name string) *unstructured.Unstructured {
 		u := obj("core.openeverest.io/v1alpha1", "Provider", "", name, "")
 		u.Object["spec"] = make(map[string]any)
@@ -72,14 +90,25 @@ func TestFreezeCRD(t *testing.T) {
 	got := provider("kept")
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(got), got))
 	got.SetLabels(map[string]string{"changed": "yes"})
-	assert.True(t, apierrors.IsInvalid(c.Update(ctx, got)), "nor changed")
+	assert.True(t, apierrors.IsInvalid(c.Update(ctx, got.DeepCopy())), "nor changed")
 
-	o := (&fakeHelm{}).options(Options{SwitchStarted: crd.GetCreationTimestamp().Time})
+	o := (&fakeHelm{}).options(Options{SwitchStarted: started, SystemNamespace: kubetest.Namespace(t, c)})
 	run := stepByID(t, o, StepDeleteV2Leftovers)
 	require.ErrorContains(t, run(ctx, f), "providers.core.openeverest.io (1)")
+	assert.Contains(t, f.out.String(), "unfreeze the CRD providers.core.openeverest.io")
+	changed := func() bool {
+		u := provider("kept")
+		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(u), u))
+		u.SetLabels(map[string]string{"changed": "yes"})
+		return c.Update(ctx, u) == nil
+	}
+	require.Eventually(t, changed, 30*time.Second, 100*time.Millisecond, "unfrozen, the Provider can be changed again")
 
 	require.NoError(t, c.Delete(ctx, got), "deletes pass")
 	require.NoError(t, run(ctx, f))
+	for _, u := range crds {
+		assert.Contains(t, f.out.String(), "delete the CRD "+u.GetName()+":", "its freeze is proven, and it is deleted")
+	}
 	deleted := func() bool {
 		u := &unstructured.Unstructured{}
 		u.SetGroupVersionKind(crdGVK)

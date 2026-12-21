@@ -99,9 +99,9 @@ type Options struct {
 	// InstallTimeout bounds each Helm uninstall; DefaultInstallTimeout
 	// when 0.
 	InstallTimeout time.Duration
-	// CRDFreezeSettle is how long the deletion of v2's CRDs waits for
-	// their freeze to hold; DefaultCRDFreezeSettle when 0.
-	CRDFreezeSettle time.Duration
+	// CRDFreezeTimeout bounds how long the deletion of v2's CRDs tries to
+	// prove each one's freeze; DefaultCRDFreezeTimeout when 0.
+	CRDFreezeTimeout time.Duration
 	// Helm returns the Helm client of the steps; helmx.New over the
 	// steps' REST configuration when nil.
 	Helm func(sc *steps.Context) (HelmClient, error)
@@ -121,11 +121,11 @@ func (o Options) installTimeout() time.Duration {
 	return o.InstallTimeout
 }
 
-func (o Options) crdFreezeSettle() time.Duration {
-	if o.CRDFreezeSettle == 0 {
-		return DefaultCRDFreezeSettle
+func (o Options) crdFreezeTimeout() time.Duration {
+	if o.CRDFreezeTimeout == 0 {
+		return DefaultCRDFreezeTimeout
 	}
-	return o.CRDFreezeSettle
+	return o.CRDFreezeTimeout
 }
 
 // HelmClient is what rollback does with Helm; *helmx.Client implements it.
