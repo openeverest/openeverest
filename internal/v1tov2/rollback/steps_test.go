@@ -677,3 +677,51 @@ func TestApproveInstallPlansFailed(t *testing.T) {
 	assert.Contains(t, err.Error(), "OLM can't install the Subscription db/pxc: InstallPlanFailed")
 	assert.Contains(t, err.Error(), "the CRD would lose a stored version")
 }
+
+func TestRanCSV(t *testing.T) {
+	t.Parallel()
+	sub := func(name, installed string) state.SubscriptionRecord {
+		return state.SubscriptionRecord{ObjRef: kube.ObjRef{Namespace: "a-team", Name: name}, InstalledCSV: installed}
+	}
+	csvs := func(names ...string) []kube.ObjRef {
+		refs := make([]kube.ObjRef, 0, len(names))
+		for _, n := range names {
+			refs = append(refs, kube.ObjRef{Namespace: "a-team", Name: n})
+		}
+		return refs
+	}
+	pg, psmdb := "percona-postgresql-operator", "percona-server-mongodb-operator"
+	for name, tc := range map[string]struct {
+		rec  state.OLMRecord
+		want map[string]string
+	}{
+		"installed": {
+			rec:  state.OLMRecord{Subscriptions: []state.SubscriptionRecord{sub(psmdb, psmdb+".v1.23.1")}, CSVs: csvs(psmdb + ".v1.23.1")},
+			want: map[string]string{psmdb: psmdb + ".v1.23.1"},
+		},
+		"ran without OLM recording it on the Subscription": {
+			rec: state.OLMRecord{
+				Subscriptions: []state.SubscriptionRecord{sub(pg, ""), sub(psmdb, psmdb+".v1.23.1")},
+				CSVs:          csvs(pg+".v3.1.0", psmdb+".v1.23.1"),
+			},
+			want: map[string]string{pg: pg + ".v3.1.0", psmdb: psmdb + ".v1.23.1"},
+		},
+		"never ran": {
+			rec:  state.OLMRecord{Subscriptions: []state.SubscriptionRecord{sub(pg, "")}, CSVs: csvs(psmdb + ".v1.23.1")},
+			want: map[string]string{pg: ""},
+		},
+		"two CSVs it could have run": {
+			rec:  state.OLMRecord{Subscriptions: []state.SubscriptionRecord{sub(pg, "")}, CSVs: csvs(pg+".v3.0.0", pg+".v3.1.0")},
+			want: map[string]string{pg: ""},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			starting := startingCSVs(&state.Ledger{OLM: []state.OLMRecord{tc.rec}})
+			for _, s := range tc.rec.Subscriptions {
+				assert.Equal(t, tc.want[s.Name], ranCSV(tc.rec, s), s.Name)
+				assert.Equal(t, tc.want[s.Name], starting["a-team/"+s.Name], "startingCSV of "+s.Name)
+			}
+		})
+	}
+}

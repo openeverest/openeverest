@@ -150,8 +150,8 @@ func startingCSVs(l *state.Ledger) map[string]string {
 	csvs := make(map[string]string)
 	for _, o := range l.OLM {
 		for _, s := range o.Subscriptions {
-			if s.InstalledCSV != "" {
-				csvs[s.Namespace+"/"+s.Name] = s.InstalledCSV
+			if csv := ranCSV(o, s); csv != "" {
+				csvs[s.Namespace+"/"+s.Name] = csv
 			}
 		}
 	}

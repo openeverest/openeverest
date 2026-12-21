@@ -90,8 +90,8 @@ func (r *rollback) approveInstallPlans(ctx context.Context, sc *steps.Context) e
 	for _, o := range l.OLM {
 		var expected []string
 		for _, s := range o.Subscriptions {
-			if s.InstalledCSV != "" && !slices.Contains(expected, s.InstalledCSV) {
-				expected = append(expected, s.InstalledCSV)
+			if csv := ranCSV(o, s); csv != "" && !slices.Contains(expected, csv) {
+				expected = append(expected, csv)
 			}
 		}
 		if len(expected) > 0 {
@@ -310,4 +310,25 @@ func pendingCSVs(ctx context.Context, sc *steps.Context, namespace string, csvs 
 		}
 	}
 	return pending, missing, nil
+}
+
+// ranCSV returns the CSV v1 ran for the Subscription s of o: the one it had
+// installed, or, when OLM ran a CSV for it without ever recording it on the
+// Subscription, as it does when it reports the CSV "exists and is not
+// referenced by a subscription", the recorded CSV named after s, as OLM
+// names a package's CSVs and v1 its Subscriptions.
+func ranCSV(o state.OLMRecord, s state.SubscriptionRecord) string {
+	if s.InstalledCSV != "" {
+		return s.InstalledCSV
+	}
+	var ran string
+	for _, c := range o.CSVs {
+		if strings.HasPrefix(c.Name, s.Name+".v") {
+			if ran != "" {
+				return ""
+			}
+			ran = c.Name
+		}
+	}
+	return ran
 }

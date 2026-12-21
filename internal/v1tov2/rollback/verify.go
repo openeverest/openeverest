@@ -198,7 +198,8 @@ func subscriptionsNotReady(ctx context.Context, sc *steps.Context, l *state.Ledg
 	var pending []string
 	for _, o := range l.OLM {
 		for _, s := range o.Subscriptions {
-			if s.InstalledCSV == "" {
+			ran := ranCSV(o, s)
+			if ran == "" {
 				continue
 			}
 			sub, err := kube.Get(ctx, sc.Client, olmGVK("Subscription"), s.Namespace, s.Name)
@@ -209,8 +210,8 @@ func subscriptionsNotReady(ctx context.Context, sc *steps.Context, l *state.Ledg
 				pending = append(pending, fmt.Sprintf("Subscription %s/%s: not found", s.Namespace, s.Name))
 				continue
 			}
-			if got, _, _ := unstructured.NestedString(sub.Object, "status", "installedCSV"); got != s.InstalledCSV {
-				pending = append(pending, fmt.Sprintf("Subscription %s/%s: installed %q, v1 ran %s", s.Namespace, s.Name, got, s.InstalledCSV))
+			if got, _, _ := unstructured.NestedString(sub.Object, "status", "installedCSV"); got != ran {
+				pending = append(pending, fmt.Sprintf("Subscription %s/%s: installed %q, v1 ran %s", s.Namespace, s.Name, got, ran))
 			}
 		}
 	}
