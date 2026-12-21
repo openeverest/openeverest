@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -70,9 +71,9 @@ type pluginProxy struct {
 // registerPluginProxyRoutes wires the plugin proxy. Every method, GET
 // included, goes through authMW and needs plugins:use on {cluster}/{name}.
 // The one exception is a GET or HEAD for one of the plugin's declared static
-// assets (its frontend bundle and icons): the UI loads those with import()
-// and <img>, which cannot carry a bearer token, and their contents are public
-// by declaration (spec 013 §4.2).
+// assets (its frontend bundle and icons) or for a Plugin Hub catalog icon:
+// the UI loads those with import() and <img>, which cannot carry a bearer
+// token, and their contents are public (spec 013 §4.2).
 func registerPluginProxyRoutes(e *echo.Echo, pp *pluginProxy, authMW ...echo.MiddlewareFunc) {
 	authed := echo.HandlerFunc(pp.authedProxyHandler)
 	for _, mw := range slices.Backward(authMW) {
@@ -123,7 +124,8 @@ func (pp *pluginProxy) declaredAssetOr(authed echo.HandlerFunc) echo.HandlerFunc
 		if err != nil {
 			return authed(c)
 		}
-		if !slices.Contains(declaredAssetURLs(c.Param("cluster"), plugin), req.URL.Path) {
+		if !slices.Contains(declaredAssetURLs(c.Param("cluster"), plugin), req.URL.Path) &&
+			!isHubCatalogIcon(c.Param("cluster"), plugin, req.URL.Path) {
 			return authed(c)
 		}
 		if req.Header.Get("Upgrade") != "" {
@@ -158,6 +160,27 @@ func declaredAssetURLs(cluster string, plugin *pluginv1alpha1.Plugin) []string {
 		}
 	}
 	return urls
+}
+
+// pluginHubName is the Plugin the UI reads the extension catalog from
+// (PLUGIN_HUB_NAME in ui/apps/everest/src/api/extension-catalog.ts).
+const pluginHubName = "plugin-hub"
+
+// hubIconKey is the key the Plugin Hub serves a catalog icon under,
+// api/icon/<key>: the hex SHA-256 of the icon's upstream URL.
+var hubIconKey = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// isHubCatalogIcon reports whether urlPath is one of the catalog icons the
+// Plugin Hub serves at api/icon/<key>. The UI shows them with <img> on the
+// provider tiles; they come and go with the catalog, so the Plugin CR cannot
+// declare them. The hub only answers a key for a URL it took from its
+// validated catalog, and its embedded icon for any other.
+func isHubCatalogIcon(cluster string, plugin *pluginv1alpha1.Plugin, urlPath string) bool {
+	if plugin.Name != pluginHubName {
+		return false
+	}
+	key, ok := strings.CutPrefix(urlPath, k8shandler.PluginBasePath(cluster, plugin.Name)+"/api/icon/")
+	return ok && hubIconKey.MatchString(key)
 }
 
 // authedProxyHandler reverse-proxies a request to a plugin's backend once the

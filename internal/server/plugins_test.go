@@ -298,6 +298,61 @@ func TestPluginProxy_OnlyDeclaredAssetsAreServedWithoutToken(t *testing.T) {
 	}
 }
 
+func TestPluginProxy_HubCatalogIconsAreServedWithoutToken(t *testing.T) {
+	t.Parallel()
+
+	const (
+		hubBase = "/v1/clusters/main/plugins/plugin-hub"
+		key     = "3f2a8c1d9e4b7a6052c1f8e3d4a9b0c7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1"
+	)
+	asHub := func(p *pluginv1alpha1.Plugin) { p.Name = pluginHubName }
+
+	testCases := []struct {
+		desc     string
+		method   string
+		target   string
+		mutate   []func(*pluginv1alpha1.Plugin)
+		want     int
+		wantPath string
+	}{
+		{desc: "icon", method: http.MethodGet, target: hubBase + "/api/icon/" + key, mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusOK, wantPath: "/api/icon/" + key},
+		{desc: "icon HEAD", method: http.MethodHead, target: hubBase + "/api/icon/" + key, mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusOK, wantPath: "/api/icon/" + key},
+		{desc: "icon query is dropped", method: http.MethodGet, target: hubBase + "/api/icon/" + key + "?url=https://example.com", mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusOK, wantPath: "/api/icon/" + key},
+		{desc: "catalog summary", method: http.MethodGet, target: hubBase + "/api/summary", mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "icon without key", method: http.MethodGet, target: hubBase + "/api/icon/", mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "short key", method: http.MethodGet, target: hubBase + "/api/icon/" + key[1:], mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "upper-case key", method: http.MethodGet, target: hubBase + "/api/icon/" + strings.ToUpper(key), mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "sub-path after the key", method: http.MethodGet, target: hubBase + "/api/icon/" + key + "/x", mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "dot-dot to the summary", method: http.MethodGet, target: hubBase + "/api/icon/../summary", mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "dot-dot after the key", method: http.MethodGet, target: hubBase + "/api/icon/" + key + "/../../summary", mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "escaped slash", method: http.MethodGet, target: hubBase + "/api/icon%2F" + key, mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "POST to an icon", method: http.MethodPost, target: hubBase + "/api/icon/" + key, mutate: []func(*pluginv1alpha1.Plugin){asHub}, want: http.StatusUnauthorized},
+		{desc: "disabled hub", method: http.MethodGet, target: hubBase + "/api/icon/" + key, mutate: []func(*pluginv1alpha1.Plugin){asHub, func(p *pluginv1alpha1.Plugin) { p.Spec.Enabled = false }}, want: http.StatusUnauthorized},
+		{desc: "icon path on another plugin", method: http.MethodGet, target: testPluginBase + "/api/icon/" + key, want: http.StatusUnauthorized},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			backend := newPluginBackend(t)
+			e := newTestPluginServer(t, backend.URL, "", tc.mutate...)
+
+			rec := serve(t, e, tc.method, tc.target, nil)
+
+			assert.Equal(t, tc.want, rec.Code)
+			got := backend.received()
+			if tc.want != http.StatusOK {
+				assert.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			assert.Equal(t, tc.wantPath, got[0].path)
+			assert.Empty(t, got[0].query)
+			assert.Empty(t, got[0].authorization)
+		})
+	}
+}
+
 func TestPluginProxy_CallerCredentialsNeverReachBackend(t *testing.T) {
 	t.Parallel()
 
