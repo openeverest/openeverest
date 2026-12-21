@@ -62,7 +62,14 @@ func replayChart(rel *release.Release) (*chart.Chart, error) {
 		Lock:     orig.Lock,
 		Values:   orig.Values,
 		Schema:   orig.Schema,
-		Files:    slices.Clone(orig.Files),
+	}
+	// A release an earlier rollback reinstalled holds the files of its
+	// replay: leave them out, or every rollback would add a copy of the
+	// manifest until the record outgrows its Secret.
+	for _, f := range orig.Files {
+		if !strings.HasPrefix(f.Name, replayDir+"/") {
+			ch.Files = append(ch.Files, f)
+		}
 	}
 	add := func(file, data string) {
 		ch.Files = append(ch.Files, &chart.File{Name: file, Data: []byte(data)})

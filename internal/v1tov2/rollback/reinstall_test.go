@@ -88,6 +88,15 @@ func TestReplayChartRendersTheRecord(t *testing.T) {
 		assert.Equal(t, rel.Hooks[i].Name, h.Name)
 		assert.Equal(t, rel.Hooks[i].Events, h.Events)
 	}
+
+	// A release a rollback reinstalled is replayed again by the next
+	// rollback: its chart doesn't grow.
+	again := *rel
+	again.Chart = ch
+	ch2, err := replayChart(&again)
+	require.NoError(t, err)
+	assert.Equal(t, ch.Files, ch2.Files, "the replay of a replay holds one copy of the manifest")
+	assert.Equal(t, ch.Templates, ch2.Templates)
 }
 
 func TestPostRenderer(t *testing.T) {
