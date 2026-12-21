@@ -4,7 +4,9 @@ ui:
           - "ui/!(api)"
           - "ui/!(api)/**"
 
-# Runs the everest-v1-to-v2 PR smoke lane (.github/workflows/v1-to-v2-e2e.yml).
+# Marks pull requests the everest-v1-to-v2 PR smoke lane runs on. The lane
+# checks these paths itself (.github/workflows/v1-to-v2-e2e.yml), so it
+# doesn't depend on this rule, nor on the labeler starting (#4003).
 v1-to-v2-e2e:
   - changed-files:
       - any-glob-to-any-file:

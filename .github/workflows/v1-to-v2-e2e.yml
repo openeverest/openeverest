@@ -49,9 +49,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides which lanes run. The labeler applies `v1-to-v2-e2e` to pull
-  # requests touching the tool, but a label added with the workflow token
-  # triggers no run, so the paths are checked here too.
+  # Decides which lanes run. Smoke runs on the label or on the paths, which
+  # are checked here: the labeler, which applies `v1-to-v2-e2e` to pull
+  # requests touching the tool, fails to start (#4003), and a label it adds
+  # with the workflow token would trigger no run anyway. Not a `paths`
+  # filter on the trigger, which would also stop the label and tier-1
+  # runs on pull requests outside these paths.
   prepare:
     name: Prepare
     runs-on: cncf-ubuntu-8-32-x86
