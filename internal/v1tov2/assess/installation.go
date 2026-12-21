@@ -30,12 +30,14 @@ const releaseDeployed = "deployed"
 
 const (
 	remedyRunAgain  = "then run assess again."
-	remedyNoRelease = "everestctl installs v1 as the Helm release everest-system, in namespace everest-system: if it installed " +
-		"this one, run the tool with --release everest-system. If v1 is installed in another namespace or under another " +
-		"release name, pass them with --namespace and --release."
+	remedyNoRelease = "Leave --release out, so that the tool finds the release of v1's chart, or pass the name of that " +
+		"release with --release. If v1 is installed in another namespace, pass it with --namespace."
+	remedyNoReleaseFound = "If v1 is installed in another namespace, pass it with --namespace. everestctl installs v1 in " +
+		"everest-system."
+	remedyReleaseCandidates  = "Pass the name of the release of v1 with --release."
 	remedyReleaseNotDeployed = "Finish or roll back the v1 install or upgrade, so that the release is deployed, " + remedyRunAgain
-	remedyV1VersionUnknown   = "Check that the release is of OpenEverest v1's chart, everest, and pass the name of that release " +
-		"with --release."
+	remedyV1VersionUnknown   = "Check that the release is of OpenEverest v1's chart, openeverest, and pass the name of that " +
+		"release with --release."
 	remedyV1TooOld    = "Upgrade v1 to " + providers.MinimumV1Version + " or later with everestctl upgrade, " + remedyRunAgain
 	remedyNoDatabases = "Nothing to do: the upgrade replaces v1 with v2 all the same. If you expected databases, check that " +
 		"their namespaces have the label " + inventory.DBNamespaceLabel + "=" + inventory.DBNamespaceLabelValue + "."
@@ -50,7 +52,18 @@ const (
 func checkRelease(in *Input) []Finding {
 	inv := in.Inventory
 	rel := inv.Release
-	if rel == nil {
+	switch {
+	case rel == nil && len(inv.ReleaseCandidates) > 0:
+		msg := fmt.Sprintf("%s has %d Helm releases of OpenEverest v1's chart, %s, so the tool can't tell which is v1.",
+			inv.Namespace, len(inv.ReleaseCandidates), strings.Join(inv.ReleaseCandidates, ", "),
+		)
+		return []Finding{blocker(NoRelease, msg, remedyReleaseCandidates)}
+	case rel == nil && in.ReleaseName == "":
+		msg := fmt.Sprintf("There is no Helm release of OpenEverest v1's chart, openeverest 1.x, in %s, so the tool can't tell whether "+
+			"OpenEverest v1 is installed there, or which version.", inv.Namespace,
+		)
+		return []Finding{blocker(NoRelease, msg, remedyNoReleaseFound)}
+	case rel == nil:
 		msg := fmt.Sprintf("There is no Helm release %s in %s, so the tool can't tell whether OpenEverest v1 is installed there, or which version.",
 			in.ReleaseName, inv.Namespace,
 		)

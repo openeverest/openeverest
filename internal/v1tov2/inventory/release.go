@@ -23,8 +23,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 
+	goversion "github.com/hashicorp/go-version"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -99,13 +102,19 @@ func readRelease(ctx context.Context, c client.Reader, namespace, name string) (
 	if latest == nil {
 		return nil, errNoRelease
 	}
-	rel, err := decodeRelease(latest.Data[helmReleaseKey])
+	return releaseOf(latest)
+}
+
+// releaseOf decodes the revision the Secret s holds. Its namespace is the
+// Secret's, where Helm finds it.
+func releaseOf(s *corev1.Secret) (*Release, error) {
+	rel, err := decodeRelease(s.Data[helmReleaseKey])
 	if err != nil {
-		return nil, fmt.Errorf("decode Helm release Secret %s: %w", latest.Name, err)
+		return nil, fmt.Errorf("decode Helm release Secret %s: %w", s.Name, err)
 	}
 	return &Release{
 		Name:         rel.Name,
-		Namespace:    rel.Namespace,
+		Namespace:    s.Namespace,
 		Revision:     rel.Version,
 		Status:       rel.Info.Status,
 		Chart:        rel.Chart.Metadata.Name,
@@ -134,4 +143,110 @@ func decodeRelease(data []byte) (*helmRelease, error) {
 		return nil, fmt.Errorf("decode JSON: %w", err)
 	}
 	return &rel, nil
+}
+
+// Charts of v1's releases.
+const (
+	// coreChart is the chart of v1's main release, since 1.16.
+	coreChart = "openeverest"
+	// legacyCoreChart is its name before 1.16.
+	legacyCoreChart = "everest"
+	// dbNamespaceChart is the chart of the release v1 everestctl installs
+	// in each DB namespace it adds.
+	dbNamespaceChart = "everest-db-namespace"
+)
+
+// isV1Main reports whether r is a release of v1's chart, of version 1.x.
+func (r *Release) isV1Main() bool {
+	if r.Chart != coreChart && r.Chart != legacyCoreChart {
+		return false
+	}
+	v, err := goversion.NewVersion(r.ChartVersion)
+	return err == nil && v.Segments()[0] == 1
+}
+
+// latestReleases returns the latest revision of each Helm release of
+// namespace, sorted by name.
+func latestReleases(ctx context.Context, c client.Reader, namespace string) ([]*Release, error) {
+	var l corev1.SecretList
+	if err := c.List(ctx, &l, client.InNamespace(namespace), client.MatchingLabels{helmOwnerLabel: helmOwner}); err != nil {
+		return nil, fmt.Errorf("list the Helm releases of %s: %w", namespace, err)
+	}
+	latest := make(map[string]*corev1.Secret)
+	for i := range l.Items {
+		s := &l.Items[i]
+		revision, err := strconv.Atoi(s.Labels[helmRevisionLabel])
+		if err != nil {
+			continue // not a release Secret Helm wrote
+		}
+		name := s.Labels[helmNameLabel]
+		if prev, ok := latest[name]; ok {
+			if prevRevision, _ := strconv.Atoi(prev.Labels[helmRevisionLabel]); prevRevision >= revision {
+				continue
+			}
+		}
+		latest[name] = s
+	}
+	names := slices.Sorted(maps.Keys(latest))
+	out := make([]*Release, 0, len(names))
+	for _, name := range names {
+		rel, err := releaseOf(latest[name])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rel)
+	}
+	return out, nil
+}
+
+// FindRelease returns the v1 Helm release of namespace when its name isn't
+// given: the only release there whose chart is openeverest 1.x, or everest
+// 1.x as it was named before 1.16. v1 everestctl names it everest-system,
+// helm install as the docs say everest. Release names prove nothing, as v2
+// everestctl names its release everest-system too. When there are several,
+// it returns their names, and when there is none, errNoRelease.
+func FindRelease(ctx context.Context, c client.Reader, namespace string) (*Release, []string, error) {
+	releases, err := latestReleases(ctx, c, namespace)
+	if err != nil {
+		return nil, nil, err
+	}
+	var found []*Release
+	for _, r := range releases {
+		if r.isV1Main() {
+			found = append(found, r)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, nil, errNoRelease
+	case 1:
+		return found[0], nil, nil
+	default:
+		names := make([]string, len(found))
+		for i, r := range found {
+			names[i] = r.Name
+		}
+		return nil, names, errNoRelease
+	}
+}
+
+// dbNamespaceReleases returns the releases of chart everest-db-namespace of
+// the DB namespaces but systemNamespace.
+func dbNamespaceReleases(ctx context.Context, c client.Reader, systemNamespace string, namespaces []string) ([]Release, error) {
+	out := []Release{}
+	for _, ns := range namespaces {
+		if ns == systemNamespace {
+			continue
+		}
+		releases, err := latestReleases(ctx, c, ns)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range releases {
+			if r.Chart == dbNamespaceChart {
+				out = append(out, *r)
+			}
+		}
+	}
+	return out, nil
 }

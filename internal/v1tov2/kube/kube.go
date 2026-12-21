@@ -136,6 +136,13 @@ func NewClient(o Options) (client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return NewClientFor(cfg)
+}
+
+// NewClientFor returns a client of the cluster cfg configures.
+//
+//nolint:ireturn // controller-runtime's clients are client.Client.
+func NewClientFor(cfg *rest.Config) (client.Client, error) {
 	s, err := NewScheme()
 	if err != nil {
 		return nil, err
