@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
@@ -184,20 +185,27 @@ func (r *backupImportReconciler) updateErrorStatus(
 	return reconcile.Result{}, cause
 }
 
-// dedupBackups filters out the discovered backups whose data a Backup in the
-// storage's namespace already tracks: an external Backup with the same
-// (storageRef, external.path) pair, or an Instance's Backup on the storage
-// whose status.path is the directory the data lies in.
+// dedupBackups filters out the discovered backups whose data the storage's
+// namespace already tracks: an external Backup with the same (storageRef,
+// external.path) pair, or data under the directory an Instance in the
+// namespace backs up to on the storage, or that an Instance's Backup on the
+// storage records as its status.path.
 func (r *backupImportReconciler) dedupBackups(
 	ctx context.Context,
 	storage *backupv1alpha1.BackupStorage,
 	backups []*backupv1alpha1.Backup,
 ) ([]*backupv1alpha1.Backup, error) {
+	style := controller.BackupPathStyleOf(r.importer)
 	seen, instanceDirs, err := r.existingBackups(ctx, storage)
 	if err != nil {
 		return nil, err
 	}
-	keyPrefix := backupv1alpha1.BackupKeyPrefix(controller.BackupPathStyleOf(r.importer), storage.Spec.Location)
+	dirs, err := r.instanceBackupDirs(ctx, storage, style)
+	if err != nil {
+		return nil, err
+	}
+	instanceDirs = append(instanceDirs, dirs...)
+	keyPrefix := backupv1alpha1.BackupKeyPrefix(style, storage.Spec.Location)
 
 	toCreate := make([]*backupv1alpha1.Backup, 0, len(backups))
 	for _, backup := range backups {
@@ -248,6 +256,36 @@ func (r *backupImportReconciler) existingBackups(
 		}
 	}
 	return index, instanceDirs, nil
+}
+
+// instanceBackupDirs returns the directories the Instances in the storage's
+// namespace back up to on the storage: the location each reports in
+// status.backup.storages, and the path core assigns it there in style, which
+// also covers an Instance that has not reported one yet.
+func (r *backupImportReconciler) instanceBackupDirs(
+	ctx context.Context,
+	storage *backupv1alpha1.BackupStorage,
+	style backupv1alpha1.BackupPathStyle,
+) ([]string, error) {
+	list := &v1alpha1.InstanceList{}
+	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+		return nil, fmt.Errorf("list Instances: %w", err)
+	}
+
+	dirs := make([]string, 0, len(list.Items))
+	for i := range list.Items {
+		in := &list.Items[i]
+		dirs = append(dirs, backupv1alpha1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, storage.Name))
+		if in.Status.Backup == nil {
+			continue
+		}
+		for _, s := range in.Status.Backup.Storages {
+			if s.Name == storage.Name && s.Location != "" {
+				dirs = append(dirs, s.Location)
+			}
+		}
+	}
+	return dirs, nil
 }
 
 // underAny reports whether p is one of dirs or lies under one of them.

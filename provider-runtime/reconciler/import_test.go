@@ -28,6 +28,7 @@ import (
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
 
@@ -247,6 +248,22 @@ func instanceBackup(storageName, statusPath string) *backupv1alpha1.Backup {
 	}
 }
 
+// instance returns the Instance db with UID uid-1, reporting each of
+// locations (storage name, location) in status.backup.storages.
+func instance(locations ...[2]string) *corev1alpha1.Instance {
+	in := &corev1alpha1.Instance{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testImportNamespace, Name: "db", UID: "uid-1"},
+	}
+	if len(locations) > 0 {
+		in.Status.Backup = &corev1alpha1.InstanceBackupStatus{}
+		for _, l := range locations {
+			in.Status.Backup.Storages = append(in.Status.Backup.Storages,
+				corev1alpha1.InstanceBackupStorageStatus{Name: l[0], Location: l[1]})
+		}
+	}
+	return in
+}
+
 // An import must not re-import, as External Backups, the backups an
 // Instance in the namespace takes on the same storage.
 func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
@@ -265,7 +282,7 @@ func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
 	tests := []struct {
 		name        string
 		flat        bool
-		existing    *backupv1alpha1.Backup
+		existing    client.Object
 		discovered  []*backupv1alpha1.Backup
 		wantCreated int
 	}{
@@ -293,6 +310,42 @@ func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
 			existing: instanceBackup("storage-2", instanceDir(backupv1alpha1.BackupPathNested, "storage-1")),
 			discovered: []*backupv1alpha1.Backup{
 				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+		{
+			name:     "own backup without a Backup, by the Instance's reported location",
+			existing: instance([2]string{"storage-1", "prod/elsewhere/db"}),
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "elsewhere/db/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+		{
+			name:     "own backup without a Backup, by the Instance's assigned path",
+			existing: instance(),
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+		{
+			name:     "own backup without a Backup, flat layout",
+			flat:     true,
+			existing: instance(),
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups_default_db_uid-1_storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: 1,
+		},
+		{
+			name:     "Instance reports a location on another storage",
+			existing: instance([2]string{"storage-2", "prod/elsewhere/db"}),
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-other", "storage-1", "elsewhere/db/2026-12-20T10:00:00Z"),
 			},
 			wantCreated: 1,
 		},
