@@ -85,8 +85,9 @@ does, and 1 when it can't assess the installation.`,
 }
 
 // assessInput returns what assess.Assess checks inv with, the providers of
-// chosen, and the PMM servers it asks with c: every phase that gates on
-// assess builds its input here, so that the gates check the same things.
+// chosen, the PMM servers it asks and the cluster's API it checks with c:
+// assess, plan and prepare build their input here, so that their gates
+// check the same things.
 func (env *Env) assessInput(ctx context.Context, c client.Reader, inv *inventory.Inventory, chosen *providers.Result) *assess.Input {
 	return &assess.Input{
 		Inventory:   inv,

@@ -19,6 +19,7 @@ package v1tov2_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,16 +80,52 @@ func coreChartArgs(ctx context.Context, t *testing.T, dir string) ([]string, str
 }
 
 // unplannable returns the engines of the installation that no provider
-// release takes over yet: those wantChosen leaves out, sorted.
-func unplannable() []framework.Engine {
+// release takes over yet: those wantChosen and pins leave out, sorted.
+func unplannable(pins map[inventory.Engine]string) []framework.Engine {
 	var out []framework.Engine
 	for _, d := range installation.Databases {
-		if _, ok := wantChosen[inventory.Engine(d.Engine)]; !ok && !slices.Contains(out, d.Engine) {
+		e := inventory.Engine(d.Engine)
+		_, chosen := wantChosen[e]
+		_, pinned := pins[e]
+		if !chosen && !pinned && !slices.Contains(out, d.Engine) {
 			out = append(out, d.Engine)
 		}
 	}
 	slices.Sort(out)
 	return out
+}
+
+// planPins returns the releases of wantPinned that plan may pin, and the
+// --provider arguments that pin them. On the live Plugin Hub index, which
+// the nightly reads, a release the index marks isn't pinned: no pin
+// overrides the mark, and the engine is then one plan blocks on.
+func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inventory.Engine]string, []string) {
+	t.Helper()
+	pins := maps.Clone(wantPinned)
+	if cfg.Index == "" {
+		res, err := tool.Run(ctx, append([]string{"assess", "--json"}, pinArgs(pins)...)...)
+		require.NoError(t, err)
+		a := &assess.Assessment{}
+		require.NoError(t, res.DecodeJSON(a), res.String())
+		if marked := heldBackByHub(a, pins); len(marked) > 0 {
+			t.Logf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
+				"plan doesn't pin it, and blocks on its engine", strings.Join(marked, ", "),
+			)
+			for _, m := range marked {
+				delete(pins, inventory.Engine(strings.Fields(m)[0]))
+			}
+		}
+	}
+	return pins, pinArgs(pins)
+}
+
+// pinArgs returns the --provider arguments that pin the releases of pins.
+func pinArgs(pins map[inventory.Engine]string) []string {
+	args := make([]string, 0, 2*len(pins))
+	for _, e := range slices.Sorted(maps.Keys(pins)) {
+		args = append(args, "--provider", string(e)+"="+pins[e])
+	}
+	return args
 }
 
 // notIgnored returns the blockers of a blocked plan that weren't ignored,
@@ -184,9 +221,11 @@ func migrationObjects() []framework.Allow {
 // TestPlanPrepare plans the upgrade of the installation and prepares it,
 // in a lane of its own: it leaves a prepared migration behind.
 //
-// Plan must first block on exactly the engines no provider release takes
-// over yet (PSMDB, until switch allows its operator skew), which the
-// scenario then deletes. Then plan, with every database's writer running;
+// Plan pins the releases of wantPinned below the adoption floor
+// (PostgreSQL 0.8.0, until provider-percona-postgresql#152), and must
+// first block on exactly the engines no provider release takes over yet
+// (PSMDB, until switch allows its operator skew), which the scenario then
+// deletes. Then plan, which must warn of each pin, with every database's writer running;
 // prepare, interrupted after its export, resumed, and run once more, which
 // must redo nothing. It checks that the plan validates, that the
 // lockfile's charts are in the work directory, that actions.json acts on
@@ -209,9 +248,10 @@ func TestPlanPrepare(t *testing.T) {
 		// (openeverest/monitoring-pmm#27).
 		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
 	}
-	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, ignore)
+	pins, pinned := planPins(ctx, t, tool)
+	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned, ignore)
 
-	if engines := unplannable(); len(engines) > 0 {
+	if engines := unplannable(pins); len(engines) > 0 {
 		t.Run("plan blocked", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
 			res, err := tool.Run(ctx, planArgs...)
 			require.NoError(t, err)
@@ -242,6 +282,11 @@ func TestPlanPrepare(t *testing.T) {
 		var s planfile.Summary
 		require.NoError(t, res.DecodeJSON(&s))
 		assert.Equal(t, len(installation.Databases), s.Databases)
+		for _, e := range slices.Sorted(maps.Keys(pins)) {
+			assert.Contains(t, res.Stderr, fmt.Sprintf("Warning, engine %s (%s): ", e, assess.ProviderPinBelowFloor),
+				"plan warns of the pin of %s %s below the floor", e, pins[e],
+			)
+		}
 		for _, n := range s.Notes {
 			t.Logf("note: %s %s: %s", n.Object, n.Field, n.Message)
 		}

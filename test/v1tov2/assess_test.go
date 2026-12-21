@@ -219,12 +219,7 @@ func TestAssess(t *testing.T) {
 	})
 
 	t.Run("pinned below the floor", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
-		args := make([]string, 0, 2+2*len(wantPinned))
-		args = append(args, "assess", "--json")
-		for _, e := range slices.Sorted(maps.Keys(wantPinned)) {
-			args = append(args, "--provider", string(e)+"="+wantPinned[e])
-		}
-		pinned, err := newTool(t).Run(ctx, args...)
+		pinned, err := newTool(t).Run(ctx, append([]string{"assess", "--json"}, pinArgs(wantPinned)...)...)
 		require.NoError(t, err)
 		writeArtifact(t, "assess.json", pinned.Stdout)
 		p := &assess.Assessment{}
