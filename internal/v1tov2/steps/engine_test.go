@@ -20,12 +20,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -268,4 +271,107 @@ Safe to re-run  yes
 Next            everest-v1-to-v2 switch
 `
 	assert.Equal(t, want, b.String())
+}
+
+func TestEngineStepFailureDefaults(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name     string
+		own      *Failure
+		wantWhat string
+		wantSafe bool
+		wantNext string
+	}{
+		{
+			name: "safe by default", own: &Failure{Err: errors.New("connection refused")},
+			wantWhat: "connection refused", wantSafe: true, wantNext: "everest-v1-to-v2 switch",
+		},
+		{
+			name: "what without error", own: &Failure{What: "the operator is gone"},
+			wantWhat: "the operator is gone", wantSafe: true, wantNext: "everest-v1-to-v2 switch",
+		},
+		{
+			name: "unsafe", own: &Failure{What: "half removed", Unsafe: true},
+			wantWhat: "half removed", wantNext: "keep the cluster as it is, collect /work",
+		},
+		{
+			name: "verification", own: &Failure{What: "restarted", Err: report.ErrVerification},
+			wantWhat: "restarted", wantNext: "keep the cluster as it is, collect /work",
+		},
+		{name: "empty", own: &Failure{}, wantWhat: "the step failed without saying why", wantSafe: true, wantNext: "everest-v1-to-v2 switch"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e, _ := testEngine(t, "")
+			steps := []Step{{ID: "x", Title: "X", Run: func(context.Context, *Context) error { return tc.own }}}
+			f, ok := errors.AsType[*Failure](e.Run(t.Context(), "switch", steps))
+			require.True(t, ok)
+			assert.Equal(t, tc.wantWhat, f.What)
+			assert.Equal(t, tc.wantSafe, f.RerunSafe)
+			assert.Contains(t, f.Next, tc.wantNext)
+			require.Error(t, f.Err)
+		})
+	}
+}
+
+func TestEngineRecordsFailureAfterCancel(t *testing.T) {
+	t.Parallel()
+	e, _ := testEngine(t, "")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	steps := []Step{{ID: "x", Title: "X", Run: func(ctx context.Context, _ *Context) error {
+		cancel() // as on interrupt, or when the lock is lost
+		<-ctx.Done()
+		return ctx.Err()
+	}}}
+	require.Error(t, e.Run(ctx, "switch", steps))
+	ph := load(t, e).Phases["switch"]
+	assert.Equal(t, state.StepFailed, ph.State, "the failure is recorded with a context of its own")
+	assert.Equal(t, state.StepFailed, ph.Step("x").State)
+}
+
+func TestEngineReadErrorsFail(t *testing.T) {
+	t.Parallel()
+	e, _ := testEngine(t, "")
+	var broken atomic.Bool
+	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if broken.Load() {
+				return errors.New("etcdserver: leader changed")
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}).Build()
+	e.Context.Client, e.Context.Progress = c, state.NewStore(c, "everest-system")
+
+	var runs []string
+	steps := []Step{
+		{ID: "one", Title: "One", Run: func(context.Context, *Context) error {
+			runs = append(runs, "one")
+			broken.Store(true)
+			return nil
+		}},
+		{ID: "two", Title: "Two", Run: func(context.Context, *Context) error {
+			runs = append(runs, "two")
+			return nil
+		}},
+	}
+	err := e.Run(t.Context(), "switch", steps)
+	require.ErrorContains(t, err, "leader changed")
+	assert.Equal(t, []string{"one"}, runs, "a step whose record can't be read doesn't run")
+}
+
+func TestEngineNothingChanged(t *testing.T) {
+	t.Parallel()
+	e, _ := testEngine(t, "")
+	e.Transport = NewTransport(nil, nil, func(int) {}, &bytes.Buffer{})
+
+	steps := []Step{{ID: "check", Title: "Check", Run: func(context.Context, *Context) error {
+		return fmt.Errorf("%w: the operator is upgrading", report.ErrPrecondition)
+	}}}
+	f, ok := errors.AsType[*Failure](e.Run(t.Context(), "switch", steps))
+	require.True(t, ok)
+	assert.True(t, f.NothingChanged, "the step wrote nothing through the transport")
 }

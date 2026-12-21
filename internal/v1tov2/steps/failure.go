@@ -40,8 +40,16 @@ type Failure struct { //nolint:errname // the error contract's name, as the repo
 	What string
 	// Databases is the situation of the databases now.
 	Databases string
-	// RerunSafe is whether running the phase again is safe.
+	// RerunSafe is whether running the phase again is safe. The engine
+	// sets it on a step's own Failure unless Unsafe is set or the error is
+	// a verification failure.
 	RerunSafe bool
+	// Unsafe is set by a step whose Failure leaves the phase unsafe to run
+	// again.
+	Unsafe bool
+	// NothingChanged is set by the engine when the step failed before any
+	// write, so that a refusal exits 2, as before the phase starts.
+	NothingChanged bool
 	// Next is the command to run next, or what to do.
 	Next string
 	// Err is the error the step returned.

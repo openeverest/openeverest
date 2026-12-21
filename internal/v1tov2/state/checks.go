@@ -16,6 +16,7 @@ package state
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	goversion "github.com/hashicorp/go-version"
@@ -28,14 +29,26 @@ import (
 // the progress record is of cluster c: the same kube-system UID, and the
 // same v1 installation.
 func (p *Progress) CheckCluster(c report.Cluster) error {
-	if p.Cluster.UID != c.UID {
-		return fmt.Errorf("%w: the migration recorded in the cluster is of the cluster with kube-system UID %s, not %s (context %q): the cluster was replaced or restored",
-			report.ErrPrecondition, p.Cluster.UID, c.UID, c.Context,
+	return CheckSameCluster("the migration recorded in the cluster", p.Cluster, c)
+}
+
+// CheckSameCluster returns an error that wraps report.ErrPrecondition
+// unless what, which records recorded, is of cluster c: the same
+// kube-system UID, namespace, and release name when both are known.
+func CheckSameCluster(what string, recorded, c report.Cluster) error {
+	if recorded.UID != c.UID {
+		return fmt.Errorf("%w: %s is of the cluster with kube-system UID %s, not %s (context %q): the cluster was replaced or restored, or this is another cluster",
+			report.ErrPrecondition, what, recorded.UID, c.UID, c.Context,
 		)
 	}
-	if p.Cluster.Namespace != c.Namespace {
-		return fmt.Errorf("%w: the migration recorded in the cluster is of the installation in namespace %s, not %s",
-			report.ErrPrecondition, p.Cluster.Namespace, c.Namespace,
+	if recorded.Namespace != c.Namespace {
+		return fmt.Errorf("%w: %s is of the installation in namespace %s, not %s",
+			report.ErrPrecondition, what, recorded.Namespace, c.Namespace,
+		)
+	}
+	if recorded.Release != "" && c.Release != "" && recorded.Release != c.Release {
+		return fmt.Errorf("%w: %s is of the release %s, not %s",
+			report.ErrPrecondition, what, recorded.Release, c.Release,
 		)
 	}
 	return nil
@@ -99,8 +112,8 @@ const CreateInstanceStep = "create-instance"
 // when no migration started. dropUnadopted is finalize's
 // --drop-unadopted.
 func CheckOrder(p *Progress, phase string, dropUnadopted bool) error {
-	if p != nil && p.State == StateRolledBack && phase != PhasePrepare {
-		return fmt.Errorf("%w: the migration was rolled back; run prepare to start again", report.ErrPrecondition)
+	if err := checkRollingBack(p, phase); err != nil {
+		return err
 	}
 	switch phase {
 	case PhasePrepare:
@@ -118,6 +131,21 @@ func CheckOrder(p *Progress, phase string, dropUnadopted bool) error {
 		return checkFinalize(p, dropUnadopted)
 	case PhaseRollback:
 		return checkRollback(p)
+	default:
+		return nil
+	}
+}
+
+// checkRollingBack refuses every phase but prepare once the migration was
+// rolled back, and every phase but rollback while it is rolling back.
+func checkRollingBack(p *Progress, phase string) error {
+	switch {
+	case p == nil:
+		return nil
+	case p.State == StateRolledBack && phase != PhasePrepare:
+		return fmt.Errorf("%w: the migration was rolled back; run prepare to start again", report.ErrPrecondition)
+	case p.State == StateRollingBack && phase != PhaseRollback:
+		return fmt.Errorf("%w: a rollback to v1 is under way; run rollback again to finish it", report.ErrPrecondition)
 	default:
 		return nil
 	}
@@ -167,25 +195,34 @@ func checkRollback(p *Progress) error {
 }
 
 // PastPointOfNoReturn returns the databases that went past the creation of
-// their Instance, after which rollback to v1 isn't available.
+// their Instance, after which rollback to v1 isn't available: by their
+// state, or by the steps of their adoption, including adoptions of
+// databases the record lists no more.
 func (p *Progress) PastPointOfNoReturn() []string {
 	var past []string
+	seen := make(map[string]bool)
 	for _, d := range p.Databases {
 		switch d.State {
 		case DBAdopting, DBAdopted, DBVerificationFailed:
 			past = append(past, d.Key())
-			continue
+			seen[AdoptScope(d.Namespace, d.Name)] = true
 		case DBv1, DBDropped:
 		}
-		ph, ok := p.Phases[AdoptScope(d.Namespace, d.Name)]
-		if !ok {
+	}
+	scopes := make([]string, 0, len(p.Phases))
+	for scope := range p.Phases {
+		scopes = append(scopes, scope)
+	}
+	slices.Sort(scopes)
+	for _, scope := range scopes {
+		key, ok := strings.CutPrefix(scope, PhaseAdopt+"/")
+		if !ok || seen[scope] {
 			continue
 		}
-		for _, s := range ph.Steps {
-			if s.ID == CreateInstanceStep && s.State != StepPending {
-				past = append(past, d.Key())
-				break
-			}
+		if slices.ContainsFunc(p.Phases[scope].Steps, func(s StepProgress) bool {
+			return s.ID == CreateInstanceStep && s.State != StepPending
+		}) {
+			past = append(past, key)
 		}
 	}
 	return past

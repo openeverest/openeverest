@@ -15,10 +15,13 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"time"
 
 	"github.com/spf13/cobra"
 	"k8s.io/client-go/rest"
@@ -27,6 +30,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -72,6 +76,7 @@ type Env struct {
 	Lease *state.Lease
 
 	in       io.Reader
+	answers  *bufio.Reader
 	stderr   io.Writer
 	terminal bool
 	app      *app
@@ -124,7 +129,7 @@ func (a *app) env(cmd *cobra.Command, p phase, args []string) (*Env, error) {
 		return nil, err
 	}
 	if env.Options.Release == "" {
-		env.Options.Release = findRelease(cmd.Context(), env.Client, opts.Namespace)
+		env.Options.Release = findRelease(cmd.Context(), env.Client, opts.Namespace, opts.Workdir)
 	}
 	env.Cluster = report.Cluster{
 		Context:   endpoint.Context,
@@ -163,14 +168,21 @@ func (a *app) mutatingEnv(cmd *cobra.Command, p phase, env *Env) error {
 	return nil
 }
 
-// findRelease returns the name of the only v1 release in namespace, ""
-// when there is none or several: assess reports which.
-func findRelease(ctx context.Context, c client.Reader, namespace string) string {
-	rel, _, err := inventory.FindRelease(ctx, c, namespace)
-	if err != nil {
-		return ""
+// findRelease returns the name of the only v1 release in namespace, or,
+// once switch replaced it, the release the migration recorded, in the
+// cluster or else in the lockfile of workdir; "" when there is none or
+// several: assess reports which.
+func findRelease(ctx context.Context, c client.Client, namespace, workdir string) string {
+	if rel, _, err := inventory.FindRelease(ctx, c, namespace); err == nil && rel.Name != "" {
+		return rel.Name
 	}
-	return rel.Name
+	if p, err := state.NewStore(c, namespace).Load(ctx); err == nil && p.Cluster.Release != "" {
+		return p.Cluster.Release
+	}
+	if l, _, err := planfile.ReadLock(workdir); err == nil && l.Cluster.Namespace == namespace {
+		return l.Cluster.Release
+	}
+	return ""
 }
 
 // Begin checks that phase may run, and returns the progress record, nil
@@ -178,6 +190,8 @@ func findRelease(ctx context.Context, c client.Reader, namespace string) string 
 // report.ErrPrecondition, a migration of another cluster or installation,
 // of another minor version of the tool, or a phase out of order.
 // dropUnadopted is finalize's --drop-unadopted.
+//
+//nolint:unparam // the phases read the record Begin returns.
 func (e *Env) Begin(ctx context.Context, phase string, dropUnadopted bool) (*state.Progress, error) {
 	p, err := e.Progress.Load(ctx)
 	switch {
@@ -196,6 +210,13 @@ func (e *Env) Begin(ctx context.Context, phase string, dropUnadopted bool) (*sta
 		if warning != "" {
 			e.Printer.Printf("warning: %s", warning)
 		}
+	}
+	if l, _, err := planfile.ReadLock(e.Options.Workdir); err == nil {
+		if err := l.CheckCluster(e.Cluster); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
 	}
 	if err := state.CheckOrder(p, phase, dropUnadopted); err != nil {
 		return nil, err
@@ -260,12 +281,21 @@ func (e *Env) lock(ctx context.Context, phase string) (context.Context, func(), 
 	l, lctx, err := state.AcquireLease(ctx, e.Client, e.Options.Namespace, state.LeaseOptions{
 		Break: e.Options.BreakLock,
 		Now:   e.app.now,
+		OnWait: func(holder string, wait time.Duration) {
+			e.Printer.Printf("The migration lock of %s seems expired; making sure it is (up to %s).", holder, wait)
+		},
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 	e.Lease = l
+	if e.Transport != nil {
+		e.Transport.SetFence(l.Valid)
+	}
 	release := func() {
+		if e.Transport != nil {
+			e.Transport.SetFence(nil)
+		}
 		// The phase's context may be cancelled already.
 		if err := l.Release(context.WithoutCancel(ctx)); err != nil {
 			e.Printer.Printf("warning: %v", err)

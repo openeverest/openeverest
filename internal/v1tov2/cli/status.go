@@ -128,7 +128,8 @@ couldn't.`,
 			}
 			s, err := readStatus(cmd.Context(), c, a.opts.Namespace, a.now())
 			if err != nil {
-				return err
+				// status refuses nothing: whatever the error, it exits 1.
+				return errors.New(err.Error()) //nolint:err113 // drops what the error wraps, for its exit status.
 			}
 			if a.opts.JSON {
 				return writeJSON(cmd.OutOrStdout(), s)
@@ -269,11 +270,8 @@ func next(p *state.Progress) string {
 	if p == nil {
 		return tool + "assess, then " + tool + "plan and " + tool + "prepare"
 	}
-	for _, d := range p.Databases {
-		if d.State == state.DBVerificationFailed {
-			return "keep the cluster as it is and look at the failure of " + d.Key() + " first; " +
-				tool + "adopt " + d.Key() + " checks it again"
-		}
+	if n := nextAfterFailure(p); n != "" {
+		return n
 	}
 	switch p.State {
 	case state.StateRolledBack:
@@ -298,6 +296,22 @@ func next(p *state.Progress) string {
 	default:
 		return tool + "prepare"
 	}
+}
+
+// nextAfterFailure returns what to do after a failure that makes running
+// its phase again unsafe, "" when there is none.
+func nextAfterFailure(p *state.Progress) string {
+	for _, d := range p.Databases {
+		if d.State == state.DBVerificationFailed {
+			return "keep the cluster as it is and look at the failure of " + d.Key() + " first; " +
+				steps.Tool + " adopt " + d.Key() + " checks it again"
+		}
+	}
+	if _, ph := lastPhase(p); ph != nil && ph.State == state.StepFailed && ph.Failure != nil &&
+		!ph.Failure.RerunSafe && ph.Failure.Next != "" {
+		return ph.Failure.Next
+	}
+	return ""
 }
 
 func allAdopted(p *state.Progress) bool {

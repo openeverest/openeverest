@@ -325,6 +325,8 @@ func (s *LedgerStore) save(ctx context.Context, l *Ledger) error {
 		return fmt.Errorf("encode the ledger: %w", err)
 	}
 	if _, err := SaveBlob(ctx, s.blobs, s.progress, LedgerBlob, data, func(p *Progress) *BlobRef { return &p.Ledger }); err != nil {
+		// Whether the swap was written is unknown: read it again next.
+		s.ledger = nil
 		return fmt.Errorf("write the ledger: %w", err)
 	}
 	s.ledger = l
@@ -338,6 +340,8 @@ func (s *LedgerStore) save(ctx context.Context, l *Ledger) error {
 
 // SaveBlob writes data as the blob name, swaps the reference field returns
 // in the progress record to it, and then deletes the earlier generations.
+// Once the swap is written the blob is saved: deleting the earlier
+// generations is best effort, since the next save deletes them too.
 func SaveBlob(ctx context.Context, blobs *BlobStore, progress *Store, name string, data []byte, field func(*Progress) *BlobRef) (BlobRef, error) {
 	ref, err := blobs.Put(ctx, name, data)
 	if err != nil {
@@ -349,9 +353,7 @@ func SaveBlob(ctx context.Context, blobs *BlobStore, progress *Store, name strin
 	}); err != nil {
 		return BlobRef{}, err
 	}
-	if err := blobs.Prune(ctx, ref); err != nil {
-		return BlobRef{}, err
-	}
+	_ = blobs.Prune(ctx, ref)
 	return ref, nil
 }
 

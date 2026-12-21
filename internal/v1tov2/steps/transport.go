@@ -41,6 +41,7 @@ type Transport struct {
 	mu    sync.Mutex
 	step  string
 	count int
+	fence func() error
 }
 
 // NewTransport returns a transport that logs to log, which may be nil, and
@@ -70,11 +71,34 @@ func (t *Transport) SetStep(id string) {
 	t.step, t.count = id, 0
 }
 
+// SetFence makes every later write but the Lease's fail with the error
+// fence returns, unless nil: once the run lost its lock, nothing it still
+// sends may write over another run's work. Lease.Valid is the fence.
+func (t *Transport) SetFence(fence func() error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.fence = fence
+}
+
 // Mutations returns the number of mutating requests of the current step.
 func (t *Transport) Mutations() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.count
+}
+
+// fenced returns the error of the fence for req, a write but the Lease's.
+func (t *Transport) fenced(req *http.Request) error {
+	t.mu.Lock()
+	fence := t.fence
+	t.mu.Unlock()
+	if fence == nil || !writes(req) || isLease(req) {
+		return nil
+	}
+	if err := fence(); err != nil {
+		return fmt.Errorf("refused %s %s: %w", req.Method, req.URL.Path, err)
+	}
+	return nil
 }
 
 type roundTripper struct {
@@ -83,6 +107,10 @@ type roundTripper struct {
 }
 
 func (r *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := r.t.fenced(req); err != nil {
+		r.t.log.Printf("%s %s fenced: %v", req.Method, req.URL.Path, err)
+		return nil, err
+	}
 	start := time.Now()
 	resp, err := r.next.RoundTrip(req)
 	var status string
@@ -120,17 +148,21 @@ func (t *Transport) mutated(req *http.Request) {
 // tool's own bookkeeping, the Lease and the progress record, doesn't
 // count, nor do dry runs.
 func counts(req *http.Request) bool {
+	// The record is created before the first step runs, so a step only
+	// ever updates it.
+	return writes(req) && !isLease(req) && !strings.HasSuffix(req.URL.Path, "/configmaps/everest-v1-to-v2-progress")
+}
+
+// writes reports whether req writes, unlike a dry run.
+func writes(req *http.Request) bool {
 	switch req.Method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 	default:
 		return false
 	}
-	if req.URL.Query().Get("dryRun") != "" {
-		return false
-	}
-	p := req.URL.Path
-	// The record is created before the first step runs, so a step only
-	// ever updates it.
-	return !strings.Contains(p, "/apis/coordination.k8s.io/") &&
-		!strings.HasSuffix(p, "/configmaps/everest-v1-to-v2-progress")
+	return req.URL.Query().Get("dryRun") == ""
+}
+
+func isLease(req *http.Request) bool {
+	return strings.Contains(req.URL.Path, "/apis/coordination.k8s.io/")
 }

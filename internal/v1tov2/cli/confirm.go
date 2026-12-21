@@ -35,7 +35,11 @@ func (e *Env) Confirm(what string) error {
 	}
 	e.Printer.Printf("%s.", what)
 	fmt.Fprintf(e.stderr, "Type %q to continue: ", name)
-	line, err := bufio.NewReader(e.in).ReadString('\n')
+	if e.answers == nil {
+		// One reader for every question, as it may read ahead.
+		e.answers = bufio.NewReader(e.in)
+	}
+	line, err := e.answers.ReadString('\n')
 	if err != nil && line == "" {
 		return fmt.Errorf("%w: no answer", ErrNotConfirmed)
 	}

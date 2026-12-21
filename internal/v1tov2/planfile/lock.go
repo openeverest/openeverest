@@ -128,6 +128,13 @@ func (l *Lock) Charts() []ChartLock {
 	return append([]ChartLock{l.Core}, l.Extensions...)
 }
 
+// CheckCluster returns an error that wraps report.ErrPrecondition unless
+// l was planned for cluster c: a work directory of another cluster or
+// installation must not drive this one.
+func (l *Lock) CheckCluster(c report.Cluster) error {
+	return state.CheckSameCluster("the plan of the work directory", l.Cluster, c)
+}
+
 // WriteLock writes l to the work directory.
 func WriteLock(workdir string, l *Lock) error {
 	if l.SchemaVersion == 0 {

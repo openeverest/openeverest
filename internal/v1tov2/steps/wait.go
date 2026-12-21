@@ -21,11 +21,21 @@ import (
 	"time"
 )
 
+// ErrStopWaiting ends the wait of WaitFor at once when an error of its
+// condition wraps it.
+var ErrStopWaiting = errors.New("stop waiting")
+
+// StopWaiting returns err marked to end the wait of WaitFor at once.
+func StopWaiting(err error) error {
+	return fmt.Errorf("%w: %w", ErrStopWaiting, err)
+}
+
 // WaitFor polls cond, at the interval every, until it reports done, for at most
 // timeout. It prints what it waits for, with the status cond returns and
 // the time left, and on timeout returns an error with the last status.
-// An error from cond ends the wait with that error: cond ignores the
-// errors worth retrying.
+// An error from cond is shown as the status and the wait goes on, since a
+// read may fail for a moment, as when the API server restarts, unless it
+// wraps ErrStopWaiting (see StopWaiting): that ends the wait at once.
 func WaitFor(ctx context.Context, sc *Context, what string, timeout, every time.Duration,
 	cond func(context.Context) (done bool, status string, err error),
 ) error {
@@ -38,31 +48,37 @@ func WaitFor(ctx context.Context, sc *Context, what string, timeout, every time.
 	last := ""
 	for {
 		done, status, err := cond(ctx)
-		if err != nil && ctx.Err() == nil {
+		if err != nil && errors.Is(err, ErrStopWaiting) {
 			return fmt.Errorf("wait for %s: %w", what, err)
 		}
-		if err == nil {
-			if done {
-				if !first {
-					sc.Out.Printf("  %s: done after %s", what, FormatDuration(time.Since(start)))
-				}
-				return nil
+		if err == nil && done {
+			if !first {
+				sc.Out.Printf("  %s: done after %s", what, FormatDuration(time.Since(start)))
 			}
-			changed := status != last
-			last = status
-			sc.Out.Statusf(first || changed, "waiting for %s: %s (%s of %s)", what, status, clock(time.Since(start)), timeout)
-			first = false
+			return nil
+		}
+		if ctx.Err() == nil {
+			if err != nil {
+				status = "error: " + err.Error()
+			}
+			sc.Out.Statusf(first || status != last, "waiting for %s: %s (%s of %s)", what, status, clock(time.Since(start)), timeout)
+			first, last = false, status
 		}
 		select {
 		case <-ctx.Done():
-			if errors.Is(context.Cause(ctx), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				if last == "" {
-					last = "unknown"
-				}
-				return fmt.Errorf("timed out after %s waiting for %s; last status: %s", timeout, what, last)
-			}
-			return fmt.Errorf("wait for %s: %w", what, context.Cause(ctx))
+			return waitEnded(ctx, what, timeout, last)
 		case <-t.C:
 		}
 	}
+}
+
+// waitEnded returns the error of a wait whose context ended.
+func waitEnded(ctx context.Context, what string, timeout time.Duration, last string) error {
+	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if last == "" {
+			last = "unknown"
+		}
+		return fmt.Errorf("timed out after %s waiting for %s; last status: %s", timeout, what, last)
+	}
+	return fmt.Errorf("wait for %s: %w", what, context.Cause(ctx))
 }

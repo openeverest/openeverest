@@ -48,7 +48,11 @@ func TestWaitFor(t *testing.T) {
 			name: "timeout", polls: 1000, timeout: 100 * time.Millisecond,
 			wantErr: "timed out after 100ms waiting for the operator to go; last status: 1 left",
 		},
-		{name: "error", polls: 1, err: errors.New("forbidden"), timeout: time.Second, wantErr: "wait for the operator to go: forbidden"},
+		{
+			name: "error", polls: 1, err: errors.New("connection refused"), timeout: 100 * time.Millisecond,
+			wantErr: "timed out after 100ms waiting for the operator to go; last status: error: connection refused",
+		},
+		{name: "stop", polls: 1, err: StopWaiting(errors.New("forbidden")), timeout: time.Second, wantErr: "wait for the operator to go: stop waiting: forbidden"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

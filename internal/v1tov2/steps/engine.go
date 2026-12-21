@@ -115,7 +115,11 @@ func (e *Engine) Run(ctx context.Context, scope string, steps []Step) error {
 	}
 	for k, s := range steps {
 		id := scope + "/" + s.ID
-		if done := e.doneAt(ctx, &sc, s.ID); done != nil && !s.AlwaysRun {
+		done, ok, err := e.doneAt(ctx, &sc, s.ID)
+		if err != nil {
+			return err
+		}
+		if ok && !s.AlwaysRun {
 			sc.Out.Printf("[%s %d/%d] %s: done earlier (%s)", scope, k+1, len(steps), s.Title, done.UTC().Format("15:04:05 UTC"))
 			continue
 		}
@@ -193,6 +197,7 @@ func (e *Engine) runStep(ctx context.Context, sc *Context, s Step, id string, k,
 	out := sc.Out
 	started := e.now()
 	var err error
+	unchanged := true
 	if e.Faults.FailBefore(id) {
 		out.Step(sc.Scope, k, n, s.Title)
 		err = fmt.Errorf("%w before %s", ErrInjected, id)
@@ -205,12 +210,17 @@ func (e *Engine) runStep(ctx context.Context, sc *Context, s Step, id string, k,
 			return err
 		}
 		out.Step(sc.Scope, k, n, s.Title)
-		err = e.call(ctx, sc, s, id)
+		unchanged, err = e.call(ctx, sc, s, id)
 	}
 	if err != nil {
 		f := e.failure(sc, s.ID, s.Impact, err)
+		f.NothingChanged = unchanged
 		ended := e.now()
-		uerr := e.update(ctx, sc, func(p *state.Progress) {
+		// The failure is recorded even when the phase's context ended, as
+		// it does on a timeout or on interrupt.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+		defer cancel()
+		uerr := e.update(rctx, sc, func(p *state.Progress) {
 			ph := p.Phase(sc.Scope)
 			sp := ph.Step(s.ID)
 			sp.State, sp.EndedAt, sp.Error = state.StepFailed, state.Now(ended), f.What
@@ -234,17 +244,22 @@ func (e *Engine) runStep(ctx context.Context, sc *Context, s Step, id string, k,
 	return nil
 }
 
-// call runs the step with its timeout, through the transport.
-func (e *Engine) call(ctx context.Context, sc *Context, s Step, id string) error {
+// recordTimeout bounds the write of a failure to the progress record.
+const recordTimeout = 30 * time.Second
+
+// call runs the step with its timeout, through the transport, and reports
+// whether the step wrote nothing, as far as the transport tells.
+func (e *Engine) call(ctx context.Context, sc *Context, s Step, id string) (bool, error) {
 	timeout := s.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
 	}
 	sctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("step timed out after %s", timeout))
 	defer cancel()
+	unchanged := false
 	if e.Transport != nil {
 		e.Transport.SetStep(id)
-		defer e.Transport.SetStep("")
+		defer func() { e.Transport.SetStep("") }()
 	}
 	err := s.Run(sctx, sc)
 	if err == nil && s.Verify != nil {
@@ -255,29 +270,35 @@ func (e *Engine) call(ctx context.Context, sc *Context, s Step, id string) error
 			err = fmt.Errorf("%w (%w)", err, cause)
 		}
 	}
-	return err
+	if e.Transport != nil {
+		unchanged = e.Transport.Mutations() == 0
+	}
+	return unchanged, err
 }
 
-// doneAt returns when the step id of the scope was recorded done, or nil.
-func (e *Engine) doneAt(ctx context.Context, sc *Context, id string) *time.Time {
+// doneAt returns when the step id of the scope was recorded done, and
+// whether it was.
+func (e *Engine) doneAt(ctx context.Context, sc *Context, id string) (time.Time, bool, error) {
 	p, err := sc.Progress.Load(ctx)
+	if errors.Is(err, state.ErrNoProgress) {
+		return time.Time{}, false, nil
+	}
 	if err != nil {
-		return nil
+		return time.Time{}, false, e.failure(sc, id, "", err)
 	}
 	ph, ok := p.Phases[sc.Scope]
 	if !ok {
-		return nil
+		return time.Time{}, false, nil
 	}
 	for _, s := range ph.Steps {
 		if s.ID == id && s.State == state.StepDone {
-			t := time.Time{}
 			if s.EndedAt != nil {
-				t = s.EndedAt.Time
+				return s.EndedAt.Time, true, nil
 			}
-			return &t
+			return time.Time{}, true, nil
 		}
 	}
-	return nil
+	return time.Time{}, false, nil
 }
 
 // update writes the progress record, as a Failure when it can't.
@@ -303,6 +324,16 @@ func (e *Engine) failure(sc *Context, id, impact string, err error) *Failure {
 	f := &Failure{}
 	if own, ok := errors.AsType[*Failure](err); ok {
 		*f = *own
+		switch {
+		case f.What == "" && f.Err != nil:
+			f.What = f.Err.Error()
+		case f.What == "":
+			f.What = "the step failed without saying why"
+		}
+		if f.Err == nil {
+			f.Err = errors.New(f.What)
+		}
+		f.RerunSafe = f.RerunSafe || (!f.Unsafe && !errors.Is(f.Err, report.ErrVerification))
 	} else {
 		f.What, f.Err = err.Error(), err
 		f.RerunSafe = !errors.Is(err, report.ErrVerification)

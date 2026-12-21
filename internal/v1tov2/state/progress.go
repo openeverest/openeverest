@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"time"
+	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -225,6 +226,47 @@ func (p *Progress) Record(e Event) {
 	}
 }
 
+// MaxTextLen bounds the error and failure texts of the progress record, so
+// that a long error, such as a Helm one listing every object, can't push
+// it past the size of a ConfigMap.
+const MaxTextLen = 2048
+
+// bound cuts the texts of p to MaxTextLen.
+func (p *Progress) bound() {
+	for _, ph := range p.Phases {
+		if ph == nil {
+			continue
+		}
+		for i := range ph.Steps {
+			ph.Steps[i].Error = Truncate(ph.Steps[i].Error, MaxTextLen)
+		}
+		if f := ph.Failure; f != nil {
+			f.What = Truncate(f.What, MaxTextLen)
+			f.Databases = Truncate(f.Databases, MaxTextLen)
+			f.Next = Truncate(f.Next, MaxTextLen)
+		}
+	}
+	for i := range p.Databases {
+		p.Databases[i].Error = Truncate(p.Databases[i].Error, MaxTextLen)
+	}
+	for i := range p.History {
+		p.History[i].Result = Truncate(p.History[i].Result, MaxTextLen)
+	}
+}
+
+// Truncate cuts s to at most n bytes, at a rune boundary, marking the cut.
+func Truncate(s string, n int) string {
+	const mark = " [...]"
+	if len(s) <= n {
+		return s
+	}
+	cut := n - len(mark)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + mark
+}
+
 // Store reads and writes the progress record.
 type Store struct {
 	c         client.Client
@@ -265,6 +307,7 @@ func (s *Store) Update(ctx context.Context, mutate func(*Progress) error) (*Prog
 		if err := mutate(p); err != nil {
 			return err
 		}
+		p.bound()
 		b, err := json.Marshal(p)
 		if err != nil {
 			return fmt.Errorf("encode the progress record: %w", err)

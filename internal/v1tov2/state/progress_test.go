@@ -17,7 +17,9 @@ package state
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -152,6 +154,10 @@ func TestCheckCluster(t *testing.T) {
 	require.NoError(t, p.CheckCluster(report.Cluster{UID: "u1", Namespace: ns, Context: "other"}))
 	require.ErrorIs(t, p.CheckCluster(report.Cluster{UID: "u2", Namespace: ns}), report.ErrPrecondition)
 	require.ErrorIs(t, p.CheckCluster(report.Cluster{UID: "u1", Namespace: "x"}), report.ErrPrecondition)
+	p.Cluster.Release = "everest"
+	require.NoError(t, p.CheckCluster(report.Cluster{UID: "u1", Namespace: ns}), "a release found or not")
+	require.NoError(t, p.CheckCluster(report.Cluster{UID: "u1", Namespace: ns, Release: "everest"}))
+	require.ErrorIs(t, p.CheckCluster(report.Cluster{UID: "u1", Namespace: ns, Release: "other"}), report.ErrPrecondition)
 }
 
 func TestCheckTool(t *testing.T) {
@@ -205,6 +211,12 @@ func TestCheckOrder(t *testing.T) {
 	rolledBack.State = StateRolledBack
 	finalized := done(PhasePrepare, PhaseSwitch, PhaseFinalize)
 	finalized.State = StateDone
+	rollingBack := done(PhasePrepare, PhaseSwitch)
+	rollingBack.Phase(PhaseRollback).State = StepFailed
+	rollingBack.State = StateRollingBack
+	// An adoption the database list no longer names.
+	unlisted := done(PhasePrepare, PhaseSwitch)
+	unlisted.Phase(AdoptScope("db", "gone")).Step(CreateInstanceStep).State = StepDone
 
 	testCases := []struct {
 		name          string
@@ -231,6 +243,12 @@ func TestCheckOrder(t *testing.T) {
 		{name: "rollback past create-instance", p: adopting, phase: PhaseRollback, wantErr: "adoption started for db/b"},
 		{name: "rollback adopted", p: allAdopted, phase: PhaseRollback, wantErr: "adoption started for db/a"},
 		{name: "rollback after finalize", p: finalized, phase: PhaseRollback, wantErr: "finalize has removed v1"},
+		{name: "rollback past create-instance unlisted", p: unlisted, phase: PhaseRollback, wantErr: "adoption started for db/gone"},
+		{name: "rollback resumes", p: rollingBack, phase: PhaseRollback},
+		{name: "prepare while rolling back", p: rollingBack, phase: PhasePrepare, wantErr: "a rollback to v1 is under way"},
+		{name: "switch while rolling back", p: rollingBack, phase: PhaseSwitch, wantErr: "a rollback to v1 is under way"},
+		{name: "adopt while rolling back", p: rollingBack, phase: PhaseAdopt, wantErr: "a rollback to v1 is under way"},
+		{name: "finalize while rolling back", p: rollingBack, phase: PhaseFinalize, dropUnadopted: true, wantErr: "a rollback to v1 is under way"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -244,4 +262,25 @@ func TestCheckOrder(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+func TestProgressBounded(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("é", MaxTextLen)
+	p := &Progress{}
+	p.Phase(PhaseSwitch).Step("install-core").Error = long
+	p.Phase(PhaseSwitch).Failure = &report.Failure{What: long, Databases: long, Next: long}
+	p.Databases = []DatabaseProgress{{Error: long}}
+	p.Record(Event{Result: long})
+	p.bound()
+	for _, got := range []string{
+		p.Phases[PhaseSwitch].Steps[0].Error, p.Phases[PhaseSwitch].Failure.What, p.Phases[PhaseSwitch].Failure.Databases,
+		p.Phases[PhaseSwitch].Failure.Next, p.Databases[0].Error, p.History[0].Result,
+	} {
+		assert.LessOrEqual(t, len(got), MaxTextLen)
+		assert.True(t, utf8.ValidString(got))
+		assert.True(t, strings.HasSuffix(got, " [...]"))
+	}
+	assert.Equal(t, "short", Truncate("short", 10))
 }

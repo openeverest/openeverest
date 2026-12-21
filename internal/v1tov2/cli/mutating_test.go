@@ -34,6 +34,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -220,7 +221,9 @@ func TestBegin(t *testing.T) {
 		name     string
 		phase    string
 		progress func(p *state.Progress)
-		wantErr  string
+		// lock, if set, edits the cluster of the lockfile.
+		lock    func(c *report.Cluster)
+		wantErr string
 	}{
 		{name: "prepare, first", phase: state.PhasePrepare},
 		{name: "switch before prepare", phase: state.PhaseSwitch, wantErr: "switch needs prepare done first"},
@@ -238,6 +241,28 @@ func TestBegin(t *testing.T) {
 				p.Cluster.UID = "another"
 			},
 			wantErr: "the cluster was replaced or restored",
+		},
+		{name: "the plan of this cluster", phase: state.PhasePrepare, lock: func(*report.Cluster) {}},
+		{
+			name:    "the plan of another cluster",
+			phase:   state.PhasePrepare,
+			lock:    func(c *report.Cluster) { c.UID = "another" },
+			wantErr: "the plan of the work directory is of the cluster with kube-system UID another",
+		},
+		{
+			name:    "the plan of another installation",
+			phase:   state.PhasePrepare,
+			lock:    func(c *report.Cluster) { c.Namespace = "other-system" },
+			wantErr: "the plan of the work directory is of the installation in namespace other-system",
+		},
+		{
+			name:  "a rollback under way",
+			phase: state.PhaseSwitch,
+			progress: func(p *state.Progress) {
+				p.Phase(state.PhasePrepare).State = state.StepDone
+				p.State = state.StateRollingBack
+			},
+			wantErr: "a rollback to v1 is under way",
 		},
 	}
 	for _, tc := range testCases {
@@ -257,7 +282,13 @@ func TestBegin(t *testing.T) {
 				_, err := env.Begin(ctx, tc.phase, false)
 				return nil, err
 			})
-			_, _, err := executeIn(t, a, "", "prepare", "--workdir", t.TempDir())
+			workdir := t.TempDir()
+			if tc.lock != nil {
+				cluster := testCluster()
+				tc.lock(&cluster)
+				require.NoError(t, planfile.WriteLock(workdir, &planfile.Lock{Cluster: cluster}))
+			}
+			_, _, err := executeIn(t, a, "", "prepare", "--workdir", workdir)
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 				return
@@ -352,6 +383,13 @@ func TestExitStatuses(t *testing.T) {
 		{err: &steps.Failure{Phase: "adopt", Err: fmt.Errorf("x: %w", report.ErrVerification)}, want: ExitVerification},
 		{err: &steps.Failure{Phase: "switch", Err: errors.New("boom"), RerunSafe: true}, want: ExitFailed},
 		{err: &notImplementedError{phase: "plan", issue: 1}, want: ExitFailed},
+		{err: fmt.Errorf("x: %w", state.ErrLockLost), want: ExitFailed},
+		{
+			err:  &steps.Failure{Phase: "switch", Err: fmt.Errorf("lost: %w (%w)", context.Canceled, state.ErrLockLost), NothingChanged: true},
+			want: ExitFailed,
+		},
+		{err: &steps.Failure{Phase: "switch", Err: fmt.Errorf("x: %w", report.ErrPrecondition)}, want: ExitFailed},
+		{err: &steps.Failure{Phase: "switch", Err: fmt.Errorf("x: %w", report.ErrPrecondition), NothingChanged: true}, want: ExitBlocked},
 	}
 	for _, tc := range testCases {
 		assert.Equal(t, tc.want, ExitStatus(tc.err), "%v", tc.err)
@@ -378,4 +416,38 @@ func TestPrintError(t *testing.T) {
 	b.Reset()
 	PrintError(&b, errors.New("boom"))
 	assert.Equal(t, "Error: boom\n", b.String())
+}
+
+// Once switch replaced the v1 release, the release is the one the
+// migration recorded.
+func TestReleaseAfterSwitch(t *testing.T) {
+	t.Parallel()
+
+	for _, from := range []string{"progress", "lockfile"} {
+		t.Run(from, func(t *testing.T) {
+			t.Parallel()
+			c := v1test.NewClient(t, nil, v1test.NewKubeSystem())
+			workdir := t.TempDir()
+			cluster := testCluster()
+			cluster.Release = "my-everest"
+			if from == "progress" {
+				_, err := state.NewStore(c, defaultNamespace).Update(t.Context(), func(p *state.Progress) error {
+					p.Cluster, p.Tool = cluster, toolVersion()
+					return nil
+				})
+				require.NoError(t, err)
+			} else {
+				require.NoError(t, planfile.WriteLock(workdir, &planfile.Lock{Cluster: cluster}))
+			}
+			var got string
+			a := mutatingApp(c, false, func(ctx context.Context, env *Env) (any, error) {
+				got = env.Cluster.Release
+				_, err := env.Begin(ctx, state.PhasePrepare, false)
+				return nil, err
+			})
+			_, _, err := executeIn(t, a, "", "prepare", "--workdir", workdir)
+			require.NoError(t, err)
+			assert.Equal(t, "my-everest", got)
+		})
+	}
 }

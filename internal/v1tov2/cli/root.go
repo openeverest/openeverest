@@ -87,12 +87,23 @@ func ExitStatus(err error) int {
 		return 0
 	case errors.Is(err, report.ErrVerification):
 		return ExitVerification
+	case errors.Is(err, state.ErrLockLost), changedSomething(err):
+		// A phase that may have changed the cluster failed, even if why
+		// is that something blocks it now.
+		return ExitFailed
 	case errors.Is(err, report.ErrBlocked), errors.Is(err, ErrNotConfirmed),
 		errors.Is(err, state.ErrLocked), errors.Is(err, report.ErrPrecondition):
 		return ExitBlocked
 	default:
 		return ExitFailed
 	}
+}
+
+// changedSomething reports whether err is the Failure of a step that may
+// have written to the cluster.
+func changedSomething(err error) bool {
+	f, ok := errors.AsType[*steps.Failure](err)
+	return ok && !f.NothingChanged
 }
 
 // Options are the global flags.

@@ -134,6 +134,22 @@ func TestStatus(t *testing.T) {
 			},
 		},
 		{
+			name: "switch-failed-unsafe",
+			progress: func(p *state.Progress) {
+				p.State = state.StateSwitching
+				sw := &state.PhaseProgress{
+					State: state.StepFailed, Attempts: 1, StartedAt: at("14:02"), EndedAt: at("14:04"),
+					Steps: []state.StepProgress{{ID: "install-core", State: state.StepFailed, Error: "boom"}},
+					Failure: &report.Failure{
+						Phase: "switch", Step: "install-core", What: "install openeverest 2.0.0: boom",
+						Next: "keep the cluster as it is, collect the work directory, and open an issue",
+					},
+				}
+				p.Phases = map[string]*state.PhaseProgress{state.PhasePrepare: donePhase("13:50", "13:58"), state.PhaseSwitch: sw}
+				p.Databases = dbs(state.DBv1)
+			},
+		},
+		{
 			name: "adopting",
 			progress: func(p *state.Progress) {
 				p.State = state.StateAdopting

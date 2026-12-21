@@ -16,6 +16,7 @@ package steps
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 
@@ -198,4 +199,31 @@ func TestTransportCounts(t *testing.T) {
 	tr.SetStep("")
 	require.NoError(t, c.Delete(ctx, cm))
 	assert.Equal(t, 0, tr.Mutations())
+}
+
+func TestTransportFence(t *testing.T) {
+	t.Parallel()
+	cfg := kubetest.Config(t)
+	tr := NewTransport(nil, nil, func(int) { t.Fatal("no fault, no exit") }, os.Stderr)
+	c := kubetest.Client(t, tr.Wrap(cfg))
+	ns := kubetest.Namespace(t, c)
+	ctx := t.Context()
+	l, _, err := state.AcquireLease(ctx, c, ns, state.LeaseOptions{})
+	require.NoError(t, err)
+
+	var lost error
+	tr.SetFence(func() error { return lost })
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "a"}}
+	require.NoError(t, c.Create(ctx, cm), "the fence is open while the lock is held")
+
+	lost = fmt.Errorf("%w: taken over", state.ErrLockLost)
+	cm.Data = map[string]string{"k": "v"}
+	err = c.Update(ctx, cm)
+	require.ErrorIs(t, err, state.ErrLockLost)
+	require.ErrorContains(t, err, "refused PUT")
+	_, err = state.NewStore(c, ns).Update(ctx, func(*state.Progress) error { return nil })
+	require.ErrorIs(t, err, state.ErrLockLost, "nor the progress record")
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(cm), &corev1.ConfigMap{}), "reads pass")
+	require.NoError(t, c.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "b"}}, client.DryRunAll), "dry runs pass")
+	require.NoError(t, l.Release(ctx), "the Lease's own writes pass")
 }

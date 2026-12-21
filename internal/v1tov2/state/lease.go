@@ -45,6 +45,14 @@ const (
 // ErrLocked is the error of AcquireLease when another run holds the lock.
 var ErrLocked = errors.New("another run holds the migration lock")
 
+// ErrLockLost is the cause of the cancellation of the context of a run
+// that lost the lock while it ran, and the error of Lease.Valid then.
+var ErrLockLost = errors.New("lost the migration lock")
+
+// defaultObserve is how often a lease that seems expired is read again,
+// and how often a failed renewal is retried.
+const defaultObserve = 2 * time.Second
+
 // LockedError says which run holds the lock.
 type LockedError struct {
 	Holder  string
@@ -72,8 +80,16 @@ type LeaseOptions struct {
 	// often it is renewed.
 	Duration time.Duration
 	Renew    time.Duration
-	// Now returns the time; time.Now by default.
+	// Now returns the time written to the lease; time.Now by default.
+	// Expiry is judged on the local monotonic clock, never on it.
 	Now func() time.Time
+	// Observe is how often a lease that seems expired is read again while
+	// AcquireLease makes sure it is, and how often a failed renewal is
+	// retried; 2s by default.
+	Observe time.Duration
+	// OnWait, if set, is called when AcquireLease waits to make sure that
+	// a lease that seems expired is: with its holder and the longest wait.
+	OnWait func(holder string, wait time.Duration)
 }
 
 // Lease is the lock a run holds.
@@ -87,6 +103,13 @@ type Lease struct {
 	once   sync.Once
 	// Broken is the holder this run took the lease over from, if any.
 	Broken string
+
+	mu sync.Mutex
+	// renewed is when the lease was last taken or renewed, on the local
+	// monotonic clock.
+	renewed time.Time
+	// lost is why the lease was lost, nil while it is held.
+	lost error
 }
 
 // AcquireLease takes the lock of the migration, the Lease LeaseName in
@@ -103,6 +126,9 @@ func AcquireLease(ctx context.Context, c client.Client, namespace string, opts L
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Observe == 0 {
+		opts.Observe = defaultObserve
+	}
 	if opts.Holder == "" {
 		b := make([]byte, 4)
 		_, _ = rand.Read(b)
@@ -118,6 +144,7 @@ func AcquireLease(ctx context.Context, c client.Client, namespace string, opts L
 	if err := l.take(ctx); err != nil {
 		return nil, nil, err
 	}
+	l.renewed = time.Now()
 	lctx, cancel := context.WithCancelCause(ctx)
 	l.cancel = cancel
 	go l.renewLoop(lctx)
@@ -126,6 +153,22 @@ func AcquireLease(ctx context.Context, c client.Client, namespace string, opts L
 
 // Holder returns the identity this run holds the lease as.
 func (l *Lease) Holder() string { return l.holder }
+
+// Valid returns nil while this run holds the lease, and an error wrapping
+// ErrLockLost once it lost it, or once it wasn't renewed within its
+// duration on the local clock, when another run may have taken it. The
+// tool's transport refuses every write but the Lease's then: the fence.
+func (l *Lease) Valid() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lost != nil {
+		return l.lost
+	}
+	if since := time.Since(l.renewed); since > l.opts.Duration {
+		return fmt.Errorf("%w: not renewed for %s", ErrLockLost, since.Round(time.Second))
+	}
+	return nil
+}
 
 // Release stops renewing the lease and gives it up, so that the next run
 // needn't wait for it to expire. Calling it again does nothing.
@@ -164,6 +207,18 @@ func (l *Lease) take(ctx context.Context) error {
 	if err := l.check(lease, holder); err != nil {
 		return err
 	}
+	if holder != "" && holder != l.holder && !l.opts.Break {
+		// It seems expired, by its holder's clock and ours. The clocks may
+		// differ, so make sure, as client-go's leader election does: it is
+		// expired once it stays unchanged for its duration on our clock.
+		if lease, err = l.observe(ctx, lease, holder); err != nil {
+			return err
+		}
+		if lease == nil {
+			return l.create(ctx)
+		}
+		holder = ptr.Deref(lease.Spec.HolderIdentity, "")
+	}
 	transitions := ptr.Deref(lease.Spec.LeaseTransitions, 0)
 	if holder != l.holder {
 		transitions++
@@ -177,6 +232,44 @@ func (l *Lease) take(ctx context.Context) error {
 		return fmt.Errorf("take the Lease %s: %w", l.key, err)
 	}
 	return nil
+}
+
+// observe reads lease again until it stays unchanged for its duration on
+// the local clock, and returns it then; nil if it was deleted. It returns a
+// LockedError if its holder renews it meanwhile.
+func (l *Lease) observe(ctx context.Context, lease *coordinationv1.Lease, holder string) (*coordinationv1.Lease, error) {
+	wait := time.Duration(ptr.Deref(lease.Spec.LeaseDurationSeconds, 0)) * time.Second
+	if wait <= 0 {
+		wait = l.opts.Duration
+	}
+	if l.opts.OnWait != nil {
+		l.opts.OnWait(holder, wait)
+	}
+	start := time.Now()
+	t := time.NewTicker(l.opts.Observe)
+	defer t.Stop()
+	for time.Since(start) < wait {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for the Lease %s to expire: %w", l.key, context.Cause(ctx))
+		case <-t.C:
+		}
+		cur := &coordinationv1.Lease{}
+		if err := l.c.Get(ctx, l.key, cur); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, nil //nolint:nilnil // deleted: there is no lease to take over.
+			}
+			return nil, fmt.Errorf("read the Lease %s: %w", l.key, err)
+		}
+		if cur.ResourceVersion == lease.ResourceVersion {
+			continue
+		}
+		if h := ptr.Deref(cur.Spec.HolderIdentity, ""); h != "" && h != l.holder {
+			return nil, l.locked(cur, h)
+		}
+		return cur, nil // released
+	}
+	return lease, nil
 }
 
 func (l *Lease) create(ctx context.Context) error {
@@ -207,6 +300,10 @@ func (l *Lease) check(lease *coordinationv1.Lease, holder string) error {
 		l.Broken = holder
 		return nil
 	}
+	return l.locked(lease, holder)
+}
+
+func (l *Lease) locked(lease *coordinationv1.Lease, holder string) *LockedError {
 	e := &LockedError{Holder: holder, now: l.opts.Now()}
 	if lease.Spec.AcquireTime != nil {
 		e.Since = lease.Spec.AcquireTime.Time
@@ -236,14 +333,50 @@ func (l *Lease) renewLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := l.renew(ctx); err != nil {
+			if err := l.renewWithRetry(ctx); err != nil {
 				if ctx.Err() == nil {
-					l.cancel(fmt.Errorf("lost the migration lock: %w", err))
+					l.lose(err)
 				}
 				return
 			}
 		}
 	}
+}
+
+// errTakenOver is the error of renew when another run holds the lease.
+var errTakenOver = errors.New("taken over")
+
+// renewWithRetry renews the lease, retrying a failed renewal until shortly
+// before the lease would expire, but for one another run took over.
+func (l *Lease) renewWithRetry(ctx context.Context) error {
+	l.mu.Lock()
+	deadline := l.renewed.Add(l.opts.Duration - l.opts.Observe)
+	l.mu.Unlock()
+	for {
+		err := l.renew(ctx)
+		if err == nil {
+			l.mu.Lock()
+			l.renewed = time.Now()
+			l.mu.Unlock()
+			return nil
+		}
+		if errors.Is(err, errTakenOver) || !time.Now().Add(l.opts.Observe).Before(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(l.opts.Observe):
+		}
+	}
+}
+
+func (l *Lease) lose(err error) {
+	l.mu.Lock()
+	l.lost = fmt.Errorf("%w: %w", ErrLockLost, err)
+	lost := l.lost
+	l.mu.Unlock()
+	l.cancel(lost)
 }
 
 func (l *Lease) renew(ctx context.Context) error {
@@ -252,7 +385,7 @@ func (l *Lease) renew(ctx context.Context) error {
 		return fmt.Errorf("read the Lease %s: %w", l.key, err)
 	}
 	if holder := ptr.Deref(lease.Spec.HolderIdentity, ""); holder != l.holder {
-		return fmt.Errorf("%w: the Lease %s is held by %s now", ErrLocked, l.key, holder)
+		return fmt.Errorf("%w: the Lease %s is held by %s now", errTakenOver, l.key, holder)
 	}
 	renewed := metav1.NewMicroTime(l.opts.Now())
 	lease.Spec.RenewTime = &renewed

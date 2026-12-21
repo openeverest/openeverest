@@ -16,6 +16,8 @@ package state
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,12 +76,22 @@ func TestLeaseExpired(t *testing.T) {
 
 	now := time.Now()
 	_, _, err := AcquireLease(t.Context(), c, ns, LeaseOptions{
-		Holder: "dead/1/x", Renew: time.Hour, Now: func() time.Time { return now.Add(-2 * time.Minute) },
+		Holder: "dead/1/x", Duration: 2 * time.Second, Renew: time.Hour, Now: func() time.Time { return now.Add(-2 * time.Minute) },
 	})
 	require.NoError(t, err)
 
-	b, _, err := AcquireLease(t.Context(), c, ns, LeaseOptions{Holder: "host-b/2/y"})
+	var waited time.Duration
+	start := time.Now()
+	b, _, err := AcquireLease(t.Context(), c, ns, LeaseOptions{
+		Holder: "host-b/2/y", Observe: 100 * time.Millisecond,
+		OnWait: func(holder string, wait time.Duration) {
+			assert.Equal(t, "dead/1/x", holder)
+			waited = wait
+		},
+	})
 	require.NoError(t, err, "a lease not renewed within its duration is free")
+	assert.Equal(t, 2*time.Second, waited)
+	assert.GreaterOrEqual(t, time.Since(start), 2*time.Second, "made sure on its own clock that it expired")
 	assert.Empty(t, b.Broken, "taking an expired lease breaks nothing")
 	require.NoError(t, b.Release(t.Context()))
 
@@ -106,7 +118,8 @@ func TestLeaseBreak(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the context of the run that lost the lease didn't end")
 	}
-	require.ErrorIs(t, context.Cause(actx), ErrLocked)
+	require.ErrorIs(t, context.Cause(actx), ErrLockLost)
+	require.NotErrorIs(t, context.Cause(actx), ErrLocked, "losing the lock mid-phase isn't a refusal")
 	assert.Contains(t, context.Cause(actx).Error(), "lost the migration lock")
 	require.NoError(t, b.Release(t.Context()))
 }
@@ -124,4 +137,68 @@ func TestLeaseRenews(t *testing.T) {
 	_, _, err = AcquireLease(t.Context(), c, ns, LeaseOptions{Holder: "host-b/2/y"})
 	require.ErrorIs(t, err, ErrLocked, "renewed past its first duration")
 	require.NoError(t, a.Release(t.Context()))
+}
+
+// A lease whose RenewTime is in the past by its holder's clock, but whose
+// holder keeps renewing it, isn't taken: clocks may differ.
+func TestLeaseSkewedClock(t *testing.T) {
+	t.Parallel()
+	c, ns := leaseClient(t)
+
+	a, _, err := AcquireLease(t.Context(), c, ns, LeaseOptions{
+		Holder: "skewed/1/x", Duration: 2 * time.Second, Renew: 300 * time.Millisecond,
+		Now: func() time.Time { return time.Now().Add(-time.Hour) },
+	})
+	require.NoError(t, err)
+	_, _, err = AcquireLease(t.Context(), c, ns, LeaseOptions{Holder: "host-b/2/y", Observe: 100 * time.Millisecond})
+	require.ErrorIs(t, err, ErrLocked)
+	require.NoError(t, a.Valid())
+	require.NoError(t, a.Release(t.Context()))
+}
+
+func TestLeaseValid(t *testing.T) {
+	t.Parallel()
+	c, ns := leaseClient(t)
+
+	a, actx, err := AcquireLease(t.Context(), c, ns, LeaseOptions{Holder: "host-a/1/x", Renew: 100 * time.Millisecond})
+	require.NoError(t, err)
+	require.NoError(t, a.Valid())
+	b, _, err := AcquireLease(t.Context(), c, ns, LeaseOptions{Holder: "host-b/2/y", Break: true})
+	require.NoError(t, err)
+	<-actx.Done()
+	require.ErrorIs(t, a.Valid(), ErrLockLost, "the fence closes once the lock is lost")
+	require.NoError(t, b.Release(t.Context()))
+}
+
+// A renewal that fails is retried until shortly before the lease expires.
+func TestLeaseRenewalRetried(t *testing.T) {
+	t.Parallel()
+	c, ns := leaseClient(t)
+
+	fc := &flakyClient{Client: c}
+	a, actx, err := AcquireLease(t.Context(), fc, ns, LeaseOptions{
+		Holder: "host-a/1/x", Duration: 3 * time.Second, Renew: 200 * time.Millisecond, Observe: 100 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	fc.failures.Store(3)
+	time.Sleep(1500 * time.Millisecond)
+	require.NoError(t, actx.Err(), "a few failed renewals don't lose the lock")
+	require.NoError(t, a.Valid())
+	assert.Zero(t, fc.failures.Load())
+	require.NoError(t, a.Release(t.Context()))
+}
+
+// flakyClient fails the next failures updates.
+type flakyClient struct {
+	client.Client
+
+	failures atomic.Int32
+}
+
+func (f *flakyClient) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	if f.failures.Load() > 0 {
+		f.failures.Add(-1)
+		return errors.New("connection refused")
+	}
+	return f.Client.Update(ctx, obj, opts...)
 }
