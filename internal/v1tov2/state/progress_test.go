@@ -203,6 +203,8 @@ func TestCheckOrder(t *testing.T) {
 	switchFailed.Phase(PhaseSwitch).State = StepFailed
 	rolledBack := done(PhasePrepare, PhaseSwitch, PhaseRollback)
 	rolledBack.State = StateRolledBack
+	finalized := done(PhasePrepare, PhaseSwitch, PhaseFinalize)
+	finalized.State = StateDone
 
 	testCases := []struct {
 		name          string
@@ -228,6 +230,7 @@ func TestCheckOrder(t *testing.T) {
 		{name: "rollback failed switch", p: switchFailed, phase: PhaseRollback},
 		{name: "rollback past create-instance", p: adopting, phase: PhaseRollback, wantErr: "adoption started for db/b"},
 		{name: "rollback adopted", p: allAdopted, phase: PhaseRollback, wantErr: "adoption started for db/a"},
+		{name: "rollback after finalize", p: finalized, phase: PhaseRollback, wantErr: "finalize has removed v1"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
