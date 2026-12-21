@@ -24,6 +24,7 @@ package schema
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/openeverest/openeverest/v2/backupstorageclasses/gcs"
 	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
 )
 
@@ -48,4 +49,27 @@ type S3Storage struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	Spec s3.StorageView `json:"spec"`
+}
+
+// GCS carries the parameters of the gcs class.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Cluster
+type GCS struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec gcs.Parameters `json:"spec"`
+}
+
+// GCSStorage carries the view of a gcs BackupStorage the class's validations
+// are written against.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Cluster
+type GCSStorage struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec gcs.StorageView `json:"spec"`
 }
