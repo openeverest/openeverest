@@ -36,7 +36,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
@@ -74,9 +77,10 @@ const rollbackFromEnv = "E2E_ROLLBACK_FROM"
 // 1.18.0 by default; "none" skips it.
 const upgradeToEnv = "E2E_ROLLBACK_UPGRADE_TO"
 
-// adoptStepSnapshot is the step of adopt before state.CreateInstanceStep,
-// which records the database.
-const adoptStepSnapshot = "snapshot"
+// adoptStepImport is the step of adopt before state.CreateInstanceStep,
+// which imports v1's backups: rollback deletes the imports, and the
+// Backups they made, keeping v1's backups.
+const adoptStepImport = "import"
 
 // installTimeout bounds each Helm install of switch in the scenarios that
 // make one fail, so that they don't wait out the default.
@@ -191,9 +195,14 @@ func TestRollback(t *testing.T) {
 	scenarioIf(ctx, t, tool, adopts, "adopt-crashed-before-its-instance", func(t *testing.T) {
 		t.Helper()
 		runSwitch(ctx, t, tool, 0, "")
-		scope := state.AdoptScope(d.Namespace, d.Name)
-		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepSnapshot)}, "adopt", d.Key(), "--yes")
+		b := backedUp(t)
+		scope := state.AdoptScope(b.Namespace, b.Name)
+		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepImport)}, "adopt", b.Key(), "--yes")
 		assert.NotEmpty(t, managedSecrets(ctx, t), "adopt copied the credentials and took its snapshot")
+		assert.NotEmpty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt imported v1's backups")
+		assert.NotEmpty(t, listOf(ctx, t, backupGVK, b.Namespace), "the import made Backups of v1's backups")
+		// The scenario checks the rollback leaves none, every object of
+		// v1 as it was, and v1 backing up again.
 	})
 	t.Run("v1 upgrades after a rollback", func(t *testing.T) {
 		upgradeV1(ctx, t)
@@ -224,6 +233,32 @@ func TestRollback(t *testing.T) {
 			framework.Allow{Group: "apps", Namespace: d.Namespace, Why: "the provider of the Instance adopt created reconciles the database's workloads"},
 		)
 	})
+}
+
+// backedUp returns a database of the installation with a backup storage.
+func backedUp(t *testing.T) *framework.Database {
+	t.Helper()
+	for _, d := range installation.Databases {
+		if d.BackupStorage != "" {
+			return d
+		}
+	}
+	t.Fatal("the installation has no database with backups")
+	return nil
+}
+
+// listOf returns the objects of gvk in namespace, nil when the kind is
+// gone.
+func listOf(ctx context.Context, t *testing.T, gvk schema.GroupVersionKind, namespace string) []unstructured.Unstructured {
+	t.Helper()
+	l := &unstructured.UnstructuredList{}
+	l.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+	err := cluster.Client.List(ctx, l, client.InNamespace(namespace))
+	if meta.IsNoMatchError(err) {
+		return nil
+	}
+	require.NoError(t, err)
+	return l.Items
 }
 
 // rollbackFrom returns the steps of switch to roll back from.
