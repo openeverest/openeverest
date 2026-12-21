@@ -142,6 +142,16 @@ func ruleFloors() map[providers.Extension]providers.Floor {
 	return floors
 }
 
+// atSkewZero returns opts, without an operator minor skew of its own, with
+// none: the tests of the rules pin the skew, so that a default raised
+// doesn't move them. TestDefaultOperatorMinorSkew checks the default.
+func atSkewZero(opts providers.Options) providers.Options {
+	if opts.OperatorMinorSkew == nil {
+		opts.OperatorMinorSkew = make(map[providers.Extension]int)
+	}
+	return opts
+}
+
 func selectFixture(t *testing.T, inst providers.Installation, opts providers.Options) *providers.Result {
 	t.Helper()
 	return selectIndex(t, loadIndex(t), inst, opts)
@@ -153,6 +163,7 @@ func selectIndex(t *testing.T, idx *providers.Index, inst providers.Installation
 	if opts.Floors == nil {
 		opts.Floors = ruleFloors()
 	}
+	opts = atSkewZero(opts)
 	res, err := providers.Select(t.Context(), inst, idx, providers.DirCharts{Dir: chartsFixture}, opts)
 	require.NoError(t, err)
 	return res
@@ -178,7 +189,8 @@ func rejections(c providers.Candidate) map[providers.Rule]string {
 }
 
 // TestSelectV117 chooses for the v1 1.17.1 of the proof of concept from the
-// index as published, with the tool's defaults.
+// index as published, with the tool's defaults but the operator minor
+// skew, pinned at 0.
 func TestSelectV117(t *testing.T) {
 	t.Parallel()
 
@@ -1058,4 +1070,20 @@ func TestCoreWindow(t *testing.T) {
 
 	res := selectFixture(t, providers.Installation{}, providers.Options{})
 	assert.Equal(t, providers.ContractWindow{Min: contract.MinVersion, Current: contract.Version}, res.Contract)
+}
+
+// TestDefaultOperatorMinorSkew checks the default skew: PSMDB takes over
+// from an operator a minor ahead, which the e2e lane
+// op-minor-plus-one/psmdb proves restarts nothing and keeps crVersion; PXC
+// and PostgreSQL don't, yet.
+func TestDefaultOperatorMinorSkew(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, map[providers.Extension]int{providers.PXC: 0, providers.PSMDB: 1, providers.PostgreSQL: 0}, providers.DefaultOperatorMinorSkew())
+
+	res, err := providers.Select(t.Context(), v117(), loadIndex(t), providers.DirCharts{Dir: chartsFixture}, providers.Options{Window: alpha2})
+	require.NoError(t, err)
+	s := selection(t, res, providers.PSMDB)
+	require.NotNil(t, s.Chosen, s.Reason)
+	assert.Equal(t, "1.24.0", s.Chosen.OperatorVersion, "v1 1.17.1 runs PSMDB operator 1.23.1")
+	assert.Equal(t, 1, s.OperatorMinorSkew)
 }

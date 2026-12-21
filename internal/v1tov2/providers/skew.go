@@ -31,9 +31,10 @@ const operatorSkewTracking = "https://github.com/openeverest/openeverest/issues/
 // and a cluster keeps working at its crVersion, so an engine's skew is
 // raised to 1 once the e2e lane op-minor-plus-one/<engine>
 // (openeverest/openeverest#3922) proves that swapping the operator restarts
-// nothing and keeps crVersion.
+// nothing and keeps crVersion. PSMDB's is: v1's operator 1.23.1 hands over
+// to 1.24.0 with no pod restarted.
 func DefaultOperatorMinorSkew() map[Extension]int {
-	return map[Extension]int{PXC: 0, PSMDB: 0, PostgreSQL: 0}
+	return map[Extension]int{PXC: 0, PSMDB: 1, PostgreSQL: 0}
 }
 
 // operatorTakesOver reports whether an operator of version op takes over
