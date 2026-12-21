@@ -110,6 +110,10 @@ func finalizeAllowed(olmRoles *olmRoles) []framework.Allow {
 		framework.Allow{Group: "operators.coreos.com", Changes: deleted, Why: "OLM's objects, deleted with its CRDs"},
 		framework.Allow{Group: crdGVK.Group, Kind: crdGVK.Kind, Name: "*.operators.coreos.com", Changes: deleted, Why: "OLM's CRDs"},
 		framework.Allow{Group: "apiregistration.k8s.io", Kind: "APIService", Name: "*.operators.coreos.com", Changes: deleted, Why: "the APIServices of OLM's CRDs"},
+		framework.Allow{
+			Group: crdGVK.Group, Kind: crdGVK.Kind, Name: "*.percona.com", Parts: []string{framework.PartLabels},
+			Why: "the operators' CRDs lose OLM's operators.coreos.com/<package>.<namespace> labels",
+		},
 	)
 	for _, name := range olmRoles.created {
 		allow = append(allow, framework.Allow{
