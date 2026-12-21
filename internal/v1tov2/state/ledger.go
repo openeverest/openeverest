@@ -209,7 +209,7 @@ func (l *Ledger) AddStrippedFinalizers(obj kube.ObjRef, finalizers ...string) {
 func (l *Ledger) AddLabels(obj kube.ObjRef, labels map[string]string) {
 	i := slices.IndexFunc(l.AddedLabels, func(r LabelRecord) bool { return r.Object.UID == obj.UID })
 	if i < 0 {
-		l.AddedLabels = append(l.AddedLabels, LabelRecord{Object: obj, Labels: map[string]string{}})
+		l.AddedLabels = append(l.AddedLabels, LabelRecord{Object: obj, Labels: make(map[string]string)})
 		i = len(l.AddedLabels) - 1
 	}
 	maps.Copy(l.AddedLabels[i].Labels, labels)

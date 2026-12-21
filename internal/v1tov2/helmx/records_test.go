@@ -59,7 +59,7 @@ func TestReleaseFromRealV1Record(t *testing.T) {
 
 	objs, err := DecodeManifest(rel.Manifest)
 	require.NoError(t, err)
-	kinds := map[string]int{}
+	kinds := make(map[string]int)
 	for _, o := range objs {
 		kinds[o.GetKind()]++
 	}

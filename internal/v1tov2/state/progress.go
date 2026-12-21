@@ -180,7 +180,7 @@ type Event struct {
 // Phase returns the progress of phase, or scope, adding it if missing.
 func (p *Progress) Phase(name string) *PhaseProgress {
 	if p.Phases == nil {
-		p.Phases = map[string]*PhaseProgress{}
+		p.Phases = make(map[string]*PhaseProgress)
 	}
 	ph, ok := p.Phases[name]
 	if !ok {

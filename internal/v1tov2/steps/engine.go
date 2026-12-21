@@ -329,7 +329,7 @@ func (e *Engine) failure(sc *Context, id, impact string, err error) *Failure {
 // resumeMessage says where a phase resumes: "Resuming switch at step 5/13
 // (remove-olm); steps 1-4 done at 14:02-14:03 UTC by host-a".
 func resumeMessage(scope string, ph *state.PhaseProgress, steps []Step) string {
-	done := map[string]state.StepProgress{}
+	done := make(map[string]state.StepProgress)
 	for _, s := range ph.Steps {
 		if s.State == state.StepDone {
 			done[s.ID] = s

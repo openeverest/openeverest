@@ -256,7 +256,7 @@ func WritePlan(workdir string, p *Plan) (string, error) {
 
 // files returns the files of the plan directory, by slash-separated path.
 func (p *Plan) files() (map[string][]byte, error) {
-	files := map[string][]byte{}
+	files := make(map[string][]byte)
 	addObjects := func(dir string, objs []*unstructured.Unstructured, flat bool) error {
 		for _, obj := range objs {
 			b, err := yaml.Marshal(obj.Object)
@@ -373,7 +373,7 @@ func HashPlan(workdir string) (string, error) {
 }
 
 func readFiles(dir string) (map[string][]byte, error) {
-	files := map[string][]byte{}
+	files := make(map[string][]byte)
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
