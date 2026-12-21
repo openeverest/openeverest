@@ -54,7 +54,7 @@ func TestReleaseFromRealV1Record(t *testing.T) {
 	assert.Equal(t, DBNamespaceChart, rel.Chart.Metadata.Name)
 	assert.Equal(t, "1.17.1", rel.Chart.Metadata.Version)
 	assert.Equal(t, true, rel.Config["pxc"])
-	assert.NotEmpty(t, rel.Chart.Templates, "the record embeds the chart, so rollback can reinstall it offline")
+	assert.NotEmpty(t, rel.Chart.Templates, "the record keeps the templates of the chart itself, though not its subcharts: rollback needs the chart archive for those")
 	assert.NotEmpty(t, rel.Hooks)
 
 	objs, err := DecodeManifest(rel.Manifest)

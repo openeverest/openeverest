@@ -333,6 +333,14 @@ func TestInstallRefusesExistingObjects(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, done)
 	requireLeftover(t, c, ns, leftover.UID)
+	// With TakeOwnership, as rollback's reinstall of v1, the caller adopts
+	// what exists.
+	res, err := h.Install(ctx, src, InstallOpts{Release: "everest-system", Namespace: ns, TakeOwnership: true})
+	require.NoError(t, err)
+	assert.Equal(t, release.StatusDeployed.String(), res.Record.Status)
+	got := &corev1.ConfigMap{}
+	require.NoError(t, get(t, c, got, ns, "b"))
+	assert.Equal(t, leftover.UID, got.UID, "adopted, not replaced")
 }
 
 func TestRecoverNeverDeletesWhatPredatesTheRelease(t *testing.T) {
