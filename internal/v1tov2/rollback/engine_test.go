@@ -92,7 +92,7 @@ func TestResumeAfterFaults(t *testing.T) {
 	f.out.Reset()
 	require.NoError(t, run(""))
 	assert.Contains(t, f.out.String(), "Resuming rollback at step 4/11 (delete-v2-leftovers); steps 1-3 done")
-	assert.Contains(t, f.out.String(), "Delete the webhooks v2's operators left behind\n  done", "it runs on every run")
+	assert.Contains(t, f.out.String(), "Delete what v2 left behind: its operators' webhooks, its CRDs\n  done", "it runs on every run")
 	assert.Contains(t, f.out.String(), "Restore the owner references and finalizers of v1: done earlier")
 	p, err = f.sc.Progress.Load(t.Context())
 	require.NoError(t, err)

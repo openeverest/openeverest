@@ -97,7 +97,7 @@ var rollbackAllow = []framework.Allow{
 	{Namespace: "everest-monitoring", Why: "v1's monitoring is installed again"},
 	{Kind: "Secret", Name: "sh.helm.release.v1.*", Why: "Helm's records of the releases switch removes and rollback reinstalls"},
 	{Name: state.ManagedBy + "*", Why: "the tool's progress, lock and blobs"},
-	{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition", Changes: []framework.Change{framework.Created, framework.Changed}, Why: "apply-crds installs v2's CRDs and updates v1's, which rollback keeps"},
+	{Group: "apiextensions.k8s.io", Kind: "CustomResourceDefinition", Changes: []framework.Change{framework.Changed}, Why: "apply-crds updates the Percona CRDs, which rollback keeps"},
 	{
 		Group: "rbac.authorization.k8s.io", Changes: []framework.Change{framework.Created, framework.Deleted, framework.Replaced},
 		Why: "OLM and the v1 releases create their roles and bindings again, OLM's under generated names",
@@ -114,10 +114,6 @@ var rollbackAllow = []framework.Allow{
 	},
 	{Kind: "Service", Name: "percona-xtradb-cluster-operator", Why: "the PXC operator creates its webhook's Service when it starts"},
 	{Kind: "Secret", Namespace: "everest-system", Name: "webhook-server-cert", Changes: []framework.Change{framework.Replaced}, Why: "v1's release generates its operator's webhook certificate again"},
-	{
-		Group: "apiregistration.k8s.io", Kind: "APIService", Name: "v1alpha1.*.openeverest.io", Changes: []framework.Change{framework.Created},
-		Why: "the API server serves the v2 CRDs rollback keeps",
-	},
 	{Group: "networking.k8s.io", Kind: "IPAddress", Why: "the cluster IPs of the Services created again"},
 	{
 		Kind: "Secret", Namespace: "everest-system", Name: "everest-*", Changes: []framework.Change{framework.Changed}, Parts: []string{framework.PartAnnotations},
@@ -197,8 +193,10 @@ func TestRollback(t *testing.T) {
 		st = status(ctx, t, tool)
 		assert.False(t, st.Rollback.Available)
 		assert.NotEqual(t, string(state.StateRollingBack), st.State, "a refused rollback changes nothing")
-		framework.AssertUnchanged(ctx, t, before, framework.KeptAll,
-			framework.Allow{Kind: "Secret", Name: state.ManagedBy + "*", Why: "the lock --break-lock takes"},
+		// The adoption crashed with the Instance created: its provider may
+		// be rolling the database's pods, which isn't rollback's doing.
+		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
+			framework.Allow{Name: state.ManagedBy + "*", Why: "the progress records the lock --break-lock takes"},
 		)
 	})
 }
@@ -387,6 +385,9 @@ func assertV1Back(ctx context.Context, t *testing.T, tool *framework.Tool, befor
 	webhooks, err := cluster.Kubectl(ctx, "get", "validatingwebhookconfigurations,mutatingwebhookconfigurations", "-o", "name")
 	require.NoError(t, err)
 	assert.NotContains(t, webhooks, "percona-xtradbcluster-webhook", "the webhook v2's PXC operator created is deleted")
+	crds, err := cluster.Kubectl(ctx, "get", "crds", "-o", "name")
+	require.NoError(t, err)
+	assert.NotContains(t, crds, ".openeverest.io", "v2's CRDs are deleted: v1's next upgrade fails on them")
 
 	api, err := framework.LoginV1(ctx, cluster, "admin", framework.AdminPassword)
 	require.NoError(t, err, "v1's admin logs in")

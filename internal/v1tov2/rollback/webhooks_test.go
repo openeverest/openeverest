@@ -26,9 +26,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
@@ -50,6 +52,48 @@ func webhook(name string, created time.Time, owner *appsv1.Deployment, ns, svc s
 
 func deployment(ns, name string, uid types.UID) *appsv1.Deployment {
 	return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: uid}}
+}
+
+func crd(group, plural, kind string, created time.Time) *unstructured.Unstructured {
+	u := obj("apiextensions.k8s.io/v1", "CustomResourceDefinition", "", plural+"."+group, types.UID(plural+"."+group))
+	u.SetCreationTimestamp(metav1.NewTime(created))
+	u.Object["spec"] = map[string]any{
+		"group": group, "names": map[string]any{"kind": kind, "plural": plural},
+		"versions": []any{map[string]any{"name": "v1alpha1", "served": true, "storage": true}},
+	}
+	return u
+}
+
+// TestDeleteV2CRDs: v2's CRDs created since switch are deleted when
+// empty; v1's, and older ones, are kept; one that holds objects fails the
+// step, naming it.
+func TestDeleteV2CRDs(t *testing.T) {
+	t.Parallel()
+
+	switchStarted := time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)
+	after, before := switchStarted.Add(time.Minute), switchStarted.Add(-time.Hour)
+	instances := crd("core.openeverest.io", "instances", "Instance", after)
+	providers := crd("core.openeverest.io", "providers", "Provider", after)
+	v1CRD := crd("everest.percona.com", "databaseclusters", "DatabaseCluster", after)
+	older := crd("backup.openeverest.io", "backups", "Backup", before)
+	o := (&fakeHelm{}).options(Options{SwitchStarted: switchStarted})
+	run := stepByID(t, o, StepDeleteV2Leftovers)
+
+	f := newFixture(t, nil, instances, v1CRD, older)
+	require.NoError(t, run(t.Context(), f))
+	gone := func(u *unstructured.Unstructured) bool {
+		_, err := kube.Get(t.Context(), f.c, u.GroupVersionKind(), "", u.GetName())
+		return apierrors.IsNotFound(err)
+	}
+	assert.True(t, gone(instances), "v2's, empty")
+	assert.False(t, gone(v1CRD), "v1's")
+	assert.False(t, gone(older), "older than switch")
+
+	f = newFixture(t, nil, providers, obj("core.openeverest.io/v1alpha1", "Provider", "", "psmdb", "p-1"))
+	err := run(t.Context(), f)
+	require.ErrorContains(t, err, "providers.core.openeverest.io (1)")
+	_, err = kube.Get(t.Context(), f.c, providers.GroupVersionKind(), "", providers.GetName())
+	require.NoError(t, err, "kept while it holds objects")
 }
 
 // TestDeleteV2Leftovers: the webhook configuration a v2 operator created

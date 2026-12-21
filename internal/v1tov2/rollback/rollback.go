@@ -171,7 +171,7 @@ func (r *rollback) removeV2() []steps.Step {
 			// On every run: it must precede the steps that write to the
 			// databases' custom resources, which a webhook left behind
 			// rejects.
-			ID: StepDeleteV2Leftovers, Title: "Delete the webhooks v2's operators left behind",
+			ID: StepDeleteV2Leftovers, Title: "Delete what v2 left behind: its operators' webhooks, its CRDs",
 			Timeout: 2*operatorPodsTimeout + time.Minute, AlwaysRun: true, Impact: impactNoOperator, Run: r.deleteV2Leftovers,
 		},
 	}
@@ -274,10 +274,10 @@ func Archive(p *state.Progress, now time.Time, host string) {
 
 // LeftInPlace says what rollback leaves of v2 and of the migration, and
 // why.
-const LeftInPlace = "Left in place: v2's custom resource definitions, empty, since deleting one deletes every object of its kind, " +
-	"and the v1 ones switch updated, which v1's operators read; the v2 operators' leader-election Leases, which expire; " +
+const LeftInPlace = "Left in place: the Percona CRDs switch updated, which v1's operators read, and which deleting would delete every database; " +
+	"the v2 operators' leader-election Leases, which expire; " +
 	"and the work directory's copy of the export, which holds v1's credentials: delete it when you no longer need it. " +
-	"The cluster's copy of the export and the ledger are deleted: prepare exports v1 again"
+	"v2's CRDs, and the cluster's copy of the export and the ledger, are deleted: prepare exports v1 again"
 
 // Kinds of the core API group.
 const (
