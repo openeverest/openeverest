@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"maps"
 	"strings"
 	"testing"
@@ -115,8 +116,8 @@ func TestPostRenderer(t *testing.T) {
 	}
 	subscriptions := 0
 	accounts := obj("v1", "Secret", sysNS, "everest-accounts", "a-1")
-	r := &rollback{o: Options{Export: &Export{Platform: []*unstructured.Unstructured{accounts}}}}
-	pr, err := r.postRenderer(rel, map[string]string{"everest/percona-xtradb-cluster-operator": "percona-xtradb-cluster-operator.v1.18.0"})
+	r := &rollback{o: Options{SystemNamespace: sysNS, Export: &Export{Platform: []*unstructured.Unstructured{accounts}}}}
+	pr, err := r.postRenderer(t.Context(), newFixture(t, nil).sc, rel, map[string]string{"everest/percona-xtradb-cluster-operator": "percona-xtradb-cluster-operator.v1.18.0"})
 	require.NoError(t, err)
 	out, err := pr.Run(bytes.NewBufferString(rel.Manifest))
 	require.NoError(t, err, "a platform object the release doesn't render is left out")
@@ -247,6 +248,36 @@ func TestCheckRecordSize(t *testing.T) {
 	err = checkRecordSize(rel, ch)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "more than the 960 KiB a Secret holds")
+}
+
+// TestPostRendererKeepsChangedData: the reinstall writes v1's metadata
+// back to a platform Secret switch kept, and keeps its data, which changed
+// under v2.
+func TestPostRendererKeepsChangedData(t *testing.T) {
+	t.Parallel()
+
+	exported := obj("v1", "Secret", sysNS, "everest-accounts", "a-1")
+	exported.SetLabels(map[string]string{managedByLabel: "Helm"})
+	exported.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "everest-system", helmReleaseNamespaceAnnotation: sysNS})
+	exported.Object["data"] = map[string]any{"users.yaml": "djE="} // v1
+	live := secret(sysNS, "everest-accounts", "a-1", nil)
+	live.Annotations = map[string]string{resourcePolicyAnnotation: "keep"}
+	live.Data = map[string][]byte{"users.yaml": []byte("changed in v2")}
+	rel := &release.Release{Name: "everest-system", Namespace: sysNS, Manifest: "---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: everest-accounts\n  namespace: " + sysNS + "\ndata:\n  users.yaml: Y2hhcnQ=\n"}
+
+	r := &rollback{o: Options{SystemNamespace: sysNS, Export: &Export{Platform: []*unstructured.Unstructured{exported}}}}
+	pr, err := r.postRenderer(t.Context(), newFixture(t, nil, live).sc, rel, nil)
+	require.NoError(t, err)
+	out, err := pr.Run(bytes.NewBufferString(rel.Manifest))
+	require.NoError(t, err)
+	objs, err := helmx.DecodeManifest(out.String())
+	require.NoError(t, err)
+	require.Len(t, objs, 1)
+	data, _, _ := unstructured.NestedString(objs[0].Object, "data", "users.yaml")
+	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("changed in v2")), data)
+	assert.Equal(t, exported.GetAnnotations(), objs[0].GetAnnotations())
+	assert.Equal(t, exported.GetLabels(), objs[0].GetLabels())
+	assert.Empty(t, objs[0].GetUID())
 }
 
 // recreated returns d created again: another UID, with annotations.

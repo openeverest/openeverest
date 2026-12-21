@@ -111,9 +111,10 @@ func checkRecordSize(rel *release.Release, ch *chart.Chart) error {
 
 // postRenderer returns the post-renderer of the reinstall of rel: it sets
 // each Subscription's startingCSV to the CSV v1 ran, on manual approval,
-// and replaces the platform objects rel renders with their exported
-// versions, so that Helm writes v1's exact data.
-func (r *rollback) postRenderer(rel *release.Release, csvs map[string]string) (postrender.PostRenderer, error) { //nolint:ireturn // Helm's interface.
+// and replaces the platform objects rel renders with what restore-platform
+// made of them, so that Helm writes v1's metadata back without reverting
+// what changed under v2 in the Secrets switch kept, e.g. a password.
+func (r *rollback) postRenderer(ctx context.Context, sc *steps.Context, rel *release.Release, csvs map[string]string) (postrender.PostRenderer, error) { //nolint:ireturn // Helm's interface.
 	rendered, err := helmx.DecodeManifest(rel.Manifest)
 	if err != nil {
 		return nil, fmt.Errorf("decode the manifest of %s/%s: %w", rel.Namespace, rel.Name, err)
@@ -121,11 +122,20 @@ func (r *rollback) postRenderer(rel *release.Release, csvs map[string]string) (p
 	var platform []*unstructured.Unstructured
 	for _, exp := range r.o.Export.Platform {
 		m := helmx.MatchOf(exp)
-		if slices.ContainsFunc(rendered, func(u *unstructured.Unstructured) bool {
+		if !slices.ContainsFunc(rendered, func(u *unstructured.Unstructured) bool {
 			return u.GetKind() == m.Kind && u.GetName() == m.Name && (u.GetNamespace() == "" || u.GetNamespace() == m.Namespace || m.Namespace == "")
 		}) {
-			platform = append(platform, exp)
+			continue
 		}
+		want := r.exportedPlatform(exp)
+		live, err := kube.Get(ctx, sc.Client, want.GroupVersionKind(), want.GetNamespace(), want.GetName())
+		switch {
+		case err == nil:
+			want = cleanObject(platformRestored(live, want))
+		case ignoreGone(err) != nil:
+			return nil, fmt.Errorf("read %s %s/%s: %w", want.GetKind(), want.GetNamespace(), want.GetName(), err)
+		}
+		platform = append(platform, want)
 	}
 	prs := []postrender.PostRenderer{helmx.SetSubscriptionStartingCSV(rel.Namespace, csvs)}
 	if len(platform) > 0 {
@@ -235,7 +245,7 @@ func (r *rollback) reinstallRelease(ctx context.Context, sc *steps.Context, h He
 	if err != nil {
 		return err
 	}
-	src, opts, err := r.replay(rel, csvs)
+	src, opts, err := r.replay(ctx, sc, rel, csvs)
 	if err != nil {
 		return err
 	}
@@ -270,7 +280,7 @@ func (r *rollback) reinstallRelease(ctx context.Context, sc *steps.Context, h He
 }
 
 // replay returns the chart and the options that replay rel.
-func (r *rollback) replay(rel *release.Release, csvs map[string]string) (helmx.ChartSource, helmx.InstallOpts, error) {
+func (r *rollback) replay(ctx context.Context, sc *steps.Context, rel *release.Release, csvs map[string]string) (helmx.ChartSource, helmx.InstallOpts, error) {
 	ch, err := replayChart(rel)
 	if err != nil {
 		return helmx.ChartSource{}, helmx.InstallOpts{}, err
@@ -278,7 +288,7 @@ func (r *rollback) replay(rel *release.Release, csvs map[string]string) (helmx.C
 	if err := checkRecordSize(rel, ch); err != nil {
 		return helmx.ChartSource{}, helmx.InstallOpts{}, err
 	}
-	pr, err := r.postRenderer(rel, csvs)
+	pr, err := r.postRenderer(ctx, sc, rel, csvs)
 	if err != nil {
 		return helmx.ChartSource{}, helmx.InstallOpts{}, err
 	}
