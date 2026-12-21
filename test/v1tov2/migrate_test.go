@@ -83,8 +83,13 @@ func migrationTool(t *testing.T) *framework.Tool {
 	t.Helper()
 	dir := filepath.Join(cfg.Artifacts, "workdirs", "migration")
 	require.NoError(t, os.MkdirAll(dir, 0o750))
-	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs}
+	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Timeout: adoptToolTimeout}
 }
+
+// adoptToolTimeout bounds a run of the tool that adopts every database:
+// one after the other, each may wait for its takeover up to 20 minutes,
+// and a single-node PXC can take most of that to recover from the roll.
+const adoptToolTimeout = 40 * time.Minute
 
 // migrationCoreChart returns the OpenEverest chart plan installs, which a
 // build of the tool from a checkout can't name: E2E_CORE_CHART, or else
