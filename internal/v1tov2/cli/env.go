@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -232,6 +233,9 @@ func (e *Env) RecordIgnored(ctx context.Context, phase string, codes []assess.Co
 	}
 	_, err := e.Progress.Update(ctx, func(p *state.Progress) error {
 		for _, c := range codes {
+			if slices.ContainsFunc(p.IgnoredBlockers, func(b state.IgnoredBlocker) bool { return b.Code == string(c) && b.Phase == phase }) {
+				continue // recorded by an earlier run of the phase
+			}
 			p.IgnoredBlockers = append(p.IgnoredBlockers, state.IgnoredBlocker{
 				Code: string(c), Phase: phase, At: *state.Now(e.app.now()), Host: state.Host(),
 			})

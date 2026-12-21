@@ -107,6 +107,27 @@ func CheckBackups(ctx context.Context, c client.Reader, inv *inventory.Inventory
 	return out, nil
 }
 
+// TakenBackups returns the DatabaseClusterBackups prepare took in the
+// migration migrationID, as namespace/name, in the namespaces.
+func TakenBackups(ctx context.Context, c client.Reader, namespaces []string, migrationID string) (map[string]bool, error) {
+	out := make(map[string]bool)
+	if migrationID == "" {
+		return out, nil
+	}
+	for _, ns := range namespaces {
+		list, err := kube.List(ctx, c, inventory.DatabaseClusterBackupGVK(), ns)
+		if err != nil {
+			return nil, err
+		}
+		for i := range list {
+			if list[i].GetAnnotations()[state.CreatedByAnnotation] == migrationID {
+				out[ns+"/"+list[i].GetName()] = true
+			}
+		}
+	}
+	return out, nil
+}
+
 // importsOf returns the storages adopt imports the backups of the database
 // key from, nil without a plan.
 func importsOf(plan *planfile.Plan, key string) []string {

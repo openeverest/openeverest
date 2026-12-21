@@ -118,7 +118,7 @@ type prepareInput struct {
 
 // readPrepareInput reads the lockfile and plan of the work directory, and
 // checks the cluster against them, and its backups.
-func readPrepareInput(ctx context.Context, env *Env, o *prepareOptions) (*prepareInput, error) {
+func readPrepareInput(ctx context.Context, env *Env, o *prepareOptions, before *state.Progress) (*prepareInput, error) {
 	opts := env.Options
 	in := &prepareInput{}
 	var err error
@@ -140,18 +140,66 @@ func readPrepareInput(ctx context.Context, env *Env, o *prepareOptions) (*prepar
 	if in.inv, err = inventory.Discover(ctx, env.Client, opts.Namespace, opts.Release); err != nil {
 		return nil, err
 	}
-	if err := checkSamePlan(env, in.inv, pl); err != nil {
-		return nil, err
+	cont := continued(before, in.lockSHA)
+	var id string
+	if cont != nil {
+		id = cont.MigrationID
 	}
-	checks, err := prepare.CheckBackups(ctx, env.Client, in.inv, pl, o.maxBackupAge, env.app.now())
+	taken, err := prepare.TakenBackups(ctx, env.Client, in.inv.DBNamespaces, id)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkBackupsBlock(env, o, checks); err != nil {
+	if err := checkSamePlan(env, withoutBackups(in.inv, taken), pl); err != nil {
 		return nil, err
+	}
+	// Once check-backups is done, the backups were recent enough then:
+	// a re-run doesn't ask again.
+	if !stepDone(cont, prepare.StepCheckBackups) {
+		checks, err := prepare.CheckBackups(ctx, env.Client, in.inv, pl, o.maxBackupAge, env.app.now())
+		if err != nil {
+			return nil, err
+		}
+		if err := checkBackupsBlock(env, o, checks); err != nil {
+			return nil, err
+		}
 	}
 	in.releases, err = helmx.DiscoverV1Releases(ctx, env.Client, opts.Namespace, opts.Release, in.inv.DBNamespaces)
 	return in, err
+}
+
+// continued returns the progress of the migration a run of prepare
+// continues, nil when it starts one: there is none, it was rolled back,
+// or the lockfile changed.
+func continued(before *state.Progress, lockSHA string) *state.Progress {
+	if before == nil || before.MigrationID == "" || before.State == state.StateRolledBack || before.LockSHA256 != lockSHA {
+		return nil
+	}
+	return before
+}
+
+// stepDone reports whether the step id of prepare is done in p, nil for
+// none.
+func stepDone(p *state.Progress, id string) bool {
+	if p == nil || p.Phases[state.PhasePrepare] == nil {
+		return false
+	}
+	return slices.ContainsFunc(p.Phases[state.PhasePrepare].Steps, func(s state.StepProgress) bool {
+		return s.ID == id && s.State == state.StepDone
+	})
+}
+
+// withoutBackups returns inv without the backups taken that v1 is still
+// taking: the backups prepare took in this migration, which it waits for
+// rather than blocking on them.
+func withoutBackups(inv *inventory.Inventory, taken map[string]bool) *inventory.Inventory {
+	if len(taken) == 0 {
+		return inv
+	}
+	out := *inv
+	out.Backups = slices.DeleteFunc(slices.Clone(inv.Backups), func(b inventory.DatabaseClusterBackup) bool {
+		return taken[b.Key()] && b.InProgress()
+	})
+	return &out
 }
 
 func runPrepare(ctx context.Context, env *Env, o *prepareOptions) (any, error) {
@@ -160,7 +208,7 @@ func runPrepare(ctx context.Context, env *Env, o *prepareOptions) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	in, err := readPrepareInput(ctx, env, o)
+	in, err := readPrepareInput(ctx, env, o, before)
 	if err != nil {
 		return nil, err
 	}
