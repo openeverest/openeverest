@@ -14,15 +14,371 @@
 
 package cli
 
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/pflag"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/prepare"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+)
+
+// prepareOptions are the flags of prepare.
+type prepareOptions struct {
+	maxBackupAge  time.Duration
+	takeBackups   bool
+	backupTimeout time.Duration
+}
+
+// PrepareResult is the payload of prepare's report.
+type PrepareResult struct {
+	MigrationID string                   `json:"migrationId"`
+	Backups     []prepare.BackupCheck    `json:"backups"`
+	Charts      []planfile.ChartLock     `json:"charts"`
+	Export      state.BlobRef            `json:"export"`
+	Ledger      state.BlobRef            `json:"ledger"`
+	Ignored     []assess.Code            `json:"ignored,omitempty"`
+	Steps       []state.StepProgress     `json:"steps,omitempty"`
+	State       state.MigrationState     `json:"state"`
+	Workdir     string                   `json:"workdir"`
+	Lock        string                   `json:"lockSha256"`
+	Databases   []state.DatabaseProgress `json:"databases"`
+}
+
 func preparePhase() phase {
+	o := &prepareOptions{}
 	return phase{
 		name:  "prepare",
 		short: "Export the v1 state the upgrade and a rollback need",
 		long: `prepare checks that nothing blocks the upgrade and that each database has a
 recent backup, then exports the v1 state to the cluster and the work
 directory: what switch carries over to v2, and what a rollback restores.
-It changes nothing v1 runs on.`,
+It changes nothing v1 runs on.
+
+It needs the plan and lock.json of plan in the work directory, and:
+  - checks the cluster against them: the same cluster and databases, and
+    nothing new blocking the upgrade;
+  - checks that each database has a successful backup newer than
+    --max-backup-age, or with --take-backups takes one through v1 and waits
+    for it. A database without a storage to back up to blocks
+    (NoRecentBackup), unless --ignore-blocker=NoRecentBackup;
+  - pulls the charts lock.json pins into charts/, checking their digests,
+    so that switch fetches none;
+  - records the v1 objects the migration acts on, by UID, in the cluster
+    and in ledger.json;
+  - exports the v1 Helm releases, platform Secrets and ConfigMaps,
+    namespaces, and v1, Percona and OLM objects, Secrets included, to
+    export/, and keeps a copy in Secrets everest-v1-to-v2-export-* of the
+    system namespace.
+
+The work directory and the export hold credentials. Running prepare again
+completes an interrupted run and redoes nothing done; once plan runs
+again, it starts over. It can't run once switch has started.`,
 		mutating: true,
-		issue:    3917,
+		flags: func(fs *pflag.FlagSet) {
+			fs.DurationVar(&o.maxBackupAge, "max-backup-age", prepare.DefaultMaxBackupAge,
+				"how old the latest successful backup of each database may be",
+			)
+			fs.BoolVar(&o.takeBackups, "take-backups", false,
+				"take a backup of each database whose latest one is older than --max-backup-age, and wait for it",
+			)
+			fs.DurationVar(&o.backupTimeout, "backup-timeout", prepare.DefaultBackupTimeout,
+				"how long to wait for the backups --take-backups takes",
+			)
+		},
+		run: func(ctx context.Context, env *Env) (any, error) {
+			return runPrepare(ctx, env, o)
+		},
 	}
+}
+
+// prepareInput is what prepare reads before it changes anything.
+type prepareInput struct {
+	lock     *planfile.Lock
+	lockSHA  string
+	plan     *planfile.Plan
+	inv      *inventory.Inventory
+	releases *helmx.V1Releases
+}
+
+// readPrepareInput reads the lockfile and plan of the work directory, and
+// checks the cluster against them, and its backups.
+func readPrepareInput(ctx context.Context, env *Env, o *prepareOptions) (*prepareInput, error) {
+	opts := env.Options
+	in := &prepareInput{}
+	var err error
+	in.lock, in.lockSHA, err = planfile.ReadLock(opts.Workdir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s has no lockfile: run plan first", report.ErrPrecondition, opts.Workdir)
+	}
+	if err != nil {
+		return nil, err
+	}
+	pl, planSHA, err := planfile.ReadPlan(opts.Workdir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w; run plan again", report.ErrPrecondition, err)
+	}
+	in.plan = pl
+	if err := checkLock(env, in.lock, planSHA); err != nil {
+		return nil, err
+	}
+	if in.inv, err = inventory.Discover(ctx, env.Client, opts.Namespace, opts.Release); err != nil {
+		return nil, err
+	}
+	if err := checkSamePlan(env, in.inv, pl); err != nil {
+		return nil, err
+	}
+	checks, err := prepare.CheckBackups(ctx, env.Client, in.inv, o.maxBackupAge, env.app.now())
+	if err != nil {
+		return nil, err
+	}
+	if err := checkBackupsBlock(env, o, checks); err != nil {
+		return nil, err
+	}
+	in.releases, err = helmx.DiscoverV1Releases(ctx, env.Client, opts.Namespace, opts.Release, in.inv.DBNamespaces)
+	return in, err
+}
+
+func runPrepare(ctx context.Context, env *Env, o *prepareOptions) (any, error) {
+	opts := env.Options
+	before, err := env.Begin(ctx, state.PhasePrepare, false)
+	if err != nil {
+		return nil, err
+	}
+	in, err := readPrepareInput(ctx, env, o)
+	if err != nil {
+		return nil, err
+	}
+	lock, lockSHA, inv, releases := in.lock, in.lockSHA, in.inv, in.releases
+	if err := env.Header(ctx, lock, lockSHA); err != nil {
+		return nil, err
+	}
+	progress, err := startPrepare(ctx, env, before, lockSHA, inv)
+	if err != nil {
+		return nil, err
+	}
+	if err := env.RecordIgnored(ctx, state.PhasePrepare, env.IgnoreBlockers); err != nil {
+		return nil, err
+	}
+
+	popts := &prepare.Options{
+		MigrationID: progress.MigrationID, Cluster: env.Cluster, SystemNamespace: opts.Namespace, Inventory: inv,
+		Releases: releases, MaxBackupAge: o.maxBackupAge, TakeBackups: o.takeBackups, BackupTimeout: o.backupTimeout,
+		Pull: pullChart, Blobs: state.NewBlobStore(env.Client, opts.Namespace), Now: env.app.now,
+	}
+	sc := env.Steps()
+	sc.Plan, sc.Lock = in.plan, lock
+	runErr := env.Engine(sc).Run(ctx, state.PhasePrepare, prepare.Steps(popts))
+	if runErr == nil {
+		if progress, err = env.Progress.Update(ctx, func(p *state.Progress) error {
+			p.State = state.StatePrepared
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		env.Printer.Printf("Prepared. The work directory %s holds credentials and is your rollback material; a copy is in the "+
+			"cluster (Secrets %s-%s-*). Next: %s switch", opts.Workdir, state.ManagedBy, state.ExportBlob, Name,
+		)
+	} else if p, err := env.Progress.Load(ctx); err == nil {
+		progress = p
+	}
+	res := &PrepareResult{
+		MigrationID: progress.MigrationID, Backups: popts.Backups, Charts: lock.Charts(), Export: progress.Export,
+		Ledger: progress.Ledger, Ignored: env.IgnoreBlockers, State: progress.State, Workdir: opts.Workdir, Lock: lockSHA,
+		Databases: progress.Databases,
+	}
+	if ph := progress.Phases[state.PhasePrepare]; ph != nil {
+		res.Steps = ph.Steps
+	}
+	if opts.JSON {
+		if err := writeJSON(env.Out, res); err != nil {
+			return res, errors.Join(runErr, err)
+		}
+	}
+	return res, runErr
+}
+
+// checkLock refuses a lockfile or plan of another cluster, or a plan
+// changed since plan wrote it.
+func checkLock(env *Env, lock *planfile.Lock, planSHA string) error {
+	if lock.Cluster.UID != env.Cluster.UID || lock.Cluster.Namespace != env.Cluster.Namespace {
+		return fmt.Errorf("%w: the lockfile of %s is of the cluster with kube-system UID %s and namespace %s, not this one; "+
+			"use the work directory of this cluster, or run plan", report.ErrPrecondition, env.Options.Workdir,
+			lock.Cluster.UID, lock.Cluster.Namespace,
+		)
+	}
+	if lock.PlanSHA256 != planSHA {
+		return fmt.Errorf("%w: %s changed since plan wrote it; run plan again", report.ErrPrecondition,
+			filepath.Join(env.Options.Workdir, planfile.PlanDir),
+		)
+	}
+	return nil
+}
+
+// checkSamePlan refuses to prepare when the databases aren't those of the
+// plan, or something new blocks the upgrade.
+func checkSamePlan(env *Env, inv *inventory.Inventory, pl *planfile.Plan) error {
+	planned := make([]string, 0, len(pl.Databases))
+	for _, d := range pl.Databases {
+		planned = append(planned, d.Key())
+	}
+	live := make([]string, 0, len(inv.Databases))
+	for i := range inv.Databases {
+		live = append(live, inv.Databases[i].Key())
+	}
+	slices.Sort(planned)
+	slices.Sort(live)
+	if !slices.Equal(planned, live) {
+		var added, removed []string
+		for _, k := range live {
+			if !slices.Contains(planned, k) {
+				added = append(added, k)
+			}
+		}
+		for _, k := range planned {
+			if !slices.Contains(live, k) {
+				removed = append(removed, k)
+			}
+		}
+		return fmt.Errorf("%w: the databases changed since plan (added: %s; removed: %s); run plan again",
+			report.ErrBlocked, listOrNone(added), listOrNone(removed),
+		)
+	}
+	a := assess.Assess(&assess.Input{Inventory: inv, ReleaseName: env.Options.Release, Ignore: env.IgnoreBlockers})
+	if a.Blocked {
+		if !env.Options.JSON {
+			if err := a.WriteTable(env.Out); err != nil {
+				return err
+			}
+		}
+		return fmt.Errorf("%w (%s)", report.ErrBlocked, a.Counts())
+	}
+	return nil
+}
+
+func listOrNone(l []string) string {
+	if len(l) == 0 {
+		return "none"
+	}
+	return strings.Join(l, ", ")
+}
+
+// checkBackupsBlock refuses, before anything is written, databases without
+// a recent backup that prepare won't take, unless NoRecentBackup is
+// ignored.
+func checkBackupsBlock(env *Env, o *prepareOptions, checks []prepare.BackupCheck) error {
+	if slices.Contains(env.IgnoreBlockers, assess.NoRecentBackup) {
+		return nil
+	}
+	var missing []string
+	for _, c := range checks {
+		if c.Recent || (o.takeBackups && c.Storage != "") {
+			continue
+		}
+		why := "no storage to take one to"
+		if c.Storage != "" {
+			why = "pass --take-backups to take one to " + c.Storage
+		}
+		missing = append(missing, fmt.Sprintf("%s (%s)", c.Key(), why))
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s: no successful backup newer than %s: %s. Take one in v1, or pass "+
+		"--ignore-blocker=%s to upgrade without one", report.ErrBlocked, assess.NoRecentBackup, o.maxBackupAge,
+		strings.Join(missing, "; "), assess.NoRecentBackup,
+	)
+}
+
+// startPrepare starts the migration's progress record, or a new migration
+// after a rollback, and starts prepare over when the lockfile changed
+// since it last ran.
+func startPrepare(ctx context.Context, env *Env, before *state.Progress, lockSHA string, inv *inventory.Inventory,
+) (*state.Progress, error) {
+	now := env.app.now()
+	if before != nil && before.MigrationID != "" && before.State != state.StateRolledBack {
+		env.Printer.Printf("Resuming migration %s.", before.MigrationID)
+	}
+	return env.Progress.Update(ctx, func(p *state.Progress) error {
+		fresh := p.MigrationID == "" || p.State == state.StateRolledBack
+		if fresh {
+			id, err := newMigrationID()
+			if err != nil {
+				return err
+			}
+			if p.MigrationID != "" {
+				p.Record(state.Event{
+					At: *state.Now(now), Host: state.Host(), Phase: state.PhasePrepare,
+					Result: "new migration " + id + " after the rollback of " + p.MigrationID,
+				})
+			}
+			p.MigrationID, p.State = id, ""
+			p.Phases = nil
+		}
+		if !fresh && p.LockSHA256 != "" && p.LockSHA256 != lockSHA {
+			delete(p.Phases, state.PhasePrepare)
+			p.State = ""
+			p.Record(state.Event{
+				At: *state.Now(now), Host: state.Host(), Phase: state.PhasePrepare,
+				Result: "the plan changed: prepare starts over",
+			})
+		}
+		p.Cluster, p.Tool, p.LockSHA256 = env.Cluster, toolVersion(), lockSHA
+		dbs := make([]state.DatabaseProgress, 0, len(inv.Databases))
+		for _, db := range inv.Databases {
+			d := state.DatabaseProgress{Namespace: db.Namespace, Name: db.Name, Engine: string(db.Engine), State: state.DBv1}
+			if old := p.Database(db.Namespace, db.Name); old != nil && !fresh {
+				d = *old
+			}
+			dbs = append(dbs, d)
+		}
+		p.Databases = dbs
+		return nil
+	})
+}
+
+func newMigrationID() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("make the migration ID: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// pullChart fetches the chart c of the lockfile into the work directory,
+// where prepare checks its digest.
+func pullChart(ctx context.Context, workdir string, c planfile.ChartLock) error {
+	if c.Extension != "" {
+		oci, err := newOCICharts(workdir)
+		if err != nil {
+			return err
+		}
+		_, err = oci.Chart(ctx, c.Chart, c.Version, c.IndexDigest)
+		return err
+	}
+	if path, ok := strings.CutPrefix(c.Chart, "file://"); ok {
+		return fmt.Errorf("the chart of --core-chart, %s, is missing from %s: run plan again", path,
+			filepath.Join(workdir, planfile.ChartsDir),
+		)
+	}
+	data, err := plan.FetchCoreChart(ctx, nil, strings.TrimSuffix(c.Chart, "/"+helmx.CoreChart), c.Version)
+	if err != nil {
+		return err
+	}
+	return state.WriteFile(c.Path(workdir), data)
 }
