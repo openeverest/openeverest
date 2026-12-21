@@ -24,6 +24,7 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -44,8 +45,8 @@ const (
 	helmManagedBy                  = "Helm"
 )
 
-// discoveryTimeout bounds the wait for the API to be whole again, as it
-// was before switch, once v1's APIServices are gone.
+// discoveryTimeout bounds the wait for v1's APIServices to be gone, and
+// the groups they served to be discovered again.
 const discoveryTimeout = 2 * time.Minute
 
 // platformObjects returns the objects of the system namespace that
@@ -158,7 +159,7 @@ func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) erro
 	if err != nil {
 		return err
 	}
-	if err := deleteAPIServices(ctx, sc, l.APIServices); err != nil {
+	if err := deleteAPIServices(ctx, sc, l, deleted); err != nil {
 		return err
 	}
 	if err := s.waitRemoved(ctx, sc, l, platform, deleted); err != nil {
@@ -176,7 +177,10 @@ func (s *switcher) removeV1Releases(ctx context.Context, sc *steps.Context) erro
 
 // waitRemoved waits until the v1 objects v2 renders too are gone, the
 // namespaces of deleted among them, since Helm refuses to install over
-// them, and nothing of the API is broken but what was before switch.
+// them, and v1's APIServices are gone with the groups they served
+// discovered again. Other breakage, in the window without an operator,
+// doesn't stop it: Helm tolerates it, and verify compares the API with
+// what was broken before switch.
 func (s *switcher) waitRemoved(ctx context.Context, sc *steps.Context, l *state.Ledger, platform []kube.ObjRef, deleted []string) error {
 	v2, err := s.renderV2(ctx, sc, l)
 	if err != nil {
@@ -185,8 +189,8 @@ func (s *switcher) waitRemoved(ctx context.Context, sc *steps.Context, l *state.
 	if err := s.waitOverlapGone(ctx, sc, v1Overlap(l, v2, platform, deleted)); err != nil {
 		return err
 	}
-	return s.wait(ctx, sc, "the API to be whole again", discoveryTimeout, func(ctx context.Context) (bool, string, error) {
-		return apiWhole(ctx, sc, l)
+	return s.wait(ctx, sc, "v1's APIServices to be gone", discoveryTimeout, func(ctx context.Context) (bool, string, error) {
+		return v1APIServicesGone(ctx, sc, l, deleted)
 	})
 }
 
@@ -325,18 +329,83 @@ func (s *switcher) foreignContent(ctx context.Context, sc *steps.Context, ns str
 	return out, nil
 }
 
-// deleteAPIServices deletes the APIServices of v1's release the ledger
-// records, such as OLM's packageserver, wherever their Service runs: their
-// workloads went with the release, and an APIService whose Service is gone
-// breaks the API discovery of every client, Helm's included. A namespace
-// kept for what the user put there keeps its objects, not v1's APIService.
-func deleteAPIServices(ctx context.Context, sc *steps.Context, apiServices []kube.ObjRef) error {
-	for _, a := range apiServices {
+// deleteAPIServices deletes the APIServices the ledger records that are
+// v1's (v1APIService): their workloads went with the release, and an
+// APIService whose Service is gone breaks the API discovery of every
+// client. Others, served from the system or a DB namespace by what the
+// user put there, stay.
+func deleteAPIServices(ctx context.Context, sc *steps.Context, l *state.Ledger, deleted []string) error {
+	for _, a := range l.APIServices {
+		live, err := getRecorded(ctx, sc.Client, a)
+		if err != nil {
+			return err
+		}
+		if live == nil {
+			continue
+		}
+		if !v1APIService(l, live, deleted) {
+			sc.Out.Log().Printf("keep %s: its Service isn't v1's", a)
+			continue
+		}
 		if err := deleteRecorded(ctx, sc, a, "an APIService of v1's release"); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// v1APIService reports whether the APIService a is v1's: its Service is
+// one of the v1 releases' manifests, or runs in a namespace switch
+// deleted, as OLM's packageserver does in everest-olm.
+func v1APIService(l *state.Ledger, a *unstructured.Unstructured, deleted []string) bool {
+	ns, _, _ := unstructured.NestedString(a.Object, "spec", "service", "namespace")
+	name, _, _ := unstructured.NestedString(a.Object, "spec", "service", "name")
+	if ns == "" {
+		return false // served by kube-apiserver itself
+	}
+	if slices.Contains(deleted, ns) {
+		return true
+	}
+	for _, rel := range l.V1Releases {
+		for _, r := range rel.Objects {
+			if r.Kind == kindService && r.Namespace == ns && r.Name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// v1APIServicesGone reports whether the APIServices of v1 switch deleted
+// are gone, and the API groups they served are discovered again: Helm
+// tolerates other failed groups, which verify compares with what was
+// broken before switch.
+func v1APIServicesGone(ctx context.Context, sc *steps.Context, l *state.Ledger, deleted []string) (bool, string, error) {
+	var gone []string
+	for _, a := range l.APIServices {
+		live, err := getRecorded(ctx, sc.Client, a)
+		if err != nil {
+			return false, "", err
+		}
+		if live == nil {
+			gone = append(gone, apiServiceGroupVersion(a.Name))
+			continue
+		}
+		if v1APIService(l, live, deleted) {
+			return false, "the APIService " + a.Name + " isn't gone", nil
+		}
+	}
+	if len(gone) == 0 {
+		return true, "", nil
+	}
+	failed, err := failedGroups(sc.REST)
+	if err != nil {
+		return false, "", err
+	}
+	if still := slices.DeleteFunc(failed, func(g string) bool { return !slices.Contains(gone, g) }); len(still) > 0 {
+		return false, "discovery fails for " + strings.Join(still, ", "), nil
+	}
+	return true, "", nil
 }
 
 // verifyV1ReleasesGone checks that no record of a v1 release is left.

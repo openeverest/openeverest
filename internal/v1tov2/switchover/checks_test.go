@@ -17,6 +17,7 @@ package switchover
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -243,10 +244,18 @@ func TestPinsSet(t *testing.T) {
 // operatorDeployment returns the Deployment of an operator running image
 // in namespace, with env, Available, and a ready pod of it.
 func operatorDeployment(namespace, image string, env []corev1.EnvVar, available bool) (*appsv1.Deployment, *corev1.Pod) {
+	return operatorDeploymentPod(namespace, image, env, available, available)
+}
+
+// operatorDeploymentPod is operatorDeployment, with a pod ready or not.
+func operatorDeploymentPod(namespace, image string, env []corev1.EnvVar, available, ready bool) (*appsv1.Deployment, *corev1.Pod) {
 	spec := corev1.PodSpec{Containers: []corev1.Container{{Name: "operator", Image: image, Env: env}}}
-	status := corev1.ConditionFalse
+	status, podStatus := corev1.ConditionFalse, corev1.ConditionFalse
 	if available {
 		status = corev1.ConditionTrue
+	}
+	if ready {
+		podStatus = corev1.ConditionTrue
 	}
 	d := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "psmdb-operator"},
@@ -258,7 +267,7 @@ func operatorDeployment(namespace, image string, env []corev1.EnvVar, available 
 		Spec:       spec,
 		Status: corev1.PodStatus{
 			Phase:      corev1.PodRunning,
-			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: status}},
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: podStatus}},
 		},
 	}
 	return d, pod
@@ -278,9 +287,13 @@ func TestProviderOperatorsReady(t *testing.T) {
 		image     string
 		env       []corev1.EnvVar
 		available bool
-		pending   string
+		// notReady: the pod isn't Ready, CrashLoopBackOff say, though the
+		// Deployment is still Available.
+		notReady bool
+		pending  string
 	}{
 		"ready":           {image: mirrored, env: watching, available: true},
+		"pod not ready":   {image: mirrored, env: watching, available: true, notReady: true, pending: "no pod of the psmdb operator is ready"},
 		"all namespaces":  {image: mirrored, available: true},
 		"unavailable":     {image: mirrored, env: watching, pending: "isn't available"},
 		"another version": {image: "percona/percona-server-mongodb-operator:1.23.1", available: true, pending: "no Deployment"},
@@ -294,7 +307,7 @@ func TestProviderOperatorsReady(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			d, pod := operatorDeployment("providers", tc.image, tc.env, tc.available)
+			d, pod := operatorDeploymentPod("providers", tc.image, tc.env, tc.available, tc.available && !tc.notReady)
 			c := fakeBuilder().WithObjects(d, pod).Build()
 			pending, err := providerOperatorsReady(t.Context(), c, psmdbLock(), "providers", engines)
 			require.NoError(t, err)
@@ -481,23 +494,76 @@ func TestVerifyCRDs(t *testing.T) {
 
 func TestDeleteAPIServices(t *testing.T) {
 	t.Parallel()
-	apiService := func(name string, uid types.UID) *unstructured.Unstructured {
-		u := &unstructured.Unstructured{}
+	apiService := func(name string, uid types.UID, ns, svc string) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: make(map[string]any)}
 		u.SetGroupVersionKind(apiServiceGVK())
 		u.SetName(name)
 		u.SetUID(uid)
+		if ns != "" {
+			_ = unstructured.SetNestedField(u.Object, map[string]any{"namespace": ns, "name": svc}, "spec", "service")
+		}
 		return u
 	}
-	// packageserver's Service runs in a namespace switch keeps, for what
-	// the user put there: the APIService is v1's all the same.
-	ours := apiService("v1.packages.operators.coreos.com", "u1")
-	user := apiService("v1beta1.custom.metrics.k8s.io", "u2")
-	c := fakeBuilder().WithObjects(ours, user).Build()
+	// OLM's packageserver, served from a namespace switch deleted; v1's
+	// metrics, served by a Service of v1's manifest in the system
+	// namespace; the user's, from a DB namespace; Kubernetes' own.
+	olm := apiService("v1.packages.operators.coreos.com", "u1", "everest-olm", "packageserver-service")
+	v1 := apiService("v1beta1.everest.example.com", "u2", "everest-system", "everest-metrics")
+	user := apiService("v1beta1.custom.metrics.k8s.io", "u3", "db", "user-metrics")
+	local := apiService("v1.apps", "u4", "", "")
+	l := &state.Ledger{
+		V1Releases: []state.ReleaseRecord{{Objects: []kube.ObjRef{
+			{APIVersion: "v1", Kind: kindService, Namespace: "everest-system", Name: "everest-metrics"},
+		}}},
+	}
+	for _, a := range []*unstructured.Unstructured{olm, v1, user, local} {
+		l.APIServices = append(l.APIServices, kube.RefOf(a))
+	}
+	c := fakeBuilder().WithObjects(olm, v1, user, local).Build()
 	var out bytes.Buffer
-	require.NoError(t, deleteAPIServices(t.Context(), fakeContext(c, &out), []kube.ObjRef{kube.RefOf(ours)}))
-	err := c.Get(t.Context(), client.ObjectKeyFromObject(ours), apiService("", ""))
-	assert.True(t, apierrors.IsNotFound(err), "v1's APIService: %v", err)
-	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(user), apiService("", "")), "the user's APIService")
+	require.NoError(t, deleteAPIServices(t.Context(), fakeContext(c, &out), l, []string{"everest-olm"}))
+	for _, a := range []*unstructured.Unstructured{olm, v1} {
+		err := c.Get(t.Context(), client.ObjectKeyFromObject(a), apiService("", "", "", ""))
+		assert.True(t, apierrors.IsNotFound(err), "%s: %v", a.GetName(), err)
+	}
+	for _, a := range []*unstructured.Unstructured{user, local} {
+		require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(a), apiService("", "", "", "")), "%s stays", a.GetName())
+	}
+}
+
+func TestWaitSettledWaitsTheSettleTime(t *testing.T) {
+	t.Parallel()
+	ref := kube.ObjRef{APIVersion: psmdbGVK().GroupVersion().String(), Kind: psmdbGVK().Kind, Namespace: "db", Name: "db1", UID: "cr"}
+	c := fakeBuilder().WithObjects(liveCRAt(1, map[string]any{"state": "ready", "observedGeneration": int64(1)})).Build()
+	s := &switcher{
+		o:              Options{Poll: 20 * time.Millisecond, Settle: 300 * time.Millisecond, ReadyTimeout: 10 * time.Second},
+		operatorsCheck: func(context.Context, *steps.Context, *state.Ledger) ([]string, error) { return nil, nil },
+	}
+	l := &state.Ledger{PerconaCRs: []state.PerconaCRRecord{{ObjRef: ref, Engine: "psmdb"}}}
+	start := time.Now()
+	require.NoError(t, s.waitSettled(t.Context(), fakeContext(c, &bytes.Buffer{}), l))
+	assert.GreaterOrEqual(t, time.Since(start), 300*time.Millisecond, "settled at once")
+}
+
+func TestPinnedSetsWatchesEveryStatefulSet(t *testing.T) {
+	t.Parallel()
+	cr := kube.ObjRef{APIVersion: psmdbGVK().GroupVersion().String(), Kind: psmdbGVK().Kind, Namespace: "db", Name: "db1", UID: "cr"}
+	sts := func(name string, uid types.UID, owner kube.ObjRef) *appsv1.StatefulSet {
+		return &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{
+			Namespace: "db", Name: name, UID: uid, Generation: 2,
+			OwnerReferences: []metav1.OwnerReference{controllerRef(owner)},
+		}}
+	}
+	rs0, cfg := sts("db1-rs0", "s1", cr), sts("db1-cfg", "s2", cr)
+	other := sts("db2-rs0", "s3", kube.ObjRef{APIVersion: cr.APIVersion, Kind: cr.Kind, Name: "db2", UID: "other"})
+	c := fakeBuilder().WithObjects(rs0, cfg, other).Build()
+	watch, err := pinnedSets(t.Context(), c, cr, rs0)
+	require.NoError(t, err)
+	names := make([]string, 0, len(watch))
+	for _, w := range watch {
+		names = append(names, w.sts.Name)
+	}
+	assert.ElementsMatch(t, []string{"db1-rs0", "db1-cfg"}, names)
 }
 
 func TestHandedOverService(t *testing.T) {
