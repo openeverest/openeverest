@@ -42,6 +42,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
@@ -204,6 +205,15 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	res, err := tool.Run(ctx, args...)
 	require.NoError(t, err)
 	writeArtifact(t, "run-until-switch.txt", res.String())
+	if noMonitoringRelease(t, res) {
+		// The supported path without a monitoring-pmm release: plan the
+		// monitored databases without monitoring.
+		monitoringDropped = true
+		args = append(args, monitoringIgnore()...)
+		res, err = tool.Run(ctx, args...)
+		require.NoError(t, err)
+		writeArtifact(t, "run-until-switch-without-monitoring.txt", res.String())
+	}
 	require.Equal(t, 0, res.ExitCode, res.String())
 
 	stats := writers.Stop()
@@ -213,6 +223,64 @@ func switchToV2(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	require.NoError(t, err)
 	assert.Empty(t, framework.Diff(baseline, after, framework.KeptAll), "switch must not touch a database")
 	baseline = after
+}
+
+// monitoringPMMIssue is why the Plugin Hub index may have no release of
+// monitoring-pmm the tool admits: none declares the OpenEverest it was
+// built for yet.
+const monitoringPMMIssue = "https://github.com/openeverest/monitoring-pmm/issues/27"
+
+// monitoringDropped says switchToV2 planned the monitored databases
+// without monitoring, as the index had no monitoring-pmm to take it over.
+//
+//nolint:gochecknoglobals // set once per lane, by switchToV2.
+var monitoringDropped bool
+
+// monitoringIgnore returns the arguments that have run go on without
+// monitoring, as switchToV2 did, when it did.
+func monitoringIgnore() []string {
+	if !monitoringDropped {
+		return nil
+	}
+	return []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
+}
+
+// noMonitoringRelease reports whether res is run refused by
+// NoMonitoringRelease alone, on every monitored database and no other:
+// the index of the lane (the live one, at night and on tier 1) has no
+// release of monitoring-pmm the tool admits (monitoringPMMIssue). That is
+// an expected external failure, logged as such; any other refusal fails
+// the test. Once a release is admitted, run passes and the lane migrates
+// with monitoring, and the platform checks that PMM still reports.
+func noMonitoringRelease(t *testing.T, res *framework.Result) bool {
+	t.Helper()
+	if res.ExitCode != int(cli.ExitBlocked) {
+		return false
+	}
+	var monitored, blocked []string
+	for _, d := range installation.Databases {
+		if d.MonitoringConfig != "" {
+			monitored = append(monitored, d.Key())
+		}
+	}
+	for line := range strings.Lines(res.String()) {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] != "blocker" {
+			continue
+		}
+		if strings.TrimSuffix(f[1], ":") != string(assess.NoMonitoringRelease) {
+			return false
+		}
+		blocked = append(blocked, line)
+	}
+	if len(monitored) == 0 || len(blocked) != len(monitored) {
+		return false
+	}
+	t.Logf("expected external failure, %s: no release of monitoring-pmm in the index takes monitoring over; "+
+		"the %d monitored databases migrate without monitoring (--ignore-blocker=%s)",
+		monitoringPMMIssue, len(monitored), assess.NoMonitoringRelease,
+	)
+	return true
 }
 
 // TestMigrate is full-smoke: run --yes on the whole installation, then run
@@ -241,7 +309,7 @@ func TestMigrate(t *testing.T) {
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
 	// Without --finalize, run stops after adopt.
-	res, err := tool.Run(ctx, "run", "--yes")
+	res, err := tool.Run(ctx, append([]string{"run", "--yes"}, monitoringIgnore()...)...)
 	require.NoError(t, err)
 	writeArtifact(t, "run.txt", res.String())
 	require.Equal(t, 0, res.ExitCode, res.String())
@@ -294,7 +362,7 @@ func finalizeAndCheck(ctx context.Context, t *testing.T, tool *framework.Tool, r
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
-	args := []string{"run", "--yes", "--finalize"}
+	args := append([]string{"run", "--yes", "--finalize"}, monitoringIgnore()...)
 	if removeOLM {
 		args = append(args, "--remove-olm-crds")
 	}

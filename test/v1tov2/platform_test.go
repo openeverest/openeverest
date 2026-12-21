@@ -107,6 +107,14 @@ func (p *platform) check(ctx context.Context, t *testing.T) {
 		in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
 		require.NoError(t, err)
 		dests, _, _ := unstructured.NestedSlice(in.Object, "spec", "monitoring", "destinations")
+		if monitoringDropped {
+			// Planned without monitoring (switchToV2): the Instance has none,
+			// and no pod reports to PMM.
+			assert.Empty(t, dests, "%s: the Instance is monitored, though planned without monitoring", key)
+			_, err := pmmServerOf(ctx, d)
+			require.Error(t, err, "%s: a pod still reports to PMM, though planned without monitoring", key)
+			continue
+		}
 		assert.NotEmpty(t, dests, "%s: the Instance isn't monitored", key)
 		got, err := pmmServerOf(ctx, d)
 		require.NoError(t, err)
