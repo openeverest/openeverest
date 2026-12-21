@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/contract"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
@@ -186,10 +187,17 @@ func TestPlanBlocked(t *testing.T) {
 	c := v1test.NewClient(t, nil, set(t, migratable(t), "mig-pxc", true, "spec", "paused")...)
 	workdir := filepath.Join(t.TempDir(), "workdir")
 
-	_, _, err := run(t, migrationApp(c), planArgs(t, workdir)...)
+	stdout, _, err := run(t, migrationApp(c), planArgs(t, workdir)...)
 	require.ErrorIs(t, err, report.ErrBlocked)
 	assert.Equal(t, ExitBlocked, ExitStatus(err))
+	assert.Contains(t, stdout, "Paused", "the blockers, as assess shows them")
 	assert.NoFileExists(t, filepath.Join(workdir, planfile.LockFile))
+
+	stdout, _, err = run(t, migrationApp(c), append(planArgs(t, workdir), "--json")...)
+	require.ErrorIs(t, err, report.ErrBlocked)
+	var a assess.Assessment
+	require.NoError(t, json.Unmarshal([]byte(stdout), &a), "--json prints the assessment")
+	assert.True(t, a.Blocked)
 }
 
 func TestPlanAfterSwitch(t *testing.T) {
