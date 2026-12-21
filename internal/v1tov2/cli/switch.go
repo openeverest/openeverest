@@ -25,6 +25,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
@@ -115,6 +116,9 @@ func runSwitch(ctx context.Context, env *Env, f *switchFlags) (any, error) {
 	}
 	resuming := p.Phases[state.PhaseSwitch] != nil && p.Phases[state.PhaseSwitch].State != state.StepPending
 	if !resuming {
+		if err := checkCurrent(ctx, env); err != nil {
+			return nil, err
+		}
 		if err := recheck(ctx, env, plan); err != nil {
 			return nil, err
 		}
@@ -198,6 +202,22 @@ func checkPreparedLock(env *Env, p *state.Progress, lock *planfile.Lock, lockSHA
 		return fmt.Errorf("%w: the lockfile in %s isn't the one prepare used (sha256 %s, recorded %s)",
 			report.ErrPrecondition, env.Options.Workdir, short(lockSHA), short(p.LockSHA256),
 		)
+	}
+	return nil
+}
+
+// checkCurrent refuses to start when v1 changed since prepare recorded the
+// ledger: a helm upgrade of a v1 release, a new release or DB namespace, a
+// Percona cluster added or replaced. switch acts on the ledger's objects
+// only, rollback reinstalls v1 from the revisions it records, and the
+// operator gate counts the operators of the namespaces it lists.
+func checkCurrent(ctx context.Context, env *Env) error {
+	l, err := env.Steps().Ledger.Load(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w (run prepare first)", report.ErrPrecondition, err)
+	}
+	if err := ledger.CheckCurrent(ctx, env.Client, l); err != nil {
+		return fmt.Errorf("%w: %w", report.ErrPrecondition, err)
 	}
 	return nil
 }
