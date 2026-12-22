@@ -63,6 +63,7 @@ import {
   exchangeSsoToken,
   withSsoRenewLock,
   isReusableToken,
+  isSsoCallbackInProgress,
   POST_LOGIN_REDIRECT_KEY,
 } from './auth.utils';
 import type { HttpApi } from '@generated/api-types';
@@ -406,6 +407,13 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
       }
     };
 
+    // The SSO callback page belongs to onSignIn (App.tsx), which exchanges the ID token and
+    // then leaves the page. Bootstrapping here would find no session yet and log out,
+    // invalidating the authorization lifecycle that onSignIn commits the new token against.
+    if (isSsoEnabled && isSsoCallbackInProgress()) {
+      return;
+    }
+
     const bootstrapSession = async () => {
       // Try to restore an internal session: the in-memory access token is
       // lost on reload, but the HttpOnly refresh token cookie (if present)
@@ -434,7 +442,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     };
 
     bootstrapSession();
-  }, [authStatus, silentlyRenewToken, userManager]);
+  }, [authStatus, isSsoEnabled, silentlyRenewToken, userManager]);
 
   // Proactively rotates internal sessions shortly before the access token
   // expires, so requests rarely hit a 401.

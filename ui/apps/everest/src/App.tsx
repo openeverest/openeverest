@@ -30,6 +30,7 @@ import {
   POST_LOGIN_REDIRECT_KEY,
   exchangeSsoToken,
   getSafeRedirectPath,
+  SSO_CALLBACK_PATH,
 } from 'contexts/auth/auth.utils';
 import { DrawerContextProvider } from 'contexts/drawer/drawer.context';
 import router from 'router';
@@ -118,7 +119,7 @@ const App = () => {
               <AuthProvider
                 oidcConfig={{
                   ...configs?.oidc,
-                  redirectUri: `${window.location.protocol}//${window.location.host}/login-callback`,
+                  redirectUri: `${window.location.protocol}//${window.location.host}${SSO_CALLBACK_PATH}`,
                   responseType: 'code',
                   autoSignIn: false,
                   automaticSilentRenew: false,
