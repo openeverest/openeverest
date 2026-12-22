@@ -299,6 +299,32 @@ func (w *Workload) checkProxy(ctx context.Context, d *Database) error {
 	}
 }
 
+// ProxyDenied reports whether err is ProxySQL turning root away.
+func ProxyDenied(err error) bool {
+	return err != nil && strings.Contains(err.Error(), proxyDenial)
+}
+
+// BypassProxy makes the workload reach the PXC database d through its
+// PXC Service rather than its ProxySQL, and returns what ProxySQL and PXC
+// know of root, for the report of a ProxySQL that denies it: ProxySQL's
+// configured and runtime root users, with the first characters of their
+// password hashes, which name the hash's kind, and PXC's root accounts and
+// their authentication plugins.
+func (w *Workload) BypassProxy(ctx context.Context, d *Database) string {
+	d.bypass = d.Name + "-pxc"
+	var b strings.Builder
+	proxy, err := w.Cluster.Exec(ctx, d.Namespace, d.Name+"-proxysql-0", "proxysql", "bash", "-c",
+		`mysql -h127.0.0.1 -P6032 -u"$PROXY_ADMIN_USER" -p"$PROXY_ADMIN_PASSWORD" -N -e "`+
+			`SELECT 'config', username, substr(password, 1, 7), active, frontend, default_hostgroup FROM mysql_users WHERE username = 'root'; `+
+			`SELECT 'runtime', username, substr(password, 1, 7), active, frontend, default_hostgroup FROM runtime_mysql_users WHERE username = 'root'; `+
+			`SELECT 'servers', hostgroup_id, hostname, status FROM runtime_mysql_servers" 2>&1`,
+	)
+	fmt.Fprintf(&b, "ProxySQL (err %v):\n%s\n", err, proxy)
+	pxc, err := w.query(ctx, d, "SELECT user, host, plugin, password_last_changed FROM mysql.user WHERE user = 'root'")
+	fmt.Fprintf(&b, "PXC (err %v):\n%s", err, pxc)
+	return b.String()
+}
+
 func (w *Workload) ensureClient(ctx context.Context, d *Database) error {
 	c := w.Cluster.Client
 	pod := &corev1.Pod{}

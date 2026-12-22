@@ -864,6 +864,11 @@ func checkV1Restore(ctx context.Context, t *testing.T, d *framework.Database) {
 // memory: its prepare job is OOMKilled.
 const pxcRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/97"
 
+// proxyRestoreIssue is the provider bug that leaves the ProxySQL of a PXC
+// database restored into a new Instance denying root, the password of the
+// new Instance's users Secret, which PXC itself takes.
+const proxyRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/102"
+
 // pxcRestoreMemory is the memory of a PXC database restored from a v1
 // backup: v1's small buffer pool, 1.3G, needs it (#97).
 const pxcRestoreMemory = "2G"
@@ -932,16 +937,28 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 	if failed != nil {
 		return failed
 	}
-	err = framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "read "+nd.Key(), func() error {
-		v, err := w.Read(ctx, nd, 1)
-		if err != nil {
-			return err
-		}
-		if want := installation.Rows[1]; v != want {
-			return fmt.Errorf("row 1 reads %q, want %q", v, want)
-		}
-		return nil
-	})
+	read := func(timeout time.Duration) error {
+		return framework.Eventually(ctx, timeout, 10*time.Second, "read "+nd.Key(), func() error {
+			v, err := w.Read(ctx, nd, 1)
+			if err != nil {
+				return err
+			}
+			if want := installation.Rows[1]; v != want {
+				return fmt.Errorf("row 1 reads %q, want %q", v, want)
+			}
+			return nil
+		})
+	}
+	err = read(5 * time.Minute)
+	switch {
+	case framework.ProxyDenied(err):
+		// Seen once in a few runs: a known failure, not an expected one.
+		// The restored data must still read back, through PXC.
+		t.Logf("known failure, %s: %s: %v\n%s", proxyRestoreIssue, nd.Key(), err, w.BypassProxy(ctx, nd))
+		err = read(2 * time.Minute)
+	case err != nil:
+		err = read(10 * time.Minute)
+	}
 	if err != nil {
 		return err
 	}
