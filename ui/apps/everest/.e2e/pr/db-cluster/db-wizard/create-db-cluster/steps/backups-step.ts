@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,7 +28,7 @@ export const backupsStepCheckForPG = async (page: Page) => {
     page
       .getByTestId('step-description')
       .getByText(
-        'Create a task that regularly backs up this database according to your specified schedule.'
+        'Create a task that regularly backs up this instance according to your specified schedule.'
       )
   ).toBeVisible();
 
@@ -42,7 +43,7 @@ export const backupsStepCheckForPG = async (page: Page) => {
 
   await expect(
     page.getByText(
-      'PITR provides continuous backups of your database, enabling you to restore it to'
+      'PITR provides continuous backups of your instance, enabling you to restore it to'
     )
   ).toBeVisible({ timeout: TIMEOUTS.TenSeconds });
 
@@ -54,7 +55,7 @@ export const backupsStepCheckForPG = async (page: Page) => {
 
   await expect(
     page.getByText(
-      'Create a task that regularly backs up this database according to your specified schedule.'
+      'Create a task that regularly backs up this instance according to your specified schedule.'
     )
   ).toBeVisible();
 

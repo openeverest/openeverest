@@ -88,7 +88,7 @@ test.describe.configure({ retries: 0 });
       }) => {
         expect(storageClasses.length).toBeGreaterThan(0);
 
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, db);
 
         await test.step('Populate basic information', async () => {
@@ -149,7 +149,7 @@ test.describe.configure({ retries: 0 });
 
         // go to db list and check status
         await test.step('Check db list and status', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Initializing', 30000);
           await waitForStatus(page, clusterName, 'Up', 660000);
         });
@@ -226,7 +226,7 @@ test.describe.configure({ retries: 0 });
         }) => {
           expect(storageClasses.length).toBeGreaterThan(0);
 
-          await page.goto('/databases');
+          await page.goto('/instances');
           await clickAddDbClusterBtn(page, db);
 
           await test.step('Populate basic information', async () => {
@@ -287,7 +287,7 @@ test.describe.configure({ retries: 0 });
 
           // go to db list and check status
           await test.step('Check db list and status', async () => {
-            await page.goto('/databases');
+            await page.goto('/instances');
             await waitForStatus(page, clusterName, 'Initializing', 30000);
             await waitForStatus(page, clusterName, 'Up', 660000);
           });
@@ -385,7 +385,7 @@ test.describe(
       });
 
       await test.step('Create MySQL cluster with policy', async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, 'pxc');
         await populateBasicInformation(
           page,
@@ -430,7 +430,7 @@ test.describe(
       });
 
       await test.step('Create MySQL cluster with no policy', async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, 'pxc');
         await populateBasicInformation(
           page,
@@ -464,12 +464,12 @@ test.describe(
       });
 
       await test.step('Check up status', async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await waitForStatus(page, secondClusterName, 'Initializing', 30000);
       });
 
       await test.step('Show policies on overview', async () => {
-        await page.goto(`/databases/${namespace}/${secondClusterName}`);
+        await page.goto(`/instances/${namespace}/${secondClusterName}`);
         await page.getByText('Advanced configuration').waitFor();
         await expect(
           page.getByTestId('pod-scheduling-policy-overview-section-row')
@@ -490,7 +490,7 @@ test.describe(
       });
 
       await test.step('Check restart status', async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await waitForStatus(page, secondClusterName, 'Initializing', 30000);
       });
 
@@ -499,7 +499,7 @@ test.describe(
       });
 
       await test.step('Disable pod scheduling policies for the second cluster', async () => {
-        await page.goto(`/databases/${namespace}/${secondClusterName}`);
+        await page.goto(`/instances/${namespace}/${secondClusterName}`);
         await page.getByText('Advanced configuration').waitFor();
         await page.getByTestId('edit-advanced-configuration-db-btn').click();
         await page
@@ -510,12 +510,12 @@ test.describe(
       });
 
       await test.step('Check restart status', async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await waitForStatus(page, secondClusterName, 'Initializing', 30000);
       });
 
       await test.step('Re-enable pod scheduling policies for the second cluster', async () => {
-        await page.goto(`/databases/${namespace}/${secondClusterName}`);
+        await page.goto(`/instances/${namespace}/${secondClusterName}`);
         await page.getByText('Advanced configuration').waitFor();
         await page.getByTestId('edit-advanced-configuration-db-btn').click();
         await page
@@ -530,7 +530,7 @@ test.describe(
       });
 
       await test.step('Check restart status', async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await waitForStatus(page, secondClusterName, 'Initializing', 30000);
         await deleteAllK8sPVCs('everest');
         await waitForStatus(page, secondClusterName, 'Up', 660000);

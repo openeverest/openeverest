@@ -94,7 +94,7 @@ const WithPermissionDetails = ({
         >
           <BackNavigationText
             text={instanceName!}
-            onBackClick={() => navigate('/databases')}
+            onBackClick={() => navigate('/instances')}
           />
           {/* At this point, loading is done and we either have the cluster or not */}
           <Box
@@ -166,7 +166,7 @@ export const DbClusterDetails = () => {
     resourceUnavailable,
     reloadInstance,
   } = useContext(DbInstanceContext);
-  const routeMatch = useMatch('/databases/:namespace/:instanceName/:tabs');
+  const routeMatch = useMatch('/instances/:namespace/:instanceName/:tabs');
   const currentTab = routeMatch?.params?.tabs;
 
   if (!currentTab) {

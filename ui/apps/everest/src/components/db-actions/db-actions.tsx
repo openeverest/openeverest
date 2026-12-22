@@ -90,7 +90,7 @@ export const DbActions = ({
   const hasReadyBackup = backups.some(
     (b) => b.status?.state === BackupStatus.SUCCEEDED
   );
-  // const redirectURL = `/databases/${namespace}/${dbInstanceName}/overview`;
+  // const redirectURL = `/instances/${namespace}/${dbInstanceName}/overview`;
 
   // const navigate = useNavigate();
   const actionsBlocked = isInstanceDeleting(dbInstance);

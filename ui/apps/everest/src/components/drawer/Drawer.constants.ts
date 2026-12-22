@@ -23,7 +23,7 @@ export const DRAWER_WIDTH = 200;
 
 export const ROUTES: EverestRoute[] = [
   {
-    to: '/databases',
+    to: '/instances',
     icon: StorageIcon,
     text: 'Instances',
   },

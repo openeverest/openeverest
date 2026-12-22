@@ -22,7 +22,7 @@ export const Messages = {
   add: 'Add',
   save: 'Save',
   description:
-    'Create a group of affinity rules to control how your database workloads are allocated across your system. Use it to enhance performance, improve resource management, or ensure high availability based on your deployment needs.',
+    'Create a group of affinity rules to control how your instance workloads are allocated across your system. Use it to enhance performance, improve resource management, or ensure high availability based on your deployment needs.',
   ruleType: 'Rule type',
   typeHelper: 'How pods are scheduled',
   conditions: 'Conditions',

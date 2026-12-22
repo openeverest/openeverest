@@ -23,9 +23,9 @@ vi.mock('api/session-token', () => ({
 describe('user menu', () => {
   it('navigates to identity and access', async () => {
     render(
-      <MemoryRouter initialEntries={['/databases']}>
+      <MemoryRouter initialEntries={['/instances']}>
         <Routes>
-          <Route path="/databases" element={<AppBarUserIcon />} />
+          <Route path="/instances" element={<AppBarUserIcon />} />
           <Route path="/account/identity" element={<div>Identity page</div>} />
         </Routes>
       </MemoryRouter>
