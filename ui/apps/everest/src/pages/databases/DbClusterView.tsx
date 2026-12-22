@@ -24,7 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Table } from '@percona/ui-lib';
-import { InstanceStatus } from 'components/instance-status';
+import { InstanceStatusWithMaintenance } from 'components/instance-maintenance/instance-status-with-maintenance/instance-status-with-maintenance';
 import { type MRT_ColumnDef } from 'material-react-table';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -38,7 +38,6 @@ import EmptyStateDatabases from 'components/empty-state-databases/empty-state-da
 import EmptyStateNamespaces from 'components/empty-state-namespaces/empty-state-namespaces';
 import EmptyState from 'components/empty-state';
 import { DbActions } from 'components/db-actions/db-actions';
-import { MaintenanceIndicator } from 'components/instance-maintenance/maintenance-indicator/maintenance-indicator';
 import { usePlugins } from 'contexts/plugins';
 import type { GlobalDashboardWidgetExtension } from '@openeverest/plugin-sdk';
 import PluginErrorBoundary from 'components/plugin-host/PluginErrorBoundary';
@@ -85,19 +84,10 @@ export const DbClusterView = () => {
           matchesStatusFilter(row.original, values),
         size: 300,
         Cell: ({ row }) => (
-          <Stack
-            direction="row"
-            sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}
-          >
-            <InstanceStatus
-              instance={row.original.raw}
-              dataTestId={row.original.instanceName}
-            />
-            <MaintenanceIndicator
-              maintenance={row.original.maintenance}
-              dataTestId={row.original.instanceName}
-            />
-          </Stack>
+          <InstanceStatusWithMaintenance
+            instance={row.original.raw}
+            dataTestId={row.original.instanceName}
+          />
         ),
       },
       {

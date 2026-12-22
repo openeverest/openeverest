@@ -15,7 +15,9 @@
 import { Alert, AlertTitle, Box, Typography } from '@mui/material';
 import { ALERT_ACTION_SX } from 'components/actionable-alert/ActionableAlert.constants';
 import { MaintenanceReviewButton } from 'components/instance-maintenance/maintenance-review-button/maintenance-review-button';
+import { MAINTENANCE_STATE_COLOR } from 'components/instance-maintenance/instance-maintenance.constants';
 import { Messages } from 'components/instance-maintenance/instance-maintenance.messages';
+import { HeldMaintenanceState } from 'components/instance-maintenance/instance-maintenance.types';
 import {
   formatPendingSince,
   getMaintenanceImpactLabel,
@@ -33,6 +35,7 @@ interface MaintenanceAlertProps {
 }
 
 interface AlertContent {
+  state: HeldMaintenanceState;
   title: string;
   lines: string[];
 }
@@ -46,6 +49,7 @@ const getContent = ({
     case 'awaitingApproval': {
       const mostSevere = getMostSevereMaintenanceAction(awaitingApproval);
       return {
+        state,
         title: Messages.alert.awaitingApprovalTitle,
         lines: [
           Messages.alert.awaitingApproval(
@@ -58,12 +62,14 @@ const getContent = ({
     case 'starting': {
       const [first] = approved;
       return {
+        state,
         title: Messages.alert.startingTitle,
         lines: [Messages.alert.starting(first.description)],
       };
     }
     case 'onHold':
       return {
+        state,
         title: Messages.alert.onHoldTitle,
         lines: [
           ...(approved.length
@@ -84,8 +90,8 @@ const getContent = ({
   }
 };
 
-// Maintenance waits for a decision, nothing is wrong: an info alert, apart
-// from the status alert that reports problems.
+// Maintenance waits for a decision, nothing is wrong: an alert of its own,
+// apart from the status alert that reports problems, in the chip's colour.
 export const MaintenanceAlert = ({ instance }: MaintenanceAlertProps) => {
   const maintenance = getInstanceMaintenance(instance);
   const content = getContent(maintenance);
@@ -94,6 +100,7 @@ export const MaintenanceAlert = ({ instance }: MaintenanceAlertProps) => {
     return null;
   }
 
+  const severity = MAINTENANCE_STATE_COLOR[content.state];
   const pendingSince =
     maintenance.state === 'starting'
       ? undefined
@@ -101,13 +108,13 @@ export const MaintenanceAlert = ({ instance }: MaintenanceAlertProps) => {
 
   return (
     <Alert
-      severity="info"
+      severity={severity}
       sx={[INSTANCE_ALERT_SX, ALERT_ACTION_SX]}
       action={
         <MaintenanceReviewButton
           instance={instance}
           label={Messages.alert.review}
-          alertSeverity="info"
+          alertSeverity={severity}
         />
       }
       data-testid="maintenance-alert"

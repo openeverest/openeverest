@@ -918,6 +918,13 @@ const baseThemeOptions = (mode: PaletteMode): ThemeOptions => ({
         filled: ({ theme, ownerState: { color } }) => ({
           // @ts-ignore
           backgroundColor: theme.palette[color]?.surface,
+          // MUI fills a hovered chip with the palette's dark shade, which is
+          // the chip's text colour here.
+          '&.MuiChip-clickable:hover, &.MuiChip-clickable.Mui-focusVisible': {
+            // @ts-ignore
+            backgroundColor: theme.palette[color]?.surface,
+            boxShadow: 'inset 0 0 0 1px currentColor',
+          },
         }),
       },
       variants: [

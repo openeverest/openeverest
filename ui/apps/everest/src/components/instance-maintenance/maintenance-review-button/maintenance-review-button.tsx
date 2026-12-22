@@ -13,11 +13,9 @@
 // limitations under the License.
 
 import { AlertColor, Button } from '@mui/material';
-import { useState } from 'react';
 import { alertActionButtonSx } from 'components/actionable-alert/ActionableAlert.constants';
-import { useCanApproveMaintenance } from 'hooks/api/db-instances';
 import { Instance } from 'shared-types/api.types';
-import { hasReviewableMaintenance } from 'utils/instance-maintenance';
+import { useMaintenanceReview } from '../useMaintenanceReview';
 import { MaintenanceReviewDialog } from '../maintenance-review-dialog/maintenance-review-dialog';
 
 interface MaintenanceReviewButtonProps {
@@ -34,15 +32,9 @@ export const MaintenanceReviewButton = ({
   label,
   alertSeverity,
 }: MaintenanceReviewButtonProps) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const reviewable = hasReviewableMaintenance(instance);
-  const canApprove = useCanApproveMaintenance(
-    instance.metadata?.namespace ?? '',
-    instance.metadata?.name ?? '',
-    reviewable
-  );
+  const { canReview, isOpen, open, close } = useMaintenanceReview(instance);
 
-  if (!reviewable || !canApprove) {
+  if (!canReview) {
     return null;
   }
 
@@ -51,7 +43,7 @@ export const MaintenanceReviewButton = ({
       <Button
         size="small"
         sx={alertActionButtonSx(alertSeverity)}
-        onClick={() => setIsOpen(true)}
+        onClick={open}
         data-testid="maintenance-review-button"
       >
         {label}
@@ -60,7 +52,7 @@ export const MaintenanceReviewButton = ({
         <MaintenanceReviewDialog
           instance={instance}
           isOpen={isOpen}
-          closeModal={() => setIsOpen(false)}
+          closeModal={close}
         />
       )}
     </>

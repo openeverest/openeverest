@@ -46,6 +46,7 @@ export const Messages = {
     awaitingApprovalTitle: 'Maintenance awaiting approval',
     startingTitle: 'Maintenance starts in a moment',
     onHoldTitle: 'Maintenance is on hold while the instance is stopped',
+    clickToReview: 'Click to review',
   },
   pendingSince: (date: string) => `Pending since ${date}`,
   alert: {
@@ -82,7 +83,7 @@ export const Messages = {
     gitOps:
       'Managing this instance with GitOps? Commit this to the Instance instead of approving here:',
     gitOpsSnippet: (token: string) =>
-      `spec:\n  maintenance:\n    approved: ${token}`,
+      `spec:\n  maintenance:\n    approved: ${JSON.stringify(token)}`,
     acknowledge: (instanceName: string) =>
       `I understand that ${instanceName} will be unavailable during this maintenance.`,
     noToken:

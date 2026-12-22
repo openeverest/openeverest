@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import {
+  HeldMaintenanceState,
   MaintenanceImpactAppearance,
   MaintenanceImpactLevel,
 } from './instance-maintenance.types';
@@ -28,4 +29,17 @@ export const MAINTENANCE_IMPACT_APPEARANCE: Record<
   RollingRestart: { alertSeverity: 'warning', chipColor: 'warning' },
   Downtime: { alertSeverity: 'error', chipColor: 'error' },
   unknown: { alertSeverity: 'error', chipColor: 'error' },
+};
+
+// The colour of maintenance as a whole, the same wherever the state shows, so
+// that the chip and the alert read as one thing. It says whether the owner
+// has to act, not how disruptive the action is: red next to a Ready instance
+// would read as a failure.
+export const MAINTENANCE_STATE_COLOR: Record<
+  HeldMaintenanceState,
+  'warning' | 'info'
+> = {
+  awaitingApproval: 'warning',
+  starting: 'info',
+  onHold: 'info',
 };

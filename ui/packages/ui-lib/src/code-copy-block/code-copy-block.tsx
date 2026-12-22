@@ -35,7 +35,7 @@ const CodeCopyBlock = ({
           pt: 0,
         },
         fontFamily: '"Roboto Mono", "Helvetica", "Arial", "sans-serif"',
-        whiteSpace: 'pre-line',
+        whiteSpace: 'pre-wrap',
       }}
       action={
         <CopyToClipboardButton

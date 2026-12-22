@@ -13,29 +13,33 @@
 // limitations under the License.
 
 import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
-import { Box, Chip, ChipProps, Tooltip, Typography } from '@mui/material';
+import { Box, Chip, Tooltip, Typography } from '@mui/material';
+import { MouseEvent } from 'react';
+import { Instance } from 'shared-types/api.types';
 import {
   InstanceMaintenance,
   PendingMaintenanceAction,
 } from 'shared-types/instance-maintenance.types';
-import { getMostSevereMaintenanceAction } from 'utils/instance-maintenance';
-import { MAINTENANCE_IMPACT_APPEARANCE } from '../instance-maintenance.constants';
+import { getInstanceMaintenance } from 'utils/instance-maintenance';
+import { MAINTENANCE_STATE_COLOR } from '../instance-maintenance.constants';
 import { Messages } from '../instance-maintenance.messages';
+import { HeldMaintenanceState } from '../instance-maintenance.types';
 import {
   formatPendingSince,
   getMaintenanceImpactLabel,
-  getMaintenanceImpactLevel,
 } from '../instance-maintenance.utils';
+import { MaintenanceReviewDialog } from '../maintenance-review-dialog/maintenance-review-dialog';
+import { useMaintenanceReview } from '../useMaintenanceReview';
 
 interface MaintenanceIndicatorProps {
-  maintenance: InstanceMaintenance;
+  instance: Instance;
   dataTestId?: string;
 }
 
 interface IndicatorContent {
+  state: HeldMaintenanceState;
   label: string;
   title: string;
-  color: NonNullable<ChipProps['color']>;
   actions: PendingMaintenanceAction[];
 }
 
@@ -45,46 +49,39 @@ const getContent = ({
   approved,
 }: InstanceMaintenance): IndicatorContent | undefined => {
   switch (state) {
-    case 'awaitingApproval': {
-      const mostSevere = getMostSevereMaintenanceAction(awaitingApproval);
+    case 'awaitingApproval':
       return {
+        state,
         label: Messages.indicator.awaitingApproval(awaitingApproval.length),
         title: Messages.indicator.awaitingApprovalTitle,
-        color: mostSevere
-          ? MAINTENANCE_IMPACT_APPEARANCE[
-              getMaintenanceImpactLevel(mostSevere.severity)
-            ].chipColor
-          : 'default',
         actions: awaitingApproval,
       };
-    }
     case 'starting':
       return {
+        state,
         label: Messages.indicator.starting,
         title: Messages.indicator.startingTitle,
-        color: 'info',
         actions: approved,
       };
     case 'onHold':
-      // Nothing happens while the instance is stopped, whatever the impact.
       return {
+        state,
         label: Messages.indicator.onHold,
         title: Messages.indicator.onHoldTitle,
-        color: 'default',
         actions: [...approved, ...awaitingApproval],
       };
     default:
-      // A failure is the status word itself; the status alert explains it.
       return undefined;
   }
 };
 
-// Sits next to the status word: the status stays what it is (a held action
-// keeps the instance Ready), the chip adds that maintenance waits.
+// Says that maintenance waits, and opens its review for whoever may approve.
 export const MaintenanceIndicator = ({
-  maintenance,
+  instance,
   dataTestId,
 }: MaintenanceIndicatorProps) => {
+  const { canReview, isOpen, open, close } = useMaintenanceReview(instance);
+  const maintenance = getInstanceMaintenance(instance);
   const content = getContent(maintenance);
 
   if (!content) {
@@ -92,38 +89,60 @@ export const MaintenanceIndicator = ({
   }
 
   const pendingSince = formatPendingSince(maintenance.pendingSince);
+  const handleClick = (event: MouseEvent) => {
+    // The chip also sits in a table row that navigates when clicked.
+    event.stopPropagation();
+    open();
+  };
 
   return (
-    <Tooltip
-      arrow
-      placement="right"
-      title={
-        <Box>
-          <Typography variant="subtitle2">{content.title}</Typography>
-          {content.actions.map(({ description, severity, approvalToken }) => (
-            <Typography
-              key={`${approvalToken}-${description}`}
-              variant="caption"
-              component="p"
-            >
-              {description} · {getMaintenanceImpactLabel(severity)}
-            </Typography>
-          ))}
-          {pendingSince && (
-            <Typography variant="caption" component="p" sx={{ mt: 0.5 }}>
-              {pendingSince}
-            </Typography>
-          )}
-        </Box>
-      }
-    >
-      <Chip
-        size="small"
-        color={content.color}
-        icon={<BuildOutlinedIcon />}
-        label={content.label}
-        data-testid={`${dataTestId ? `${dataTestId}-` : ''}maintenance-indicator`}
-      />
-    </Tooltip>
+    <>
+      <Tooltip
+        arrow
+        placement="right"
+        // The chip keeps its own name; the tooltip only describes it.
+        describeChild
+        title={
+          <Box>
+            <Typography variant="subtitle2">{content.title}</Typography>
+            {content.actions.map(({ description, severity, approvalToken }) => (
+              <Typography
+                key={`${approvalToken}-${description}`}
+                variant="caption"
+                component="p"
+              >
+                {description} · {getMaintenanceImpactLabel(severity)}
+              </Typography>
+            ))}
+            {pendingSince && (
+              <Typography variant="caption" component="p" sx={{ mt: 0.5 }}>
+                {pendingSince}
+              </Typography>
+            )}
+            {canReview && (
+              <Typography variant="caption" component="p" sx={{ mt: 0.5 }}>
+                {Messages.indicator.clickToReview}
+              </Typography>
+            )}
+          </Box>
+        }
+      >
+        <Chip
+          size="small"
+          color={MAINTENANCE_STATE_COLOR[content.state]}
+          icon={<BuildOutlinedIcon />}
+          label={content.label}
+          onClick={canReview ? handleClick : undefined}
+          data-testid={`${dataTestId ? `${dataTestId}-` : ''}maintenance-indicator`}
+        />
+      </Tooltip>
+      {isOpen && (
+        <MaintenanceReviewDialog
+          instance={instance}
+          isOpen={isOpen}
+          closeModal={close}
+        />
+      )}
+    </>
   );
 };

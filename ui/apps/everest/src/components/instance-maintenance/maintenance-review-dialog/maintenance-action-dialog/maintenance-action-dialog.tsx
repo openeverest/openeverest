@@ -60,6 +60,12 @@ const WHEN: Record<MaintenanceActionMode, string> = {
 // The dialog's stack spaces the fields already.
 const STACKED_FIELD_SX = { mt: 0 };
 
+// Keeps the box on the first line when a long instance name wraps the label.
+const ACKNOWLEDGE_SX = {
+  alignItems: 'flex-start',
+  '& .MuiFormControlLabel-label': { pt: 1 },
+};
+
 const DEFAULT_VALUES: MaintenanceActionFormValues = {
   [MaintenanceActionFields.acknowledged]: false,
 };
@@ -127,6 +133,7 @@ export const MaintenanceActionDialog = ({
         {requiresAcknowledgement && (
           <FormControlLabel
             label={Messages.dialog.acknowledge(instanceName)}
+            sx={ACKNOWLEDGE_SX}
             control={
               <CheckboxInput name={MaintenanceActionFields.acknowledged} />
             }

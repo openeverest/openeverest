@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Box, Button, Skeleton, Stack, Tab, Tabs } from '@mui/material';
+import { Alert, Box, Button, Skeleton, Tab, Tabs } from '@mui/material';
 import {
   Link,
   Navigate,
@@ -28,12 +28,11 @@ import { DbInstanceContext } from './dbCluster.context';
 import { useContext, useMemo } from 'react';
 import DbActions from 'components/db-actions/db-actions';
 import { Messages } from './db-cluster-details.messages';
-import { InstanceStatus } from 'components/instance-status';
+import { InstanceStatusWithMaintenance } from 'components/instance-maintenance/instance-status-with-maintenance/instance-status-with-maintenance';
 import { usePlugins } from 'contexts/plugins';
 import type { ClusterDetailTabExtension } from '@openeverest/plugin-sdk';
 import { StatusAlert } from './status-alert';
 import { MaintenanceAlert } from './maintenance-alert';
-import { MaintenanceIndicator } from 'components/instance-maintenance/maintenance-indicator/maintenance-indicator';
 import { MaintenanceReviewButton } from 'components/instance-maintenance/maintenance-review-button/maintenance-review-button';
 import { getInstanceMaintenance } from 'utils/instance-maintenance';
 
@@ -110,13 +109,10 @@ const WithPermissionDetails = ({
               alignItems: 'center',
             }}
           >
-            <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-              <InstanceStatus instance={instance} dataTestId={instanceName} />
-              <MaintenanceIndicator
-                maintenance={maintenance}
-                dataTestId={instanceName}
-              />
-            </Stack>
+            <InstanceStatusWithMaintenance
+              instance={instance}
+              dataTestId={instanceName}
+            />
             <DbActions showStatusActions dbInstance={instance!} />
           </Box>
         </Box>

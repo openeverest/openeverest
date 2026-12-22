@@ -13,7 +13,14 @@
 // limitations under the License.
 
 import { AlertColor, ChipProps } from '@mui/material';
-import { MaintenanceSeverity } from 'shared-types/instance-maintenance.types';
+import {
+  MaintenanceSeverity,
+  MaintenanceState,
+} from 'shared-types/instance-maintenance.types';
+
+// The states shown as maintenance. A failure is not one of them: it is the
+// instance's status and has the status alert.
+export type HeldMaintenanceState = Exclude<MaintenanceState, 'none' | 'failed'>;
 
 export type MaintenanceImpactLevel =
   | (typeof MaintenanceSeverity)[keyof typeof MaintenanceSeverity]
