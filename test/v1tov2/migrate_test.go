@@ -548,13 +548,17 @@ func finalizeAndCheck(ctx context.Context, t *testing.T, tool *framework.Tool, r
 // E2E_RUN=TestMigrateEngines/psmdb-sharded runs that lane alone. The
 // other databases keep running under v1's handover state meanwhile, and
 // adopting one changes nothing of the others, nor anything else in the
-// cluster but the objects of the database adopted.
+// cluster but the objects of the database adopted. After them, a PostgreSQL
+// database nothing writes to, made for the lane, is adopted: without a
+// transaction committed after the handover (#4049).
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrateEngines(t *testing.T) {
 	framework.Lane(t, cfg, laneEngines)
 	ctx := context.Background()
 	tool := migrationTool(t)
+	idle := idlePG()
+	createIdle(ctx, t, idle)
 	switchToV2(ctx, t, tool)
 
 	reports := make(map[string]adopt.Result)
@@ -586,6 +590,11 @@ func TestMigrateEngines(t *testing.T) {
 			framework.AssertUnchanged(ctx, t, before, framework.KeptAll, adoptAllowed(d)...)
 		})
 	}
+	// Then a database nothing writes to, whose adoption mustn't wait for
+	// a transaction to commit.
+	t.Run(idle.Name, func(t *testing.T) { //nolint:paralleltest // adoptions run in turn.
+		checkIdleAdoption(ctx, t, tool, idle)
+	})
 	// Then the restores of v1's backups, each into a database of its own,
 	// deleted once checked: before point-in-time recovery, whose PXC
 	// restore leaves the database down while #97 is open.
