@@ -221,6 +221,7 @@ func TestRollback(t *testing.T) {
 
 		scope := state.AdoptScope(d.Namespace, d.Name)
 		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + state.CreateInstanceStep)}, "adopt", d.Key(), "--yes")
+		require.NoError(t, operatorsSettled(ctx))
 		before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
 		res := run(ctx, t, tool, int(cli.ExitBlocked), nil, "rollback", "--yes", "--break-lock")
 		assert.Contains(t, res.Stderr, "rollback to v1 is not available: adoption started for "+d.Key())
@@ -235,6 +236,49 @@ func TestRollback(t *testing.T) {
 			framework.Allow{Name: state.ManagedBy + "*", Why: "the progress records the lock --break-lock takes"},
 			framework.Allow{Group: "apps", Namespace: d.Namespace, Why: "the provider of the Instance adopt created reconciles the database's workloads"},
 		)
+	})
+}
+
+// operatorsSettled waits until the Percona operators switch installed
+// lead, and the PXC operator has set up its webhook. A new operator
+// waits for the leader Lease of the one it replaced to expire, up to a
+// minute and a half after switch, and only then does the PXC operator
+// take over the Service percona-xtradb-cluster-operator the provider's
+// chart created: it sets the Service's owner and selector. That is the
+// operator settling, which a snapshot taken before it would put down to
+// whatever ran next.
+func operatorsSettled(ctx context.Context) error {
+	return framework.Eventually(ctx, 5*time.Minute, 5*time.Second, "the Percona operators to lead", func() error {
+		leases := &unstructured.UnstructuredList{}
+		leases.SetAPIVersion("coordination.k8s.io/v1")
+		leases.SetKind("LeaseList")
+		if err := cluster.Client.List(ctx, leases, client.InNamespace(framework.SystemNamespace)); err != nil {
+			return err
+		}
+		for _, l := range leases.Items {
+			if !strings.HasSuffix(l.GetName(), ".percona.com") {
+				continue
+			}
+			holder, _, _ := unstructured.NestedString(l.Object, "spec", "holderIdentity")
+			pod := &corev1.Pod{}
+			name, _, _ := strings.Cut(holder, "_")
+			err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: name}, pod)
+			if err != nil {
+				return fmt.Errorf("the Lease %s is held by %q: %w", l.GetName(), holder, err)
+			}
+			if pod.DeletionTimestamp != nil {
+				return fmt.Errorf("the Lease %s is held by %q, which is deleted", l.GetName(), holder)
+			}
+		}
+		svc := &corev1.Service{}
+		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: "percona-xtradb-cluster-operator"}, svc)
+		if client.IgnoreNotFound(err) != nil {
+			return err
+		}
+		if err == nil && len(svc.OwnerReferences) == 0 {
+			return errors.New("the PXC operator hasn't set up its webhook Service yet")
+		}
+		return nil
 	})
 }
 
