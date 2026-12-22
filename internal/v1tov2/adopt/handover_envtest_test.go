@@ -17,6 +17,8 @@ package adopt
 import (
 	"bytes"
 	"context"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -25,7 +27,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
@@ -40,21 +41,164 @@ func TestMain(m *testing.M) {
 	kubetest.Main(m)
 }
 
-var pxcGVK = schema.GroupVersionKind{Group: "pxc.percona.com", Version: "v1", Kind: "PerconaXtraDBCluster"} //nolint:gochecknoglobals // a constant GVK.
-
 // v1Manager is the field manager of v1's writes to the custom resource.
 const v1Manager = "everest-operator"
 
-// TestHandoverRollsOnce checks, on a real API server, that adoption
-// changes the spec of the custom resource once, in the provider's first
-// apply, whether the handover or the provider sets the controller first:
+// adoptionCase is a v1 cluster of an engine, and what its provider renders
+// for an unmonitored Instance: PMM goes, as do v1's backup fields the
+// Instance doesn't have.
+type adoptionCase struct {
+	name     string
+	engine   string
+	provider string
+	strip    []string
+	// v1 is the spec v1 left; rendered, the spec the provider applies,
+	// given label, which changes the spec in each apply that changes it.
+	v1       map[string]any
+	rendered func(label string) map[string]any
+	// check checks the spec the provider's apply left.
+	check func(t *testing.T, spec map[string]any)
+}
+
+func s3(bucket string) map[string]any {
+	return map[string]any{"type": "s3", "s3": map[string]any{"bucket": bucket, "credentialsSecret": "s3", "region": "us-east-1"}}
+}
+
+// adoptionCases are a cluster of each engine, as v1 leaves them, with
+// the CRDs of the operators v2 runs.
+func adoptionCases() []adoptionCase {
+	pxc := func(name string, pitr map[string]any) adoptionCase {
+		return adoptionCase{
+			name: name, engine: "pxc", provider: "percona-xtradb-cluster",
+			strip: []string{"/spec/backup/storages/s3-main-pitr", "/spec/backup/schedule"},
+			v1: map[string]any{
+				"crVersion": "1.19.1", "secretsName": "orders-secrets",
+				"pmm": map[string]any{"enabled": true, "image": "percona/pmm-client:3", "serverHost": "pmm"},
+				"backup": map[string]any{
+					"image":    "percona/percona-xtrabackup:8.0",
+					"pitr":     map[string]any{"enabled": true, "storageName": "s3-main-pitr"},
+					"storages": map[string]any{"s3-main": s3("b/orders"), "s3-main-pitr": s3("b/orders/pitr")},
+					"schedule": []any{map[string]any{"name": "daily", "schedule": "0 0 * * *", "storageName": "s3-main"}},
+				},
+			},
+			rendered: func(label string) map[string]any {
+				return map[string]any{
+					"crVersion": label,
+					"backup": map[string]any{
+						"image": "percona/percona-xtrabackup:8.0", "pitr": pitr,
+						"storages": map[string]any{"s3-main": s3("b/orders")},
+					},
+				}
+			},
+			check: func(t *testing.T, spec map[string]any) {
+				t.Helper()
+				assert.NotContains(t, spec, "pmm", "PMM is off")
+				storages, _, _ := unstructured.NestedMap(spec, "backup", "storages")
+				assert.Equal(t, []string{"s3-main"}, slices.Sorted(maps.Keys(storages)), "v1's PITR storage is gone")
+				_, has, _ := unstructured.NestedFieldNoCopy(spec, "backup", "schedule")
+				assert.False(t, has, "v1's schedule is gone")
+				got, _, _ := unstructured.NestedMap(spec, "backup", "pitr")
+				assert.Equal(t, pitr, got, "the PITR is the provider's")
+			},
+		}
+	}
+	return []adoptionCase{
+		pxc("pxc, PITR on, on the provider's storage", map[string]any{"enabled": true, "storageName": "s3-main"}),
+		pxc("pxc, PITR off", map[string]any{"enabled": false}),
+		{
+			name: "psmdb", engine: "psmdb", provider: "percona-server-mongodb",
+			strip: []string{"/spec/backup/storages/s3-old", "/spec/backup/tasks", "/spec/backup/pitr/enabled"},
+			v1: map[string]any{
+				"image": "percona/percona-server-mongodb:7.0", "crVersion": "1.19.0",
+				"secrets": map[string]any{"users": "orders-secrets"},
+				"pmm":     map[string]any{"enabled": true, "image": "percona/pmm-client:3", "serverHost": "pmm"},
+				"backup": map[string]any{
+					"enabled": true, "image": "percona/percona-backup-mongodb:2",
+					"storages": map[string]any{"s3-main": s3("b/orders"), "s3-old": s3("b/old")},
+					"tasks":    []any{map[string]any{"name": "daily", "enabled": true, "schedule": "0 0 * * *", "storageName": "s3-main"}},
+					"pitr":     map[string]any{"enabled": true},
+				},
+			},
+			// The PSMDB provider renders a PMM block, without enabled.
+			rendered: func(label string) map[string]any {
+				return map[string]any{
+					"image": "percona/percona-server-mongodb:7.0", "crVersion": label,
+					"pmm": map[string]any{"image": ""},
+					"backup": map[string]any{
+						"enabled": true, "image": "percona/percona-backup-mongodb:2",
+						"storages": map[string]any{"s3-main": s3("b/orders")},
+					},
+				}
+			},
+			check: func(t *testing.T, spec map[string]any) {
+				t.Helper()
+				pmm, _, _ := unstructured.NestedMap(spec, "pmm")
+				assert.Equal(t, map[string]any{"image": ""}, pmm, "PMM is the provider's: off")
+				storages, _, _ := unstructured.NestedMap(spec, "backup", "storages")
+				assert.Equal(t, []string{"s3-main"}, slices.Sorted(maps.Keys(storages)), "v1's other storage is gone")
+				_, has, _ := unstructured.NestedFieldNoCopy(spec, "backup", "tasks")
+				assert.False(t, has, "v1's tasks are gone")
+				_, has, _ = unstructured.NestedFieldNoCopy(spec, "backup", "pitr", "enabled")
+				assert.False(t, has, "v1's PITR is gone")
+			},
+		},
+		{
+			name: "postgresql", engine: "postgresql", provider: "percona-postgresql",
+			v1: map[string]any{
+				"crVersion": "2.8.0", "image": "percona/percona-postgresql:16", "postgresVersion": int64(16),
+				"instances": []any{pgInstance()},
+				"backups":   pgBackups(),
+				"pmm": map[string]any{ //nolint:gosec // a Secret's name.
+					"enabled": true, "image": "percona/pmm-client:3", "secret": "orders-pmm-secret",
+					"serverHost": "pmm", "querySource": "pgstatmonitor",
+				},
+			},
+			// The PG provider renders no PMM block.
+			rendered: func(label string) map[string]any {
+				return map[string]any{
+					"crVersion": label, "image": "percona/percona-postgresql:16", "postgresVersion": int64(16),
+					"instances": []any{pgInstance()}, "backups": pgBackups(),
+				}
+			},
+			check: func(t *testing.T, spec map[string]any) {
+				t.Helper()
+				assert.NotContains(t, spec, "pmm", "PMM is off, whole: the CRD requires enabled of a PMM block")
+			},
+		},
+	}
+}
+
+func pgInstance() map[string]any {
+	return map[string]any{
+		"name": "instance1", "replicas": int64(1),
+		"dataVolumeClaimSpec": map[string]any{
+			"accessModes": []any{"ReadWriteOnce"},
+			"resources":   map[string]any{"requests": map[string]any{"storage": "1Gi"}},
+		},
+	}
+}
+
+func pgBackups() map[string]any {
+	return map[string]any{"pgbackrest": map[string]any{
+		"image": "percona/percona-pgbackrest:2",
+		"repos": []any{map[string]any{"name": "repo1", "volume": map[string]any{"volumeClaimSpec": map[string]any{
+			"accessModes": []any{"ReadWriteOnce"},
+			"resources":   map[string]any{"requests": map[string]any{"storage": "1Gi"}},
+		}}}},
+	}}
+}
+
+// TestHandoverRollsOnce checks, on a real API server with the CRDs of the
+// operators v2 runs, that adoption changes the spec of the custom resource
+// of each engine once, in the provider's first apply, which the API server
+// accepts, whether the handover or the provider sets the controller first:
 // the operator then rolls the pods once. The v1 fields v2 doesn't render
-// (a storage, the schedule, PMM, and PXC's PITR on the storage that goes)
-// leave in that apply.
+// leave in that apply, PMM whole. The handover time is the server's, and
+// doesn't move as the provider applies again.
 func TestHandoverRollsOnce(t *testing.T) {
 	t.Parallel()
 	cfg := kubetest.Config(t)
-	_, err := envtest.InstallCRDs(cfg, envtest.CRDInstallOptions{Paths: []string{"testdata/pxc-crd.yaml"}})
+	_, err := envtest.InstallCRDs(cfg, envtest.CRDInstallOptions{Paths: []string{"testdata"}})
 	require.NoError(t, err)
 	c := kubetest.Client(t, cfg)
 
@@ -65,19 +209,12 @@ func TestHandoverRollsOnce(t *testing.T) {
 		{name: "the handover sets the controller first"},
 		{name: "the provider sets the controller first", providerFirst: true},
 	} {
-		for _, pitr := range []struct {
-			name string
-			// rendered is the PITR the provider renders.
-			rendered map[string]any
-		}{
-			{name: "PITR on, on the provider's storage", rendered: map[string]any{"enabled": true, "storageName": "s3-main"}},
-			{name: "PITR off", rendered: map[string]any{"enabled": false}},
-		} {
-			t.Run(order.name+", "+pitr.name, func(t *testing.T) {
+		for _, tc := range adoptionCases() {
+			t.Run(tc.name+", "+order.name, func(t *testing.T) {
 				t.Parallel()
 				ctx := t.Context()
 				ns := kubetest.Namespace(t, c)
-				d, ref := pxcAdoption(ctx, t, c, ns)
+				d, ref := clusterAdoption(ctx, t, c, ns, tc)
 				var out bytes.Buffer
 				store := state.NewStore(c, ns)
 				_, err := store.Update(ctx, func(p *state.Progress) error {
@@ -87,16 +224,34 @@ func TestHandoverRollsOnce(t *testing.T) {
 				require.NoError(t, err)
 				sc := &steps.Context{Client: c, Progress: store, Out: steps.NewPrinter(&out, false, nil)}
 				a := &adoption{db: d, opts: testOptions(), res: &Result{}}
+				gvk, err := d.crGVK()
+				require.NoError(t, err)
+				get := func() *unstructured.Unstructured {
+					cr, err := kube.Get(ctx, c, gvk, ns, "orders")
+					require.NoError(t, err)
+					return cr
+				}
 
-				before := generation(ctx, t, c, ns)
+				before := get().GetGeneration()
 				require.NoError(t, a.giveV1Fields(ctx, sc))
-				assert.Equal(t, before, generation(ctx, t, c, ns), "giving the fields to the provider changes no spec")
-				assert.Contains(t, out.String(), "give /spec/pmm/enabled (set to false: the database isn't monitored under v2) to provider-percona-xtradb-cluster")
+				assert.Equal(t, before, get().GetGeneration(), "giving the fields to the provider changes no spec")
+				assert.Contains(t, out.String(), "give /spec/pmm to provider-"+tc.provider)
 
 				in := instanceStandIn(ctx, t, c, ns)
-				apply := func() { providerApply(ctx, t, c, ns, in, pitr.rendered, "v2") }
+				apply := func(label string) {
+					t.Helper()
+					obj := &unstructured.Unstructured{Object: map[string]any{"spec": tc.rendered(label)}}
+					obj.SetGroupVersionKind(gvk)
+					obj.SetNamespace(ns)
+					obj.SetName("orders")
+					obj.SetOwnerReferences([]metav1.OwnerReference{controllerRef(in)})
+					require.NoError(t, c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj),
+						client.FieldOwner(providerFieldManager(d)), client.ForceOwnership,
+					), "the API server accepts the provider's apply",
+					)
+				}
 				if order.providerFirst {
-					apply()
+					apply("v2")
 				}
 				at, err := a.handOver(ctx, sc, in, ref)
 				require.NoError(t, err)
@@ -106,25 +261,21 @@ func TestHandoverRollsOnce(t *testing.T) {
 				if order.providerFirst {
 					assert.Contains(t, out.String(), "is controlled by the Instance already")
 					assert.True(t, at.IsZero(), "no handover patch")
-					assert.True(t, recorded.Equal(&metav1.Time{Time: in.GetCreationTimestamp().Time}), "the Instance's creation, which is no later than the provider's takeover")
+					assert.True(t, recorded.Equal(&metav1.Time{Time: in.GetCreationTimestamp().Time}),
+						"the Instance's creation, which is no later than the provider's takeover",
+					)
 				} else {
 					assert.False(t, at.IsZero(), "the handover time is the server's")
-					assert.Equal(t, before, generation(ctx, t, c, ns), "the handover changes no spec")
-					apply()
+					assert.Equal(t, before, get().GetGeneration(), "the handover changes no spec")
+					apply("v2")
 				}
-				apply() // The provider's next apply changes nothing.
+				apply("v2") // The provider's next apply changes nothing.
 
-				cr := pxc(ctx, t, c, ns)
+				cr := get()
 				assert.Equal(t, before+1, cr.GetGeneration(), "the spec changes once: the pods roll once")
-				_, has, _ := unstructured.NestedFieldNoCopy(cr.Object, "spec", "pmm", "enabled")
-				assert.False(t, has, "PMM is off")
-				storages, _, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "storages")
-				assert.Equal(t, []string{"s3-main"}, keys(storages), "v1's PITR storage is gone")
-				_, has, _ = unstructured.NestedFieldNoCopy(cr.Object, "spec", "backup", "schedule")
-				assert.False(t, has, "v1's schedule is gone")
-				got, _, _ := unstructured.NestedMap(cr.Object, "spec", "backup", "pitr")
-				assert.Equal(t, pitr.rendered, got, "the PITR is the provider's")
-				paths, _ := d.v1Fields(cr)
+				spec, _, _ := unstructured.NestedMap(cr.Object, "spec")
+				tc.check(t, spec)
+				paths := d.v1Fields(cr)
 				assert.Empty(t, paths, "no v1 field is left to remove")
 				owner := metav1.GetControllerOf(cr)
 				require.NotNil(t, owner)
@@ -134,7 +285,7 @@ func TestHandoverRollsOnce(t *testing.T) {
 				// later: the server moves the provider's managed fields'
 				// time, not the handover's.
 				time.Sleep(1100 * time.Millisecond)
-				providerApply(ctx, t, c, ns, in, pitr.rendered, "v2-again")
+				apply("v2-again")
 				again, err := a.handOver(ctx, sc, in, ref)
 				require.NoError(t, err)
 				assert.False(t, again.After(at), "the handover time doesn't move")
@@ -145,43 +296,30 @@ func TestHandoverRollsOnce(t *testing.T) {
 	}
 }
 
-// pxcAdoption creates v1's PXC cluster orders in ns, monitored and with
-// PITR on its own storage, and returns its adoption by an unmonitored
-// Instance, and its handover reference.
-func pxcAdoption(ctx context.Context, t *testing.T, c client.Client, ns string) (*Database, kube.ObjRef) {
+// clusterAdoption creates tc's v1 cluster orders in ns, and returns its
+// adoption by an unmonitored Instance, and its handover reference.
+func clusterAdoption(ctx context.Context, t *testing.T, c client.Client, ns string, tc adoptionCase) (*Database, kube.ObjRef) {
 	t.Helper()
-	storage := func(bucket string) map[string]any {
-		return map[string]any{"type": "s3", "s3": map[string]any{"bucket": bucket}}
-	}
-	cr := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
-		"pxc": map[string]any{"labels": map[string]any{"v1": "yes"}},
-		"pmm": map[string]any{"enabled": true, "image": "percona/pmm-client:3", "serverHost": "pmm"},
-		"backup": map[string]any{
-			"pitr":     map[string]any{"enabled": true, "storageName": "s3-main-pitr"},
-			"storages": map[string]any{"s3-main": storage("b/orders"), "s3-main-pitr": storage("b/orders/pitr")},
-			"schedule": []any{map[string]any{"name": "daily", "schedule": "0 0 * * *", "storageName": "s3-main"}},
-		},
-	}}}
-	cr.SetGroupVersionKind(pxcGVK)
-	cr.SetNamespace(ns)
-	cr.SetName("orders")
-	require.NoError(t, c.Create(ctx, cr, client.FieldOwner(v1Manager)))
-
 	in := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
-		"providerRef": map[string]any{"name": "percona-xtradb-cluster"},
+		"providerRef": map[string]any{"name": tc.provider},
 	}}}
 	in.SetGroupVersionKind(InstanceGVK())
 	in.SetNamespace(ns)
 	in.SetName("orders")
-	ref := kube.ObjRef{APIVersion: pxcGVK.GroupVersion().String(), Kind: pxcGVK.Kind, Namespace: ns, Name: "orders", UID: cr.GetUID()}
-	return &Database{
-		Plan: planfile.DatabasePlan{
-			Namespace: ns, Name: "orders", Engine: "pxc",
-			Handover:   []kube.ObjRef{ref},
-			StripPaths: []string{"/spec/backup/storages/s3-main-pitr", "/spec/backup/schedule"},
-		},
+	d := &Database{
+		Plan:     planfile.DatabasePlan{Namespace: ns, Name: "orders", Engine: tc.engine, StripPaths: tc.strip},
 		Instance: in,
-	}, ref
+	}
+	gvk, err := d.crGVK()
+	require.NoError(t, err)
+	cr := &unstructured.Unstructured{Object: map[string]any{"spec": tc.v1}}
+	cr.SetGroupVersionKind(gvk)
+	cr.SetNamespace(ns)
+	cr.SetName("orders")
+	require.NoError(t, c.Create(ctx, cr, client.FieldOwner(v1Manager)))
+	ref := kube.ObjRef{APIVersion: gvk.GroupVersion().String(), Kind: gvk.Kind, Namespace: ns, Name: "orders", UID: cr.GetUID()}
+	d.Plan.Handover = []kube.ObjRef{ref}
+	return d, ref
 }
 
 // instanceStandIn returns an object to make the controller of the custom
@@ -198,47 +336,6 @@ func instanceStandIn(ctx context.Context, t *testing.T, c client.Client, ns stri
 	in.SetUID(cm.GetUID())
 	in.SetCreationTimestamp(cm.GetCreationTimestamp())
 	return in
-}
-
-// providerApply applies what the PXC provider renders for the Instance in:
-// its controller reference, its labels, its storage and pitr, and no PMM.
-func providerApply(ctx context.Context, t *testing.T, c client.Client, ns string, in *unstructured.Unstructured, pitr map[string]any, label string) {
-	t.Helper()
-	ref := controllerRef(in)
-	obj := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
-		"pxc": map[string]any{"labels": map[string]any{"app.kubernetes.io/managed-by": label}},
-		"backup": map[string]any{
-			"pitr":     pitr,
-			"storages": map[string]any{"s3-main": map[string]any{"type": "s3", "s3": map[string]any{"bucket": "b/orders"}}},
-		},
-	}}}
-	obj.SetGroupVersionKind(pxcGVK)
-	obj.SetNamespace(ns)
-	obj.SetName("orders")
-	obj.SetOwnerReferences([]metav1.OwnerReference{ref})
-	require.NoError(t, c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj),
-		client.FieldOwner("provider-percona-xtradb-cluster"), client.ForceOwnership,
-	))
-}
-
-func pxc(ctx context.Context, t *testing.T, c client.Client, ns string) *unstructured.Unstructured {
-	t.Helper()
-	cr, err := kube.Get(ctx, c, pxcGVK, ns, "orders")
-	require.NoError(t, err)
-	return cr
-}
-
-func generation(ctx context.Context, t *testing.T, c client.Client, ns string) int64 {
-	t.Helper()
-	return pxc(ctx, t, c, ns).GetGeneration()
-}
-
-func keys(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
 }
 
 func TestGiveFields(t *testing.T) {

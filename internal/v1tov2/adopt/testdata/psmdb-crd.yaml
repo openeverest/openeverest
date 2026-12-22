@@ -1,0 +1,799 @@
+# The PerconaServerMongoDB CRD of percona-server-mongodb-operator v1.22.0, cut by the command below to the spec
+# fields the adoption tests apply, without descriptions: every schema kept is
+# the operator's own, its required fields and validation rules included.
+#
+#   yq 'select(.spec.names.kind == "PerconaServerMongoDB") | .spec.versions |= map(select(.storage)) | .spec.versions[0].schema.openAPIV3Schema.properties.spec.properties |= with_entries(select(.key | test("^(pmm|backup|image|crVersion|secrets)$"))) | .spec.versions[0].schema.openAPIV3Schema.properties.spec.required |= ((. // []) | map(select(test("^(pmm|backup|image|crVersion|secrets)$")))) | del(.spec.versions[0].additionalPrinterColumns) | del(.metadata.annotations) | del(.metadata.labels) | del(.. | .description?)' deploy/crd.yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: perconaservermongodbs.psmdb.percona.com
+spec:
+  group: psmdb.percona.com
+  names:
+    kind: PerconaServerMongoDB
+    listKind: PerconaServerMongoDBList
+    plural: perconaservermongodbs
+    shortNames:
+      - psmdb
+    singular: perconaservermongodb
+  scope: Namespaced
+  versions:
+    - name: v1
+      schema:
+        openAPIV3Schema:
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              properties:
+                backup:
+                  properties:
+                    annotations:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    configuration:
+                      properties:
+                        backupOptions:
+                          properties:
+                            numParallelCollections:
+                              type: integer
+                            oplogSpanMin:
+                              type: number
+                            priority:
+                              additionalProperties:
+                                type: number
+                              type: object
+                            timeouts:
+                              properties:
+                                startingStatus:
+                                  format: int32
+                                  type: integer
+                              type: object
+                          required:
+                            - oplogSpanMin
+                          type: object
+                        restoreOptions:
+                          properties:
+                            batchSize:
+                              type: integer
+                            downloadChunkMb:
+                              type: integer
+                            maxDownloadBufferMb:
+                              type: integer
+                            mongodLocation:
+                              type: string
+                            mongodLocationMap:
+                              additionalProperties:
+                                type: string
+                              type: object
+                            numDownloadWorkers:
+                              type: integer
+                            numInsertionWorkers:
+                              type: integer
+                            numParallelCollections:
+                              type: integer
+                          type: object
+                      type: object
+                    containerSecurityContext:
+                      properties:
+                        allowPrivilegeEscalation:
+                          type: boolean
+                        appArmorProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        capabilities:
+                          properties:
+                            add:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            drop:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        privileged:
+                          type: boolean
+                        procMount:
+                          type: string
+                        readOnlyRootFilesystem:
+                          type: boolean
+                        runAsGroup:
+                          format: int64
+                          type: integer
+                        runAsNonRoot:
+                          type: boolean
+                        runAsUser:
+                          format: int64
+                          type: integer
+                        seLinuxOptions:
+                          properties:
+                            level:
+                              type: string
+                            role:
+                              type: string
+                            type:
+                              type: string
+                            user:
+                              type: string
+                          type: object
+                        seccompProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        windowsOptions:
+                          properties:
+                            gmsaCredentialSpec:
+                              type: string
+                            gmsaCredentialSpecName:
+                              type: string
+                            hostProcess:
+                              type: boolean
+                            runAsUserName:
+                              type: string
+                          type: object
+                      type: object
+                    enabled:
+                      type: boolean
+                    hookScript:
+                      properties:
+                        configMapRef:
+                          properties:
+                            name:
+                              type: string
+                          type: object
+                        script:
+                          type: string
+                      type: object
+                    image:
+                      type: string
+                    labels:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    pitr:
+                      properties:
+                        compressionLevel:
+                          type: integer
+                        compressionType:
+                          type: string
+                        enabled:
+                          type: boolean
+                        oplogOnly:
+                          type: boolean
+                        oplogSpanMin:
+                          type: number
+                      type: object
+                    podSecurityContext:
+                      properties:
+                        appArmorProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        fsGroup:
+                          format: int64
+                          type: integer
+                        fsGroupChangePolicy:
+                          type: string
+                        runAsGroup:
+                          format: int64
+                          type: integer
+                        runAsNonRoot:
+                          type: boolean
+                        runAsUser:
+                          format: int64
+                          type: integer
+                        seLinuxChangePolicy:
+                          type: string
+                        seLinuxOptions:
+                          properties:
+                            level:
+                              type: string
+                            role:
+                              type: string
+                            type:
+                              type: string
+                            user:
+                              type: string
+                          type: object
+                        seccompProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        supplementalGroups:
+                          items:
+                            format: int64
+                            type: integer
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        supplementalGroupsPolicy:
+                          type: string
+                        sysctls:
+                          items:
+                            properties:
+                              name:
+                                type: string
+                              value:
+                                type: string
+                            required:
+                              - name
+                              - value
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        windowsOptions:
+                          properties:
+                            gmsaCredentialSpec:
+                              type: string
+                            gmsaCredentialSpecName:
+                              type: string
+                            hostProcess:
+                              type: boolean
+                            runAsUserName:
+                              type: string
+                          type: object
+                      type: object
+                    resources:
+                      properties:
+                        claims:
+                          items:
+                            properties:
+                              name:
+                                type: string
+                              request:
+                                type: string
+                            required:
+                              - name
+                            type: object
+                          type: array
+                          x-kubernetes-list-map-keys:
+                            - name
+                          x-kubernetes-list-type: map
+                        limits:
+                          additionalProperties:
+                            anyOf:
+                              - type: integer
+                              - type: string
+                            pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                            x-kubernetes-int-or-string: true
+                          type: object
+                        requests:
+                          additionalProperties:
+                            anyOf:
+                              - type: integer
+                              - type: string
+                            pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                            x-kubernetes-int-or-string: true
+                          type: object
+                      type: object
+                    runtimeClassName:
+                      type: string
+                    serviceAccountName:
+                      type: string
+                    startingDeadlineSeconds:
+                      default: 120
+                      format: int64
+                      minimum: 1
+                      type: integer
+                    storages:
+                      additionalProperties:
+                        properties:
+                          azure:
+                            properties:
+                              container:
+                                type: string
+                              credentialsSecret:
+                                type: string
+                              endpointUrl:
+                                type: string
+                              prefix:
+                                type: string
+                            required:
+                              - credentialsSecret
+                            type: object
+                          filesystem:
+                            properties:
+                              path:
+                                type: string
+                            required:
+                              - path
+                            type: object
+                          gcs:
+                            properties:
+                              bucket:
+                                type: string
+                              chunkSize:
+                                type: integer
+                              credentialsSecret:
+                                type: string
+                              prefix:
+                                type: string
+                              retryer:
+                                properties:
+                                  backoffInitial:
+                                    format: int64
+                                    type: integer
+                                  backoffMax:
+                                    format: int64
+                                    type: integer
+                                  backoffMultiplier:
+                                    type: number
+                                required:
+                                  - backoffInitial
+                                  - backoffMax
+                                  - backoffMultiplier
+                                type: object
+                            required:
+                              - bucket
+                              - credentialsSecret
+                            type: object
+                          main:
+                            type: boolean
+                          minio:
+                            properties:
+                              bucket:
+                                type: string
+                              caBundle:
+                                properties:
+                                  key:
+                                    type: string
+                                  name:
+                                    default: ""
+                                    type: string
+                                  optional:
+                                    type: boolean
+                                required:
+                                  - key
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              credentialsSecret:
+                                type: string
+                              debugTrace:
+                                type: boolean
+                              endpointUrl:
+                                type: string
+                              forcePathStyle:
+                                type: boolean
+                              insecureSkipTLSVerify:
+                                type: boolean
+                              partSize:
+                                format: int64
+                                type: integer
+                              prefix:
+                                type: string
+                              region:
+                                type: string
+                              retryer:
+                                properties:
+                                  numMaxRetries:
+                                    type: integer
+                                required:
+                                  - numMaxRetries
+                                type: object
+                              secure:
+                                type: boolean
+                            type: object
+                          s3:
+                            properties:
+                              bucket:
+                                type: string
+                              credentialsSecret:
+                                type: string
+                              debugLogLevels:
+                                type: string
+                              endpointUrl:
+                                type: string
+                              forcePathStyle:
+                                type: boolean
+                              insecureSkipTLSVerify:
+                                type: boolean
+                              maxUploadParts:
+                                format: int32
+                                type: integer
+                              prefix:
+                                type: string
+                              region:
+                                type: string
+                              retryer:
+                                properties:
+                                  maxRetryDelay:
+                                    type: string
+                                  minRetryDelay:
+                                    type: string
+                                  numMaxRetries:
+                                    type: integer
+                                type: object
+                              serverSideEncryption:
+                                properties:
+                                  kmsKeyID:
+                                    type: string
+                                  sseAlgorithm:
+                                    type: string
+                                  sseCustomerAlgorithm:
+                                    type: string
+                                  sseCustomerKey:
+                                    type: string
+                                type: object
+                              storageClass:
+                                type: string
+                              uploadPartSize:
+                                type: integer
+                            required:
+                              - bucket
+                            type: object
+                          type:
+                            type: string
+                        required:
+                          - type
+                        type: object
+                      type: object
+                    tasks:
+                      items:
+                        properties:
+                          compressionLevel:
+                            type: integer
+                          compressionType:
+                            type: string
+                          enabled:
+                            type: boolean
+                          keep:
+                            type: integer
+                          name:
+                            type: string
+                          retention:
+                            properties:
+                              count:
+                                minimum: 0
+                                type: integer
+                              deleteFromStorage:
+                                default: true
+                                type: boolean
+                              type:
+                                enum:
+                                  - count
+                                type: string
+                            required:
+                              - deleteFromStorage
+                              - type
+                            type: object
+                          schedule:
+                            type: string
+                          storageName:
+                            type: string
+                          type:
+                            enum:
+                              - logical
+                              - physical
+                              - incremental
+                              - incremental-base
+                            type: string
+                        required:
+                          - enabled
+                          - name
+                        type: object
+                      type: array
+                    volumeMounts:
+                      items:
+                        properties:
+                          mountPath:
+                            type: string
+                          mountPropagation:
+                            type: string
+                          name:
+                            type: string
+                          readOnly:
+                            type: boolean
+                          recursiveReadOnly:
+                            type: string
+                          subPath:
+                            type: string
+                          subPathExpr:
+                            type: string
+                        required:
+                          - mountPath
+                          - name
+                        type: object
+                      type: array
+                  required:
+                    - enabled
+                    - image
+                  type: object
+                crVersion:
+                  type: string
+                image:
+                  type: string
+                pmm:
+                  properties:
+                    containerSecurityContext:
+                      properties:
+                        allowPrivilegeEscalation:
+                          type: boolean
+                        appArmorProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        capabilities:
+                          properties:
+                            add:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            drop:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        privileged:
+                          type: boolean
+                        procMount:
+                          type: string
+                        readOnlyRootFilesystem:
+                          type: boolean
+                        runAsGroup:
+                          format: int64
+                          type: integer
+                        runAsNonRoot:
+                          type: boolean
+                        runAsUser:
+                          format: int64
+                          type: integer
+                        seLinuxOptions:
+                          properties:
+                            level:
+                              type: string
+                            role:
+                              type: string
+                            type:
+                              type: string
+                            user:
+                              type: string
+                          type: object
+                        seccompProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        windowsOptions:
+                          properties:
+                            gmsaCredentialSpec:
+                              type: string
+                            gmsaCredentialSpecName:
+                              type: string
+                            hostProcess:
+                              type: boolean
+                            runAsUserName:
+                              type: string
+                          type: object
+                      type: object
+                    customClusterName:
+                      type: string
+                    enabled:
+                      type: boolean
+                    image:
+                      type: string
+                    mongodParams:
+                      type: string
+                    mongosParams:
+                      type: string
+                    resources:
+                      properties:
+                        claims:
+                          items:
+                            properties:
+                              name:
+                                type: string
+                              request:
+                                type: string
+                            required:
+                              - name
+                            type: object
+                          type: array
+                          x-kubernetes-list-map-keys:
+                            - name
+                          x-kubernetes-list-type: map
+                        limits:
+                          additionalProperties:
+                            anyOf:
+                              - type: integer
+                              - type: string
+                            pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                            x-kubernetes-int-or-string: true
+                          type: object
+                        requests:
+                          additionalProperties:
+                            anyOf:
+                              - type: integer
+                              - type: string
+                            pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                            x-kubernetes-int-or-string: true
+                          type: object
+                      type: object
+                    serverHost:
+                      type: string
+                  required:
+                    - image
+                  type: object
+                secrets:
+                  properties:
+                    encryptionKey:
+                      type: string
+                    keyFile:
+                      type: string
+                    ldapSecret:
+                      type: string
+                    sse:
+                      type: string
+                    ssl:
+                      type: string
+                    sslInternal:
+                      type: string
+                    users:
+                      type: string
+                    vault:
+                      type: string
+                  type: object
+              required:
+                - image
+              type: object
+            status:
+              properties:
+                backupConfigHash:
+                  type: string
+                backupImage:
+                  type: string
+                backupVersion:
+                  type: string
+                conditions:
+                  items:
+                    properties:
+                      lastTransitionTime:
+                        format: date-time
+                        type: string
+                      message:
+                        type: string
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                      type:
+                        type: string
+                    required:
+                      - status
+                      - type
+                    type: object
+                  type: array
+                host:
+                  type: string
+                message:
+                  type: string
+                mongoImage:
+                  type: string
+                mongoVersion:
+                  type: string
+                mongos:
+                  properties:
+                    message:
+                      type: string
+                    ready:
+                      type: integer
+                    size:
+                      type: integer
+                    status:
+                      type: string
+                  required:
+                    - ready
+                    - size
+                  type: object
+                observedGeneration:
+                  format: int64
+                  type: integer
+                pmmStatus:
+                  type: string
+                pmmVersion:
+                  type: string
+                ready:
+                  format: int32
+                  type: integer
+                replsets:
+                  additionalProperties:
+                    properties:
+                      added_as_shard:
+                        type: boolean
+                      clusterRole:
+                        type: string
+                      initialized:
+                        type: boolean
+                      members:
+                        additionalProperties:
+                          properties:
+                            name:
+                              type: string
+                            state:
+                              type: integer
+                            stateStr:
+                              type: string
+                          type: object
+                        type: object
+                      message:
+                        type: string
+                      ready:
+                        format: int32
+                        type: integer
+                      size:
+                        format: int32
+                        type: integer
+                      status:
+                        type: string
+                    required:
+                      - ready
+                      - size
+                    type: object
+                  type: object
+                size:
+                  format: int32
+                  type: integer
+                state:
+                  type: string
+                storageAutoscaling:
+                  additionalProperties:
+                    properties:
+                      currentSize:
+                        type: string
+                      lastError:
+                        type: string
+                      lastResizeTime:
+                        format: date-time
+                        type: string
+                      resizeCount:
+                        format: int32
+                        type: integer
+                    type: object
+                  type: object
+              required:
+                - ready
+                - size
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}

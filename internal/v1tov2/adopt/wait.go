@@ -16,7 +16,9 @@ package adopt
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -45,7 +47,7 @@ const crReady = "ready"
 // that it doesn't control an object it applies fails the wait: the tool
 // never hands an object over by itself.
 func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
-	var notControlledSince time.Time
+	notControlled, rejected := &since{}, &since{}
 	stable := 0
 	what := fmt.Sprintf("the provider to take %s over", a.db.Key())
 	return steps.WaitFor(ctx, sc, what, a.opts.Timeout, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
@@ -58,25 +60,14 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 			return false, "read the Instance: " + err.Error(), nil //nolint:nilerr // read again at the next poll.
 		}
 		conds := instanceConditions(in)
-		if c := meta.FindStatusCondition(conds, corev1alpha1.ConditionSynced); c != nil &&
-			c.Status == metav1.ConditionFalse && c.Reason == corev1alpha1.ReasonResourceNotControlled {
-			if notControlledSince.IsZero() {
-				notControlledSince = time.Now()
-			}
-			if time.Since(notControlledSince) > a.opts.NotControlledGrace {
-				return false, "", steps.StopWaiting(fmt.Errorf("%w: %s. The tool hands over only the objects the plan lists; "+
-					"make the Instance the controller of that object only if it is the database's, then run adopt again",
-					errNotControlled, c.Message,
-				))
-			}
-		} else {
-			notControlledSince = time.Time{}
-		}
 		ready, readyWord := instanceReady(in, conds)
 		cr, err := a.db.cr(ctx, sc.Client)
 		if err != nil {
 			stable = 0
 			return false, readyWord + ", " + err.Error(), nil //nolint:nilerr // read again at the next poll.
+		}
+		if err := a.stuck(conds, cr, notControlled, rejected); err != nil {
+			return false, "", steps.StopWaiting(err)
 		}
 		removed, err := a.removeLeftovers(ctx, sc, in, cr)
 		if err != nil || removed {
@@ -97,6 +88,70 @@ func (a *adoption) waitReady(ctx context.Context, sc *steps.Context) error {
 		}
 		return stable >= a.opts.StablePolls, status, nil
 	})
+}
+
+// stuck returns why the provider can't take the cluster cr over, once
+// the Instance's conditions conds have said so for longer than the grace
+// period: an object it doesn't control, or the API server refusing its
+// apply. notControlled and rejected track how long each has held.
+func (a *adoption) stuck(conds []metav1.Condition, cr *unstructured.Unstructured, notControlled, rejected *since) error {
+	var msg string
+	if c := meta.FindStatusCondition(conds, corev1alpha1.ConditionSynced); c != nil &&
+		c.Status == metav1.ConditionFalse && c.Reason == corev1alpha1.ReasonResourceNotControlled {
+		msg = c.Message
+	}
+	if notControlled.check(msg) != "" && notControlled.over(a.opts.NotControlledGrace) {
+		return fmt.Errorf("%w: %s. The tool hands over only the objects the plan lists; "+
+			"make the Instance the controller of that object only if it is the database's, then run adopt again",
+			errNotControlled, msg,
+		)
+	}
+	if msg := rejected.check(rejectedApply(conds, cr)); msg != "" && rejected.over(a.opts.NotControlledGrace) {
+		return fmt.Errorf("%w: %s. Next: the API server names the field it refuses; "+
+			"correct it on the %s %s, or report it against the provider, then run adopt again",
+			errApplyRejected, msg, cr.GetKind(), a.db.Key(),
+		)
+	}
+	return nil
+}
+
+// errApplyRejected is the API server refusing the provider's apply of the
+// custom resource: the provider then manages the cluster no more.
+var errApplyRejected = errors.New("the API server refuses the provider's apply")
+
+// rejectedApply returns the message of a condition of the Instance that
+// says the API server refuses the provider's apply of the custom resource
+// cr as invalid, "" for none.
+func rejectedApply(conds []metav1.Condition, cr *unstructured.Unstructured) string {
+	invalid := fmt.Sprintf("%q is invalid", cr.GetName())
+	for _, c := range conds {
+		if c.Status == metav1.ConditionFalse && strings.Contains(c.Message, cr.GetKind()) && strings.Contains(c.Message, invalid) {
+			return c.Message
+		}
+	}
+	return ""
+}
+
+// since tracks how long a condition has held.
+type since struct {
+	at time.Time
+}
+
+// check starts the clock when msg is set and stops it when it isn't, and
+// returns msg.
+func (s *since) check(msg string) string {
+	switch {
+	case msg == "":
+		s.at = time.Time{}
+	case s.at.IsZero():
+		s.at = time.Now()
+	}
+	return msg
+}
+
+// over reports whether the condition has held for longer than d.
+func (s *since) over(d time.Duration) bool {
+	return !s.at.IsZero() && time.Since(s.at) > d
 }
 
 // synced reports whether the provider applied the current generation of

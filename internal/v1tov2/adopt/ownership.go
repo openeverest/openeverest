@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -52,19 +53,73 @@ func providerFieldManager(d *Database) string {
 // pitrEnabledPath turns PXC's point-in-time recovery on.
 const pitrEnabledPath = "/spec/backup/pitr/enabled"
 
+// pmmPath is the PMM block of the custom resource of every engine.
+const pmmPath = "/spec/pmm"
+
 // v1Fields returns the v1 fields of cr that v2 doesn't render, as JSON
-// pointers, and what becomes of each.
-func (d *Database) v1Fields(cr *unstructured.Unstructured) ([]string, []string) {
-	ops, why := v1FieldOps(cr, d.Plan.StripPaths, d.pmmOff())
+// pointers. Each is a whole field whose removal
+// leaves its parent valid: PMM goes whole, never its enabled field alone,
+// which PostgreSQL's CRD requires of a PMM block. What the provider renders
+// in it, as PSMDB's image, it applies again in the same write.
+func (d *Database) v1Fields(cr *unstructured.Unstructured) []string {
+	ops, _ := v1FieldOps(cr, d.Plan.StripPaths, d.pmmOff())
 	paths := make([]string, 0, len(ops)+1)
 	for _, op := range ops {
-		paths = append(paths, op.Path)
-		if op.Path == pitrEnabledPath && pointerExists(cr.Object, pitrStoragePath) {
+		switch {
+		case op.Path == pmmEnabledPath:
+			paths = append(paths, pmmPath)
+		case op.Path == pitrEnabledPath && pointerExists(cr.Object, pitrStoragePath):
 			// The provider renders both, or neither: PITR off.
-			paths = append(paths, pitrStoragePath)
+			paths = append(paths, op.Path, pitrStoragePath)
+		default:
+			paths = append(paths, op.Path)
 		}
 	}
-	return paths, why
+	return wholeParents(cr.Object, paths)
+}
+
+// wholeParents returns paths with the fields of a parent that would be
+// left empty replaced by the parent, up to the spec: server-side apply
+// leaves an emptied field null, which the CRDs refuse, as PSMDB's
+// backup.pitr without its enabled.
+func wholeParents(obj map[string]any, paths []string) []string {
+	for {
+		children := make(map[string][]string)
+		for _, p := range paths {
+			if parent := parentPointer(p); strings.Count(parent, "/") > 1 {
+				children[parent] = append(children[parent], p)
+			}
+		}
+		changed := false
+		for parent, given := range children {
+			fields, ok := pointerValueOf(obj, parent).(map[string]any)
+			if !ok || len(fields) != len(given) {
+				continue
+			}
+			paths = slices.DeleteFunc(paths, func(p string) bool { return parentPointer(p) == parent })
+			paths = append(paths, parent)
+			changed = true
+		}
+		if !changed {
+			slices.Sort(paths)
+			return slices.Compact(paths)
+		}
+	}
+}
+
+// parentPointer returns the JSON pointer of the parent of the field at p.
+func parentPointer(p string) string {
+	return p[:strings.LastIndex(p, "/")]
+}
+
+// pointerValueOf returns the value at the JSON pointer p of obj, nil for
+// none.
+func pointerValueOf(obj map[string]any, p string) any {
+	v, ok, err := unstructured.NestedFieldNoCopy(obj, pointerTokens(p)...)
+	if err != nil || !ok {
+		return nil
+	}
+	return v
 }
 
 // giveV1Fields makes the provider's field manager the only owner of the
@@ -77,7 +132,7 @@ func (a *adoption) giveV1Fields(ctx context.Context, sc *steps.Context) error {
 		if err != nil {
 			return err
 		}
-		paths, why := a.db.v1Fields(cr)
+		paths := a.db.v1Fields(cr)
 		if len(paths) == 0 {
 			return nil
 		}
@@ -98,8 +153,8 @@ func (a *adoption) giveV1Fields(ctx context.Context, sc *steps.Context) error {
 		}
 		err = sc.Client.Patch(ctx, cr, client.RawPatch(types.JSONPatchType, raw))
 		if err == nil {
-			for _, w := range why {
-				sc.Out.Actionf("give %s to %s, whose first apply removes it: v2 doesn't render it", w, manager)
+			for _, p := range paths {
+				sc.Out.Actionf("give %s to %s, whose first apply removes what of it v2 doesn't render", p, manager)
 			}
 			return nil
 		}

@@ -377,3 +377,29 @@ func syncedInstance(t *testing.T) *unstructured.Unstructured {
 	in.SetGeneration(1)
 	return in
 }
+
+// TestWaitReadyFailsOnARejectedApply: the API server refusing the
+// provider's apply of the cluster as invalid fails the wait after the
+// grace period, with the server's message and what to do, rather than at
+// the timeout.
+func TestWaitReadyFailsOnARejectedApply(t *testing.T) {
+	t.Parallel()
+
+	d := newDatabase("orders")
+	c := adoptionCluster(t, d)
+	sc, _ := newContext(t, c)
+	require.NoError(t, runSteps(t, sc, d, &Result{}, StepCopySecrets, StepSnapshot, StepCreateInstance, StepHandover))
+	const msg = `PerconaServerMongoDB.psmdb.percona.com "orders" is invalid: [spec.pmm.image: Required value]`
+	setInstanceStatus(t, c, "orders", map[string]any{"conditions": []any{map[string]any{
+		"type": "Ready", "status": "False", "reason": "ReconcileError", "message": msg, "lastTransitionTime": "2026-12-14T18:00:00Z",
+	}}})
+	a := &adoption{db: d, opts: testOptions(), res: &Result{}}
+	a.opts.Timeout = time.Minute
+
+	start := time.Now()
+	err := a.waitReady(t.Context(), sc)
+	require.ErrorIs(t, err, errApplyRejected)
+	require.ErrorContains(t, err, msg)
+	require.ErrorContains(t, err, "Next: the API server names the field it refuses")
+	assert.Less(t, time.Since(start), 10*time.Second, "fails after the grace period, not at the timeout")
+}
