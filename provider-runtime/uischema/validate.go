@@ -287,74 +287,93 @@ func markDroppedComponents(components map[string]any, parent []string, dropped m
 
 func validAPIPath(path string) bool {
 	for i := 0; i < len(path); {
-		switch path[i] {
-		case '[':
+		if path[i] == '[' {
+			next, valid := parseBracketPathSegment(path, i)
+			if !valid {
+				return false
+			}
+			i = next
+		} else {
+			next, valid := parseDottedPathSegment(path, i)
+			if !valid {
+				return false
+			}
+			i = next
+		}
+		if i < len(path) && path[i] == '.' {
 			i++
-			for i < len(path) && path[i] == ' ' {
-				i++
-			}
-			if i == len(path) || path[i] != '\'' && path[i] != '"' {
+			if i == len(path) || path[i] == '.' {
 				return false
-			}
-			quote := path[i]
-			i++
-			segmentLength := 0
-			closedQuote := false
-			for i < len(path) {
-				if path[i] == '\\' && i+1 < len(path) && (path[i+1] == quote || path[i+1] == '\\') {
-					segmentLength++
-					i += 2
-					continue
-				}
-				if path[i] == quote {
-					closedQuote = true
-					i++
-					break
-				}
-				segmentLength++
-				i++
-			}
-			if !closedQuote || segmentLength == 0 {
-				return false
-			}
-			for i < len(path) && path[i] == ' ' {
-				i++
-			}
-			if i == len(path) || path[i] != ']' {
-				return false
-			}
-			i++
-			if i < len(path) && path[i] != '.' && path[i] != '[' {
-				return false
-			}
-			if i < len(path) && path[i] == '.' {
-				i++
-				if i == len(path) || path[i] == '.' {
-					return false
-				}
-			}
-		case '.', ']':
-			return false
-		default:
-			start := i
-			for i < len(path) && path[i] != '.' && path[i] != '[' {
-				if path[i] == ']' {
-					return false
-				}
-				i++
-			}
-			if i == start {
-				return false
-			}
-			if i < len(path) && path[i] == '.' {
-				i++
-				if i == len(path) || path[i] == '.' {
-					return false
-				}
 			}
 		}
 	}
 	return true
+}
+
+func parseBracketPathSegment(path string, start int) (int, bool) {
+	i := skipPathSpaces(path, start+1)
+	if i == len(path) || path[i] != '\'' && path[i] != '"' {
+		return i, false
+	}
+	quote := path[i]
+	length, next, closed := consumeQuotedPathSegment(path, i+1, quote)
+	if !closed || length == 0 {
+		return next, false
+	}
+	i = skipPathSpaces(path, next)
+	if i == len(path) || path[i] != ']' {
+		return i, false
+	}
+	i++
+	if i < len(path) && path[i] != '.' && path[i] != '[' {
+		return i, false
+	}
+	return i, true
+}
+
+func skipPathSpaces(path string, index int) int {
+	for index < len(path) && path[index] == ' ' {
+		index++
+	}
+	return index
+}
+
+func consumeQuotedPathSegment(path string, start int, quote byte) (int, int, bool) {
+	length := 0
+	for i := start; i < len(path); {
+		if isEscapedPathCharacter(path, i, quote) {
+			length++
+			i += 2
+			continue
+		}
+		if path[i] == quote {
+			return length, i + 1, true
+		}
+		length++
+		i++
+	}
+	return length, len(path), false
+}
+
+func isEscapedPathCharacter(path string, index int, quote byte) bool {
+	return path[index] == '\\' &&
+		index+1 < len(path) &&
+		(path[index+1] == quote || path[index+1] == '\\')
+}
+
+func parseDottedPathSegment(path string, start int) (int, bool) {
+	if path[start] == '.' || path[start] == ']' {
+		return start, false
+	}
+	for i := start; i < len(path); i++ {
+		if path[i] == ']' {
+			return i, false
+		}
+		if path[i] == '.' || path[i] == '[' {
+			return i, true
+		}
+	}
+	return len(path), true
 }
 
 // rowsDropRule returns the rule a map or a list breaks on its own, with its
