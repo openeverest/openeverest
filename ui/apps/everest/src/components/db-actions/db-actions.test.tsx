@@ -128,6 +128,39 @@ describe('DbActions', () => {
     expect(screen.queryByTestId('orders-db-delete')).not.toBeInTheDocument();
   });
 
+  it('only shows plugin actions for their providers', () => {
+    mocks.plugins = {
+      plugins: [
+        {
+          name: 'duckdb',
+          extensions: [
+            {
+              type: 'clusterAction',
+              label: 'Open DuckDB Explorer',
+              providers: ['ducklake'],
+              component: () => null,
+            },
+          ],
+        },
+      ],
+    };
+    const { rerender } = render(<DbActions dbInstance={dbInstance} />);
+
+    expect(screen.queryByTestId('actions-menu-button')).not.toBeInTheDocument();
+
+    rerender(
+      <DbActions
+        dbInstance={{
+          ...dbInstance,
+          spec: { providerRef: { name: 'ducklake' } },
+        }}
+      />
+    );
+    fireEvent.click(screen.getByTestId('actions-menu-button'));
+
+    expect(screen.getByTestId('orders-db-plugin-duckdb')).toBeInTheDocument();
+  });
+
   it('opens the allowed delete action', () => {
     mocks.review = { isAllowed: true, isLoading: false };
     render(<DbActions dbInstance={dbInstance} />);
