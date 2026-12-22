@@ -348,6 +348,13 @@ func TestParseSetFlags_ConflictingPaths(t *testing.T) {
 	assert.Contains(t, err.Error(), "conflicting")
 }
 
+func TestParseSetFlags_ParentAfterChildConflict(t *testing.T) {
+	t.Parallel()
+
+	_, err := parseSetFlags([]string{"components.proxy.replicas=3", "components.proxy=null"})
+	require.ErrorContains(t, err, "conflicting --set paths")
+}
+
 func TestParseSetFlags_Empty(t *testing.T) {
 	t.Parallel()
 	m, err := parseSetFlags(nil)
