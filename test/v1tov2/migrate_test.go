@@ -449,10 +449,11 @@ func noMonitoringRelease(t *testing.T, res *framework.Result) bool {
 // work; every Instance is Ready; the first v2 backup succeeds and a v1
 // backup restores through its import. finalize, with --remove-olm-crds
 // when v1 installed OLM, interrupts no database and changes nothing but
-// what it removes of v1, and nothing of v1 remains. With the full profile
-// it checks the platform too: the v1 accounts log in to v2 with their
-// passwords, RBAC grants them what it did, and PMM keeps reporting to the
-// same server.
+// what it removes of v1, and nothing of v1 remains. Each schedule
+// converted from v1 then runs, and its first backup succeeds. The v1
+// accounts log in to v2 with their passwords and reach what they did,
+// with the full profile's RBAC policy translated, and PMM keeps
+// reporting to the same server.
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrate(t *testing.T) {
@@ -485,6 +486,9 @@ func TestMigrate(t *testing.T) {
 	})
 	t.Run("v1 is gone", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
 		checkV1Gone(ctx, t)
+	})
+	t.Run("first scheduled backup", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		checkScheduledBackups(ctx, t)
 	})
 	t.Run("platform", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
 		platform.check(ctx, t)
