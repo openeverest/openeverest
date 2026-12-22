@@ -19,6 +19,7 @@ package v1tov2_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +30,14 @@ import (
 
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
+
+// idleAdoptBudget is the longest the idle database's adoption may take:
+// about as long as a busy one's.
+const idleAdoptBudget = 5 * time.Minute
+
+// idleNote is what adopt says when it took the operator's full backup as
+// v2's first because the database committed nothing since.
+const idleNote = "committed no transaction since its first v2 full backup"
 
 // idleBackupTimeout is the --backup-timeout of the idle database's
 // adoption: its first full backup takes minutes, and a wait for a commit
@@ -105,8 +114,10 @@ func checkIdleAdoption(ctx context.Context, t *testing.T, tool *framework.Tool, 
 	res, err := tool.Run(ctx, "adopt", d.Key(), "--yes", "--backup-timeout", idleBackupTimeout.String())
 	require.NoError(t, err)
 	writeArtifact(t, "adopt.txt", res.String())
+	took := time.Since(start)
 	require.Equal(t, 0, res.ExitCode, "adopting a database nothing writes to: %s", res.String())
-	t.Logf("%s: adopted in %s", d.Key(), time.Since(start).Round(time.Second))
+	t.Logf("%s: adopted in %s", d.Key(), took.Round(time.Second))
+	assert.Less(t, took, idleAdoptBudget, "%s: adopting a database nothing writes to takes about as long as a busy one", d.Key())
 
 	r, ok := readAdoptReport(t, tool)[d.Key()]
 	require.True(t, ok, "%s: adopt reported nothing", d.Key())
@@ -119,6 +130,14 @@ func checkIdleAdoption(ctx context.Context, t *testing.T, tool *framework.Tool, 
 	}
 	in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
 	require.NoError(t, err)
+	// Which way adopt went: the window may open before the backup ends,
+	// when something commits after it started, such as the provider.
+	if st, _, _ := unstructured.NestedString(storagePITR(in, d.BackupStorage), "state"); st != "Available" || strings.Contains(res.String(), idleNote) {
+		assert.Contains(t, res.String(), idleNote, "%s: the window isn't reported (%q): adopt must say it opens with the next commit", d.Key(), st)
+		t.Logf("%s: adopt took the operator's full backup, as no window was reported", d.Key())
+	} else {
+		t.Logf("%s: the window was reported normally", d.Key())
+	}
 	assert.True(t, conditionTrue(in, "Ready"), "%s: the Instance isn't Ready: %s", d.Key(), conditionMessage(in, "Ready"))
 	cr, err := framework.Get(ctx, cluster.Client, d.UpstreamGVK(), d.Namespace, d.Name)
 	require.NoError(t, err)
