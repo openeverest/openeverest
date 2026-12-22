@@ -1,5 +1,5 @@
 Migration 7c1d…  state: adopting  (switch done 14:05 UTC, 2m0s)
-Note      switch deleted the object of pod everest/percona-xtradb-cluster-operator-7d9-x (pxc), which the kubelet on node-1 didn't stop once deleted at 2026-12-14T14:04:00Z: its bound token is now rejected, so the operator can't act even if its process lingers
+Note      switch deleted the object of pod everest/percona-xtradb-cluster-operator-7d9-x (pxc), which still ran on node-1 after its deletion at 2026-12-14T14:04:00Z: its bound token is now rejected, so the operator can't act even if its process lingers
 Lock      held by host-b/4121/abcd since 17:59 UTC
 Databases 3: 1 v1, 1 adopting (db-a/users: wait-ready), 1 adopted+verified
           db-a/users: its Instance isn't ready

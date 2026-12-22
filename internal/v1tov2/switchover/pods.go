@@ -212,19 +212,24 @@ func podName(p *corev1.Pod) string {
 	return fmt.Sprintf("%s/%s (%s)", p.Namespace, p.Name, operatorEngine(p))
 }
 
-// stuckAfter is how long past its grace period a deleted pod may run
-// before the kubelet is taken to have missed its deletion.
+// stuckAfter is how long a deleted operator pod may run on before switch
+// takes it not to stop: an operator stops within seconds of its SIGTERM.
+// Its grace period can be far longer, and is no bound to wait for: OLM's
+// PXC operator has 600s, and a pod deleted as its container starts may
+// miss its SIGTERM and run until then.
 const stuckAfter = 30 * time.Second
 
-// stuckTerminating reports whether pod was deleted more than its grace
-// period and stuckAfter ago, and still runs: the kubelet missed its
-// deletion, as when the pod is deleted while its container starts.
-func stuckTerminating(p *corev1.Pod, now time.Time) bool {
-	if p.DeletionTimestamp == nil {
-		return false
-	}
+// deletedAt returns when pod p, which has a deletionTimestamp, was
+// deleted: its deletionTimestamp is when its grace period ends.
+func deletedAt(p *corev1.Pod) time.Time {
 	grace := time.Duration(ptr.Deref(p.DeletionGracePeriodSeconds, 0)) * time.Second
-	return now.After(p.DeletionTimestamp.Add(grace + stuckAfter))
+	return p.DeletionTimestamp.Add(-grace)
+}
+
+// stuckTerminating reports whether pod was deleted more than stuckAfter
+// ago, and still runs.
+func stuckTerminating(p *corev1.Pod, now time.Time) bool {
+	return p.DeletionTimestamp != nil && now.After(deletedAt(p).Add(stuckAfter))
 }
 
 // snapshot records the pods of the databases, the StatefulSets of the

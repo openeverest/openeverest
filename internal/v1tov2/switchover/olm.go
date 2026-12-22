@@ -124,7 +124,7 @@ func (s *switcher) noOperators(ctx context.Context, sc *steps.Context, keep func
 				}
 				name += " (terminating, deleted now)"
 			} else if p.DeletionTimestamp != nil {
-				name += fmt.Sprintf(" (terminating since %s)", p.DeletionTimestamp.UTC().Format("15:04:05 UTC"))
+				name += fmt.Sprintf(" (deleted at %s)", deletedAt(p).UTC().Format("15:04:05 UTC"))
 			}
 			names = append(names, name)
 		}
@@ -133,12 +133,13 @@ func (s *switcher) noOperators(ctx context.Context, sc *steps.Context, keep func
 	})
 }
 
-// errOperatorLingers is an operator pod the kubelet didn't stop, which
-// switch can't make harmless.
-var errOperatorLingers = errors.New("an operator the kubelet didn't stop still runs")
+// errOperatorLingers is an operator pod that didn't stop once deleted,
+// which switch can't make harmless.
+var errOperatorLingers = errors.New("a deleted operator still runs")
 
-// forceDelete deletes the object of the operator pod p, which the kubelet
-// didn't stop once deleted, at once.
+// forceDelete deletes the object of the operator pod p, which didn't stop
+// once deleted, at once, without waiting for the end of its grace period,
+// when the kubelet would kill it.
 //
 // Deleting the object alone doesn't stop a container the kubelet lost
 // track of: the operator's process may linger. What makes that safe is
@@ -147,30 +148,33 @@ var errOperatorLingers = errors.New("an operator the kubelet didn't stop still r
 // lingering operator can't read or write anything. A legacy token, from a
 // Secret of type service-account-token, isn't bound, and stays valid: the
 // operator could go on reconciling the databases v2 takes over. switch
-// then refuses, and tells the user to have the node stop the pod.
+// then refuses, and tells the user when the kubelet kills the pod.
 func forceDelete(ctx context.Context, sc *steps.Context, p *corev1.Pod) error {
 	legacy, err := legacyToken(ctx, sc.Client, p)
 	if err != nil {
 		return err
 	}
+	grace := ptr.Deref(p.DeletionGracePeriodSeconds, 0)
+	at := deletedAt(p).UTC().Format("15:04:05 UTC")
 	if legacy != "" || !boundToken(p) {
 		why := "it has no bound service account token"
 		if legacy != "" {
 			why = "it mounts the legacy service account token of Secret " + legacy
 		}
-		return steps.StopWaiting(fmt.Errorf("%w: pod %s, deleted at %s, still runs: the kubelet on %s didn't stop it. "+
-			"Deleting the pod object wouldn't stop its operator: %s, which stays valid. Next: restart the kubelet on %s, "+
-			"or drain that node, then run switch again",
-			errOperatorLingers, podName(p), p.DeletionTimestamp.UTC().Format("15:04:05 UTC"), p.Spec.NodeName, why, p.Spec.NodeName,
+		return steps.StopWaiting(fmt.Errorf("%w: pod %s, deleted at %s, still runs. Deleting the pod object wouldn't stop "+
+			"its operator: %s, which stays valid. The kubelet on %s kills it at %s, when its grace period of %ds ends. "+
+			"Next: run switch again after that; if the pod still runs then, restart the kubelet on %s, or drain that node",
+			errOperatorLingers, podName(p), at, why, p.Spec.NodeName,
+			p.DeletionTimestamp.UTC().Format("15:04:05 UTC"), grace, p.Spec.NodeName,
 		))
 	}
-	note := fmt.Sprintf("switch deleted the object of pod %s, which the kubelet on %s didn't stop once deleted at %s: "+
+	note := fmt.Sprintf("switch deleted the object of pod %s, which still ran on %s after its deletion at %s: "+
 		"its bound token is now rejected, so the operator can't act even if its process lingers",
-		podName(p), p.Spec.NodeName, p.DeletionTimestamp.UTC().Format(time.RFC3339),
+		podName(p), p.Spec.NodeName, deletedAt(p).UTC().Format(time.RFC3339),
 	)
-	sc.Out.Actionf("delete the object of pod %s at once: the kubelet on %s didn't stop it, deleted at %s with a grace period of %ds; "+
-		"its bound token is now rejected, so the operator can't act even if its process lingers",
-		podName(p), p.Spec.NodeName, p.DeletionTimestamp.UTC().Format("15:04:05 UTC"), ptr.Deref(p.DeletionGracePeriodSeconds, 0),
+	sc.Out.Actionf("delete the object of pod %s at once: deleted at %s, it still runs on %s, and its grace period of %ds "+
+		"ends only at %s; its bound token is now rejected, so the operator can't act even if its process lingers",
+		podName(p), at, p.Spec.NodeName, grace, p.DeletionTimestamp.UTC().Format("15:04:05 UTC"),
 	)
 	err = sc.Client.Delete(ctx, p, client.GracePeriodSeconds(0), client.Preconditions{UID: &p.UID})
 	if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {

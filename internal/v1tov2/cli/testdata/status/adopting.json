@@ -55,7 +55,7 @@
     ]
   },
   "notes": [
-    "switch deleted the object of pod everest/percona-xtradb-cluster-operator-7d9-x (pxc), which the kubelet on node-1 didn't stop once deleted at 2026-12-14T14:04:00Z: its bound token is now rejected, so the operator can't act even if its process lingers"
+    "switch deleted the object of pod everest/percona-xtradb-cluster-operator-7d9-x (pxc), which still ran on node-1 after its deletion at 2026-12-14T14:04:00Z: its bound token is now rejected, so the operator can't act even if its process lingers"
   ],
   "next": "everest-v1-to-v2 adopt --all, or everest-v1-to-v2 adopt \u003cnamespace\u003e/\u003cname\u003e"
 }

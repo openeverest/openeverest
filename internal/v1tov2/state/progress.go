@@ -124,7 +124,7 @@ type Progress struct {
 	// History holds the last events, oldest first.
 	History []Event `json:"history,omitempty"`
 	// Notes are what a phase did that the user should know of, beyond its
-	// steps, as deleting an operator pod the kubelet left running.
+	// steps, as deleting an operator pod that ran on once deleted.
 	Notes []string `json:"notes,omitempty"`
 }
 
