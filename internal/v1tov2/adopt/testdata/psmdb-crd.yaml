@@ -1,8 +1,11 @@
-# The PerconaServerMongoDB CRD of percona-server-mongodb-operator v1.22.0, cut by the command below to the spec
-# fields the adoption tests apply, without descriptions: every schema kept is
-# the operator's own, its required fields and validation rules included.
+# The PerconaServerMongoDB CRD the tool applies before the providers start:
+# crds/crd.yaml of the psmdb-operator 1.24.0 subchart of the provider-percona-server-mongodb 0.7.0 chart,
+# cut by the command below to the spec fields the adoption tests apply,
+# without descriptions: every schema kept is the operator's own, its
+# required fields and validation rules included, but for the rules on
+# the spec that read a field cut.
 #
-#   yq 'select(.spec.names.kind == "PerconaServerMongoDB") | .spec.versions |= map(select(.storage)) | .spec.versions[0].schema.openAPIV3Schema.properties.spec.properties |= with_entries(select(.key | test("^(pmm|backup|image|crVersion|secrets)$"))) | .spec.versions[0].schema.openAPIV3Schema.properties.spec.required |= ((. // []) | map(select(test("^(pmm|backup|image|crVersion|secrets)$")))) | del(.spec.versions[0].additionalPrinterColumns) | del(.metadata.annotations) | del(.metadata.labels) | del(.. | .description?)' deploy/crd.yaml
+#   KIND=PerconaServerMongoDB KEEP='^(pmm|backup|image|crVersion|secrets|logcollector)$' yq 'select(.spec.names.kind == strenv(KIND)) | .spec.versions |= map(select(.storage)) | .spec.versions[0].schema.openAPIV3Schema.properties.spec |= (.properties |= with_entries(select(.key | test(strenv(KEEP)))) | .required |= ((. // []) | map(select(test(strenv(KEEP))))) | .["x-kubernetes-validations"] |= ((. // []) | map(select([.rule | match("self\\.\\??([a-zA-Z]+)"; "g") | .captures[0].string] | all_c(test(strenv(KEEP))))))) | del(.spec.versions[0].additionalPrinterColumns) | del(.metadata.annotations) | del(.metadata.labels) | del(.. | .description?)' crds/crd.yaml
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
@@ -169,6 +172,91 @@ spec:
                       additionalProperties:
                         type: string
                       type: object
+                    livenessProbe:
+                      properties:
+                        exec:
+                          properties:
+                            command:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        failureThreshold:
+                          format: int32
+                          type: integer
+                        grpc:
+                          properties:
+                            mode:
+                              type: string
+                            port:
+                              format: int32
+                              type: integer
+                            service:
+                              default: ""
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        httpGet:
+                          properties:
+                            host:
+                              type: string
+                            httpHeaders:
+                              items:
+                                properties:
+                                  name:
+                                    type: string
+                                  value:
+                                    type: string
+                                required:
+                                  - name
+                                  - value
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            path:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                            protocol:
+                              type: string
+                            scheme:
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        initialDelaySeconds:
+                          format: int32
+                          type: integer
+                        periodSeconds:
+                          format: int32
+                          type: integer
+                        successThreshold:
+                          format: int32
+                          type: integer
+                        tcpSocket:
+                          properties:
+                            host:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                          required:
+                            - port
+                          type: object
+                        terminationGracePeriodSeconds:
+                          format: int64
+                          type: integer
+                        timeoutSeconds:
+                          format: int32
+                          type: integer
+                      type: object
                     pitr:
                       properties:
                         compressionLevel:
@@ -260,6 +348,91 @@ spec:
                             runAsUserName:
                               type: string
                           type: object
+                      type: object
+                    readinessProbe:
+                      properties:
+                        exec:
+                          properties:
+                            command:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        failureThreshold:
+                          format: int32
+                          type: integer
+                        grpc:
+                          properties:
+                            mode:
+                              type: string
+                            port:
+                              format: int32
+                              type: integer
+                            service:
+                              default: ""
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        httpGet:
+                          properties:
+                            host:
+                              type: string
+                            httpHeaders:
+                              items:
+                                properties:
+                                  name:
+                                    type: string
+                                  value:
+                                    type: string
+                                required:
+                                  - name
+                                  - value
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            path:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                            protocol:
+                              type: string
+                            scheme:
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        initialDelaySeconds:
+                          format: int32
+                          type: integer
+                        periodSeconds:
+                          format: int32
+                          type: integer
+                        successThreshold:
+                          format: int32
+                          type: integer
+                        tcpSocket:
+                          properties:
+                            host:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                          required:
+                            - port
+                          type: object
+                        terminationGracePeriodSeconds:
+                          format: int64
+                          type: integer
+                        timeoutSeconds:
+                          format: int32
+                          type: integer
                       type: object
                     resources:
                       properties:
@@ -353,7 +526,6 @@ spec:
                                 type: object
                             required:
                               - bucket
-                              - credentialsSecret
                             type: object
                           main:
                             type: boolean
@@ -401,6 +573,106 @@ spec:
                               secure:
                                 type: boolean
                             type: object
+                          oci:
+                            properties:
+                              bucket:
+                                type: string
+                              credentials:
+                                properties:
+                                  secretName:
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  type:
+                                    type: string
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: secretName must be set when credentials type is userPrincipal
+                                    rule: '!has(self.type) || self.type != ''userPrincipal'' || has(self.secretName)'
+                              maxObjSizeGB:
+                                type: number
+                              namespace:
+                                type: string
+                              prefix:
+                                type: string
+                              region:
+                                type: string
+                              retryer:
+                                properties:
+                                  maxAttempts:
+                                    type: integer
+                                  maxBackoff:
+                                    format: int64
+                                    type: integer
+                                required:
+                                  - maxAttempts
+                                  - maxBackoff
+                                type: object
+                              serverSideEncryption:
+                                properties:
+                                  kmsKeyID:
+                                    type: string
+                                  secretName:
+                                    type: string
+                                type: object
+                              uploadConcurrency:
+                                type: integer
+                              uploadPartSize:
+                                format: int64
+                                type: integer
+                            required:
+                              - bucket
+                              - credentials
+                              - namespace
+                              - region
+                            type: object
+                          oss:
+                            properties:
+                              bucket:
+                                type: string
+                              connectTimeout:
+                                type: string
+                              credentialsSecret:
+                                type: string
+                              endpointUrl:
+                                type: string
+                              maxUploadParts:
+                                format: int32
+                                type: integer
+                              prefix:
+                                type: string
+                              region:
+                                type: string
+                              retryer:
+                                properties:
+                                  baseDelay:
+                                    type: string
+                                  maxAttempts:
+                                    type: integer
+                                  maxBackoff:
+                                    type: string
+                                required:
+                                  - baseDelay
+                                  - maxAttempts
+                                  - maxBackoff
+                                type: object
+                              serverSideEncryption:
+                                properties:
+                                  encryptionAlgorithm:
+                                    type: string
+                                  encryptionKeyId:
+                                    type: string
+                                  encryptionMethod:
+                                    type: string
+                                  secretName:
+                                    type: string
+                                type: object
+                              uploadPartSize:
+                                format: int64
+                                type: integer
+                            required:
+                              - credentialsSecret
+                            type: object
                           s3:
                             properties:
                               bucket:
@@ -410,6 +682,7 @@ spec:
                               debugLogLevels:
                                 type: string
                               endpointUrl:
+                                maxLength: 2048
                                 type: string
                               forcePathStyle:
                                 type: boolean
@@ -454,6 +727,10 @@ spec:
                         required:
                           - type
                         type: object
+                        x-kubernetes-validations:
+                          - message: S3 compatibility for Google Cloud Storage is not supported, use type 'gcs' instead
+                            rule: self.type != 's3' || !has(self.s3) || !has(self.s3.endpointUrl) || !self.s3.endpointUrl.contains('storage.googleapis.com')
+                      maxProperties: 64
                       type: object
                     tasks:
                       items:
@@ -494,6 +771,9 @@ spec:
                               - physical
                               - incremental
                               - incremental-base
+                              - external
+                            type: string
+                          volumeSnapshotClass:
                             type: string
                         required:
                           - enabled
@@ -503,6 +783,11 @@ spec:
                     volumeMounts:
                       items:
                         properties:
+                          bindMountOptions:
+                            items:
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: set
                           mountPath:
                             type: string
                           mountPropagation:
@@ -530,8 +815,592 @@ spec:
                   type: string
                 image:
                   type: string
+                logcollector:
+                  properties:
+                    configuration:
+                      type: string
+                    containerSecurityContext:
+                      properties:
+                        allowPrivilegeEscalation:
+                          type: boolean
+                        appArmorProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        capabilities:
+                          properties:
+                            add:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            drop:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        privileged:
+                          type: boolean
+                        procMount:
+                          type: string
+                        readOnlyRootFilesystem:
+                          type: boolean
+                        runAsGroup:
+                          format: int64
+                          type: integer
+                        runAsNonRoot:
+                          type: boolean
+                        runAsUser:
+                          format: int64
+                          type: integer
+                        seLinuxOptions:
+                          properties:
+                            level:
+                              type: string
+                            role:
+                              type: string
+                            type:
+                              type: string
+                            user:
+                              type: string
+                          type: object
+                        seccompProfile:
+                          properties:
+                            localhostProfile:
+                              type: string
+                            type:
+                              type: string
+                          required:
+                            - type
+                          type: object
+                        windowsOptions:
+                          properties:
+                            gmsaCredentialSpec:
+                              type: string
+                            gmsaCredentialSpecName:
+                              type: string
+                            hostProcess:
+                              type: boolean
+                            runAsUserName:
+                              type: string
+                          type: object
+                      type: object
+                    enabled:
+                      type: boolean
+                    env:
+                      items:
+                        properties:
+                          name:
+                            type: string
+                          value:
+                            type: string
+                          valueFrom:
+                            properties:
+                              configMapKeyRef:
+                                properties:
+                                  key:
+                                    type: string
+                                  name:
+                                    default: ""
+                                    type: string
+                                  optional:
+                                    type: boolean
+                                required:
+                                  - key
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              fieldRef:
+                                properties:
+                                  apiVersion:
+                                    type: string
+                                  fieldPath:
+                                    type: string
+                                required:
+                                  - fieldPath
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              fileKeyRef:
+                                properties:
+                                  key:
+                                    type: string
+                                  optional:
+                                    default: false
+                                    type: boolean
+                                  path:
+                                    type: string
+                                  volumeName:
+                                    type: string
+                                required:
+                                  - key
+                                  - path
+                                  - volumeName
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              resourceFieldRef:
+                                properties:
+                                  containerName:
+                                    type: string
+                                  divisor:
+                                    anyOf:
+                                      - type: integer
+                                      - type: string
+                                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                                    x-kubernetes-int-or-string: true
+                                  resource:
+                                    type: string
+                                required:
+                                  - resource
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              secretKeyRef:
+                                properties:
+                                  key:
+                                    type: string
+                                  name:
+                                    default: ""
+                                    type: string
+                                  optional:
+                                    type: boolean
+                                required:
+                                  - key
+                                type: object
+                                x-kubernetes-map-type: atomic
+                            type: object
+                        required:
+                          - name
+                        type: object
+                      type: array
+                    envFrom:
+                      items:
+                        properties:
+                          configMapRef:
+                            properties:
+                              name:
+                                default: ""
+                                type: string
+                              optional:
+                                type: boolean
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          prefix:
+                            type: string
+                          secretRef:
+                            properties:
+                              name:
+                                default: ""
+                                type: string
+                              optional:
+                                type: boolean
+                            type: object
+                            x-kubernetes-map-type: atomic
+                        type: object
+                      type: array
+                    image:
+                      type: string
+                    imagePullPolicy:
+                      type: string
+                    livenessProbe:
+                      properties:
+                        exec:
+                          properties:
+                            command:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        failureThreshold:
+                          format: int32
+                          type: integer
+                        grpc:
+                          properties:
+                            mode:
+                              type: string
+                            port:
+                              format: int32
+                              type: integer
+                            service:
+                              default: ""
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        httpGet:
+                          properties:
+                            host:
+                              type: string
+                            httpHeaders:
+                              items:
+                                properties:
+                                  name:
+                                    type: string
+                                  value:
+                                    type: string
+                                required:
+                                  - name
+                                  - value
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            path:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                            protocol:
+                              type: string
+                            scheme:
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        initialDelaySeconds:
+                          format: int32
+                          type: integer
+                        periodSeconds:
+                          format: int32
+                          type: integer
+                        successThreshold:
+                          format: int32
+                          type: integer
+                        tcpSocket:
+                          properties:
+                            host:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                          required:
+                            - port
+                          type: object
+                        terminationGracePeriodSeconds:
+                          format: int64
+                          type: integer
+                        timeoutSeconds:
+                          format: int32
+                          type: integer
+                      type: object
+                    logrotate:
+                      properties:
+                        configuration:
+                          type: string
+                        extraConfig:
+                          properties:
+                            name:
+                              default: ""
+                              type: string
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        livenessProbe:
+                          properties:
+                            exec:
+                              properties:
+                                command:
+                                  items:
+                                    type: string
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            failureThreshold:
+                              format: int32
+                              type: integer
+                            grpc:
+                              properties:
+                                mode:
+                                  type: string
+                                port:
+                                  format: int32
+                                  type: integer
+                                service:
+                                  default: ""
+                                  type: string
+                              required:
+                                - port
+                              type: object
+                            httpGet:
+                              properties:
+                                host:
+                                  type: string
+                                httpHeaders:
+                                  items:
+                                    properties:
+                                      name:
+                                        type: string
+                                      value:
+                                        type: string
+                                    required:
+                                      - name
+                                      - value
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                path:
+                                  type: string
+                                port:
+                                  anyOf:
+                                    - type: integer
+                                    - type: string
+                                  x-kubernetes-int-or-string: true
+                                protocol:
+                                  type: string
+                                scheme:
+                                  type: string
+                              required:
+                                - port
+                              type: object
+                            initialDelaySeconds:
+                              format: int32
+                              type: integer
+                            periodSeconds:
+                              format: int32
+                              type: integer
+                            successThreshold:
+                              format: int32
+                              type: integer
+                            tcpSocket:
+                              properties:
+                                host:
+                                  type: string
+                                port:
+                                  anyOf:
+                                    - type: integer
+                                    - type: string
+                                  x-kubernetes-int-or-string: true
+                              required:
+                                - port
+                              type: object
+                            terminationGracePeriodSeconds:
+                              format: int64
+                              type: integer
+                            timeoutSeconds:
+                              format: int32
+                              type: integer
+                          type: object
+                        readinessProbe:
+                          properties:
+                            exec:
+                              properties:
+                                command:
+                                  items:
+                                    type: string
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            failureThreshold:
+                              format: int32
+                              type: integer
+                            grpc:
+                              properties:
+                                mode:
+                                  type: string
+                                port:
+                                  format: int32
+                                  type: integer
+                                service:
+                                  default: ""
+                                  type: string
+                              required:
+                                - port
+                              type: object
+                            httpGet:
+                              properties:
+                                host:
+                                  type: string
+                                httpHeaders:
+                                  items:
+                                    properties:
+                                      name:
+                                        type: string
+                                      value:
+                                        type: string
+                                    required:
+                                      - name
+                                      - value
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                path:
+                                  type: string
+                                port:
+                                  anyOf:
+                                    - type: integer
+                                    - type: string
+                                  x-kubernetes-int-or-string: true
+                                protocol:
+                                  type: string
+                                scheme:
+                                  type: string
+                              required:
+                                - port
+                              type: object
+                            initialDelaySeconds:
+                              format: int32
+                              type: integer
+                            periodSeconds:
+                              format: int32
+                              type: integer
+                            successThreshold:
+                              format: int32
+                              type: integer
+                            tcpSocket:
+                              properties:
+                                host:
+                                  type: string
+                                port:
+                                  anyOf:
+                                    - type: integer
+                                    - type: string
+                                  x-kubernetes-int-or-string: true
+                              required:
+                                - port
+                              type: object
+                            terminationGracePeriodSeconds:
+                              format: int64
+                              type: integer
+                            timeoutSeconds:
+                              format: int32
+                              type: integer
+                          type: object
+                        schedule:
+                          default: 0 0 * * *
+                          type: string
+                      type: object
+                    readinessProbe:
+                      properties:
+                        exec:
+                          properties:
+                            command:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        failureThreshold:
+                          format: int32
+                          type: integer
+                        grpc:
+                          properties:
+                            mode:
+                              type: string
+                            port:
+                              format: int32
+                              type: integer
+                            service:
+                              default: ""
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        httpGet:
+                          properties:
+                            host:
+                              type: string
+                            httpHeaders:
+                              items:
+                                properties:
+                                  name:
+                                    type: string
+                                  value:
+                                    type: string
+                                required:
+                                  - name
+                                  - value
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            path:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                            protocol:
+                              type: string
+                            scheme:
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        initialDelaySeconds:
+                          format: int32
+                          type: integer
+                        periodSeconds:
+                          format: int32
+                          type: integer
+                        successThreshold:
+                          format: int32
+                          type: integer
+                        tcpSocket:
+                          properties:
+                            host:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                          required:
+                            - port
+                          type: object
+                        terminationGracePeriodSeconds:
+                          format: int64
+                          type: integer
+                        timeoutSeconds:
+                          format: int32
+                          type: integer
+                      type: object
+                    resources:
+                      properties:
+                        claims:
+                          items:
+                            properties:
+                              name:
+                                type: string
+                              request:
+                                type: string
+                            required:
+                              - name
+                            type: object
+                          type: array
+                          x-kubernetes-list-map-keys:
+                            - name
+                          x-kubernetes-list-type: map
+                        limits:
+                          additionalProperties:
+                            anyOf:
+                              - type: integer
+                              - type: string
+                            pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                            x-kubernetes-int-or-string: true
+                          type: object
+                        requests:
+                          additionalProperties:
+                            anyOf:
+                              - type: integer
+                              - type: string
+                            pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                            x-kubernetes-int-or-string: true
+                          type: object
+                      type: object
+                  type: object
                 pmm:
                   properties:
+                    authenticationMechanism:
+                      enum:
+                        - SCRAM-SHA-256
+                        - SCRAM-SHA-1
+                      type: string
                     containerSecurityContext:
                       properties:
                         allowPrivilegeEscalation:
@@ -610,10 +1479,186 @@ spec:
                       type: boolean
                     image:
                       type: string
+                    livenessProbe:
+                      properties:
+                        exec:
+                          properties:
+                            command:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        failureThreshold:
+                          format: int32
+                          type: integer
+                        grpc:
+                          properties:
+                            mode:
+                              type: string
+                            port:
+                              format: int32
+                              type: integer
+                            service:
+                              default: ""
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        httpGet:
+                          properties:
+                            host:
+                              type: string
+                            httpHeaders:
+                              items:
+                                properties:
+                                  name:
+                                    type: string
+                                  value:
+                                    type: string
+                                required:
+                                  - name
+                                  - value
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            path:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                            protocol:
+                              type: string
+                            scheme:
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        initialDelaySeconds:
+                          format: int32
+                          type: integer
+                        periodSeconds:
+                          format: int32
+                          type: integer
+                        successThreshold:
+                          format: int32
+                          type: integer
+                        tcpSocket:
+                          properties:
+                            host:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                          required:
+                            - port
+                          type: object
+                        terminationGracePeriodSeconds:
+                          format: int64
+                          type: integer
+                        timeoutSeconds:
+                          format: int32
+                          type: integer
+                      type: object
                     mongodParams:
                       type: string
                     mongosParams:
                       type: string
+                    querySource:
+                      default: profiler
+                      enum:
+                        - profiler
+                        - mongolog
+                      type: string
+                    readinessProbe:
+                      properties:
+                        exec:
+                          properties:
+                            command:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        failureThreshold:
+                          format: int32
+                          type: integer
+                        grpc:
+                          properties:
+                            mode:
+                              type: string
+                            port:
+                              format: int32
+                              type: integer
+                            service:
+                              default: ""
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        httpGet:
+                          properties:
+                            host:
+                              type: string
+                            httpHeaders:
+                              items:
+                                properties:
+                                  name:
+                                    type: string
+                                  value:
+                                    type: string
+                                required:
+                                  - name
+                                  - value
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            path:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                            protocol:
+                              type: string
+                            scheme:
+                              type: string
+                          required:
+                            - port
+                          type: object
+                        initialDelaySeconds:
+                          format: int32
+                          type: integer
+                        periodSeconds:
+                          format: int32
+                          type: integer
+                        successThreshold:
+                          format: int32
+                          type: integer
+                        tcpSocket:
+                          properties:
+                            host:
+                              type: string
+                            port:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              x-kubernetes-int-or-string: true
+                          required:
+                            - port
+                          type: object
+                        terminationGracePeriodSeconds:
+                          format: int64
+                          type: integer
+                        timeoutSeconds:
+                          format: int32
+                          type: integer
+                      type: object
                     resources:
                       properties:
                         claims:
@@ -666,6 +1711,8 @@ spec:
                       type: string
                     sslInternal:
                       type: string
+                    sslPBM:
+                      type: string
                     users:
                       type: string
                     vault:
@@ -674,6 +1721,9 @@ spec:
               required:
                 - image
               type: object
+              x-kubernetes-validations:
+                - message: pmm.querySource 'mongolog' requires logcollector to be enabled
+                  rule: '!self.?pmm.?enabled.orValue(false) || self.?pmm.?querySource.orValue(''profiler'') != ''mongolog'' || self.?logcollector.?enabled.orValue(false)'
             status:
               properties:
                 backupConfigHash:
@@ -730,6 +1780,31 @@ spec:
                   type: string
                 pmmVersion:
                   type: string
+                pvcShrink:
+                  additionalProperties:
+                    properties:
+                      phase:
+                        type: string
+                      primaryPod:
+                        type: string
+                      processedPods:
+                        items:
+                          type: string
+                        type: array
+                      startedAt:
+                        type: string
+                      targetSize:
+                        type: string
+                      waitingFor:
+                        type: string
+                    required:
+                      - phase
+                      - primaryPod
+                      - processedPods
+                      - startedAt
+                      - targetSize
+                    type: object
+                  type: object
                 ready:
                   format: int32
                   type: integer
@@ -768,6 +1843,24 @@ spec:
                       - size
                     type: object
                   type: object
+                search:
+                  additionalProperties:
+                    properties:
+                      message:
+                        type: string
+                      ready:
+                        format: int32
+                        type: integer
+                      size:
+                        format: int32
+                        type: integer
+                      status:
+                        type: string
+                    required:
+                      - ready
+                      - size
+                    type: object
+                  type: object
                 size:
                   format: int32
                   type: integer
@@ -786,6 +1879,63 @@ spec:
                       resizeCount:
                         format: int32
                         type: integer
+                    type: object
+                  type: object
+                vaultLastRequestedAt:
+                  format: date-time
+                  type: string
+                vpaStatus:
+                  additionalProperties:
+                    properties:
+                      applied:
+                        properties:
+                          claims:
+                            items:
+                              properties:
+                                name:
+                                  type: string
+                                request:
+                                  type: string
+                              required:
+                                - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                              - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                                - type: integer
+                                - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            type: object
+                        type: object
+                      lastAppliedAt:
+                        format: date-time
+                        type: string
+                      lastObservedAt:
+                        format: date-time
+                        type: string
+                      message:
+                        type: string
+                      recommended:
+                        additionalProperties:
+                          anyOf:
+                            - type: integer
+                            - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        type: object
                     type: object
                   type: object
               required:

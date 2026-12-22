@@ -133,6 +133,7 @@ func adoptionCases() []adoptionCase {
 			check: func(t *testing.T, spec map[string]any) {
 				t.Helper()
 				pmm, _, _ := unstructured.NestedMap(spec, "pmm")
+				delete(pmm, "querySource") // The CRD's default.
 				assert.Equal(t, map[string]any{"image": ""}, pmm, "PMM is the provider's: off")
 				storages, _, _ := unstructured.NestedMap(spec, "backup", "storages")
 				assert.Equal(t, []string{"s3-main"}, slices.Sorted(maps.Keys(storages)), "v1's other storage is gone")
@@ -156,7 +157,7 @@ func adoptionCases() []adoptionCase {
 			// The PG provider renders no PMM block.
 			rendered: func(label string) map[string]any {
 				return map[string]any{
-					"crVersion": label, "image": "percona/percona-postgresql:16", "postgresVersion": int64(16),
+					"crVersion": map[string]string{"v2": "3.1.1", "v2-again": "3.1.2"}[label], // The CRD wants a version. "image": "percona/percona-postgresql:16", "postgresVersion": int64(16),
 					"instances": []any{pgInstance()}, "backups": pgBackups(),
 				}
 			},

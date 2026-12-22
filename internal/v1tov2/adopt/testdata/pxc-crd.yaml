@@ -1,8 +1,11 @@
-# The PerconaXtraDBCluster CRD of percona-xtradb-cluster-operator v1.20.0, cut by the command below to the spec
-# fields the adoption tests apply, without descriptions: every schema kept is
-# the operator's own, its required fields and validation rules included.
+# The PerconaXtraDBCluster CRD the tool applies before the providers start:
+# crds/crd.yaml of the pxc-operator 1.20.0 subchart of the provider-percona-xtradb-cluster 0.6.0 chart,
+# cut by the command below to the spec fields the adoption tests apply,
+# without descriptions: every schema kept is the operator's own, its
+# required fields and validation rules included, but for the rules on
+# the spec that read a field cut.
 #
-#   yq 'select(.spec.names.kind == "PerconaXtraDBCluster") | .spec.versions |= map(select(.storage)) | .spec.versions[0].schema.openAPIV3Schema.properties.spec.properties |= with_entries(select(.key | test("^(pmm|backup|crVersion|secretsName)$"))) | .spec.versions[0].schema.openAPIV3Schema.properties.spec.required |= ((. // []) | map(select(test("^(pmm|backup|crVersion|secretsName)$")))) | del(.spec.versions[0].additionalPrinterColumns) | del(.metadata.annotations) | del(.metadata.labels) | del(.. | .description?)' deploy/crd.yaml
+#   KIND=PerconaXtraDBCluster KEEP='^(pmm|backup|crVersion|secretsName)$' yq 'select(.spec.names.kind == strenv(KIND)) | .spec.versions |= map(select(.storage)) | .spec.versions[0].schema.openAPIV3Schema.properties.spec |= (.properties |= with_entries(select(.key | test(strenv(KEEP)))) | .required |= ((. // []) | map(select(test(strenv(KEEP))))) | .["x-kubernetes-validations"] |= ((. // []) | map(select([.rule | match("self\\.\\??([a-zA-Z]+)"; "g") | .captures[0].string] | all_c(test(strenv(KEEP))))))) | del(.spec.versions[0].additionalPrinterColumns) | del(.metadata.annotations) | del(.metadata.labels) | del(.. | .description?)' crds/crd.yaml
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
@@ -1434,6 +1437,7 @@ spec:
                   type: string
               type: object
               required: []
+              x-kubernetes-validations: []
             status:
               properties:
                 backup:
