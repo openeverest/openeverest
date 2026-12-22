@@ -19,12 +19,14 @@ import (
 	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -65,7 +67,7 @@ func setupRestoreReconciler(mgr ctrl.Manager, bp controller.BackupProvider, prov
 		).
 		Watches(&corev1alpha1.Instance{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForInstance),
-			builder.WithPredicates(existenceChanged()),
+			builder.WithPredicates(predicate.Or(existenceChanged(), lifecycleChanged())),
 		).
 		Watches(&backupv1alpha1.BackupStorage{},
 			handler.EnqueueRequestsFromMapFunc(r.restoresForStorage),
@@ -95,7 +97,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		// only performs namespace-scoped Get/Delete and does not access Instance fields.
 		cleanupInst := &corev1alpha1.Instance{}
 		cleanupInst.Namespace = restore.Namespace
-		inCtx := newContext(ctx, r.client, cleanupInst, r.provider, r.providerName)
+		inCtx := newContext(ctx, r.client, r.reader, cleanupInst, r.provider, r.providerName)
 		done, cerr := r.provider.CleanupRestore(inCtx, restore)
 		if cerr != nil {
 			if controller.IsWaitError(cerr) {
@@ -138,13 +140,25 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		return reconcile.Result{}, nil
 	}
 
-	inCtx := newContext(ctx, r.client, instance, r.provider, r.providerName)
+	inCtx := newContext(ctx, r.client, r.reader, instance, r.provider, r.providerName)
 
 	if controllerutil.AddFinalizer(restore, restoreRuntimeFinalizer) {
 		if err := r.client.Update(ctx, restore); err != nil {
 			return reconcile.Result{}, err
 		}
 		return reconcile.Result{Requeue: true}, nil
+	}
+
+	// A not-yet-started Restore may still complete during a stop request:
+	// the Instance controller waits for it before rendering the stop. Once
+	// the engine is actually stopped, a Restore that slipped past admission
+	// is terminally rejected instead of deadlocking the providers.
+	if err := referents.ValidateInstanceNotStopped(instance); err != nil &&
+		restoreNotStarted(restore) && instanceStopped(instance) {
+		logger.Info("Rejecting restore", "reason", err.Error())
+		restore.Status.State = backupv1alpha1.RestoreStateFailed
+		restore.Status.Message = fmt.Sprintf("InstanceStopped: %v", err)
+		return reconcile.Result{}, r.updateStatus(ctx, restore, bc)
 	}
 
 	if pitr := restore.Spec.DataSource.PointInTime; pitr != nil &&
@@ -160,6 +174,11 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		}
 	}
 
+	// A wait message the runtime set, e.g. while the Instance was stopped,
+	// is stale once the provider takes over.
+	if restoreNotStarted(restore) {
+		restore.Status.Message = ""
+	}
 	exec, err := r.provider.SyncRestore(inCtx, restore)
 	if err != nil {
 		if controller.IsWaitError(err) {
@@ -314,4 +333,16 @@ func applyRestoreExecutionStatus(restore *backupv1alpha1.Restore, bc *backupv1al
 	if exec.CompletedAt != nil {
 		restore.Status.CompletedAt = exec.CompletedAt
 	}
+}
+
+// restoreNotStarted reports whether the operator has not started the Restore,
+// whether or not the provider has already requested it.
+func restoreNotStarted(restore *backupv1alpha1.Restore) bool {
+	state := restore.Status.State
+	waiting := state == "" || state == backupv1alpha1.RestoreStatePending || state == backupv1alpha1.RestoreStateError
+	return waiting && restore.Status.StartedAt == nil
+}
+
+func instanceStopped(in *corev1alpha1.Instance) bool {
+	return meta.IsStatusConditionTrue(in.Status.Conditions, corev1alpha1.ConditionStopped)
 }

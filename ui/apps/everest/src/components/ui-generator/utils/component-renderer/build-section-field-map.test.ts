@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { buildSectionFieldMap } from './build-section-field-map';
+import {
+  buildSectionFieldMap,
+  buildSectionTargetFieldMap,
+} from './build-section-field-map';
 import { FieldType, Section } from '../../ui-generator.types';
 
 const makeSections = (paths: string[]): { [key: string]: Section } => ({
@@ -141,30 +144,32 @@ describe('buildSectionFieldMap', () => {
     expect(map['g-engineVersion']).toBeUndefined();
   });
 
-  it('uses the rendered generated ID for a pathless target field', () => {
-    const sections: Record<string, Section> = {
-      basic: {
+  it('maps every API target to the field registered by RHF', () => {
+    const sections: { [key: string]: Section } = {
+      resources: {
+        label: 'Resources',
         components: {
-          resources: {
-            uiType: 'group',
-            components: {
-              'volume[0]': {
-                uiType: FieldType.Number,
-                id: 'volume[0]',
-                fieldParams: { label: 'Volume' },
-                _normalized: {
-                  sourcePath: undefined,
-                  targetPaths: ['spec.volume'],
-                },
-              },
-            },
+          engineVersion: {
+            uiType: FieldType.Text,
+            path: ['spec.engine.version', 'spec.proxy.version'],
+            fieldParams: { label: 'Version' },
           },
         },
       },
     };
 
-    const map = buildSectionFieldMap(sections, ['basic']);
+    expect(buildSectionTargetFieldMap(sections, ['resources'])).toEqual({
+      'spec.engine.version': 'spec.engine.version',
+      'spec.proxy.version': 'spec.engine.version',
+    });
+  });
 
-    expect(map['g-basic.resources.volume%5B0%5D']).toBe('basic');
+  it('maps qualified API and RHF paths to the same section', () => {
+    const sections = makeSections(["spec.resources.limits['nvidia.com/gpu']"]);
+
+    const map = buildSectionFieldMap(sections, ['resources']);
+
+    expect(map["spec.resources.limits['nvidia.com/gpu']"]).toBe('resources');
+    expect(map['spec.resources.limits.nvidia%2Ecom%2Fgpu']).toBe('resources');
   });
 });

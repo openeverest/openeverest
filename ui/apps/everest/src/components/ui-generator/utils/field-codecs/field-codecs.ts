@@ -17,6 +17,7 @@ import type {
   ComponentGroup,
   Section,
 } from '../../ui-generator.types';
+import { getListFieldCodec } from '../list-field';
 import { getMapFieldCodec } from '../map-field';
 import {
   deepClone,
@@ -24,8 +25,12 @@ import {
   deleteByPathBelowRoot,
   getByPath,
   setByPath,
+  toFormId,
 } from '../object-path';
-import { getComponentTargetPaths } from '../preprocess/normalized-component';
+import {
+  getComponentSourcePath,
+  getComponentTargetPaths,
+} from '../preprocess/normalized-component';
 import { getQuantityFieldCodec } from '../quantity';
 import { walkLeafComponents } from '../schema-walker';
 import type {
@@ -39,6 +44,7 @@ import type {
 // changes.
 const RESOLVERS: FieldCodecResolver[] = [
   getMapFieldCodec,
+  getListFieldCodec,
   getQuantityFieldCodec,
 ];
 
@@ -73,6 +79,57 @@ export const writeFieldsInApiShape = (
       }
     });
   });
+
+// The values with, for every field that holds nothing, what its codec keeps
+// in the form for a field with no value, e.g. the one empty row of a map or a
+// list. For a form with no defaults under its values, such as the edit of a
+// section of an instance: there nothing else gives a field that row.
+export const withEmptyFormValues = (
+  values: Record<string, unknown>,
+  sections: Record<string, Section>
+): Record<string, unknown> => {
+  const result = deepClone(values);
+  Object.values(sections).forEach((section) => {
+    if (!section?.components) return;
+    walkLeafComponents(section.components, ({ component }) => {
+      const sourcePath = getComponentSourcePath(component);
+      const empty = getFieldCodec(component)?.emptyToForm?.();
+      const path = sourcePath ? toFormId(sourcePath) : undefined;
+      if (
+        path &&
+        empty !== undefined &&
+        getByPath(result, path) === undefined
+      ) {
+        setByPath(result, path, empty);
+      }
+    });
+  });
+  return result;
+};
+
+// The values without what a field holds but writes nothing for, such as the
+// rows of a map or a list with no entry. To a merge that fills what is unset,
+// such a field must count as unset, or its empty row would keep a default out.
+export const withoutEmptyFormValues = (
+  values: Record<string, unknown>,
+  sections: Record<string, Section>
+): Record<string, unknown> => {
+  const result = deepClone(values);
+  Object.values(sections).forEach((section) => {
+    if (!section?.components) return;
+    walkLeafComponents(section.components, ({ component }) => {
+      const codec = getFieldCodec(component);
+      if (!codec) return;
+      getComponentTargetPaths(component).forEach((path) => {
+        const held = getByPath(result, toFormId(path));
+        if (held !== undefined && codec.toApi(held, undefined) === undefined) {
+          deleteByPath(result, toFormId(path));
+        }
+      });
+    });
+  });
+  return result;
+};
 
 // The paths of the fields that own their value as a whole.
 export const getWholeValuePaths = (
@@ -117,14 +174,13 @@ export const readValuesForCel = (
   if (readers.length === 0) return values;
   const result = deepClone(values);
   readers.forEach(({ path, read }) => {
-    const held = getByPath(result, path);
+    const formPath = toFormId(path);
+    const held = getByPath(result, formPath);
     // Nothing is held, so there is nothing to read: reading adds no value.
     if (held === undefined) return;
     const value = read(held);
     if (value === undefined) {
-      // A path with no parent stays as the form holds it: `has()` can't ask
-      // for it, so a rule has no way to guard against its absence.
-      deleteByPathBelowRoot(result, path);
+      deleteByPathBelowRoot(result, formPath);
     } else {
       setByPath(result, path, value);
     }

@@ -18,7 +18,7 @@ import {
   FieldType,
   type Component,
   type ComponentGroup,
-  isMapComponent,
+  isRowsComponent,
 } from 'components/ui-generator/ui-generator.types';
 import UIComponent from 'components/ui-generator/ui-component/ui-component';
 import UIGroup from 'components/ui-generator/ui-group/ui-group';
@@ -31,8 +31,8 @@ import {
 } from 'components/ui-generator/api-providers';
 import { ComponentErrorBoundary } from 'components/ui-generator/component-error-boundary';
 import { SecretField } from 'components/ui-generator/secret-field';
-import { MapField } from 'components/ui-generator/map-field';
 import { appendPath } from 'components/ui-generator/utils/object-path';
+import { RowsField } from 'components/ui-generator/rows-field';
 
 export type RenderComponentProps = {
   item: Component | ComponentGroup;
@@ -74,16 +74,17 @@ export const renderComponent = ({
     <ComponentErrorBoundary key={fieldName} componentName={name}>
       <SecretField item={item} name={fieldName} />
     </ComponentErrorBoundary>
-  ) : item.uiType === FieldType.Map ? (
-    // A shape this version doesn't implement renders nothing, like an unknown
-    // uiType (preprocess drops it; this covers forms that skip preprocess).
-    isMapComponent(item) && (
+  ) : item.uiType === FieldType.Map || item.uiType === FieldType.List ? (
+    // A map or a list in a shape this version doesn't implement renders
+    // nothing, like an unknown uiType (preprocess drops it; this covers forms
+    // that skip preprocess).
+    isRowsComponent(item) && (
       <ComponentErrorBoundary key={fieldName} componentName={name}>
-        <MapField item={item} name={fieldName}>
+        <RowsField item={item} name={fieldName}>
           {(row, rowRoot) =>
             renderComponent({ item: row, name: `${name}.row`, root: rowRoot })
           }
-        </MapField>
+        </RowsField>
       </ComponentErrorBoundary>
     )
   ) : hasDataSource(item as Component) ? (

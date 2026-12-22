@@ -25,11 +25,16 @@ type StorageClassesQueryMock = {
   error: null;
 };
 
-const { storageClassesQuery, permissions } = vi.hoisted(() => {
+const { storageClassesQuery, review } = vi.hoisted(() => {
   const query: StorageClassesQueryMock = { isLoading: false, error: null };
   return {
     storageClassesQuery: query,
-    permissions: { canRead: true, isPermissionsLoading: false },
+    review: {
+      answerKind: 'scope',
+      scope: 'all',
+      isLoading: false,
+      isRevalidating: false,
+    },
   };
 });
 
@@ -37,8 +42,8 @@ vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => storageClassesQuery,
 }));
 
-vi.mock('hooks/rbac', () => ({
-  useRBACPermissions: () => permissions,
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview: () => review,
 }));
 
 const PARAMS = { namespace: 'ns', cluster: 'main' };
@@ -47,8 +52,9 @@ describe('useStorageClassesOptions', () => {
   beforeEach(() => {
     storageClassesQuery.data = undefined;
     storageClassesQuery.isLoading = false;
-    permissions.canRead = true;
-    permissions.isPermissionsLoading = false;
+    review.scope = 'all';
+    review.isLoading = false;
+    review.isRevalidating = false;
   });
 
   it('maps storage classes to options by name, skipping nameless ones', () => {
@@ -69,12 +75,13 @@ describe('useStorageClassesOptions', () => {
 
   it('gives no permission hint while permissions are still loading', () => {
     storageClassesQuery.data = [];
-    permissions.canRead = false;
-    permissions.isPermissionsLoading = true;
+    review.scope = 'none';
+    review.isLoading = true;
 
     const { result } = renderHook(() => useStorageClassesOptions(PARAMS));
 
-    expect(result.current.isEmpty).toBe(true);
+    expect(result.current.isEmpty).toBe(false);
+    expect(result.current.isLoading).toBe(true);
     expect(result.current.emptyHint).not.toBe(
       Messages.storageClassesNoReadPermission
     );

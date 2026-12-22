@@ -1,0 +1,2 @@
+image: ""
+operatorImageRepository: percona/percona-xtradb-cluster-operator

@@ -4,8 +4,8 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
-    openeverest.io/contract-version: 2.0.0-alpha.1.next
-    openeverest.io/min-contract-version: 2.0.0-alpha.1
+    openeverest.io/contract-version: 2.0.0-alpha.2.next
+    openeverest.io/min-contract-version: 2.0.0-alpha.2
     openeverest.io/upgradable-from: ""
   name: providers.core.openeverest.io
 spec:
@@ -132,6 +132,18 @@ spec:
                   DefaultVersion names the bundle in Versions used when an Instance
                   omits Spec.Version.
                 type: string
+              lifecycle:
+                description: |-
+                  Lifecycle declares the lifecycle operations supported by the provider.
+                  Unset means the provider cannot stop Instances, and Instances asking
+                  to stop are rejected.
+                properties:
+                  stop:
+                    description: |-
+                      Stop declares that the provider can stop and start Instances through
+                      Instance.spec.lifecycle.runPolicy.
+                    type: object
+                type: object
               monitoring:
                 description: |-
                   Monitoring is the provider's monitoring contract: the operator-native
@@ -152,6 +164,50 @@ spec:
                           - Supported
                           - None
                           type: string
+                        logs:
+                          description: |-
+                            Logs describes the container log streams the component provides.
+                            Omitted when the component has none.
+                          properties:
+                            source:
+                              description: Source states how the component's logs
+                                reach a container stream.
+                              enum:
+                              - Native
+                              - Sidecar
+                              type: string
+                            types:
+                              description: |-
+                                Types lists every kind of log that can appear in the component's
+                                streams. Consumers must explicitly select sensitive types.
+                              items:
+                                description: MonitoringLogType describes one type
+                                  of log a component can publish.
+                                properties:
+                                  sensitive:
+                                    description: Sensitive excludes this type from
+                                      an unfiltered destination.
+                                    type: boolean
+                                  type:
+                                    description: |-
+                                      Type identifies the log using a shared name such as "audit", or an
+                                      engine-specific name such as "postgresql/pgbackrest".
+                                    maxLength: 63
+                                    pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                    type: string
+                                required:
+                                - type
+                                type: object
+                              maxItems: 32
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-map-keys:
+                              - type
+                              x-kubernetes-list-type: map
+                          required:
+                          - source
+                          - types
+                          type: object
                         metrics:
                           default: None
                           description: Metrics states how the component exposes OpenMetrics.

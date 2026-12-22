@@ -1,0 +1,158 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package platform
+
+import (
+	"maps"
+	"slices"
+	"strings"
+
+	"helm.sh/helm/v3/pkg/chartutil"
+)
+
+// keyServer is the values key of the server, in v1 and v2 alike.
+const keyServer = "server"
+
+// CarriedValues are the values of the v1 chart that the v2 chart has under
+// the same keys and meaning, and that switch carries over: how the server
+// is exposed and run. The platform objects carry the accounts, the JWT
+// key, the RBAC policy and OIDC over, rather than values.
+func CarriedValues() [][]string {
+	return [][]string{
+		{keyServer, "tls"},
+		{keyServer, "service"},
+		{keyServer, "resources"},
+		{keyServer, "env"},
+		{keyServer, "apiRequestsRateLimit"},
+		{keyServer, "nodeSelector"},
+		{keyServer, "tolerations"},
+		{keyServer, "affinity"},
+		{keyServer, "topologySpreadConstraints"},
+		{"ingress"},
+		{"compatibility"},
+		{"versionMetadataURL"},
+	}
+}
+
+// CoreValues returns the values to install the v2 core chart with, from
+// the values v1 was installed with (as given, not merged with the chart's),
+// and the paths of the v1 values it leaves out, sorted. plan notes those,
+// and switch prints them.
+func CoreValues(v1 map[string]any) (map[string]any, []string) {
+	out := make(map[string]any)
+	for _, path := range CarriedValues() {
+		v, ok := lookupValue(v1, path)
+		if !ok {
+			continue
+		}
+		setValue(out, path, v)
+	}
+	// v1's telemetry is a switch, v2's an object.
+	if t, ok := v1["telemetry"].(bool); ok {
+		setValue(out, []string{"telemetry", "enabled"}, t)
+	}
+	var dropped []string
+	walkValues(v1, nil, func(path []string) {
+		for _, c := range CarriedValues() {
+			if len(path) >= len(c) && slices.Equal(path[:len(c)], c) {
+				return
+			}
+		}
+		if len(path) == 1 && path[0] == "telemetry" {
+			return
+		}
+		dropped = append(dropped, strings.Join(path, "."))
+	})
+	slices.Sort(dropped)
+	return out, dropped
+}
+
+// DroppedValues returns a note for each value that CoreValues leaves out
+// of v1, the values the v1 release named ("<namespace>/<name>") was
+// installed with.
+func DroppedValues(release string, v1 map[string]any) []Note {
+	_, dropped := CoreValues(v1)
+	out := make([]Note, 0, len(dropped))
+	for _, path := range dropped {
+		out = append(out, Note{Object: "Helm release " + release, Field: path, Message: droppedValueReason(path)})
+	}
+	return out
+}
+
+// droppedValueReason says why switch doesn't carry the v1 value at path
+// over.
+func droppedValueReason(path string) string {
+	top, _, _ := strings.Cut(path, ".")
+	switch top {
+	case "operator":
+		return "the Everest operator it configures is gone in v2, where each provider runs its database operator: " +
+			"set the provider chart's values instead, after the migration, if it needs the same"
+	case "proxy":
+		return "v2's chart has no proxy values: to keep using the HTTP proxy, set HTTP_PROXY, HTTPS_PROXY and NO_PROXY " +
+			"in the core chart's server.env, and in the env of the providers' operators, after switch"
+	default:
+		return "v2's chart has no such value, so switch doesn't carry it over"
+	}
+}
+
+func lookupValue(m map[string]any, path []string) (any, bool) {
+	var cur any = m
+	for _, p := range path {
+		mm, ok := asValues(cur)
+		if !ok {
+			return nil, false
+		}
+		if cur, ok = mm[p]; !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+func asValues(v any) (map[string]any, bool) {
+	switch m := v.(type) {
+	case map[string]any:
+		return m, true
+	case chartutil.Values:
+		return m, true
+	default:
+		return nil, false
+	}
+}
+
+func setValue(m map[string]any, path []string, v any) {
+	for _, p := range path[:len(path)-1] {
+		next, ok := m[p].(map[string]any)
+		if !ok {
+			next = make(map[string]any)
+			m[p] = next
+		}
+		m = next
+	}
+	m[path[len(path)-1]] = v
+}
+
+// walkValues calls f with the path of each leaf of m; an object is a leaf
+// when it is empty.
+func walkValues(m map[string]any, prefix []string, f func([]string)) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		path := append(slices.Clone(prefix), k)
+		if child, ok := asValues(m[k]); ok && len(child) > 0 {
+			walkValues(child, path, f)
+			continue
+		}
+		f(path)
+	}
+}

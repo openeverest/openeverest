@@ -18,11 +18,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/casbin/casbin/v2"
 	"go.uber.org/zap"
 
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -43,7 +44,7 @@ const (
 
 // DroppedRule is a policy line that is valid but can never match, because a
 // segment of its object is a pattern no DNS-1123 name matches. Such a line
-// grants nothing, so it is dropped from the enforcer rather than rejecting
+// grants nothing, so it is dropped from the policy rather than rejecting
 // the policy, and reported.
 type DroppedRule struct {
 	// Rule is the p line without its leading "p": subject, resource, action
@@ -57,14 +58,11 @@ func (d DroppedRule) String() string {
 	return fmt.Sprintf("'p, %s': %s", strings.Join(d.Rule, ", "), d.Reason)
 }
 
-// validatePolicy rejects a policy with an invalid p line and returns the
-// lines that are valid but can never match, which the caller drops.
-func validatePolicy(enforcer *casbin.Enforcer) ([]DroppedRule, error) {
+// validatePolicy rejects a policy with an invalid p line, given its p
+// lines and the roles its g lines assign, and returns the lines that are
+// valid but can never match, which the caller drops.
+func validatePolicy(policy [][]string, roles []string) ([]DroppedRule, error) {
 	// check basic policy syntax.
-	policy, err := enforcer.GetPolicy()
-	if err != nil {
-		return nil, err
-	}
 	for _, policy := range policy {
 		if err := validateTerms(policy); err != nil {
 			return nil, errors.Join(errPolicySyntax, err)
@@ -72,10 +70,6 @@ func validatePolicy(enforcer *casbin.Enforcer) ([]DroppedRule, error) {
 	}
 
 	// ensure that non-existent roles are not used.
-	roles, err := enforcer.GetAllRoles()
-	if err != nil {
-		return nil, err
-	}
 	if err := checkRoles(roles, policy); err != nil {
 		return nil, errors.Join(errPolicySyntax, err)
 	}
@@ -98,40 +92,118 @@ func validatePolicy(enforcer *casbin.Enforcer) ([]DroppedRule, error) {
 	return unsatisfiableRules(policy), nil
 }
 
-// dropRules removes the dropped rules from the enforcer.
-func dropRules(enforcer casbin.IEnforcer, dropped []DroppedRule) error {
-	for _, d := range dropped {
-		// RemovePolicies needs a batch adapter, which ours are not.
-		if _, err := enforcer.RemovePolicy(d.Rule); err != nil {
-			return fmt.Errorf("drop %s: %w", d, err)
-		}
-	}
-	return nil
-}
-
 func logDroppedRules(l *zap.SugaredLogger, dropped []DroppedRule) {
 	for _, d := range dropped {
 		l.Warnf("Ignoring RBAC policy line %s", d)
 	}
 }
 
+// Validation is what validating a valid policy found.
+type Validation struct {
+	// Dropped are the lines that can never match: they are dropped, so
+	// they grant nothing.
+	Dropped []DroppedRule
+	// Warnings are lines that work, but likely not as their author meant.
+	Warnings []PolicyWarning
+}
+
 // ValidatePolicy validates a policy from either Kubernetes or local file.
 //
-// It returns an error if the policy is invalid, and otherwise the lines that
-// can never match: the enforcer drops them, so they grant nothing.
+// It returns an error if the policy is invalid, and otherwise what
+// validating it found.
 func ValidatePolicy(
 	ctx context.Context,
 	k kubernetes.KubernetesConnector,
 	filepath string,
-) ([]DroppedRule, error) {
-	_, dropped, err := newKubeOrFileEnforcer(ctx, k, filepath)
+) (Validation, error) {
+	snapshot, dropped, err := loadKubeOrFileSnapshot(ctx, k, filepath)
 	if errors.Is(err, errPolicySyntax) {
-		return nil, err
+		return Validation{}, err
 	}
 	if err != nil {
-		return nil, errors.Join(errPolicySyntax, err)
+		return Validation{}, errors.Join(errPolicySyntax, err)
 	}
-	return dropped, nil
+	return Validation{Dropped: dropped, Warnings: namespaceReadWarnings(snapshot.policy)}, nil
+}
+
+// PolicyWarning is a policy line that works, but likely not as its author
+// meant.
+type PolicyWarning struct {
+	// Rule is the p line without its leading "p": subject, resource, action
+	// and object.
+	Rule []string
+	// Reason says what is likely wrong with it.
+	Reason string
+}
+
+func (w PolicyWarning) String() string {
+	return fmt.Sprintf("'p, %s': %s", strings.Join(w.Rule, ", "), w.Reason)
+}
+
+// namespaceReadWarnings warns about each rule in a namespace that someone
+// it applies to may not read the namespace of: the UI offers only the
+// namespaces a user may read, so it would not show them those (spec 013
+// §4.6, §4.9). Someone is each subject the policy names that is not a
+// role, whether assigned or named role:…: a user, or a group of the
+// identity provider. A role no one holds warns about nothing. A user who
+// gets namespaces:read through another group is still warned about, as
+// the policy can't tell which groups a user is in.
+func namespaceReadWarnings(p *policy) []PolicyWarning {
+	roles := make(map[string]bool)
+	for _, held := range p.roles {
+		for _, role := range held {
+			roles[role] = true
+		}
+	}
+	subjects := make(map[string]bool)
+	for _, names := range []iter.Seq[string]{maps.Keys(p.byHolder), maps.Keys(p.roles)} {
+		for name := range names {
+			if !roles[name] && !strings.HasPrefix(name, common.EverestRBACRolePrefix) {
+				subjects[name] = true
+			}
+		}
+	}
+
+	// unread lists, for each rule, the subjects it applies to who may not
+	// read its namespace.
+	unread := make(map[Grant][]string)
+	for _, subject := range slices.Sorted(maps.Keys(subjects)) {
+		rules := p.resolve([]string{subject}).Rules()
+		for _, r := range rules {
+			segments := strings.Split(r.Object, "/")
+			if len(segments) != 3 || slices.ContainsFunc(rules, readsNamespace(segments[0], segments[1])) {
+				continue
+			}
+			unread[r] = append(unread[r], subject)
+		}
+	}
+	var out []PolicyWarning
+	for _, r := range p.rules {
+		who, ok := unread[r]
+		if !ok {
+			continue
+		}
+		segments := strings.Split(r.Object, "/")
+		out = append(out, PolicyWarning{
+			Rule: []string{r.Holder, r.Resource, r.Action, r.Object},
+			Reason: fmt.Sprintf(
+				"%s may not read namespace %s/%s (namespaces:read), so the UI does not show it to them",
+				strings.Join(who, ", "), segments[0], segments[1],
+			),
+		})
+	}
+	return out
+}
+
+// readsNamespace returns whether a rule allows namespaces:read on every
+// namespace the patterns cluster/namespace match.
+func readsNamespace(cluster, namespace string) func(Grant) bool {
+	return func(g Grant) bool {
+		segments := strings.Split(g.Object, "/")
+		return len(segments) == 2 &&
+			compileSegment(g.Resource).match(ResourceNamespaces) && compileSegment(g.Action).match(ActionRead) &&
+			patternCovers(g.Object, cluster+"/"+namespace)
+	}
 }
 
 func checkResourceNames(policies [][]string) error {
@@ -184,7 +256,7 @@ func checkRoles(roles []string, policies [][]string) error {
 }
 
 // checkObjectArity rejects a line whose object has a segment count other
-// than its resource's tier: casbin's globMatch never lets `*` cross `/`, so
+// than its resource's tier: globMatch never lets `*` cross `/`, so
 // such a line would silently never match (spec 013 §4.1). The `*` resource
 // spans every tier, so its object may have the segment count of any tier.
 func checkObjectArity(policies [][]string) error {
@@ -326,9 +398,10 @@ func validateTerms(terms []string) error {
 }
 
 // validatePattern enforces the only glob form policies may use, a single `*`
-// matching within one `/`-separated segment (spec 013 §4.1, §4.6). Casbin's
-// globMatch is doublestar.Match, whose other forms would defeat arity
-// checks: `**` crosses `/`, so one line would grant objects of every arity.
+// matching within one `/`-separated segment (spec 013 §4.1, §4.6). The
+// policy model's globMatch is doublestar.Match, whose other forms would
+// defeat arity checks: `**` crosses `/`, so one line would grant objects of
+// every arity. The evaluator implements only the form validation admits.
 func validatePattern(term string) error {
 	if strings.ContainsAny(term, `?[]{}\`) {
 		return errors.New("'?', '[...]', '{...}' and '\\' are not supported: the only wildcard is a single '*' per segment")
@@ -344,23 +417,4 @@ func validatePattern(term string) error {
 		}
 	}
 	return nil
-}
-
-//nolint:nonamedreturns
-func newKubeOrFileEnforcer(
-	ctx context.Context,
-	kubeClient kubernetes.KubernetesConnector,
-	filePath string,
-) (e *casbin.Enforcer, dropped []DroppedRule, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("cannot create enforcer: %v", r)
-			e = nil
-			dropped = nil
-		}
-	}()
-	if filePath != "" {
-		return newFileEnforcer(filePath)
-	}
-	return newConfigMapEnforcer(ctx, kubeClient, zap.NewNop().Sugar())
 }

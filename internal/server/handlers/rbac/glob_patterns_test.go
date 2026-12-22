@@ -138,12 +138,12 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstances(ctx, tc.cluster, tc.ns)
 				require.NoError(t, err)
@@ -186,12 +186,12 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				instance := &corev1alpha1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
@@ -240,12 +240,12 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				_, err = h.GetInstance(ctx, "prod", "ns1", "db1")
 				if tc.wantErr != nil {
@@ -303,12 +303,12 @@ func TestRBAC_GlobPatterns(t *testing.T) {
 				require.NoError(t, err)
 				next := mockHandler()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstances(ctx, "prod", "ns1")
 				require.NoError(t, err)

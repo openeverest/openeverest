@@ -1,0 +1,14 @@
+{
+  "state": "none",
+  "lock": {
+    "holder": "host-b/4121/abcd",
+    "since": "2026-12-14T17:59:00Z",
+    "renewed": "2026-12-14T17:59:50Z",
+    "live": true
+  },
+  "databases": [],
+  "rollback": {
+    "available": false
+  },
+  "next": "everest-v1-to-v2 assess, then everest-v1-to-v2 plan and everest-v1-to-v2 prepare"
+}

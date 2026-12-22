@@ -19,6 +19,9 @@ import {
   isSameOrNestedPath,
   toFormId,
 } from '../object-path';
+import { getDefaultValues } from '../default-values';
+import { mergeTopologyDefaults } from '../default-values/merge-topology-defaults';
+import { withoutEmptyFormValues } from '../field-codecs';
 import { collectAllSchemaPaths } from '../schema-walker';
 import { collectToggleableMetas } from '../toggleable/toggleable';
 
@@ -95,3 +98,20 @@ export const dropOtherTopologyFormValues = (
     selectedTopology,
     toFormId
   );
+// The form's values once the user switches to `topology`: what only the other
+// topologies bind is dropped, and the new topology's defaults fill what is
+// then unset. A map or a list with no entry counts as unset, though the form
+// holds an empty row for it: the row a field showed before the switch must
+// not keep out the default the new topology gives it. Rows the user filled
+// stay.
+export const switchTopologyValues = (
+  values: Record<string, unknown>,
+  schema: TopologyUISchemas,
+  topology: string
+): Record<string, unknown> => {
+  const kept = withoutEmptyFormValues(
+    dropOtherTopologyFormValues(values, schema, topology),
+    schema[topology]?.sections ?? {}
+  );
+  return mergeTopologyDefaults(kept, getDefaultValues(schema, topology));
+};

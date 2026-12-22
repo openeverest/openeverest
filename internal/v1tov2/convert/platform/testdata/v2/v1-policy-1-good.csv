@@ -1,0 +1,88 @@
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, namespaces, read, *
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, database-engines, *, */*
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, database-clusters, *, */*
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, database-cluster-backups, *, */*
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, database-cluster-restores, *, */*
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, backup-storages, *, */*
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, monitoring-instances, *, */*
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, enginefeatures/split-horizon-dns-configs, *, */*
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, pod-scheduling-policies, *, *
+# everest-v1-to-v2: role:admin is built into v2 and allows every action on every resource
+# p, role:admin, load-balancer-configs, *, *
+
+p, role:readonly, namespaces, read, main/*
+p, role:readonly, providers, read, main/*
+p, role:readonly, instances, read, main/*/*
+p, role:readonly, backups, read, main/*/*
+p, role:readonly, restores, read, main/*/*
+p, role:readonly, backup-storages, read, main/*/*
+p, role:readonly, monitoring-destinations, read, main/*/*
+# everest-v1-to-v2: v2 has no split-horizon DNS
+# p, role:readonly, enginefeatures/split-horizon-dns-configs, read, */*
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, role:readonly, pod-scheduling-policies, read, *
+# everest-v1-to-v2: v2 has no load balancer configs
+# p, role:readonly, load-balancer-configs, read, *
+
+p, role:devteam, namespaces, read, main/*
+p, role:devteam, namespaces, read-events, main/*
+p, role:devteam, providers, read, main/*
+p, role:devteam, providers, read-events, main/*
+p, role:devteam, instances, create, main/dev/*
+p, role:devteam, instances, read, main/dev/*
+p, role:devteam, instances, update, main/dev/*
+p, role:devteam, instances, delete, main/dev/*
+p, role:devteam, instances, read-events, main/dev/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:devteam, storage-classes, read, main/*
+p, role:devteam, backup-classes, read, main/*
+p, role:devteam, backups, create, main/dev/*
+p, role:devteam, backups, read, main/dev/*
+p, role:devteam, backups, update, main/dev/*
+p, role:devteam, backups, delete, main/dev/*
+p, role:devteam, backups, read-events, main/dev/*
+p, role:devteam, restores, create, main/dev/*
+p, role:devteam, restores, read, main/dev/*
+p, role:devteam, restores, update, main/dev/*
+p, role:devteam, restores, delete, main/dev/*
+p, role:devteam, restores, read-events, main/dev/*
+p, role:devteam, backup-storages, create, main/*/*
+p, role:devteam, backup-storages, read, main/*/*
+p, role:devteam, backup-storages, update, main/*/*
+p, role:devteam, backup-storages, delete, main/*/*
+p, role:devteam, backup-storages, read-events, main/*/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:devteam, backup-storage-classes, read, main/*
+p, role:devteam, secrets, read, main/*/*
+p, role:devteam, secrets, use, main/*/*
+p, role:devteam, monitoring-destinations, create, main/*/*
+p, role:devteam, monitoring-destinations, read, main/*/*
+p, role:devteam, monitoring-destinations, update, main/*/*
+p, role:devteam, monitoring-destinations, delete, main/*/*
+p, role:devteam, monitoring-destinations, read-events, main/*/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:devteam, monitoring-classes, read, main/*
+# everest-v1-to-v2: v2 has no split-horizon DNS
+# p, role:devteam, enginefeatures/split-horizon-dns-configs, *, */*
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, role:devteam, pod-scheduling-policies, *, *
+# everest-v1-to-v2: v2 has no load balancer configs
+# p, role:devteam, load-balancer-configs, *, *
+
+p, alice, instances, create, main/alice/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, alice, storage-classes, read, main/*
+p, alice, backup-classes, read, main/*
+
+g, admin, role:admin
+g, alice, role:readonly
+g, bob, role:devteam

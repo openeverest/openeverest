@@ -1,0 +1,21 @@
+apiVersion: v2
+appVersion: 0.7.2
+dependencies:
+- condition: pg-operator.enabled
+  name: pg-operator
+  repository: https://percona.github.io/percona-helm-charts/
+  version: 3.1.0
+description: A Helm chart for deploying the OpenEverest provider-percona-postgresql
+  provider
+home: https://github.com/openeverest/provider-percona-postgresql
+keywords:
+- openeverest
+- provider
+- database
+maintainers:
+- name: OpenEverest Contributors
+name: provider-percona-postgresql
+sources:
+- https://github.com/openeverest/provider-percona-postgresql
+type: application
+version: 0.7.2

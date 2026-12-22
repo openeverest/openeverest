@@ -80,15 +80,8 @@ jobs:
       - name: Install Everest
         shell: bash
         run: |
-          ./bin/everestctl install -v \
-          --disable-telemetry \
-          --version 0.0.0 \
-          --version-metadata-url https://check-dev.percona.com \
-          --skip-wizard \
-          --skip-db-namespace \
-          --helm.set server.image.repository=ghcr.io/openeverest/openeverest-dev \
-          --helm.set server.apiRequestsRateLimit=200 \
-          --helm.set versionMetadataURL=https://check-dev.percona.com
+          make helm-install-dev DB_NAMESPACES= \
+          HELM_ARGS="--set server.apiRequestsRateLimit=200"
 
       - name: Add everest namespace
         shell: bash

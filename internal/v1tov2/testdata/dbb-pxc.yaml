@@ -1,0 +1,29 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DatabaseClusterBackup
+metadata:
+  creationTimestamp: "2026-12-01T11:30:12Z"
+  finalizers:
+  - foregroundDeletion
+  generation: 1
+  labels:
+    clusterName: mig-pxc
+  name: mig-pxc-backup
+  namespace: everest
+  ownerReferences:
+  - apiVersion: everest.percona.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: DatabaseCluster
+    name: mig-pxc
+    uid: ad73ed35-efad-4337-9cb8-e5e31ccb4ead
+  resourceVersion: "4120"
+  uid: 5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d
+spec:
+  backupStorageName: mig-s3
+  dbClusterName: mig-pxc
+status:
+  completed: "2026-12-01T11:32:47Z"
+  created: "2026-12-01T11:30:12Z"
+  destination: s3://mig-backups/mig-pxc-2026-12-01-11:30:12-full
+  gaps: false
+  state: Succeeded

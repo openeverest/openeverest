@@ -13,9 +13,11 @@
 // limitations under the License.
 
 import {
-  useNamespacePermissionsForResource,
-  useRBACPermissions,
-} from 'hooks/rbac';
+  isOperationReviewAvailable,
+  useOperationReview,
+} from 'hooks/api/self-access-reviews';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { MonitoringDestinationPermissions } from '../monitoring-destination-modal.types';
 
 // The namespaces the user may add, edit and delete destinations in. Writing
@@ -23,14 +25,35 @@ import { MonitoringDestinationPermissions } from '../monitoring-destination-moda
 // for modes that keep credentials in a Secret.
 export const useMonitoringDestinationPermissions =
   (): MonitoringDestinationPermissions => {
-    const { canCreate, canUpdate, canDelete } =
-      useNamespacePermissionsForResource('monitoring-destinations');
-    const { canRead: canReadClasses } =
-      useRBACPermissions('monitoring-classes');
+    const cluster = useClusterName();
+    const createReview = useNamespaceOperationReviews(
+      (reviewCluster, namespace) => ({
+        operation: 'createMonitoringDestination',
+        params: { cluster: reviewCluster, namespace },
+      })
+    );
+    const updateReview = useNamespaceOperationReviews(
+      (reviewCluster, namespace) => ({
+        operation: 'updateMonitoringDestination',
+        params: { cluster: reviewCluster, namespace },
+      })
+    );
+    const deleteReview = useNamespaceOperationReviews(
+      (reviewCluster, namespace) => ({
+        operation: 'deleteMonitoringDestination',
+        params: { cluster: reviewCluster, namespace },
+      })
+    );
+    const classesReview = useOperationReview({
+      operation: 'listMonitoringClasses',
+      params: { cluster },
+    });
+    const canReadClasses =
+      isOperationReviewAvailable(classesReview) || classesReview.isError;
 
     return {
-      createNamespaces: canReadClasses ? canCreate : [],
-      updateNamespaces: canReadClasses ? canUpdate : [],
-      deleteNamespaces: canDelete,
+      createNamespaces: canReadClasses ? createReview.authorizedNamespaces : [],
+      updateNamespaces: canReadClasses ? updateReview.authorizedNamespaces : [],
+      deleteNamespaces: deleteReview.authorizedNamespaces,
     };
   };

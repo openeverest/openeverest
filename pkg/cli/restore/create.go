@@ -85,7 +85,7 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 	}{}
 	restore.Spec.DataSource.Backup.BackupRef.Name = opts.Backup
 
-	resp, err := c.CreateRestoreWithResponse(ctx, opts.Cluster, opts.Namespace, restore)
+	resp, err := c.CreateRestoreWithResponse(ctx, opts.Cluster, opts.Namespace, nil, restore)
 	if err != nil {
 		return fmt.Errorf("create restore request failed: %w", err)
 	}

@@ -1,0 +1,5 @@
+Migration 7c1d…  state: done  (finalize done 15:02 UTC, 2m0s)
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 1: 1 adopted+verified
+Rollback to v1: NOT available (adoption started for db-a/orders)
+Next:     nothing: the upgrade is done
