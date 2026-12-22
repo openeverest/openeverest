@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -219,7 +220,19 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "pxc-webhook-ssl", UID: "certs", CreationTimestamp: metav1.NewTime(after)}}
 	v1Certs := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "pxc-webhook-ssl", UID: "v1-certs", CreationTimestamp: metav1.NewTime(after)}}
 	tokens := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-auth-tokens", UID: "tokens", CreationTimestamp: metav1.NewTime(after)}}
+	lease := func(name, holder string, created time.Time) *coordinationv1.Lease {
+		return &coordinationv1.Lease{
+			ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: name, UID: types.UID(name), CreationTimestamp: metav1.NewTime(created)},
+			Spec:       coordinationv1.LeaseSpec{HolderIdentity: new(holder + "_0b8e")},
+		}
+	}
+	staleLease := lease("08db1feb.percona.com", "pxc-operator-gone", after)
+	heldLease := lease("08db0feb.percona.com", "psmdb-operator-0", after)
+	olderLease := lease("08db3feb.percona.com", "pg-operator-gone", switchStarted.Add(-time.Hour))
+	otherLease := lease("everest-v1-to-v2", "host", after)
+	holderPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "psmdb-operator-0"}}
 	f := newFixture(t, l, orphaned, recreated, ofOldOwner, svc, running, alive, ofV1, v1Operator, chart, broken, older, certs, v1Certs, tokens,
+		staleLease, heldLease, olderLease, otherLease, holderPod,
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "everest-operator"}},
 	)
 	o := (&fakeHelm{}).options(Options{SwitchStarted: switchStarted})
@@ -233,11 +246,17 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(certs), &corev1.Secret{})), "the PXC operator's certificate of v2 is gone")
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(v1Certs), &corev1.Secret{}), "v1's PXC operator's is kept")
 	assert.True(t, apierrors.IsNotFound(f.c.Get(t.Context(), client.ObjectKeyFromObject(tokens), &corev1.Secret{})), "v2's server's token registry is gone")
+	err := f.c.Get(t.Context(), client.ObjectKeyFromObject(staleLease), &coordinationv1.Lease{})
+	assert.True(t, apierrors.IsNotFound(err), "the Lease of v2's gone PXC operator is gone")
+	assert.Contains(t, f.out.String(), "delete the Lease everest-system/08db1feb.percona.com: v2's operator, which held it, is gone")
+	for _, kept := range []client.Object{heldLease, olderLease, otherLease} {
+		require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(kept), &coordinationv1.Lease{}), "the Lease %s is kept", kept.GetName())
+	}
 	for _, kept := range []client.Object{running, ofV1, chart, broken, older} {
 		require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(kept), got), "%s is kept", kept.GetName())
 	}
 
-	err := stepByID(t, o, StepVerify)(t.Context(), f)
+	err = stepByID(t, o, StepVerify)(t.Context(), f)
 	require.ErrorIs(t, err, report.ErrVerification)
 	assert.Contains(t, err.Error(), "ValidatingWebhookConfiguration broken (it calls everest-system/gone")
 	assert.NotContains(t, err.Error(), "older", "it predates switch")

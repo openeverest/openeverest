@@ -23,7 +23,9 @@ import (
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -202,6 +204,9 @@ func (r *rollback) deleteV2Leftovers(ctx context.Context, sc *steps.Context) err
 	if err := r.deleteRunTimeSecrets(ctx, sc, l); err != nil {
 		return err
 	}
+	if err := r.deleteRunTimeLeases(ctx, sc, l); err != nil {
+		return err
+	}
 	if err := r.deleteV2CRDs(ctx, sc); err != nil {
 		return err
 	}
@@ -251,6 +256,49 @@ func (r *rollback) deleteRunTimeSecrets(ctx context.Context, sc *steps.Context, 
 				return fmt.Errorf("delete the Secret %s/%s: %w", ns, name, err)
 			}
 			sc.Out.Actionf("delete the Secret %s/%s: v2 created it", ns, name)
+		}
+	}
+	return nil
+}
+
+// deleteRunTimeLeases deletes the leader-election Leases of the Percona
+// operators, named *.percona.com, created since switch started in the
+// namespaces switch installed v2 in, whose holder pod is gone. Left in
+// place, the operator a later switch installs waits for one to expire,
+// up to 70s for PXC's, and doesn't serve its webhook until then.
+func (r *rollback) deleteRunTimeLeases(ctx context.Context, sc *steps.Context, l *state.Ledger) error {
+	if r.o.SwitchStarted.IsZero() {
+		return nil
+	}
+	for _, ns := range v2Namespaces(l) {
+		leases := &coordinationv1.LeaseList{}
+		if err := sc.Client.List(ctx, leases, client.InNamespace(ns)); err != nil {
+			return fmt.Errorf("list the Leases of %s: %w", ns, err)
+		}
+		for i := range leases.Items {
+			lease := &leases.Items[i]
+			if !strings.HasSuffix(lease.Name, ".percona.com") ||
+				lease.CreationTimestamp.Time.Before(r.o.SwitchStarted.Truncate(time.Second)) {
+				continue
+			}
+			holder := ""
+			if lease.Spec.HolderIdentity != nil {
+				holder, _, _ = strings.Cut(*lease.Spec.HolderIdentity, "_")
+			}
+			if holder != "" {
+				err := sc.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: holder}, &corev1.Pod{})
+				if err == nil {
+					continue
+				}
+				if !apierrors.IsNotFound(err) {
+					return fmt.Errorf("read the pod %s/%s, which holds the Lease %s: %w", ns, holder, lease.Name, err)
+				}
+			}
+			uid := lease.UID
+			if err := sc.Client.Delete(ctx, lease, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
+				return fmt.Errorf("delete the Lease %s/%s: %w", ns, lease.Name, err)
+			}
+			sc.Out.Actionf("delete the Lease %s/%s: v2's operator, which held it, is gone", ns, lease.Name)
 		}
 	}
 	return nil
