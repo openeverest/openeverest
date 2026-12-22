@@ -19,6 +19,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
 // Kept says what of a database must be the same in two snapshots.
@@ -162,7 +164,7 @@ func diffMap[V any](what string, b, a map[string]V, differ func(b, a V) string) 
 // PXCCollectorIssue is the bug that has PXC's binlog collector exit when
 // it resumes after a restart: "update timeline file: open
 // /tmp/pitr-timeline: no such file or directory".
-const PXCCollectorIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/100"
+const PXCCollectorIssue = inventory.PXCCollectorIssue
 
 // knownRestart returns the known bug that the last restart of pod p of a
 // database of engine is, "" when it is none.

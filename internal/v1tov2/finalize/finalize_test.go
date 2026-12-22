@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
@@ -116,6 +117,13 @@ func TestCheck(t *testing.T) {
 
 	uncontrolled := adopted("loose", true)
 	uncontrolled[1].SetOwnerReferences(nil)
+	collector := adopted("a", false)
+	collectorCR, ok := collector[1].(*unstructured.Unstructured)
+	require.True(t, ok)
+	collectorCR.Object["status"] = map[string]any{
+		"state":   "error",
+		"message": []any{"Error: exec binlog collector pod a-pitr-84b85db96d-2f9ql: failed to execute command in pod"},
+	}
 	testCases := []struct {
 		name      string
 		objs      []client.Object
@@ -146,6 +154,12 @@ func TestCheck(t *testing.T) {
 			objs: append([]client.Object{newDC("a")}, adopted("a", false)...),
 			opts: Options{DropUnadopted: true},
 			err:  "these databases aren't adopted yet: db-a/a (its Instance isn't Ready)",
+		},
+		{
+			name: "an Instance not Ready while PXC's binlog collector fails",
+			objs: append([]client.Object{newDC("a")}, collector...),
+			err: "these databases aren't adopted yet: db-a/a (its Instance isn't Ready: its binlog collector, the pod a-pitr-…, " +
+				"keeps exiting, as " + inventory.PXCCollectorIssue,
 		},
 		{
 			name: "an Instance that doesn't control its cluster",
