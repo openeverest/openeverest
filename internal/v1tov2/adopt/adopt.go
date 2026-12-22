@@ -225,6 +225,7 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 	}
 	for i := range list {
 		list[i].Run = a.tracking(list[i].ID, list[i].Run)
+		list[i] = patient(list[i])
 	}
 	return list
 }

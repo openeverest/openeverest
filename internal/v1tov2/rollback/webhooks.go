@@ -263,7 +263,8 @@ func (r *rollback) deleteRunTimeSecrets(ctx context.Context, sc *steps.Context, 
 
 // deleteRunTimeLeases deletes the leader-election Leases of the Percona
 // operators, named *.percona.com, created since switch started in the
-// namespaces switch installed v2 in, whose holder pod is gone. Left in
+// namespaces switch installed v2 in, whose holder pod is gone and which
+// wasn't renewed within its duration. Left in
 // place, the operator a later switch installs waits for one to expire,
 // up to 70s for PXC's, and doesn't serve its webhook until then.
 func (r *rollback) deleteRunTimeLeases(ctx context.Context, sc *steps.Context, l *state.Ledger) error {
@@ -278,7 +279,7 @@ func (r *rollback) deleteRunTimeLeases(ctx context.Context, sc *steps.Context, l
 		for i := range leases.Items {
 			lease := &leases.Items[i]
 			if !strings.HasSuffix(lease.Name, ".percona.com") ||
-				lease.CreationTimestamp.Time.Before(r.o.SwitchStarted.Truncate(time.Second)) {
+				lease.CreationTimestamp.Time.Before(r.o.SwitchStarted.Truncate(time.Second)) || leaseHeld(lease, time.Now()) {
 				continue
 			}
 			holder := ""
@@ -294,14 +295,29 @@ func (r *rollback) deleteRunTimeLeases(ctx context.Context, sc *steps.Context, l
 					return fmt.Errorf("read the pod %s/%s, which holds the Lease %s: %w", ns, holder, lease.Name, err)
 				}
 			}
-			uid := lease.UID
-			if err := sc.Client.Delete(ctx, lease, client.Preconditions{UID: &uid}); ignoreGone(err) != nil {
+			// A holder that took the Lease since it was read changed it:
+			// the delete then fails, and the Lease stays.
+			uid, rv := lease.UID, lease.ResourceVersion
+			err := sc.Client.Delete(ctx, lease, client.Preconditions{UID: &uid, ResourceVersion: &rv})
+			if apierrors.IsConflict(err) {
+				continue
+			}
+			if ignoreGone(err) != nil {
 				return fmt.Errorf("delete the Lease %s/%s: %w", ns, lease.Name, err)
 			}
 			sc.Out.Actionf("delete the Lease %s/%s: v2's operator, which held it, is gone", ns, lease.Name)
 		}
 	}
 	return nil
+}
+
+// leaseHeld reports whether lease was renewed within its duration, as of
+// now: whoever holds it, it is in use.
+func leaseHeld(lease *coordinationv1.Lease, now time.Time) bool {
+	if lease.Spec.RenewTime == nil || lease.Spec.LeaseDurationSeconds == nil {
+		return false
+	}
+	return now.Before(lease.Spec.RenewTime.Add(time.Duration(*lease.Spec.LeaseDurationSeconds) * time.Second))
 }
 
 // leftWebhooksError returns the error of verify for webhook

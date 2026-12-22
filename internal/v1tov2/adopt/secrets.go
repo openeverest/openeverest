@@ -49,9 +49,10 @@ var errDifferentData = errors.New("exists with other data")
 // Instance of each of dbs to admission as a dry run, so that a provider
 // refuses a conversion before anything changes. It skips the databases
 // whose Instance exists. A refusal is an error that wraps
-// report.ErrPrecondition, with every refusal.
+// report.ErrPrecondition, with every refusal. A webhook that doesn't
+// answer yet, as a provider's right after switch, is waited for.
 func AdmissionStep(dbs []*Database, migrationID string) steps.Step {
-	return steps.Step{
+	return patient(steps.Step{
 		ID:        StepAdmission,
 		Title:     "Submit every Instance to admission, as a dry run",
 		AlwaysRun: true,
@@ -70,7 +71,7 @@ func AdmissionStep(dbs []*Database, migrationID string) steps.Step {
 			}
 			return nil
 		},
-	}
+	})
 }
 
 // admit submits the copies and the Instance of d as a dry run, then the
