@@ -671,6 +671,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	verifyWrites(ctx, t, installation.Databases, stats)
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 
+	instancesReady(ctx, t, installation.Databases)
 	res, err = tool.Run(ctx, "finalize", "--yes")
 	require.NoError(t, err)
 	writeArtifact(t, "finalize.txt", res.String())
@@ -1322,6 +1323,42 @@ func collectorDown(ctx context.Context, d *framework.Database) bool {
 		}
 	}
 	return false
+}
+
+// instanceReadyTimeout is how long instancesReady waits for an Instance
+// to be Ready again: long enough for PXC's binlog collector to settle
+// after #100 when it does.
+const instanceReadyTimeout = 10 * time.Minute
+
+// instancesReady waits until the Instance of each of dbs is Ready, as
+// finalize requires, and names #100 for a PXC database whose binlog
+// collector keeps it from being so.
+func instancesReady(ctx context.Context, t *testing.T, dbs []*framework.Database) {
+	t.Helper()
+	err := framework.Eventually(ctx, instanceReadyTimeout, 10*time.Second, "every adopted Instance Ready", func() error {
+		var notReady []string
+		for _, d := range dbs {
+			in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
+			if err != nil {
+				return err
+			}
+			if !conditionTrue(in, "Ready") {
+				notReady = append(notReady, d.Key()+": "+conditionMessage(in, "Ready"))
+			}
+		}
+		if len(notReady) > 0 {
+			return fmt.Errorf("not Ready: %s", strings.Join(notReady, "; "))
+		}
+		return nil
+	})
+	if err != nil {
+		for _, d := range dbs {
+			if d.Engine == framework.PXC && collectorDown(ctx, d) {
+				t.Errorf("known failure, %s: %s: the binlog collector crash-loops, so its Instance isn't Ready", pxcCollectorIssue, d.Key())
+			}
+		}
+	}
+	require.NoError(t, err)
 }
 
 // conditionMessage returns the reason and message of the condition typ of u.
