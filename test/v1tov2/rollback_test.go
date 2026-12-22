@@ -37,6 +37,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -239,8 +240,9 @@ func TestRollback(t *testing.T) {
 	})
 }
 
-// operatorsSettled waits until the Percona operators switch installed
-// lead, and the PXC operator has set up its webhook. A new operator
+// operatorsSettled waits until the Percona operators that run lead, and
+// the PXC operator has set up its webhook: a Lease counts when a
+// Deployment of everest-system named its holder's pod. A new operator
 // waits for the leader Lease of the one it replaced to expire, up to a
 // minute and a half after switch, and only then does the PXC operator
 // take over the Service percona-xtradb-cluster-operator the provider's
@@ -255,13 +257,26 @@ func operatorsSettled(ctx context.Context) error {
 		if err := cluster.Client.List(ctx, leases, client.InNamespace(framework.SystemNamespace)); err != nil {
 			return err
 		}
+		deployments := &appsv1.DeploymentList{}
+		if err := cluster.Client.List(ctx, deployments, client.InNamespace(framework.SystemNamespace)); err != nil {
+			return err
+		}
 		for _, l := range leases.Items {
 			if !strings.HasSuffix(l.GetName(), ".percona.com") {
 				continue
 			}
 			holder, _, _ := unstructured.NestedString(l.Object, "spec", "holderIdentity")
-			pod := &corev1.Pod{}
 			name, _, _ := strings.Cut(holder, "_")
+			// The Lease of an operator that is gone, as v1's
+			// everest-operator after switch, stays as it was left.
+			if !slices.ContainsFunc(deployments.Items, func(d appsv1.Deployment) bool {
+				// <deployment>-<pod template hash>-<suffix>
+				rest, ok := strings.CutPrefix(name, d.Name+"-")
+				return ok && strings.Count(rest, "-") == 1
+			}) {
+				continue
+			}
+			pod := &corev1.Pod{}
 			err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: name}, pod)
 			if err != nil {
 				return fmt.Errorf("the Lease %s is held by %q: %w", l.GetName(), holder, err)
