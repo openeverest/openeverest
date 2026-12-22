@@ -20,6 +20,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -967,6 +968,38 @@ const pxcRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-
 // new Instance's users Secret, which PXC itself takes.
 const proxyRestoreIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/102"
 
+// psmdbResyncIssue is the bug that fails a PSMDB restore into a new
+// Instance when PBM's resync of the backup's storage is over before the
+// operator sees it start.
+const psmdbResyncIssue = "https://github.com/openeverest/provider-percona-server-mongodb/issues/214"
+
+// psmdbMetaNotFound is the error of a PSMDB restore that psmdbResyncIssue
+// fails.
+const psmdbMetaNotFound = "failed to validate backup: validate backup in metadata: get backup meta: not found"
+
+// retryDataSource deletes the Restore that seeds d, and waits for the
+// runtime to create it again: the workaround for psmdbResyncIssue.
+func retryDataSource(ctx context.Context, d *framework.Database) error {
+	name := d.Name + "-datasource"
+	old, err := framework.Get(ctx, cluster.Client, restoreGVK, d.Namespace, name)
+	if err != nil {
+		return err
+	}
+	if err := cluster.Client.Delete(ctx, old); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("delete the Restore %s: %w", name, err)
+	}
+	return framework.Eventually(ctx, 5*time.Minute, 5*time.Second, "the Restore "+name+" again", func() error {
+		got, err := framework.Get(ctx, cluster.Client, restoreGVK, d.Namespace, name)
+		if err != nil {
+			return err
+		}
+		if got.GetUID() == old.GetUID() {
+			return fmt.Errorf("the Restore %s is still the failed one", name)
+		}
+		return nil
+	})
+}
+
 // pxcRestoreMemory is the memory of a PXC database restored from a v1
 // backup: v1's small buffer pool, 1.3G, needs it (#97).
 const pxcRestoreMemory = "2G"
@@ -1014,13 +1047,37 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 		nd.UserSecretsName = in.GetName() + "-pguser-postgres"
 	}
 	var failed error
+	retried := false
 	err = framework.Eventually(ctx, timeout, 10*time.Second, "restore "+nd.Key()+" from the v1 backup "+backup, func() error {
 		got, err := framework.Get(ctx, cluster.Client, instanceGVK, nd.Namespace, nd.Name)
 		if err != nil {
 			return err
 		}
 		msg := conditionMessage(got, "DataSourceReady")
+		if strings.HasPrefix(msg, "Failed:") && retried {
+			// The Instance reports the failed Restore until it sees
+			// the new one.
+			r, err := framework.Get(ctx, cluster.Client, restoreGVK, nd.Namespace, nd.Name+"-datasource")
+			if err != nil {
+				return err
+			}
+			if s, _, _ := unstructured.NestedString(r.Object, "status", "state"); s != "Failed" {
+				return fmt.Errorf("the retried restore is %q", s)
+			}
+		}
 		if strings.HasPrefix(msg, "Failed:") {
+			if !retried && d.Engine == framework.PSMDB && strings.Contains(msg, psmdbMetaNotFound) {
+				// Seen once in a few runs: a known failure, not an
+				// expected one. The runbook's workaround must then
+				// restore the data, which the checks below read.
+				retried = true
+				t.Logf("known failure, %s: %s: %s", psmdbResyncIssue, nd.Key(), msg)
+				if err := retryDataSource(ctx, nd); err != nil {
+					return err
+				}
+				t.Logf("workaround for provider-percona-server-mongodb#214: deleted %s-datasource", nd.Key())
+				return errors.New("the restore is retried")
+			}
 			failed = fmt.Errorf("the restore failed: %s", msg)
 			return nil
 		}
