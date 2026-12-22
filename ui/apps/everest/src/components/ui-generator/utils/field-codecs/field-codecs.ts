@@ -169,20 +169,21 @@ export const getCelValueReaders = (
 // objects that leaves empty.
 export const readValuesForCel = (
   values: Record<string, unknown>,
-  readers: CelValueReader[]
+  readers: CelValueReader[],
+  pathDialect: 'form' | 'api' = 'form'
 ): Record<string, unknown> => {
   if (readers.length === 0) return values;
   const result = deepClone(values);
   readers.forEach(({ path, read }) => {
-    const formPath = toFormId(path);
-    const held = getByPath(result, formPath);
+    const readPath = pathDialect === 'form' ? toFormId(path) : path;
+    const held = getByPath(result, readPath);
     // Nothing is held, so there is nothing to read: reading adds no value.
     if (held === undefined) return;
     const value = read(held);
     if (value === undefined) {
-      deleteByPathBelowRoot(result, formPath);
+      deleteByPathBelowRoot(result, readPath);
     } else {
-      setByPath(result, path, value);
+      setByPath(result, readPath, value);
     }
   });
   return result;

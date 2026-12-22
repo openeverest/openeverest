@@ -44,9 +44,9 @@ export const applyCelValidation = (
     return schema;
   }
 
-  // `original` is read like the form's values, so a rule can compare the two.
+  // `originalData` is API-shaped, so decode its codec values at API paths.
   const celOriginal =
-    originalData && readValuesForCel(originalData, celValueReaders);
+    originalData && readValuesForCel(originalData, celValueReaders, 'api');
 
   return schema.superRefine((data, ctx) => {
     const celData = readValuesForCel(
