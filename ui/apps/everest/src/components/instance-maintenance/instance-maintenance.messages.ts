@@ -40,9 +40,9 @@ export const Messages = {
   },
   indicator: {
     awaitingApproval: (count: number) =>
-      count > 1 ? `Maintenance · ${count}` : 'Maintenance',
-    starting: 'Maintenance approved',
-    onHold: 'Maintenance on hold',
+      count > 1 ? `${count} to approve` : 'To approve',
+    starting: 'Approved',
+    onHold: 'On hold',
     awaitingApprovalTitle: 'Maintenance awaiting approval',
     startingTitle: 'Maintenance starts in a moment',
     onHoldTitle: 'Maintenance is on hold while the instance is stopped',
