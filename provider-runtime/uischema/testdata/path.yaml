@@ -1,0 +1,45 @@
+# Shared contract for API path syntax validation.
+# Go: provider-runtime/uischema (Validate) reports `issues`.
+# UI: preprocessSchema renders fields with invalid API paths as hidden.
+cases:
+  - name: rejects malformed API paths and accepts qualified bracket keys
+    uiSchema:
+      replicaSet:
+        sections:
+          base:
+            components:
+              emptySegment:
+                {
+                  uiType: text,
+                  path: "spec..name",
+                  fieldParams: { label: "Empty segment" },
+                }
+              arrayIndex:
+                {
+                  uiType: text,
+                  path: "spec.items[0]",
+                  fieldParams: { label: "Array index" },
+                }
+              unclosedQuote:
+                {
+                  uiType: text,
+                  path: "spec['name",
+                  fieldParams: { label: "Unclosed quote" },
+                }
+              trailingText:
+                {
+                  uiType: text,
+                  path: "spec['name']suffix",
+                  fieldParams: { label: "Trailing text" },
+                }
+              qualifiedKey:
+                {
+                  uiType: text,
+                  path: "spec.resources['nvidia.com/gpu']",
+                  fieldParams: { label: "GPU limit" },
+                }
+    issues:
+      - { rule: path-invalid, topology: replicaSet, field: base.arrayIndex }
+      - { rule: path-invalid, topology: replicaSet, field: base.emptySegment }
+      - { rule: path-invalid, topology: replicaSet, field: base.trailingText }
+      - { rule: path-invalid, topology: replicaSet, field: base.unclosedQuote }
