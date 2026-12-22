@@ -62,6 +62,12 @@ vi.mock('contexts/plugins', () => ({
 vi.mock('./db-actions-modals', () => ({
   default: () => null,
 }));
+vi.mock(
+  'components/instance-maintenance/maintenance-review-dialog/maintenance-review-dialog',
+  () => ({
+    MaintenanceReviewDialog: () => <div data-testid="maintenance-review" />,
+  })
+);
 
 const dbInstance: Instance = {
   metadata: { name: 'orders-db', namespace: 'team-a' },
@@ -168,5 +174,43 @@ describe('DbActions', () => {
     fireEvent.click(screen.getByTestId('orders-db-delete'));
 
     expect(mocks.actions.handleDeleteDbInstance).toHaveBeenCalledTimes(1);
+  });
+
+  describe('maintenance', () => {
+    const awaitingApproval: Instance = {
+      ...dbInstance,
+      status: {
+        pendingMaintenance: [
+          {
+            description: 'Apply new engine configuration',
+            severity: 'RollingRestart',
+            approvalToken: 'upgrade-to-0.3',
+          },
+        ],
+      },
+    };
+
+    it('offers to review maintenance that awaits approval', () => {
+      mocks.review = { isAllowed: true, isLoading: false };
+      render(<DbActions dbInstance={awaitingApproval} />);
+      fireEvent.click(screen.getByTestId('actions-menu-button'));
+      fireEvent.click(screen.getByTestId('orders-db-review-maintenance'));
+
+      expect(screen.getByTestId('maintenance-review')).toBeInTheDocument();
+      expect(mocks.reviewRequest).toHaveBeenCalledWith({
+        operation: 'patchInstance',
+        params: { cluster: 'main', namespace: 'team-a', instance: 'orders-db' },
+      });
+    });
+
+    it('offers no review when nothing awaits approval', () => {
+      mocks.review = { isAllowed: true, isLoading: false };
+      render(<DbActions dbInstance={dbInstance} />);
+      fireEvent.click(screen.getByTestId('actions-menu-button'));
+
+      expect(
+        screen.queryByTestId('orders-db-review-maintenance')
+      ).not.toBeInTheDocument();
+    });
   });
 });

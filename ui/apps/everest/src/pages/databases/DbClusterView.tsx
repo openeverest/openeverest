@@ -28,20 +28,27 @@ import { InstanceStatus } from 'components/instance-status';
 import { type MRT_ColumnDef } from 'material-react-table';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { InstanceTableElement } from './dbClusterView.types';
+import {
+  InstanceStatusFilterValue,
+  InstanceTableElement,
+} from './dbClusterView.types';
 import { CreateDbButton } from 'components/create-db-button';
 import { ImportDbButton } from 'components/import-db-button';
 import EmptyStateDatabases from 'components/empty-state-databases/empty-state-databases';
 import EmptyStateNamespaces from 'components/empty-state-namespaces/empty-state-namespaces';
 import EmptyState from 'components/empty-state';
 import { DbActions } from 'components/db-actions/db-actions';
-import { InstanceTone } from 'shared-types/instance.types';
+import { MaintenanceIndicator } from 'components/instance-maintenance/maintenance-indicator/maintenance-indicator';
 import { usePlugins } from 'contexts/plugins';
 import type { GlobalDashboardWidgetExtension } from '@openeverest/plugin-sdk';
 import PluginErrorBoundary from 'components/plugin-host/PluginErrorBoundary';
 import LoadingPageSkeleton from 'components/loading-page-skeleton/LoadingPageSkeleton';
 import { useDatabasesView } from './hooks/useDatabasesView';
-import { INSTANCE_TONES } from './DbClusterView.constants';
+import {
+  INSTANCE_TONES,
+  MAINTENANCE_AWAITING_APPROVAL_FILTER,
+} from './DbClusterView.constants';
+import { matchesStatusFilter } from './DbClusterView.utils';
 import { Messages } from './dbClusterView.messages';
 
 export const DbClusterView = () => {
@@ -63,19 +70,34 @@ export const DbClusterView = () => {
         accessorFn: ({ status }) => status.text,
         header: 'Status',
         filterVariant: 'multi-select',
-        filterSelectOptions: INSTANCE_TONES.map((tone) => ({
-          label: Messages.statusFilter[tone],
-          value: tone,
-        })),
+        filterSelectOptions: [
+          ...INSTANCE_TONES.map((tone) => ({
+            label: Messages.statusFilter[tone],
+            value: tone,
+          })),
+          {
+            label: Messages.maintenanceAwaitingApprovalFilter,
+            value: MAINTENANCE_AWAITING_APPROVAL_FILTER,
+          },
+        ],
         // The tones are a short, closed set; the status words are not.
-        filterFn: (row, _, tones?: InstanceTone[]) =>
-          !tones?.length || tones.includes(row.original.status.tone),
-        size: 220,
+        filterFn: (row, _, values?: InstanceStatusFilterValue[]) =>
+          matchesStatusFilter(row.original, values),
+        size: 300,
         Cell: ({ row }) => (
-          <InstanceStatus
-            instance={row.original.raw}
-            dataTestId={row.original.instanceName}
-          />
+          <Stack
+            direction="row"
+            sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}
+          >
+            <InstanceStatus
+              instance={row.original.raw}
+              dataTestId={row.original.instanceName}
+            />
+            <MaintenanceIndicator
+              maintenance={row.original.maintenance}
+              dataTestId={row.original.instanceName}
+            />
+          </Stack>
         ),
       },
       {

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Alert, Box, Button, Skeleton, Tab, Tabs } from '@mui/material';
+import { Alert, Box, Button, Skeleton, Stack, Tab, Tabs } from '@mui/material';
 import {
   Link,
   Navigate,
@@ -32,6 +32,10 @@ import { InstanceStatus } from 'components/instance-status';
 import { usePlugins } from 'contexts/plugins';
 import type { ClusterDetailTabExtension } from '@openeverest/plugin-sdk';
 import { StatusAlert } from './status-alert';
+import { MaintenanceAlert } from './maintenance-alert';
+import { MaintenanceIndicator } from 'components/instance-maintenance/maintenance-indicator/maintenance-indicator';
+import { MaintenanceReviewButton } from 'components/instance-maintenance/maintenance-review-button/maintenance-review-button';
+import { getInstanceMaintenance } from 'utils/instance-maintenance';
 
 const WithPermissionDetails = ({
   instanceName,
@@ -41,6 +45,7 @@ const WithPermissionDetails = ({
   tab: string;
 }) => {
   const { instance /*clusterDeleted */ } = useContext(DbInstanceContext);
+  const maintenance = getInstanceMaintenance(instance);
   const navigate = useNavigate();
 
   // TODO RBAC
@@ -105,7 +110,13 @@ const WithPermissionDetails = ({
               alignItems: 'center',
             }}
           >
-            <InstanceStatus instance={instance} dataTestId={instanceName} />
+            <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
+              <InstanceStatus instance={instance} dataTestId={instanceName} />
+              <MaintenanceIndicator
+                maintenance={maintenance}
+                dataTestId={instanceName}
+              />
+            </Stack>
             <DbActions showStatusActions dbInstance={instance!} />
           </Box>
         </Box>
@@ -150,7 +161,20 @@ const WithPermissionDetails = ({
             {Messages.restoringDb}
           </Alert>
         )} */}
-        <StatusAlert instance={instance} />
+        <StatusAlert
+          instance={instance}
+          action={
+            maintenance.state === 'failed' &&
+            instance && (
+              <MaintenanceReviewButton
+                instance={instance}
+                label={Messages.retryMaintenance}
+                alertSeverity="error"
+              />
+            )
+          }
+        />
+        <MaintenanceAlert instance={instance} />
         <Outlet />
       </Box>
     </>

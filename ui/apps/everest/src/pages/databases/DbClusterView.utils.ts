@@ -15,7 +15,11 @@
 // limitations under the License.
 
 import { Messages } from './dbClusterView.messages';
-import { InstanceTableElement } from './dbClusterView.types';
+import {
+  InstanceStatusFilterValue,
+  InstanceTableElement,
+} from './dbClusterView.types';
+import { MAINTENANCE_AWAITING_APPROVAL_FILTER } from './DbClusterView.constants';
 import {
   Backup,
   BackupStatus,
@@ -23,6 +27,7 @@ import {
 } from 'shared-types/backups.types';
 import { DbInstanceForNamespaceResult } from 'hooks/api/db-instances';
 import { getInstanceStatusDisplay } from 'utils/instance-status';
+import { getInstanceMaintenance } from 'utils/instance-maintenance';
 
 export const convertDbInstancesPayloadToTableFormat = (
   data: DbInstanceForNamespaceResult[]
@@ -34,6 +39,7 @@ export const convertDbInstancesPayloadToTableFormat = (
       ? item.queryResult?.data.map((instance) => ({
           namespace: item.namespace,
           status: getInstanceStatusDisplay(instance),
+          maintenance: getInstanceMaintenance(instance),
           provider: instance.spec?.providerRef?.name ?? '',
           // dbVersion: cluster.spec.engine.version || '',
           // backupsEnabled: (cluster.spec.backup?.schedules || []).length > 0,
@@ -67,6 +73,16 @@ export const convertDbInstancesPayloadToTableFormat = (
   });
   return result;
 };
+
+// Selected values add up: a row shows if it matches any of them.
+export const matchesStatusFilter = (
+  { status, maintenance }: Pick<InstanceTableElement, 'status' | 'maintenance'>,
+  values: InstanceStatusFilterValue[] | undefined
+) =>
+  !values?.length ||
+  values.includes(status.tone) ||
+  (values.includes(MAINTENANCE_AWAITING_APPROVAL_FILTER) &&
+    maintenance.awaitingApproval.length > 0);
 
 export const getLastBackupTimeDiff = (lastBackup: Date): string => {
   const diffInSeconds = Math.round(

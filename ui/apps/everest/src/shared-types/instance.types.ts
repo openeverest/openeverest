@@ -35,6 +35,7 @@ export const InstanceConditionType = {
   Restoring: 'Restoring',
   Upgrading: 'Upgrading',
   StorageResizing: 'StorageResizing',
+  MaintenancePending: 'MaintenancePending',
 } as const;
 
 // Whether to wait or to act. It comes from condition statuses only, so a

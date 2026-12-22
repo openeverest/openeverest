@@ -22,6 +22,7 @@ export const Messages = {
     createNewDbFromBackup: 'Create DB from a backup',
     dbStatusDetails: 'View DB status details',
     dbDetails: 'View details',
+    reviewMaintenance: 'Review maintenance',
   },
   deleteModal: {
     header: 'Delete instance',

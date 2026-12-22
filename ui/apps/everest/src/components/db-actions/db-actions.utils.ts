@@ -16,6 +16,7 @@ interface DbActionsAvailability {
   canCloneFromBackup: boolean;
   canRestoreFromBackup: boolean;
   canDelete: boolean;
+  canReviewMaintenance: boolean;
   pluginActionCount: number;
 }
 
@@ -23,9 +24,11 @@ export const hasAvailableDbActions = ({
   canCloneFromBackup,
   canRestoreFromBackup,
   canDelete,
+  canReviewMaintenance,
   pluginActionCount,
 }: DbActionsAvailability) =>
   canCloneFromBackup ||
   canRestoreFromBackup ||
   canDelete ||
+  canReviewMaintenance ||
   pluginActionCount > 0;

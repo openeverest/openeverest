@@ -17,3 +17,6 @@ export * from './useDbInstanceList';
 export * from './useDeleteDbInstance';
 export * from './useDbInstance';
 export * from './useUpdateDbInstance';
+export * from './useApproveMaintenance';
+export * from './useRetryMaintenance';
+export * from './useCanApproveMaintenance';

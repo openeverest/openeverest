@@ -30,6 +30,7 @@ import {
   KeyboardReturn as KeyboardReturnIcon,
 } from '@mui/icons-material';
 import ExtensionIcon from '@mui/icons-material/Extension';
+import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { DbActionsProps } from './db-actions.types';
 import { Messages } from './db-actions.messages';
@@ -47,6 +48,9 @@ import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateCl
 import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStatus } from 'shared-types/backups.types';
 import { isInstanceDeleting } from 'utils/instance-status';
+import { hasReviewableMaintenance } from 'utils/instance-maintenance';
+import { useCanApproveMaintenance } from 'hooks/api/db-instances';
+import { MaintenanceReviewDialog } from 'components/instance-maintenance/maintenance-review-dialog/maintenance-review-dialog';
 import { getInstanceMonitoringDestinationNames } from 'utils/monitoring-destinations';
 
 export const DbActions = ({
@@ -56,6 +60,7 @@ export const DbActions = ({
 }: DbActionsProps) => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [isNewClusterMode, setIsNewClusterMode] = useState(false);
+  const [isMaintenanceDialogOpen, setIsMaintenanceDialogOpen] = useState(false);
   const [activePluginAction, setActivePluginAction] = useState<{
     pluginName: string;
     ext: ClusterActionExtension;
@@ -121,6 +126,14 @@ export const DbActions = ({
       { enabled: Boolean(dbInstanceName) }
     );
 
+  const hasMaintenanceToReview = hasReviewableMaintenance(dbInstance);
+  const canReviewMaintenance =
+    useCanApproveMaintenance(
+      namespace,
+      dbInstanceName ?? '',
+      hasMaintenanceToReview
+    ) && hasMaintenanceToReview;
+
   const canRestore = useCanRestore(namespace, dbInstanceName ?? '');
   const canCreateClusterFromBackup = useCanCreateClusterFromBackup(
     namespace,
@@ -150,6 +163,7 @@ export const DbActions = ({
     canCloneFromBackup,
     canRestoreFromBackup,
     canDelete,
+    canReviewMaintenance,
     pluginActionCount: pluginActions.length,
   });
   // The trigger holds its place, disabled, until the reviews answer; with
@@ -288,6 +302,16 @@ export const DbActions = ({
                 : Messages.menuItems.suspend}
             </MenuItem>
           )} */}
+            {canReviewMaintenance && (
+              <MenuItem
+                disabled={actionsBlocked}
+                data-testid={`${dbInstanceName}-review-maintenance`}
+                onClick={() => setIsMaintenanceDialogOpen(true)}
+                sx={sx}
+              >
+                <BuildOutlinedIcon /> {Messages.menuItems.reviewMaintenance}
+              </MenuItem>
+            )}
             {canDelete && (
               <MenuItem
                 disabled={actionsBlocked}
@@ -326,6 +350,13 @@ export const DbActions = ({
         handleCloseDetailsDialog={handleCloseDetailsDialog}
         deleteMutation={deleteMutation}
       />
+      {isMaintenanceDialogOpen && (
+        <MaintenanceReviewDialog
+          instance={dbInstance}
+          isOpen={isMaintenanceDialogOpen}
+          closeModal={() => setIsMaintenanceDialogOpen(false)}
+        />
+      )}
       {activePluginAction &&
         (() => {
           const ActionComponent = activePluginAction.ext.component;
