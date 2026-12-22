@@ -168,6 +168,7 @@ func checkAdoptOutages(ctx context.Context, t *testing.T, tool *framework.Tool, 
 		n := len(stats[d.Key()].Outages)
 		if d.Engine == framework.PXC {
 			n -= garbdCrashOutages(ctx, t, d, stats[d.Key()].Outages)
+			n -= proxyMonitorOutages(ctx, t, d, stats[d.Key()].Outages)
 		}
 		if n > dp.Restarts.Pods {
 			t.Errorf("writer %s: %d outages, more than the %d pods adopt rolls", d.Key(), n, dp.Restarts.Pods)
@@ -223,6 +224,54 @@ func garbdCrashOutages(ctx context.Context, t *testing.T, d *framework.Database,
 		}
 	}
 	return n
+}
+
+// proxyMonitorIssue is the pxc-monit sidecar of a ProxySQL pod restarting
+// once the PXC pod it watches is replaced, which takes the proxy out of
+// its Service.
+const proxyMonitorIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/103"
+
+// proxyMonitorWindow is how far from the last restart of a ProxySQL
+// sidecar the outage it causes starts, at most: the sidecar may have
+// restarted more than once, and the pod reports only its last restart.
+const proxyMonitorWindow = 30 * time.Second
+
+// proxyMonitorOutage is how long the outage a ProxySQL sidecar's restart
+// causes lasts, at most: the restart, and the pod's readiness probe.
+const proxyMonitorOutage = 30 * time.Second
+
+// proxyMonitorOutages returns how many of the outages of the PXC database
+// d behind ProxySQL a sidecar of its ProxySQL pod restarting caused
+// (#103): one at most, of at most proxyMonitorOutage, starting within
+// proxyMonitorWindow of the last restart of the pod's pxc-monit or
+// proxysql-monit. Those aren't adopt's, so they don't count against its
+// budget.
+func proxyMonitorOutages(ctx context.Context, t *testing.T, d *framework.Database, outages []framework.Outage) int {
+	t.Helper()
+	if d.Proxy != "proxysql" {
+		return 0
+	}
+	pod := &corev1.Pod{}
+	if err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: d.Name + "-proxysql-0"}, pod); err != nil {
+		t.Logf("%s: get the ProxySQL pod: %v", d.Key(), err)
+		return 0
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		last := cs.LastTerminationState.Terminated
+		if (cs.Name != "pxc-monit" && cs.Name != "proxysql-monit") || cs.RestartCount == 0 || last == nil {
+			continue
+		}
+		at := last.FinishedAt.Time
+		for _, o := range outages {
+			if o.Duration <= proxyMonitorOutage && o.Start.After(at.Add(-proxyMonitorWindow)) && o.Start.Before(at.Add(proxyMonitorWindow)) {
+				t.Logf("expected external failure, %s: %s: the outage of %s from %s follows %s restarting (%d times, last at %s)",
+					proxyMonitorIssue, d.Key(), o.Duration.Round(time.Second), o.Start.Format(time.TimeOnly), cs.Name, cs.RestartCount, at.Format(time.TimeOnly),
+				)
+				return 1
+			}
+		}
+	}
+	return 0
 }
 
 // readPlan reads the plan the migration's runs share.
