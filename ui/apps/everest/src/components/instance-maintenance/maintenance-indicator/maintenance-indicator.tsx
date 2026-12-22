@@ -27,6 +27,7 @@ import { HeldMaintenanceState } from '../instance-maintenance.types';
 import {
   formatPendingSince,
   getMaintenanceImpactLabel,
+  getOutageLabel,
 } from '../instance-maintenance.utils';
 import { MaintenanceReviewDialog } from '../maintenance-review-dialog/maintenance-review-dialog';
 import { useMaintenanceReview } from '../useMaintenanceReview';
@@ -52,7 +53,10 @@ const getContent = ({
     case 'awaitingApproval':
       return {
         state,
-        label: Messages.indicator.awaitingApproval(awaitingApproval.length),
+        label: Messages.indicator.awaitingApproval(
+          awaitingApproval.length,
+          getOutageLabel(awaitingApproval)
+        ),
         title: Messages.indicator.awaitingApprovalTitle,
         actions: awaitingApproval,
       };

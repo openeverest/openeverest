@@ -39,8 +39,8 @@ export const Messages = {
     } satisfies Record<MaintenanceImpactLevel, string>,
   },
   indicator: {
-    awaitingApproval: (count: number) =>
-      count > 1 ? `${count} to approve` : 'To approve',
+    awaitingApproval: (count: number, outage?: string) =>
+      `${count > 1 ? `${count} to approve` : 'To approve'}${outage ? ` · ${outage}` : ''}`,
     starting: 'Approved',
     onHold: 'On hold',
     awaitingApprovalTitle: 'Maintenance awaiting approval',
@@ -69,7 +69,7 @@ export const Messages = {
     approveTitle: 'Approve maintenance',
     retryTitle: 'Retry maintenance',
     subtitle: (instanceName: string, namespace: string) =>
-      `${instanceName} · namespace ${namespace}`,
+      `${instanceName} in the ${namespace} namespace`,
     whatHappens: 'What will happen',
     when: 'When',
     whenNow:

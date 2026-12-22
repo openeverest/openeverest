@@ -39,6 +39,16 @@ const instance: Instance = {
   },
 };
 
+type HeldAction = NonNullable<
+  NonNullable<Instance['status']>['pendingMaintenance']
+>[number];
+
+const held = (severity: HeldAction['severity']): HeldAction => ({
+  description: `${severity} action`,
+  severity,
+  approvalToken: severity,
+});
+
 const renderInRow = (onRowClick: () => void) =>
   render(
     <TestWrapper>
@@ -69,5 +79,24 @@ describe('MaintenanceIndicator', () => {
 
     expect(screen.getByText('To approve')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { pending: [held('RollingRestart')], label: 'To approve' },
+    { pending: [held('Downtime')], label: 'To approve · downtime' },
+    {
+      pending: [held('RollingRestart'), held('Downtime')],
+      label: '2 to approve · downtime',
+    },
+  ])('reads "$label"', ({ pending, label }) => {
+    render(
+      <TestWrapper>
+        <MaintenanceIndicator
+          instance={{ ...instance, status: { pendingMaintenance: pending } }}
+        />
+      </TestWrapper>
+    );
+
+    expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
   });
 });

@@ -18,7 +18,10 @@ import {
   MaintenanceSeverity,
   PendingMaintenanceAction,
 } from 'shared-types/instance-maintenance.types';
-import { getMaintenanceSeverityRank } from 'utils/instance-maintenance';
+import {
+  getMaintenanceSeverityRank,
+  getMostSevereMaintenanceAction,
+} from 'utils/instance-maintenance';
 import { MaintenanceImpactLevel } from './instance-maintenance.types';
 import { Messages } from './instance-maintenance.messages';
 
@@ -45,6 +48,16 @@ export const requiresOutageAcknowledgement = (
 ) =>
   getMaintenanceSeverityRank(action.severity) >=
   getMaintenanceSeverityRank(MaintenanceSeverity.Downtime);
+
+// Names the impact only when approving takes the instance down: a word, not a
+// colour, so the chip still reads as "your turn" and not as a failure.
+export const getOutageLabel = (actions: PendingMaintenanceAction[]) => {
+  const mostSevere = getMostSevereMaintenanceAction(actions);
+
+  return mostSevere && requiresOutageAcknowledgement(mostSevere)
+    ? getMaintenanceImpactLabel(mostSevere.severity).toLowerCase()
+    : undefined;
+};
 
 export const formatPendingSince = (pendingSince: string | undefined) =>
   pendingSince
