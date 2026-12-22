@@ -1,0 +1,99 @@
+# Dex as the OIDC provider for the SSO e2e test (ui/apps/everest/.e2e/pr/sso).
+# Set up with dev/setup-sso-e2e.sh, which also points OpenEverest at it.
+#
+# The issuer, http://dex.localhost:5556/dex, has to be the same URL for the
+# browser and for the API server, which verifies the ID tokens against it:
+# - browsers resolve *.localhost to loopback, and dev/kind_config.yaml maps
+#   NodePort 30556 to host port 5556;
+# - inside the cluster, CoreDNS rewrites dex.localhost to this Service.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dex
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dex
+  namespace: dex
+data:
+  config.yaml: |
+    issuer: http://dex.localhost:5556/dex
+    storage:
+      type: memory
+    web:
+      http: 0.0.0.0:5556
+      # oidc-client-ts calls the discovery and token endpoints from the UI.
+      allowedOrigins:
+        - http://localhost:3000
+        - http://localhost:8080
+    oauth2:
+      skipApprovalScreen: true
+    staticClients:
+      # A public client with PKCE, like the OpenEverest UI is set up for.
+      - id: everest
+        name: OpenEverest
+        public: true
+        redirectURIs:
+          # The UI dev server the e2e job runs, and the UI served by the API server.
+          - http://localhost:3000/login-callback
+          - http://localhost:8080/login-callback
+    enablePasswordDB: true
+    staticPasswords:
+      # Password: sso-e2e-password (SSO_PASSWORD in the e2e job).
+      - email: sso-e2e@example.com
+        username: sso-e2e
+        userID: 2b2c8e0e-6a52-4c39-9a3c-6d3f1f0a4e01
+        hash: "$2a$10$SaiUowN704i2bO/YYCjvDuxvW8uohVDYnlR9zlk2jnE0.HaX2bzmy"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  namespace: dex
+  labels:
+    app: dex
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dex
+  template:
+    metadata:
+      labels:
+        app: dex
+    spec:
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+          args: ["dex", "serve", "/etc/dex/config.yaml"]
+          ports:
+            - name: http
+              containerPort: 5556
+          readinessProbe:
+            httpGet:
+              path: /dex/.well-known/openid-configuration
+              port: http
+            periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dex
+      volumes:
+        - name: config
+          configMap:
+            name: dex
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  namespace: dex
+spec:
+  type: NodePort
+  selector:
+    app: dex
+  ports:
+    - name: http
+      port: 5556
+      targetPort: http
+      nodePort: 30556
