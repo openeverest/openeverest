@@ -55,13 +55,14 @@ type platform struct {
 
 // access is what an account may reach through an API: by database
 // namespace, whether it lists the namespace, and the databases it lists
-// there; by database, the status code of reading it, of listing its
-// backups and of reading its credentials.
+// there; by database, the status code of reading it and of reading its
+// credentials, and whether it sees any of its backups. v1 answers a list
+// of backups it may not see with none, and v2 with 403: both hide them.
 type access struct {
 	Namespaces  map[string]bool     `json:"namespaces"`
 	Databases   map[string][]string `json:"databases"`
 	Read        map[string]int      `json:"read"`
-	Backups     map[string]int      `json:"backups"`
+	Backups     map[string]bool     `json:"backups"`
 	Credentials map[string]int      `json:"credentials"`
 }
 
@@ -99,7 +100,14 @@ var (
 func measureAccess(ctx context.Context, get func(ctx context.Context, path string, out any) (int, error), paths accessPaths) (access, error) {
 	a := access{
 		Namespaces: map[string]bool{}, Databases: map[string][]string{},
-		Read: map[string]int{}, Backups: map[string]int{}, Credentials: map[string]int{},
+		Read: map[string]int{}, Backups: map[string]bool{}, Credentials: map[string]int{},
+	}
+	type list struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+		} `json:"items"`
 	}
 	var namespaces []string
 	if _, err := get(ctx, paths.namespaces, &namespaces); err != nil {
@@ -107,31 +115,31 @@ func measureAccess(ctx context.Context, get func(ctx context.Context, path strin
 	}
 	for _, ns := range installation.V1.DBNamespaces() {
 		a.Namespaces[ns] = slices.Contains(namespaces, ns)
-		var list struct {
-			Items []struct {
-				Metadata struct {
-					Name string `json:"name"`
-				} `json:"metadata"`
-			} `json:"items"`
-		}
-		if _, err := get(ctx, fmt.Sprintf(paths.databases, ns), &list); err != nil {
+		var dbs list
+		if _, err := get(ctx, fmt.Sprintf(paths.databases, ns), &dbs); err != nil {
 			return a, err
 		}
 		names := []string{}
-		for _, it := range list.Items {
+		for _, it := range dbs.Items {
 			names = append(names, it.Metadata.Name)
 		}
 		slices.Sort(names)
 		a.Databases[ns] = names
 	}
 	for _, d := range installation.Databases {
-		for path, codes := range map[string]map[string]int{paths.read: a.Read, paths.backups: a.Backups, paths.credentials: a.Credentials} {
+		for path, codes := range map[string]map[string]int{paths.read: a.Read, paths.credentials: a.Credentials} {
 			code, err := get(ctx, fmt.Sprintf(path, d.Namespace, d.Name), nil)
 			if err != nil {
 				return a, err
 			}
 			codes[d.Key()] = code
 		}
+		var backups list
+		code, err := get(ctx, fmt.Sprintf(paths.backups, d.Namespace, d.Name), &backups)
+		if err != nil {
+			return a, err
+		}
+		a.Backups[d.Key()] = code == http.StatusOK && len(backups.Items) > 0
 	}
 	return a, nil
 }
@@ -150,7 +158,7 @@ func checkTeamAccess(t *testing.T, a access) {
 			assert.NotContains(t, a.Databases[d.Namespace], d.Name, "v1 lists %s to %s", d.Key(), framework.TeamUser)
 		}
 		assert.Equal(t, want, a.Read[d.Key()], "v1: %s reads %s", framework.TeamUser, d.Key())
-		assert.Equal(t, want, a.Backups[d.Key()], "v1: %s lists the backups of %s", framework.TeamUser, d.Key())
+		assert.Equal(t, want == http.StatusOK, a.Backups[d.Key()], "v1: %s sees backups of %s", framework.TeamUser, d.Key())
 		assert.Equal(t, want, a.Credentials[d.Key()], "v1: %s reads the credentials of %s", framework.TeamUser, d.Key())
 	}
 }
@@ -208,7 +216,7 @@ func (p *platform) check(ctx context.Context, t *testing.T) {
 		require.NoError(t, err, "what %s reaches under v2", a.Username)
 		t.Logf("v2 access of %s: %+v", a.Username, got)
 		assert.Equal(t, want, got, "%s reaches under v2 what it did under v1: namespaces and the databases listed in each, "+
-			"and by database the status codes of reading it, listing its backups and reading its credentials", a.Username)
+			"and by database the status codes of reading it and its credentials, and whether it sees its backups", a.Username)
 	}
 	for key, want := range p.pmmServer {
 		d := installation.Database(key)
