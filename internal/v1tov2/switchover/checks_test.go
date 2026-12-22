@@ -35,8 +35,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -385,6 +387,55 @@ func TestOperatorGate(t *testing.T) {
 
 	c = fakeBuilder().WithObjects(provider).Build()
 	require.NoError(t, s.noOperators(t.Context(), fakeContext(c, &out), keep))
+}
+
+// TestNoOperatorsDeletesStuckPods: an operator pod deleted longer ago
+// than its grace period and a margin, which still runs, as when the
+// kubelet missed its deletion, is deleted at once; one within its grace
+// period is waited for, and said to terminate.
+func TestNoOperatorsDeletesStuckPods(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		deletedAt time.Time
+		wantForce bool
+	}{
+		{name: "stuck", deletedAt: time.Now().Add(-5 * time.Minute), wantForce: true},
+		{name: "within its grace period", deletedAt: time.Now()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, p := operatorDeployment("everest", "percona/percona-xtradb-cluster-operator:1.20.0", nil, true)
+			p.UID = "u1"
+			p.Finalizers = []string{"test/held"} // The fake client keeps a deleted object only with a finalizer.
+			p.DeletionTimestamp = &metav1.Time{Time: tc.deletedAt}
+			p.DeletionGracePeriodSeconds = ptr.To[int64](30)
+			var forced []client.DeleteOption
+			c := fakeBuilder().WithObjects(p).WithInterceptorFuncs(interceptor.Funcs{
+				Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+					forced = opts
+					// The kubelet stops the pod once it is gone.
+					obj.SetFinalizers(nil)
+					return c.Update(ctx, obj)
+				},
+			}).Build()
+			var out bytes.Buffer
+			s := &switcher{o: Options{Poll: 20 * time.Millisecond}, operatorGate: 200 * time.Millisecond}
+			err := s.noOperators(t.Context(), fakeContext(c, &out), nil)
+			if !tc.wantForce {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "everest/psmdb-operator-0 (pxc) (terminating since ")
+				assert.Nil(t, forced)
+				return
+			}
+			require.NoError(t, err)
+			opts := &client.DeleteOptions{}
+			opts.ApplyOptions(forced)
+			assert.Equal(t, ptr.To[int64](0), opts.GracePeriodSeconds)
+			assert.Equal(t, types.UID("u1"), *opts.Preconditions.UID)
+			assert.Contains(t, out.String(), "delete pod everest/psmdb-operator-0 (pxc) at once")
+		})
+	}
 }
 
 func TestPinSettle(t *testing.T) {

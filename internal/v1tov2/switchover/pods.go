@@ -20,10 +20,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -173,22 +175,56 @@ func podRecord(pod *corev1.Pod) state.PodRecord {
 // operatorPods returns the Percona operator pods of the cluster, but those
 // keep accepts.
 func operatorPods(ctx context.Context, c client.Reader, keep func(*corev1.Pod) bool) ([]string, error) {
+	pods, err := listOperatorPods(ctx, c, keep)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(pods))
+	for _, p := range pods {
+		out = append(out, podName(p))
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// listOperatorPods returns the Percona operator pods of the cluster that
+// haven't ended, but those keep accepts.
+func listOperatorPods(ctx context.Context, c client.Reader, keep func(*corev1.Pod) bool) ([]*corev1.Pod, error) {
 	var l corev1.PodList
 	if err := c.List(ctx, &l); err != nil {
 		return nil, fmt.Errorf("list the pods: %w", err)
 	}
-	var out []string
+	var out []*corev1.Pod
 	for i := range l.Items {
 		p := &l.Items[i]
 		if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 			continue
 		}
-		if e := operatorEngine(p); e != "" && (keep == nil || !keep(p)) {
-			out = append(out, fmt.Sprintf("%s/%s (%s)", p.Namespace, p.Name, e))
+		if operatorEngine(p) != "" && (keep == nil || !keep(p)) {
+			out = append(out, p)
 		}
 	}
-	slices.Sort(out)
 	return out, nil
+}
+
+// podName names an operator pod in a status: namespace/name (engine).
+func podName(p *corev1.Pod) string {
+	return fmt.Sprintf("%s/%s (%s)", p.Namespace, p.Name, operatorEngine(p))
+}
+
+// stuckAfter is how long past its grace period a deleted pod may run
+// before the kubelet is taken to have missed its deletion.
+const stuckAfter = 30 * time.Second
+
+// stuckTerminating reports whether pod was deleted more than its grace
+// period and stuckAfter ago, and still runs: the kubelet missed its
+// deletion, as when the pod is deleted while its container starts.
+func stuckTerminating(p *corev1.Pod, now time.Time) bool {
+	if p.DeletionTimestamp == nil {
+		return false
+	}
+	grace := time.Duration(ptr.Deref(p.DeletionGracePeriodSeconds, 0)) * time.Second
+	return now.After(p.DeletionTimestamp.Add(grace + stuckAfter))
 }
 
 // snapshot records the pods of the databases, the StatefulSets of the

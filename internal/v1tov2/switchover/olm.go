@@ -17,10 +17,14 @@ package switchover
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -105,12 +109,39 @@ func (s *switcher) noOperators(ctx context.Context, sc *steps.Context, keep func
 		gate = s.operatorGate
 	}
 	return s.wait(ctx, sc, "no Percona operator to run", gate, func(ctx context.Context) (bool, string, error) {
-		pods, err := operatorPods(ctx, sc.Client, keep)
+		pods, err := listOperatorPods(ctx, sc.Client, keep)
 		if err != nil {
 			return false, "", err
 		}
-		return len(pods) == 0, fmt.Sprintf("%d running: %s", len(pods), strings.Join(pods, ", ")), nil
+		names := make([]string, 0, len(pods))
+		for _, p := range pods {
+			name := podName(p)
+			if stuckTerminating(p, time.Now()) {
+				if err := forceDelete(ctx, sc, p); err != nil {
+					return false, "", err
+				}
+				name += " (terminating, deleted now)"
+			} else if p.DeletionTimestamp != nil {
+				name += fmt.Sprintf(" (terminating since %s)", p.DeletionTimestamp.UTC().Format("15:04:05 UTC"))
+			}
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		return len(names) == 0, fmt.Sprintf("%d running: %s", len(names), strings.Join(names, ", ")), nil
 	})
+}
+
+// forceDelete deletes pod at once: the kubelet missed its deletion, and
+// stops its containers once the pod is gone from the API.
+func forceDelete(ctx context.Context, sc *steps.Context, p *corev1.Pod) error {
+	sc.Out.Actionf("delete pod %s at once: deleted at %s with a grace period of %ds, it still runs",
+		podName(p), p.DeletionTimestamp.UTC().Format("15:04:05 UTC"), ptr.Deref(p.DeletionGracePeriodSeconds, 0),
+	)
+	err := sc.Client.Delete(ctx, p, client.GracePeriodSeconds(0), client.Preconditions{UID: &p.UID})
+	if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+		return fmt.Errorf("delete pod %s/%s: %w", p.Namespace, p.Name, err)
+	}
+	return nil
 }
 
 // isProviderOperator reports whether pod is the operator of a locked
