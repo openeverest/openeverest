@@ -374,7 +374,7 @@ func TestBackupPostgreSQLTakesTheFullBackupOfAnIdleDatabase(t *testing.T) {
 	pgBackup := func(name, repo, state string, completed time.Time) *unstructured.Unstructured {
 		b := &unstructured.Unstructured{Object: map[string]any{
 			"spec":   map[string]any{"pgCluster": "orders", "repoName": repo},
-			"status": map[string]any{"state": state, "completedAt": completed.Format(time.RFC3339)},
+			"status": map[string]any{"state": state, "completed": completed.Format(time.RFC3339)},
 		}}
 		b.SetGroupVersionKind(pgBackupGVK())
 		b.SetNamespace(testNS)

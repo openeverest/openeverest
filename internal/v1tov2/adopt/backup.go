@@ -263,7 +263,7 @@ func (a *adoption) pgBackupAfter(ctx context.Context, sc *steps.Context, repo st
 		cluster, _, _ := unstructured.NestedString(b.Object, "spec", "pgCluster")
 		r, _, _ := unstructured.NestedString(b.Object, "spec", "repoName")
 		st, _, _ := unstructured.NestedString(b.Object, "status", "state")
-		done := timeField(b, "status", "completedAt")
+		done := timeField(b, "status", "completed") // the operator's name for it
 		if cluster != a.db.Plan.Name || r != repo || st != "Succeeded" || !done.After(since) {
 			continue
 		}
