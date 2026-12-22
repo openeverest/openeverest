@@ -17,6 +17,7 @@ package switchover
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -408,8 +409,11 @@ func TestNoOperatorsDeletesStuckPods(t *testing.T) {
 		deletedAt time.Time
 		grace     int64
 		volumes   []corev1.Volume
-		wantForce bool
-		wantErr   string
+		// controller is the kind of the pod's controller, ReplicaSet by
+		// default.
+		controller string
+		wantForce  bool
+		wantErr    string
 	}{
 		{name: "past its grace period, with a bound token", deletedAt: stuck, grace: 30, volumes: []corev1.Volume{bound}, wantForce: true},
 		{name: "within a long grace period, with a bound token", deletedAt: stuck, grace: 600, volumes: []corev1.Volume{bound}, wantForce: true},
@@ -423,11 +427,18 @@ func TestNoOperatorsDeletesStuckPods(t *testing.T) {
 		},
 		{name: "with no token", deletedAt: stuck, grace: 30, wantErr: "it has no bound service account token"},
 		{name: "deleted just now", deletedAt: time.Now(), grace: 600, volumes: []corev1.Volume{bound}, wantErr: "(deleted at "},
+		{
+			name: "of a StatefulSet", deletedAt: stuck, grace: 30, volumes: []corev1.Volume{bound}, controller: "StatefulSet",
+			wantErr: "(deleted at ",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, p := operatorDeployment("everest", "percona/percona-xtradb-cluster-operator:1.20.0", nil, true)
 			p.UID = "u1"
+			p.OwnerReferences = []metav1.OwnerReference{{
+				APIVersion: "apps/v1", Kind: cmp.Or(tc.controller, "ReplicaSet"), Name: "psmdb-operator-7d9", UID: "rs", Controller: new(true),
+			}}
 			p.Spec.NodeName = "node-1"
 			p.Spec.Volumes = tc.volumes
 			p.Finalizers = []string{"test/held"} // The fake client keeps a deleted object only with a finalizer.

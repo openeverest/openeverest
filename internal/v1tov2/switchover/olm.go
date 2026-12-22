@@ -118,7 +118,7 @@ func (s *switcher) noOperators(ctx context.Context, sc *steps.Context, keep func
 		names := make([]string, 0, len(pods))
 		for _, p := range pods {
 			name := podName(p)
-			if stuckTerminating(p, time.Now()) {
+			if stuckTerminating(p, time.Now()) && ofReplicaSet(p) {
 				if err := forceDelete(ctx, sc, p); err != nil {
 					return false, "", err
 				}

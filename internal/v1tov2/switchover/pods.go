@@ -232,6 +232,14 @@ func stuckTerminating(p *corev1.Pod, now time.Time) bool {
 	return p.DeletionTimestamp != nil && now.After(deletedAt(p).Add(stuckAfter))
 }
 
+// ofReplicaSet reports whether a ReplicaSet controls pod p, as it does an
+// operator's: switch never force-deletes another pod, such as a database's
+// whose image an operator's repository holds.
+func ofReplicaSet(p *corev1.Pod) bool {
+	owner := metav1.GetControllerOf(p)
+	return owner != nil && owner.Kind == "ReplicaSet"
+}
+
 // snapshot records the pods of the databases, the StatefulSets of the
 // Percona clusters, and what of the API is broken already: the baseline of
 // the checks that switch restarted nothing, and broke nothing. Each run of

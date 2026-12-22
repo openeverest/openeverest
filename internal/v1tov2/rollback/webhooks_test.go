@@ -266,3 +266,41 @@ func TestDeleteV2Leftovers(t *testing.T) {
 	assert.Contains(t, err.Error(), "ValidatingWebhookConfiguration broken (it calls everest-system/gone")
 	assert.NotContains(t, err.Error(), "older", "it predates switch")
 }
+
+// TestDeleteRunTimeLeasesKeepsATakenLease: a new holder that takes the
+// Lease between rollback's read and its delete changes its
+// resourceVersion: the delete fails on its precondition, and the Lease
+// stays.
+func TestDeleteRunTimeLeasesKeepsATakenLease(t *testing.T) {
+	t.Parallel()
+	switchStarted := time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)
+	lease := &coordinationv1.Lease{
+		ObjectMeta: metav1.ObjectMeta{Namespace: sysNS, Name: "08db1feb.percona.com", CreationTimestamp: metav1.NewTime(switchStarted.Add(time.Minute))},
+		Spec:       coordinationv1.LeaseSpec{HolderIdentity: new("pxc-operator-gone_0b8e")},
+	}
+	l := &state.Ledger{V2Releases: []state.ReleaseRecord{{Name: "percona-xtradb-cluster", Namespace: sysNS, Chart: "percona-xtradb-cluster"}}}
+	f := newFixture(t, l, lease)
+	taken := false
+	sc := *f.sc
+	inner, ok := f.c.(client.WithWatch)
+	require.True(t, ok)
+	sc.Client = interceptor.NewClient(inner, interceptor.Funcs{
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*coordinationv1.Lease); ok && !taken {
+				taken = true
+				got := &coordinationv1.Lease{}
+				require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(obj), got))
+				got.Spec.HolderIdentity = new("pxc-operator-new_9f1c")
+				require.NoError(t, c.Update(ctx, got))
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+
+	r := &rollback{o: Options{SwitchStarted: switchStarted}}
+	require.NoError(t, r.deleteRunTimeLeases(t.Context(), &sc, l))
+	got := &coordinationv1.Lease{}
+	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(lease), got), "the taken Lease stays")
+	assert.Equal(t, "pxc-operator-new_9f1c", *got.Spec.HolderIdentity)
+	assert.NotContains(t, f.out.String(), "delete the Lease")
+}
