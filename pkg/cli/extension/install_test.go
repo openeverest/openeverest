@@ -17,6 +17,7 @@ package extension
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -99,7 +100,7 @@ func TestReadPluginManifest_HTTPContextCanceled(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error on context deadline exceeded, got nil")
 	}
-	if !strings.Contains(err.Error(), context.DeadlineExceeded.Error()) {
+	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline exceeded error, got: %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
@@ -110,9 +111,14 @@ func TestReadPluginManifest_HTTPContextCanceled(t *testing.T) {
 func TestReadPluginManifest_HTTPOversizedBody(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(bytes.Repeat([]byte("a"), maxManifestBytes+1))
+		chunk := bytes.Repeat([]byte("a"), 32*1024)
+		for r.Context().Err() == nil {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
 	}))
 	defer srv.Close()
 

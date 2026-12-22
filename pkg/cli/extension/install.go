@@ -156,7 +156,7 @@ func readPluginManifest(ctx context.Context, source string) (*corev1alpha1.Plugi
 			return nil, fmt.Errorf("failed to create request for %s: %w", source, reqErr)
 		}
 		client := &http.Client{Timeout: manifestFetchTimeout}
-		resp, httpErr := client.Do(req) //nolint:gosec
+		resp, httpErr := client.Do(req)
 		if httpErr != nil {
 			return nil, fmt.Errorf("failed to fetch %s: %w", source, httpErr)
 		}
