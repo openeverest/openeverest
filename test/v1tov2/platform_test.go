@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,30 +47,137 @@ const pmmServerEnv = "PMM_AGENT_SERVER_ADDRESS"
 // platform is what a v1 user of the installation relies on besides the
 // databases: what each account may reach, and where PMM reports.
 type platform struct {
-	// access is, by account and namespace, whether the account may list
-	// the databases of the namespace under v1.
-	access map[string]map[string]bool
+	// access is, by account, what it may reach under v1.
+	access map[string]access
 	// pmmServer is, by database, the PMM server it reports to under v1.
 	pmmServer map[string]string
 }
 
-// recordPlatform records the platform of the installation under v1, and
-// the system namespace's UID, which the migration must keep.
+// access is what an account may reach through an API: by database
+// namespace, whether it lists the namespace, and the databases it lists
+// there; by database, the status code of reading it, of listing its
+// backups and of reading its credentials.
+type access struct {
+	Namespaces  map[string]bool     `json:"namespaces"`
+	Databases   map[string][]string `json:"databases"`
+	Read        map[string]int      `json:"read"`
+	Backups     map[string]int      `json:"backups"`
+	Credentials map[string]int      `json:"credentials"`
+}
+
+// accessPaths are the paths of an API that access measures, each a format
+// of the namespace and, but for the first two, the database's name.
+type accessPaths struct {
+	namespaces, databases, read, backups, credentials string
+}
+
+//nolint:gochecknoglobals // read-only.
+var (
+	// v1Paths are v1's, whose RBAC resources are namespaces,
+	// database-clusters, database-cluster-backups and
+	// database-cluster-credentials.
+	v1Paths = accessPaths{ //nolint:gosec // paths, not credentials.
+		namespaces:  "/v1/namespaces",
+		databases:   "/v1/namespaces/%s/database-clusters",
+		read:        "/v1/namespaces/%s/database-clusters/%s",
+		backups:     "/v1/namespaces/%s/database-clusters/%s/backups",
+		credentials: "/v1/namespaces/%s/database-clusters/%s/credentials",
+	}
+	// v2Paths are v2's, whose resources the migration translates them to:
+	// namespaces, instances, backups and instances' read-connection.
+	v2Paths = accessPaths{ //nolint:gosec // paths, not credentials.
+		namespaces:  "/v1/clusters/main/namespaces",
+		databases:   "/v1/clusters/main/namespaces/%s/instances",
+		read:        "/v1/clusters/main/namespaces/%s/instances/%s",
+		backups:     "/v1/clusters/main/namespaces/%s/instances/%s/backups",
+		credentials: "/v1/clusters/main/namespaces/%s/instances/%s/connection",
+	}
+)
+
+// measureAccess measures, with get, what an account may reach through the
+// API of paths.
+func measureAccess(ctx context.Context, get func(ctx context.Context, path string, out any) (int, error), paths accessPaths) (access, error) {
+	a := access{
+		Namespaces: map[string]bool{}, Databases: map[string][]string{},
+		Read: map[string]int{}, Backups: map[string]int{}, Credentials: map[string]int{},
+	}
+	var namespaces []string
+	if _, err := get(ctx, paths.namespaces, &namespaces); err != nil {
+		return a, err
+	}
+	for _, ns := range installation.V1.DBNamespaces() {
+		a.Namespaces[ns] = slices.Contains(namespaces, ns)
+		var list struct {
+			Items []struct {
+				Metadata struct {
+					Name string `json:"name"`
+				} `json:"metadata"`
+			} `json:"items"`
+		}
+		if _, err := get(ctx, fmt.Sprintf(paths.databases, ns), &list); err != nil {
+			return a, err
+		}
+		names := []string{}
+		for _, it := range list.Items {
+			names = append(names, it.Metadata.Name)
+		}
+		slices.Sort(names)
+		a.Databases[ns] = names
+	}
+	for _, d := range installation.Databases {
+		for path, codes := range map[string]map[string]int{paths.read: a.Read, paths.backups: a.Backups, paths.credentials: a.Credentials} {
+			code, err := get(ctx, fmt.Sprintf(path, d.Namespace, d.Name), nil)
+			if err != nil {
+				return a, err
+			}
+			codes[d.Key()] = code
+		}
+	}
+	return a, nil
+}
+
+// checkTeamAccess checks that, under v1, the policy of the installation
+// lets TeamUser reach TeamNamespace's databases and refuses it the
+// others: the comparison with v2 would otherwise prove nothing.
+func checkTeamAccess(t *testing.T, a access) {
+	t.Helper()
+	for _, d := range installation.Databases {
+		want := http.StatusForbidden
+		if d.Namespace == framework.TeamNamespace {
+			want = http.StatusOK
+			assert.Contains(t, a.Databases[d.Namespace], d.Name, "v1 lists %s to %s", d.Key(), framework.TeamUser)
+		} else {
+			assert.NotContains(t, a.Databases[d.Namespace], d.Name, "v1 lists %s to %s", d.Key(), framework.TeamUser)
+		}
+		assert.Equal(t, want, a.Read[d.Key()], "v1: %s reads %s", framework.TeamUser, d.Key())
+		assert.Equal(t, want, a.Backups[d.Key()], "v1: %s lists the backups of %s", framework.TeamUser, d.Key())
+		assert.Equal(t, want, a.Credentials[d.Key()], "v1: %s reads the credentials of %s", framework.TeamUser, d.Key())
+	}
+}
+
+// accounts are the installation's accounts, admin's first.
+func accounts() []framework.Account {
+	return append([]framework.Account{{Username: "admin", Password: framework.AdminPassword}}, installation.Accounts...)
+}
+
+// recordPlatform records the platform of the installation under v1.
 func recordPlatform(ctx context.Context, t *testing.T) *platform {
 	t.Helper()
-	p := &platform{access: map[string]map[string]bool{}, pmmServer: map[string]string{}}
+	p := &platform{access: map[string]access{}, pmmServer: map[string]string{}}
+	for _, a := range accounts() {
+		api, err := framework.LoginV1(ctx, cluster, a.Username, a.Password)
+		require.NoError(t, err, "log in to v1 as %s", a.Username)
+		got, err := measureAccess(ctx, func(ctx context.Context, path string, out any) (int, error) {
+			return api.Get(ctx, path, out)
+		}, v1Paths)
+		api.Close()
+		require.NoError(t, err, "what %s reaches under v1", a.Username)
+		t.Logf("v1 access of %s: %+v", a.Username, got)
+		p.access[a.Username] = got
+	}
 	if installation.RBACPolicy != "" {
-		for _, a := range installation.Accounts {
-			api, err := framework.LoginV1(ctx, cluster, a.Username, a.Password)
-			require.NoError(t, err, "log in to v1 as %s", a.Username)
-			p.access[a.Username] = map[string]bool{}
-			for _, ns := range installation.V1.DBNamespaces() {
-				err := api.Do(ctx, http.MethodGet, "/v1/namespaces/"+ns+"/database-clusters", nil, nil)
-				p.access[a.Username][ns] = err == nil
-			}
-			api.Close()
-		}
-		t.Logf("v1 access: %v", p.access)
+		require.Contains(t, p.access, framework.TeamUser, "the installation's policy is for %s", framework.TeamUser)
+		checkTeamAccess(t, p.access[framework.TeamUser])
 	}
 	for _, d := range installation.Databases {
 		if d.MonitoringConfig == "" {
@@ -82,25 +190,25 @@ func recordPlatform(ctx context.Context, t *testing.T) *platform {
 	return p
 }
 
-// check checks the platform under v2 is the one recorded under v1.
+// check checks the platform under v2 is the one recorded under v1: each
+// account reaches what it did, with the policy translated.
 func (p *platform) check(ctx context.Context, t *testing.T) {
 	t.Helper()
-	if len(p.access) == 0 && len(p.pmmServer) == 0 {
-		t.Skip("the installation has no RBAC, accounts or monitoring: the full profile has them")
-	}
-	for _, a := range installation.Accounts {
+	for _, a := range accounts() {
 		want, ok := p.access[a.Username]
 		if !ok {
 			continue
 		}
 		api, err := openV2API(ctx, a.Username, a.Password)
 		require.NoError(t, err, "%s logs in to v2 with the password of v1", a.Username)
-		for ns, allowed := range want {
-			code, err := api.get(ctx, "/v1/clusters/main/namespaces/"+ns+"/instances")
-			require.NoError(t, err)
-			assert.Equal(t, allowed, code == http.StatusOK, "%s lists the databases of %s: HTTP %d", a.Username, ns, code)
-		}
+		got, err := measureAccess(ctx, func(ctx context.Context, path string, out any) (int, error) {
+			return framework.GetJSON(ctx, api.base+path, api.token, out)
+		}, v2Paths)
 		api.close()
+		require.NoError(t, err, "what %s reaches under v2", a.Username)
+		t.Logf("v2 access of %s: %+v", a.Username, got)
+		assert.Equal(t, want, got, "%s reaches under v2 what it did under v1: namespaces and the databases listed in each, "+
+			"and by database the status codes of reading it, listing its backups and reading its credentials", a.Username)
 	}
 	for key, want := range p.pmmServer {
 		d := installation.Database(key)
@@ -222,21 +330,6 @@ func openV2API(ctx context.Context, user, password string) (*v2API, error) {
 	}
 	a.token = out.AccessToken
 	return a, nil
-}
-
-// get sends a GET and returns the status code of the answer.
-func (a *v2API) get(ctx context.Context, path string) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+path, nil)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+a.token)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	_ = resp.Body.Close()
-	return resp.StatusCode, nil
 }
 
 func (a *v2API) close() {
