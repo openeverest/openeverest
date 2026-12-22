@@ -31,7 +31,7 @@ export const Messages = {
       NonDisruptive:
         'Applications notice nothing: no restart, no dropped connections.',
       RollingRestart:
-        'Nodes restart one at a time. Clients may see brief disconnects and reconnect on their own. No outage: the instance stays available.',
+        'Nodes restart one at a time. Clients may be disconnected, and writes can fail briefly while the primary restarts.',
       Downtime:
         'The instance will be unavailable while this runs. Writes pause until it completes, and applications should expect connection errors.',
       unknown:
@@ -52,7 +52,7 @@ export const Messages = {
   alert: {
     awaitingApprovalTitle: 'Maintenance is waiting for your approval',
     awaitingApproval: (count: number, impact: string) =>
-      `${actions(count)} waiting. The most disruptive: ${impact}. The instance keeps running as is until you approve.`,
+      `${actions(count)} waiting. ${count === 1 ? 'Impact' : 'The most disruptive'}: ${impact}. The instance keeps running as is until you approve.`,
     startingTitle: 'Maintenance approved',
     starting: (description: string) => `${description}: starts in a moment.`,
     onHoldTitle: 'Maintenance is on hold while the instance is stopped',
