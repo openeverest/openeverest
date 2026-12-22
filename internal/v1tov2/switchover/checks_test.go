@@ -17,7 +17,9 @@ package switchover
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -35,8 +37,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -385,6 +389,102 @@ func TestOperatorGate(t *testing.T) {
 
 	c = fakeBuilder().WithObjects(provider).Build()
 	require.NoError(t, s.noOperators(t.Context(), fakeContext(c, &out), keep))
+}
+
+// TestNoOperatorsDeletesStuckPods: an operator pod deleted more than a
+// margin ago, which still runs, as when it missed its SIGTERM, is deleted
+// at once when its token is bound to it, however long its grace period,
+// and the progress notes it; with a legacy token, or none, switch refuses,
+// naming the node and when the kubelet kills it. One deleted just now is
+// waited for.
+func TestNoOperatorsDeletesStuckPods(t *testing.T) {
+	t.Parallel()
+	bound := corev1.Volume{Name: "kube-api-access-x", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+		Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}}},
+	}}}
+	legacy := corev1.Volume{Name: "token", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "operator-token"}}}
+	stuck := time.Now().Add(-5 * time.Minute)
+	for _, tc := range []struct {
+		name      string
+		deletedAt time.Time
+		grace     int64
+		volumes   []corev1.Volume
+		// controller is the kind of the pod's controller, ReplicaSet by
+		// default.
+		controller string
+		wantForce  bool
+		wantErr    string
+	}{
+		{name: "past its grace period, with a bound token", deletedAt: stuck, grace: 30, volumes: []corev1.Volume{bound}, wantForce: true},
+		{name: "within a long grace period, with a bound token", deletedAt: stuck, grace: 600, volumes: []corev1.Volume{bound}, wantForce: true},
+		{
+			name: "with a legacy token", deletedAt: stuck, grace: 600, volumes: []corev1.Volume{bound, legacy},
+			wantErr: "still runs. Deleting the pod object wouldn't stop its operator: " +
+				"it mounts the legacy service account token of Secret operator-token, which stays valid. " +
+				"The kubelet on node-1 kills it at " + stuck.Add(600*time.Second).UTC().Format("15:04:05 UTC") +
+				", when its grace period of 600s ends. Next: run switch again after that; if the pod still runs then, " +
+				"restart the kubelet on node-1, or drain that node",
+		},
+		{name: "with no token", deletedAt: stuck, grace: 30, wantErr: "it has no bound service account token"},
+		{name: "deleted just now", deletedAt: time.Now(), grace: 600, volumes: []corev1.Volume{bound}, wantErr: "(deleted at "},
+		{
+			name: "of a StatefulSet", deletedAt: stuck, grace: 30, volumes: []corev1.Volume{bound}, controller: "StatefulSet",
+			wantErr: "(deleted at ",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, p := operatorDeployment("everest", "percona/percona-xtradb-cluster-operator:1.20.0", nil, true)
+			p.UID = "u1"
+			p.OwnerReferences = []metav1.OwnerReference{{
+				APIVersion: "apps/v1", Kind: cmp.Or(tc.controller, "ReplicaSet"), Name: "psmdb-operator-7d9", UID: "rs", Controller: new(true),
+			}}
+			p.Spec.NodeName = "node-1"
+			p.Spec.Volumes = tc.volumes
+			p.Finalizers = []string{"test/held"} // The fake client keeps a deleted object only with a finalizer.
+			// The API server sets the deletionTimestamp to the end of the
+			// grace period.
+			p.DeletionTimestamp = &metav1.Time{Time: tc.deletedAt.Add(time.Duration(tc.grace) * time.Second)}
+			p.DeletionGracePeriodSeconds = new(tc.grace)
+			token := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "operator-token"},
+				Type:       corev1.SecretTypeServiceAccountToken,
+			}
+			var forced []client.DeleteOption
+			c := fakeBuilder().WithObjects(p, token).WithInterceptorFuncs(interceptor.Funcs{
+				Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+					forced = opts
+					obj.SetFinalizers(nil) // Gone from the API.
+					return c.Update(ctx, obj)
+				},
+			}).Build()
+			var out bytes.Buffer
+			sc := fakeContext(c, &out)
+			sc.Progress = state.NewStore(c, "everest-system")
+			s := &switcher{o: Options{Poll: 20 * time.Millisecond}, operatorGate: 200 * time.Millisecond}
+			err := s.noOperators(t.Context(), sc, nil)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				assert.Nil(t, forced, "the pod object stays")
+				return
+			}
+			require.NoError(t, err)
+			opts := &client.DeleteOptions{}
+			opts.ApplyOptions(forced)
+			assert.Equal(t, ptr.To[int64](0), opts.GracePeriodSeconds)
+			assert.Equal(t, types.UID("u1"), *opts.Preconditions.UID)
+			assert.Contains(t, out.String(), fmt.Sprintf("delete the object of pod everest/psmdb-operator-0 (pxc) at once: deleted at %s, "+
+				"it still runs on node-1, and its grace period of %ds ends only at %s",
+				tc.deletedAt.UTC().Format("15:04:05 UTC"), tc.grace, p.DeletionTimestamp.UTC().Format("15:04:05 UTC"),
+			))
+			assert.Contains(t, out.String(), "its bound token is now rejected, so the operator can't act even if its process lingers")
+			pr, err := sc.Progress.Load(t.Context())
+			require.NoError(t, err)
+			require.Len(t, pr.Notes, 1)
+			assert.Contains(t, pr.Notes[0], "switch deleted the object of pod everest/psmdb-operator-0 (pxc), which still ran on node-1 after its deletion at")
+		})
+	}
 }
 
 func TestPinSettle(t *testing.T) {

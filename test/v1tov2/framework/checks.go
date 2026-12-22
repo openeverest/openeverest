@@ -29,6 +29,9 @@ type Kept struct {
 	Identity bool
 	// Credentials: the users Secret has the same keys and values.
 	Credentials bool
+	// Droppable are the keys of the users Secret that may go, though
+	// Credentials is set.
+	Droppable []string
 	// Rows: every row of the earlier snapshot reads back the same.
 	Rows bool
 }
@@ -73,11 +76,13 @@ func diffDatabase(b, a *DatabaseSnapshot, keep Kept) []string {
 		})...)
 	}
 	if keep.Credentials {
-		out = append(out, diffMap("users Secret key", b.Credentials, a.Credentials, func(x, y string) string {
+		out = append(out, slices.DeleteFunc(diffMap("users Secret key", b.Credentials, a.Credentials, func(x, y string) string {
 			if x != y {
 				return "changed"
 			}
 			return ""
+		}), func(d string) bool {
+			return slices.ContainsFunc(keep.Droppable, func(k string) bool { return d == "users Secret key "+k+" is gone" })
 		})...)
 	}
 	if keep.Rows {

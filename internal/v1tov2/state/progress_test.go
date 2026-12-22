@@ -203,6 +203,12 @@ func TestCheckOrder(t *testing.T) {
 	adopting := done(PhasePrepare, PhaseSwitch)
 	adopting.Databases = []DatabaseProgress{{Namespace: "db", Name: "a", State: DBv1}, {Namespace: "db", Name: "b", State: DBv1}}
 	adopting.Phase(AdoptScope("db", "b")).Step(CreateInstanceStep).State = StepRunning
+	unadopted := done(PhasePrepare, PhaseSwitch)
+	unadopted.Databases = []DatabaseProgress{{Namespace: "db", Name: "a", State: DBv1}, {Namespace: "db", Name: "b", State: DBv1}}
+	markedAdopting := done(PhasePrepare, PhaseSwitch)
+	markedAdopting.Databases = []DatabaseProgress{{Namespace: "db", Name: "a", State: DBv1}, {Namespace: "db", Name: "b", State: DBAdopting}}
+	verificationFailed := done(PhasePrepare, PhaseSwitch)
+	verificationFailed.Databases = []DatabaseProgress{{Namespace: "db", Name: "a", State: DBv1}, {Namespace: "db", Name: "b", State: DBVerificationFailed}}
 	allAdopted := done(PhasePrepare, PhaseSwitch)
 	allAdopted.Databases = []DatabaseProgress{{Namespace: "db", Name: "a", State: DBAdopted}, {Namespace: "db", Name: "b", State: DBDropped}}
 	switchFailed := done(PhasePrepare)
@@ -234,13 +240,18 @@ func TestCheckOrder(t *testing.T) {
 		{name: "switch after rollback", p: rolledBack, phase: PhaseSwitch, wantErr: "rolled back"},
 		{name: "adopt before switch", p: switchFailed, phase: PhaseAdopt, wantErr: "adopt needs switch done first"},
 		{name: "adopt", p: done(PhasePrepare, PhaseSwitch), phase: PhaseAdopt},
-		{name: "finalize unadopted", p: adopting, phase: PhaseFinalize, wantErr: "not adopted: db/a, db/b"},
-		{name: "finalize drop unadopted", p: adopting, phase: PhaseFinalize, dropUnadopted: true},
+		{name: "finalize unadopted", p: unadopted, phase: PhaseFinalize, wantErr: "not adopted: db/a, db/b"},
+		{name: "finalize drop unadopted", p: unadopted, phase: PhaseFinalize, dropUnadopted: true},
+		{name: "finalize adopting", p: adopting, phase: PhaseFinalize, wantErr: "done and verified: db/b (adopting)"},
+		{name: "finalize drop unadopted adopting", p: adopting, phase: PhaseFinalize, dropUnadopted: true, wantErr: "done and verified: db/b (adopting)"},
+		{name: "finalize drop unadopted marked adopting", p: markedAdopting, phase: PhaseFinalize, dropUnadopted: true, wantErr: "db/b (adopting)"},
+		{name: "finalize drop unadopted verification failed", p: verificationFailed, phase: PhaseFinalize, dropUnadopted: true, wantErr: "db/b (verification-failed)"},
+		{name: "finalize verification failed", p: verificationFailed, phase: PhaseFinalize, wantErr: "db/b (verification-failed)"},
 		{name: "finalize", p: allAdopted, phase: PhaseFinalize},
 		{name: "rollback nothing", phase: PhaseRollback, wantErr: "nothing to roll back"},
 		{name: "rollback before switch", p: done(PhasePrepare), phase: PhaseRollback, wantErr: "switch hasn't started"},
 		{name: "rollback failed switch", p: switchFailed, phase: PhaseRollback},
-		{name: "rollback past create-instance", p: adopting, phase: PhaseRollback, wantErr: "adoption started for db/b"},
+		{name: "rollback past create-instance", p: adopting, phase: PhaseRollback, wantErr: "adoption started for db/b (at step create-instance). Adopt creates"},
 		{name: "rollback adopted", p: allAdopted, phase: PhaseRollback, wantErr: "adoption started for db/a"},
 		{name: "rollback after finalize", p: finalized, phase: PhaseRollback, wantErr: "finalize has removed v1"},
 		{name: "rollback past create-instance unlisted", p: unlisted, phase: PhaseRollback, wantErr: "adoption started for db/gone"},

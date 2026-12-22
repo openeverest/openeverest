@@ -110,6 +110,59 @@ func TestDeleteV2Objects(t *testing.T) {
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(accounts), &corev1.Secret{}), "restore-platform restores it")
 }
 
+// importedBackup returns a Backup the BackupImport imp made.
+func importedBackup(name string, uid types.UID, imp, policy string) *unstructured.Unstructured {
+	b := obj("backup.openeverest.io/v1alpha1", "Backup", "db", name, uid)
+	b.SetLabels(map[string]string{common.BackupImportNameLabel: imp})
+	b.Object["spec"] = map[string]any{
+		"storageRef":     map[string]any{"name": "s3"},
+		"deletionPolicy": policy,
+		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": "db/" + name}},
+	}
+	return b
+}
+
+// TestDeleteV2ObjectsDeletesImports: after an adopt interrupted during its
+// import, rollback deletes the BackupImports adopt made and the Backups
+// they made, which are Retain, so v1's backups stay in the storage, and
+// nothing of an import the user made.
+func TestDeleteV2ObjectsDeletesImports(t *testing.T) {
+	t.Parallel()
+
+	ours := obj("backup.openeverest.io/v1alpha1", "BackupImport", "db", "v1-orders-s3", "bi-1")
+	ours.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
+	ours.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
+	theirs := obj("backup.openeverest.io/v1alpha1", "BackupImport", "db", "mine", "bi-2")
+	imported := importedBackup("import-1", "b-1", "v1-orders-s3", "Retain")
+	userImported := importedBackup("import-2", "b-2", "mine", "Retain")
+	f := newFixture(t, nil, ours, theirs, imported, userImported)
+	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f))
+
+	for _, u := range []*unstructured.Unstructured{ours, imported} {
+		_, err := kube.Get(t.Context(), f.c, u.GroupVersionKind(), u.GetNamespace(), u.GetName())
+		assert.True(t, apierrors.IsNotFound(err), "%s deleted", u.GetName())
+	}
+	for _, u := range []*unstructured.Unstructured{theirs, userImported} {
+		_, err := kube.Get(t.Context(), f.c, u.GroupVersionKind(), u.GetNamespace(), u.GetName())
+		require.NoError(t, err, "%s, the user's, stays", u.GetName())
+	}
+	assert.Equal(t, []string{"delete db/import-1", "delete db/v1-orders-s3"}, f.writes.list(), "the Backup before its import")
+	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f), "a step runs again")
+}
+
+// TestDeleteV2ObjectsKeepsImportedData: an imported Backup that would
+// delete its data on deletion is never deleted.
+func TestDeleteV2ObjectsKeepsImportedData(t *testing.T) {
+	t.Parallel()
+
+	ours := obj("backup.openeverest.io/v1alpha1", "BackupImport", "db", "v1-orders-s3", "bi-1")
+	ours.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
+	f := newFixture(t, nil, ours, importedBackup("import-1", "b-1", "v1-orders-s3", "Delete"))
+	err := stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f)
+	require.ErrorContains(t, err, "deleting it would delete a backup of v1's")
+	assert.Empty(t, f.writes.list())
+}
+
 func TestDeleteV2ObjectsWaitsForWhatV2Protects(t *testing.T) {
 	t.Parallel()
 

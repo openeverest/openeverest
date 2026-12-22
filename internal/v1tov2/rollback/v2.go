@@ -37,6 +37,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
+	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/inuse/uninstall"
 )
 
@@ -144,6 +145,19 @@ func deleteOurs(ctx context.Context, sc *steps.Context, printed map[types.UID]bo
 // is held.
 func (r *rollback) deleteV2Objects(ctx context.Context, sc *steps.Context) error {
 	printed := make(map[types.UID]bool)
+	// An adopt interrupted before its Instance leaves the imports of v1's
+	// backups: their Backups hold the storages in use.
+	if err := steps.WaitFor(ctx, sc, "the imports of v1's backups adopt made to be deleted", v2ObjectsTimeout, poll,
+		func(ctx context.Context) (bool, string, error) {
+			left, names, err := deleteImports(ctx, sc, printed)
+			return left == 0, strings.Join(names, ", "), err
+		},
+	); err != nil {
+		if errors.Is(err, steps.ErrStopWaiting) {
+			return err
+		}
+		return fmt.Errorf("%w; is OpenEverest v2's controller running in %s?", err, r.o.SystemNamespace)
+	}
 	what := "v2's controller to release the BackupStorages and MonitoringDestinations the migration created"
 	if err := steps.WaitFor(ctx, sc, what, v2ObjectsTimeout, poll, func(ctx context.Context) (bool, string, error) {
 		left, names, err := deleteOurs(ctx, sc, printed, nil, v2Kinds()...)
@@ -172,6 +186,81 @@ func (r *rollback) deleteV2Objects(ctx context.Context, sc *steps.Context) error
 		)
 	}
 	return nil
+}
+
+// Kinds of the imports of v1's backups adopt makes.
+const (
+	kindBackupImport = "BackupImport"
+	kindBackup       = "Backup"
+)
+
+// deleteImports deletes the BackupImports adopt made, and first the
+// Backups they made, which are External and Retain: deleting them keeps
+// v1's backups in the storage. It returns how many are left. A Backup
+// that would delete its data is an error, never deleted.
+func deleteImports(ctx context.Context, sc *steps.Context, printed map[types.UID]bool) (int, []string, error) {
+	imports, err := ourObjects(ctx, sc.Client, backupv1alpha1.GroupVersion.WithKind(kindBackupImport))
+	if err != nil {
+		return 0, nil, ignoreGone(err)
+	}
+	ours := make(map[string]bool, len(imports))
+	for _, o := range imports {
+		ours[o.GetNamespace()+"/"+o.GetName()] = true
+	}
+	if len(ours) == 0 {
+		return 0, nil, nil
+	}
+	backups, err := kube.List(ctx, sc.Client, backupv1alpha1.GroupVersion.WithKind(kindBackup), "", client.HasLabels{pkgcommon.BackupImportNameLabel})
+	if err != nil {
+		return 0, nil, ignoreGone(err)
+	}
+	var imported []client.Object
+	for i := range backups {
+		b := &backups[i]
+		if !ours[b.GetNamespace()+"/"+b.GetLabels()[pkgcommon.BackupImportNameLabel]] {
+			continue
+		}
+		origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
+		policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
+		if origin != string(backupv1alpha1.BackupOriginTypeExternal) || policy != string(backupv1alpha1.BackupDeletionPolicyRetain) {
+			return 0, nil, steps.StopWaiting(fmt.Errorf("the Backup %s/%s an import of adopt made isn't External and Retain: deleting it would delete a backup of v1's. "+
+				"Set its spec.deletionPolicy to Retain, then run rollback again",
+				b.GetNamespace(), b.GetName(),
+			))
+		}
+		imported = append(imported, b)
+	}
+	// The Backups first: once its import is gone, nothing marks a Backup
+	// as adopt's.
+	if len(imported) > 0 {
+		return deleteObjects(ctx, sc, printed, imported)
+	}
+	return deleteObjects(ctx, sc, printed, imports)
+}
+
+// deleteObjects deletes objs, those not being deleted already, and
+// returns how many are left.
+func deleteObjects(ctx context.Context, sc *steps.Context, printed map[types.UID]bool, objs []client.Object) (int, []string, error) {
+	names := make([]string, 0, len(objs))
+	for _, o := range objs {
+		names = append(names, kube.RefOf(o).String())
+		if o.GetDeletionTimestamp() != nil {
+			continue
+		}
+		uid := o.GetUID()
+		err := sc.Client.Delete(ctx, o, client.Preconditions{UID: &uid})
+		switch {
+		case err == nil:
+			if !printed[uid] {
+				sc.Out.Actionf("delete %s", kube.RefOf(o))
+				printed[uid] = true
+			}
+		case ignoreGone(err) == nil, apierrors.IsConflict(err):
+		default:
+			return 0, nil, fmt.Errorf("delete %s: %w", kube.RefOf(o), err)
+		}
+	}
+	return len(objs), names, nil
 }
 
 // isPlatform reports whether o is a platform object of the system

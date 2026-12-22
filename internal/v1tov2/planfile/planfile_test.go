@@ -187,3 +187,12 @@ func TestPlanDuplicate(t *testing.T) {
 	_, err := WritePlan(t.TempDir(), &Plan{Instances: []*unstructured.Unstructured{o, o}})
 	require.ErrorContains(t, err, "two objects of the plan are instances/db-a/orders.yaml")
 }
+
+func TestPITRWindow(t *testing.T) {
+	t.Parallel()
+
+	roll := "until v2's first full backup completes, after the adoption has rolled the database's pods (a few minutes, up to about 20 for PXC)"
+	assert.Equal(t, roll, (&PITRPlan{Storage: "s3"}).Window())
+	want := roll + " and the backup has run, about 2m35s as v1's last one did"
+	assert.Equal(t, want, (&PITRPlan{Storage: "s3", LastBackupSeconds: 155}).Window())
+}

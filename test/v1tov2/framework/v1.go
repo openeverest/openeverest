@@ -120,9 +120,7 @@ func (v *V1Install) installWithEverestctl(ctx context.Context, c *Cluster) error
 			continue
 		}
 		Logf("adding DB namespace %s with everestctl", ns)
-		if _, err := Run(ctx, everestctl, "namespaces", "add", ns, "--kubeconfig", c.Kubeconfig,
-			"--skip-wizard",
-		); err != nil {
+		if err := addNamespaceV1(ctx, c, everestctl, ns); err != nil {
 			return err
 		}
 	}

@@ -77,6 +77,17 @@ func (d *Database) Key() string {
 	return d.Namespace + "/" + d.Name
 }
 
+// Restored returns the database name restored from a backup of d: d's
+// engine and proxy, its own users Secret, reached through its own proxy.
+func (d *Database) Restored(name string) *Database {
+	r := *d
+	r.Name, r.UserSecretsName, r.Expose = name, "", "ClusterIP"
+	if d.bypass != "" {
+		r.bypass = name + "-pxc"
+	}
+	return &r
+}
+
 // UsersSecret returns the name of the Secret with the database's users.
 func (d *Database) UsersSecret() string {
 	if d.UserSecretsName != "" {

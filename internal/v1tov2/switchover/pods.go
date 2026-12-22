@@ -20,10 +20,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -173,22 +175,69 @@ func podRecord(pod *corev1.Pod) state.PodRecord {
 // operatorPods returns the Percona operator pods of the cluster, but those
 // keep accepts.
 func operatorPods(ctx context.Context, c client.Reader, keep func(*corev1.Pod) bool) ([]string, error) {
+	pods, err := listOperatorPods(ctx, c, keep)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(pods))
+	for _, p := range pods {
+		out = append(out, podName(p))
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// listOperatorPods returns the Percona operator pods of the cluster that
+// haven't ended, but those keep accepts.
+func listOperatorPods(ctx context.Context, c client.Reader, keep func(*corev1.Pod) bool) ([]*corev1.Pod, error) {
 	var l corev1.PodList
 	if err := c.List(ctx, &l); err != nil {
 		return nil, fmt.Errorf("list the pods: %w", err)
 	}
-	var out []string
+	var out []*corev1.Pod
 	for i := range l.Items {
 		p := &l.Items[i]
 		if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 			continue
 		}
-		if e := operatorEngine(p); e != "" && (keep == nil || !keep(p)) {
-			out = append(out, fmt.Sprintf("%s/%s (%s)", p.Namespace, p.Name, e))
+		if operatorEngine(p) != "" && (keep == nil || !keep(p)) {
+			out = append(out, p)
 		}
 	}
-	slices.Sort(out)
 	return out, nil
+}
+
+// podName names an operator pod in a status: namespace/name (engine).
+func podName(p *corev1.Pod) string {
+	return fmt.Sprintf("%s/%s (%s)", p.Namespace, p.Name, operatorEngine(p))
+}
+
+// stuckAfter is how long a deleted operator pod may run on before switch
+// takes it not to stop: an operator stops within seconds of its SIGTERM.
+// Its grace period can be far longer, and is no bound to wait for: OLM's
+// PXC operator has 600s, and a pod deleted as its container starts may
+// miss its SIGTERM and run until then.
+const stuckAfter = 30 * time.Second
+
+// deletedAt returns when pod p, which has a deletionTimestamp, was
+// deleted: its deletionTimestamp is when its grace period ends.
+func deletedAt(p *corev1.Pod) time.Time {
+	grace := time.Duration(ptr.Deref(p.DeletionGracePeriodSeconds, 0)) * time.Second
+	return p.DeletionTimestamp.Add(-grace)
+}
+
+// stuckTerminating reports whether pod was deleted more than stuckAfter
+// ago, and still runs.
+func stuckTerminating(p *corev1.Pod, now time.Time) bool {
+	return p.DeletionTimestamp != nil && now.After(deletedAt(p).Add(stuckAfter))
+}
+
+// ofReplicaSet reports whether a ReplicaSet controls pod p, as it does an
+// operator's: switch never force-deletes another pod, such as a database's
+// whose image an operator's repository holds.
+func ofReplicaSet(p *corev1.Pod) bool {
+	owner := metav1.GetControllerOf(p)
+	return owner != nil && owner.Kind == "ReplicaSet"
 }
 
 // snapshot records the pods of the databases, the StatefulSets of the

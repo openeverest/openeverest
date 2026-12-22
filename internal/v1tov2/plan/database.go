@@ -20,6 +20,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -76,7 +77,32 @@ func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, 
 	}
 	p.Restarts = restarts(db)
 	p.Backup = backupPlan(db, inst, inv.Backups, inv.BackupStoragesOf(db.Namespace), converted)
+	p.PITR = pitrPlan(db, inv.Backups)
 	return p, nil
+}
+
+// pitrPlan returns what adoption does to the point-in-time recovery of db,
+// nil when v1 has none: v2 starts a stream of its own, from its first full
+// backup, which takes about as long as v1's last successful backup of db.
+func pitrPlan(db *inventory.Database, backups []inventory.DatabaseClusterBackup) *planfile.PITRPlan {
+	if !db.Backup.PITR.Enabled {
+		return nil
+	}
+	p := &planfile.PITRPlan{Storage: db.Backup.PITR.BackupStorageName}
+	var last *inventory.DatabaseClusterBackup
+	for i := range backups {
+		b := &backups[i]
+		if b.Namespace != db.Namespace || b.Database != db.Name || b.State != "Succeeded" || b.Duration() == 0 {
+			continue
+		}
+		if last == nil || b.Completed.After(*last.Completed) {
+			last = b
+		}
+	}
+	if last != nil {
+		p.LastBackupSeconds = int64(last.Duration().Round(time.Second) / time.Second)
+	}
+	return p
 }
 
 // stripPaths returns the fields of v1's backups in cr, the Percona custom
@@ -91,7 +117,7 @@ func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *co
 	if !ok {
 		return nil
 	}
-	storages, schedules, pitr := renderedBackup(inst)
+	storages, schedules, pitr := renderedBackup(engine, inst)
 	var paths []string
 	if storages == nil {
 		paths = append(paths, bp.storages)
@@ -120,10 +146,12 @@ func stripPaths(engine inventory.Engine, cr *unstructured.Unstructured, inst *co
 	})
 }
 
-// renderedBackup returns the backup configuration the provider renders
-// for inst: the names of its storages, nil for none, and whether it has a
-// schedule and point-in-time recovery.
-func renderedBackup(inst *corev1alpha1.Instance) ([]string, bool, bool) {
+// renderedBackup returns the backup configuration the provider of engine
+// renders for inst: the names of its storages, nil for none, and whether
+// it has a schedule and point-in-time recovery. PSMDB's provider renders
+// a disabled schedule too, as a disabled task, so that turning it off
+// keeps it; PXC's renders only the enabled ones.
+func renderedBackup(engine inventory.Engine, inst *corev1alpha1.Instance) ([]string, bool, bool) {
 	if inst == nil || inst.Spec.Backup == nil || !inst.Spec.Backup.Enabled {
 		return nil, false, false
 	}
@@ -131,7 +159,9 @@ func renderedBackup(inst *corev1alpha1.Instance) ([]string, bool, bool) {
 	schedules, pitr := false, false
 	for _, s := range inst.Spec.Backup.Storages {
 		storages = append(storages, s.StorageRef.Name)
-		schedules = schedules || slices.ContainsFunc(s.Schedules, func(s corev1alpha1.InstanceBackupSchedule) bool { return s.Enabled })
+		schedules = schedules || slices.ContainsFunc(s.Schedules, func(s corev1alpha1.InstanceBackupSchedule) bool {
+			return s.Enabled || engine == inventory.EnginePSMDB
+		})
 		pitr = pitr || (s.PITR != nil && s.PITR.Enabled)
 	}
 	return storages, schedules, pitr

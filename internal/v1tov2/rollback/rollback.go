@@ -295,7 +295,7 @@ func Archive(p *state.Progress, now time.Time, host string) {
 // LeftInPlace says what rollback leaves of v2 and of the migration, and
 // why.
 const LeftInPlace = "Left in place: the Percona CRDs, which deleting would delete every database: OLM put them back at v1's versions as it installed v1's operators again; " +
-	"the v2 operators' leader-election Leases, which expire; " +
+	"the leader-election Leases of v2's operators that still run, which expire; " +
 	"and the work directory's copy of the export, which holds v1's credentials: delete it when you no longer need it. " +
 	"v2's CRDs, and the cluster's copy of the export and the ledger, are deleted: prepare exports v1 again"
 
