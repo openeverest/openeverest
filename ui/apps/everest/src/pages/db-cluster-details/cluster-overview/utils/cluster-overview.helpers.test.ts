@@ -160,6 +160,15 @@ describe('collectSectionFields', () => {
     ]);
   });
 
+  it('converts numeric API quantities from bytes to the display unit', () => {
+    const fields = collectSectionFields(
+      { memory: quantityField('spec.memory', 'Memory', { unit: 'Gi' }) },
+      { spec: { memory: 4 * 1024 ** 3 } }
+    );
+
+    expect(fields[0].value).toBe('4 Gi');
+  });
+
   it('converts Kubernetes-normalised memory quantities for quantity fields', () => {
     const fields = collectSectionFields(
       {

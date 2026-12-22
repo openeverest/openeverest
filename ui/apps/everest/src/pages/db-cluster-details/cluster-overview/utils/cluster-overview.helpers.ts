@@ -41,7 +41,10 @@ import {
   getComponentTargetPaths,
 } from 'components/ui-generator/utils/preprocess/normalized-component';
 import { stripBadgeFromValue } from 'components/ui-generator/utils/badge-to-api/badge-to-api';
-import { formatQuantity } from 'components/ui-generator/utils/quantity';
+import {
+  formatQuantity,
+  readQuantity,
+} from 'components/ui-generator/utils/quantity/quantity';
 import {
   getToggleableMeta,
   isToggleableOnInInstance,
@@ -90,12 +93,10 @@ const formatFieldDisplayValue = (
     return maskPasswordValue(component, rawValue);
   }
   if (component.uiType === FieldType.Quantity) {
+    const { unit, unitLabel } = component.fieldParams;
     return (
-      formatQuantity(
-        rawValue,
-        component.fieldParams.unit,
-        component.fieldParams.unitLabel
-      ) ?? formatDisplayValue(rawValue)
+      formatQuantity(readQuantity(rawValue, unit), unit, unitLabel) ??
+      formatDisplayValue(rawValue)
     );
   }
 
