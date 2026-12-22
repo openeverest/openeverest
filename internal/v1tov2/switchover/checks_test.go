@@ -391,41 +391,64 @@ func TestOperatorGate(t *testing.T) {
 
 // TestNoOperatorsDeletesStuckPods: an operator pod deleted longer ago
 // than its grace period and a margin, which still runs, as when the
-// kubelet missed its deletion, is deleted at once; one within its grace
-// period is waited for, and said to terminate.
+// kubelet missed its deletion, is deleted at once when its token is bound
+// to it, and the progress notes it; with a legacy token, or none, switch
+// refuses, naming the node. One within its grace period is waited for,
+// and said to terminate.
 func TestNoOperatorsDeletesStuckPods(t *testing.T) {
 	t.Parallel()
+	bound := corev1.Volume{Name: "kube-api-access-x", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+		Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}}},
+	}}}
+	legacy := corev1.Volume{Name: "token", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "operator-token"}}}
+	stuck := time.Now().Add(-5 * time.Minute)
 	for _, tc := range []struct {
 		name      string
 		deletedAt time.Time
+		volumes   []corev1.Volume
 		wantForce bool
+		wantErr   string
 	}{
-		{name: "stuck", deletedAt: time.Now().Add(-5 * time.Minute), wantForce: true},
-		{name: "within its grace period", deletedAt: time.Now()},
+		{name: "stuck, with a bound token", deletedAt: stuck, volumes: []corev1.Volume{bound}, wantForce: true},
+		{
+			name: "stuck, with a legacy token", deletedAt: stuck, volumes: []corev1.Volume{bound, legacy},
+			wantErr: "the kubelet on node-1 didn't stop it. Deleting the pod object wouldn't stop its operator: " +
+				"it mounts the legacy service account token of Secret operator-token, which stays valid. " +
+				"Next: restart the kubelet on node-1, or drain that node, then run switch again",
+		},
+		{name: "stuck, with no token", deletedAt: stuck, wantErr: "it has no bound service account token"},
+		{name: "within its grace period", deletedAt: time.Now(), volumes: []corev1.Volume{bound}, wantErr: "(terminating since "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, p := operatorDeployment("everest", "percona/percona-xtradb-cluster-operator:1.20.0", nil, true)
 			p.UID = "u1"
+			p.Spec.NodeName = "node-1"
+			p.Spec.Volumes = tc.volumes
 			p.Finalizers = []string{"test/held"} // The fake client keeps a deleted object only with a finalizer.
 			p.DeletionTimestamp = &metav1.Time{Time: tc.deletedAt}
 			p.DeletionGracePeriodSeconds = ptr.To[int64](30)
+			token := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "everest", Name: "operator-token"},
+				Type:       corev1.SecretTypeServiceAccountToken,
+			}
 			var forced []client.DeleteOption
-			c := fakeBuilder().WithObjects(p).WithInterceptorFuncs(interceptor.Funcs{
+			c := fakeBuilder().WithObjects(p, token).WithInterceptorFuncs(interceptor.Funcs{
 				Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
 					forced = opts
-					// The kubelet stops the pod once it is gone.
-					obj.SetFinalizers(nil)
+					obj.SetFinalizers(nil) // Gone from the API.
 					return c.Update(ctx, obj)
 				},
 			}).Build()
 			var out bytes.Buffer
+			sc := fakeContext(c, &out)
+			sc.Progress = state.NewStore(c, "everest-system")
 			s := &switcher{o: Options{Poll: 20 * time.Millisecond}, operatorGate: 200 * time.Millisecond}
-			err := s.noOperators(t.Context(), fakeContext(c, &out), nil)
-			if !tc.wantForce {
+			err := s.noOperators(t.Context(), sc, nil)
+			if tc.wantErr != "" {
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), "everest/psmdb-operator-0 (pxc) (terminating since ")
-				assert.Nil(t, forced)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				assert.Nil(t, forced, "the pod object stays")
 				return
 			}
 			require.NoError(t, err)
@@ -433,7 +456,12 @@ func TestNoOperatorsDeletesStuckPods(t *testing.T) {
 			opts.ApplyOptions(forced)
 			assert.Equal(t, ptr.To[int64](0), opts.GracePeriodSeconds)
 			assert.Equal(t, types.UID("u1"), *opts.Preconditions.UID)
-			assert.Contains(t, out.String(), "delete pod everest/psmdb-operator-0 (pxc) at once")
+			assert.Contains(t, out.String(), "delete the object of pod everest/psmdb-operator-0 (pxc) at once: the kubelet on node-1 didn't stop it")
+			assert.Contains(t, out.String(), "its bound token is now rejected, so the operator can't act even if its process lingers")
+			pr, err := sc.Progress.Load(t.Context())
+			require.NoError(t, err)
+			require.Len(t, pr.Notes, 1)
+			assert.Contains(t, pr.Notes[0], "switch deleted the object of pod everest/psmdb-operator-0 (pxc), which the kubelet on node-1 didn't stop")
 		})
 	}
 }

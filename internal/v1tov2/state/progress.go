@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -122,6 +123,16 @@ type Progress struct {
 	AcceptedRestarts []AcceptedRestart `json:"acceptedRestarts,omitempty"`
 	// History holds the last events, oldest first.
 	History []Event `json:"history,omitempty"`
+	// Notes are what a phase did that the user should know of, beyond its
+	// steps, as deleting an operator pod the kubelet left running.
+	Notes []string `json:"notes,omitempty"`
+}
+
+// AddNote adds note to the notes of p, once.
+func (p *Progress) AddNote(note string) {
+	if !slices.Contains(p.Notes, note) {
+		p.Notes = append(p.Notes, note)
+	}
 }
 
 // PhaseProgress is the progress of a phase, or of a per-database scope.

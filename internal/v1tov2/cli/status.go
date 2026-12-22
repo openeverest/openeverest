@@ -61,6 +61,8 @@ type Status struct {
 	Failure *report.Failure `json:"failure,omitempty"`
 	// Warnings are about the progress record itself.
 	Warnings []string `json:"warnings,omitempty"`
+	// Notes are what the phases did that the user should know of.
+	Notes []string `json:"notes,omitempty"`
 	// Next is what to run next.
 	Next string `json:"next"`
 }
@@ -163,7 +165,7 @@ func readStatus(ctx context.Context, c client.Client, namespace string, now time
 	if err != nil {
 		return nil, err
 	}
-	s.MigrationID, s.State = p.MigrationID, string(p.State)
+	s.MigrationID, s.State, s.Notes = p.MigrationID, string(p.State), p.Notes
 	if s.State == "" {
 		s.State = statePreparing
 	}
@@ -342,6 +344,9 @@ func (s *Status) write(w io.Writer) {
 	fmt.Fprintln(w, line)
 	for _, warning := range s.Warnings {
 		fmt.Fprintf(w, "Warning   %s\n", warning)
+	}
+	for _, note := range s.Notes {
+		fmt.Fprintf(w, "Note      %s\n", note)
 	}
 	fmt.Fprintf(w, "Lock      %s\n", lockSummary(s.Lock))
 	fmt.Fprintf(w, "Databases %s\n", s.databasesSummary())

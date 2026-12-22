@@ -16,6 +16,7 @@ package switchover
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 )
 
@@ -131,17 +133,95 @@ func (s *switcher) noOperators(ctx context.Context, sc *steps.Context, keep func
 	})
 }
 
-// forceDelete deletes pod at once: the kubelet missed its deletion, and
-// stops its containers once the pod is gone from the API.
+// errOperatorLingers is an operator pod the kubelet didn't stop, which
+// switch can't make harmless.
+var errOperatorLingers = errors.New("an operator the kubelet didn't stop still runs")
+
+// forceDelete deletes the object of the operator pod p, which the kubelet
+// didn't stop once deleted, at once.
+//
+// Deleting the object alone doesn't stop a container the kubelet lost
+// track of: the operator's process may linger. What makes that safe is
+// its credentials: a projected, bound service account token is bound to
+// the pod's UID, and the API server rejects it once the pod is gone, so a
+// lingering operator can't read or write anything. A legacy token, from a
+// Secret of type service-account-token, isn't bound, and stays valid: the
+// operator could go on reconciling the databases v2 takes over. switch
+// then refuses, and tells the user to have the node stop the pod.
 func forceDelete(ctx context.Context, sc *steps.Context, p *corev1.Pod) error {
-	sc.Out.Actionf("delete pod %s at once: deleted at %s with a grace period of %ds, it still runs",
-		podName(p), p.DeletionTimestamp.UTC().Format("15:04:05 UTC"), ptr.Deref(p.DeletionGracePeriodSeconds, 0),
+	legacy, err := legacyToken(ctx, sc.Client, p)
+	if err != nil {
+		return err
+	}
+	if legacy != "" || !boundToken(p) {
+		why := "it has no bound service account token"
+		if legacy != "" {
+			why = "it mounts the legacy service account token of Secret " + legacy
+		}
+		return steps.StopWaiting(fmt.Errorf("%w: pod %s, deleted at %s, still runs: the kubelet on %s didn't stop it. "+
+			"Deleting the pod object wouldn't stop its operator: %s, which stays valid. Next: restart the kubelet on %s, "+
+			"or drain that node, then run switch again",
+			errOperatorLingers, podName(p), p.DeletionTimestamp.UTC().Format("15:04:05 UTC"), p.Spec.NodeName, why, p.Spec.NodeName,
+		))
+	}
+	note := fmt.Sprintf("switch deleted the object of pod %s, which the kubelet on %s didn't stop once deleted at %s: "+
+		"its bound token is now rejected, so the operator can't act even if its process lingers",
+		podName(p), p.Spec.NodeName, p.DeletionTimestamp.UTC().Format(time.RFC3339),
 	)
-	err := sc.Client.Delete(ctx, p, client.GracePeriodSeconds(0), client.Preconditions{UID: &p.UID})
+	sc.Out.Actionf("delete the object of pod %s at once: the kubelet on %s didn't stop it, deleted at %s with a grace period of %ds; "+
+		"its bound token is now rejected, so the operator can't act even if its process lingers",
+		podName(p), p.Spec.NodeName, p.DeletionTimestamp.UTC().Format("15:04:05 UTC"), ptr.Deref(p.DeletionGracePeriodSeconds, 0),
+	)
+	err = sc.Client.Delete(ctx, p, client.GracePeriodSeconds(0), client.Preconditions{UID: &p.UID})
 	if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 		return fmt.Errorf("delete pod %s/%s: %w", p.Namespace, p.Name, err)
 	}
-	return nil
+	if sc.Progress == nil {
+		return nil
+	}
+	_, err = sc.Progress.Update(ctx, func(pr *state.Progress) error {
+		pr.AddNote(note)
+		return nil
+	})
+	return err
+}
+
+// boundToken reports whether pod p gets a projected service account
+// token, which the API server binds to the pod.
+func boundToken(p *corev1.Pod) bool {
+	for _, v := range p.Spec.Volumes {
+		if v.Projected == nil {
+			continue
+		}
+		for _, src := range v.Projected.Sources {
+			if src.ServiceAccountToken != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// legacyToken returns the name of a Secret of type service-account-token
+// pod p mounts, "" for none.
+func legacyToken(ctx context.Context, c client.Reader, p *corev1.Pod) (string, error) {
+	for _, v := range p.Spec.Volumes {
+		if v.Secret == nil {
+			continue
+		}
+		secret := &corev1.Secret{}
+		err := c.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: v.Secret.SecretName}, secret)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("read Secret %s/%s of pod %s: %w", p.Namespace, v.Secret.SecretName, p.Name, err)
+		}
+		if secret.Type == corev1.SecretTypeServiceAccountToken {
+			return secret.Name, nil
+		}
+	}
+	return "", nil
 }
 
 // isProviderOperator reports whether pod is the operator of a locked
