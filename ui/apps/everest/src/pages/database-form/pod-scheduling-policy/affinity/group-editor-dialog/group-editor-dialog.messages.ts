@@ -35,6 +35,7 @@ export const Messages = {
   invalidLabelValues:
     "Values may use letters, numbers, '-', '_', '.' (max 63 chars each)",
   conditionsRequired: 'At least one condition is required',
+  invalidWeight: 'Weight must be a whole number between 1 and 100',
   topologyKeyLabel: 'Topology Key',
   numericValuePlaceholder: 'e.g. 4',
   numericValueInvalid: 'Enter a single whole number',
