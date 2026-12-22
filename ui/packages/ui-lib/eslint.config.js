@@ -10,14 +10,27 @@ export default [
       import: importPlugin,
       storybook: storybookPlugin,
     },
-    rules: storybookPlugin.configs.recommended.overrides[0].rules,
+    rules: {
+      'import/no-anonymous-default-export': 'off',
+      'storybook/await-interactions': 'error',
+      'storybook/context-in-play-function': 'error',
+      'storybook/default-exports': 'error',
+      'storybook/hierarchy-separator': 'warn',
+      'storybook/no-redundant-story-name': 'warn',
+      'storybook/prefer-pascal-case': 'warn',
+      'storybook/story-exports': 'error',
+      'storybook/use-storybook-expect': 'error',
+      'storybook/use-storybook-testing-library': 'error',
+    },
   },
   {
     files: ['.storybook/main.@(js|cjs|mjs|ts)'],
     plugins: {
       storybook: storybookPlugin,
     },
-    rules: storybookPlugin.configs.recommended.overrides[1].rules,
+    rules: {
+      'storybook/no-uninstalled-addons': 'error',
+    },
   },
   {
     plugins: {

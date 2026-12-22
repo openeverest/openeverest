@@ -52,6 +52,8 @@ declare module '@mui/material/styles' {
     };
   }
 
+  // MUI requires this empty module augmentation to propagate PaletteOptions.
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   interface Palette extends PaletteOptions {}
   interface SimplePaletteColorOptions {
     surface?: string;
