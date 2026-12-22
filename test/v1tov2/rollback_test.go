@@ -229,8 +229,9 @@ func TestRollback(t *testing.T) {
 		assert.False(t, st.Rollback.Available)
 		assert.NotEqual(t, string(state.StateRollingBack), st.State, "a refused rollback changes nothing")
 		// The adoption crashed with the Instance created: its provider may
-		// be rolling the database's pods, which isn't rollback's doing.
-		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
+		// be rolling the database's pods, and removing the PMM token of a
+		// database it doesn't monitor, which isn't rollback's doing.
+		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true, Droppable: pmmTokenKeys},
 			framework.Allow{Name: state.ManagedBy + "*", Why: "the progress records the lock --break-lock takes"},
 			framework.Allow{Group: "apps", Namespace: d.Namespace, Why: "the provider of the Instance adopt created reconciles the database's workloads"},
 		)
