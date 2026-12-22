@@ -1302,7 +1302,7 @@ var baselineSystemNamespaceUID types.UID
 
 // pxcCollectorIssue is the provider bug that leaves PXC's binlog
 // collector crash-looping after a restart.
-const pxcCollectorIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/100"
+const pxcCollectorIssue = framework.PXCCollectorIssue
 
 // collectorDown says whether the binlog collector of the PXC database d
 // has a container that is restarting.
