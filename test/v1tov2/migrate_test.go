@@ -24,6 +24,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,10 +185,21 @@ const garbdCrashIssue = "https://github.com/openeverest/provider-percona-xtradb-
 // starts, at the latest: the writer sees the next write fail.
 const garbdCrashWindow = 15 * time.Second
 
+// garbdAftermath is how long after garbd crashes the PXC node's own
+// exit counts as its aftermath: seen once 85s after, with the operator
+// recovering the cluster from a full crash.
+const garbdAftermath = 3 * time.Minute
+
+// garbdCrashed matches the backup script's report of garbd crashing:
+// SIGSEGV (139) or SIGABRT (134, "free(): invalid pointer").
+var garbdCrashed = regexp.MustCompile(`garbd exited with 13[49]`)
+
 // garbdCrashOutages returns how many of the outages of the PXC database d
-// a backup Job's garbd crashing caused (#101): they start within
-// garbdCrashWindow of a backup pod of d failing with "garbd exited with
-// 139". Those aren't adopt's, so they don't count against its budget.
+// a backup Job's garbd crashing caused (#101): those that start within
+// garbdCrashWindow of a backup pod of d failing with garbdCrashed, and
+// those that start within garbdCrashWindow of a PXC container of d
+// exiting within garbdAftermath after such a crash. Those aren't
+// adopt's, so they don't count against its budget.
 func garbdCrashOutages(ctx context.Context, t *testing.T, d *framework.Database, outages []framework.Outage) int {
 	t.Helper()
 	pods := &corev1.PodList{}
@@ -206,24 +218,61 @@ func garbdCrashOutages(ctx context.Context, t *testing.T, d *framework.Database,
 				continue
 			}
 			logs, err := cluster.Kubectl(ctx, "logs", "-n", d.Namespace, p.Name, "-c", cs.Name)
-			if err == nil && strings.Contains(logs, "garbd exited with 139") {
+			if err == nil && garbdCrashed.MatchString(logs) {
 				crashes = append(crashes, term.FinishedAt.Time)
 			}
 		}
 	}
+	exits := nodeExitsAfter(pods.Items, d, crashes)
 	n := 0
 	for _, o := range outages {
-		for _, at := range crashes {
-			if !o.Start.Before(at.Add(-time.Second)) && o.Start.Before(at.Add(garbdCrashWindow)) {
-				t.Logf("expected external failure, %s: %s: the outage of %s from %s follows garbd crashing at %s",
-					garbdCrashIssue, d.Key(), o.Duration.Round(time.Second), o.Start.Format(time.TimeOnly), at.Format(time.TimeOnly),
-				)
-				n++
-				break
-			}
+		if at, ok := startsNear(o, crashes, time.Second); ok {
+			t.Logf("expected external failure, %s: %s: the outage of %s from %s follows garbd crashing at %s",
+				garbdCrashIssue, d.Key(), o.Duration.Round(time.Second), o.Start.Format(time.TimeOnly), at.Format(time.TimeOnly),
+			)
+			n++
+		} else if at, ok := startsNear(o, exits, garbdCrashWindow); ok {
+			t.Logf("expected external failure, %s: %s: the outage of %s from %s follows the PXC node exiting at %s, after garbd crashed",
+				garbdCrashIssue, d.Key(), o.Duration.Round(time.Second), o.Start.Format(time.TimeOnly), at.Format(time.TimeOnly),
+			)
+			n++
 		}
 	}
 	return n
+}
+
+// nodeExitsAfter returns when the pxc containers of d's PXC pods last
+// exited, if within garbdAftermath after one of crashes.
+func nodeExitsAfter(pods []corev1.Pod, d *framework.Database, crashes []time.Time) []time.Time {
+	var out []time.Time
+	for _, p := range pods {
+		if !strings.HasPrefix(p.Name, d.Name+"-pxc-") {
+			continue
+		}
+		for _, cs := range p.Status.ContainerStatuses {
+			last := cs.LastTerminationState.Terminated
+			if cs.Name != "pxc" || last == nil {
+				continue
+			}
+			at := last.FinishedAt.Time
+			if slices.ContainsFunc(crashes, func(c time.Time) bool { return at.After(c) && at.Before(c.Add(garbdAftermath)) }) {
+				out = append(out, at)
+			}
+		}
+	}
+	return out
+}
+
+// startsNear returns the time of times the outage o starts from lead
+// before to garbdCrashWindow after, and whether there is one. A process
+// that dies refuses writes as it shuts down, before it exits.
+func startsNear(o framework.Outage, times []time.Time, lead time.Duration) (time.Time, bool) {
+	for _, at := range times {
+		if !o.Start.Before(at.Add(-lead)) && o.Start.Before(at.Add(garbdCrashWindow)) {
+			return at, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // proxyMonitorIssue is the pxc-monit sidecar of a ProxySQL pod restarting
