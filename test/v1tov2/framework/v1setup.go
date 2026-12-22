@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // v1InstallTimeout bounds each attempt at installing a v1 chart. Its
@@ -49,6 +50,43 @@ func helmInstallV1(ctx context.Context, c *Cluster, namespace string, args ...st
 	}
 	if _, retryErr := c.Helm(ctx, args...); retryErr != nil {
 		Logf("installing v1 in %s failed again:\n%s", namespace, HookDiagnostics(ctx, c, namespace))
+		return fmt.Errorf("%w; retried: %w", err, retryErr)
+	}
+	return nil
+}
+
+// addNamespaceV1 runs everestctl namespaces add for namespace, and retries it
+// once, for the reason helmInstallV1 does. everestctl has no timeout of its
+// own and waits for the hook forever, so each attempt gets
+// v1InstallTimeout. Before the retry it clears OLM's state and uninstalls
+// the release the attempt left pending.
+func addNamespaceV1(ctx context.Context, c *Cluster, everestctl, namespace string) error {
+	timeout, err := time.ParseDuration(v1InstallTimeout)
+	if err != nil {
+		return err
+	}
+	add := func(args ...string) error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		base := []string{"namespaces", "add", namespace, "--kubeconfig", c.Kubeconfig, "--skip-wizard"}
+		_, err := Run(ctx, everestctl, append(base, args...)...)
+		return err
+	}
+	err = add()
+	if err == nil {
+		return nil
+	}
+	Logf("adding %s with everestctl failed, retrying once: %v\n%s", namespace, err, HookDiagnostics(ctx, c, namespace))
+	if clearErr := clearStuckOLM(ctx, c, namespace); clearErr != nil {
+		return errors.Join(err, fmt.Errorf("clear OLM's state in %s: %w", namespace, clearErr))
+	}
+	if _, uninstallErr := c.Helm(ctx, "uninstall", namespace, "--namespace", namespace,
+		"--no-hooks", wait, "--timeout", "5m",
+	); uninstallErr != nil {
+		return errors.Join(err, fmt.Errorf("uninstall the release of %s: %w", namespace, uninstallErr))
+	}
+	if retryErr := add("--take-ownership"); retryErr != nil {
+		Logf("adding %s with everestctl failed again:\n%s", namespace, HookDiagnostics(ctx, c, namespace))
 		return fmt.Errorf("%w; retried: %w", err, retryErr)
 	}
 	return nil
