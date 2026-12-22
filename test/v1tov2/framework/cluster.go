@@ -42,7 +42,11 @@ type Cluster struct {
 	Context string
 	// Kubeconfig is the path of a kubeconfig with the cluster alone.
 	Kubeconfig string
-	provider   Provider
+	// Artifacts is the directory helpers save what they see to, such as
+	// the logs of a database's pods during a long outage. Empty saves
+	// nothing.
+	Artifacts string
+	provider  Provider
 	// Config is the REST configuration of the cluster.
 	Config *rest.Config
 	// Client reads and writes the cluster. It knows the built-in types;
@@ -64,7 +68,7 @@ const (
 // EnsureCluster creates the cluster cfg names, or reuses it when it exists
 // and cfg.ReuseCluster is set.
 func EnsureCluster(ctx context.Context, cfg *Config) (*Cluster, error) {
-	c := &Cluster{Name: cfg.Cluster, provider: cfg.ClusterProvider}
+	c := &Cluster{Name: cfg.Cluster, Artifacts: cfg.Artifacts, provider: cfg.ClusterProvider}
 	switch c.provider {
 	case ProviderK3d:
 		c.Context = "k3d-" + cfg.Cluster
