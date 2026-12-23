@@ -24,6 +24,7 @@ import 'dotenv/config';
 // import { multinamespacesProject } from './pr/multinamespaces/project.config';
 // import { noMatchProject } from './pr/no-match/project.config';
 import { settingsProject } from './pr/settings/project.config';
+import { offlineProject } from './pr/offline/project.config';
 import { visualProject } from './pr/visual/project.config';
 import { releaseProject } from './release/project.config';
 // import { rbacProject } from './pr/rbac/project.config';
@@ -110,6 +111,7 @@ export default defineConfig({
     // ...multinamespacesProject,
     // ...noMatchProject,
     ...settingsProject,
+    ...offlineProject,
     // ...rbacProject,
     ...visualProject,
     ...releaseProject,
