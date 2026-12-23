@@ -40,6 +40,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
@@ -235,8 +236,12 @@ func newestV1Release(ctx context.Context) (semver.Version, error) {
 	return newest, nil
 }
 
-// maxReleasePages bounds the pages of releases newestV1Release reads.
-const maxReleasePages = 20
+const (
+	// maxReleasePages bounds the pages of releases newestV1Release reads.
+	maxReleasePages = 20
+	// maxReleasesPageSize bounds a page of releases; one is about 1 MB.
+	maxReleasesPageSize = 32 << 20
+)
 
 //nolint:tagliatelle // GitHub's names.
 type release struct {
@@ -246,26 +251,19 @@ type release struct {
 }
 
 func releasesPage(ctx context.Context, page int) ([]release, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		fmt.Sprintf("https://api.github.com/repos/openeverest/openeverest/releases?per_page=100&page=%d", page), nil,
+	header := http.Header{"Accept": {"application/vnd.github+json"}}
+	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
+		header.Set("Authorization", "Bearer "+tok)
+	}
+	data, err := netretry.Get(ctx, nil,
+		fmt.Sprintf("https://api.github.com/repos/openeverest/openeverest/releases?per_page=100&page=%d", page),
+		header, maxReleasesPageSize,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list releases: %w", err)
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("list releases: %w", err)
-	}
-	defer resp.Body.Close() //nolint:errcheck // read-only body.
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("list releases: %s", resp.Status)
-	}
 	var releases []release
-	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+	if err := json.Unmarshal(data, &releases); err != nil {
 		return nil, fmt.Errorf("decode releases: %w", err)
 	}
 	return releases, nil
