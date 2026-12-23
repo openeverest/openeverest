@@ -2,7 +2,7 @@ replicaSet:
   sections:
     resources:
       label: 'Resources'
-      description: 'Configure the resources your new database will have access to.'
+      description: 'Configure the resources your new instance will have access to.'
       components:
         nodes:
           uiType: group
@@ -62,14 +62,14 @@ replicaSet:
                     required: true
     advanced:
       label: 'Advanced configuration'
-      description: 'Configure advanced settings for your database'
+      description: 'Configure advanced settings for your instance'
       components:
         monitoringEnabled:
           uiType: toggle
           path: spec.monitoring.enabled
           fieldParams:
             label: Enable monitoring
-            helperText: Collect metrics for this database cluster
+            helperText: Collect metrics for this instance
             defaultValue: false
         storageClass:
           uiType: select
@@ -98,14 +98,14 @@ replicaSet:
 sharded:
   sections:
     databaseVersion:
-      label: 'Database Version'
-      description: 'Provide the information about the database version you want to use.'
+      label: 'Version'
+      description: 'Provide the instance version you want to use.'
       components:
         version:
           uiType: select
           path: 'spec.engine.version'
           fieldParams:
-            label: 'Database Version'
+            label: 'Version'
             optionsPath: 'spec.componentTypes.mongod.versions'
             optionsPathConfig:
               labelPath: 'version'
@@ -209,7 +209,7 @@ sharded:
           validation:
             celExpressions:
               - celExpr: '!(spec.components.engine.replicas > 1 && spec.components.configServer.replicas == 1)'
-                message: 'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1'
+                message: 'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1'
       componentsOrder:
         - shards
         - numberOfnodes
@@ -219,7 +219,7 @@ sharded:
         - numberOfConfigServers
     advanced:
       label: 'Advanced configuration'
-      description: 'Configure advanced settings for your database'
+      description: 'Configure advanced settings for your instance'
       components:
         storageClass:
           uiType: select

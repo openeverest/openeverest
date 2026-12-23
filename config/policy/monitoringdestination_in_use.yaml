@@ -30,7 +30,7 @@ spec:
       namespaceObject.metadata.?deletionTimestamp.hasValue()
     messageExpression: >-
       'in use by ' + string(variables.attached) +
-      (variables.attached == 1 ? ' database' : ' databases') +
+      (variables.attached == 1 ? ' instance' : ' instances') +
       '; remove the destination from them first (kubectl get monitoringbindings -n ' +
       oldObject.metadata.namespace + ' -l monitoring.openeverest.io/destination=' +
       oldObject.metadata.name + ')'

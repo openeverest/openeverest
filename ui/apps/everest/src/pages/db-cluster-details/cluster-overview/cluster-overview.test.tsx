@@ -85,11 +85,11 @@ function renderOverview(
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter
-        initialEntries={[`/databases/${namespace}/${instanceName}/overview`]}
+        initialEntries={[`/instances/${namespace}/${instanceName}/overview`]}
       >
         <Routes>
           <Route
-            path="/databases/:namespace/:instanceName/overview"
+            path="/instances/:namespace/:instanceName/overview"
             element={
               <DbInstanceContext.Provider value={value}>
                 <ClusterOverview />
@@ -202,12 +202,12 @@ describe('ClusterOverview', () => {
               ha: {
                 sections: {
                   databaseVersion: {
-                    label: 'Database Version',
+                    label: 'Version',
                     components: {
                       version: {
                         uiType: FieldType.Text,
                         path: 'spec.database.version',
-                        fieldParams: { label: 'Database Version' },
+                        fieldParams: { label: 'Version' },
                       },
                     },
                   },
@@ -231,7 +231,7 @@ describe('ClusterOverview', () => {
       },
     });
 
-    expect(screen.getAllByText('Database Version')).toHaveLength(2);
+    expect(screen.getAllByText('Version')).toHaveLength(2);
     expect(
       screen.queryByTestId('databaseVersion-overview-section')
     ).toBeInTheDocument();

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -74,6 +75,35 @@ func TestHTTPIndex(t *testing.T) {
 		_, err := providers.LoadIndex(t.Context(), srv.URL+path, srv.Client())
 		require.ErrorContains(t, err, want, path)
 	}
+}
+
+func TestHTTPIndexRetriesAGatewayTimeout(t *testing.T) {
+	t.Parallel()
+	fixture, err := os.ReadFile(indexFixture)
+	require.NoError(t, err)
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		switch {
+		case r.URL.Path != "/index.json":
+			http.NotFound(w, r)
+		case n <= 2:
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusGatewayTimeout)
+		default:
+			_, _ = w.Write(fixture)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	idx, err := providers.LoadIndex(t.Context(), srv.URL+"/index.json", srv.Client())
+	require.NoError(t, err)
+	assert.Len(t, idx.Extensions, 5)
+	assert.Equal(t, int32(3), requests.Load())
+
+	_, err = providers.LoadIndex(t.Context(), srv.URL+"/missing.json", srv.Client())
+	require.ErrorContains(t, err, "404 Not Found")
+	assert.Equal(t, int32(4), requests.Load(), "a 404 isn't retried")
 }
 
 func TestParseIndexIgnoresWhatItDoesNotRead(t *testing.T) {

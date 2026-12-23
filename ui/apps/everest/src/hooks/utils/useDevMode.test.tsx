@@ -32,7 +32,7 @@ describe('useDevMode', () => {
 
   it('defaults to false with no flag and no query param', () => {
     const { result } = renderHook(() => useDevMode(), {
-      wrapper: wrapperAt('/databases'),
+      wrapper: wrapperAt('/instances'),
     });
 
     expect(result.current).toBe(false);
@@ -40,7 +40,7 @@ describe('useDevMode', () => {
 
   it('turns on and persists when a page is opened with ?dev=true', () => {
     const { result } = renderHook(() => useDevMode(), {
-      wrapper: wrapperAt('/databases?dev=true'),
+      wrapper: wrapperAt('/instances?dev=true'),
     });
 
     expect(result.current).toBe(true);
@@ -61,7 +61,7 @@ describe('useDevMode', () => {
     localStorage.setItem(DEV_MODE_STORAGE_KEY, 'true');
 
     const { result } = renderHook(() => useDevMode(), {
-      wrapper: wrapperAt('/databases?dev=false'),
+      wrapper: wrapperAt('/instances?dev=false'),
     });
 
     expect(result.current).toBe(false);
@@ -72,7 +72,7 @@ describe('useDevMode', () => {
     localStorage.setItem(DEV_MODE_STORAGE_KEY, 'true');
 
     const { result } = renderHook(() => useDevMode(), {
-      wrapper: wrapperAt('/databases?dev=maybe'),
+      wrapper: wrapperAt('/instances?dev=maybe'),
     });
 
     expect(result.current).toBe(true);

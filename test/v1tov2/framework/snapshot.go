@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,6 +41,8 @@ type Snapshot struct {
 
 // DatabaseSnapshot is what the upgrade must keep of a database.
 type DatabaseSnapshot struct {
+	// Engine is the database's engine.
+	Engine Engine `json:"engine"`
 	// Upstream is the Percona custom resource.
 	Upstream ObjectID `json:"upstream"`
 	// CRVersion is the custom resource's spec.crVersion.
@@ -69,6 +73,10 @@ type PodID struct {
 	// LastTermination says why and when a container of the pod last
 	// terminated, e.g. "mongos: OOMKilled at 2026-12-21T01:20:00Z".
 	LastTermination string `json:"lastTermination,omitempty"`
+	// LastContainer is the container that last terminated, and LastLog
+	// the end of the log of its run that did.
+	LastContainer string `json:"lastContainer,omitempty"`
+	LastLog       string `json:"lastLog,omitempty"`
 }
 
 // ServiceID is the identity of a Service, and what its clients depend on:
@@ -110,12 +118,26 @@ func podID(p *corev1.Pod) PodID {
 		id.Restarts += cs.RestartCount
 		if term := cs.LastTerminationState.Terminated; term != nil && term.FinishedAt.After(last) {
 			last = term.FinishedAt.Time
+			id.LastContainer = cs.Name
 			id.LastTermination = fmt.Sprintf("%s: %s (exit %d) at %s",
 				cs.Name, term.Reason, term.ExitCode, term.FinishedAt.UTC().Format(time.RFC3339),
 			)
 		}
 	}
 	return id
+}
+
+// lastLogLines is how much of a container's last log a snapshot keeps.
+const lastLogLines = 20
+
+// lastLog returns the end of the log of the run of container of pod that
+// last terminated, or why it can't.
+func lastLog(ctx context.Context, c *Cluster, namespace, pod, container string) string {
+	out, err := c.Kubectl(ctx, "-n", namespace, "logs", pod, "-c", container, "--previous", "--tail", strconv.Itoa(lastLogLines))
+	if err != nil {
+		return fmt.Sprintf("no log: %v", err)
+	}
+	return strings.TrimSpace(out)
 }
 
 // Rows is the rows a scenario writes and expects back, by id.
@@ -130,6 +152,12 @@ func TakeSnapshot(ctx context.Context, c *Cluster, dbs []*Database, rows Rows) (
 		ds, err := snapshotDatabase(ctx, c.Client, d)
 		if err != nil {
 			return nil, err
+		}
+		for name, p := range ds.Pods {
+			if p.LastContainer != "" {
+				p.LastLog = lastLog(ctx, c, d.Namespace, name, p.LastContainer)
+				ds.Pods[name] = p
+			}
 		}
 		creds, err := w.Credentials(ctx, d)
 		if err != nil {
@@ -161,6 +189,7 @@ func snapshotDatabase(ctx context.Context, c client.Client, d *Database) (*Datab
 		return nil, err
 	}
 	ds := &DatabaseSnapshot{
+		Engine:      d.Engine,
 		Upstream:    ObjectID{UID: up.GetUID()},
 		PVCs:        make(map[string]ObjectID),
 		Pods:        make(map[string]PodID),

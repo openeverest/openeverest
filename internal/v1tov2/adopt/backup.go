@@ -196,8 +196,15 @@ func (a *adoption) backupTo(ctx context.Context, sc *steps.Context, class, stora
 // time from storage on, from after handover: the operator's first full
 // backup to the repository v2 configured has completed. It returns the
 // earliest point.
+//
+// The provider reports the window once the operator has a restorable time
+// after that backup, which is the time of the last transaction committed:
+// an idle database commits none, and its window doesn't open until it
+// does. A full backup completed after the handover IdleGrace ago is taken
+// as the start of v2's backups then, as the window would be.
 func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storage string, handover time.Time) (time.Time, error) {
 	var earliest time.Time
+	var idle string
 	what := "point-in-time recovery of " + a.db.Key() + " from " + storage
 	err := steps.WaitFor(ctx, sc, what, a.opts.BackupTimeout, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
 		in, err := kube.Get(ctx, sc.Client, InstanceGVK(), a.db.Plan.Namespace, a.db.Plan.Name)
@@ -207,17 +214,64 @@ func (a *adoption) waitPITRWindow(ctx context.Context, sc *steps.Context, storag
 		pitr := storagePITRStatus(in, storage)
 		st, _, _ := unstructured.NestedString(pitr, "state")
 		earliest = timeField(&unstructured.Unstructured{Object: pitr}, "earliestRestorableTime")
+		if st == "Available" && !earliest.IsZero() && !earliest.Before(handover) {
+			return true, "from " + earliest.UTC().Format(time.RFC3339), nil
+		}
+		name, done, err := a.pgBackupAfter(ctx, sc, pgRepo1, handover)
+		if err != nil {
+			return false, err.Error(), nil //nolint:nilerr // a read that fails is tried again.
+		}
 		switch {
+		case !done.IsZero() && time.Since(done) >= a.opts.IdleGrace:
+			earliest, idle = done, name
+			return true, "the full backup " + name + " completed at " + done.UTC().Format(time.RFC3339), nil
 		case st != "Available":
 			msg, _, _ := unstructured.NestedString(pitr, "message")
 			return false, strings.TrimSpace(cmp.Or(st, "not reported") + " " + msg), nil
-		case earliest.IsZero() || earliest.Before(handover):
-			return false, "the earliest point is from v1's stream, waiting for v2's first full backup", nil
 		default:
-			return true, "from " + earliest.UTC().Format(time.RFC3339), nil
+			return false, "the earliest point is from v1's stream, waiting for v2's first full backup", nil
 		}
 	})
+	if err == nil && idle != "" {
+		sc.Out.Actionf("%s committed no transaction since its first v2 full backup, %s: its point-in-time recovery from %s opens with the next one",
+			a.db.Key(), idle, storage,
+		)
+	}
 	return earliest, err
+}
+
+// pgRepo1 is the pgBackRest repository the PostgreSQL operator takes its
+// first full backup to.
+const pgRepo1 = "repo1"
+
+// pgBackupGVK is the kind of the PostgreSQL operator's backups.
+func pgBackupGVK() schema.GroupVersionKind {
+	return schema.GroupVersionKind{Group: "pgv2.percona.com", Version: "v2", Kind: "PerconaPGBackup"}
+}
+
+// pgBackupAfter returns the operator's earliest backup of the database to
+// repo that succeeded after since, and when it completed; zero for none.
+func (a *adoption) pgBackupAfter(ctx context.Context, sc *steps.Context, repo string, since time.Time) (string, time.Time, error) {
+	backups, err := kube.List(ctx, sc.Client, pgBackupGVK(), a.db.Plan.Namespace)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("list the PostgreSQL operator's backups: %w", err)
+	}
+	var name string
+	var first time.Time
+	for i := range backups {
+		b := &backups[i]
+		cluster, _, _ := unstructured.NestedString(b.Object, "spec", "pgCluster")
+		r, _, _ := unstructured.NestedString(b.Object, "spec", "repoName")
+		st, _, _ := unstructured.NestedString(b.Object, "status", "state")
+		done := timeField(b, "status", "completed") // the operator's name for it
+		if cluster != a.db.Plan.Name || r != repo || st != "Succeeded" || !done.After(since) {
+			continue
+		}
+		if first.IsZero() || done.Before(first) {
+			name, first = b.GetName(), done
+		}
+	}
+	return name, first, nil
 }
 
 // pgRepoSlotMapAnnotation is the annotation of the PerconaPGCluster in
