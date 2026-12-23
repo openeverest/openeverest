@@ -24,6 +24,8 @@ export const Messages = {
   namespace: 'Namespace',
   storageClass: 'Type',
   required: 'Required',
+  skippedParameters: (names: string[]) =>
+    `Not editable here: ${names.join(', ')}. Set them through the API.`,
   bucket: 'Bucket',
   prefix: 'Prefix',
   prefixHelper: 'Optional path within the bucket',

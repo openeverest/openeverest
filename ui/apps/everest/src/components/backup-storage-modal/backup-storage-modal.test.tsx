@@ -33,6 +33,7 @@ import {
   BackupStorageCRD,
 } from 'shared-types/backupStorages.types';
 import { TestWrapper } from 'utils/test';
+import { getBackupStorageClassUiSchema } from 'utils/backup-storage-classes';
 import { BackupStorageModal } from './backup-storage-modal';
 import { BackupStorageTarget } from './backup-storage-modal.types';
 
@@ -209,6 +210,15 @@ Reflect.set(s3.spec, 'uiSchema', {
       componentsOrder: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'],
     },
   },
+});
+
+const s3Forms = getBackupStorageClassUiSchema(s3);
+const generatedS3 = structuredClone(s3);
+generatedS3.metadata = { name: 'generated-s3' };
+generatedS3.spec.displayName = 'Generated S3';
+Reflect.set(generatedS3.spec, 'uiSchema', {
+  location: s3Forms.location,
+  credentials: s3Forms.credentials,
 });
 
 // A second class whose AccessKey mode takes other keys, with the default
@@ -392,6 +402,61 @@ describe('BackupStorageModal', () => {
       });
     }
   );
+
+  it('generates the storage parameters form when the class has no storage uiSchema', async () => {
+    vi.mocked(getBackupStorageClassesFn).mockResolvedValue([generatedS3]);
+    const onClose = renderModal();
+
+    fireEvent.change(await screen.findByTestId('text-input-name'), {
+      target: { value: 'generated-s3-prod' },
+    });
+    fireEvent.mouseDown(
+      within(screen.getByTestId('select-class-name-button')).getByRole(
+        'combobox'
+      )
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Generated S3' }));
+    fireEvent.change(await screen.findByLabelText(/Bucket/), {
+      target: { value: 'backups' },
+    });
+    fireEvent.change(screen.getByLabelText(/^region$/), {
+      target: { value: 'us-east-1' },
+    });
+    fireEvent.change(screen.getByLabelText(/^endpointURL$/), {
+      target: { value: 'https://s3.example.com' },
+    });
+    fireEvent.change(await screen.findByLabelText(/Access key ID/), {
+      target: { value: 'AKIA' },
+    });
+    fireEvent.change(screen.getByLabelText(/Secret access key/), {
+      target: { value: 's3cr3t' },
+    });
+    expect(
+      screen.getByText(
+        'Not editable here: forcePathStyle. Set them through the API.'
+      )
+    ).toBeInTheDocument();
+
+    const add = screen.getByTestId('form-dialog-add');
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(createBackupStorageFn).toHaveBeenCalledWith(
+      'main',
+      'team-a',
+      expect.objectContaining({
+        metadata: { name: 'generated-s3-prod' },
+        spec: expect.objectContaining({
+          backupStorageClassRef: { name: 'generated-s3' },
+          parameters: {
+            endpointURL: 'https://s3.example.com',
+            region: 'us-east-1',
+          },
+        }),
+      })
+    );
+  });
 
   it(
     "doesn't put the credentials typed for another type into the Secret",

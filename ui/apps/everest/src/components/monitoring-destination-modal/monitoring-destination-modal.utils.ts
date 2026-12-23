@@ -19,17 +19,12 @@ import {
   toCredentialsForm,
 } from 'components/class-authentication';
 import {
-  getOpenApiParameterFields,
-  OpenApiParameterFields,
-  toOpenApiParameterFormValues,
-  toOpenApiParametersUpdate,
-} from 'components/openapi-parameters-fields';
-import {
   getTlsConfigFormValues,
   toTlsConfig,
 } from 'components/tls-config-fields';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
 import { isPlainObject } from 'components/ui-generator/utils/object-path';
+import { sectionFromOpenApiSchema } from 'components/ui-generator/utils/openapi-section';
 import {
   getSectionFormDefaults,
   getSectionFormUpdate,
@@ -54,32 +49,33 @@ import {
   MonitoringDestinationFormValues,
 } from './monitoring-destination-modal.types';
 
-const NO_PARAMETER_FIELDS: OpenApiParameterFields = { fields: [], skipped: [] };
-
 export const getDestinationClassForms = (
   monitoringClass: MonitoringClass | undefined,
   authMode: string,
   formMode: FormMode
 ): DestinationClassForms => {
   if (!monitoringClass) {
-    return { parameterFields: NO_PARAMETER_FIELDS };
+    return { skippedParameters: [] };
   }
   const { destination } = getMonitoringClassUiSchema(monitoringClass);
+  const generated = destination
+    ? undefined
+    : sectionFromOpenApiSchema(
+        monitoringClass.spec.destinationParametersSchema?.openAPIV3Schema,
+        'parameters'
+      );
+  const destinationSection = destination ?? generated?.section;
 
   return {
     destination:
-      destination &&
-      toSectionForm(DESTINATION_SECTION_KEY, destination, {
+      destinationSection &&
+      toSectionForm(DESTINATION_SECTION_KEY, destinationSection, {
         formMode,
         contract: toParametersContract(
           monitoringClass.spec.destinationParametersSchema
         ),
       }),
-    parameterFields: destination
-      ? NO_PARAMETER_FIELDS
-      : getOpenApiParameterFields(
-          monitoringClass.spec.destinationParametersSchema?.openAPIV3Schema
-        ),
+    skippedParameters: generated?.skippedProperties ?? [],
     credentials: toCredentialsForm(
       toMonitoringClassContract(monitoringClass),
       authMode
@@ -95,7 +91,7 @@ export const getNewDestinationClassDefaults = (
   monitoringClass: MonitoringClass | undefined
 ): Pick<
   MonitoringDestinationFormValues,
-  'authMode' | 'spec' | 'fallbackParameters' | 'credentials'
+  'authMode' | 'spec' | 'credentials'
 > => {
   const authModes = monitoringClass?.spec.authModes ?? [];
   const authMode = authModes.length === 1 ? authModes[0].name : '';
@@ -107,10 +103,6 @@ export const getNewDestinationClassDefaults = (
   return {
     authMode,
     spec: forms.destination ? getSectionFormDefaults(forms.destination) : {},
-    fallbackParameters: toOpenApiParameterFormValues(
-      undefined,
-      forms.parameterFields
-    ),
     credentials: forms.credentials
       ? getSectionFormDefaults(forms.credentials)
       : {},
@@ -134,7 +126,6 @@ export const getFormDefaults = ({
     className: '',
     ...getAuthenticationFormValues(undefined),
     spec: {},
-    fallbackParameters: {},
     ...getTlsConfigFormValues(undefined),
   };
   if (!original) {
@@ -167,10 +158,6 @@ export const getFormDefaults = ({
     spec: forms.destination
       ? getSectionFormValues(forms.destination, original.spec)
       : {},
-    fallbackParameters: toOpenApiParameterFormValues(
-      original.spec.parameters,
-      forms.parameterFields
-    ),
     ...getTlsConfigFormValues(original.spec.tls),
   };
 };
@@ -189,11 +176,8 @@ const toParameters = (
     );
     return isPlainObject(parameters) ? parameters : {};
   }
-  return toOpenApiParametersUpdate(
-    values.fallbackParameters,
-    forms.parameterFields,
-    original?.spec.parameters
-  );
+  const parameters = original?.spec.parameters;
+  return isPlainObject(parameters) ? parameters : {};
 };
 
 // The requests a submit makes. Credentials go to the Secret only; the

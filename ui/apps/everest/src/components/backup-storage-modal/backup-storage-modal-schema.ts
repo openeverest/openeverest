@@ -18,7 +18,6 @@ import {
   refineAuthentication,
   SecretNamespacePermissions,
 } from 'components/class-authentication';
-import { buildOpenApiParametersSchema } from 'components/openapi-parameters-fields';
 import {
   refineTlsConfig,
   tlsConfigSchemaShape,
@@ -83,11 +82,6 @@ export const buildBackupStorageSchema = ({
         validateAt(
           StorageFormFields.spec,
           getSectionFormZodSchema(forms.storage)
-        );
-      } else {
-        validateAt(
-          StorageFormFields.fallbackParameters,
-          buildOpenApiParametersSchema(forms.parameterFields)
         );
       }
       refineAuthentication(values, ctx, {

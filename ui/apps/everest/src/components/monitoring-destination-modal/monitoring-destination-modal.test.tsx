@@ -201,6 +201,35 @@ const pmmUiSchema = {
 };
 Reflect.set(pmm.spec, 'uiSchema', pmmUiSchema);
 
+// No uiSchema: the destination form is generated from the parameters schema.
+const prometheus: MonitoringClass = {
+  metadata: { name: 'prometheus' },
+  spec: {
+    controllerName: 'openeverest.io/monitoring-prometheus',
+    displayName: 'Prometheus',
+    authModes: [{ name: 'Anonymous' }],
+    destinationParametersSchema: {
+      openAPIV3Schema: {
+        type: 'object',
+        required: ['interval'],
+        properties: {
+          interval: { type: 'string', description: 'Scrape interval' },
+          podMonitorLabels: {
+            type: 'object',
+            additionalProperties: { type: 'string' },
+          },
+          endpoints: {
+            type: 'array',
+            items: { type: 'string', pattern: '^https?://' },
+          },
+          relabelings: { type: 'array', items: { type: 'object' } },
+        },
+      },
+    },
+  },
+  status: pmm.status,
+};
+
 const renderModal = (
   target?: MonitoringDestinationTarget,
   classes: MonitoringClass[] = [pmm]
@@ -654,4 +683,62 @@ describe('MonitoringDestinationModal', () => {
       await screen.findByTestId('monitoring-destination-restart')
     ).toHaveTextContent('the 2 instances that send to this destination');
   });
+
+  it(
+    'generates list and map parameters from the class schema',
+    { timeout: 15000 },
+    async () => {
+      const onClose = renderModal(undefined, [prometheus]);
+      fireEvent.change(screen.getByTestId('text-input-name'), {
+        target: { value: 'prom' },
+      });
+      fireEvent.mouseDown(
+        within(screen.getByTestId('select-class-name-button')).getByRole(
+          'combobox'
+        )
+      );
+      fireEvent.click(screen.getByRole('option', { name: 'Prometheus' }));
+
+      expect(
+        await screen.findByText(
+          'Not editable here: relabelings. Set them through the API.'
+        )
+      ).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/interval/), {
+        target: { value: '30s' },
+      });
+      fireEvent.click(
+        screen.getByTestId('spec.parameters.podMonitorLabels-add')
+      );
+      fireEvent.click(screen.getByTestId('spec.parameters.endpoints-add'));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Key 1' }), {
+        target: { value: 'release' },
+      });
+      const values = screen.getAllByRole('textbox', { name: 'Value 1' });
+      fireEvent.change(values[0], { target: { value: 'kube-prom' } });
+      fireEvent.change(values[1], {
+        target: { value: 'https://prom.example.com' },
+      });
+      await submit();
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(createSecretFn).not.toHaveBeenCalled();
+      expect(createMonitoringDestinationFn).toHaveBeenCalledWith(
+        'main',
+        'team-a',
+        {
+          metadata: { name: 'prom' },
+          spec: {
+            classRef: { name: 'prometheus' },
+            authentication: { mode: 'Anonymous' },
+            parameters: {
+              interval: '30s',
+              podMonitorLabels: { release: 'kube-prom' },
+              endpoints: ['https://prom.example.com'],
+            },
+          },
+        }
+      );
+    }
+  );
 });

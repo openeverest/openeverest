@@ -74,7 +74,6 @@ export const useStorageClassForms = (
       shouldValidate: true,
     });
     setValue(StorageFormFields.spec, defaults.spec);
-    setValue(StorageFormFields.fallbackParameters, defaults.fallbackParameters);
   }, [className, storageClass, setValue]);
 
   return { contract, forms };
