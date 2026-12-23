@@ -26,6 +26,7 @@ import { BackupsDetails } from './old-cards/backups-details';
 // TODO: Re-enable OtherFieldsCard when uncovered fields are properly formatted
 // import OtherFieldsCard from './sections/other-fields-card';
 import { SectionEditModal } from './sections/section-edit-modal';
+import { UnknownTopologyAlert } from './sections/unknown-topology-alert/unknown-topology-alert';
 import { MonitoringCard } from './sections/monitoring-card/monitoring-card';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
 import { isSectionEditable } from 'components/ui-generator/utils/section-editable';
@@ -44,6 +45,7 @@ export const ClusterOverview = () => {
     // otherFields, // TODO: Re-enable when OtherFieldsCard is restored
     provider,
     sections,
+    possibleTopologies,
     backupsSupported,
   } = useClusterOverviewData();
 
@@ -72,9 +74,13 @@ export const ClusterOverview = () => {
   }
 
   const actionsBlocked = areInstanceEditsBlocked(instance);
+  const isTopologyUnknown = possibleTopologies.length > 0;
 
   return (
     <>
+      {isTopologyUnknown && (
+        <UnknownTopologyAlert topologies={possibleTopologies} />
+      )}
       <MasonryColumns
         minColumnWidth={440}
         maxColumns={3}
@@ -104,6 +110,7 @@ export const ClusterOverview = () => {
           const section = sections[card.key];
           const editable =
             !actionsBlocked &&
+            !isTopologyUnknown &&
             !!section &&
             isSectionEditable(section, FormMode.Edit);
           return (

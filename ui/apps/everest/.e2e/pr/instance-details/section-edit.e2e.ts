@@ -69,11 +69,14 @@ test.describe('Section edit', () => {
   });
 
   test.afterAll(async ({ request }) => {
-    await request.delete(`${instancesUrl}/${name}`, { headers });
+    const response = await request.delete(`${instancesUrl}/${name}`, {
+      headers,
+    });
     execSync(
       `kubectl delete provider.core.openeverest.io ${PROVIDER_NAME} --ignore-not-found --wait=false`,
       { stdio: 'pipe' }
     );
+    expect([204, 404], await response.text()).toContain(response.status());
   });
 
   // spec.topology is optional: an instance made with kubectl may leave it out.
@@ -81,7 +84,7 @@ test.describe('Section edit', () => {
     page,
     request,
   }) => {
-    await goToUrl(page, `/databases/${NAMESPACE}/${name}/overview`);
+    await goToUrl(page, `/instances/${NAMESPACE}/${name}/overview`);
     await page.getByTestId('resources-edit-button').click();
 
     const dialog = page.getByRole('dialog');

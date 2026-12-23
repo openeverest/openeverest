@@ -417,7 +417,12 @@ form was read and rendered with: a field the edit mode hides isn't in the form, 
 replaced nor deleted.
 
 How a value converts for the API (a quantity's unit, a badge, a number) depends on those sections
-alone. `spec.topology.type` is optional, so an instance without it is edited like any other.
+alone, so an instance that leaves out the optional `spec.topology.type` converts like any other.
+
+Which sections those are does depend on the topology. When the instance names none and its provider
+has one, that one is used. When the provider has several, nothing says which one the instance runs,
+so the overview shows its values with the first topology's sections, offers no edit and says why
+(`getPossibleTopologies`).
 
 ## Section forms
 
@@ -583,4 +588,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-22
+- Last updated: 2026-12-23
