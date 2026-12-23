@@ -25,7 +25,7 @@ import {
   useAddBackupStorage,
 } from 'components/backup-storage-modal';
 import BackupStoragesInput from 'components/backup-storages-input';
-import { useExtensionCatalog } from 'hooks/api/extension-catalog';
+import { resolveProviderDisplay } from 'components/provider-identity';
 import { Provider } from 'shared-types/api.types';
 import { BackupClass } from 'shared-types/backups.types';
 import { BackupStorageCRD } from 'shared-types/backupStorages.types';
@@ -57,7 +57,6 @@ export const ImportSourceFields = ({
   classProviders,
 }: ImportSourceFieldsProps) => {
   const { setValue } = useFormContext<DatabaseImportFormValues>();
-  const { getProviderMeta } = useExtensionCatalog();
   const addStorage = useAddBackupStorage(namespace);
   const hasNoStorages =
     !!namespace && !isStoragesLoading && storages.length === 0;
@@ -124,10 +123,10 @@ export const ImportSourceFields = ({
           selectFieldProps={{ label: Messages.labels.provider }}
         >
           {classProviders.map((provider) => {
-            const name = provider.metadata?.name ?? '';
+            const { name, label } = resolveProviderDisplay(provider);
             return (
               <MenuItem key={name} value={name}>
-                {getProviderMeta(name)?.displayName ?? name}
+                {label}
               </MenuItem>
             );
           })}

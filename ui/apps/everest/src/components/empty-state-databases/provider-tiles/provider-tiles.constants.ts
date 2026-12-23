@@ -78,13 +78,6 @@ export const cardHeaderSx = {
     `${theme.shape.borderRadius}px ${theme.shape.borderRadius}px 0 0`,
 } satisfies SxProps<Theme>;
 
-// Not-installed tiles follow the dashed card outline.
-export const availableCardHeaderSx = {
-  ...cardHeaderSx,
-  backgroundColor: 'transparent',
-  borderBottomStyle: 'dashed',
-} satisfies SxProps<Theme>;
-
 export const headerAvatarSx: SxProps<Theme> = {
   width: 48,
   height: 48,
@@ -157,20 +150,6 @@ export const expandedSx = {
     `providerTileExpand ${theme.transitions.duration.shorter}ms ease`,
 } satisfies SxProps<Theme>;
 
-export const availableExpandedSx = {
-  ...expandedSx,
-  backgroundColor: (theme: Theme) => theme.palette.surfaces?.elevation0,
-  borderStyle: 'dashed',
-  borderTopStyle: 'none',
-} satisfies SxProps<Theme>;
-
-export const categoriesRowSx: SxProps<Theme> = {
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: 0.5,
-  mt: 0.5,
-};
-
 export const cardFooterEndSx = {
   display: 'flex',
   alignItems: 'center',
@@ -184,9 +163,4 @@ export const cardFooterEndSx = {
   // Round bottom corners (card is overflow-visible).
   borderRadius: (theme: Theme) =>
     `0 0 ${theme.shape.borderRadius}px ${theme.shape.borderRadius}px`,
-} satisfies SxProps<Theme>;
-
-export const availableCardFooterEndSx = {
-  ...cardFooterEndSx,
-  borderTopStyle: 'dashed',
 } satisfies SxProps<Theme>;

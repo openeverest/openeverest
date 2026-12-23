@@ -16,11 +16,11 @@ export const Messages = {
   createFirstResource: 'Create your first resource',
   pickProvider: 'Pick a provider to get started.',
   noPermissions: 'You lack permission to create a resource.',
+  noProvidersTitle: 'No providers installed',
   noProvidersBody:
-    'No providers are installed yet. Install one to create instances for databases, storage, or AI services.',
-  howToInstall: 'How to install',
-  browsePluginHub: 'Browse Plugin Hub',
-  browseExtensionHub: 'Browse Extension Hub',
-  moreProviders: (count: number) =>
-    `+${count} more ${count === 1 ? 'provider' : 'providers'}`,
+    'A provider adds a technology, such as a database, storage or an AI service, that you can then create instances of.',
+  installProvider: 'Install a provider to get started.',
+  askAdminToInstall: 'Ask your administrator to install one.',
+  howToInstall: 'How to install a provider',
+  browseCatalog: (label: string) => `Browse ${label}`,
 };

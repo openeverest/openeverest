@@ -12,4 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export { ProviderButtons } from './provider-buttons';
+import { PlaywrightTestProject } from '@playwright/test';
+
+// Not a dependency of 'pr': CI runs it on its own, after uninstalling
+// plugin-hub and blocking the cluster's outbound traffic (dev-fe-e2e.yaml).
+export const offlineProject: PlaywrightTestProject[] = [
+  {
+    name: 'pr:offline',
+    testDir: './pr/offline',
+    testMatch: /no-plugin-hub\.e2e\.ts/,
+  },
+];

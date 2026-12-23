@@ -13,9 +13,12 @@
 // limitations under the License.
 
 export { ProviderIdentity } from './provider-identity';
-export { resolveProviderDisplay } from './provider-identity.utils';
+export {
+  humanizeName,
+  providerInitial,
+  resolveProviderDisplay,
+} from './provider-identity.utils';
 export type {
   ProviderIdentityProps,
   ProviderDisplay,
-  GetProviderMeta,
 } from './provider-identity.types';

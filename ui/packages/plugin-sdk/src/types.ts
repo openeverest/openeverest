@@ -145,6 +145,42 @@ export interface InstanceEditFormSectionExtension {
   providers?: string[];
 }
 
+/**
+ * A catalog of extensions that aren't installed yet, such as providers, on one
+ * of the plugin's pages. Unlike the other types, it is only declared on the
+ * Plugin CR, in `spec.frontend.extensionPoints`, and never registered: the host
+ * reads it from the plugin list without loading the plugin's bundle, and links
+ * to it where something isn't installed, such as the Instances page when no
+ * provider is installed.
+ *
+ * @example
+ * ```yaml
+ * spec:
+ *   frontend:
+ *     extensionPoints:
+ *       - type: route
+ *       - type: extensionCatalog
+ *         label: Plugin Hub
+ *         path: /providers
+ * ```
+ */
+export interface ExtensionCatalogExtensionPoint {
+  type: "extensionCatalog";
+  /**
+   * The catalog's name, e.g. "Plugin Hub". The host shows it inside its own
+   * copy, such as a "Browse Plugin Hub" button, so give a name, not a
+   * sentence or an action. Defaults to the plugin's display name.
+   */
+  label?: string;
+  /**
+   * Path of the catalog page relative to the plugin's page, which is
+   * `/plugins/<pluginName>`: "/providers" links to
+   * `/plugins/<pluginName>/providers`, and the plugin's route gets
+   * "providers" as `subPath`. Defaults to the plugin's page.
+   */
+  path?: string;
+}
+
 /** Union of all supported extension types. */
 export type Extension =
   | RouteExtension

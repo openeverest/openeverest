@@ -16,10 +16,8 @@ import { Link, Typography } from '@mui/material';
 import EmptyState from 'components/empty-state';
 import { ImportDbButton } from 'components/import-db-button';
 import { useProviders } from 'hooks/api/providers/useProviders';
-import { useExtensionCatalog } from 'hooks/api/extension-catalog';
 import { Messages } from './messages';
 import { ProviderTiles } from './provider-tiles';
-import { ProviderButtons } from './provider-buttons';
 import { NoProviders } from './no-providers';
 import type { EmptyStateDatabasesProps } from './empty-state-databases.types';
 
@@ -27,8 +25,6 @@ const EmptyStateDatabases = ({
   hasCreatePermission = false,
 }: EmptyStateDatabasesProps) => {
   const { data: providers = [] } = useProviders();
-  const { getProviderMeta, providerMeta, catalogProviders } =
-    useExtensionCatalog();
 
   if (!hasCreatePermission) {
     return (
@@ -56,10 +52,7 @@ const EmptyStateDatabases = ({
 
   if (providers.length === 0) {
     return (
-      <EmptyState
-        showCreationButton={false}
-        contentSlot={<NoProviders catalogProviders={catalogProviders} />}
-      />
+      <EmptyState showCreationButton={false} contentSlot={<NoProviders />} />
     );
   }
 
@@ -74,20 +67,7 @@ const EmptyStateDatabases = ({
           <Typography color="text.secondary" sx={{ mb: 2 }}>
             {Messages.pickProvider}
           </Typography>
-          {/* With the plugin-hub catalog we can render rich tiles; without it
-              there is no metadata to fill a card, so fall back to plain
-              provider buttons. */}
-          {providerMeta.size > 0 ? (
-            <ProviderTiles
-              providers={providers}
-              getProviderMeta={getProviderMeta}
-            />
-          ) : (
-            <ProviderButtons
-              providers={providers}
-              getProviderMeta={getProviderMeta}
-            />
-          )}
+          <ProviderTiles providers={providers} />
           <ImportDbButton sx={{ mt: 2 }} />
         </>
       }

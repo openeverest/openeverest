@@ -164,6 +164,72 @@ jobs:
           cd ui
           pnpm --filter "@percona/everest" e2e
 
+      # Core must work without plugin-hub and without internet access (#4012).
+      # The next three steps run last, as they change the installation.
+      - name: Uninstall plugin-hub
+        shell: bash
+        run: |
+          make helm-install-dev DB_NAMESPACES= \
+          HELM_ARGS="--set server.apiRequestsRateLimit=200 --set plugins.hub.enabled=false"
+          # The upgrade puts the Service back to ClusterIP.
+          make expose
+          for i in $(seq 1 60); do
+            if [ -z "$(kubectl get plugins.extensions.openeverest.io -o name)" ] &&
+              curl -fs -o /dev/null http://localhost:8080/healthz; then
+              exit 0
+            fi
+            sleep 2
+          done
+          kubectl get plugins.extensions.openeverest.io
+          echo "::error::plugin-hub is still installed or Everest is not reachable"
+          exit 1
+
+      # Rejects every connection a kind node or its pods open to an address
+      # outside the cluster: the kind network, the pod and the service
+      # networks. Replies to connections from outside, such as the UI's
+      # requests through the NodePort, still pass.
+      - name: Block the cluster's outbound traffic
+        shell: bash
+        run: |
+          cluster_config=$(kubectl -n kube-system get configmap kubeadm-config \
+            -o jsonpath='{.data.ClusterConfiguration}')
+          cluster_nets="$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}')
+            $(awk '/podSubnet:|serviceSubnet:/ {print $2}' <<<"$cluster_config" | tr ',' ' ')"
+          echo "Cluster networks: $cluster_nets"
+          for node in $(kind get nodes --name everest-server-test); do
+            for cmd in iptables ip6tables; do
+              if ! docker exec "$node" "$cmd" -S OUTPUT >/dev/null 2>&1; then
+                echo "$node: no $cmd, skipping"
+                continue
+              fi
+              docker exec "$node" "$cmd" -N E2E-EGRESS
+              docker exec "$node" "$cmd" -A E2E-EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+              for net in $cluster_nets; do
+                case "$cmd:$net" in iptables:*:* | ip6tables:*.*) continue ;; esac
+                docker exec "$node" "$cmd" -A E2E-EGRESS -d "$net" -j RETURN
+              done
+              docker exec "$node" "$cmd" -A E2E-EGRESS -j REJECT
+              docker exec "$node" "$cmd" -I FORWARD 1 -o eth0 -j E2E-EGRESS
+              docker exec "$node" "$cmd" -I OUTPUT 1 -o eth0 -j E2E-EGRESS
+            done
+          done
+          node=$(kind get nodes --name everest-server-test | head -n 1)
+          if docker exec "$node" timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' 2>/dev/null; then
+            echo "::error::The cluster can still reach the internet"
+            exit 1
+          fi
+          curl -fs -o /dev/null http://localhost:8080/healthz
+
+      - name: Run tests without plugin-hub and internet access
+        shell: bash
+        env:
+          EVEREST_URL: "http://localhost:3000"
+          CI_USER: "admin"
+          CI_PASSWORD: "${{ env.EVEREST_ADMIN_PASSWORD }}"
+        run: |
+          cd ui
+          pnpm --filter "@percona/everest" e2e:offline
+
       - name: Run debug commands on failure
         if: ${{ failure() }}
         run: |

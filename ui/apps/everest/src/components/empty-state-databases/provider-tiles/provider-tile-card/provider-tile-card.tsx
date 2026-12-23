@@ -13,26 +13,15 @@
 // limitations under the License.
 
 import { useState } from 'react';
-import {
-  Avatar,
-  Box,
-  Card,
-  CardContent,
-  Chip,
-  Typography,
-} from '@mui/material';
+import { Avatar, Box, Card, CardContent, Typography } from '@mui/material';
+import { providerInitial } from 'components/provider-identity';
 import type { ProviderTileCardProps } from './provider-tile-card.types';
 import {
-  availableCardFooterEndSx,
-  availableCardHeaderSx,
-  availableExpandedSx,
   bodyAnchorSx,
   cardActionAreaSx,
   cardContentSx,
   cardFooterEndSx,
   cardHeaderSx,
-  cardSx,
-  categoriesRowSx,
   descriptionFullSx,
   descriptionSx,
   expandedSx,
@@ -44,26 +33,21 @@ import { TileActionArea } from '../tile-action-area';
 export const ProviderTileCard = ({
   testId,
   label,
-  meta,
+  description,
+  icon,
   link,
   footer,
-  variant = 'installed',
   onActivate,
 }: ProviderTileCardProps) => {
   const [active, setActive] = useState(false);
-  const isAvailable = variant === 'available';
-
-  // Render meta-derived fields only when the hub provides them — never fabricate.
-  // Provider version (issue #3051) and maturity are intentionally not shown:
-  // they aren't meaningful when picking a provider and only add noise.
-  const description = meta?.description;
-  const categories = meta?.categories?.slice(0, 2) ?? [];
 
   const activate = () => {
     setActive(true);
     onActivate?.();
   };
 
+  // Provider version (issue #3051) is intentionally not shown: it isn't
+  // meaningful when picking a provider and only adds noise.
   const renderTail = (expanded: boolean) => (
     <>
       <CardContent sx={cardContentSx}>
@@ -78,32 +62,24 @@ export const ProviderTileCard = ({
             {description}
           </Typography>
         )}
-        {categories.length > 0 && (
-          <Box sx={categoriesRowSx}>
-            {categories.map((category) => (
-              <Chip key={category} label={category} size="xs" />
-            ))}
-          </Box>
-        )}
       </CardContent>
-      <Box sx={isAvailable ? availableCardFooterEndSx : cardFooterEndSx}>
-        {footer}
-      </Box>
+      <Box sx={cardFooterEndSx}>{footer}</Box>
     </>
   );
 
   const content = (
     <>
-      <Box sx={isAvailable ? availableCardHeaderSx : cardHeaderSx}>
+      <Box sx={cardHeaderSx}>
         <Avatar
-          src={meta?.icon}
+          src={icon}
+          alt=""
           variant="rounded"
           sx={{
             ...headerAvatarSx,
-            bgcolor: meta?.icon ? 'transparent' : 'action.selected',
+            bgcolor: icon ? 'transparent' : 'action.selected',
           }}
         >
-          {label.charAt(0)}
+          {providerInitial(label)}
         </Avatar>
       </Box>
       <Box sx={bodyAnchorSx}>
@@ -111,10 +87,7 @@ export const ProviderTileCard = ({
         {/* Extension overlay, revealed on hover/focus. aria-hidden: the real
             tail already conveys the content. */}
         {active && (
-          <Box
-            sx={isAvailable ? availableExpandedSx : expandedSx}
-            aria-hidden="true"
-          >
+          <Box sx={expandedSx} aria-hidden="true">
             {renderTail(true)}
           </Box>
         )}
@@ -124,10 +97,8 @@ export const ProviderTileCard = ({
 
   return (
     <Card
-      // Paper ignores `elevation` for non-default variants such as `dashed`.
       elevation={0}
-      variant={isAvailable ? 'dashed' : undefined}
-      sx={isAvailable ? cardSx : installedCardSx}
+      sx={installedCardSx}
       onMouseEnter={activate}
       onMouseLeave={() => setActive(false)}
       onFocus={activate}

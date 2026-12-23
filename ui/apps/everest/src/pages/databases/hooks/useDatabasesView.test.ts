@@ -73,10 +73,6 @@ vi.mock('hooks/api/db-instances/useDbInstanceList', () => ({
   },
 }));
 
-vi.mock('hooks/api/extension-catalog', () => ({
-  useExtensionCatalog: () => ({ isLoading: false }),
-}));
-
 const configure = ({
   read,
   create = namespaceReviews({ denied: ['ns-a'] }),
