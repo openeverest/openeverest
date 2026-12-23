@@ -20,7 +20,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -41,6 +40,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -212,20 +212,11 @@ func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.Ch
 	return data, nil
 }
 
+// maxChartSize bounds the size of a chart or a repository's index.
+const maxChartSize = 64 << 20
+
 func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", u, resp.Status)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	return netretry.Get(ctx, c, u, nil, maxChartSize)
 }
 
 // saveChart keeps ch in the work directory as lock.File, unless it is

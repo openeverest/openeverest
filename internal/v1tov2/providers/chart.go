@@ -33,6 +33,8 @@ import (
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/registry"
 	"sigs.k8s.io/yaml"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 )
 
 const (
@@ -60,6 +62,9 @@ type OCICharts struct {
 	// and DirCharts can read the directory, such as on an installation that
 	// cannot reach the registry.
 	CacheDir string
+	// Retry bounds the retries of a pull that fails on something that
+	// passes, netretry.Default when zero.
+	Retry netretry.Policy
 
 	client *registry.Client
 	mu     sync.Mutex
@@ -78,7 +83,7 @@ func NewOCICharts(opts ...registry.ClientOption) (*OCICharts, error) {
 }
 
 // Chart pulls the chart and checks that its manifest has digest. Helm's
-// registry client takes no context, so ctx is only checked before pulling.
+// registry client takes no context, so ctx is only checked between pulls.
 func (o *OCICharts) Chart(ctx context.Context, ref, version, digest string) (*chart.Chart, error) {
 	if !strings.HasPrefix(ref, ociScheme) {
 		return nil, fmt.Errorf("pull %s %s: only %s chart references are supported", ref, version, ociScheme)
@@ -94,7 +99,7 @@ func (o *OCICharts) Chart(ctx context.Context, ref, version, digest string) (*ch
 		return ch, nil
 	}
 
-	data, err := o.archive(ref, version, digest)
+	data, err := o.archive(ctx, ref, version, digest)
 	if err != nil {
 		return nil, err
 	}
@@ -111,14 +116,19 @@ func (o *OCICharts) Chart(ctx context.Context, ref, version, digest string) (*ch
 // archive returns the archive of a chart: from CacheDir when it holds the
 // release with digest, or else pulled from the registry, and then kept in
 // CacheDir.
-func (o *OCICharts) archive(ref, version, digest string) ([]byte, error) {
+func (o *OCICharts) archive(ctx context.Context, ref, version, digest string) ([]byte, error) {
 	name := path.Base(ref) + "-" + version + ".tgz"
 	if o.CacheDir != "" {
 		if data, ok := readCached(o.CacheDir, name, digest); ok {
 			return data, nil
 		}
 	}
-	res, err := o.client.Pull(strings.TrimPrefix(ref, ociScheme) + ":" + version)
+	var res *registry.PullResult
+	err := netretry.Do(ctx, o.Retry, func(context.Context) error {
+		var err error
+		res, err = o.client.Pull(strings.TrimPrefix(ref, ociScheme) + ":" + version)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("pull %s %s: %w", ref, version, err)
 	}

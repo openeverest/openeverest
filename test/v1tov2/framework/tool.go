@@ -29,6 +29,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 )
 
 // BuildTool builds everest-v1-to-v2 from the repository into dir, the way
@@ -202,9 +204,16 @@ func Everestctl(ctx context.Context, version string) (string, error) {
 }
 
 // download downloads url to path, through a temporary file in dir, and
-// checks that its SHA-256 is want.
+// checks that its SHA-256 is want. It retries a download that fails on
+// something that passes, such as GitHub's 504s.
 func download(ctx context.Context, url, dir, path, want string) error {
 	Logf("downloading %s", url)
+	return netretry.Do(ctx, netretry.Default, func(ctx context.Context) error {
+		return downloadOnce(ctx, url, dir, path, want)
+	})
+}
+
+func downloadOnce(ctx context.Context, url, dir, path, want string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -214,8 +223,8 @@ func download(ctx context.Context, url, dir, path, want string) error {
 		return err
 	}
 	defer resp.Body.Close() //nolint:errcheck // read-only body.
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", url, resp.Status)
+	if err := netretry.CheckStatus(url, resp); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, "everestctl-*")
 	if err != nil {
