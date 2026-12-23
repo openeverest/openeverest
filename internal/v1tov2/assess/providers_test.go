@@ -314,10 +314,14 @@ func TestProviderChecks(t *testing.T) {
 			code: NoMonitoringRelease,
 			message: "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its " +
 				"monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping " +
-				"(https://github.com/openeverest/monitoring-pmm/pull/22); no release is adoption-ready yet.",
-			remedy: "No release of monitoring-pmm can help yet: this version of the tool doesn't convert PMM 3 monitoring " +
-				"(https://github.com/openeverest/openeverest/issues/3915). Wait for a version of the tool that does. " +
-				"Or turn monitoring off for the database in v1. Then run assess again.",
+				"(https://github.com/openeverest/monitoring-pmm/pull/22); no release has the fixes adoption needs yet: " +
+				"monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring " +
+				"(https://github.com/openeverest/monitoring-pmm/issues/27).",
+			remedy: "No release of monitoring-pmm has the fixes adoption needs yet: monitoring-pmm must be released for " +
+				"OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27). " +
+				"Wait for one, and for a version of this tool that accepts it. Or turn monitoring off for the database in v1, " +
+				"or pass --ignore-blocker=NoMonitoringRelease to plan and the phases after it to migrate the database without " +
+				"its monitoring. Then run assess again.",
 		},
 		{
 			name: "no monitoring release for PMM 2 monitoring",
@@ -341,8 +345,9 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want: []found{{installationScope, ProviderPinBelowFloor, Warning}},
 			code: ProviderPinBelowFloor,
-			message: "monitoring-pmm 0.1.0, pinned with --provider pmm=0.1.0, is below the adoption-ready floor: this version " +
-				"of the tool doesn't convert PMM 3 monitoring (https://github.com/openeverest/openeverest/issues/3915).",
+			message: "monitoring-pmm 0.1.0, pinned with --provider pmm=0.1.0, is below the adoption-ready floor: no release has " +
+				"the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over " +
+				"v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27).",
 		},
 		{
 			name: "a monitoring pin below a floor that waits for a fix",
