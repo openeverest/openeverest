@@ -49,10 +49,7 @@ const makeTextComponent = (path: string, label: string): Component => ({
 
 describe('renderComponent - string values are shown correctly in preview', () => {
   it('renders a string value (e.g. databaseVersion) instead of "-"', () => {
-    const component = makeSelectComponent(
-      'spec.databaseVersion',
-      'Database Version'
-    );
+    const component = makeSelectComponent('spec.databaseVersion', 'Version');
     const formValues = { spec: { databaseVersion: '8.0' } };
 
     render(
@@ -61,14 +58,11 @@ describe('renderComponent - string values are shown correctly in preview', () =>
       </TestWrapper>
     );
 
-    expect(screen.getByText('Database Version: 8.0')).toBeInTheDocument();
+    expect(screen.getByText('Version: 8.0')).toBeInTheDocument();
   });
 
   it('shows "-" when the value is undefined', () => {
-    const component = makeSelectComponent(
-      'spec.databaseVersion',
-      'Database Version'
-    );
+    const component = makeSelectComponent('spec.databaseVersion', 'Version');
     const formValues = { spec: {} };
 
     render(
@@ -77,14 +71,11 @@ describe('renderComponent - string values are shown correctly in preview', () =>
       </TestWrapper>
     );
 
-    expect(screen.getByText('Database Version: -')).toBeInTheDocument();
+    expect(screen.getByText('Version: -')).toBeInTheDocument();
   });
 
   it('shows "-" when the value is null', () => {
-    const component = makeSelectComponent(
-      'spec.databaseVersion',
-      'Database Version'
-    );
+    const component = makeSelectComponent('spec.databaseVersion', 'Version');
     const formValues = { spec: { databaseVersion: null } };
 
     render(
@@ -93,7 +84,7 @@ describe('renderComponent - string values are shown correctly in preview', () =>
       </TestWrapper>
     );
 
-    expect(screen.getByText('Database Version: -')).toBeInTheDocument();
+    expect(screen.getByText('Version: -')).toBeInTheDocument();
   });
 
   it('renders a plain text value', () => {

@@ -67,7 +67,7 @@ export const BackupsDetails = ({
     }
   );
 
-  const backupsPath = `/databases/${namespace}/${instanceName}/${DBClusterDetailsTabs.backups}`;
+  const backupsPath = `/instances/${namespace}/${instanceName}/${DBClusterDetailsTabs.backups}`;
 
   const visibleBackups = useMemo(
     () => getRecentBackups(backups, MAX_VISIBLE_BACKUPS),

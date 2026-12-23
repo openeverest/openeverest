@@ -128,7 +128,7 @@ const selectNamespace = async (page: Page, namespace: string) => {
 };
 
 const openWizard = async (page: Page, namespace = NAMESPACE) => {
-  await page.goto('/databases');
+  await page.goto('/instances');
   await openDbCreationForm(page, PROVIDER);
   await expect(page.getByTestId('step-header')).toBeVisible();
   await selectNamespace(page, namespace);
@@ -145,7 +145,7 @@ const createFromPreset = async (page: Page, scope: Scope, name: string) => {
   await page.getByTestId('text-input-db-name').fill(name);
   await page.getByTestId('db-wizard-submit-button').click();
   // The wizard goes to the list once the create request succeeds.
-  await page.waitForURL('**/databases', { timeout: TIMEOUTS.ThirtySeconds });
+  await page.waitForURL('**/instances', { timeout: TIMEOUTS.ThirtySeconds });
   await waitForInstanceStatus(page, name, 'Ready', TIMEOUTS.FifteenMinutes);
 };
 
@@ -183,7 +183,7 @@ const deleteInstance = async (
 };
 
 const openOverview = async (page: Page, name: string) => {
-  await page.goto(`/databases/${NAMESPACE}/${name}/overview`);
+  await page.goto(`/instances/${NAMESPACE}/${name}/overview`);
   await expect(page.getByTestId(`${name}-status`)).toHaveText('Ready');
 };
 

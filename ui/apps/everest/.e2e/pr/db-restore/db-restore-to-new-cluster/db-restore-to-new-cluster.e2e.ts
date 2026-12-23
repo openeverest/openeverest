@@ -39,11 +39,15 @@ test.describe.parallel('DB Cluster Restore to the new cluster', () => {
   test.describe.configure({ timeout: TIMEOUTS.FifteenMinutes });
 
   test.beforeEach(async ({ page }) => {
-    await page.goto('/databases');
+    await page.goto('/instances');
   });
 
   test('DB cluster list restore to new action', async ({ page }) => {
-    await findDbAndClickActions(page, dbClusterName, 'Create DB from a backup');
+    await findDbAndClickActions(
+      page,
+      dbClusterName,
+      'Create instance from a backup'
+    );
 
     await expect(
       page

@@ -39,7 +39,7 @@ export const REASON_HINTS: Record<string, string> = {
   ProviderNotFound:
     'The provider this instance belongs to is not installed. Install it and the instance is picked up on its own.',
   UserSecretNotFound:
-    'The Secret holding the database users does not exist. Create it and the instance carries on.',
+    'The Secret holding the instance user credentials does not exist. Create it and the instance carries on.',
   InvalidReference:
     'An object this instance refers to exists but does not fit it. Correct that object or refer to another one.',
   BackupStorageNotFound:

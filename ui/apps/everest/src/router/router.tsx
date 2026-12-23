@@ -41,6 +41,7 @@ import {
   UIGeneratorBuilder,
 } from './router-lazy-pages';
 import { withSuspense } from './router-suspense';
+import { LegacyDatabasesRedirect } from './legacy-databases-redirect';
 
 const router = createBrowserRouter([
   {
@@ -68,19 +69,19 @@ const router = createBrowserRouter([
         element: withSuspense(<IdentityPage />),
       },
       {
-        path: 'databases',
+        path: 'instances',
         element: withSuspense(<DbClusterView />),
       },
       {
-        path: 'databases/new',
+        path: 'instances/new',
         element: withSuspense(<DatabasePage />),
       },
       {
-        path: 'databases/import',
+        path: 'instances/import',
         element: withSuspense(<DatabaseImportPage />),
       },
       {
-        path: 'databases/:namespace/:instanceName',
+        path: 'instances/:namespace/:instanceName',
         element: withSuspense(
           <DbInstanceContextProvider>
             <DbDetails />
@@ -111,8 +112,12 @@ const router = createBrowserRouter([
         ],
       },
       {
+        path: 'databases/*',
+        element: <LegacyDatabasesRedirect />,
+      },
+      {
         index: true,
-        element: <Navigate to="/databases" replace />,
+        element: <Navigate to="/instances" replace />,
       },
       {
         path: 'settings',

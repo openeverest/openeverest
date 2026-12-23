@@ -93,7 +93,7 @@ const zephyrMap: Record<string, string> = {
       }) => {
         expect(storageClasses.length).toBeGreaterThan(0);
 
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, db);
 
         await test.step('Populate basic information', async () => {
@@ -144,7 +144,7 @@ const zephyrMap: Record<string, string> = {
 
         // go to db list and check status
         await test.step('Check db list and status', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Initializing', 30000);
           await waitForStatus(page, clusterName, 'Up', 720000);
         });
@@ -215,7 +215,7 @@ const zephyrMap: Record<string, string> = {
           ).not.toBeEmpty();
           await page.getByTestId('form-dialog-restore').click();
 
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Restoring', 30000);
           await waitForStatus(page, clusterName, 'Up', 660000);
 

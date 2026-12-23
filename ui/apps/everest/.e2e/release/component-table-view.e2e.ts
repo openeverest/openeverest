@@ -260,7 +260,7 @@ async function verifyComponentsForDb(
     test(`Create DB cluster [${db} size ${size}]`, async ({ page }) => {
       expect(storageClasses.length).toBeGreaterThan(0);
 
-      await page.goto('/databases');
+      await page.goto('/instances');
       await clickAddDbClusterBtn(page, db);
 
       await test.step('Populate basic information', async () => {
@@ -297,14 +297,14 @@ async function verifyComponentsForDb(
       });
 
       await test.step('Wait for cluster to be Up', async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await waitForStatus(page, clusterName, 'Initializing', 30000);
         await waitForStatus(page, clusterName, 'Up', 660000);
       });
     });
 
     test('Test headers contain proper columns', async ({ page }) => {
-      await page.goto('/databases');
+      await page.goto('/instances');
       await findDbAndClickRow(page, clusterName);
       await page.getByTestId('components').click();
       await page.getByTestId('switch-input-table-view').click();
@@ -330,7 +330,7 @@ async function verifyComponentsForDb(
     });
 
     test('Test pods and containers have expected values', async ({ page }) => {
-      await page.goto('/databases');
+      await page.goto('/instances');
       await findDbAndClickRow(page, clusterName);
       await page.getByTestId('components').click();
       await page.getByTestId('switch-input-table-view').click();
