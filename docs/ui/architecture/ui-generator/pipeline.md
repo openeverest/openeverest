@@ -416,6 +416,9 @@ in the form would otherwise survive the merge. The merge gets the same mode-appl
 form was read and rendered with: a field the edit mode hides isn't in the form, so it is neither
 replaced nor deleted.
 
+How a value converts for the API (a quantity's unit, a badge, a number) depends on those sections
+alone. `spec.topology.type` is optional, so an instance without it is edited like any other.
+
 ## Section forms
 
 A section rendered as a form of its own, outside a provider topology (today a monitoring class's
@@ -580,4 +583,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-22

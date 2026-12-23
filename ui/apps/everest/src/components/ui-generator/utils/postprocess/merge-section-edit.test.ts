@@ -61,7 +61,6 @@ const merge = (switchOn: boolean, spec = savedSpec()) =>
     spec,
     sections,
     sectionKey: 'advanced',
-    topology: 'replicaSet',
     formData: {
       [TOGGLEABLE_SWITCHES_KEY]: { 'advanced~monitoring': switchOn },
       spec: { replicas: 5, monitoring: { url: 'http://pmm-2' } },
@@ -106,7 +105,6 @@ describe('mergeSectionEdit', () => {
       },
       sections: quantitySections,
       sectionKey: 'resources',
-      topology: 'replicaSet',
       // Form numbers match the stored quantities — must not rewrite them.
       formData: { spec: { resources: { cpu: 0.5, memory: 10 } } },
     });

@@ -123,7 +123,6 @@ describe('podSchedulingPolicy marker targets', () => {
         spec,
         sections: sectionsFor(provider),
         sectionKey: 'advanced',
-        topology: 'replicaSet',
         formData: {
           [TOGGLEABLE_SWITCHES_KEY]: { 'advanced~scheduling': false },
           spec: { components: { engine: { schedulingPolicy: { affinity } } } },

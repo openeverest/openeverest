@@ -341,6 +341,72 @@ describe('SectionEditModal CEL validation', () => {
   });
 });
 
+describe('SectionEditModal of an instance that names no topology', () => {
+  it('writes quantities and badges the way the API takes them', async () => {
+    mutate.mockClear();
+    const { sections } = preprocessSchema({
+      replicaSet: {
+        sections: {
+          resources: {
+            label: 'Resources',
+            components: {
+              memory: {
+                uiType: FieldType.Quantity,
+                path: 'spec.components.engine.resources.limits.memory',
+                fieldParams: { label: 'Memory', unit: 'Gi' },
+              },
+              disk: {
+                uiType: FieldType.Number,
+                path: 'spec.components.engine.storage.size',
+                fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
+              },
+            },
+          },
+        },
+      },
+    }).replicaSet;
+    const engine = (memory: string) => ({
+      resources: { limits: { memory } },
+      storage: { size: '10Gi' },
+    });
+    const instance: Instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        providerRef: { name: 'cnpg' },
+        components: { engine: engine('768Mi') },
+      },
+    };
+    const provider: Provider = { metadata: { name: 'cnpg' }, spec: {} };
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="resources"
+          sections={sections}
+          instance={instance}
+          provider={provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    fireEvent.change(screen.getByLabelText('Memory'), {
+      target: { value: '1' },
+    });
+    const saveButton = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].spec).toEqual({
+      providerRef: { name: 'cnpg' },
+      components: { engine: engine('1Gi') },
+    });
+  });
+});
+
 describe('SectionEditModal toggleable group', () => {
   it('deletes the saved values of a section switched off on edit', async () => {
     mutate.mockClear();
