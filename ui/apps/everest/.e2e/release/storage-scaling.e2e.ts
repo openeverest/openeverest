@@ -74,7 +74,7 @@ test.describe.configure({ retries: 0 });
       }) => {
         expect(storageClasses.length).toBeGreaterThan(0);
 
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, db);
 
         await test.step('Populate basic information', async () => {
@@ -125,7 +125,7 @@ test.describe.configure({ retries: 0 });
 
         // go to db list and check status
         await test.step('Check db list and status', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Initializing', 30000);
           await waitForStatus(page, clusterName, 'Up', 660000);
         });
@@ -160,7 +160,7 @@ test.describe.configure({ retries: 0 });
         page,
         request,
       }) => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await findDbAndClickRow(page, clusterName);
         await page.getByTestId('edit-resources-button').click();
 
@@ -252,7 +252,7 @@ test.describe.configure({ retries: 0 });
           });
 
           // Check DB status to be Up
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Resizing volumes', 60000);
           await waitForStatus(page, clusterName, 'Up', 660000);
         });

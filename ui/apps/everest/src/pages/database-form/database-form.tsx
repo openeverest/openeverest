@@ -519,7 +519,7 @@ export const DatabasePage = () => {
   }, []);
 
   useEffect(() => {
-    if (formSubmitted) navigate('/databases');
+    if (formSubmitted) navigate('/instances');
   }, [formSubmitted, navigate]);
 
   const blocker = useBlocker(
@@ -706,7 +706,7 @@ export const DatabasePage = () => {
                 presetSelected && presetSelection.status !== 'ready'
               }
               onSubmit={handleSubmit(onSubmit)}
-              onCancel={() => navigate('/databases')}
+              onCancel={() => navigate('/instances')}
               handleNextStep={handleNext}
               handlePreviousStep={handleBack}
             />

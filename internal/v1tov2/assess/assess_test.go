@@ -201,8 +201,10 @@ func TestChecks(t *testing.T) {
 		name    string
 		objects func(t *testing.T) objects
 		want    []found
-		// message, if set, is in the message of the first finding.
+		// message, if set, is in the message of the first finding, and
+		// remedy in its remedy.
 		message string
+		remedy  string
 	}{
 		{
 			name: "no Helm release",
@@ -421,6 +423,22 @@ func TestChecks(t *testing.T) {
 			},
 			want:    []found{{pxc, NotReady, Blocker}},
 			message: "The database isn't ready: its PerconaXtraDBCluster has no state.",
+		},
+		{
+			name: "a PXC cluster in error over its binlog collector",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return installation(t).
+					set(t, "PerconaXtraDBCluster", "mig-pxc", "error", "status", "state").
+					set(t, "PerconaXtraDBCluster", "mig-pxc",
+						[]any{"Error: exec binlog collector pod mig-pxc-pitr-84b85db96d-2f9ql: failed to execute command in pod"},
+						"status", "message",
+					)
+			},
+			want:    []found{{pxc, NotReady, Blocker}},
+			message: "The database isn't ready: its PerconaXtraDBCluster is error.",
+			remedy: "Its binlog collector, the pod mig-pxc-pitr-…, keeps exiting, as " + inventory.PXCCollectorIssue +
+				" has it do after a restart",
 		},
 		{
 			name: "split-horizon DNS",
@@ -643,6 +661,7 @@ func TestChecks(t *testing.T) {
 			}
 			assert.Contains(t, first.Message, tc.message)
 			assert.NotEmpty(t, first.Remedy)
+			assert.Contains(t, first.Remedy, tc.remedy)
 		})
 	}
 }

@@ -108,6 +108,10 @@ func checkRunning(_ *Input, db *inventory.Database) []Finding {
 		return nil
 	}
 	msg := "The database isn't ready: " + strings.Join(problems, ", and ") + "."
+	if p := db.Percona; p != nil && inventory.CollectorFailing(p.Object) {
+		hint := inventory.CollectorHint(db.Name)
+		return []Finding{blocker(NotReady, msg, strings.ToUpper(hint[:1])+hint[1:]+". "+remedyNotReady)}
+	}
 	return []Finding{blocker(NotReady, msg, remedyNotReady)}
 }
 

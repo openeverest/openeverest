@@ -38,7 +38,7 @@ test.describe('Clusters RBAC', () => {
       ['database-clusters', '*', `${namespace}/*`],
     ]);
     await mockClusters(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await expect(page.getByText('Create', { exact: true })).toBeVisible();
     await expect(page.getByText('Create', { exact: true })).not.toBeDisabled();
   });
@@ -52,7 +52,7 @@ test.describe('Clusters RBAC', () => {
       ['database-engines', '*', `${namespace}/*`],
       ['database-clusters', '*', `${namespace}/*`],
     ]);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await expect(page.getByText('Create', { exact: true })).toBeVisible();
     await expect(page.getByText('Create', { exact: true })).not.toBeDisabled();
   });
@@ -67,7 +67,7 @@ test.describe('Clusters RBAC', () => {
       ['database-engines', '*', `${namespace}/*`],
       ['database-clusters', 'read', `${namespace}/*`],
     ]);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await expect(page.getByText('Create', { exact: true })).not.toBeVisible();
   });
 
@@ -80,7 +80,7 @@ test.describe('Clusters RBAC', () => {
       ['database-engines', '*', `${namespace}/*`],
       ['database-clusters', 'read', `${namespace}/*`],
     ]);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await expect(page.getByText('Create', { exact: true })).not.toBeVisible();
   });
 
@@ -92,13 +92,13 @@ test.describe('Clusters RBAC', () => {
       ['database-engines', '*', `${namespace}/*`],
       ['database-clusters', '*', `${namespace}/${MOCK_CLUSTER_NAME}`],
     ]);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await page.getByTestId('actions-menu-button').click();
     await expect(page.getByText('Delete')).toBeVisible();
     await expect(page.getByText('Suspend')).toBeVisible();
     await expect(page.getByText('Restart')).toBeVisible();
 
-    await page.goto(`/databases/${namespace}/${MOCK_CLUSTER_NAME}`);
+    await page.goto(`/instances/${namespace}/${MOCK_CLUSTER_NAME}`);
     await expect(
       page.getByTestId('edit-advanced-configuration-db-btn')
     ).toBeVisible();
@@ -117,9 +117,9 @@ test.describe('Clusters RBAC', () => {
       ['database-engines', '*', `${namespace}/*`],
       ['database-clusters', 'read', `${namespace}/${MOCK_CLUSTER_NAME}`],
     ]);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await expect(page.getByTestId('actions-menu-button')).not.toBeVisible();
-    await page.goto(`/databases/${namespace}/${MOCK_CLUSTER_NAME}`);
+    await page.goto(`/instances/${namespace}/${MOCK_CLUSTER_NAME}`);
     await expect(
       page.getByTestId('edit-advanced-configuration-db-btn')
     ).not.toBeVisible();

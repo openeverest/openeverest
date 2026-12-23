@@ -239,7 +239,7 @@ export const DbClusterView = () => {
                   e.currentTarget.contains(e.target as Node)
                 ) {
                   navigate(
-                    `/databases/${row.original.namespace}/${row.original.instanceName}/overview`
+                    `/instances/${row.original.namespace}/${row.original.instanceName}/overview`
                   );
                 }
               },
@@ -252,7 +252,7 @@ export const DbClusterView = () => {
             enableRowHoverAction
             rowHoverAction={(row) =>
               navigate(
-                `/databases/${row.original.namespace}/${row.original.instanceName}/overview`
+                `/instances/${row.original.namespace}/${row.original.instanceName}/overview`
               )
             }
             renderTopToolbarCustomActions={() =>

@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -28,7 +29,7 @@ const pxcDbName = 'pr-mul-ns-db-pxc';
 
 test.describe.parallel('Namespaces: Backup Storage availability', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/databases');
+    await page.goto('/instances');
   });
 
   test('Backup Storage autocomplete in DB Wizard has only backup storages in selected namespace', async ({

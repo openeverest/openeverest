@@ -61,6 +61,7 @@ const (
 	DefaultStablePolls        = 5
 	DefaultNotControlledGrace = 90 * time.Second
 	DefaultConnectionTimeout  = 2 * time.Minute
+	DefaultIdleGrace          = 2 * time.Minute
 )
 
 // Options are how adopt runs.
@@ -85,6 +86,12 @@ type Options struct {
 	// ConnectionTimeout bounds the wait for the Instance's connection
 	// details.
 	ConnectionTimeout time.Duration
+	// IdleGrace is how long adopt waits for a PostgreSQL database's
+	// point-in-time recovery window once the operator's first full backup
+	// after the handover has completed, before it takes that backup as
+	// v2's first: the window opens with the next transaction committed,
+	// which an idle database doesn't make.
+	IdleGrace time.Duration
 }
 
 func (o Options) withDefaults() Options {
@@ -94,6 +101,7 @@ func (o Options) withDefaults() Options {
 	o.StablePolls = cmp.Or(o.StablePolls, DefaultStablePolls)
 	o.NotControlledGrace = cmp.Or(o.NotControlledGrace, DefaultNotControlledGrace)
 	o.ConnectionTimeout = cmp.Or(o.ConnectionTimeout, DefaultConnectionTimeout)
+	o.IdleGrace = cmp.Or(o.IdleGrace, DefaultIdleGrace)
 	return o
 }
 

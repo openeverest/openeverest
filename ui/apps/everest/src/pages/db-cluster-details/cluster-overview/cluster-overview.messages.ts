@@ -14,7 +14,7 @@
 
 export const Messages = {
   titles: {
-    dbDetails: 'DB Details',
+    dbDetails: 'Instance details',
     basicInformation: 'Basic Information',
     connectionDetails: 'Connection Details',
     monitoring: 'Monitoring',

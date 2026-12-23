@@ -179,7 +179,7 @@ describe('SectionEditModal CEL validation', () => {
                   celExpr:
                     '!(spec.components.engine.replicas > 1 && spec.components.configServer.replicas == 1)',
                   message:
-                    'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1',
+                    'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1',
                 },
               ],
             }
@@ -226,7 +226,7 @@ describe('SectionEditModal CEL validation', () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1'
+          'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1'
         )
       ).toBeInTheDocument();
     });
@@ -237,7 +237,7 @@ describe('SectionEditModal CEL validation', () => {
     await waitFor(() => {
       expect(
         screen.queryByText(
-          'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1'
+          'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1'
         )
       ).not.toBeInTheDocument();
     });

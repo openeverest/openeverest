@@ -90,10 +90,10 @@ const renderDetails = (
   };
 
   return render(
-    <MemoryRouter initialEntries={['/databases/test-ns/my-test-db/overview']}>
+    <MemoryRouter initialEntries={['/instances/test-ns/my-test-db/overview']}>
       <Routes>
         <Route
-          path="/databases/:namespace/:instanceName/:tabs"
+          path="/instances/:namespace/:instanceName/:tabs"
           element={
             <DbInstanceContext.Provider value={value}>
               <DbClusterDetails />

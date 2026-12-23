@@ -182,10 +182,10 @@ const FormWrapper = ({
 
 const renderFieldsWrapper = (initialClass?: string) =>
   render(
-    <MemoryRouter initialEntries={['/databases/test-ns/test-instance/backups']}>
+    <MemoryRouter initialEntries={['/instances/test-ns/test-instance/backups']}>
       <Routes>
         <Route
-          path="/databases/:namespace/:instanceName/backups"
+          path="/instances/:namespace/:instanceName/backups"
           element={
             <QueryClientProvider client={queryClient}>
               <ScheduleModalContext.Provider value={contextValue}>

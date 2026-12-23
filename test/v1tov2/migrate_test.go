@@ -552,13 +552,17 @@ func finalizeAndCheck(ctx context.Context, t *testing.T, tool *framework.Tool, r
 // E2E_RUN=TestMigrateEngines/psmdb-sharded runs that lane alone. The
 // other databases keep running under v1's handover state meanwhile, and
 // adopting one changes nothing of the others, nor anything else in the
-// cluster but the objects of the database adopted.
+// cluster but the objects of the database adopted. After them, a PostgreSQL
+// database nothing writes to, made for the lane, is adopted: without a
+// transaction committed after the handover (#4049).
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrateEngines(t *testing.T) {
 	framework.Lane(t, cfg, laneEngines)
 	ctx := context.Background()
 	tool := migrationTool(t)
+	idle := idlePG()
+	createIdle(ctx, t, idle)
 	switchToV2(ctx, t, tool)
 
 	reports := make(map[string]adopt.Result)
@@ -590,6 +594,11 @@ func TestMigrateEngines(t *testing.T) {
 			framework.AssertUnchanged(ctx, t, before, framework.KeptAll, adoptAllowed(d)...)
 		})
 	}
+	// Then a database nothing writes to, whose adoption mustn't wait for
+	// a transaction to commit.
+	t.Run(idle.Name, func(t *testing.T) { //nolint:paralleltest // adoptions run in turn.
+		checkIdleAdoption(ctx, t, tool, idle)
+	})
 	// Then the restores of v1's backups, each into a database of its own,
 	// deleted once checked: before point-in-time recovery, whose PXC
 	// restore leaves the database down while #97 is open.
@@ -662,6 +671,7 @@ func TestAdoptResumesAfterCrash(t *testing.T) {
 	verifyWrites(ctx, t, installation.Databases, stats)
 	checkAdopted(ctx, t, installation.Databases, nil, replaced)
 
+	instancesReady(ctx, t, installation.Databases)
 	res, err = tool.Run(ctx, "finalize", "--yes")
 	require.NoError(t, err)
 	writeArtifact(t, "finalize.txt", res.String())
@@ -1293,7 +1303,7 @@ var baselineSystemNamespaceUID types.UID
 
 // pxcCollectorIssue is the provider bug that leaves PXC's binlog
 // collector crash-looping after a restart.
-const pxcCollectorIssue = "https://github.com/openeverest/provider-percona-xtradb-cluster/issues/100"
+const pxcCollectorIssue = framework.PXCCollectorIssue
 
 // collectorDown says whether the binlog collector of the PXC database d
 // has a container that is restarting.
@@ -1313,6 +1323,42 @@ func collectorDown(ctx context.Context, d *framework.Database) bool {
 		}
 	}
 	return false
+}
+
+// instanceReadyTimeout is how long instancesReady waits for an Instance
+// to be Ready again: long enough for PXC's binlog collector to settle
+// after #100 when it does.
+const instanceReadyTimeout = 10 * time.Minute
+
+// instancesReady waits until the Instance of each of dbs is Ready, as
+// finalize requires, and names #100 for a PXC database whose binlog
+// collector keeps it from being so.
+func instancesReady(ctx context.Context, t *testing.T, dbs []*framework.Database) {
+	t.Helper()
+	err := framework.Eventually(ctx, instanceReadyTimeout, 10*time.Second, "every adopted Instance Ready", func() error {
+		var notReady []string
+		for _, d := range dbs {
+			in, err := framework.Get(ctx, cluster.Client, instanceGVK, d.Namespace, d.Name)
+			if err != nil {
+				return err
+			}
+			if !conditionTrue(in, "Ready") {
+				notReady = append(notReady, d.Key()+": "+conditionMessage(in, "Ready"))
+			}
+		}
+		if len(notReady) > 0 {
+			return fmt.Errorf("not Ready: %s", strings.Join(notReady, "; "))
+		}
+		return nil
+	})
+	if err != nil {
+		for _, d := range dbs {
+			if d.Engine == framework.PXC && collectorDown(ctx, d) {
+				t.Errorf("known failure, %s: %s: the binlog collector crash-loops, so its Instance isn't Ready", pxcCollectorIssue, d.Key())
+			}
+		}
+	}
+	require.NoError(t, err)
 }
 
 // conditionMessage returns the reason and message of the condition typ of u.

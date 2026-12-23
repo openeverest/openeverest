@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,14 +19,14 @@ import { DbType } from '@percona/types';
 export const Messages = {
   sectionHeader: 'Point-in-time Recovery',
   description:
-    'PITR provides continuous backups of your database, enabling you to restore it to a specific point in time, in case of accidental writes or deletes.',
+    'PITR provides continuous backups of your instance, enabling you to restore it to a specific point in time, in case of accidental writes or deletes.',
   enablePitr: 'Enable PITR',
   enablePitrCaption:
     'Point-in-time Recovery is enabled for every backup schedule you create and stored in the same storage location as the scheduled backup.',
   toEnablePitr:
-    'To enable PITR, first set up a backup schedule for this database',
+    'To enable PITR, first set up a backup schedule for this instance',
   captionPitr:
-    'Point-in-time recovery provides continuous backups on your database to protect against accidental writes or deletes.',
+    'Point-in-time recovery provides continuous backups on your instance to protect against accidental writes or deletes.',
   pitrCreateHeader: 'Create PitrStep backup every',
   pitrSwitchLabelCaption: (dbType: DbType, storageName: string) => {
     switch (dbType) {

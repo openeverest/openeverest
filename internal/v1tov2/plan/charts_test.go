@@ -160,3 +160,32 @@ func TestCoreChartFromRepository(t *testing.T) {
 		require.ErrorIs(t, err, planfile.ErrChartDigest)
 	})
 }
+
+func TestFetchCoreChartRetriesAGatewayTimeout(t *testing.T) {
+	t.Parallel()
+	const version = "2.0.0"
+	archive := coreArchive(t, version)
+	repoURL, downloads := coreRepository(t, version, archive, archive)
+	// GitHub's release downloads answer 504 at times: the 2 first requests
+	// fail so.
+	var failures atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failures.Add(1) <= 2 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		http.Redirect(w, r, repoURL+r.URL.Path, http.StatusFound) //nolint:gosec // to the test's own server.
+	}))
+	t.Cleanup(srv.Close)
+
+	data, _, err := FetchCoreChart(t.Context(), nil, srv.URL, version)
+	require.NoError(t, err)
+	assert.Equal(t, archive, data)
+	assert.Equal(t, int32(1), downloads.Load())
+
+	requests := failures.Load()
+	_, _, err = FetchCoreChart(t.Context(), nil, srv.URL, "9.9.9")
+	require.ErrorContains(t, err, "has no chart openeverest 9.9.9")
+	assert.Equal(t, requests+1, failures.Load(), "a missing version is read from the index once")
+}

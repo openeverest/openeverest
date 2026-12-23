@@ -800,6 +800,9 @@ func (noCharts) Chart(context.Context, string, string, string) (*chart.Chart, er
 func TestSelectMonitoring(t *testing.T) {
 	t.Parallel()
 
+	const pmmNeed = "monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring " +
+		"(https://github.com/openeverest/monitoring-pmm/issues/27)"
+
 	monitored := v117()
 	monitored.Engines[providers.PXC].Clusters[0].Monitored = true
 
@@ -813,15 +816,15 @@ func TestSelectMonitoring(t *testing.T) {
 		assert.Equal(t, map[providers.Rule]string{
 			providers.RuleContract: "does not declare the OpenEverest it was built for: it predates contract stamping " +
 				"(https://github.com/openeverest/monitoring-pmm/pull/22)",
-			providers.RuleFloor: "no release is adoption-ready yet",
+			providers.RuleFloor: "no release has the fixes adoption needs yet: " + pmmNeed,
 		}, rejections(pmm.Candidates[0]),
 		)
 		assert.Equal(t, []string{
 			"Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract " +
 				"stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the " +
 				"OpenEverest it runs on.",
-			"No release of monitoring-pmm can help yet: this version of the tool doesn't convert PMM 3 monitoring " +
-				"(https://github.com/openeverest/openeverest/issues/3915). Wait for a version of the tool that does.",
+			"No release of monitoring-pmm has the fixes adoption needs yet: " + pmmNeed + ". Wait for one, and for a " +
+				"version of this tool that accepts it.",
 		}, pmm.Advice,
 		)
 	})
