@@ -35,6 +35,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/backup"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
@@ -371,6 +372,9 @@ func ReadPlan(workdir string) (*Plan, string, error) {
 		case dir == DatabasesDir:
 			var db DatabasePlan
 			if err = json.Unmarshal(data, &db); err == nil {
+				err = checkNoImports(data)
+			}
+			if err == nil {
 				p.Databases = append(p.Databases, db)
 			}
 		case dir == InstancesDir:
@@ -390,6 +394,30 @@ func ReadPlan(workdir string) (*Plan, string, error) {
 	}
 	slices.SortFunc(p.Databases, func(a, b DatabasePlan) int { return cmp.Compare(a.Key(), b.Key()) })
 	return p, hashFiles(files), nil
+}
+
+// errImportsPlanned is the error of a database plan that lists, as
+// older versions of the tool did, the storages adopt imported v1's
+// backups from: this version converts each of v1's backups instead.
+var errImportsPlanned = fmt.Errorf("%w: it lists the storages to import v1's backups from, as an older version of the tool planned, "+
+	"while this one converts each of v1's backups: run plan again", report.ErrPrecondition,
+)
+
+// checkNoImports returns errImportsPlanned when the database plan data
+// has backup.imports.
+func checkNoImports(data []byte) error {
+	var old struct {
+		Backup *struct {
+			Imports json.RawMessage `json:"imports"`
+		} `json:"backup"`
+	}
+	if err := json.Unmarshal(data, &old); err != nil {
+		return err
+	}
+	if old.Backup != nil && old.Backup.Imports != nil {
+		return errImportsPlanned
+	}
+	return nil
 }
 
 func appendObject(objs *[]*unstructured.Unstructured, data []byte) error {
