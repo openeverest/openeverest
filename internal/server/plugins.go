@@ -17,6 +17,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -304,6 +305,7 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
 			resp.Header.Del(authzRevisionHeader)
+			securePluginResponse(resp.Header)
 			return nil
 		},
 	}
@@ -311,6 +313,40 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 	c.Response().Header().Del(authzRevisionHeader)
 	proxy.ServeHTTP(c.Response(), c.Request())
 	return nil
+}
+
+// pluginResponseCSP is the Content-Security-Policy a proxied response gets
+// unless it is JavaScript, the one GitHub sends for raw files: a document or
+// SVG a plugin serves, opened directly, runs sandboxed in an opaque origin
+// instead of as a page on ours, where the session token lives.
+const pluginResponseCSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
+// securePluginResponse adds the security headers to a response from a plugin
+// backend. The CSP is added next to any the backend sent, so a plugin can
+// only make it stricter. JavaScript does not get it, to leave room for
+// workers; the UI loads plugin data with fetch(), which ignores a response's
+// CSP.
+func securePluginResponse(h http.Header) {
+	if !isJavaScript(h.Get("Content-Type")) {
+		h.Add("Content-Security-Policy", pluginResponseCSP)
+	}
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Del("Service-Worker-Allowed")
+	h.Del("Clear-Site-Data")
+}
+
+// isJavaScript reports whether contentType names a JavaScript media type.
+func isJavaScript(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	switch mediaType {
+	case "text/javascript", "application/javascript", "application/x-javascript":
+		return true
+	}
+	return false
 }
 
 // mintDelegatedToken mints the delegated user token for the authenticated
