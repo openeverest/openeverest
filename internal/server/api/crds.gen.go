@@ -7600,7 +7600,10 @@ type Plugin struct {
 				// Label Label is the human-readable label displayed for this contribution.
 				Label *string `json:"label,omitempty"`
 
-				// Path Path is an optional sub-path (used by "route" and tab-type extension points).
+				// Path Path is an optional sub-path (used by "route", tab-type and
+				// "extensionCatalog" extension points). For "extensionCatalog" it is
+				// relative to the plugin's page: "/providers" links to
+				// /plugins/<name>/providers.
 				Path *string `json:"path,omitempty"`
 
 				// Providers Providers is an optional list of Provider names this extension point
@@ -7614,7 +7617,12 @@ type Plugin struct {
 				// Type Type is the kind of extension point (e.g. "route", "sidebarItem",
 				// "clusterDetailTab", "clusterAction", "clusterCard",
 				// "globalDashboardWidget", "settingsPanel", "instanceCreateFormSection",
-				// "instanceEditFormSection", "themeOverride").
+				// "instanceEditFormSection", "themeOverride", "extensionCatalog").
+				//
+				// "extensionCatalog" is only declared here, never registered by the
+				// bundle: it names a page of the plugin listing extensions that aren't
+				// installed yet, and the UI links to it, using Label and Path, without
+				// loading the plugin, e.g. when no provider is installed.
 				Type string `json:"type"`
 			} `json:"extensionPoints,omitempty"`
 		} `json:"frontend,omitempty"`

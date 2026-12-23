@@ -44,6 +44,29 @@ export default register;
 `cssNonce`, `hostVersion` and `uiContractVersion` are new in 0.4.0 and require
 an OpenEverest host v2.0.0-dev.4 or later.
 
+## Declared extension points
+
+`extensionCatalog` (`ExtensionCatalogExtensionPoint`) is declared on the
+`Plugin` CR only and never passed to `registerExtension`. It points at a page
+of the plugin that lists extensions not installed yet, such as providers. The
+host links to it without loading the plugin's bundle, for example from the
+Instances page when no provider is installed:
+
+```yaml
+spec:
+  frontend:
+    extensionPoints:
+      - type: route
+      - type: extensionCatalog
+        label: Plugin Hub   # a name: the host shows "Browse Plugin Hub"
+        path: /providers    # relative to /plugins/<pluginName>
+```
+
+The link goes to `/plugins/<pluginName><path>`, so the plugin's `route`
+component gets the path, without its leading `/`, as `subPath`. Declare the
+plugin's other extension types too: when `extensionPoints` is set, the host
+registers only the types it lists.
+
 ## Building a plugin
 
 Keep `react`, `react-dom` and `react/jsx-runtime` external: the host import map

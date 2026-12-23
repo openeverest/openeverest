@@ -12,84 +12,75 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo } from 'react';
 import { Box, Button, Typography } from '@mui/material';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import { PLUGIN_HUB_NAME } from 'api/extension-catalog';
+import { Link } from 'react-router-dom';
 import { usePlugins } from 'contexts/plugins';
-import { gridSx } from 'components/empty-state-databases/provider-tiles/provider-tiles.constants';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { Messages } from '../messages';
 import {
-  EXTENSION_HUB_WEBSITE_URL,
-  HUB_PROVIDERS_SUB_PATH,
-  SPOTLIGHT_LIMIT,
-  SPOTLIGHT_PREFERRED_PROVIDERS,
+  actionsSx,
+  INSTALL_PROVIDERS_DOCS_URL,
 } from './no-providers.constants';
-import {
-  buildHubLink,
-  isSuggestible,
-  pickSpotlightProviders,
-} from './no-providers.utils';
-import { AvailableProviderTile } from './available-provider-tile';
-import { BrowseHubTile } from './browse-hub-tile';
-import type { NoProvidersProps } from './no-providers.types';
 
-// Empty-install state: previews the provider grid with a few installable
-// providers from the hub catalog, so installing one simply turns its slot into
-// a real tile (providers are polled). Without the catalog there is nothing
-// honest to preview, so it falls back to a single link to the Extension Hub.
-export const NoProviders = ({ catalogProviders }: NoProvidersProps) => {
-  const { plugins } = usePlugins();
-  const hubUiAvailable = plugins.some(
-    (plugin) => plugin.name === PLUGIN_HUB_NAME
-  );
-  const { spotlight, moreCount } = useMemo(() => {
-    const picked = pickSpotlightProviders(
-      catalogProviders,
-      SPOTLIGHT_LIMIT,
-      SPOTLIGHT_PREFERRED_PROVIDERS
-    );
-    const suggestibleCount = catalogProviders.filter(isSuggestible).length;
-    return { spotlight: picked, moreCount: suggestibleCount - picked.length };
-  }, [catalogProviders]);
+// Shown when no provider is installed. It needs nothing beyond core: the
+// install guidance is static, and the catalogs plugins declare come from the
+// plugin list, without loading any plugin. Who may install extensions is the
+// question Plugin Hub asks too: createPlugin on every plugin of the cluster.
+export const NoProviders = () => {
+  const cluster = useClusterName();
+  const { extensionCatalogs } = usePlugins();
+  const installReview = useOperationReview({
+    operation: 'createPlugin',
+    params: { cluster },
+  });
+  const canInstall = installReview.scope === 'all';
 
   return (
     <>
       <Typography variant="h5" sx={{ mb: 0.5 }}>
-        {Messages.createFirstResource}
+        {Messages.noProvidersTitle}
       </Typography>
-      <Typography color="text.secondary" textAlign="center" sx={{ mb: 2 }}>
+      <Typography color="text.secondary" textAlign="center">
         {Messages.noProvidersBody}
       </Typography>
-      {spotlight.length > 0 ? (
-        <Box sx={gridSx}>
-          {spotlight.map((meta) => (
-            <AvailableProviderTile
-              key={meta.name}
-              meta={meta}
-              link={buildHubLink(
-                hubUiAvailable,
-                `${HUB_PROVIDERS_SUB_PATH}/${meta.name}`
-              )}
-            />
-          ))}
-          <BrowseHubTile
-            moreCount={moreCount}
-            link={buildHubLink(hubUiAvailable, HUB_PROVIDERS_SUB_PATH)}
-          />
-        </Box>
-      ) : (
-        <Button
-          variant="outlined"
-          href={EXTENSION_HUB_WEBSITE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          endIcon={<OpenInNewIcon />}
-          data-testid="browse-extension-hub-button"
+      {!installReview.isLoading && (
+        <Typography
+          color="text.secondary"
+          textAlign="center"
+          data-testid="no-providers-next-step"
         >
-          {Messages.browseExtensionHub}
-        </Button>
+          {canInstall ? Messages.installProvider : Messages.askAdminToInstall}
+        </Typography>
       )}
+      <Box sx={actionsSx}>
+        {canInstall && (
+          <Button
+            variant="outlined"
+            href={INSTALL_PROVIDERS_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            endIcon={<OpenInNewIcon />}
+            data-testid="install-provider-docs-button"
+          >
+            {Messages.howToInstall}
+          </Button>
+        )}
+        {extensionCatalogs.map((catalog) => (
+          <Button
+            key={catalog.to}
+            variant="outlined"
+            component={Link}
+            to={catalog.to}
+            endIcon={<ArrowForwardIcon />}
+            data-testid={`extension-catalog-link-${catalog.pluginName}`}
+          >
+            {Messages.browseCatalog(catalog.label)}
+          </Button>
+        ))}
+      </Box>
     </>
   );
 };

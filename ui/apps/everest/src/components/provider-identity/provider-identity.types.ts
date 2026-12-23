@@ -14,13 +14,13 @@
 
 import type { TypographyProps } from '@mui/material';
 import type { Provider } from 'shared-types/api.types';
-import type { ResolvedExtensionMeta } from 'shared-types/extension-catalog.types';
 
 export interface ProviderIdentityProps {
   label: string;
-  meta?: ResolvedExtensionMeta;
-  // When true, render the description helper (tooltip icon) if meta.description
-  // is available. Used by the tiles grid; drawer rows leave this off.
+  description?: string;
+  icon?: string;
+  // When true, render the description helper (tooltip icon) if there is a
+  // description. Used by the tiles grid; drawer rows leave this off.
   showDescription?: boolean;
   // When true, clamp the label to a single ellipsised line. Used by drawer rows.
   ellipsis?: boolean;
@@ -30,11 +30,9 @@ export interface ProviderIdentityProps {
 export interface ProviderDisplay {
   name: string;
   label: string;
-  meta?: ResolvedExtensionMeta;
+  description?: string;
+  // Inline PNG or WebP data URL from the Provider's spec.iconData.
+  icon?: string;
 }
 
-export type GetProviderMeta = (
-  providerName?: string | null
-) => ResolvedExtensionMeta | undefined;
-
-export type ResolveProviderDisplayInput = Pick<Provider, 'metadata'>;
+export type ResolveProviderDisplayInput = Pick<Provider, 'metadata' | 'spec'>;

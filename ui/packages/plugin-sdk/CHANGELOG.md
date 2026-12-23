@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added `ExtensionCatalogExtensionPoint`, the `extensionCatalog` extension
+  point. A plugin declares it on its `Plugin` CR to have the host link to its
+  catalog of extensions that aren't installed, such as providers.
+
 ## 0.4.0
 
 Requires an OpenEverest host v2.0.0-dev.4 or later for the new `PluginApi`

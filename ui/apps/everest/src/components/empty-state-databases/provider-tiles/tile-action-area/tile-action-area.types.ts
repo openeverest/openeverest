@@ -15,8 +15,8 @@
 import type { ReactNode } from 'react';
 import type { SxProps, Theme } from '@mui/material';
 
-// In-app route (react-router) or external page opened in a new tab.
-export type TileLink = { to: string; state?: unknown } | { href: string };
+// In-app route (react-router).
+export type TileLink = { to: string; state?: unknown };
 
 export interface TileActionAreaProps {
   link: TileLink;
