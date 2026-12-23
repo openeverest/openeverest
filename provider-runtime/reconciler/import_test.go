@@ -28,6 +28,7 @@ import (
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
 
@@ -218,6 +219,249 @@ func TestBackupImportReconcile_Discovery(t *testing.T) {
 			err = c.List(t.Context(), backups, client.InNamespace(testImportNamespace))
 			require.NoError(t, err)
 			assert.Len(t, backups.Items, tt.wantTotalBackups)
+		})
+	}
+}
+
+// flatImporter is a fakeImporter for a provider that lays its backup paths
+// out flat.
+type flatImporter struct {
+	fakeImporter
+}
+
+func (*flatImporter) BackupPathStyle() backupv1alpha1.BackupPathStyle {
+	return backupv1alpha1.BackupPathFlat
+}
+
+func instanceBackup(storageName, statusPath string) *backupv1alpha1.Backup {
+	return &backupv1alpha1.Backup{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testImportNamespace, Name: "db-backup"},
+		Spec: backupv1alpha1.BackupSpec{
+			ClassRef:   common.ObjectRef{Name: "class-1"},
+			StorageRef: common.ObjectRef{Name: storageName},
+			Origin: backupv1alpha1.BackupOrigin{
+				Type:        backupv1alpha1.BackupOriginTypeInstance,
+				InstanceRef: &common.ObjectRef{Name: "db"},
+			},
+		},
+		Status: backupv1alpha1.BackupStatus{Path: statusPath},
+	}
+}
+
+// instance returns the Instance db with UID uid-1, reporting each of
+// locations (storage name, location) in status.backup.storages.
+func instance(locations ...[2]string) *corev1alpha1.Instance {
+	in := &corev1alpha1.Instance{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testImportNamespace, Name: "db", UID: "uid-1"},
+	}
+	if len(locations) > 0 {
+		in.Status.Backup = &corev1alpha1.InstanceBackupStatus{}
+		for _, l := range locations {
+			in.Status.Backup.Storages = append(
+				in.Status.Backup.Storages,
+				corev1alpha1.InstanceBackupStorageStatus{Name: l[0], Location: l[1]},
+			)
+		}
+	}
+	return in
+}
+
+// An import must not re-import, as External Backups, the backups an
+// Instance in the namespace takes on the same storage.
+func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
+	t.Parallel()
+
+	importName := types.NamespacedName{Namespace: testImportNamespace, Name: "import-1"}
+	location := backupv1alpha1.BackupStorageLocation{
+		ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "bucket", Prefix: "prod"},
+	}
+	instanceDir := func(style backupv1alpha1.BackupPathStyle, storage string) string {
+		return backupv1alpha1.BackupPathFor(style, location, testImportNamespace, "db", "uid-1", storage)
+	}
+	// v1 wrote its backups outside the v2 layout.
+	v1Backup := externalBackup("import-v1", "storage-1", "db/2026-12-01T10:00:00Z")
+
+	tests := []struct {
+		name        string
+		flat        bool
+		noPrefix    bool
+		existing    []client.Object
+		discovered  []*backupv1alpha1.Backup
+		wantCreated []string
+	}{
+		{
+			name:     "own backup, nested layout",
+			existing: []client.Object{instanceBackup("storage-1", instanceDir(backupv1alpha1.BackupPathNested, "storage-1"))},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "own backup, flat layout",
+			flat:     true,
+			existing: []client.Object{instanceBackup("storage-1", instanceDir(backupv1alpha1.BackupPathFlat, "storage-1"))},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups_default_db_uid-1_storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "instance backs up to another storage",
+			existing: []client.Object{instanceBackup("storage-2", instanceDir(backupv1alpha1.BackupPathNested, "storage-1"))},
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-own"},
+		},
+		{
+			name:     "own backup without a Backup, by the Instance's reported location",
+			existing: []client.Object{instance([2]string{"storage-1", "prod/elsewhere/db"})},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "elsewhere/db/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "own backup without a Backup, by the Instance's assigned path",
+			existing: []client.Object{instance()},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "own backup without a Backup, flat layout",
+			flat:     true,
+			existing: []client.Object{instance()},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups_default_db_uid-1_storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "Instance reports a location on another storage",
+			existing: []client.Object{instance([2]string{"storage-2", "prod/elsewhere/db"})},
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-other", "storage-1", "elsewhere/db/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-other"},
+		},
+		{
+			name:     "directory sharing a name prefix",
+			existing: []client.Object{instanceBackup("storage-1", instanceDir(backupv1alpha1.BackupPathNested, "s"))},
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-other", "storage-1", "backups/default/db/uid-1/s2/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-other"},
+		},
+		{
+			name:     "own backup, status.path recorded in the nested layout",
+			flat:     true,
+			existing: []client.Object{instanceBackup("storage-1", "prod/elsewhere/db")},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "elsewhere_db/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "own backup without a Backup, location reported in the nested layout",
+			flat:     true,
+			existing: []client.Object{instance([2]string{"storage-1", "prod/elsewhere/db"})},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "elsewhere_db/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "storage without a prefix",
+			noPrefix: true,
+			existing: []client.Object{instance()},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "live Instance, Backup deleted with deletionPolicy Retain",
+			existing: []client.Object{instance([2]string{"storage-1", instanceDir(backupv1alpha1.BackupPathNested, "storage-1")})},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-retained", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-19T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "deleted Instance, one Backup left",
+			existing: []client.Object{instanceBackup("storage-1", instanceDir(backupv1alpha1.BackupPathNested, "storage-1"))},
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-retained", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-19T10:00:00Z"),
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name: "deleted Instance, no Backup left",
+			discovered: []*backupv1alpha1.Backup{
+				v1Backup,
+				externalBackup("import-own", "storage-1", "backups/default/db/uid-1/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1", "import-own"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			storage := testStorage()
+			storage.Spec.Location = location
+			if tt.noPrefix {
+				storage.Spec.Location = backupv1alpha1.BackupStorageLocation{
+					ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "bucket"},
+				}
+			}
+			imp := backupImport(testImportNamespace, importName.Name, "class-1", storage.Name)
+			objs := append([]client.Object{imp, providerManagedBackupClass("class-1"), storage}, tt.existing...)
+			c := newImportFakeClient(objs...)
+
+			result := controller.BackupImportExecutionStatus{State: backupv1alpha1.BackupImportStateSucceeded}
+			for _, b := range tt.discovered {
+				result.Backups = append(result.Backups, b.DeepCopy())
+			}
+			var importer controller.BackupImporter = &fakeImporter{result: result}
+			if tt.flat {
+				importer = &flatImporter{fakeImporter{result: result}}
+			}
+
+			r := &backupImportReconciler{client: c, importer: importer, providerName: testImportProvider}
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: importName})
+			require.NoError(t, err)
+
+			bi := &backupv1alpha1.BackupImport{}
+			require.NoError(t, c.Get(t.Context(), importName, bi))
+			assert.Equal(t, backupv1alpha1.BackupImportStateSucceeded, bi.Status.State)
+			assert.EqualValues(t, len(tt.discovered), bi.Status.DiscoveredCount)
+			assert.EqualValues(t, len(tt.wantCreated), bi.Status.CreatedCount)
+
+			list := &backupv1alpha1.BackupList{}
+			require.NoError(t, c.List(t.Context(), list, client.InNamespace(testImportNamespace)))
+			var created []string
+			for _, b := range list.Items {
+				if b.Spec.Origin.External != nil {
+					created = append(created, b.Name)
+				}
+			}
+			assert.ElementsMatch(t, tt.wantCreated, created)
 		})
 	}
 }
