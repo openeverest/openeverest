@@ -358,7 +358,8 @@ func TestFinalizeKeepsTheDataOfConvertedBackups(t *testing.T) {
 	objs := append([]client.Object{
 		system, v1test.NewDBNamespace(testNS), dbb, native, converted,
 		newCRD(dcGVK, "databaseclusters"), newCRD(dbbGVK, "databaseclusterbackups"), newDC("a"),
-	}, adopted("a", true)...)
+	}, adopted("a", true)...,
+	)
 	d := &deletes{opts: make(map[string]*client.DeleteOptions)}
 	c := interceptor.NewClient(v1test.NewClient(t, nil, objs...), d.funcs())
 	sc, _ := newContext(t, c)

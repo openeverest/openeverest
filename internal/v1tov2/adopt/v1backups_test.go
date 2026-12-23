@@ -247,7 +247,8 @@ func TestConvertBackups(t *testing.T) {
 		"classRef":       map[string]any{"name": "psmdb"},
 		"storageRef":     map[string]any{"name": "s3-main"},
 		"deletionPolicy": "Retain",
-	}, spec)
+	}, spec,
+	)
 	assert.Equal(t, "orders-b1", b.GetLabels()[state.V1BackupLabel])
 	assert.Equal(t, "uid-orders-b1", b.GetAnnotations()[state.V1BackupUIDAnnotation])
 	assert.True(t, createdByTool(b))
