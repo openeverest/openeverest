@@ -279,6 +279,7 @@ func TestPluginFormats(t *testing.T) {
 		{name: "an unknown extension point type", spec: point(map[string]any{"type": "themeOverride"}), denied: `spec.frontend.extensionPoints[0].type: Unsupported value: "themeOverride"`},
 		{name: "a route path", spec: point(map[string]any{"path": "/sql-explorer"})},
 		{name: "a tab slug", spec: point(map[string]any{"type": "clusterDetailTab", "path": "sql-explorer"})},
+		{name: "an extension catalog", spec: point(map[string]any{"type": "extensionCatalog", "label": "Browse providers", "path": "/providers"})},
 		{name: "a .. path segment", spec: point(map[string]any{"path": "/sql/../admin"}), denied: "spec.frontend.extensionPoints[0].path: Invalid value"},
 		{name: "a long label", spec: point(map[string]any{"label": strings.Repeat("a", 64)}), denied: "spec.frontend.extensionPoints[0].label: Too long"},
 		{name: "a Provider name", spec: point(map[string]any{"providers": []any{"percona-server-mongodb"}})},

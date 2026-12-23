@@ -12,100 +12,123 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
-import type { ResolvedExtensionMeta } from 'shared-types/extension-catalog.types';
+import { render, screen } from '@testing-library/react';
+import type { OperationReview } from 'hooks/api/self-access-reviews';
+import {
+  failedReview,
+  loadingReview,
+  scopeReview,
+} from 'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures';
 import { TestWrapper } from 'utils/test';
 import { NoProviders } from './no-providers';
-import { EXTENSION_HUB_WEBSITE_URL } from './no-providers.constants';
+import { INSTALL_PROVIDERS_DOCS_URL } from './no-providers.constants';
 
-const pluginsState = vi.hoisted(() => ({
-  value: { plugins: [{ name: 'plugin-hub', extensions: [] }], loading: false },
+const mocks = vi.hoisted(() => ({
+  extensionCatalogs: [] as { pluginName: string; label: string; to: string }[],
+  review: undefined as OperationReview | undefined,
+  request: vi.fn(),
 }));
 
 vi.mock('contexts/plugins', () => ({
-  usePlugins: () => pluginsState.value,
+  usePlugins: () => ({
+    plugins: [],
+    loading: true,
+    extensionCatalogs: mocks.extensionCatalogs,
+  }),
+}));
+vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview: (request: unknown) => {
+    mocks.request(request);
+    return mocks.review;
+  },
 }));
 
-const catalog: ResolvedExtensionMeta[] = [
-  { name: 'postgres', displayName: 'PostgreSQL', categories: ['database'] },
-  { name: 'mysql', displayName: 'MySQL', categories: ['database'] },
-  { name: 's3', displayName: 'Object Storage', categories: ['storage'] },
-  { name: 'kserve', displayName: 'KServe', categories: ['ai'] },
-];
-
-const renderNoProviders = (catalogProviders: ResolvedExtensionMeta[]) =>
+const renderNoProviders = () =>
   render(
     <TestWrapper>
-      <NoProviders catalogProviders={catalogProviders} />
+      <NoProviders />
     </TestWrapper>
   );
 
 describe('NoProviders', () => {
   beforeEach(() => {
-    pluginsState.value = {
-      plugins: [{ name: 'plugin-hub', extensions: [] }],
-      loading: false,
-    };
+    mocks.extensionCatalogs = [];
+    mocks.review = scopeReview('all');
+    mocks.request.mockReset();
   });
 
-  it('suggests catalog providers linking into the plugin-hub, plus a browse tile for the rest', () => {
-    renderNoProviders(catalog);
+  it('asks whether the user may install extensions in the cluster', () => {
+    renderNoProviders();
+    expect(mocks.request).toHaveBeenCalledWith({
+      operation: 'createPlugin',
+      params: { cluster: 'main' },
+    });
+  });
 
-    expect(
-      screen.getByTestId('available-provider-tile-postgres')
-    ).toHaveAttribute('href', '/plugins/plugin-hub/providers/postgres');
-    expect(screen.getByTestId('available-provider-tile-s3')).toHaveAttribute(
-      'href',
-      '/plugins/plugin-hub/providers/s3'
+  it('tells an admin how to install a provider', () => {
+    renderNoProviders();
+
+    expect(screen.getByTestId('no-providers-next-step')).toHaveTextContent(
+      'Install a provider to get started.'
+    );
+    const docs = screen.getByTestId('install-provider-docs-button');
+    expect(docs).toHaveAttribute('href', INSTALL_PROVIDERS_DOCS_URL);
+    expect(docs).toHaveAttribute('target', '_blank');
+  });
+
+  it.each([
+    ['may install only some plugins', () => scopeReview('some')],
+    ['may install none', () => scopeReview('none')],
+    ['has no answer', failedReview],
+  ])('tells a user who %s to ask an admin', (_, review) => {
+    mocks.review = review();
+    renderNoProviders();
+
+    expect(screen.getByTestId('no-providers-next-step')).toHaveTextContent(
+      'Ask your administrator to install one.'
     );
     expect(
-      screen.queryByTestId('available-provider-tile-mysql')
+      screen.queryByTestId('install-provider-docs-button')
     ).not.toBeInTheDocument();
+  });
 
-    const browseTile = screen.getByTestId('browse-extension-hub-tile');
-    expect(browseTile).toHaveAttribute('href', '/plugins/plugin-hub/providers');
-    expect(browseTile).toHaveTextContent('+2 more providers');
-    expect(browseTile).toHaveTextContent('Browse Plugin Hub');
+  it('says neither while the review loads', () => {
+    mocks.review = loadingReview();
+    renderNoProviders();
+
+    expect(screen.getByText('No providers installed')).toBeInTheDocument();
     expect(
-      within(browseTile).getByTestId('ArrowForwardIcon')
-    ).toBeInTheDocument();
-  });
-
-  it('leaves deprecated providers out of the "more providers" count', () => {
-    renderNoProviders([
-      ...catalog.slice(0, 3),
-      { name: 'old-db', displayName: 'Old DB', maturity: 'deprecated' },
-      { name: 'old-ai', displayName: 'Old AI', maturity: 'deprecated' },
-    ]);
-
-    expect(screen.getByTestId('browse-extension-hub-tile')).toHaveTextContent(
-      /\+1 more provider(?!s)/
-    );
-  });
-
-  it('links to the public Extension Hub when the plugin-hub UI is not loaded', () => {
-    pluginsState.value = { plugins: [], loading: false };
-    renderNoProviders(catalog);
-
-    const tile = screen.getByTestId('available-provider-tile-postgres');
-    expect(tile).toHaveAttribute('href', EXTENSION_HUB_WEBSITE_URL);
-    expect(tile).toHaveAttribute('target', '_blank');
-    expect(within(tile).getByTestId('OpenInNewIcon')).toBeInTheDocument();
-
-    const browseTile = screen.getByTestId('browse-extension-hub-tile');
-    expect(browseTile).toHaveTextContent('Browse Extension Hub');
-    expect(within(browseTile).getByTestId('OpenInNewIcon')).toBeInTheDocument();
-  });
-
-  it('falls back to a single Extension Hub link without a catalog', () => {
-    renderNoProviders([]);
-
-    expect(screen.getByTestId('browse-extension-hub-button')).toHaveAttribute(
-      'href',
-      EXTENSION_HUB_WEBSITE_URL
-    );
+      screen.queryByTestId('no-providers-next-step')
+    ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId('browse-extension-hub-tile')
+      screen.queryByTestId('install-provider-docs-button')
+    ).not.toBeInTheDocument();
+  });
+
+  it('links to every catalog plugins declare, to admins and other users', () => {
+    mocks.extensionCatalogs = [
+      { pluginName: 'hub', label: 'Plugin Hub', to: '/plugins/hub/providers' },
+      { pluginName: 'other', label: 'Other Catalog', to: '/plugins/other' },
+    ];
+    for (const review of [scopeReview('all'), scopeReview('none')]) {
+      mocks.review = review;
+      const { unmount } = renderNoProviders();
+
+      const hub = screen.getByTestId('extension-catalog-link-hub');
+      expect(hub).toHaveAttribute('href', '/plugins/hub/providers');
+      expect(hub).toHaveTextContent('Browse Plugin Hub');
+      expect(
+        screen.getByTestId('extension-catalog-link-other')
+      ).toHaveAttribute('href', '/plugins/other');
+      unmount();
+    }
+  });
+
+  it('shows no catalog link when no plugin declares one', () => {
+    renderNoProviders();
+    expect(
+      screen.queryByTestId(/^extension-catalog-link-/)
     ).not.toBeInTheDocument();
   });
 });

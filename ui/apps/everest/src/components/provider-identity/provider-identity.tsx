@@ -15,6 +15,7 @@
 import { Avatar, Box, Tooltip, Typography } from '@mui/material';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
 import type { ProviderIdentityProps } from './provider-identity.types';
+import { providerInitial } from './provider-identity.utils';
 
 const avatarSx = {
   width: 36,
@@ -36,33 +37,32 @@ const ellipsisLabelSx = {
 
 const helperIconSx = { flexShrink: 0, color: 'text.secondary' };
 
-// Presentational atom that renders a provider's identity: avatar (only when
-// catalog metadata is available), label, and an optional description helper
-// icon. Composed by ProviderTiles (grid) and CreateDbButton drawer rows.
+// Presentational atom that renders a provider's identity: its icon, or the
+// first letter of its label without one, the label, and an optional
+// description helper icon. Composed by the CreateDbButton drawer rows.
 export const ProviderIdentity = ({
   label,
-  meta,
+  description,
+  icon,
   showDescription = false,
   ellipsis = false,
   labelVariant = 'body1',
 }: ProviderIdentityProps) => {
-  const initial = label.charAt(0);
-  const showTooltip = showDescription && Boolean(meta?.description);
+  const showTooltip = showDescription && Boolean(description);
 
   return (
     <>
-      {meta && (
-        <Avatar
-          src={meta.icon}
-          variant="rounded"
-          sx={{
-            ...avatarSx,
-            bgcolor: meta.icon ? 'transparent' : 'action.selected',
-          }}
-        >
-          {initial}
-        </Avatar>
-      )}
+      <Avatar
+        src={icon}
+        alt=""
+        variant="rounded"
+        sx={{
+          ...avatarSx,
+          bgcolor: icon ? 'transparent' : 'action.selected',
+        }}
+      >
+        {providerInitial(label)}
+      </Avatar>
       <Typography
         variant={labelVariant}
         sx={ellipsis ? ellipsisLabelSx : { flexGrow: 1, textAlign: 'left' }}
@@ -70,11 +70,11 @@ export const ProviderIdentity = ({
         {label}
       </Typography>
       {showTooltip && (
-        <Tooltip title={meta?.description} placement="top" arrow>
+        <Tooltip title={description} placement="top" arrow>
           <Box
             component="span"
             tabIndex={0}
-            aria-label={meta?.description}
+            aria-label={description}
             sx={{ display: 'inline-flex', cursor: 'help' }}
             // Prevent the tooltip icon from triggering navigation on the
             // wrapping CardActionArea / Link.

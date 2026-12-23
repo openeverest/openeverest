@@ -187,8 +187,13 @@ type PluginExtensionPoint struct {
 	// Type is the kind of extension point: one the UI implements. Types may
 	// be added, so a client ignores an extension point whose type it does
 	// not know.
+	//
+	// "extensionCatalog" is only declared here, never registered by the
+	// bundle: it names a page of the plugin listing extensions that aren't
+	// installed yet, and the UI links to it, using Label and Path, without
+	// loading the plugin, e.g. when no provider is installed.
 	// +required
-	// +kubebuilder:validation:Enum=route;sidebarItem;clusterDetailTab;clusterAction;clusterCard;globalDashboardWidget;settingsPanel;instanceCreateFormSection;instanceEditFormSection
+	// +kubebuilder:validation:Enum=route;sidebarItem;clusterDetailTab;clusterAction;clusterCard;globalDashboardWidget;settingsPanel;instanceCreateFormSection;instanceEditFormSection;extensionCatalog
 	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type"`
 
@@ -197,10 +202,12 @@ type PluginExtensionPoint struct {
 	// +kubebuilder:validation:MaxLength=63
 	Label string `json:"label,omitempty"`
 
-	// Path is an optional sub-path (used by "route" and tab-type extension
-	// points): an absolute route (e.g. "/my-plugin") or a relative slug
-	// (e.g. "inspector" for a clusterDetailTab), with the segment rule of
-	// PluginSpec.Icon.
+	// Path is an optional sub-path (used by "route", tab-type and
+	// "extensionCatalog" extension points): an absolute route (e.g.
+	// "/my-plugin") or a relative slug (e.g. "inspector" for a
+	// clusterDetailTab), with the segment rule of PluginSpec.Icon. For
+	// "extensionCatalog" it is relative to the plugin's page: "/providers"
+	// links to /plugins/<name>/providers.
 	// +optional
 	// +kubebuilder:validation:MaxLength=512
 	// +kubebuilder:validation:Pattern=`^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$`

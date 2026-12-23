@@ -13,16 +13,14 @@
 // limitations under the License.
 
 import type { ReactNode } from 'react';
-import type { ResolvedExtensionMeta } from 'shared-types/extension-catalog.types';
 import type { TileLink } from '../tile-action-area';
 
 export interface ProviderTileCardProps {
   testId: string;
   label: string;
-  meta?: ResolvedExtensionMeta;
+  description?: string;
+  icon?: string;
   link: TileLink;
   footer: ReactNode;
-  // `available` renders a placeholder for a provider that isn't installed yet.
-  variant?: 'installed' | 'available';
   onActivate?: () => void;
 }
