@@ -119,7 +119,6 @@ var eventRules = map[schema.GroupKind]eventRule{
 	{Group: backupv1alpha1.GroupVersion.Group, Kind: "BackupStorage"}:             {rbac.ResourceBackupStorages, ownObjectGrants},
 	{Group: monitoringv1alpha1.GroupVersion.Group, Kind: "MonitoringDestination"}: {rbac.ResourceMonitoringDestinations, ownObjectGrants},
 	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "Plugin"}:                {rbac.ResourcePlugins, ownObjectGrants},
-	{Group: extensionsv1alpha1.GroupVersion.Group, Kind: "InstalledExtension"}:    {rbac.ResourceInstalledExtensions, ownObjectGrants},
 	{Group: corev1.GroupName, Kind: "Namespace"}:                                  {rbac.ResourceNamespaces, ownObjectGrants},
 }
 

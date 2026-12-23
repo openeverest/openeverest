@@ -32,7 +32,7 @@ import (
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=core.openeverest.io,resources=instances;providers,verbs=get;list;watch
 // +kubebuilder:rbac:groups=backup.openeverest.io,resources=backups;restores;backupimports;backupstorages,verbs=get;list;watch
-// +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins;installedextensions,verbs=get;list;watch
+// +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins,verbs=get;list;watch
 // +kubebuilder:rbac:groups=monitoring.openeverest.io,resources=monitoringdestinations,verbs=get;list;watch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create
 
@@ -41,7 +41,6 @@ func DefaultKinds() []Kind {
 	backupState := func(o *backupv1alpha1.Backup) string { return string(o.Status.State) }
 	restoreState := func(o *backupv1alpha1.Restore) string { return string(o.Status.State) }
 	importState := func(o *backupv1alpha1.BackupImport) string { return string(o.Status.State) }
-	extensionPhase := func(o *extensionsv1alpha1.InstalledExtension) string { return string(o.Status.Phase) }
 
 	return []Kind{
 		{
@@ -92,11 +91,6 @@ func DefaultKinds() []Kind {
 		{New: func() client.Object { return &monitoringv1alpha1.MonitoringDestination{} }},
 		{New: func() client.Object { return &corev1alpha1.Provider{} }},
 		{New: func() client.Object { return &extensionsv1alpha1.Plugin{} }},
-		{
-			New:    func() client.Object { return &extensionsv1alpha1.InstalledExtension{} },
-			Phase:  phaseOf(extensionPhase),
-			Failed: stateIn(extensionPhase, string(extensionsv1alpha1.InstalledExtensionPhaseFailed)),
-		},
 		{
 			New: func() client.Object { return &corev1.Namespace{} },
 			Include: func(o client.Object) bool {

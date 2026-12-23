@@ -276,16 +276,6 @@ type KubernetesConnector interface {
 	CreatePlugin(ctx context.Context, plugin *extensionsv1alpha1.Plugin) (*extensionsv1alpha1.Plugin, error)
 	// DeletePlugin deletes a plugin.
 	DeletePlugin(ctx context.Context, obj *extensionsv1alpha1.Plugin) error
-	// ListInstalledExtensions returns InstalledExtension records that match the criteria.
-	ListInstalledExtensions(ctx context.Context, opts ...ctrlclient.ListOption) (*extensionsv1alpha1.InstalledExtensionList, error)
-	// GetInstalledExtension returns the InstalledExtension that matches the criteria.
-	GetInstalledExtension(ctx context.Context, key ctrlclient.ObjectKey) (*extensionsv1alpha1.InstalledExtension, error)
-	// CreateInstalledExtension creates a new InstalledExtension.
-	CreateInstalledExtension(ctx context.Context, ie *extensionsv1alpha1.InstalledExtension) (*extensionsv1alpha1.InstalledExtension, error)
-	// UpdateInstalledExtension updates an existing InstalledExtension.
-	UpdateInstalledExtension(ctx context.Context, ie *extensionsv1alpha1.InstalledExtension) (*extensionsv1alpha1.InstalledExtension, error)
-	// DeleteInstalledExtension deletes an InstalledExtension.
-	DeleteInstalledExtension(ctx context.Context, obj *extensionsv1alpha1.InstalledExtension) error
 	// ListPodSchedulingPolicies returns a list of pod scheduling policy that matches the criteria.
 	// This method returns a list of full objects (meta and spec).
 	ListPodSchedulingPolicies(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.PodSchedulingPolicyList, error)

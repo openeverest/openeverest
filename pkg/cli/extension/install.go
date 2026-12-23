@@ -27,7 +27,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 	cliutils "github.com/openeverest/openeverest/v2/pkg/cli/utils"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
@@ -47,8 +46,7 @@ type InstallConfig struct {
 	Enabled     bool
 }
 
-// PluginInstaller installs an extension by creating a Plugin CR (when needed)
-// and an InstalledExtension CR.
+// PluginInstaller installs an extension by creating its Plugin CR.
 type PluginInstaller struct {
 	cfg        InstallConfig
 	kubeClient kubernetes.KubernetesConnector
@@ -73,7 +71,7 @@ func NewPluginInstaller(cfg InstallConfig, l *zap.SugaredLogger) (*PluginInstall
 	return pi, nil
 }
 
-// Run creates the Plugin CR and the matching InstalledExtension.
+// Run creates the Plugin CR.
 func (pi *PluginInstaller) Run(ctx context.Context) error {
 	var plugin *corev1alpha1.Plugin
 
@@ -117,21 +115,6 @@ func (pi *PluginInstaller) Run(ctx context.Context) error {
 	if _, err := pi.kubeClient.CreatePlugin(ctx, plugin); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("cannot install plugin %q: %w", plugin.Name, err)
-		}
-	}
-
-	ie := &corev1alpha1.InstalledExtension{
-		ObjectMeta: metav1.ObjectMeta{Name: plugin.Name},
-		Spec: corev1alpha1.InstalledExtensionSpec{
-			Type: corev1alpha1.InstalledExtensionTypePlugin,
-			Plugin: &corev1alpha1.PluginInstall{
-				PluginRef: common.ObjectRef{Name: plugin.Name},
-			},
-		},
-	}
-	if _, err := pi.kubeClient.CreateInstalledExtension(ctx, ie); err != nil {
-		if !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("cannot create InstalledExtension %q: %w", plugin.Name, err)
 		}
 	}
 
