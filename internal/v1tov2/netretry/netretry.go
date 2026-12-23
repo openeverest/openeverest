@@ -43,6 +43,9 @@ type Policy struct {
 	Wait, MaxWait time.Duration
 	// Retryable tells the errors worth retrying, Transient when nil.
 	Retryable func(error) bool
+
+	// sleep waits d, or until ctx ends; tests replace it.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Default runs an operation up to 5 times, waiting 1s, 2s, 4s and 8s
@@ -52,9 +55,10 @@ type Policy struct {
 var Default = Policy{Attempts: 5, Wait: time.Second, MaxWait: 8 * time.Second}
 
 // Do runs op until it succeeds, fails with an error that isn't
-// p.Retryable, ctx ends, or it has run p.Attempts times. It returns op's last error,
-// which says how many times op ran when it ran more than once. The zero
-// Policy is Default.
+// p.Retryable, ctx ends, or it has run p.Attempts times. It returns op's
+// last error, which says how many times op ran when it ran more than once,
+// or, when ctx ends while it waits, ctx's error wrapping op's last. The
+// zero Policy is Default.
 func Do(ctx context.Context, p Policy, op func(context.Context) error) error {
 	if p.Attempts <= 0 {
 		p.Attempts, p.Wait, p.MaxWait = Default.Attempts, Default.Wait, Default.MaxWait
@@ -62,6 +66,10 @@ func Do(ctx context.Context, p Policy, op func(context.Context) error) error {
 	retryable := p.Retryable
 	if retryable == nil {
 		retryable = Transient
+	}
+	sleep := p.sleep
+	if sleep == nil {
+		sleep = sleepCtx
 	}
 	wait := p.Wait
 	for attempt := 1; ; attempt++ {
@@ -79,14 +87,21 @@ func Do(ctx context.Context, p Policy, op func(context.Context) error) error {
 		if ra, ok := retryAfter(err); ok {
 			d = min(ra, p.MaxWait)
 		}
-		t := time.NewTimer(d)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return fmt.Errorf("%w (tried %d times)", err, attempt)
-		case <-t.C:
+		if serr := sleep(ctx, d); serr != nil {
+			return fmt.Errorf("%w while waiting to retry; try %d failed: %w", serr, attempt, err)
 		}
 		wait *= 2
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
 	}
 }
 
@@ -105,8 +120,8 @@ func (e *StatusError) Error() string {
 }
 
 // Transient reports whether err may pass on its own: an HTTP 408, 429 or
-// 5xx other than 501, a timeout, a connection refused, reset or closed
-// early, or a DNS lookup that timed out. A cancelled context is not.
+// 5xx other than 501, a timeout, a DNS lookup that timed out, or Dropped.
+// A cancelled context is not.
 func Transient(err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
@@ -123,8 +138,17 @@ func Transient(err error) bool {
 	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
 		return true
 	}
-	return errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, io.ErrUnexpectedEOF) ||
+	return errors.Is(err, context.DeadlineExceeded) || Dropped(err)
+}
+
+// Dropped reports whether err is of a connection refused, reset or closed
+// early, such as in the middle of a body: what retries of HTTP answers
+// alone, like Helm's registry client's, leave out.
+func Dropped(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	return errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, io.EOF) ||
 		errors.Is(err, syscall.ECONNRESET) ||
 		errors.Is(err, syscall.ECONNREFUSED) ||
@@ -144,6 +168,9 @@ func TransientStatus(code int) bool {
 		return code >= 500 && code <= 599
 	}
 }
+
+// maxRetryAfter bounds, in seconds, the Retry-After CheckStatus records.
+const maxRetryAfter = 3600
 
 func retryAfter(err error) (time.Duration, bool) {
 	se, ok := errors.AsType[*StatusError](err)
@@ -205,8 +232,10 @@ func CheckStatus(url string, resp *http.Response) error {
 		return nil
 	}
 	se := &StatusError{URL: url, Code: resp.StatusCode, Status: resp.Status}
-	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
-		d := time.Duration(s) * time.Second
+	if s, err := strconv.ParseInt(resp.Header.Get("Retry-After"), 10, 64); err == nil && s >= 0 {
+		// Clamped before it is converted, which would overflow; Do caps
+		// the wait at MaxWait anyway.
+		d := time.Duration(min(s, maxRetryAfter)) * time.Second
 		se.RetryAfter = &d
 	}
 	return se

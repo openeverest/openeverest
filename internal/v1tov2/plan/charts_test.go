@@ -184,6 +184,8 @@ func TestFetchCoreChartRetriesAGatewayTimeout(t *testing.T) {
 	assert.Equal(t, archive, data)
 	assert.Equal(t, int32(1), downloads.Load())
 
+	requests := failures.Load()
 	_, _, err = FetchCoreChart(t.Context(), nil, srv.URL, "9.9.9")
-	require.ErrorContains(t, err, "has no chart openeverest 9.9.9", "nor is a missing version retried")
+	require.ErrorContains(t, err, "has no chart openeverest 9.9.9")
+	assert.Equal(t, requests+1, failures.Load(), "a missing version is read from the index once")
 }

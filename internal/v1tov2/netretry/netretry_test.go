@@ -110,7 +110,7 @@ func TestGetRetriesADroppedConnection(t *testing.T) {
 	assert.Equal(t, int32(2), n.Load())
 }
 
-func TestGetHonoursRetryAfterUpToMaxWait(t *testing.T) {
+func TestGetCapsRetryAfterAtMaxWait(t *testing.T) {
 	t.Parallel()
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -140,15 +140,73 @@ func TestGetRefusesALargerBody(t *testing.T) {
 
 func TestDoStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(t.Context())
-	runs := 0
-	err := netretry.Do(ctx, netretry.Policy{Attempts: 5, Wait: time.Hour, MaxWait: time.Hour}, func(context.Context) error {
-		runs++
-		cancel()
-		return &netretry.StatusError{URL: "u", Code: http.StatusBadGateway, Status: "502 Bad Gateway"}
+	badGateway := &netretry.StatusError{URL: "u", Code: http.StatusBadGateway, Status: "502 Bad Gateway"}
+	hour := netretry.Policy{Attempts: 5, Wait: time.Hour, MaxWait: time.Hour}
+
+	t.Run("while op runs", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		runs := 0
+		err := netretry.Do(ctx, hour, func(context.Context) error {
+			runs++
+			cancel()
+			return badGateway
+		})
+		require.EqualError(t, err, "GET u: 502 Bad Gateway")
+		assert.Equal(t, 1, runs)
 	})
-	require.EqualError(t, err, "GET u: 502 Bad Gateway")
-	assert.Equal(t, 1, runs)
+	t.Run("while Do waits", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		runs := 0
+		start := time.Now()
+		err := netretry.Do(ctx, hour, func(context.Context) error {
+			runs++
+			time.AfterFunc(10*time.Millisecond, cancel)
+			return badGateway
+		})
+		require.ErrorIs(t, err, context.Canceled, "an interrupt doesn't read as the server's error")
+		require.ErrorIs(t, err, badGateway, "which it still names")
+		require.EqualError(t, err, "context canceled while waiting to retry; try 1 failed: GET u: 502 Bad Gateway")
+		assert.Equal(t, 1, runs)
+		assert.Less(t, time.Since(start), time.Minute)
+	})
+}
+
+func TestDoWaitsWhatRetryAfterAsks(t *testing.T) {
+	t.Parallel()
+	answers := []string{"7", "", "99999999999999999", ""}
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		i := int(n.Add(1)) - 1
+		if i >= len(answers) {
+			_, _ = io.WriteString(w, "index")
+			return
+		}
+		if answers[i] != "" {
+			w.Header().Set("Retry-After", answers[i])
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	var waits []time.Duration
+	p := netretry.WithSleep(netretry.Policy{Attempts: 5, Wait: time.Second, MaxWait: 30 * time.Second},
+		func(_ context.Context, d time.Duration) error {
+			waits = append(waits, d)
+			return nil
+		},
+	)
+	data, err := netretry.GetWith(t.Context(), p, nil, srv.URL, nil, 1<<10)
+	require.NoError(t, err)
+	assert.Equal(t, "index", string(data))
+	want := []time.Duration{
+		7 * time.Second,  // as asked
+		2 * time.Second,  // the backoff, doubled
+		30 * time.Second, // a Retry-After that would overflow, capped at MaxWait
+		8 * time.Second,
+	}
+	assert.Equal(t, want, waits)
 }
 
 func TestDoRetriesWhatRetryableTells(t *testing.T) {
@@ -223,4 +281,26 @@ func (timeoutError) Temporary() bool { return true }
 
 func statusText(code int) string {
 	return fmt.Sprintf("%d %s", code, http.StatusText(code))
+}
+
+func TestDropped(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		err  error
+		want bool
+	}{
+		"a connection reset":  {&url.Error{Op: "Get", URL: "u", Err: &net.OpError{Op: "read", Err: syscall.ECONNRESET}}, true},
+		"a cut blob":          {fmt.Errorf("pull: %w", io.ErrUnexpectedEOF), true},
+		"an early EOF":        {&url.Error{Op: "Get", URL: "u", Err: io.EOF}, true},
+		"a registry's 503":    {fmt.Errorf("pull: %w", &errcode.ErrorResponse{StatusCode: http.StatusServiceUnavailable}), false},
+		"a 429":               {&netretry.StatusError{Code: http.StatusTooManyRequests}, false},
+		"a client timeout":    {&url.Error{Op: "Get", URL: "u", Err: timeoutError{}}, false},
+		"a cancelled context": {fmt.Errorf("pull: %w", context.Canceled), false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, netretry.Dropped(tc.err))
+		})
+	}
 }

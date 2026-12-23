@@ -62,8 +62,10 @@ type OCICharts struct {
 	// and DirCharts can read the directory, such as on an installation that
 	// cannot reach the registry.
 	CacheDir string
-	// Retry bounds the retries of a pull that fails on something that
-	// passes, netretry.Default when zero.
+	// Retry bounds the retries of a pull whose connection dropped,
+	// netretry.Default when zero. Its Retryable defaults to
+	// netretry.Dropped: Helm's registry client retries 5xx, 429 and
+	// timeouts itself, a few times.
 	Retry netretry.Policy
 
 	client *registry.Client
@@ -124,7 +126,11 @@ func (o *OCICharts) archive(ctx context.Context, ref, version, digest string) ([
 		}
 	}
 	var res *registry.PullResult
-	err := netretry.Do(ctx, o.Retry, func(context.Context) error {
+	retry := o.Retry
+	if retry.Retryable == nil {
+		retry.Retryable = netretry.Dropped
+	}
+	err := netretry.Do(ctx, retry, func(context.Context) error {
 		var err error
 		res, err = o.client.Pull(strings.TrimPrefix(ref, ociScheme) + ":" + version)
 		return err

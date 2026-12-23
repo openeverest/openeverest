@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -58,8 +59,8 @@ type CoreChart struct {
 	Repository string
 	// Version is the chart's version: the tool's.
 	Version string
-	// HTTPClient fetches from the repository, http.DefaultClient by
-	// default.
+	// HTTPClient fetches from the repository, one whose requests time out
+	// after fetchTimeout by default.
 	HTTPClient *http.Client
 }
 
@@ -164,7 +165,7 @@ func FetchCoreChart(ctx context.Context, c *http.Client, repoURL, version string
 // the index of the Helm repository at repoURL.
 func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version string) (*repo.ChartVersion, error) {
 	if c == nil {
-		c = http.DefaultClient
+		c = defaultClient
 	}
 	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
 	if err != nil {
@@ -189,7 +190,7 @@ func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version stri
 // repository at repoURL, and checks it against the entry's digest.
 func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.ChartVersion) ([]byte, error) {
 	if c == nil {
-		c = http.DefaultClient
+		c = defaultClient
 	}
 	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
 	if err != nil {
@@ -212,8 +213,18 @@ func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.Ch
 	return data, nil
 }
 
-// maxChartSize bounds the size of a chart or a repository's index.
-const maxChartSize = 64 << 20
+const (
+	// maxChartSize bounds the size of a chart or a repository's index.
+	maxChartSize = 64 << 20
+	// fetchTimeout bounds a request of a chart or a repository's index,
+	// so that a stalled connection fails, and is retried.
+	fetchTimeout = 2 * time.Minute
+)
+
+// defaultClient fetches charts when the caller gives no client.
+//
+//nolint:gochecknoglobals // shared, as http.DefaultClient is.
+var defaultClient = &http.Client{Timeout: fetchTimeout}
 
 func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
 	return netretry.Get(ctx, c, u, nil, maxChartSize)
