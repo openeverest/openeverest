@@ -509,9 +509,8 @@ func (s *selector) evaluate(ctx context.Context, e Extension, info extensionInfo
 			ev.reject(RuleFloor, why)
 		}
 	}
-	// TODO(#3915): monitoring-pmm has neither an operator nor a version
-	// catalog, so only rules 1, 5 and 6 apply to it. Converting PMM monitoring
-	// may add checks, such as the providers' support for its agent version.
+	// monitoring-pmm has neither an operator nor a version catalog, so only
+	// rules 1, 5 and 6 apply to it.
 	if len(ev.candidate.Rejections) > 0 || !e.isEngine() {
 		return ev, nil
 	}

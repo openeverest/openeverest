@@ -159,7 +159,7 @@ func TestAssessAsksThePMMServer(t *testing.T) {
 				}
 			}
 			// monitoring-pmm has no release that takes monitoring over yet
-			// (#3915), which assess reports too.
+			// (openeverest/monitoring-pmm#27), which assess reports too.
 			_, _, err := run(t, a, append([]string{"assess", "--workdir", workdir}, fixtureSources()...)...)
 			require.ErrorIs(t, err, report.ErrBlocked)
 
