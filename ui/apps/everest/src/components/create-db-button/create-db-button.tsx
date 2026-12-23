@@ -54,7 +54,7 @@ export const CreateDbButton = () => {
       setDrawerOpen(true);
     } else {
       prefetchPresets(providers[0]);
-      navigate('/databases/new', {
+      navigate('/instances/new', {
         state: {
           selectedDbProvider: providers[0],
         },

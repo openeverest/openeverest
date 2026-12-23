@@ -236,83 +236,6 @@ paths:
             schema:
               $ref: '#/components/schemas/AuthRevokeRequest'
 
-  '/permissions':
-    get:
-      tags:
-        - Authentication & Authorization
-      summary: Get user permissions
-      description: |
-        This API returns a list of permissions for the user that is currently logged in.
-        
-        *Example:*
-        Assume the following RBAC policy, and users `alice` and `bob`:
-        ```
-        p, role:dev, namespaces, read, *
-        p, role:dev, database-engines, *, */*
-        p, role:dev, database-clusters, *, */*
-        p, bob, database-clusters, *, */*
-        g, alice, role:dev
-        ```
-        The API will return the following permissions for `alice`:
-        ```
-        {
-          "permissions": [
-            [
-                "alice",
-                "namespaces",
-                "read",
-                "*"
-            ],
-            [
-                "alice",
-                "database-engines",
-                "*",
-                "*/*"
-            ],
-            [
-                "alice",
-                "database-clusters",
-                "*",
-                "*/*"
-            ]
-          ]
-        }
-        ```
-        And the following permissions for `bob`:
-        ```
-        {
-          "permissions": [
-            [
-                "bob",
-                "database-clusters",
-                "*",
-                "*/*"
-            ]
-          ]
-        }
-        ```
-      operationId: getUserPermissions
-      x-everest-authz:
-        authenticated: true
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserPermissions'
-        '400':
-          description: Unsuccessful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   '/self-access-reviews':
     post:
       tags:
@@ -403,7 +326,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Too many of the caller's review requests and authorization dry runs are in flight
+          description: Too many of the caller's review requests and authorization dry runs are in flight on the API server replica that received it
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -4746,7 +4669,7 @@ components:
         Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
         Reads the checks need, such as the stored object an update changes, are made as usual.
         A write that would be authorized is answered `204` with no body.
-        These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it.
+        These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
         To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
 
         The two values can't be combined.
@@ -4757,7 +4680,7 @@ components:
     AuthorizedDryRun:
       description: With `dryRun=Authorization`, the write would be authorized. Nothing was written.
     TooManyInFlight:
-      description: With `dryRun=Authorization`, too many of the caller's self-access reviews and authorization dry runs are in flight
+      description: With `dryRun=Authorization`, too many of the caller's self-access reviews and authorization dry runs are in flight on the API server replica that received it
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -5299,19 +5222,6 @@ components:
       type: array
       items:
         type: string
-    UserPermissions:
-      type: object
-      properties:
-        enabled:
-          type: boolean
-        permissions:
-          type: array
-          items:
-            type: array
-            items:
-              type: string
-      required:
-        - enabled
     AuthTokenRequest:
       type: object
       description: OAuth 2.0-style token request (RFC 6749, JSON-encoded)

@@ -79,6 +79,7 @@ export const DbActions = ({
   const open = Boolean(anchorEl);
   const dbInstanceName = dbInstance.metadata?.name;
   const namespace = dbInstance.metadata?.namespace ?? '';
+  const providerName = dbInstance.spec?.providerRef?.name;
   const clusterName = useClusterName();
 
   const { data: backups = [], isLoading: areBackupsLoading } = useBackupsList(
@@ -90,7 +91,7 @@ export const DbActions = ({
   const hasReadyBackup = backups.some(
     (b) => b.status?.state === BackupStatus.SUCCEEDED
   );
-  // const redirectURL = `/databases/${namespace}/${dbInstanceName}/overview`;
+  // const redirectURL = `/instances/${namespace}/${dbInstanceName}/overview`;
 
   // const navigate = useNavigate();
   const actionsBlocked = isInstanceDeleting(dbInstance);
@@ -134,11 +135,14 @@ export const DbActions = ({
       plugins.flatMap((p) =>
         p.extensions
           .filter(
-            (ext): ext is ClusterActionExtension => ext.type === 'clusterAction'
+            (ext): ext is ClusterActionExtension =>
+              ext.type === 'clusterAction' &&
+              (!ext.providers?.length ||
+                Boolean(providerName && ext.providers.includes(providerName)))
           )
           .map((ext) => ({ pluginName: p.name, ext }))
       ),
-    [plugins]
+    [plugins, providerName]
   );
   const canCloneFromBackup = hasBackups && canCreateClusterFromBackup;
   const canRestoreFromBackup = hasBackups && canRestore;

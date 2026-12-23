@@ -519,7 +519,7 @@ func (r *ProviderReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 
 	// Create the Context handle
-	inCtx := newContext(ctx, r.Client, in, r.provider, r.provider.Name())
+	inCtx := newContext(ctx, r.Client, r.apiReader, in, r.provider, r.provider.Name())
 
 	// Handle deletion
 	if !in.GetDeletionTimestamp().IsZero() {
@@ -729,7 +729,7 @@ func (r *ProviderReconciler) syncContext(ctx context.Context, p *pass) (*control
 	}
 	p.version = effectiveBundleName
 
-	syncCtx := newContext(ctx, r.Client, resolvedIn, r.provider, r.provider.Name())
+	syncCtx := newContext(ctx, r.Client, r.apiReader, resolvedIn, r.provider, r.provider.Name())
 	syncCtx.BlockMaintenance(r.breaker.blockedTokens(client.ObjectKeyFromObject(in), approvedMaintenanceValue(in))...)
 	if ip, ok := r.provider.(controller.MonitoringIntegrationsProvider); ok {
 		syncCtx.SetMonitoringIntegrations(ip.MonitoringIntegrations()...)
@@ -782,10 +782,11 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 	return true, nil
 }
 
-// syncStopped handles a Sync that did not complete. A Sync that waits, or
-// that could not configure backups or the seeding of a new Instance, ends
-// the pass without failing it: the status says what it waits for or what is
-// wrong, and the engine itself may be healthy.
+// syncStopped handles a Sync that did not complete. A Sync that waits, that
+// stopped at an object the Instance does not control, or that could not
+// configure backups or the seeding of a new Instance, ends the pass without
+// failing it: the status says what it waits for or what is wrong, and the
+// engine itself may be healthy.
 func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *controller.Context, err error) error {
 	logger := log.FromContext(ctx)
 	in := p.in
@@ -799,6 +800,17 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 		case lifecycleStarting(in):
 			p.transitioningFor(v1alpha1.ReasonStarting, p.message)
 		}
+
+		return nil
+	}
+
+	// Only a person can resolve it, by handing the object over or renaming
+	// the Instance, so it is a problem at once. A handover changes another
+	// object, which does not always enqueue the Instance.
+	if notControlled, ok := errors.AsType[*controller.ResourceNotControlledError](err); ok {
+		logger.Info("Sync stopped at an object the instance does not control", "error", err.Error())
+		p.check(v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonResourceNotControlled, notControlled.Error())
+		p.lookAgainIn(referenceRecheck)
 
 		return nil
 	}

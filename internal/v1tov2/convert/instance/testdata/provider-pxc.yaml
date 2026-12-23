@@ -1,0 +1,277 @@
+# The Provider of provider-percona-xtradb-cluster, as its chart renders it from
+# charts/provider-percona-xtradb-cluster/generated/provider-spec.yaml, without the UI schemas.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Provider
+metadata:
+  name: percona-xtradb-cluster
+spec:
+  componentTypes:
+    backup:
+      defaultVersion: 8.4.0-5.1
+      versions:
+        - image: percona/percona-xtrabackup:2.4.29
+          version: 2.4.29
+        - image: percona/percona-xtrabackup:8.0.35-35.1
+          version: 8.0.35-35.1
+        - image: percona/percona-xtrabackup:8.4.0-5.1
+          version: 8.4.0-5.1
+    haproxy:
+      defaultVersion: 2.8.18-1
+      kind: haproxy
+      versions:
+        - image: percona/haproxy:2.8.18-1
+          version: 2.8.18-1
+    mysqld-exporter:
+      defaultVersion: 0.20.0
+      versions:
+        - image: prom/mysqld-exporter:v0.20.0
+          version: 0.20.0
+    proxysql:
+      defaultVersion: 2.7.3-1.3
+      versions:
+        - image: percona/proxysql2:2.7.3-1.3
+          version: 2.7.3-1.3
+    pxc:
+      defaultVersion: 8.4.8-8.1
+      kind: mysql
+      versions:
+        - image: percona/percona-xtradb-cluster:5.7.34-31.51
+          version: 5.7.34-31.51
+        - image: percona/percona-xtradb-cluster:5.7.36-31.55
+          version: 5.7.36-31.55
+        - image: percona/percona-xtradb-cluster:5.7.39-31.61
+          version: 5.7.39-31.61
+        - image: percona/percona-xtradb-cluster:5.7.42-31.65
+          version: 5.7.42-31.65
+        - image: percona/percona-xtradb-cluster:5.7.44-31.65
+          version: 5.7.44-31.65
+        - image: percona/percona-xtradb-cluster:8.0.39-30.1
+          version: 8.0.39-30.1
+        - image: percona/percona-xtradb-cluster:8.0.41-32.1
+          version: 8.0.41-32.1
+        - image: percona/percona-xtradb-cluster:8.0.42-33.1
+          version: 8.0.42-33.1
+        - image: percona/percona-xtradb-cluster:8.0.44-35.1
+          version: 8.0.44-35.1
+        - image: percona/percona-xtradb-cluster:8.0.45-36.1
+          version: 8.0.45-36.1
+        - image: percona/percona-xtradb-cluster:8.4.5-5.1
+          version: 8.4.5-5.1
+        - image: percona/percona-xtradb-cluster:8.4.7-7.1
+          version: 8.4.7-7.1
+        - image: percona/percona-xtradb-cluster:8.4.8-8.1
+          version: 8.4.8-8.1
+  components:
+    backup:
+      type: backup
+    engine:
+      parametersSchema:
+        openAPIV3Schema:
+          description: |-
+            PXCParameters defines structured parameters for PXC engine components.
+            This struct is converted to OpenAPI schema and served via the /schema endpoint.
+            Provider users can specify these fields in the Instance's component parameters.
+          properties:
+            configuration:
+              description: |-
+                Configuration is the raw my.cnf-style engine configuration file content.
+                `configuration` is the conventional property name for the engine
+                configuration file inside a component's parameters schema.
+              type: string
+          type: object
+      type: pxc
+    proxy:
+      parametersSchema:
+        openAPIV3Schema:
+          description: ProxyParameters defines custom parameters for proxy components.
+          properties:
+            configuration:
+              description: |-
+                Configuration allows specifying custom proxy configuration as raw
+                text, passed through verbatim to the operator (HAProxy's haproxy.cfg
+                or ProxySQL's proxysql.cnf, depending on the selected proxy type),
+                applied on top of, and overriding, the operator's built-in defaults.
+              type: string
+          type: object
+      type: haproxy
+  defaultVersion: 8.4.8
+  monitoring:
+    componentTypes:
+      haproxy:
+        metrics: Native
+      pxc:
+        connection: Supported
+        metrics: Exporter
+    integrations:
+      pmm:
+        agentVersions: '>=3.0.0 <4.0.0'
+        authModes:
+          - ServiceAccountToken
+  parametersSchema:
+    openAPIV3Schema:
+      description: |-
+        Parameters defines provider-level structured parameters that apply to the
+        entire cluster (Instance.spec.parameters).
+      properties:
+        tls:
+          description: |-
+            TLS configures encryption in transit, between clients and the cluster
+            and between its members.
+          properties:
+            additionalNames:
+              description: |-
+                AdditionalNames are DNS names clients use to reach the cluster, such
+                as mydb.company.com, added to the in-cluster names of the generated
+                or issued certificates. Not with certificateSecretName: that
+                certificate carries its own names. Changing them on a running cluster
+                reissues the certificates and restarts its pods, so it waits for
+                maintenance approval, and needs certificates issued by cert-manager.
+              items:
+                type: string
+              type: array
+            certificateSecretName:
+              description: |-
+                CertificateSecretName names a Secret in the cluster namespace with the
+                certificate clients connect to: tls.crt, tls.key and ca.crt. Its
+                subject alternative names must cover the cluster's service names.
+              type: string
+            internalCertificateSecretName:
+              description: |-
+                InternalCertificateSecretName names a Secret in the cluster namespace
+                with the certificate members authenticate each other with, in the
+                same format. Defaults to the certificate secret.
+              type: string
+            issuer:
+              description: |-
+                Issuer is the cert-manager issuer that signs the cluster's
+                certificates, instead of a self-signed CA created for the cluster.
+              properties:
+                group:
+                  default: cert-manager.io
+                  description: |-
+                    Group is the API group of an external issuer, such as
+                    awspca.cert-manager.io.
+                  type: string
+                kind:
+                  default: Issuer
+                  description: |-
+                    Kind of the issuer: Issuer or ClusterIssuer, or the kind of an
+                    external issuer of group.
+                  type: string
+                name:
+                  description: Name of the issuer.
+                  type: string
+              type: object
+            mode:
+              default: preferTLS
+              description: Mode controls whether connections require TLS.
+              type: string
+          type: object
+      type: object
+  release:
+    version: 0.6.0
+  topologies:
+    cluster:
+      components:
+        engine:
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                replicas:
+                  minimum: 1
+                resources: {}
+                schedulingPolicy:
+                  properties:
+                    affinity: {}
+                    topologySpreadConstraints: {}
+                service: {}
+                storage: {}
+        proxy:
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                replicas:
+                  minimum: 1
+                resources: {}
+                schedulingPolicy:
+                  properties:
+                    affinity: {}
+                    topologySpreadConstraints: {}
+                service: {}
+                storage: {}
+                type:
+                  enum:
+                    - haproxy
+                    - proxysql
+      parametersSchema:
+        openAPIV3Schema:
+          description: |-
+            ClusterTopologyParameters is intentionally empty.
+            Proxy settings are configured through spec.components.proxy.
+          type: object
+  versions:
+    - components:
+        backup: 8.4.0-5.1
+        engine: 8.4.8-8.1
+        proxy: 2.8.18-1
+      name: 8.4.8
+    - components:
+        backup: 8.4.0-5.1
+        engine: 8.4.7-7.1
+        proxy: 2.8.18-1
+      name: 8.4.7
+    - components:
+        backup: 8.4.0-5.1
+        engine: 8.4.5-5.1
+        proxy: 2.8.18-1
+      name: 8.4.5
+    - components:
+        backup: 8.0.35-35.1
+        engine: 8.0.45-36.1
+        proxy: 2.8.18-1
+      name: 8.0.45
+    - components:
+        backup: 8.0.35-35.1
+        engine: 8.0.44-35.1
+        proxy: 2.8.18-1
+      name: 8.0.44
+    - components:
+        backup: 8.0.35-35.1
+        engine: 8.0.42-33.1
+        proxy: 2.8.18-1
+      name: 8.0.42
+    - components:
+        backup: 8.0.35-35.1
+        engine: 8.0.41-32.1
+        proxy: 2.8.18-1
+      name: 8.0.41
+    - components:
+        backup: 8.0.35-35.1
+        engine: 8.0.39-30.1
+        proxy: 2.8.18-1
+      name: 8.0.39
+    - components:
+        backup: 2.4.29
+        engine: 5.7.44-31.65
+        proxy: 2.8.18-1
+      name: 5.7.44
+    - components:
+        backup: 2.4.29
+        engine: 5.7.42-31.65
+        proxy: 2.8.18-1
+      name: 5.7.42
+    - components:
+        backup: 2.4.29
+        engine: 5.7.39-31.61
+        proxy: 2.8.18-1
+      name: 5.7.39
+    - components:
+        backup: 2.4.29
+        engine: 5.7.36-31.55
+        proxy: 2.8.18-1
+      name: 5.7.36
+    - components:
+        backup: 2.4.29
+        engine: 5.7.34-31.51
+        proxy: 2.8.18-1
+      name: 5.7.34

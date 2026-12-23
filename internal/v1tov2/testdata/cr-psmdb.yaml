@@ -1,0 +1,129 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  creationTimestamp: "2026-12-01T11:15:26Z"
+  finalizers:
+  - percona.com/delete-psmdb-pods-in-order
+  - percona.com/delete-psmdb-pvc
+  generation: 2
+  name: mig-psmdb
+  namespace: everest
+  resourceVersion: "3017"
+  uid: 84719470-2778-42d1-a5b9-45144324071f
+spec:
+  backup:
+    configuration:
+      backupOptions:
+        oplogSpanMin: 0
+        timeouts:
+          startingStatus: 120
+    enabled: true
+    hookScript:
+      configMapRef: {}
+    image: percona/percona-backup-mongodb:2.15.0
+    pitr: {}
+    resources:
+      limits:
+        cpu: 300m
+        memory: 1G
+    startingDeadlineSeconds: 120
+  crVersion: 1.23.1
+  enableVolumeExpansion: true
+  image: percona/percona-server-mongodb:7.0.43-23
+  imagePullPolicy: IfNotPresent
+  multiCluster:
+    enabled: false
+  pmm:
+    image: ""
+    querySource: profiler
+    resources: {}
+  replsets:
+  - arbiter:
+      enabled: false
+      hookScript:
+        configMapRef: {}
+      resources: {}
+      size: 0
+    configuration: |2
+
+            operationProfiling:
+              mode: slowOp
+    expose:
+      enabled: true
+      type: ClusterIP
+    hidden:
+      enabled: false
+      hookScript:
+        configMapRef: {}
+      resources: {}
+      size: 0
+    hookScript:
+      configMapRef: {}
+    name: rs0
+    nonvoting:
+      enabled: false
+      hookScript:
+        configMapRef: {}
+      resources: {}
+      size: 0
+    podDisruptionBudget:
+      maxUnavailable: 1
+    resources:
+      limits:
+        cpu: 500m
+        memory: 1G
+    size: 1
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 2Gi
+  secrets:
+    encryptionKey: mig-psmdb-mongodb-encryption-key
+    sslInternal: mig-psmdb-ssl-internal
+    users: everest-secrets-mig-psmdb
+  sharding:
+    balancer: {}
+    enabled: false
+  unsafeFlags:
+    mongosSize: true
+    replsetSize: true
+  updateStrategy: SmartUpdate
+  upgradeOptions:
+    apply: disabled
+    schedule: 0 4 * * *
+    setFCV: true
+status:
+  backupImage: percona/percona-backup-mongodb:2.15.0
+  backupVersion: 2.15.0
+  conditions:
+  - lastTransitionTime: "2026-12-01T11:15:27Z"
+    status: "False"
+    type: sharding
+  - lastTransitionTime: "2026-12-01T11:15:27Z"
+    status: "True"
+    type: TLSSecretsReady
+  - lastTransitionTime: "2026-12-01T11:15:27Z"
+    status: "True"
+    type: initializing
+  - lastTransitionTime: "2026-12-01T11:16:34Z"
+    status: "True"
+    type: ready
+  host: mig-psmdb-rs0-0.mig-psmdb-rs0.everest.svc.cluster.local:27017
+  mongoImage: percona/percona-server-mongodb:7.0.43-23
+  mongoVersion: 7.0.43-23
+  observedGeneration: 2
+  ready: 1
+  replsets:
+    rs0:
+      initialized: true
+      members:
+        mig-psmdb-rs0-0:
+          name: mig-psmdb-rs0-0.mig-psmdb-rs0.everest.svc.cluster.local:27017
+          state: 1
+          stateStr: PRIMARY
+      ready: 1
+      size: 1
+      status: ready
+  size: 1
+  state: ready

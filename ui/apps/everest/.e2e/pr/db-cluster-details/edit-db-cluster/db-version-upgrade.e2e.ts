@@ -1,3 +1,17 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 import { expect, test } from '@playwright/test';
 import { getCITokenFromLocalStorage } from '@e2e/utils/localStorage';
 import {
@@ -44,7 +58,7 @@ let token: string;
       test(`Upgrade ${db} version`, async ({ page, request }) => {
         const clusterName = limitedSuffixedName(testPrefix);
 
-        await goToUrl(page, '/databases');
+        await goToUrl(page, '/instances');
 
         await test.step('Start DB cluster creation wizard', async () => {
           await selectDbEngine(page, db);
@@ -193,7 +207,7 @@ let token: string;
           });
 
           await test.step('Check db list and status', async () => {
-            await goToUrl(page, '/databases');
+            await goToUrl(page, '/instances');
 
             // Wait for the UI to update and show the cluster as Up
             await waitForStatus(page, clusterName, 'Up', TIMEOUTS.OneMinute);

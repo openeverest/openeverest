@@ -151,7 +151,7 @@ Problems:
 
 Conditions:
   TYPE            STATUS  REASON            MESSAGE
-  Available       False   NotCreated        The database has not been available yet
+  Available       False   NotCreated        The instance has not been available yet
   Ready           False   ValidationFailed  spec.components.engine.replicas: must be odd
   Reconciling     False   Stalled           -
   Stalled         True    ValidationFailed  spec.components.engine.replicas: must be odd
@@ -175,7 +175,7 @@ Problems:
 
 Conditions:
   TYPE            STATUS  REASON            MESSAGE
-  Available       False   NotCreated        The database has not been available yet
+  Available       False   NotCreated        The instance has not been available yet
   Ready           False   ValidationFailed  spec.components.engine.replicas: must be odd
   Reconciling     False   Stalled           -
   Stalled         True    ValidationFailed  spec.components.engine.replicas: must be odd

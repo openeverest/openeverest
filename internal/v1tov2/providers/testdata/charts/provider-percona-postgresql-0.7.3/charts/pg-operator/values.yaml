@@ -1,0 +1,2 @@
+image: ""
+operatorImageRepository: docker.io/percona/percona-postgresql-operator

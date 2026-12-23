@@ -1,0 +1,19 @@
+OpenEverest v1 1.17.1: Helm release everest in everest-system, revision 2, deployed.
+DB namespaces: everest.
+
+ENGINE      OPERATOR  PROVIDER                               DATABASES  BLOCKERS  WARNINGS
+postgresql  3.1.0     provider-percona-postgresql 0.8.0      1          0         0
+psmdb       1.23.1    provider-percona-server-mongodb 0.7.0  1          0         0
+pxc         1.20.0    provider-percona-xtradb-cluster 0.6.0  1          0         0
+
+Provider releases, from the index ../providers/testdata/index.json, generated 2026-12-19T05:44:50Z, for OpenEverest contract versions 2.0.0-alpha.2 to 2.0.0-alpha.2:
+  postgresql  provider-percona-postgresql 0.8.0: the newest release, and it meets every rule.
+  psmdb       provider-percona-server-mongodb 0.7.0: the newest release, and it meets every rule.
+  pxc         provider-percona-xtradb-cluster 0.6.0: the newest release, and it meets every rule.
+
+DATABASE           ENGINE      VERSION    CRVERSION  STATUS  PROVIDER                               BLOCKERS  WARNINGS
+everest/mig-pg     postgresql  17.11.1-3  3.1.0      ready   provider-percona-postgresql 0.8.0      0         0
+everest/mig-psmdb  psmdb       7.0.43-23  1.23.1     ready   provider-percona-server-mongodb 0.7.0  0         0
+everest/mig-pxc    pxc         8.4.8-8.1  1.20.0     ready   provider-percona-xtradb-cluster 0.6.0  0         0
+
+Result: nothing blocks the upgrade.

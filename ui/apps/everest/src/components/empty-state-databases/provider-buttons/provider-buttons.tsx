@@ -40,7 +40,7 @@ export const ProviderButtons = ({
             key={name}
             data-testid={`provider-tile-${name}`}
             component={Link}
-            to="/databases/new"
+            to="/instances/new"
             state={{ selectedDbProvider: provider }}
             onMouseEnter={() => prefetchPresets(provider)}
             onFocus={() => prefetchPresets(provider)}

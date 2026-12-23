@@ -1,0 +1,251 @@
+---
+# Runs one lane of the everest-v1-to-v2 e2e suite (test/v1tov2): installs
+# OpenEverest v1 on a kind cluster, drives the tool against it, and publishes
+# a job summary (scenario x assertion) and, always, the suite's artifacts:
+# the tool's workdirs and reports, snapshots, memory and disk use, and on
+# failure or cancellation the cluster diagnostics.
+#
+# Called by v1-to-v2-e2e.yml (PR smoke, tier 1, nightly) and by
+# release-e2e.yml (the release gate, which tests the published binary).
+#
+# Runner: GitHub-hosted ubuntu-latest. The CNCF nodes load the host's mysqld
+# AppArmor profile, which confines mysqld inside kind so that PXC never reads
+# its configuration, and it must not be unloaded on those shared nodes. The
+# 4-node kind cluster (test/v1tov2/kind.yaml) lets the full profile's
+# ~7 CPUs of requests schedule on the runner's 4 vCPUs.
+name: everest-v1-to-v2 e2e lane
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: "Lane name, unique within the calling run; names the artifact and the cluster"
+        type: string
+        required: true
+      profile:
+        description: "smoke or full (test/v1tov2/framework/installation.go)"
+        type: string
+        required: false
+        default: "full"
+      source:
+        description: "How v1 is installed: everestctl or helm"
+        type: string
+        required: false
+        default: "everestctl"
+      v1-version:
+        description: "OpenEverest v1 version to install"
+        type: string
+        required: false
+        default: "1.17.1"
+      pmm:
+        description: "Install PMM and monitor the databases (full profile)"
+        type: boolean
+        required: false
+        default: true
+      lane:
+        description: "Lane of scenarios to run (E2E_LANE, framework.Lanes); empty runs the default lane"
+        type: string
+        required: false
+        default: ""
+      index:
+        description: "Plugin Hub index the tool reads (E2E_INDEX); empty reads the live index"
+        type: string
+        required: false
+        default: ""
+      run:
+        description: "Tests to run, as go test -run; empty runs every test of the lane"
+        type: string
+        required: false
+        default: ""
+      tool-release:
+        description: "Release tag whose published everest-v1-to-v2 binary to test; empty builds the tool from the checkout"
+        type: string
+        required: false
+        default: ""
+      runner:
+        description: "Runner label"
+        type: string
+        required: false
+        default: "ubuntu-latest"
+      timeout-minutes:
+        description: "Job timeout; the suite gets 12 minutes less, so that it fails, and dumps, before the job is cancelled"
+        type: number
+        required: false
+        default: 120
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: ${{ inputs.name }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      E2E_CLUSTER_PROVIDER: kind
+      # The runner goes away with it; keep it for the diagnostics step, and
+      # delete it in the last one.
+      E2E_KEEP_CLUSTER: "1"
+      E2E_PROFILE: ${{ inputs.profile }}
+      E2E_SOURCE: ${{ inputs.source }}
+      E2E_V1_VERSION: ${{ inputs.v1-version }}
+      E2E_PMM: ${{ inputs.pmm && '1' || '0' }}
+      E2E_LANE: ${{ inputs.lane }}
+      E2E_INDEX: ${{ inputs.index }}
+      E2E_RUN: ${{ inputs.run }}
+      # Not a hidden directory: upload-artifact leaves those out.
+      E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+    steps:
+      - name: Check out openeverest
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        # The ref of the run, never one an input names (CodeQL
+        # actions/cache-poisoning).
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      # A cluster of its own per run and lane, so that lanes sharing a
+      # Docker daemon don't delete each other's. At most 40 characters:
+      # kind names the nodes <cluster>-control-plane, and a node name is a
+      # DNS label of at most 63.
+      - name: Name the cluster
+        env:
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          NAME: ${{ inputs.name }}
+        run: |
+          name=$(printf 'e2e-%s-%s' "$RUN" "$NAME" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | cut -c1-40 | sed 's/-*$//')
+          echo "E2E_CLUSTER=$name" >> "$GITHUB_ENV"
+          echo "E2E_TIMEOUT=$(( ${{ inputs.timeout-minutes }} - 12 ))m" >> "$GITHUB_ENV"
+
+      # Images of the full profile take ~15 GB; the hosted image leaves
+      # ~20 GB free on /, most of it toolchains the suite doesn't use.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Install Kubernetes tools (kubectl, kind)
+        uses: ./.github/actions/install-kubernetes-tools
+        with:
+          install-kubectl: true
+          install-kind: true
+
+      # The suite runs helm; use the version go.mod pins rather than whatever
+      # the runner image carries.
+      - name: Install helm
+        run: GOBIN="$HOME/.local/bin" go install helm.sh/helm/v3/cmd/helm && helm version
+
+      # GitHub-hosted images ship MySQL, whose AppArmor profile confines
+      # mysqld inside the privileged kind nodes, so PXC never reads
+      # /etc/my.cnf. Never unload it on the shared CNCF (ARC) nodes.
+      - name: Unload host mysqld AppArmor profile
+        if: runner.environment == 'github-hosted'
+        run: |
+          if [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld
+          fi
+
+      # The release gate tests what users download: the published binary,
+      # checked against the release's checksums.
+      - name: Download everest-v1-to-v2 ${{ inputs.tool-release }}
+        if: inputs.tool-release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tool-release }}
+        run: |
+          dir="$RUNNER_TEMP/everest-v1-to-v2"
+          mkdir -p "$dir"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern everest-v1-to-v2-linux-amd64 --pattern everest-v1-to-v2-checksums.txt
+          (cd "$dir" && grep ' everest-v1-to-v2-linux-amd64$' everest-v1-to-v2-checksums.txt | sha256sum --check)
+          chmod +x "$dir/everest-v1-to-v2-linux-amd64"
+          "$dir/everest-v1-to-v2-linux-amd64" version
+          echo "E2E_TOOL=$dir/everest-v1-to-v2-linux-amd64" >> "$GITHUB_ENV"
+
+      # Samples the runner's memory and disk every 15 seconds, for the
+      # summary and the artifacts.
+      - name: Watch memory and disk
+        run: |
+          mkdir -p "$E2E_ARTIFACTS"
+          nohup sh -c 'while :; do
+              printf "%s %s %s\n" "$(date -u +%H:%M:%S)" \
+                "$(free -m | awk "/^Mem:/ {print \$3}")" \
+                "$(df -m / | awk "NR==2 {print \$3}")"
+              sleep 15
+            done' > "$E2E_ARTIFACTS/usage.log" 2>&1 &
+
+      # go test -json keeps every result for the summary; jq prints the
+      # human-readable log as the suite goes, and lines that aren't JSON
+      # (make's own) as they are.
+      - name: Run the e2e suite
+        id: e2e
+        run: |
+          set -o pipefail
+          make test-v1-to-v2-e2e E2E_GOFLAGS=-json 2>&1 \
+            | tee "$E2E_ARTIFACTS/results.json" \
+            | jq --unbuffered -Rrj '(fromjson? // {Action: "output", Output: (. + "\n")}) | select(.Action == "output") | .Output'
+
+      - name: Write the job summary
+        if: always() && steps.e2e.outcome != 'skipped'
+        env:
+          TITLE: "${{ inputs.name }}: v1 ${{ inputs.v1-version }} (${{ inputs.source }}), ${{ inputs.profile }} profile, lane ${{ inputs.lane || 'default' }}"
+        run: |
+          go run ./test/v1tov2/cmd/e2e-summary -title "$TITLE" < "$E2E_ARTIFACTS/results.json" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -s "$E2E_ARTIFACTS/usage.log" ]; then
+            total=$(free -m | awk '/^Mem:/ {print $2}')
+            awk -v total="$total" '{ if ($2 > m) { m = $2; at = $1 } if ($3 > d) d = $3 }
+              END { printf "\nPeak memory used: %d MiB of %d MiB (at %s). Peak disk used on /: %d MiB.\n", m, total, at, d }' \
+              "$E2E_ARTIFACTS/usage.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The suite dumps the cluster when a test fails; this also covers a
+      # cancelled or timed-out job, and a suite that died before its dump.
+      - name: Dump cluster diagnostics
+        if: failure() || cancelled()
+        run: |
+          dir="$E2E_ARTIFACTS/diagnostics-workflow"
+          mkdir -p "$dir"
+          free -m > "$dir/free.txt" 2>&1 || true
+          df -h > "$dir/df.txt" 2>&1 || true
+          kind get clusters > "$dir/clusters.txt" 2>&1 || true
+          kubectl get nodes -o wide > "$dir/nodes.txt" 2>&1 || true
+          kubectl describe nodes > "$dir/nodes-describe.txt" 2>&1 || true
+          kubectl get pods -A -o wide > "$dir/pods.txt" 2>&1 || true
+          kubectl get events -A --sort-by=.lastTimestamp > "$dir/events.txt" 2>&1 || true
+          # The logs of every pod outside kube-system, current and previous.
+          kubectl get pods -A --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name 2>/dev/null \
+            | grep -v '^kube-system ' | while read -r ns pod; do
+              # OLM's whole: a resolution that fails in setup is long gone
+              # from the last 500 lines.
+              tail=500
+              [ "$ns" = everest-olm ] && tail=-1
+              kubectl -n "$ns" logs "$pod" --all-containers --prefix --tail="$tail" > "$dir/logs-$ns-$pod.txt" 2>&1 || true
+              # --all-containers --previous fails, and writes nothing, when
+              # any container has no previous instance: ask each that has.
+              kubectl -n "$ns" get pod "$pod" -o jsonpath='{range .status.containerStatuses[?(@.restartCount>0)]}{.name}{"\n"}{end}' 2>/dev/null \
+                | while read -r c; do
+                    kubectl -n "$ns" logs "$pod" -c "$c" --prefix --previous --tail=2000 2>&1 || true
+                  done > "$dir/logs-$ns-$pod-previous.txt"
+            done
+
+      - name: Upload the suite's artifacts
+        if: always() && steps.e2e.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v1-to-v2-e2e-${{ inputs.name }}
+          path: |
+            ${{ env.E2E_ARTIFACTS }}
+            !${{ env.E2E_ARTIFACTS }}/bin
+          retention-days: 14
+          overwrite: true
+
+      - name: Delete the cluster
+        if: always()
+        run: kind delete cluster --name "$E2E_CLUSTER" || true

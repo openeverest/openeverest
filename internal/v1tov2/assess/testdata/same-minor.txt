@@ -1,0 +1,31 @@
+OpenEverest v1 1.17.1: Helm release everest in everest-system, revision 2, deployed.
+DB namespaces: everest.
+
+ENGINE      OPERATOR  PROVIDER                               DATABASES  BLOCKERS  WARNINGS
+postgresql  3.1.0     none                                   1          1         0
+psmdb       1.23.1    none                                   1          1         0
+pxc         1.20.0    provider-percona-xtradb-cluster 0.6.0  1          0         0
+
+Provider releases, from the index ../providers/testdata/index.json, generated 2026-12-19T05:44:50Z, for OpenEverest contract versions 2.0.0-alpha.2 to 2.0.0-alpha.2:
+  postgresql  none: no release meets every rule.
+  psmdb       none: no release meets every rule.
+  pxc         provider-percona-xtradb-cluster 0.6.0: the newest release, and it meets every rule.
+
+DATABASE           ENGINE      VERSION    CRVERSION  STATUS  PROVIDER                               BLOCKERS  WARNINGS
+everest/mig-pg     postgresql  17.11.1-3  3.1.0      ready   none                                   0         0
+everest/mig-psmdb  psmdb       7.0.43-23  1.23.1     ready   none                                   1         0
+everest/mig-pxc    pxc         8.4.8-8.1  1.20.0     ready   provider-percona-xtradb-cluster 0.6.0  0         0
+
+Engine postgresql:
+  blocker  NoProviderRelease: No release of provider-percona-postgresql can take over the postgresql databases. 0.8.0: no release has the fixes adoption needs yet: adoption must not create a postgres schema that shadows public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152). 0.7.3 to 0.1.0 (12 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-postgresql/pull/118); no release has the fixes adoption needs yet: adoption must not create a postgres schema that shadows public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152).
+           Remedy: No release of provider-percona-postgresql has the fixes adoption needs yet: adoption must not create a postgres schema that shadows public for the postgres user (https://github.com/openeverest/provider-percona-postgresql/issues/152). Wait for one, and for a version of this tool that accepts it. To migrate anyway with a release that isn't adoption-ready, pin it: provider-percona-postgresql 0.8.0 is the newest that runs on OpenEverest 2.0.0-alpha.2 (--provider postgresql=0.8.0). Adoption may fail or change the clusters. Then run assess again.
+
+Engine psmdb:
+  blocker  NoProviderRelease: No release of provider-percona-server-mongodb can take over the psmdb databases. 0.7.0: bundles the PSMDB operator 1.24.0, but v1 runs 1.23.1 in namespace everest. 0.6.2: does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-server-mongodb/pull/181). 0.6.1 to 0.2.0 (7 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-server-mongodb/pull/181); older than 0.6.2, the first release adoption works with.
+           Remedy: No release of provider-percona-server-mongodb can take over namespace everest yet: provider-percona-server-mongodb 0.7.0 bundles the PSMDB operator 1.24.0, namespace everest runs 1.23.1, no OpenEverest v1 release offers an operator provider-percona-server-mongodb 0.7.0 takes over from, and this version of the tool accepts only a provider whose operator is on the minor v1 runs. Wait for a version of this tool that accepts provider-percona-server-mongodb 0.7.0: https://github.com/openeverest/openeverest/issues/3924 tracks it. Then run assess again.
+
+Database everest/mig-psmdb:
+  blocker  ResourcesBelowProviderMinimum: provider-percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M and a storage size of at least 1G; the database has a CPU limit of 500m.
+           Remedy: In v1, raise its CPU limit to at least 600m. Then run assess again.
+
+Result: the upgrade is blocked (3 blockers, 0 warnings).

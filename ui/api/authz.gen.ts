@@ -51,7 +51,6 @@ export type ReviewOperation =
   | 'getSecret'
   | 'getSettings'
   | 'getStorageClass'
-  | 'getUserPermissions'
   | 'getWhoAmI'
   | 'listBackupClasses'
   | 'listBackupImports'
@@ -302,7 +301,6 @@ export interface ReviewParams {
     cluster?: string;
     name?: string;
   };
-  getUserPermissions: Record<string, never>;
   getWhoAmI: Record<string, never>;
   listBackupClasses: {
     cluster?: string;
@@ -619,7 +617,6 @@ export const objectParamPaths: {
   getStorageClass: {
     name: ['metadata', 'name'],
   },
-  getUserPermissions: {},
   getWhoAmI: {},
   listBackupClasses: {},
   listBackupImports: {},

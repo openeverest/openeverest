@@ -100,7 +100,7 @@ test.describe.parallel('DB cluster wizard creation', () => {
   });
 
   test.beforeEach(async ({ page }) => {
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
   });
 
   test.skip('Cluster creation with an incomplete list of DBEngines', () => {
@@ -143,9 +143,9 @@ test.describe.parallel('DB cluster wizard creation', () => {
           await page.getByTestId('toggle-button-nodes-1').click();
         });
 
-        await test.step('Back to /databases page', async () => {
+        await test.step('Back to /instances page', async () => {
           // We return to databases page to choose other db
-          await goToUrl(page, '/databases');
+          await goToUrl(page, '/instances');
 
           // In the populated-list UI we need to re-open the drawer to expose
           // the per-engine menu items captured in `dbEnginesButtons`. In the
@@ -436,7 +436,7 @@ test.describe.parallel('DB cluster wizard creation', () => {
       await cancelWizard(page);
     });
 
-    await expect(page).toHaveURL('/databases');
+    await expect(page).toHaveURL('/instances');
   });
 
   // TODO uncomment when DB Cluster PATCH is available
@@ -468,16 +468,16 @@ test.describe.parallel('DB cluster wizard creation', () => {
     await moveForward(page);
     await submitWizard(page);
 
-    await page.goto('/databases');
+    await page.goto('/instances');
     await waitForInitializingState(page, clusterName);
-    await page.goto(`/databases/${namespace}/${clusterName}/backups`);
+    await page.goto(`/instances/${namespace}/${clusterName}/backups`);
     await page.getByTestId('menu-button').click();
     await page.getByTestId('schedule-menu-item').click();
     await page.getByTestId('form-dialog-create').click();
     await expect(page.getByText('2 active schedules')).toBeVisible();
 
     // We disable PITR
-    await page.goto('/databases');
+    await page.goto('/instances');
     await waitForInitializingState(page, clusterName);
     await findDbAndClickActions(page, clusterName, 'Edit');
     await goToStep(page, 'backups');
@@ -485,7 +485,7 @@ test.describe.parallel('DB cluster wizard creation', () => {
     await goToLastAndSubmit(page);
 
     // We turn it back on to make sure nothing breaks
-    await page.goto('/databases');
+    await page.goto('/instances');
     await findDbAndClickActions(page, clusterName, 'Edit');
     await goToStep(page, 'backups');
     await setPitrEnabledStatus(page, true);

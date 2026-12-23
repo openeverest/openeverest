@@ -1,0 +1,6 @@
+Migration 7c1d…  state: adopted  (switch done 14:05 UTC, 2m0s)
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 2: 1 adopted+verified, 1 dropped
+          db-a/orders: adopted, but its Instance doesn't exist
+Rollback to v1: NOT available (adoption started for db-a/orders)
+Next:     everest-v1-to-v2 finalize
