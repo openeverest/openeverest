@@ -80,21 +80,11 @@ export const MaintenanceListDialog = ({
               key={`${action.approvalToken}-${action.description}`}
               divider
               disableGutters
-              secondaryAction={
-                approvable && (
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    disabled={!!blockedMessage}
-                    onClick={() => onReview(action)}
-                    data-testid={`maintenance-review-${action.approvalToken}`}
-                  >
-                    {Messages.dialog.review}
-                  </Button>
-                )
-              }
             >
-              <Stack direction="row" sx={{ gap: 2, alignItems: 'center' }}>
+              <Stack
+                direction="row"
+                sx={{ gap: 2, alignItems: 'center', width: '100%' }}
+              >
                 <Box sx={{ width: IMPACT_COLUMN_WIDTH, flexShrink: 0 }}>
                   <MaintenanceImpactChip severity={action.severity} />
                 </Box>
@@ -104,6 +94,18 @@ export const MaintenanceListDialog = ({
                     approvable ? action.approvalToken : Messages.dialog.noToken
                   }
                 />
+                {approvable && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    disabled={!!blockedMessage}
+                    onClick={() => onReview(action)}
+                    sx={{ flexShrink: 0 }}
+                    data-testid={`maintenance-review-${action.approvalToken}`}
+                  >
+                    {Messages.dialog.review}
+                  </Button>
+                )}
               </Stack>
             </ListItem>
           );
