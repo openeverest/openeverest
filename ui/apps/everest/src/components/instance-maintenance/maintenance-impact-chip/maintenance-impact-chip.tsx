@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Chip } from '@mui/material';
+import { Chip, ChipProps } from '@mui/material';
 import { MAINTENANCE_IMPACT_APPEARANCE } from '../instance-maintenance.constants';
 import {
   getMaintenanceImpactLabel,
@@ -21,13 +21,16 @@ import {
 
 interface MaintenanceImpactChipProps {
   severity: string;
+  variant?: ChipProps['variant'];
 }
 
 export const MaintenanceImpactChip = ({
   severity,
+  variant,
 }: MaintenanceImpactChipProps) => (
   <Chip
     size="small"
+    variant={variant}
     color={
       MAINTENANCE_IMPACT_APPEARANCE[getMaintenanceImpactLevel(severity)]
         .chipColor

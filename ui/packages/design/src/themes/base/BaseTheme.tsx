@@ -49,6 +49,9 @@ declare module '@mui/material/styles' {
     tooltips?: {
       color?: string;
       background?: string;
+      error?: string;
+      warning?: string;
+      info?: string;
     };
   }
 
@@ -206,6 +209,9 @@ const baseThemeOptions = (mode: PaletteMode): ThemeOptions => ({
           tooltips: {
             background: '#3A4151',
             color: '#FFFFFF',
+            error: '#FEA195',
+            warning: '#FFEE99',
+            info: '#8EC5FF',
           },
         }
       : {
@@ -276,6 +282,9 @@ const baseThemeOptions = (mode: PaletteMode): ThemeOptions => ({
           tooltips: {
             background: '#F0F1F4',
             color: '#2C323E',
+            error: '#B10810',
+            warning: '#654B17',
+            info: '#0E5FB5',
           },
         }),
   },
@@ -724,6 +733,20 @@ const baseThemeOptions = (mode: PaletteMode): ThemeOptions => ({
           ...(theme.palette.tooltips && {
             color: theme.palette.tooltips?.color,
             backgroundColor: theme.palette.tooltips?.background,
+            // A tooltip is dark in the light theme and light in the dark one,
+            // so the page's own status colours are unreadable on it.
+            '.MuiChip-outlinedError': {
+              color: theme.palette.tooltips.error,
+              borderColor: 'currentColor',
+            },
+            '.MuiChip-outlinedWarning': {
+              color: theme.palette.tooltips.warning,
+              borderColor: 'currentColor',
+            },
+            '.MuiChip-outlinedInfo': {
+              color: theme.palette.tooltips.info,
+              borderColor: 'currentColor',
+            },
           }),
         }),
         arrow: ({ theme }) => ({

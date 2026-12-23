@@ -44,12 +44,12 @@ export const MaintenanceTooltip = ({
     {actions.map(({ description, severity, approvalToken }) => (
       <Stack
         key={`${approvalToken}-${description}`}
-        sx={{ gap: 0.5, alignItems: 'flex-start' }}
+        sx={{ gap: 0.75, alignItems: 'flex-start' }}
       >
-        <MaintenanceImpactChip severity={severity} />
         <Typography variant="caption" component="p">
           {description}
         </Typography>
+        <MaintenanceImpactChip severity={severity} variant="outlined" />
       </Stack>
     ))}
     {canReview && (
