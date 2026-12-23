@@ -64,6 +64,7 @@ const (
 	psmdbCRD        = "perconaservermongodbs.psmdb.percona.com"
 	pgCRD           = "perconapgclusters.pgv2.percona.com"
 	pgBackupCRD     = "perconapgbackups.pgv2.percona.com"
+	psmdbBackupCRD  = "perconaservermongodbbackups.psmdb.percona.com"
 	dcCRD           = "databaseclusters.everest.percona.com"
 	dcbCRD          = "databaseclusterbackups.everest.percona.com"
 	dcrCRD          = "databaseclusterrestores.everest.percona.com"
@@ -74,7 +75,6 @@ const (
 	pspCRD          = "podschedulingpolicies.everest.percona.com"
 	instanceCRD     = "instances.core.openeverest.io"
 	backupCRD       = "backups.backup.openeverest.io"
-	importCRD       = "backupimports.backup.openeverest.io"
 	storageCRD      = "backupstorages.backup.openeverest.io"
 	destinationCRD  = "monitoringdestinations.monitoring.openeverest.io"
 	subscriptionCRD = "subscriptions.operators.coreos.com"
@@ -100,16 +100,18 @@ var scopes = map[string][]string{
 	"adopt.Database.usersSecret":       {pxcCRD, psmdbCRD},
 	"adopt.adoption.backupTo":          {backupCRD},
 	"adopt.adoption.checkConnection":   {instanceCRD},
-	"adopt.adoption.createOrReplace":   {backupCRD, importCRD},
-	"adopt.adoption.importBackups":     {importCRD},
+	"adopt.adoption.createConverted":   {backupCRD},
+	"adopt.adoption.createOrReplace":   {backupCRD},
 	"adopt.adoption.pgBackupAfter":     {pgBackupCRD},
+	"adopt.adoption.sourceMetadata":    {instanceCRD, dcCRD},
+	"adopt.adoption.v2Backup":          {pgBackupCRD},
 	"adopt.adoption.waitPITRWindow":    {instanceCRD},
-	"adopt.adoption.waitSucceeded":     {backupCRD, importCRD},
+	"adopt.adoption.waitSucceeded":     {backupCRD},
 	"adopt.backupClass":                {instanceCRD},
 	"adopt.backupStoragesPath":         {pxcCRD, psmdbCRD},
+	"adopt.backupType":                 {psmdbBackupCRD, pgBackupCRD},
 	"adopt.clusterState":               engineCRDs,
 	"adopt.instanceConditions":         {instanceCRD},
-	"adopt.listedBy":                   {backupCRD},
 	"adopt.pitrEnabledPath":            {pxcCRD},
 	"adopt.pitrStoragePath":            {pxcCRD},
 	"adopt.pitrStorages":               {instanceCRD},
@@ -117,12 +119,11 @@ var scopes = map[string][]string{
 	"adopt.pmmPath":                    engineCRDs,
 	"adopt.providerOf":                 {instanceCRD},
 	"adopt.repo1Storage":               {instanceCRD},
-	"adopt.retainedExternal":           {backupCRD},
 	"adopt.retargetPITR":               {pxcCRD},
+	"adopt.storageLocation":            {storageCRD},
 	"adopt.storagePITRStatus":          {instanceCRD},
-	"adopt.v1Backups":                  {dcbCRD},
+	"adopt.v1BackupsOf":                {dcbCRD},
 	"adopt.v1FieldOps":                 engineCRDs,
-	"adopt.v2Owner":                    {backupCRD, instanceCRD},
 	"cli.instanceReady":                {instanceCRD},
 
 	"convert/backup.ConvertInstanceBackup": {dcCRD},
@@ -184,7 +185,7 @@ var scopes = map[string][]string{
 	"prepare.readBackup":               {dcbCRD},
 
 	"rollback.databasesNotReady":         append([]string{dcCRD}, engineCRDs...),
-	"rollback.deleteImports":             {backupCRD},
+	"rollback.deleteConverted":           {backupCRD},
 	"rollback.failedPlan":                {installPlanCRD},
 	"rollback.olmNamespace.approve":      {installPlanCRD},
 	"rollback.pendingCSVs":               {csvCRD},
