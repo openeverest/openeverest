@@ -193,12 +193,12 @@ const escapeRegExp = (text: string) =>
 // A row of the overview reads "<label><value>". Some labels are kept on one
 // line with a non-breaking space, so any white space matches a space.
 const expectOverviewRow = (
-  page: Page,
+  scope: Page | Locator,
   row: string,
   label: string,
   value: string | number
 ) =>
-  expect(page.getByTestId(`${row}-overview-section-row`)).toHaveText(
+  expect(scope.getByTestId(`${row}-overview-section-row`)).toHaveText(
     new RegExp(
       `^${escapeRegExp(label).replace(/ /g, '\\s')}\\s*${escapeRegExp(String(value))}$`
     )
@@ -207,6 +207,9 @@ const expectOverviewRow = (
 // The overview and the edit dialogs read the instance back from the server, so
 // they show what was really applied, not what the wizard sent.
 const expectPresetOnOverview = async (page: Page, version: string) => {
+  const resources = page.getByTestId('resources-overview-section');
+  const proxy = page.getByTestId('proxy-overview-section');
+
   await expectOverviewRow(
     page,
     'database-version',
@@ -214,17 +217,22 @@ const expectPresetOnOverview = async (page: Page, version: string) => {
     version
   );
   await expectOverviewRow(
-    page,
+    resources,
     'number-of-nodes',
     'Number of nodes',
     ENGINE.replicas
   );
-  await expectOverviewRow(page, 'cpu', 'CPU', ENGINE.cpu);
-  await expectOverviewRow(page, 'memory', 'Memory', `${ENGINE.memoryGi} Gi`);
-  await expectOverviewRow(page, 'disk', 'Disk', `${ENGINE.diskGi} Gi`);
-  await expectOverviewRow(page, 'proxy-type', 'Proxy type', PROXY.type);
+  await expectOverviewRow(resources, 'cpu', 'CPU', ENGINE.cpu);
   await expectOverviewRow(
-    page,
+    resources,
+    'memory',
+    'Memory',
+    `${ENGINE.memoryGi} Gi`
+  );
+  await expectOverviewRow(resources, 'disk', 'Disk', `${ENGINE.diskGi} Gi`);
+  await expectOverviewRow(proxy, 'proxy-type', 'Proxy type', PROXY.type);
+  await expectOverviewRow(
+    proxy,
     'number-of-proxy-nodes',
     'Number of proxy nodes',
     PROXY.replicas
