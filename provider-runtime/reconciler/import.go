@@ -187,16 +187,25 @@ func (r *backupImportReconciler) updateErrorStatus(
 
 // dedupBackups filters out the discovered backups whose data the storage's
 // namespace already tracks: an external Backup with the same (storageRef,
-// external.path) pair, or data under the directory an Instance in the
-// namespace backs up to on the storage, or that an Instance's Backup on the
-// storage records as its status.path.
+// external.path) pair, or data under a directory an Instance backs up to on
+// the storage.
+//
+// While the Instance exists, everything under its directory is skipped. That
+// includes backups no Backup records, such as those the engine took on its
+// own and those of a Backup deleted with deletionPolicy Retain: in the bucket
+// the two look the same.
+//
+// Once the Instance is gone, its directory is still skipped as a whole as
+// long as one of its Backups is left, because a Backup records only that
+// directory in status.path and not where its own data is. The data is
+// imported when none of them are left.
 func (r *backupImportReconciler) dedupBackups(
 	ctx context.Context,
 	storage *backupv1alpha1.BackupStorage,
 	backups []*backupv1alpha1.Backup,
 ) ([]*backupv1alpha1.Backup, error) {
 	style := controller.BackupPathStyleOf(r.importer)
-	seen, instanceDirs, err := r.existingBackups(ctx, storage)
+	seen, instanceDirs, err := r.existingBackups(ctx, storage, style)
 	if err != nil {
 		return nil, err
 	}
@@ -234,11 +243,12 @@ func (r *backupImportReconciler) dedupBackups(
 // existingBackups lists the Backups already present in the storage's
 // namespace. It indexes the external ones by their (storageRef,
 // external.path) identity, and returns the directories that the Instances'
-// Backups on the storage write to, so dedupBackups can skip data that is
-// already tracked.
+// Backups on the storage write to, laid out in style, so dedupBackups can
+// skip data that is already tracked.
 func (r *backupImportReconciler) existingBackups(
 	ctx context.Context,
 	storage *backupv1alpha1.BackupStorage,
+	style backupv1alpha1.BackupPathStyle,
 ) (map[string]struct{}, []string, error) {
 	list := &backupv1alpha1.BackupList{}
 	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
@@ -252,7 +262,7 @@ func (r *backupImportReconciler) existingBackups(
 		if key := externalBackupKey(b.Spec.StorageRef.Name, b.Spec.Origin.External); key != "" {
 			index[key] = struct{}{}
 		} else if b.Spec.StorageRef.Name == storage.Name && b.Status.Path != "" {
-			instanceDirs = append(instanceDirs, b.Status.Path)
+			instanceDirs = append(instanceDirs, style.Apply(b.Status.Path))
 		}
 	}
 	return index, instanceDirs, nil
@@ -260,8 +270,9 @@ func (r *backupImportReconciler) existingBackups(
 
 // instanceBackupDirs returns the directories the Instances in the storage's
 // namespace back up to on the storage: the location each reports in
-// status.backup.storages, and the path core assigns it there in style, which
-// also covers an Instance that has not reported one yet.
+// status.backup.storages, and the path core assigns it there, which also
+// covers an Instance that has not reported one yet. Both are laid out in
+// style.
 func (r *backupImportReconciler) instanceBackupDirs(
 	ctx context.Context,
 	storage *backupv1alpha1.BackupStorage,
@@ -281,7 +292,7 @@ func (r *backupImportReconciler) instanceBackupDirs(
 		}
 		for _, s := range in.Status.Backup.Storages {
 			if s.Name == storage.Name && s.Location != "" {
-				dirs = append(dirs, s.Location)
+				dirs = append(dirs, style.Apply(s.Location))
 			}
 		}
 	}
