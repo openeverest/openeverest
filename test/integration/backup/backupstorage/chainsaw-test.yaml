@@ -5,8 +5,9 @@ metadata:
   name: backupstorage
 spec:
   description: |
-    Test BackupStorage: Accepted against the built-in s3 BackupStorageClass,
-    admission rules, immutability and the in-use protection finalizer.
+    Test BackupStorage: Accepted against the built-in s3 and gcs
+    BackupStorageClasses, admission rules, immutability and the in-use
+    protection finalizer.
   timeouts:
     apply: 10s
     assert: 30s
@@ -110,6 +111,181 @@ spec:
       catch:
         - script:
             content: kubectl get backupstorage/bs-test -n $NAMESPACE -o yaml
+        - podLogs:
+            namespace: openeverest-system
+            selector: control-plane=controller-manager
+            tail: 100
+
+    - name: create-accepted-gcs-backupstorage
+      try:
+        - apply:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: bs-test-gcs-credentials
+              type: Opaque
+              stringData:
+                GCS_SERVICE_ACCOUNT_JSON: '{"type":"service_account"}'
+        - apply:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs
+              spec:
+                backupStorageClassRef:
+                  name: gcs
+                location:
+                  objectStore:
+                    bucket: test-bucket
+                    prefix: everest/ci
+                authentication:
+                  mode: ServiceAccount
+                  credentialsSecretRef:
+                    name: bs-test-gcs-credentials
+        - assert:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs
+                finalizers:
+                  - backupstorage.backup.openeverest.io/in-use-protection
+              status:
+                "(conditions[?type == 'Accepted'])":
+                  - status: "True"
+                    reason: Accepted
+      catch:
+        - script:
+            content: kubectl get backupstorage/bs-test-gcs -n $NAMESPACE -o yaml
+        - podLogs:
+            namespace: openeverest-system
+            selector: control-plane=controller-manager
+            tail: 100
+
+    - name: gcs-rejected-by-class
+      try:
+        - apply:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: bs-test-gcs-missing-key-credentials
+              type: Opaque
+              stringData:
+                unrelated: ignored
+        - apply:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-bad-bucket
+              spec:
+                backupStorageClassRef:
+                  name: gcs
+                location:
+                  objectStore:
+                    bucket: Backups
+                authentication:
+                  mode: ServiceAccount
+                  credentialsSecretRef:
+                    name: bs-test-gcs-credentials
+        - apply:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-unknown-param
+              spec:
+                backupStorageClassRef:
+                  name: gcs
+                location:
+                  objectStore:
+                    bucket: test-bucket
+                parameters:
+                  region: us-central1
+                authentication:
+                  mode: ServiceAccount
+                  credentialsSecretRef:
+                    name: bs-test-gcs-credentials
+        - apply:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-accesskey
+              spec:
+                backupStorageClassRef:
+                  name: gcs
+                location:
+                  objectStore:
+                    bucket: test-bucket
+                authentication:
+                  mode: AccessKey
+                  credentialsSecretRef:
+                    name: bs-test-gcs-credentials
+        - apply:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-missing-key
+              spec:
+                backupStorageClassRef:
+                  name: gcs
+                location:
+                  objectStore:
+                    bucket: test-bucket
+                authentication:
+                  mode: ServiceAccount
+                  credentialsSecretRef:
+                    name: bs-test-gcs-missing-key-credentials
+        - assert:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-bad-bucket
+              status:
+                "(conditions[?type == 'Accepted'])":
+                  - status: "False"
+                    reason: InvalidLocation
+        - assert:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-unknown-param
+              status:
+                "(conditions[?type == 'Accepted'])":
+                  - status: "False"
+                    reason: InvalidParameters
+                    (contains(message, 'region')): true
+        - assert:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-accesskey
+              status:
+                "(conditions[?type == 'Accepted'])":
+                  - status: "False"
+                    reason: AuthModeUnsupported
+        - assert:
+            resource:
+              apiVersion: backup.openeverest.io/v1alpha1
+              kind: BackupStorage
+              metadata:
+                name: bs-test-gcs-missing-key
+              status:
+                "(conditions[?type == 'Accepted'])":
+                  - status: "False"
+                    reason: CredentialsNotFound
+                    (contains(message, 'GCS_SERVICE_ACCOUNT_JSON')): true
+      catch:
+        - script:
+            content: kubectl get backupstorage -n $NAMESPACE -o yaml
         - podLogs:
             namespace: openeverest-system
             selector: control-plane=controller-manager

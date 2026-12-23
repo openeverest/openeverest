@@ -22,6 +22,7 @@ import (
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	"github.com/openeverest/openeverest/v2/backupstorageclasses/gcs"
 	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
 	"github.com/openeverest/openeverest/v2/internal/controller/backup"
 )
@@ -92,6 +93,55 @@ func TestS3Validations(t *testing.T) {
 				_, err := s3.Decode(s3.Location{Bucket: tt.bucket}, params)
 				assert.Equal(t, tt.wantReason == "", err == nil, "the s3 decoder agrees: %v", err)
 			}
+		})
+	}
+}
+
+// TestGCSValidations judges BackupStorages with the generated gcs class, whose
+// validations Accept compiles against the embedded BackupStorage CRD, so a
+// storage view that drifts from BackupStorageSpec fails here. Accept and the
+// gcs decoder executors use must agree.
+func TestGCSValidations(t *testing.T) {
+	t.Parallel()
+
+	class := builtinClass(t, gcs.ClassName)
+	assert.Len(t, class.Spec.Validations, 1)
+
+	params := []byte(`{}`)
+	tests := []struct {
+		name       string
+		bucket     string
+		wantReason string
+	}{
+		{name: "valid", bucket: "team-a-backups"},
+		{name: "underscore and dots", bucket: "team_a.backups"},
+		{name: "63 characters", bucket: strings.Repeat("a", 63)},
+		{name: "64 characters", bucket: strings.Repeat("a", 64), wantReason: backupv1alpha1.ReasonInvalidLocation},
+		{name: "too short", bucket: "ab", wantReason: backupv1alpha1.ReasonInvalidLocation},
+		{name: "uppercase", bucket: "Backups", wantReason: backupv1alpha1.ReasonInvalidLocation},
+		{name: "double dot", bucket: "team..a", wantReason: backupv1alpha1.ReasonInvalidLocation},
+		{name: "starts with a dash", bucket: "-backups", wantReason: backupv1alpha1.ReasonInvalidLocation},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			verdict := backup.Accept(class, backup.AcceptInput{
+				Location:       backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: tt.bucket}},
+				Parameters:     raw(string(params)),
+				Authentication: common.Authentication{Mode: gcs.AuthModeServiceAccount, CredentialsSecretRef: &common.SecretRef{Name: "creds"}},
+				Credentials: backup.SecretContent{Found: true, Data: map[string][]byte{
+					gcs.KeyGCSServiceAccountJSON: []byte(`{"type":"service_account"}`),
+				}},
+			})
+			want := tt.wantReason
+			if want == "" {
+				want = backupv1alpha1.ReasonAccepted
+			}
+			assert.Equal(t, want, verdict.Reason, "Accept: %s", verdict.Message)
+
+			_, err := gcs.Decode(gcs.Location{Bucket: tt.bucket}, params)
+			assert.Equal(t, tt.wantReason == "", err == nil, "the gcs decoder agrees: %v", err)
 		})
 	}
 }
