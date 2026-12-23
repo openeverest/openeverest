@@ -163,6 +163,9 @@ func TestRollback(t *testing.T) {
 	tool := newTool(t)
 	require.NotEmpty(t, subscriptionCSVs(ctx, t), "v1 runs its operators through OLM")
 	migration = planFor(ctx, t, tool)
+	// v1's backup that the setup takes can trip PXC's binlog collector
+	// (#100): the first scenario's plan would find the database in error.
+	databasesStable(ctx, t)
 
 	for _, step := range rollbackFrom() {
 		scenario(ctx, t, tool, "rollback-from/"+step, func(t *testing.T) {

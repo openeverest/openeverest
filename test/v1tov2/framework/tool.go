@@ -94,9 +94,39 @@ type Result struct {
 
 // String describes the run, for failure messages.
 func (r *Result) String() string {
-	return fmt.Sprintf("everest-v1-to-v2 %s: exit status %d\nstdout:\n%s\nstderr:\n%s",
-		strings.Join(r.Args, " "), r.ExitCode, r.Stdout, r.Stderr,
+	why := ""
+	if w := r.Why(); w != "" {
+		why = "\nwhy:\n" + w
+	}
+	return fmt.Sprintf("everest-v1-to-v2 %s: exit status %d%s\nstdout:\n%s\nstderr:\n%s",
+		strings.Join(r.Args, " "), r.ExitCode, why, r.Stdout, r.Stderr,
 	)
+}
+
+// Why returns, for a run that didn't succeed, what the tool said stopped
+// it, ahead of its whole output: the blockers of the report, each after
+// its database, and the last line of its standard error, as "precondition
+// not met: ..." or "the upgrade is blocked (...)".
+func (r *Result) Why() string {
+	if r.ExitCode == 0 {
+		return ""
+	}
+	var lines []string
+	database := ""
+	for line := range strings.SplitSeq(r.Stdout, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "Database "):
+			database = strings.TrimSuffix(strings.TrimPrefix(line, "Database "), ":")
+		case strings.HasPrefix(trimmed, "blocker "):
+			lines = append(lines, "  "+database+": "+trimmed)
+		}
+	}
+	errLines := strings.Split(strings.TrimSpace(r.Stderr), "\n")
+	if last := strings.TrimSpace(errLines[len(errLines)-1]); last != "" {
+		lines = append(lines, "  "+last)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Run runs a phase of the tool with args. It returns an error only when the
