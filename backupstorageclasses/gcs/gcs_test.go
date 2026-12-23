@@ -88,6 +88,6 @@ func TestDecodeCredentials(t *testing.T) {
 
 	_, err = gcs.DecodeCredentials("AccessKey", keys)
 	require.ErrorIs(t, err, backupstorageclasses.ErrAuthModeUnsupported)
-	_, err = gcs.DecodeCredentials(gcs.AuthModeServiceAccount, map[string][]byte{})
+	_, err = gcs.DecodeCredentials(gcs.AuthModeServiceAccount, make(map[string][]byte))
 	require.ErrorIs(t, err, backupstorageclasses.ErrCredentialsMissing)
 }

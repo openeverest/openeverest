@@ -191,7 +191,7 @@ func TestAccept(t *testing.T) {
 			in.Credentials = backup.SecretContent{}
 		}), wantReason: backupv1alpha1.ReasonCredentialsNotFound},
 		{name: "gcs credentials key missing", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) {
-			in.Credentials = backup.SecretContent{Found: true, Data: map[string][]byte{}}
+			in.Credentials = backup.SecretContent{Found: true, Data: make(map[string][]byte)}
 		}), wantReason: backupv1alpha1.ReasonCredentialsNotFound},
 	}
 	for _, tt := range tests {
