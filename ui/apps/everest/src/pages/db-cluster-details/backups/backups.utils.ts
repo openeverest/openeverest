@@ -33,8 +33,8 @@ export const applySchedulesToStorages = (
 };
 
 /**
- * Removes storage entries from the instance that have no schedules
- * and no active Backup CRs referencing them.
+ * Removes storage entries from the instance that have no schedules,
+ * no active Backup CRs referencing them and PITR not enabled.
  */
 export const removeUnusedStorages = (
   storages: NonNullable<
@@ -47,5 +47,5 @@ export const removeUnusedStorages = (
     const hasBackups = activeBackups.some(
       (b) => b.spec?.storageRef?.name === storage.storageRef.name
     );
-    return hasSchedules || hasBackups;
+    return hasSchedules || hasBackups || Boolean(storage.pitr?.enabled);
   });
