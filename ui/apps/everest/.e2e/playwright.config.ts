@@ -26,6 +26,7 @@ import 'dotenv/config';
 import { instanceDetailsProject } from './pr/instance-details/project.config';
 import { settingsProject } from './pr/settings/project.config';
 import { ssoProject } from './pr/sso/project.config';
+import { offlineProject } from './pr/offline/project.config';
 import { visualProject } from './pr/visual/project.config';
 import { releaseProject } from './release/project.config';
 // import { rbacProject } from './pr/rbac/project.config';
@@ -116,6 +117,7 @@ export default defineConfig({
     ...instanceDetailsProject,
     ...settingsProject,
     ...ssoProject,
+    ...offlineProject,
     // ...rbacProject,
     ...visualProject,
     ...releaseProject,
