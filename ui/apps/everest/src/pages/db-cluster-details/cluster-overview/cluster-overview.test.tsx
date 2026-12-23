@@ -21,8 +21,9 @@ import { ClusterOverview } from './cluster-overview';
 import { FieldType } from 'components/ui-generator/ui-generator.types';
 import { Instance } from 'shared-types/api.types';
 
-const { useDbInstanceCredentials } = vi.hoisted(() => ({
+const { useDbInstanceCredentials, useOperationReview } = vi.hoisted(() => ({
   useDbInstanceCredentials: vi.fn(() => ({ data: undefined })),
+  useOperationReview: vi.fn(() => ({ canOpenForm: true })),
 }));
 
 vi.mock('hooks/api/db-instances/useCreateDbInstance', () => ({
@@ -31,6 +32,14 @@ vi.mock('hooks/api/db-instances/useCreateDbInstance', () => ({
 
 vi.mock('hooks/api/providers', () => ({
   useProviders: vi.fn(() => ({ data: undefined })),
+}));
+
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview,
+}));
+
+vi.mock('hooks/api/useClusterName', () => ({
+  useClusterName: vi.fn(() => 'main'),
 }));
 
 const { useProviders } = await import('hooks/api/providers');
@@ -105,6 +114,8 @@ function renderOverview(
 describe('ClusterOverview', () => {
   beforeEach(() => {
     useDbInstanceCredentials.mockClear();
+    useOperationReview.mockReset();
+    useOperationReview.mockReturnValue({ canOpenForm: true });
   });
 
   it('renders the database name from instance metadata', () => {
@@ -236,5 +247,96 @@ describe('ClusterOverview', () => {
       screen.queryByTestId('databaseVersion-overview-section')
     ).toBeInTheDocument();
     expect(screen.getByText('6.0.19-16')).toBeInTheDocument();
+  });
+
+  it('hides schema-driven card edit button without updateInstance permission', () => {
+    useOperationReview.mockReturnValue({ canOpenForm: false });
+    vi.mocked(useProviders).mockReturnValue({
+      data: [
+        {
+          metadata: { name: 'test-provider' },
+          spec: {
+            uiSchema: {
+              ha: {
+                sections: {
+                  databaseVersion: {
+                    label: 'Version',
+                    editable: true,
+                    components: {
+                      version: {
+                        uiType: FieldType.Text,
+                        path: 'spec.database.version',
+                        fieldParams: { label: 'Version' },
+                      },
+                    },
+                  },
+                },
+                sectionsOrder: ['databaseVersion'],
+              },
+            },
+          },
+        },
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useProviders>);
+
+    renderOverview('qa', 'mongo-db', {
+      instance: {
+        ...mockInstance,
+        spec: {
+          ...mockInstance.spec,
+          database: { version: '6.0.19-16' },
+        } as unknown as Instance['spec'],
+      },
+    });
+
+    expect(
+      screen.queryByTestId('databaseVersion-edit-button')
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows schema-driven card edit button with updateInstance permission', () => {
+    vi.mocked(useProviders).mockReturnValue({
+      data: [
+        {
+          metadata: { name: 'test-provider' },
+          spec: {
+            uiSchema: {
+              ha: {
+                sections: {
+                  databaseVersion: {
+                    label: 'Version',
+                    editable: true,
+                    components: {
+                      version: {
+                        uiType: FieldType.Text,
+                        path: 'spec.database.version',
+                        fieldParams: { label: 'Version' },
+                      },
+                    },
+                  },
+                },
+                sectionsOrder: ['databaseVersion'],
+              },
+            },
+          },
+        },
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useProviders>);
+
+    renderOverview('qa', 'mongo-db', {
+      instance: {
+        ...mockInstance,
+        spec: {
+          ...mockInstance.spec,
+          database: { version: '6.0.19-16' },
+        } as unknown as Instance['spec'],
+      },
+    });
+
+    expect(
+      screen.getByTestId('databaseVersion-edit-button')
+    ).toBeInTheDocument();
   });
 });
