@@ -416,6 +416,14 @@ in the form would otherwise survive the merge. The merge gets the same mode-appl
 form was read and rendered with: a field the edit mode hides isn't in the form, so it is neither
 replaced nor deleted.
 
+How a value converts for the API (a quantity's unit, a badge, a number) depends on those sections
+alone, so an instance that leaves out the optional `spec.topology.type` converts like any other.
+
+Which sections those are does depend on the topology. When the instance names none and its provider
+has one, that one is used. When the provider has several, nothing says which one the instance runs,
+so the overview shows its values with the first topology's sections, offers no edit and says why
+(`getPossibleTopologies`).
+
 ## Section forms
 
 A section rendered as a form of its own, outside a provider topology (today a monitoring class's
@@ -580,4 +588,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-23

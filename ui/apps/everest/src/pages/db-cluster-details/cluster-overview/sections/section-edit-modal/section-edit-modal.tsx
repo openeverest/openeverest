@@ -137,7 +137,6 @@ const SectionEditModal = ({
       formData,
       sections: editSections,
       sectionKey,
-      topology: instance?.spec?.topology?.type,
     }) as Instance['spec'];
 
     mutate(updatedInstance);
