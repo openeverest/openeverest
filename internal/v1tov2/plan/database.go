@@ -181,9 +181,9 @@ func escapePointer(field string) string {
 	return strings.NewReplacer("~", "~0", "/", "~1").Replace(field)
 }
 
-// backupPlan returns the backups adopt takes of db and imports, nil for
-// none. adopt imports the v1 backups of db from the storages of its
-// successful backups, and from those prepare may take one to, among the
+// backupPlan returns the backups adopt takes of db and converts, nil for
+// none. adopt converts the v1 backups of db in the storages of its
+// successful backups, and in those prepare may take one to, among the
 // storages the migration converts.
 func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []inventory.DatabaseClusterBackup,
 	namespaceStorages, converted []string,
@@ -196,16 +196,16 @@ func backupPlan(db *inventory.Database, inst *corev1alpha1.Instance, backups []i
 	}
 	for _, b := range backups {
 		if b.Namespace == db.Namespace && b.Database == db.Name && b.State == "Succeeded" && b.BackupStorageName != "" {
-			bp.Imports = append(bp.Imports, b.BackupStorageName)
+			bp.Converts = append(bp.Converts, b.BackupStorageName)
 		}
 	}
-	bp.Imports = append(bp.Imports, db.BackupTargets(namespaceStorages)...)
-	bp.Imports = slices.DeleteFunc(bp.Imports, func(s string) bool { return !slices.Contains(converted, s) })
-	if len(bp.Storages)+len(bp.Imports) == 0 {
+	bp.Converts = append(bp.Converts, db.BackupTargets(namespaceStorages)...)
+	bp.Converts = slices.DeleteFunc(bp.Converts, func(s string) bool { return !slices.Contains(converted, s) })
+	if len(bp.Storages)+len(bp.Converts) == 0 {
 		return nil
 	}
-	slices.Sort(bp.Imports)
-	bp.Imports = slices.Compact(bp.Imports)
+	slices.Sort(bp.Converts)
+	bp.Converts = slices.Compact(bp.Converts)
 	return bp
 }
 

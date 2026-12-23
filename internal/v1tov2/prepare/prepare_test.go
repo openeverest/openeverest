@@ -77,7 +77,7 @@ func TestCheckBackupsImportable(t *testing.T) {
 	for _, db := range inv.Databases {
 		dp := planfile.DatabasePlan{Namespace: db.Namespace, Name: db.Name}
 		if db.Name == "mig-pg" {
-			dp.Backup = &planfile.BackupPlan{Imports: []string{"mig-s3"}}
+			dp.Backup = &planfile.BackupPlan{Converts: []string{"mig-s3"}}
 		}
 		plan.Databases = append(plan.Databases, dp)
 	}
@@ -86,11 +86,11 @@ func TestCheckBackupsImportable(t *testing.T) {
 	require.NoError(t, err)
 	for _, chk := range checks {
 		if chk.Name == "mig-pg" {
-			assert.Equal(t, "mig-s3", chk.Storage, "a storage adopt imports from")
+			assert.Equal(t, "mig-s3", chk.Storage, "a storage whose backups adopt converts")
 			continue
 		}
-		assert.Empty(t, chk.Storage, "%s: adopt wouldn't import a backup to mig-s3", chk.Key())
-		assert.Equal(t, "its storage mig-s3 isn't one v2 imports backups from", chk.NoStorage)
+		assert.Empty(t, chk.Storage, "%s: adopt wouldn't convert a backup to mig-s3", chk.Key())
+		assert.Equal(t, "its storage mig-s3 isn't one whose backups adopt converts to v2", chk.NoStorage)
 	}
 }
 

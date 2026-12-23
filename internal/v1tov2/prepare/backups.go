@@ -72,8 +72,8 @@ type v1Backup struct {
 // backup, whether it is newer than maxAge, and the storage a backup can be
 // taken to: that of its first enabled schedule, else of PITR, else of its
 // latest backup, else the namespace's only BackupStorage. With a plan, only
-// a storage adopt imports the database's backups from qualifies, so that
-// the backup prepare takes is in v2.
+// a storage whose v1 backups of the database adopt converts qualifies, so
+// that the backup prepare takes is in v2.
 func CheckBackups(ctx context.Context, c client.Reader, inv *inventory.Inventory, plan *planfile.Plan, maxAge time.Duration,
 	now time.Time,
 ) ([]BackupCheck, error) {
@@ -101,7 +101,7 @@ func CheckBackups(ctx context.Context, c client.Reader, inv *inventory.Inventory
 			chk.Latest, chk.CompletedAt = last.name, last.completed
 			chk.Recent = now.Sub(*last.completed) <= maxAge
 		}
-		chk.Storage, chk.NoStorage = storageOf(&db, last, inv.BackupStoragesOf(db.Namespace), importsOf(plan, db.Key()))
+		chk.Storage, chk.NoStorage = storageOf(&db, last, inv.BackupStoragesOf(db.Namespace), convertsOf(plan, db.Key()))
 		out = append(out, chk)
 	}
 	return out, nil
@@ -128,9 +128,9 @@ func TakenBackups(ctx context.Context, c client.Reader, namespaces []string, mig
 	return out, nil
 }
 
-// importsOf returns the storages adopt imports the backups of the database
-// key from, nil without a plan.
-func importsOf(plan *planfile.Plan, key string) []string {
+// convertsOf returns the storages whose v1 backups of the database key
+// adopt converts, nil without a plan.
+func convertsOf(plan *planfile.Plan, key string) []string {
 	if plan == nil {
 		return nil
 	}
@@ -139,7 +139,7 @@ func importsOf(plan *planfile.Plan, key string) []string {
 			if d.Backup == nil {
 				return []string{}
 			}
-			return d.Backup.Imports
+			return d.Backup.Converts
 		}
 	}
 	return []string{}
@@ -160,8 +160,8 @@ func readBackup(u *unstructured.Unstructured) v1Backup {
 
 // storageOf returns the storage to take a backup of db to, or why there
 // is none: the first of its storages, its latest backup's and its
-// namespace's that adopt imports from, every one without imports.
-func storageOf(db *inventory.Database, last *v1Backup, namespace, imports []string) (string, string) {
+// namespace's whose backups adopt converts, every one without converts.
+func storageOf(db *inventory.Database, last *v1Backup, namespace, converts []string) (string, string) {
 	candidates := db.BackupTargets(namespace)
 	if last != nil && last.storage != "" {
 		// Before the namespace's only storage, which is last.
@@ -172,13 +172,13 @@ func storageOf(db *inventory.Database, last *v1Backup, namespace, imports []stri
 		candidates = slices.Insert(candidates, at, last.storage)
 	}
 	for _, s := range candidates {
-		if imports == nil || slices.Contains(imports, s) {
+		if converts == nil || slices.Contains(converts, s) {
 			return s, ""
 		}
 	}
 	switch {
 	case len(candidates) > 0:
-		return "", fmt.Sprintf("its storage %s isn't one v2 imports backups from", candidates[0])
+		return "", fmt.Sprintf("its storage %s isn't one whose backups adopt converts to v2", candidates[0])
 	case len(namespace) == 0:
 		return "", "its namespace has no BackupStorage"
 	default:

@@ -304,6 +304,7 @@ func assertSwitched(t *testing.T, f *fixture) {
 	assert.Equal(t, map[string][]string{
 		"DatabaseCluster/db1":               {"everest.percona.com/upstream-cluster-cleanup", "foregroundDeletion"},
 		"BackupStorage/s3":                  {"everest.percona.com/other"},
+		"DatabaseClusterBackup/db1-b1":      {"everest.percona.com/dbb-storage-protection"},
 		"PerconaServerMongoDBBackup/db1-b1": {"percona.com/delete-backup"},
 	}, finalizers,
 	)

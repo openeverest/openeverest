@@ -44,6 +44,11 @@ const (
 	// InitImagePinAnnotation marks a Percona custom resource whose init
 	// image switch pinned, with the pin as JSON.
 	InitImagePinAnnotation = annotationPrefix + "init-image-pin"
+	// V1BackupLabel marks a Backup adopt converted from a v1
+	// DatabaseClusterBackup, with the DatabaseClusterBackup's name, and
+	// V1BackupUIDAnnotation with its UID.
+	V1BackupLabel         = annotationPrefix + "v1-backup"
+	V1BackupUIDAnnotation = annotationPrefix + "v1-backup-uid"
 	// AdoptedFromUIDAnnotation marks an Instance with the UID of the
 	// DatabaseCluster it adopts. It is the converter's key, which plan
 	// writes: one key, in one place.
