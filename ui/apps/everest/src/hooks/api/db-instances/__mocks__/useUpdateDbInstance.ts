@@ -16,6 +16,7 @@ export const updateDbInstance = async () => ({});
 
 export const useUpdateDbInstanceWithConflictRetry = () => ({
   mutate: () => undefined,
-  mutateAsync: async () => ({}),
   isPending: false,
+  error: null,
+  reset: () => undefined,
 });

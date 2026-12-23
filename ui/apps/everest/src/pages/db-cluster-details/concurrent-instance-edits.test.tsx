@@ -1,0 +1,446 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { useContext, type ReactNode } from 'react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from '@tanstack/react-query';
+import { AxiosError, AxiosHeaders } from 'axios';
+import { api } from 'api/api';
+import { getDbInstanceFn } from 'api/instanceApi';
+import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
+import {
+  RetentionDurationUnit,
+  RetentionType,
+} from 'components/schedule-form-dialog/schedule-form/schedule-form.constants';
+import {
+  AmPM,
+  TimeValue,
+} from 'components/time-selection/time-selection.types';
+import {
+  FieldType,
+  FormMode,
+  type Section,
+} from 'components/ui-generator/ui-generator.types';
+import { preprocessSchema } from 'components/ui-generator/utils/preprocess/preprocess-schema';
+import { getDbInstanceQueryKey } from 'hooks/api/db-instances/useDbInstance';
+import { Messages } from 'hooks/api/db-instances/useUpdateDbInstance.messages';
+import type { Instance } from 'shared-types/api.types';
+import { TestWrapper } from 'utils/test';
+import { ScheduleModalContext } from './backups/backups.context';
+import { ScheduledBackupModal } from './backups/scheduled-backup-modal';
+import { StoragePitrToggle } from './backups/storages-list/storage-pitr-toggle';
+import { SectionEditModal } from './cluster-overview/sections/section-edit-modal';
+
+const { enqueueSnackbar } = vi.hoisted(() => ({ enqueueSnackbar: vi.fn() }));
+
+vi.mock('notistack', () => ({ enqueueSnackbar }));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  isOperationReviewAvailable: () => true,
+  useOperationReview: () => ({ isAllowed: true, isLoading: false }),
+}));
+vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
+  useStorageClassesList: () => ({ data: undefined }),
+}));
+vi.mock('hooks/api/backups/useBackups', () => {
+  const backups = { data: [] };
+  return { useBackupsList: () => backups };
+});
+vi.mock('hooks/api/backup-classes/useBackupClasses', () => {
+  const backupClass = {
+    metadata: { name: 'psmdb-managed' },
+    spec: { providerManaged: { supportsPITR: true } },
+  };
+  const classes = { data: [backupClass] };
+  const schema = {
+    sections: {
+      pitr: {
+        components: {
+          interval: {
+            uiType: 'number',
+            path: 'parameters.interval',
+            fieldParams: { label: 'Upload interval' },
+          },
+        },
+      },
+    },
+  };
+  return {
+    useActiveBackupClass: () => backupClass,
+    useBackupClassesList: () => classes,
+    useBackupClassUiSchema: () => schema,
+  };
+});
+// Submits the schedule form with a new hour and the rest as it was opened.
+vi.mock('components/schedule-form-dialog/schedule-form-dialog', () => ({
+  ScheduleFormDialog: () => {
+    const { handleSubmit } = useContext(ScheduleFormDialogContext);
+    return (
+      <button
+        onClick={() =>
+          handleSubmit({
+            scheduleName: 'daily',
+            backupClassName: 'psmdb-managed',
+            storageLocation: 's1',
+            retentionType: RetentionType.keepAll,
+            retentionCopies: '7',
+            retentionDurationValue: '7',
+            retentionDurationUnit: RetentionDurationUnit.days,
+            selectedTime: TimeValue.days,
+            minute: 0,
+            hour: 5,
+            amPm: AmPM.AM,
+          })
+        }
+      >
+        Save schedule
+      </button>
+    );
+  },
+}));
+
+const openedInstance = (): Instance => ({
+  metadata: { name: 'orders', namespace: 'dev', resourceVersion: '1' },
+  spec: {
+    providerRef: { name: 'percona-server-mongodb' },
+    topology: { type: 'replicaSet' },
+    components: {
+      engine: { replicas: 3, resources: { limits: { cpu: '1' } } },
+    },
+    backup: {
+      enabled: true,
+      classRef: { name: 'psmdb-managed' },
+      storages: [
+        {
+          storageRef: { name: 's1' },
+          schedules: [{ name: 'daily', cron: '0 2 * * *', enabled: true }],
+          pitr: { enabled: false },
+        },
+      ],
+    },
+  },
+});
+
+// Stands in for the API server: refuses an update made from an older
+// resourceVersion with 409.
+let stored: Instance;
+
+const changeOnServer = (change: (instance: Instance) => void) => {
+  const next = structuredClone(stored);
+  change(next);
+  next.metadata = {
+    ...next.metadata,
+    resourceVersion: String(Number(stored.metadata?.resourceVersion) + 1),
+  };
+  stored = next;
+};
+
+const putRequests = vi.fn();
+const originalAdapter = api.defaults.adapter;
+
+beforeEach(() => {
+  stored = openedInstance();
+  putRequests.mockClear();
+  enqueueSnackbar.mockClear();
+  api.defaults.adapter = async (config) => {
+    const respond = (status: number) => ({
+      data: structuredClone(stored),
+      status,
+      statusText: '',
+      headers: new AxiosHeaders(),
+      config,
+    });
+    if (config.method === 'put') {
+      const sent: Instance = JSON.parse(config.data);
+      putRequests(sent);
+      if (sent.metadata?.resourceVersion !== stored.metadata?.resourceVersion) {
+        throw new AxiosError(
+          'Conflict',
+          AxiosError.ERR_BAD_REQUEST,
+          config,
+          undefined,
+          respond(409)
+        );
+      }
+      changeOnServer((instance) => {
+        instance.spec = sent.spec;
+      });
+    }
+    return respond(200);
+  };
+});
+
+afterEach(() => {
+  api.defaults.adapter = originalAdapter;
+});
+
+const renderPage = async (
+  renderContent: (instance: Instance) => ReactNode
+): Promise<{ poll: () => Promise<void> }> => {
+  const queryClient = new QueryClient();
+  const Page = () => {
+    const { data } = useQuery({
+      queryKey: getDbInstanceQueryKey('dev', 'orders', 'main'),
+      queryFn: () => getDbInstanceFn('main', 'dev', 'orders'),
+    });
+    return data ? renderContent(data) : null;
+  };
+  render(
+    <TestWrapper>
+      <QueryClientProvider client={queryClient}>
+        <Page />
+      </QueryClientProvider>
+    </TestWrapper>
+  );
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  return { poll: () => act(() => queryClient.refetchQueries()) };
+};
+
+const expectRefused = async () => {
+  await waitFor(() =>
+    expect(enqueueSnackbar).toHaveBeenCalledWith(Messages.conflict, {
+      variant: 'error',
+    })
+  );
+};
+
+const getEngine = () => stored.spec?.components?.engine;
+const getStorage = () => stored.spec?.backup?.storages?.[0];
+
+describe('editing an instance somebody else changes', () => {
+  const inBackups = (instance: Instance, children: ReactNode) => (
+    <ScheduleModalContext.Provider
+      value={{
+        instance,
+        mode: FormMode.Edit,
+        setMode: vi.fn(),
+        openScheduleModal: true,
+        setOpenScheduleModal: vi.fn(),
+        selectedScheduleName: 'daily',
+        setSelectedScheduleName: vi.fn(),
+        openOnDemandModal: false,
+        setOpenOnDemandModal: vi.fn(),
+      }}
+    >
+      {children}
+    </ScheduleModalContext.Provider>
+  );
+
+  describe('PITR', () => {
+    const renderPitr = () =>
+      renderPage((instance) =>
+        inBackups(
+          instance,
+          instance.spec?.backup?.storages?.map((storage) => (
+            <StoragePitrToggle
+              key={storage.storageRef.name}
+              storage={storage}
+            />
+          ))
+        )
+      );
+
+    it('turns on without reverting replicas scaled in the meantime', async () => {
+      await renderPitr();
+      changeOnServer((instance) => {
+        instance.spec!.components!.engine.replicas = 5;
+      });
+
+      fireEvent.click(screen.getByRole('switch'));
+
+      await waitFor(() => expect(getStorage()?.pitr?.enabled).toBe(true));
+      expect(getEngine()?.replicas).toBe(5);
+      expect(putRequests).toHaveBeenCalledTimes(2);
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+    });
+
+    it('is not saved over a schedule changed in the meantime', async () => {
+      await renderPitr();
+      changeOnServer((instance) => {
+        instance.spec!.backup!.storages![0].schedules![0].cron = '0 9 * * *';
+      });
+
+      fireEvent.click(screen.getByRole('switch'));
+
+      await expectRefused();
+      expect(getStorage()?.schedules?.[0].cron).toBe('0 9 * * *');
+      expect(getStorage()?.pitr?.enabled).toBe(false);
+    });
+
+    it('does not save parameters over ones the open form never showed', async () => {
+      changeOnServer((instance) => {
+        instance.spec!.backup!.storages![0].pitr = { enabled: true };
+      });
+      const { poll } = await renderPitr();
+      fireEvent.click(screen.getByTestId('edit-editable-item-button-s1'));
+      changeOnServer((instance) => {
+        Object.assign(instance.spec!.backup!.storages![0].pitr!, {
+          parameters: { interval: 30 },
+        });
+      });
+      await poll();
+
+      fireEvent.change(await screen.findByLabelText('Upload interval'), {
+        target: { value: '60' },
+      });
+      const save = screen.getByTestId('form-dialog-save');
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+
+      await expectRefused();
+      expect(getStorage()?.pitr?.parameters).toEqual({ interval: 30 });
+    });
+  });
+
+  it('does not save a schedule over a retention the open form never showed', async () => {
+    const { poll } = await renderPage((instance) =>
+      inBackups(instance, <ScheduledBackupModal />)
+    );
+    const retention = { type: 'count' as const, count: 3 };
+    changeOnServer((instance) => {
+      instance.spec!.backup!.storages![0].schedules![0].retention = retention;
+    });
+    await poll();
+
+    fireEvent.click(screen.getByText('Save schedule'));
+
+    await expectRefused();
+    expect(getStorage()?.schedules?.[0]).toMatchObject({
+      cron: '0 2 * * *',
+      retention,
+    });
+  });
+
+  describe('section form', () => {
+    const REPLICAS = 'spec.components.engine.replicas';
+    const CPU = 'spec.components.engine.resources.limits.cpu';
+    const sections: Record<string, Section> = {
+      resources: {
+        label: 'Resources',
+        components: {
+          replicas: {
+            uiType: FieldType.Number,
+            path: REPLICAS,
+            fieldParams: { label: 'Replicas' },
+          },
+          cpu: {
+            uiType: FieldType.Quantity,
+            path: CPU,
+            fieldParams: { label: 'CPU' },
+          },
+        },
+      },
+    };
+    const onClose = vi.fn();
+
+    const saveCpu = async (value: string) => {
+      fireEvent.change(screen.getByLabelText('CPU'), { target: { value } });
+      const save = screen.getByTestId('form-dialog-save');
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+    };
+
+    const renderSection = (formSections = sections) =>
+      renderPage((instance) => (
+        <SectionEditModal
+          sectionKey="resources"
+          sections={formSections}
+          instance={instance}
+          provider={{ spec: {} }}
+          namespace="dev"
+          onClose={onClose}
+          onSuccess={vi.fn()}
+        />
+      ));
+
+    beforeEach(() => onClose.mockClear());
+
+    it.each([
+      ['before the page has polled it', false],
+      ['after the page has polled it', true],
+    ])(
+      'writes only the changed field, keeping replicas scaled %s',
+      async (_case, polled) => {
+        const { poll } = await renderSection();
+        changeOnServer((instance) => {
+          instance.spec!.components!.engine.replicas = 5;
+        });
+        if (polled) await poll();
+        expect(screen.getByLabelText('Replicas')).toHaveValue(3);
+
+        await saveCpu('2');
+
+        await waitFor(() => expect(onClose).toHaveBeenCalled());
+        expect(getEngine()).toEqual({
+          replicas: 5,
+          resources: { limits: { cpu: '2' } },
+        });
+      }
+    );
+
+    it('leaves alone a field that writes two paths holding different values', async () => {
+      const { replicaSet } = preprocessSchema({
+        replicaSet: {
+          sections: {
+            resources: {
+              components: {
+                ...sections.resources.components,
+                replicas: {
+                  uiType: FieldType.Number,
+                  path: [REPLICAS, 'spec.components.proxy.replicas'],
+                  fieldParams: { label: 'Replicas' },
+                },
+              },
+            },
+          },
+        },
+      });
+      changeOnServer((instance) => {
+        instance.spec!.components!.proxy = { replicas: 2 };
+      });
+      await renderSection(replicaSet.sections);
+
+      await saveCpu('2');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(getEngine()?.replicas).toBe(3);
+      expect(stored.spec?.components?.proxy.replicas).toBe(2);
+    });
+
+    it('stays open and saves nothing when the same field was changed', async () => {
+      const { poll } = await renderSection();
+      changeOnServer((instance) => {
+        Object.assign(instance.spec!.components!.engine, {
+          resources: { limits: { cpu: '4' } },
+        });
+      });
+      await poll();
+
+      await saveCpu('2');
+
+      await expectRefused();
+      expect(getEngine()?.resources).toEqual({ limits: { cpu: '4' } });
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+});

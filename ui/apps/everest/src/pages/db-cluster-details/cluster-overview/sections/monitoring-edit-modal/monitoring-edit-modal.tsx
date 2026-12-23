@@ -39,10 +39,12 @@ const MONITORING_AUTHORIZATION_FIELD_ALIASES = {
 // Adds and removes the Instance's monitoring destinations with the wizard's
 // picker; the Instance is updated with a conflict retry.
 export const MonitoringEditModal = ({
-  instance,
+  instance: currentInstance,
   namespace,
   onClose,
 }: MonitoringEditModalProps) => {
+  // The page keeps polling, while the picker keeps the entries it opened with.
+  const [instance] = useState(currentInstance);
   const provider = instance.spec?.providerRef.name ?? '';
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
@@ -115,7 +117,7 @@ export const MonitoringEditModal = ({
             instanceForms={instanceForms}
           />
           <DisruptionNotice
-            instance={instance}
+            instance={currentInstance}
             namespace={namespace}
             instanceForms={instanceForms}
           />

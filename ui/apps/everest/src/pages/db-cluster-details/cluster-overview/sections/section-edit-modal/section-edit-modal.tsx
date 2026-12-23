@@ -22,10 +22,7 @@ import { extractInstanceValues } from 'components/ui-generator/utils/default-val
 import { withEmptyFormValues } from 'components/ui-generator/utils/field-codecs';
 import { applyModeOverrides } from 'components/ui-generator/utils/preprocess/apply-mode-overrides';
 import { mergeSectionEdit } from 'components/ui-generator/utils/postprocess/merge-section-edit';
-import {
-  deepClone,
-  deepMerge,
-} from 'components/ui-generator/utils/object-path/object-path';
+import { deepMerge } from 'components/ui-generator/utils/object-path/object-path';
 import {
   extractBadgeMappingsFromSections,
   stripBadgesFromData,
@@ -34,6 +31,7 @@ import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/use
 import { useStorageClassesList } from 'hooks/api/storage-classes/useStorageClasses';
 import { useClusterName } from 'hooks/api/useClusterName';
 import type { Instance } from 'shared-types/api.types';
+import { rebaseEdits } from 'utils/rebase-edits/rebase-edits';
 import { widgetRegistry } from 'pages/database-form/widget-registry';
 import { buildSectionTargetFieldMap } from 'components/ui-generator/utils/component-renderer';
 import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
@@ -44,12 +42,14 @@ import { Messages } from './section-edit-modal.messages';
 const SectionEditModal = ({
   sectionKey,
   sections,
-  instance,
+  instance: currentInstance,
   provider,
   namespace,
   onClose,
   onSuccess,
 }: SectionEditModalProps) => {
+  // The page keeps polling, while the fields keep the values they opened with.
+  const [instance] = useState(currentInstance);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
   const clusterName = useClusterName();
@@ -125,21 +125,30 @@ const SectionEditModal = ({
     suppressForbiddenNotifications: true,
   });
 
+  // Written with the sections the form was read and rendered with: a field
+  // this mode hides isn't in the form, so it must not be rewritten.
+  const withFormData = (formData: Record<string, unknown>): Instance => ({
+    ...instance,
+    spec: mergeSectionEdit({
+      spec: instance.spec as unknown as Record<string, unknown>,
+      formData,
+      sections: editSections,
+      sectionKey,
+    }) as Instance['spec'],
+  });
+
   const handleSubmit = (formData: Record<string, unknown>) => {
     setSubmitting(true);
     setSubmissionError(undefined);
 
-    const updatedInstance = deepClone(instance) as Instance;
-    // Written with the sections the form was read and rendered with: a field
-    // this mode hides isn't in the form, so it must not be rewritten.
-    updatedInstance.spec = mergeSectionEdit({
-      spec: updatedInstance.spec as unknown as Record<string, unknown>,
-      formData,
-      sections: editSections,
-      sectionKey,
-    }) as Instance['spec'];
-
-    mutate(updatedInstance);
+    // The form writes every field of the section, some of them not as they are
+    // stored, so what the user left alone is told by the form as it opened.
+    const { rebased } = rebaseEdits({
+      base: withFormData(defaultValues),
+      edited: withFormData(formData),
+      latest: instance,
+    });
+    mutate(rebased);
   };
 
   return (

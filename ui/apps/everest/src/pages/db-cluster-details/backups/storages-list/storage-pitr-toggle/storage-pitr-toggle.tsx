@@ -45,7 +45,9 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
     setParameters,
   } = useStoragePitr(storage);
   const [confirmingDisable, setConfirmingDisable] = useState(false);
-  const [configuring, setConfiguring] = useState(false);
+  // Kept from the moment the form opens: the page keeps polling, and the
+  // parameters must be saved against the Instance the form shows.
+  const [saveConfig, setSaveConfig] = useState<typeof setParameters>();
 
   if (!visible) {
     return null;
@@ -85,7 +87,7 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
         toggleReason={reason}
         showConfig={showConfig}
         configDisabled={configDisabled}
-        onConfigClick={() => setConfiguring(true)}
+        onConfigClick={() => setSaveConfig(() => setParameters)}
         caption={caption}
       />
 
@@ -104,7 +106,7 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
         {Messages.disable.body(storageName)}
       </ConfirmDialog>
 
-      {configuring && (
+      {saveConfig && (
         <PitrConfigModal
           open
           storageName={storageName}
@@ -112,10 +114,10 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
           currentParameters={currentParameters}
           submitting={isPending}
           namespace={namespace}
-          onClose={() => setConfiguring(false)}
+          onClose={() => setSaveConfig(undefined)}
           onSubmit={(parameters) => {
-            setParameters(parameters);
-            setConfiguring(false);
+            saveConfig(parameters);
+            setSaveConfig(undefined);
           }}
         />
       )}
