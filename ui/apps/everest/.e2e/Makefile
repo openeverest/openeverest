@@ -84,6 +84,7 @@ test:
 	export EVEREST_LOCATION_SECRET_KEY="seaweedfsadmin" ;\
 	export EVEREST_LOCATION_REGION="us-east-1" ;\
 	export EVEREST_LOCATION_URL="https://seaweedfs.seaweedfs.svc.cluster.local" ;\
+	node ../setup-e2e-rbac-user.js ;\
 	projects=$$(echo $(PROJECT) | tr ',' ' ') ;\
 	cmd_proj="" ;\
 	for project in $${projects} ; do \

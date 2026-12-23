@@ -194,11 +194,16 @@ const escapeRegExp = (text: string) =>
 // line with a non-breaking space, so any white space matches a space.
 const expectOverviewRow = (
   page: Page,
+  section: string,
   row: string,
   label: string,
   value: string | number
 ) =>
-  expect(page.getByTestId(`${row}-overview-section-row`)).toHaveText(
+  expect(
+    page
+      .getByTestId(`${section}-overview-section`)
+      .getByTestId(`${row}-overview-section-row`)
+  ).toHaveText(
     new RegExp(
       `^${escapeRegExp(label).replace(/ /g, '\\s')}\\s*${escapeRegExp(String(value))}$`
     )
@@ -209,22 +214,43 @@ const expectOverviewRow = (
 const expectPresetOnOverview = async (page: Page, version: string) => {
   await expectOverviewRow(
     page,
+    'databaseVersion',
     'database-version',
     'Database Version',
     version
   );
   await expectOverviewRow(
     page,
+    'resources',
     'number-of-nodes',
     'Number of nodes',
     ENGINE.replicas
   );
-  await expectOverviewRow(page, 'cpu', 'CPU', ENGINE.cpu);
-  await expectOverviewRow(page, 'memory', 'Memory', `${ENGINE.memoryGi} Gi`);
-  await expectOverviewRow(page, 'disk', 'Disk', `${ENGINE.diskGi} Gi`);
-  await expectOverviewRow(page, 'proxy-type', 'Proxy type', PROXY.type);
+  await expectOverviewRow(page, 'resources', 'cpu', 'CPU', ENGINE.cpu);
   await expectOverviewRow(
     page,
+    'resources',
+    'memory',
+    'Memory',
+    `${ENGINE.memoryGi} Gi`
+  );
+  await expectOverviewRow(
+    page,
+    'resources',
+    'disk',
+    'Disk',
+    `${ENGINE.diskGi} Gi`
+  );
+  await expectOverviewRow(
+    page,
+    'proxy',
+    'proxy-type',
+    'Proxy type',
+    PROXY.type
+  );
+  await expectOverviewRow(
+    page,
+    'proxy',
     'number-of-proxy-nodes',
     'Number of proxy nodes',
     PROXY.replicas
@@ -498,9 +524,10 @@ test.describe('Instance presets', { tag: '@release' }, () => {
       await expect(
         page.getByTestId('schedules-overview-section')
       ).toContainText(SCHEDULE_TEXT);
-      await expectOverviewRow(page, 'pitr-status', 'Status', 'Enabled');
+      await expectOverviewRow(page, 'pitr', 'pitr-status', 'Status', 'Enabled');
       await expectOverviewRow(
         page,
+        'pitr',
         'backup-storage',
         'Backup storage',
         backupStorage
@@ -602,7 +629,13 @@ test.describe('Instance presets', { tag: '@release' }, () => {
       await expect(
         page.getByTestId('schedules-overview-section')
       ).toContainText('0 active schedules');
-      await expectOverviewRow(page, 'pitr-status', 'Status', 'Disabled');
+      await expectOverviewRow(
+        page,
+        'pitr',
+        'pitr-status',
+        'Status',
+        'Disabled'
+      );
       await expectPresetInEditDialogs(page);
     });
   });
