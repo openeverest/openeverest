@@ -51,10 +51,10 @@ export const MaintenancePendingReason = {
 export type MaintenanceCondition = Pick<
   InstanceCondition,
   'type' | 'status' | 'reason' | 'message'
-> & { lastTransitionTime?: string };
+> & { lastTransitionTime?: string; observedGeneration?: number };
 
 export type InstanceMaintenanceSource = InstanceStatusSource & {
-  spec?: { maintenance?: MaintenanceSpec };
+  spec?: Pick<Instance['spec'], 'maintenance' | 'lifecycle'>;
   status?: {
     conditions?: MaintenanceCondition[];
     pendingMaintenance?: PendingMaintenanceAction[];
@@ -89,6 +89,7 @@ export interface InstanceMaintenance {
 export type MaintenanceApprovalBlock =
   | 'maintenanceStarting'
   | 'maintenanceFailed'
+  | 'instanceNotRunning'
   | 'changesInProgress';
 
 // How to re-arm the retries of a failed action. Hidden behind one hook until

@@ -31,7 +31,6 @@ import { Messages } from '../../instance-maintenance.messages';
 import { MaintenanceImpactChip } from '../../maintenance-impact-chip/maintenance-impact-chip';
 
 interface MaintenanceListDialogProps {
-  isOpen: boolean;
   closeModal: () => void;
   instanceName: string;
   namespace: string;
@@ -45,7 +44,6 @@ const IMPACT_COLUMN_WIDTH = 120;
 
 // Kept in the provider's order: a provider may sequence its steps.
 export const MaintenanceListDialog = ({
-  isOpen,
   closeModal,
   instanceName,
   namespace,
@@ -54,7 +52,7 @@ export const MaintenanceListDialog = ({
   onReview,
 }: MaintenanceListDialogProps) => (
   <Dialog
-    open={isOpen}
+    open
     onClose={closeModal}
     maxWidth="sm"
     fullWidth

@@ -88,47 +88,42 @@ export const MaintenanceIndicator = ({
   const maintenance = getInstanceMaintenance(instance);
   const content = getContent(maintenance);
 
-  if (!content) {
-    return null;
-  }
-
   const handleClick = (event: MouseEvent) => {
     // The chip also sits in a table row that navigates when clicked.
     event.stopPropagation();
     open();
   };
 
+  // The dialog doesn't depend on the chip: approving is what makes it go.
   return (
     <>
-      <Tooltip
-        arrow
-        placement="right"
-        // The chip keeps its own name; the tooltip only describes it.
-        describeChild
-        title={
-          <MaintenanceTooltip
-            title={content.title}
-            pendingSince={formatPendingSince(maintenance.pendingSince)}
-            actions={content.actions}
-            canReview={canReview}
+      {content && (
+        <Tooltip
+          arrow
+          placement="right"
+          // The chip keeps its own name; the tooltip only describes it.
+          describeChild
+          title={
+            <MaintenanceTooltip
+              title={content.title}
+              pendingSince={formatPendingSince(maintenance.pendingSince)}
+              actions={content.actions}
+              canReview={canReview}
+            />
+          }
+        >
+          <Chip
+            size="small"
+            color={MAINTENANCE_STATE_COLOR[content.state]}
+            icon={<BuildOutlinedIcon />}
+            label={content.label}
+            onClick={canReview ? handleClick : undefined}
+            data-testid={`${dataTestId ? `${dataTestId}-` : ''}maintenance-indicator`}
           />
-        }
-      >
-        <Chip
-          size="small"
-          color={MAINTENANCE_STATE_COLOR[content.state]}
-          icon={<BuildOutlinedIcon />}
-          label={content.label}
-          onClick={canReview ? handleClick : undefined}
-          data-testid={`${dataTestId ? `${dataTestId}-` : ''}maintenance-indicator`}
-        />
-      </Tooltip>
+        </Tooltip>
+      )}
       {isOpen && (
-        <MaintenanceReviewDialog
-          instance={instance}
-          isOpen={isOpen}
-          closeModal={close}
-        />
+        <MaintenanceReviewDialog instance={instance} closeModal={close} />
       )}
     </>
   );

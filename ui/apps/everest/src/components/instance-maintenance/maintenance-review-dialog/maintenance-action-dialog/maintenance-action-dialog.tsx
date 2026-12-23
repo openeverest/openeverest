@@ -27,6 +27,7 @@ import { FormDialog } from 'components/form-dialog';
 import { Messages } from '../../instance-maintenance.messages';
 import { requiresOutageAcknowledgement } from '../../instance-maintenance.utils';
 import { MaintenanceImpact } from '../../maintenance-impact/maintenance-impact';
+import { ActionChangedAlert } from './action-changed-alert/action-changed-alert';
 import {
   MaintenanceActionFields,
   MaintenanceActionFormValues,
@@ -39,21 +40,17 @@ import {
 
 const TITLE: Record<MaintenanceActionMode, string> = {
   approve: Messages.dialog.approveTitle,
-  approveForLater: Messages.dialog.approveTitle,
   retry: Messages.dialog.retryTitle,
 };
 
-// Approval is apply-now, so the button says so; on a stopped instance it only
-// records the approval.
+// Approval is apply-now, so the button says so.
 const SUBMIT: Record<MaintenanceActionMode, string> = {
   approve: Messages.dialog.approveAndStart,
-  approveForLater: Messages.dialog.approve,
   retry: Messages.dialog.retry,
 };
 
 const WHEN: Record<MaintenanceActionMode, string> = {
   approve: Messages.dialog.whenNow,
-  approveForLater: Messages.dialog.whenStopped,
   retry: Messages.dialog.whenRetry,
 };
 
@@ -71,12 +68,12 @@ const DEFAULT_VALUES: MaintenanceActionFormValues = {
 };
 
 export const MaintenanceActionDialog = ({
-  isOpen,
   closeModal,
   instanceName,
   namespace,
   action,
   mode,
+  changedFrom,
   blockedMessage,
   submitting,
   onConfirm,
@@ -86,7 +83,7 @@ export const MaintenanceActionDialog = ({
 
   return (
     <FormDialog<MaintenanceActionFormValues>
-      isOpen={isOpen}
+      isOpen
       closeModal={closeModal}
       headerMessage={TITLE[mode]}
       description={Messages.dialog.subtitle(instanceName, namespace)}
@@ -102,6 +99,9 @@ export const MaintenanceActionDialog = ({
     >
       <Stack sx={{ gap: 2 }}>
         {blockedMessage && <Alert severity="info">{blockedMessage}</Alert>}
+        {changedFrom && (
+          <ActionChangedAlert before={changedFrom} after={action} />
+        )}
         <LabeledContent
           label={Messages.dialog.whatHappens}
           verticalStackSx={STACKED_FIELD_SX}

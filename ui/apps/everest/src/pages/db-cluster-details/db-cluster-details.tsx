@@ -34,6 +34,8 @@ import type { ClusterDetailTabExtension } from '@openeverest/plugin-sdk';
 import { StatusAlert } from './status-alert';
 import { MaintenanceAlert } from './maintenance-alert';
 import { MaintenanceReviewButton } from 'components/instance-maintenance/maintenance-review-button/maintenance-review-button';
+import { MaintenanceReviewDialog } from 'components/instance-maintenance/maintenance-review-dialog/maintenance-review-dialog';
+import { useMaintenanceReview } from 'components/instance-maintenance/useMaintenanceReview';
 import { getInstanceMaintenance } from 'utils/instance-maintenance';
 
 const WithPermissionDetails = ({
@@ -45,6 +47,7 @@ const WithPermissionDetails = ({
 }) => {
   const { instance /*clusterDeleted */ } = useContext(DbInstanceContext);
   const maintenance = getInstanceMaintenance(instance);
+  const maintenanceReview = useMaintenanceReview(instance);
   const navigate = useNavigate();
 
   // TODO RBAC
@@ -161,16 +164,27 @@ const WithPermissionDetails = ({
           instance={instance}
           action={
             maintenance.state === 'failed' &&
-            instance && (
+            maintenanceReview.canReview && (
               <MaintenanceReviewButton
-                instance={instance}
                 label={Messages.retryMaintenance}
                 alertSeverity="error"
+                onClick={maintenanceReview.open}
               />
             )
           }
         />
-        <MaintenanceAlert instance={instance} />
+        <MaintenanceAlert
+          instance={instance}
+          onReview={
+            maintenanceReview.canReview ? maintenanceReview.open : undefined
+          }
+        />
+        {instance && maintenanceReview.isOpen && (
+          <MaintenanceReviewDialog
+            instance={instance}
+            closeModal={maintenanceReview.close}
+          />
+        )}
         <Outlet />
       </Box>
     </>

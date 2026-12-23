@@ -345,7 +345,6 @@ export const DbActions = ({
       {maintenanceReview.isOpen && (
         <MaintenanceReviewDialog
           instance={dbInstance}
-          isOpen={maintenanceReview.isOpen}
           closeModal={maintenanceReview.close}
         />
       )}

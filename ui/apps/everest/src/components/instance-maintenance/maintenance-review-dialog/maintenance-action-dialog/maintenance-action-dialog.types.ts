@@ -14,17 +14,17 @@
 
 import { PendingMaintenanceAction } from 'shared-types/instance-maintenance.types';
 
-// approve: runs now. approveForLater: the instance is stopped, so it runs
-// once it starts. retry: re-runs an action whose retries are exhausted.
-export type MaintenanceActionMode = 'approve' | 'approveForLater' | 'retry';
+// retry re-runs an action whose retries are exhausted.
+export type MaintenanceActionMode = 'approve' | 'retry';
 
 export interface MaintenanceActionDialogProps {
-  isOpen: boolean;
   closeModal: () => void;
   instanceName: string;
   namespace: string;
   action: PendingMaintenanceAction;
   mode: MaintenanceActionMode;
+  // The action as the user first saw it, if it has changed since.
+  changedFrom?: PendingMaintenanceAction;
   // Why the action can't be confirmed right now, if it can't.
   blockedMessage?: string;
   submitting: boolean;

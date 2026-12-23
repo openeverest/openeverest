@@ -16,13 +16,15 @@ import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 
 // Approving maintenance writes spec.maintenance.approved with a merge patch.
+// A patch is conditional on rights for backups and the data source, which this
+// one never touches, so a conditional answer is a yes.
 export const useCanApproveMaintenance = (
   namespace: string,
   instanceName: string,
   enabled = true
 ) => {
   const cluster = useClusterName();
-  const { isAllowed } = useOperationReview(
+  const { canOpenForm } = useOperationReview(
     {
       operation: 'patchInstance',
       params: { cluster, namespace, instance: instanceName },
@@ -30,5 +32,5 @@ export const useCanApproveMaintenance = (
     { enabled: enabled && Boolean(namespace && instanceName) }
   );
 
-  return isAllowed;
+  return canOpenForm;
 };

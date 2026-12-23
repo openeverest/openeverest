@@ -83,6 +83,25 @@ describe('useRetryMaintenance', () => {
     expect(getDbInstanceFn).toHaveBeenCalledTimes(2);
   });
 
+  it('reports how the retry ended after the window that started it is gone', async () => {
+    getDbInstanceFn.mockResolvedValue(instanceAt(5, 4));
+    const onError = vi.fn();
+    const { result, unmount } = renderHook(
+      () => useRetryMaintenance(REF, { onError }),
+      { wrapper }
+    );
+
+    act(() => {
+      result.current.mutate({ kind: 'reapprove', token: TOKEN });
+    });
+    unmount();
+    await act(() => vi.advanceTimersByTimeAsync(OBSERVED_TIMEOUT_MS + 1000));
+
+    expect(onError.mock.calls[0][0]).toBeInstanceOf(
+      MaintenanceRetryTimeoutError
+    );
+  });
+
   it('leaves the approval cleared when the provider never answers', async () => {
     getDbInstanceFn.mockResolvedValue(instanceAt(5, 4));
     const { result } = renderHook(() => useRetryMaintenance(REF), { wrapper });

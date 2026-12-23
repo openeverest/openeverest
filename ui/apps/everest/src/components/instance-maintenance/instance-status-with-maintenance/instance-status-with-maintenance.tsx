@@ -15,7 +15,6 @@
 import { Stack } from '@mui/material';
 import { InstanceStatus } from 'components/instance-status';
 import { Instance } from 'shared-types/api.types';
-import { getInstanceMaintenance } from 'utils/instance-maintenance';
 import { MaintenanceIndicator } from '../maintenance-indicator/maintenance-indicator';
 
 interface InstanceStatusWithMaintenanceProps {
@@ -35,7 +34,7 @@ export const InstanceStatusWithMaintenance = ({
     sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}
   >
     <InstanceStatus instance={instance} dataTestId={dataTestId} />
-    {instance && getInstanceMaintenance(instance).state !== 'none' && (
+    {instance && (
       <MaintenanceIndicator instance={instance} dataTestId={dataTestId} />
     )}
   </Stack>

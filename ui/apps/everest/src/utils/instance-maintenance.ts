@@ -82,11 +82,27 @@ export const getMostSevereMaintenanceAction = (
     undefined
   );
 
+const RUN_POLICY_STOPPED = 'Stopped';
+
+// A failure of an older spec says nothing about the current one: approving
+// again is what re-arms the retries, and the provider may take a while to
+// report on it.
+const isOutdated = (
+  condition: MaintenanceCondition,
+  instance: InstanceMaintenanceSource | undefined
+) =>
+  condition.observedGeneration !== undefined &&
+  condition.observedGeneration < (instance?.metadata?.generation ?? 0);
+
 const getState = (
-  reason: string | undefined,
+  instance: InstanceMaintenanceSource | undefined,
+  condition: MaintenanceCondition | undefined,
   approved: PendingMaintenanceAction[]
 ): MaintenanceState => {
-  if (reason === MaintenancePendingReason.Stopped) {
+  if (
+    condition?.reason === MaintenancePendingReason.Stopped ||
+    instance?.spec?.lifecycle?.runPolicy === RUN_POLICY_STOPPED
+  ) {
     return 'onHold';
   }
   // The runtime holds an approved action only once its retries are
@@ -94,7 +110,8 @@ const getState = (
   if (!approved.length) {
     return 'awaitingApproval';
   }
-  return reason === MaintenancePendingReason.RetriesExhausted
+  return condition?.reason === MaintenancePendingReason.RetriesExhausted &&
+    !isOutdated(condition, instance)
     ? 'failed'
     : 'starting';
 };
@@ -124,7 +141,7 @@ export const getInstanceMaintenance = (
   );
 
   return {
-    state: getState(condition?.reason, approved),
+    state: getState(instance, condition, approved),
     awaitingApproval,
     approved,
     pendingSince: condition?.lastTransitionTime,
@@ -143,6 +160,11 @@ export const getMaintenanceApprovalBlock = (
   }
   if (maintenance.state === 'failed') {
     return 'maintenanceFailed';
+  }
+  // The API refuses any change of the spec while the instance is stopped, an
+  // approval included.
+  if (maintenance.state === 'onHold') {
+    return 'instanceNotRunning';
   }
 
   const { tone } = getInstanceStatusDisplay(instance);
@@ -183,9 +205,12 @@ export const getMaintenanceRetryPlan = (
 export const hasReviewableMaintenance = (
   instance: InstanceMaintenanceSource | undefined
 ) => {
-  const maintenance = getInstanceMaintenance(instance);
+  const { state, awaitingApproval } = getInstanceMaintenance(instance);
 
-  return maintenance.state === 'failed'
+  if (state === 'onHold') {
+    return false;
+  }
+  return state === 'failed'
     ? !!getMaintenanceRetryPlan(instance)
-    : maintenance.awaitingApproval.some(canApproveMaintenanceAction);
+    : awaitingApproval.some(canApproveMaintenanceAction);
 };

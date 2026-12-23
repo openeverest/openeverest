@@ -86,16 +86,21 @@ const makeInstance = ({
   },
 });
 
-const renderDialog = (instance: Instance) =>
-  render(
-    <TestWrapper>
-      <MaintenanceReviewDialog
-        instance={instance}
-        isOpen
-        closeModal={vi.fn()}
-      />
-    </TestWrapper>
-  );
+const dialogFor = (instance: Instance) => (
+  <TestWrapper>
+    <MaintenanceReviewDialog instance={instance} closeModal={vi.fn()} />
+  </TestWrapper>
+);
+
+const renderDialog = (instance: Instance) => {
+  const { rerender } = render(dialogFor(instance));
+
+  // What a poll does to an open dialog.
+  return { update: (next: Instance) => rerender(dialogFor(next)) };
+};
+
+const ACKNOWLEDGE =
+  'I understand that pg-orders will be unavailable during this maintenance.';
 
 const submitButton = (name: string) => screen.getByRole('button', { name });
 
@@ -135,21 +140,6 @@ describe('MaintenanceReviewDialog', () => {
     await waitFor(() =>
       expect(submitButton('Approve and start')).toBeEnabled()
     );
-  });
-
-  it('approves for later on a stopped instance', async () => {
-    renderDialog(
-      makeInstance({
-        pending: [ROLLING_RESTART],
-        reason: 'Stopped',
-        stopped: true,
-      })
-    );
-
-    expect(
-      screen.getByText(/This runs after you start the instance/)
-    ).toBeInTheDocument();
-    await waitFor(() => expect(submitButton('Approve')).toBeEnabled());
   });
 
   it('holds approval back while the instance applies changes', async () => {
@@ -203,5 +193,73 @@ describe('MaintenanceReviewDialog', () => {
         expect.anything()
       )
     );
+  });
+
+  describe('when the instance updates while the dialog is open', () => {
+    it('never approves the action that replaced the one it was opened for', async () => {
+      const { update } = renderDialog(makeInstance({ pending: [DOWNTIME] }));
+      fireEvent.click(screen.getByLabelText(ACKNOWLEDGE));
+      await waitFor(() =>
+        expect(submitButton('Approve and start')).toBeEnabled()
+      );
+
+      update(
+        makeInstance({
+          pending: [
+            { ...DOWNTIME, description: 'Upgrade', approvalToken: 'upgrade' },
+          ],
+        })
+      );
+
+      expect(screen.getByText('Rotate TLS certificates')).toBeInTheDocument();
+      expect(
+        screen.getByText(/This action is no longer waiting for approval/)
+      ).toBeInTheDocument();
+      expect(submitButton('Approve and start')).toBeDisabled();
+    });
+
+    it('says that the impact grew and asks to acknowledge the outage', async () => {
+      const { update } = renderDialog(
+        makeInstance({ pending: [ROLLING_RESTART] })
+      );
+      await waitFor(() =>
+        expect(submitButton('Approve and start')).toBeEnabled()
+      );
+
+      update(
+        makeInstance({
+          pending: [{ ...ROLLING_RESTART, severity: 'Downtime' }],
+        })
+      );
+
+      expect(
+        screen.getByText(
+          /Its impact was "Rolling restart" and is now "Downtime"/
+        )
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(submitButton('Approve and start')).toBeDisabled()
+      );
+      fireEvent.click(screen.getByLabelText(ACKNOWLEDGE));
+      await waitFor(() =>
+        expect(submitButton('Approve and start')).toBeEnabled()
+      );
+    });
+
+    it('keeps the acknowledgement when only the wording changes, and says so', async () => {
+      const { update } = renderDialog(makeInstance({ pending: [DOWNTIME] }));
+      fireEvent.click(screen.getByLabelText(ACKNOWLEDGE));
+
+      update(
+        makeInstance({
+          pending: [{ ...DOWNTIME, description: 'Rotate all certificates' }],
+        })
+      );
+
+      expect(
+        screen.getByText('This action changed while the window was open')
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(ACKNOWLEDGE)).toBeChecked();
+    });
   });
 });

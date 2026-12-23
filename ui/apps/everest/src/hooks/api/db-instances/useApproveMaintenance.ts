@@ -28,6 +28,12 @@ export interface InstanceRef {
   instanceName: string;
 }
 
+// Called however long the request takes, also once its caller is unmounted.
+export interface MaintenanceMutationCallbacks {
+  onSuccess?: () => void;
+  onError?: (error: Error) => void;
+}
+
 export const setMaintenanceApproval = (
   clusterName: string,
   { namespace, instanceName }: InstanceRef,
@@ -56,14 +62,20 @@ export const storePatchedInstance = (
 
 // Approves one held action by writing its token into
 // spec.maintenance.approved.
-export const useApproveMaintenance = (instance: InstanceRef) => {
+export const useApproveMaintenance = (
+  instance: InstanceRef,
+  { onSuccess, onError }: MaintenanceMutationCallbacks = {}
+) => {
   const clusterName = useClusterName();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (token: string) =>
       setMaintenanceApproval(clusterName, instance, token),
-    onSuccess: (patched) =>
-      storePatchedInstance(queryClient, clusterName, instance, patched),
+    onSuccess: (patched) => {
+      onSuccess?.();
+      return storePatchedInstance(queryClient, clusterName, instance, patched);
+    },
+    onError,
   });
 };

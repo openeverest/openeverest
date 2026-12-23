@@ -36,137 +36,152 @@ import { MaintenanceActionDialog } from './maintenance-action-dialog/maintenance
 import { MaintenanceActionMode } from './maintenance-action-dialog/maintenance-action-dialog.types';
 import { MaintenanceListDialog } from './maintenance-list-dialog/maintenance-list-dialog';
 
+// Rendered only while open: it remembers what it was opened for.
 interface MaintenanceReviewDialogProps {
   instance: Instance;
-  isOpen: boolean;
   closeModal: () => void;
 }
 
-const getMode = (maintenance: InstanceMaintenance): MaintenanceActionMode => {
-  if (maintenance.state === 'failed') {
-    return 'retry';
-  }
-  return maintenance.state === 'onHold' ? 'approveForLater' : 'approve';
-};
+interface ReviewTarget {
+  mode: MaintenanceActionMode;
+  // As the user first saw it.
+  action: PendingMaintenanceAction;
+}
 
 // A failure is reviewed through the action the retry re-arms.
-const getFailedAction = (
-  maintenance: InstanceMaintenance,
+const findFailed = (
+  { approved }: InstanceMaintenance,
   retryPlan: MaintenanceRetryPlan | undefined
 ) =>
-  maintenance.approved.find(
-    ({ approvalToken }) => approvalToken === retryPlan?.token
-  ) ?? maintenance.approved[0];
+  retryPlan &&
+  approved.find(({ approvalToken }) => approvalToken === retryPlan.token);
 
-const getOnlyApprovableAction = (actions: PendingMaintenanceAction[]) =>
-  actions.length === 1 && canApproveMaintenanceAction(actions[0])
-    ? actions[0]
+const getInitialTarget = (instance: Instance): ReviewTarget | undefined => {
+  const maintenance = getInstanceMaintenance(instance);
+  const failed = findFailed(maintenance, getMaintenanceRetryPlan(instance));
+  if (failed) {
+    return { mode: 'retry', action: failed };
+  }
+
+  const [only, ...others] = maintenance.awaitingApproval;
+  return only && !others.length && canApproveMaintenanceAction(only)
+    ? { mode: 'approve', action: only }
     : undefined;
+};
+
+const hasChanged = (
+  before: PendingMaintenanceAction,
+  after: PendingMaintenanceAction
+) =>
+  before.severity !== after.severity ||
+  before.description !== after.description;
 
 // One entry point wherever maintenance is reviewed: a single action opens
 // straight away, several open as a list to pick from, a failure opens its
-// retry.
+// retry. The instance keeps updating underneath, so the dialog holds on to
+// the action it was opened for and says when that one changes or goes away.
 export const MaintenanceReviewDialog = ({
   instance,
-  isOpen,
   closeModal,
 }: MaintenanceReviewDialogProps) => {
   const instanceName = instance.metadata?.name ?? '';
   const namespace = instance.metadata?.namespace ?? '';
   const ref = { namespace, instanceName };
-  const [picked, setPicked] = useState<PendingMaintenanceAction>();
-  const approve = useApproveMaintenance(ref);
-  const retry = useRetryMaintenance(ref);
+  const [target, setTarget] = useState(() => getInitialTarget(instance));
+
+  // Reported from the hooks, not from the calls: a retry can take a minute,
+  // and how it ended matters after the window is closed too.
+  const approve = useApproveMaintenance(ref, {
+    onSuccess: () =>
+      enqueueSnackbar(Messages.snackbar.approved(instanceName), {
+        variant: 'success',
+      }),
+  });
+  const retry = useRetryMaintenance(ref, {
+    onSuccess: () =>
+      enqueueSnackbar(Messages.snackbar.retried(instanceName), {
+        variant: 'success',
+      }),
+    onError: (error) => {
+      if (error instanceof MaintenanceRetryTimeoutError) {
+        enqueueSnackbar(Messages.snackbar.retryTimeout, { variant: 'error' });
+      }
+    },
+  });
+  const submitting = approve.isPending || retry.isPending;
 
   const maintenance = getInstanceMaintenance(instance);
-  const mode = getMode(maintenance);
-  const retryPlan = getMaintenanceRetryPlan(instance);
   const block = getMaintenanceApprovalBlock(instance, maintenance);
-  const blockedMessage =
-    mode !== 'retry' && block ? Messages.dialog.blocked[block] : undefined;
-  const action =
-    mode === 'retry'
-      ? getFailedAction(maintenance, retryPlan)
-      : (picked ?? getOnlyApprovableAction(maintenance.awaitingApproval));
 
-  const close = () => {
-    setPicked(undefined);
-    closeModal();
-  };
-
-  const confirm = () => {
-    if (mode === 'retry') {
-      if (!retryPlan) {
-        return;
-      }
-      retry.mutate(retryPlan, {
-        onSuccess: () => {
-          enqueueSnackbar(Messages.snackbar.retried(instanceName), {
-            variant: 'success',
-          });
-          close();
-        },
-        onError: (error) => {
-          if (error instanceof MaintenanceRetryTimeoutError) {
-            enqueueSnackbar(Messages.snackbar.retryTimeout, {
-              variant: 'error',
-            });
-          }
-        },
-      });
-      return;
-    }
-
-    const token = action?.approvalToken;
-    if (!token) {
-      return;
-    }
-    approve.mutate(token, {
-      onSuccess: () => {
-        enqueueSnackbar(
-          mode === 'approveForLater'
-            ? Messages.snackbar.approvedForLater(instanceName)
-            : Messages.snackbar.approved(instanceName),
-          { variant: 'success' }
-        );
-        close();
-      },
-    });
-  };
-
-  if (action) {
+  if (!target) {
     return (
-      <MaintenanceActionDialog
-        isOpen={isOpen}
-        closeModal={close}
+      <MaintenanceListDialog
+        closeModal={closeModal}
         instanceName={instanceName}
         namespace={namespace}
-        action={action}
-        mode={mode}
-        blockedMessage={
-          mode === 'retry' && !retryPlan
-            ? Messages.dialog.noToken
-            : blockedMessage
-        }
-        submitting={approve.isPending || retry.isPending}
-        onConfirm={confirm}
+        actions={maintenance.awaitingApproval}
+        blockedMessage={block && Messages.dialog.blocked[block]}
+        onReview={(action) => setTarget({ mode: 'approve', action })}
       />
     );
   }
 
-  if (!maintenance.awaitingApproval.length) {
-    return null;
-  }
+  const { mode, action: seen } = target;
+  const retryPlan = getMaintenanceRetryPlan(instance);
+  const failed = findFailed(maintenance, retryPlan);
+  const candidates =
+    mode === 'approve' ? maintenance.awaitingApproval : failed ? [failed] : [];
+  const current = candidates.find(
+    ({ approvalToken }) => approvalToken === seen.approvalToken
+  );
+
+  const getBlockedMessage = () => {
+    // The request itself takes the action out of its list, so nothing is said
+    // about it until the request ends.
+    if (submitting) {
+      return undefined;
+    }
+    if (block === 'instanceNotRunning') {
+      return Messages.dialog.blocked[block];
+    }
+    if (!current) {
+      return Messages.dialog.gone[mode];
+    }
+    return mode === 'approve' && block
+      ? Messages.dialog.blocked[block]
+      : undefined;
+  };
+
+  const confirm = () => {
+    if (!current?.approvalToken) {
+      return;
+    }
+    if (mode === 'approve') {
+      approve.mutate(current.approvalToken, { onSuccess: closeModal });
+    } else if (retryPlan) {
+      retry.mutate(retryPlan, {
+        onSuccess: closeModal,
+        // Timed out: the action waits for approval again, not for a retry.
+        onError: (error) => {
+          if (error instanceof MaintenanceRetryTimeoutError) {
+            closeModal();
+          }
+        },
+      });
+    }
+  };
 
   return (
-    <MaintenanceListDialog
-      isOpen={isOpen}
-      closeModal={close}
+    <MaintenanceActionDialog
+      closeModal={closeModal}
       instanceName={instanceName}
       namespace={namespace}
-      actions={maintenance.awaitingApproval}
-      blockedMessage={blockedMessage}
-      onReview={setPicked}
+      action={current ?? seen}
+      mode={mode}
+      changedFrom={current && hasChanged(seen, current) ? seen : undefined}
+      blockedMessage={getBlockedMessage()}
+      submitting={submitting}
+      onConfirm={confirm}
     />
   );
 };

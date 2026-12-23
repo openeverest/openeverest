@@ -14,47 +14,27 @@
 
 import { AlertColor, Button } from '@mui/material';
 import { alertActionButtonSx } from 'components/actionable-alert/ActionableAlert.constants';
-import { Instance } from 'shared-types/api.types';
-import { useMaintenanceReview } from '../useMaintenanceReview';
-import { MaintenanceReviewDialog } from '../maintenance-review-dialog/maintenance-review-dialog';
 
 interface MaintenanceReviewButtonProps {
-  instance: Instance;
   label: string;
   // The Alert the button sits in, whose action buttons it looks like.
   alertSeverity: AlertColor;
+  onClick: () => void;
 }
 
-// The action of an Alert about maintenance. Shown only to someone who may
-// approve, and only when there is something to approve or retry.
+// Only opens the review. The page owns the dialog, because it outlives the
+// alert: a retry, for one, ends the failure its alert reports.
 export const MaintenanceReviewButton = ({
-  instance,
   label,
   alertSeverity,
-}: MaintenanceReviewButtonProps) => {
-  const { canReview, isOpen, open, close } = useMaintenanceReview(instance);
-
-  if (!canReview) {
-    return null;
-  }
-
-  return (
-    <>
-      <Button
-        size="small"
-        sx={alertActionButtonSx(alertSeverity)}
-        onClick={open}
-        data-testid="maintenance-review-button"
-      >
-        {label}
-      </Button>
-      {isOpen && (
-        <MaintenanceReviewDialog
-          instance={instance}
-          isOpen={isOpen}
-          closeModal={close}
-        />
-      )}
-    </>
-  );
-};
+  onClick,
+}: MaintenanceReviewButtonProps) => (
+  <Button
+    size="small"
+    sx={alertActionButtonSx(alertSeverity)}
+    onClick={onClick}
+    data-testid="maintenance-review-button"
+  >
+    {label}
+  </Button>
+);

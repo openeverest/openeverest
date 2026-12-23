@@ -19,12 +19,12 @@ import { hasReviewableMaintenance } from 'utils/instance-maintenance';
 
 // Every way into the review dialog opens under the same condition: there is
 // something to approve or retry, and the user may do it.
-export const useMaintenanceReview = (instance: Instance) => {
+export const useMaintenanceReview = (instance: Instance | undefined) => {
   const [isOpen, setIsOpen] = useState(false);
   const reviewable = hasReviewableMaintenance(instance);
   const canApprove = useCanApproveMaintenance(
-    instance.metadata?.namespace ?? '',
-    instance.metadata?.name ?? '',
+    instance?.metadata?.namespace ?? '',
+    instance?.metadata?.name ?? '',
     reviewable
   );
 

@@ -18,6 +18,7 @@ import { useClusterName } from 'hooks/api/useClusterName';
 import { MaintenanceRetryPlan } from 'shared-types/instance-maintenance.types';
 import {
   InstanceRef,
+  MaintenanceMutationCallbacks,
   setMaintenanceApproval,
   storePatchedInstance,
 } from './useApproveMaintenance';
@@ -61,7 +62,10 @@ const waitUntilObserved = async (
 //
 // If the second write never happens, the approval stays cleared and the
 // action waits for approval again: nothing restarts by surprise.
-export const useRetryMaintenance = (instance: InstanceRef) => {
+export const useRetryMaintenance = (
+  instance: InstanceRef,
+  { onSuccess, onError }: MaintenanceMutationCallbacks = {}
+) => {
   const clusterName = useClusterName();
   const queryClient = useQueryClient();
 
@@ -77,7 +81,10 @@ export const useRetryMaintenance = (instance: InstanceRef) => {
       }
       return setMaintenanceApproval(clusterName, instance, plan.token);
     },
-    onSuccess: (patched) =>
-      storePatchedInstance(queryClient, clusterName, instance, patched),
+    onSuccess: (patched) => {
+      onSuccess?.();
+      return storePatchedInstance(queryClient, clusterName, instance, patched);
+    },
+    onError,
   });
 };

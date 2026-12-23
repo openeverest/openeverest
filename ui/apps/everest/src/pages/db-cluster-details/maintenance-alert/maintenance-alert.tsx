@@ -32,6 +32,8 @@ import { INSTANCE_ALERT_SX } from '../db-cluster-details.constants';
 
 interface MaintenanceAlertProps {
   instance?: Instance;
+  // Absent when there is nothing the user may review.
+  onReview?: () => void;
 }
 
 interface AlertContent {
@@ -92,7 +94,10 @@ const getContent = ({
 
 // Maintenance waits for a decision, nothing is wrong: an alert of its own,
 // apart from the status alert that reports problems, in the chip's colour.
-export const MaintenanceAlert = ({ instance }: MaintenanceAlertProps) => {
+export const MaintenanceAlert = ({
+  instance,
+  onReview,
+}: MaintenanceAlertProps) => {
   const maintenance = getInstanceMaintenance(instance);
   const content = getContent(maintenance);
 
@@ -111,11 +116,13 @@ export const MaintenanceAlert = ({ instance }: MaintenanceAlertProps) => {
       severity={severity}
       sx={[INSTANCE_ALERT_SX, ALERT_ACTION_SX]}
       action={
-        <MaintenanceReviewButton
-          instance={instance}
-          label={Messages.alert.review}
-          alertSeverity={severity}
-        />
+        onReview && (
+          <MaintenanceReviewButton
+            label={Messages.alert.review}
+            alertSeverity={severity}
+            onClick={onReview}
+          />
+        )
       }
       data-testid="maintenance-alert"
     >

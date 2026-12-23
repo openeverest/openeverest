@@ -45,7 +45,7 @@ export const Messages = {
     onHold: 'On hold',
     awaitingApprovalTitle: 'Maintenance awaiting approval',
     startingTitle: 'Maintenance starts in a moment',
-    onHoldTitle: 'Maintenance is on hold while the instance is stopped',
+    onHoldTitle: 'Maintenance is on hold until the instance is running',
     clickToReview: 'Click to review',
   },
   pendingSince: (date: string) => `Pending since ${date}`,
@@ -55,17 +55,19 @@ export const Messages = {
       `${actions(count)} waiting. ${count === 1 ? 'Impact' : 'The most disruptive'}: ${impact}. The instance keeps running as is until you approve.`,
     startingTitle: 'Maintenance approved',
     starting: (description: string) => `${description}: starts in a moment.`,
-    onHoldTitle: 'Maintenance is on hold while the instance is stopped',
+    onHoldTitle: 'Maintenance is on hold until the instance is running',
     onHoldApproved: (descriptions: string) =>
-      `Runs after you start the instance: ${descriptions}.`,
+      `Approved, runs once the instance is running: ${descriptions}.`,
     onHoldAwaitingApproval: (count: number) =>
-      `${actions(count)} still ${count === 1 ? 'needs' : 'need'} your approval.`,
+      `${actions(count)} ${count === 1 ? 'needs' : 'need'} your approval. You can approve once the instance is running.`,
     review: 'Review',
   },
   dialog: {
     listTitle: 'Review maintenance',
     listDescription: (count: number) =>
-      `${actions(count)} waiting for approval. Actions are approved one at a time; the others wait until it finishes.`,
+      count === 0
+        ? 'Nothing is waiting for approval any more.'
+        : `${actions(count)} waiting for approval. Actions are approved one at a time; the others wait until it finishes.`,
     approveTitle: 'Approve maintenance',
     retryTitle: 'Retry maintenance',
     subtitle: (instanceName: string, namespace: string) =>
@@ -74,8 +76,6 @@ export const Messages = {
     when: 'When',
     whenNow:
       "Starts right after you approve and can't be cancelled once started. The status shows the changes until they finish; if they fail, OpenEverest retries a few times, then stops and tells you.",
-    whenStopped:
-      'The instance is stopped, so nothing happens now. This runs after you start the instance, once it is running again.',
     whenRetry:
       'Starts again right after you confirm. Fix what made it fail first: the details on the instance page say what the provider reported.',
     details: 'Details',
@@ -86,10 +86,20 @@ export const Messages = {
       `spec:\n  maintenance:\n    approved: ${JSON.stringify(token)}`,
     acknowledge: (instanceName: string) =>
       `I understand that ${instanceName} will be unavailable during this maintenance.`,
+    changedTitle: 'This action changed while the window was open',
+    changedImpact: (before: string, after: string) =>
+      `Its impact was "${before}" and is now "${after}". Read it again before you confirm.`,
+    changedDescription:
+      'The provider changed what it will do. Read it again before you confirm.',
+    gone: {
+      approve:
+        'This action is no longer waiting for approval. Close this window to see the current state.',
+      retry:
+        'This action no longer needs a retry. Close this window to see the current state.',
+    },
     noToken:
       "Can't be approved on its own: it applies once the instance's maintenance policy allows its impact.",
     approveAndStart: 'Approve and start',
-    approve: 'Approve',
     retry: 'Retry',
     cancel: 'Cancel',
     close: 'Close',
@@ -101,13 +111,13 @@ export const Messages = {
         'A maintenance action failed. Retry it or resolve it before approving another one.',
       changesInProgress:
         'The instance is applying changes. You can approve maintenance once it finishes.',
+      instanceNotRunning:
+        "The instance isn't running. You can approve maintenance once it is.",
     } satisfies Record<MaintenanceApprovalBlock, string>,
   },
   snackbar: {
     approved: (instanceName: string) =>
       `Maintenance approved. ${instanceName} will apply it shortly.`,
-    approvedForLater: (instanceName: string) =>
-      `Maintenance approved. It runs after ${instanceName} starts.`,
     retried: (instanceName: string) =>
       `Maintenance retried. ${instanceName} will apply it shortly.`,
     retryTimeout:

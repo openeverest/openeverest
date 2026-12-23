@@ -17,7 +17,7 @@ import { Instance } from 'shared-types/api.types';
 import { DbActions } from './db-actions';
 
 const mocks = vi.hoisted(() => ({
-  review: { isAllowed: false, isLoading: false },
+  review: { isAllowed: false, canOpenForm: false, isLoading: false },
   backups: { data: [] as unknown[], isLoading: false },
   plugins: { plugins: [] as unknown[] },
   reviewRequest: vi.fn(),
@@ -78,7 +78,7 @@ const dbInstance: Instance = {
 
 describe('DbActions', () => {
   beforeEach(() => {
-    mocks.review = { isAllowed: false, isLoading: false };
+    mocks.review = { isAllowed: false, canOpenForm: false, isLoading: false };
     mocks.backups = { data: [], isLoading: false };
     mocks.plugins = { plugins: [] };
     mocks.reviewRequest.mockReset();
@@ -106,7 +106,7 @@ describe('DbActions', () => {
   });
 
   it('holds a disabled trigger while the reviews are pending', () => {
-    mocks.review = { isAllowed: false, isLoading: true };
+    mocks.review = { isAllowed: false, canOpenForm: false, isLoading: true };
     render(<DbActions dbInstance={dbInstance} />);
 
     expect(screen.getByTestId('actions-menu-button')).toBeDisabled();
@@ -168,7 +168,7 @@ describe('DbActions', () => {
   });
 
   it('opens the allowed delete action', () => {
-    mocks.review = { isAllowed: true, isLoading: false };
+    mocks.review = { isAllowed: true, canOpenForm: true, isLoading: false };
     render(<DbActions dbInstance={dbInstance} />);
     fireEvent.click(screen.getByTestId('actions-menu-button'));
     fireEvent.click(screen.getByTestId('orders-db-delete'));
@@ -191,7 +191,7 @@ describe('DbActions', () => {
     };
 
     it('offers to review maintenance that awaits approval', () => {
-      mocks.review = { isAllowed: true, isLoading: false };
+      mocks.review = { isAllowed: true, canOpenForm: true, isLoading: false };
       render(<DbActions dbInstance={awaitingApproval} />);
       fireEvent.click(screen.getByTestId('actions-menu-button'));
       fireEvent.click(screen.getByTestId('orders-db-review-maintenance'));
@@ -203,8 +203,20 @@ describe('DbActions', () => {
       });
     });
 
+    // The server answers so to someone who may update the instance but not,
+    // say, create restores: a condition an approval never meets.
+    it('offers the review to a user whose patch right is conditional', () => {
+      mocks.review = { isAllowed: false, canOpenForm: true, isLoading: false };
+      render(<DbActions dbInstance={awaitingApproval} />);
+      fireEvent.click(screen.getByTestId('actions-menu-button'));
+
+      expect(
+        screen.getByTestId('orders-db-review-maintenance')
+      ).toBeInTheDocument();
+    });
+
     it('offers no review when nothing awaits approval', () => {
-      mocks.review = { isAllowed: true, isLoading: false };
+      mocks.review = { isAllowed: true, canOpenForm: true, isLoading: false };
       render(<DbActions dbInstance={dbInstance} />);
       fireEvent.click(screen.getByTestId('actions-menu-button'));
 

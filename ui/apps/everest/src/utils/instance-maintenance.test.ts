@@ -202,6 +202,30 @@ describe('getInstanceMaintenance', () => {
     expect(maintenance.awaitingApproval).toEqual([DOWNTIME]);
   });
 
+  it('is starting again when the failure is of an older spec', () => {
+    const instance = withMaintenance({
+      pending: [ROLLING_RESTART],
+      maintenance: { autoApproveUpTo: 'RollingRestart' },
+      generation: 3,
+      conditions: [],
+    });
+
+    expect(
+      getInstanceMaintenance({
+        ...instance,
+        status: {
+          ...instance.status,
+          conditions: [
+            {
+              ...maintenancePending('RetriesExhausted'),
+              observedGeneration: 2,
+            },
+          ],
+        },
+      }).state
+    ).toBe('starting');
+  });
+
   it('waits for approval when the approval behind a failure was withdrawn', () => {
     expect(
       getInstanceMaintenance(
@@ -229,7 +253,7 @@ describe('getMaintenanceApprovalBlock', () => {
     expect(blockOf(withMaintenance({ pending: [DOWNTIME] }))).toBeUndefined();
   });
 
-  it('allows approving on a stopped instance, for after it starts', () => {
+  it('holds approval back while the instance is stopped', () => {
     expect(
       blockOf(
         withMaintenance({
@@ -238,7 +262,16 @@ describe('getMaintenanceApprovalBlock', () => {
           conditions: [condition('Stopped', 'True')],
         })
       )
-    ).toBeUndefined();
+    ).toBe('instanceNotRunning');
+  });
+
+  it('holds approval back as soon as a stop is requested', () => {
+    expect(
+      blockOf({
+        ...withMaintenance({ pending: [DOWNTIME] }),
+        spec: { lifecycle: { runPolicy: 'Stopped' } },
+      })
+    ).toBe('instanceNotRunning');
   });
 
   it('holds approval back while an approval is starting', () => {
@@ -327,13 +360,12 @@ describe('hasReviewableMaintenance', () => {
     ).toBe(false);
   });
 
-  it('has nothing to review while an approved action is only on hold', () => {
+  it('has nothing to review on a stopped instance', () => {
     expect(
       hasReviewableMaintenance(
         withMaintenance({
           pending: [DOWNTIME],
           reason: 'Stopped',
-          maintenance: { approved: DOWNTIME.approvalToken },
         })
       )
     ).toBe(false);
