@@ -393,7 +393,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
           .first()
           .textContent();
 
-        await findRowAndClickActions(page, firstBackup, 'Create New DB');
+        await findRowAndClickActions(page, firstBackup, 'Create new instance');
         await expect(
           page.getByTestId('select-input-backup-name')
         ).not.toBeEmpty();
