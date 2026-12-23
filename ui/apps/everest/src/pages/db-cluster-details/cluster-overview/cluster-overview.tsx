@@ -31,6 +31,8 @@ import { FormMode } from 'components/ui-generator/ui-generator.types';
 import { isSectionEditable } from 'components/ui-generator/utils/section-editable';
 import { areInstanceEditsBlocked } from 'utils/instance-gating';
 import { usePlugins } from 'contexts/plugins';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import type { ClusterCardExtension } from '@openeverest/plugin-sdk';
 import PluginErrorBoundary from 'components/plugin-host/PluginErrorBoundary';
 
@@ -46,6 +48,16 @@ export const ClusterOverview = () => {
     sections,
     backupsSupported,
   } = useClusterOverviewData();
+
+  const cluster = useClusterName();
+  const instanceName = instance?.metadata?.name;
+  const { canOpenForm: canUpdate } = useOperationReview(
+    {
+      operation: 'updateInstance',
+      params: { cluster, namespace, instance: instanceName },
+    },
+    { enabled: Boolean(instanceName) }
+  );
 
   const [editingSectionKey, setEditingSectionKey] = useState<string | null>(
     null
@@ -103,6 +115,7 @@ export const ClusterOverview = () => {
         {schemaSectionCards.map((card) => {
           const section = sections[card.key];
           const editable =
+            canUpdate &&
             !actionsBlocked &&
             !!section &&
             isSectionEditable(section, FormMode.Edit);
