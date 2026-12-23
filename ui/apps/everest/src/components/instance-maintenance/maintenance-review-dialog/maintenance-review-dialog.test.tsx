@@ -240,7 +240,17 @@ describe('MaintenanceReviewDialog', () => {
       await waitFor(() =>
         expect(submitButton('Approve and start')).toBeDisabled()
       );
-      fireEvent.click(screen.getByLabelText(ACKNOWLEDGE));
+      expect(screen.getByLabelText(ACKNOWLEDGE)).not.toBeChecked();
+    });
+
+    it('stops asking to acknowledge an outage that is no longer expected', async () => {
+      const { update } = renderDialog(makeInstance({ pending: [DOWNTIME] }));
+
+      update(
+        makeInstance({ pending: [{ ...DOWNTIME, severity: 'RollingRestart' }] })
+      );
+
+      expect(screen.queryByLabelText(ACKNOWLEDGE)).not.toBeInTheDocument();
       await waitFor(() =>
         expect(submitButton('Approve and start')).toBeEnabled()
       );

@@ -18,16 +18,16 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
-  FormControlLabel,
   Stack,
   Typography,
 } from '@mui/material';
-import { CheckboxInput, CodeCopyBlock, LabeledContent } from '@percona/ui-lib';
+import { CodeCopyBlock, LabeledContent } from '@percona/ui-lib';
 import { FormDialog } from 'components/form-dialog';
 import { Messages } from '../../instance-maintenance.messages';
 import { requiresOutageAcknowledgement } from '../../instance-maintenance.utils';
 import { MaintenanceImpact } from '../../maintenance-impact/maintenance-impact';
 import { ActionChangedAlert } from './action-changed-alert/action-changed-alert';
+import { OutageAcknowledgement } from './outage-acknowledgement/outage-acknowledgement';
 import {
   MaintenanceActionFields,
   MaintenanceActionFormValues,
@@ -56,12 +56,6 @@ const WHEN: Record<MaintenanceActionMode, string> = {
 
 // The dialog's stack spaces the fields already.
 const STACKED_FIELD_SX = { mt: 0 };
-
-// Keeps the box on the first line when a long instance name wraps the label.
-const ACKNOWLEDGE_SX = {
-  alignItems: 'flex-start',
-  '& .MuiFormControlLabel-label': { pt: 1 },
-};
 
 const DEFAULT_VALUES: MaintenanceActionFormValues = {
   [MaintenanceActionFields.acknowledged]: false,
@@ -130,15 +124,10 @@ export const MaintenanceActionDialog = ({
             <CodeCopyBlock message={Messages.dialog.gitOpsSnippet(token)} />
           </AccordionDetails>
         </Accordion>
-        {requiresAcknowledgement && (
-          <FormControlLabel
-            label={Messages.dialog.acknowledge(instanceName)}
-            sx={ACKNOWLEDGE_SX}
-            control={
-              <CheckboxInput name={MaintenanceActionFields.acknowledged} />
-            }
-          />
-        )}
+        <OutageAcknowledgement
+          required={requiresAcknowledgement}
+          instanceName={instanceName}
+        />
       </Stack>
     </FormDialog>
   );
