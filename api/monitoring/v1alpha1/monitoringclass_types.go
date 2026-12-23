@@ -49,9 +49,11 @@ type MonitoringClassSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.controllerName is immutable"
 	ControllerName string `json:"controllerName"`
 	// DisplayName is a human-readable name for the monitoring technology.
+	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	DisplayName string `json:"displayName,omitempty"`
 	// Description describes the monitoring technology.
+	// +kubebuilder:validation:MaxLength=1024
 	// +optional
 	Description string `json:"description,omitempty"`
 	// ProviderManaged declares that providers whose engine operator natively

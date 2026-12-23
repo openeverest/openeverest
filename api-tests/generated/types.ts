@@ -5159,6 +5159,18 @@ export interface components {
                  *     omits Spec.Version.
                  */
                 defaultVersion?: string;
+                /** @description Description is a short human-readable description of the provider. */
+                description?: string;
+                /**
+                 * @description DisplayName is the human-readable name of the provider (e.g.
+                 *     "Percona Server for MongoDB"). Clients fall back to the object's name.
+                 */
+                displayName?: string;
+                /**
+                 * @description IconData is the provider's icon, inlined as a PNG or WebP data URL so
+                 *     clients can show it without fetching anything.
+                 */
+                iconData?: string;
                 /**
                  * @description Lifecycle declares the lifecycle operations supported by the provider.
                  *     Unset means the provider cannot stop Instances, and Instances asking
@@ -5371,6 +5383,8 @@ export interface components {
                 };
                 /** @description UISchema holds the UI rendering hints for each topology. */
                 uiSchema?: Record<string, never>;
+                /** @description Vendor is the name of the provider's author or organisation. */
+                vendor?: string;
                 /**
                  * @description Versions defines curated version bundles — named sets of component
                  *     versions that are known to be mutually compatible. Users reference

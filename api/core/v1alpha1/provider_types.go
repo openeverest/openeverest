@@ -24,6 +24,27 @@ import (
 
 // ProviderSpec defines the desired state of Provider
 type ProviderSpec struct {
+	// DisplayName is the human-readable name of the provider (e.g.
+	// "Percona Server for MongoDB"). Clients fall back to the object's name.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	DisplayName string `json:"displayName,omitempty"`
+
+	// Description is a short human-readable description of the provider.
+	// +kubebuilder:validation:MaxLength=1024
+	// +optional
+	Description string `json:"description,omitempty"`
+
+	// Vendor is the name of the provider's author or organisation.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Vendor string `json:"vendor,omitempty"`
+
+	// IconData is the provider's icon, inlined as a PNG or WebP data URL so
+	// clients can show it without fetching anything.
+	// +optional
+	IconData common.IconData `json:"iconData,omitempty"`
+
 	ComponentTypes map[string]ComponentType `json:"componentTypes,omitempty"`
 	Components     map[string]Component     `json:"components,omitempty"`
 	Topologies     map[string]Topology      `json:"topologies,omitempty"`
@@ -251,6 +272,8 @@ type ProviderStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=pr;prv;prov
+// +kubebuilder:printcolumn:name="Display Name",type="string",JSONPath=".spec.displayName"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // Provider is the Schema for the providers API
 type Provider struct {
