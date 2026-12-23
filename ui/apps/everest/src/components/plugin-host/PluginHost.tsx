@@ -17,26 +17,27 @@ import { usePlugins } from 'contexts/plugins';
 import type { RouteExtension } from '@openeverest/plugin-sdk';
 import { Box, Typography } from '@mui/material';
 import PluginErrorBoundary from './PluginErrorBoundary';
+import { Messages } from './plugin-host.messages';
 
 const PluginHost = () => {
   const { pluginName, '*': subPath } = useParams();
   const { plugins, loading } = usePlugins();
+  const plugin = plugins.find((candidate) => candidate.name === pluginName);
 
-  if (loading) {
-    return <Typography>Loading plugins...</Typography>;
+  if (loading && !plugin) {
+    return <Typography>{Messages.loading}</Typography>;
   }
 
-  const plugin = plugins.find((p) => p.name === pluginName);
   if (!plugin) {
     return (
       <Box>
-        <Typography variant="h5">Plugin not found</Typography>
+        <Typography variant="h5">{Messages.unavailable}</Typography>
         <Typography
           sx={{
             color: 'text.secondary',
           }}
         >
-          No plugin registered with name &quot;{pluginName}&quot;.
+          {Messages.unavailableDescription}
         </Typography>
       </Box>
     );
@@ -54,7 +55,7 @@ const PluginHost = () => {
             color: 'text.secondary',
           }}
         >
-          This plugin does not provide a UI component for this route.
+          {Messages.noRoute}
         </Typography>
       </Box>
     );

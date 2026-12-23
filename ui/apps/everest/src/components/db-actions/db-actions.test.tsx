@@ -19,7 +19,7 @@ import { DbActions } from './db-actions';
 const mocks = vi.hoisted(() => ({
   review: { isAllowed: false, isLoading: false },
   backups: { data: [] as unknown[], isLoading: false },
-  plugins: { plugins: [] as unknown[] },
+  plugins: { plugins: [] as unknown[], loading: false },
   reviewRequest: vi.fn(),
   actions: {
     openRestoreDialog: false,
@@ -74,7 +74,7 @@ describe('DbActions', () => {
   beforeEach(() => {
     mocks.review = { isAllowed: false, isLoading: false };
     mocks.backups = { data: [], isLoading: false };
-    mocks.plugins = { plugins: [] };
+    mocks.plugins = { plugins: [], loading: false };
     mocks.reviewRequest.mockReset();
     mocks.actions.handleDeleteDbInstance.mockReset();
   });
@@ -106,6 +106,13 @@ describe('DbActions', () => {
     expect(screen.getByTestId('actions-menu-button')).toBeDisabled();
   });
 
+  it('holds a disabled trigger while plugin contributions are loading', () => {
+    mocks.plugins = { plugins: [], loading: true };
+    render(<DbActions dbInstance={dbInstance} />);
+
+    expect(screen.getByTestId('actions-menu-button')).toBeDisabled();
+  });
+
   it('opens a menu with only a plugin action', () => {
     mocks.plugins = {
       plugins: [
@@ -120,6 +127,7 @@ describe('DbActions', () => {
           ],
         },
       ],
+      loading: false,
     };
     render(<DbActions dbInstance={dbInstance} />);
     fireEvent.click(screen.getByTestId('actions-menu-button'));
@@ -143,6 +151,7 @@ describe('DbActions', () => {
           ],
         },
       ],
+      loading: false,
     };
     const { rerender } = render(<DbActions dbInstance={dbInstance} />);
 
@@ -159,6 +168,34 @@ describe('DbActions', () => {
     fireEvent.click(screen.getByTestId('actions-menu-button'));
 
     expect(screen.getByTestId('orders-db-plugin-duckdb')).toBeInTheDocument();
+  });
+
+  it('closes an open plugin action after its admission is revoked', () => {
+    const pluginAction = {
+      plugins: [
+        {
+          name: 'proxysql',
+          extensions: [
+            {
+              type: 'clusterAction',
+              label: 'Add ProxySQL',
+              component: () => null,
+            },
+          ],
+        },
+      ],
+      loading: false,
+    };
+    mocks.plugins = pluginAction;
+    const view = render(<DbActions dbInstance={dbInstance} />);
+    fireEvent.click(screen.getByTestId('actions-menu-button'));
+    fireEvent.click(screen.getByTestId('orders-db-plugin-proxysql'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    mocks.plugins = { plugins: [], loading: false };
+    view.rerender(<DbActions dbInstance={dbInstance} />);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('opens the allowed delete action', () => {

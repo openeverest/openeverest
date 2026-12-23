@@ -12,51 +12,54 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import React, {
+import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
+  useSyncExternalStore,
   ReactNode,
 } from 'react';
-import type {
-  Extension,
-  PluginApi,
-  PluginRegisterFn,
-} from '@openeverest/plugin-sdk';
 import AuthContext from 'contexts/auth/auth.context';
-import { getAuthToken } from 'api/session-token';
-import { satisfiesHostVersion, satisfiesUiContract } from './plugin-version';
+import {
+  getAuthorizationRevisionSnapshot,
+  subscribeAuthorizationRevision,
+} from 'api/authorization-revision-source';
 import { useClusterName } from 'hooks/api/useClusterName';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
+import {
+  readAuthorizationSessionGeneration,
+  subscribeAuthorizationSession,
+} from 'api/session-token';
+import { loadPluginDescriptors, loadPluginRegistration } from './plugin-loader';
+import type {
+  PluginContextValue,
+  PluginDescriptor,
+  PluginRegistration,
+} from './plugins.context.types';
 
-export interface PluginRegistration {
-  name: string;
-  extensions: Extension[];
-}
-
-interface ExtensionPointDescriptor {
-  type: string;
-  label?: string;
-  path?: string;
-  icon?: string;
-  providers?: string[];
-}
-
-interface PluginDescriptor {
-  name: string;
-  displayName: string;
-  bundleUrl: string;
-  // API-compatibility gate: the host application semver range the plugin supports.
-  compatibleHostVersions?: string;
-  // UI-contract gate: the React-major semver range the plugin's frontend supports.
-  compatibleUiContractVersions?: string;
-  extensionPoints?: ExtensionPointDescriptor[];
-}
-
-interface PluginContextValue {
-  plugins: PluginRegistration[];
-  loading: boolean;
-}
+type DescriptorState =
+  | {
+      status: 'loading';
+      clusterName: string;
+      authorizationSession: number;
+      descriptors: PluginDescriptor[];
+    }
+  | {
+      status: 'ready';
+      clusterName: string;
+      authorizationSession: number;
+      descriptors: PluginDescriptor[];
+    }
+  | {
+      status: 'error';
+      clusterName: string;
+      authorizationSession: number;
+      descriptors: PluginDescriptor[];
+    };
 
 const PluginContext = createContext<PluginContextValue>({
   plugins: [],
@@ -65,188 +68,228 @@ const PluginContext = createContext<PluginContextValue>({
 
 export const usePlugins = () => useContext(PluginContext);
 
-// The UI contract a plugin shares with the host is the React major (issue
-// #2661): plugins bundle their own MUI, so React is the only shared runtime.
-// Exposed to plugins as `uiContractVersion` and enforced as the UI gate below.
-const UI_CONTRACT_VERSION = React.version.split('.')[0];
-
-function getHostVersion(): string {
-  return (
-    document
-      .querySelector("meta[name='everest-version']")
-      ?.getAttribute('content') || 'dev'
-  );
-}
-
-function getCSPNonce(): string {
-  return (
-    document.querySelector("meta[name='csp-nonce']")?.getAttribute('content') ||
-    ''
-  );
-}
-
-// Build the PluginApi object that the host passes to each plugin's register().
-// When allowedTypes is provided, only extensions whose type is in the set will be registered.
-function createPluginApi(
-  clusterName: string,
-  pluginName: string,
-  registrations: PluginRegistration[],
-  allowedTypes?: Set<string>
-): PluginApi {
-  const registration: PluginRegistration = { name: pluginName, extensions: [] };
-  registrations.push(registration);
-
-  return {
-    React,
-
-    registerExtension(extension: Extension) {
-      // If the Plugin CR declares extensionPoints, only allow those types through.
-      if (allowedTypes && !allowedTypes.has(extension.type)) {
-        return;
-      }
-      registration.extensions.push(extension);
-    },
-
-    fetch(path: string, init?: RequestInit): Promise<Response> {
-      const headers: Record<string, string> = {
-        ...getAuthHeaders(),
-        ...(init?.headers as Record<string, string>),
-      };
-      const url = `/v1/clusters/${clusterName}/plugins/${pluginName}${path}`;
-      return window.fetch(url, { ...init, headers });
-    },
-
-    basePath: `/v1/clusters/${clusterName}/plugins/${pluginName}`,
-    cssNonce: getCSPNonce(),
-    hostVersion: getHostVersion(),
-    uiContractVersion: UI_CONTRACT_VERSION,
-  };
-}
-
-function getAuthHeaders(): Record<string, string> {
-  const token = getAuthToken();
-  if (token) {
-    return { Authorization: `Bearer ${token}` };
-  }
-  return {};
-}
-
-async function loadPluginDescriptors(
-  clusterName: string
-): Promise<PluginDescriptor[]> {
-  try {
-    const resp = await window.fetch(`/v1/clusters/${clusterName}/plugins`, {
-      headers: getAuthHeaders(),
-    });
-    if (!resp.ok) return [];
-    return await resp.json();
-  } catch {
-    return [];
-  }
-}
-
 export const PluginProvider = ({ children }: { children: ReactNode }) => {
-  const [plugins, setPlugins] = useState<PluginRegistration[]>([]);
-  const [loading, setLoading] = useState(true);
   const { authStatus } = useContext(AuthContext);
   const clusterName = useClusterName();
+  const authorizationSession = useSyncExternalStore(
+    subscribeAuthorizationSession,
+    readAuthorizationSessionGeneration,
+    readAuthorizationSessionGeneration
+  );
+  const authorizationRevision = useSyncExternalStore(
+    subscribeAuthorizationRevision,
+    getAuthorizationRevisionSnapshot,
+    getAuthorizationRevisionSnapshot
+  );
+  const [descriptorState, setDescriptorState] = useState<DescriptorState>({
+    status: 'loading',
+    clusterName,
+    authorizationSession,
+    descriptors: [],
+  });
+  const [plugins, setPlugins] = useState<PluginRegistration[]>([]);
+  const [loadingRegistrations, setLoadingRegistrations] = useState(false);
+  const registrationCache = useRef(new Map<string, PluginRegistration>());
+  const descriptorIdentity = useRef({
+    authStatus,
+    clusterName,
+    authorizationSession,
+  });
 
   useEffect(() => {
+    const identityChanged =
+      descriptorIdentity.current.authStatus !== authStatus ||
+      descriptorIdentity.current.clusterName !== clusterName ||
+      descriptorIdentity.current.authorizationSession !== authorizationSession;
+    descriptorIdentity.current = {
+      authStatus,
+      clusterName,
+      authorizationSession,
+    };
+
     if (authStatus !== 'loggedIn') {
+      registrationCache.current.clear();
+      setPlugins([]);
+      setLoadingRegistrations(false);
+      setDescriptorState({
+        status: 'ready',
+        clusterName,
+        authorizationSession,
+        descriptors: [],
+      });
       return;
+    }
+
+    if (identityChanged) {
+      registrationCache.current.clear();
+      setPlugins([]);
+      setLoadingRegistrations(false);
+      setDescriptorState({
+        status: 'loading',
+        clusterName,
+        authorizationSession,
+        descriptors: [],
+      });
     }
 
     let cancelled = false;
 
-    (async () => {
-      const descriptors = await loadPluginDescriptors(clusterName);
-      const registrations: PluginRegistration[] = [];
-
-      for (const descriptor of descriptors) {
-        try {
-          // Two independent gates, each guarding its own axis (see issue #2661).
-          // UI gate: the React major is the only runtime a bundled-MUI plugin
-          // shares with the host, so a mismatch is what actually breaks it.
-          if (
-            !satisfiesUiContract(
-              React.version,
-              descriptor.compatibleUiContractVersions
-            )
-          ) {
-            // eslint-disable-next-line no-console
-            console.error(
-              `[plugins] Skipping "${descriptor.name}": needs UI contract (React) ${descriptor.compatibleUiContractVersions}, host is React ${UI_CONTRACT_VERSION}.`
-            );
-            continue;
-          }
-          // API gate: the host application version is a separate, coarser axis
-          // (it bumps for backend reasons unrelated to the UI runtime).
-          if (
-            !satisfiesHostVersion(
-              getHostVersion(),
-              descriptor.compatibleHostVersions
-            )
-          ) {
-            // eslint-disable-next-line no-console
-            console.error(
-              `[plugins] Skipping "${descriptor.name}": requires host ${descriptor.compatibleHostVersions}, host is ${getHostVersion()}.`
-            );
-            continue;
-          }
-          const mod = await import(/* @vite-ignore */ descriptor.bundleUrl);
-          const registerFn: PluginRegisterFn = mod.default || mod.register;
-          if (typeof registerFn === 'function') {
-            // Build the allowed extension types set from the CR's declared extensionPoints.
-            const allowedTypes = descriptor.extensionPoints?.length
-              ? new Set(descriptor.extensionPoints.map((ep) => ep.type))
-              : undefined;
-            const pluginApi = createPluginApi(
-              clusterName,
-              descriptor.name,
-              registrations,
-              allowedTypes
-            );
-            registerFn(pluginApi);
-
-            // Forward icon from the CRD descriptor into registered sidebarItem extensions.
-            // The plugin bundle may not include the icon, so we fill it in from the descriptor.
-            // The backend already resolves relative paths to full proxy URLs.
-            const registration = registrations[registrations.length - 1];
-            if (registration && descriptor.extensionPoints?.length) {
-              for (const ext of registration.extensions) {
-                if (ext.type === 'sidebarItem' && !ext.icon) {
-                  const match = descriptor.extensionPoints.find(
-                    (ep) => ep.type === 'sidebarItem' && ep.label === ext.label
-                  );
-                  if (match?.icon) {
-                    ext.icon = match.icon;
-                  }
-                }
-              }
-            }
-          }
-        } catch (err) {
-          // eslint-disable-next-line no-console
-          console.error(
-            `[plugins] Failed to load plugin "${descriptor.name}":`,
-            err
-          );
+    void loadPluginDescriptors(clusterName)
+      .then((descriptors) => {
+        if (!cancelled) {
+          setDescriptorState({
+            status: 'ready',
+            clusterName,
+            authorizationSession,
+            descriptors,
+          });
         }
-      }
-
-      if (!cancelled) {
-        setPlugins(registrations);
-        setLoading(false);
-      }
-    })();
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setDescriptorState({
+            status: 'error',
+            clusterName,
+            authorizationSession,
+            descriptors: [],
+          });
+          // eslint-disable-next-line no-console
+          console.error('[plugins] Failed to load plugin descriptors:', error);
+        }
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [authStatus, clusterName]);
+  }, [
+    authStatus,
+    authorizationRevision.version,
+    authorizationSession,
+    clusterName,
+  ]);
+
+  const descriptors = useMemo(
+    () =>
+      descriptorState.clusterName === clusterName &&
+      descriptorState.authorizationSession === authorizationSession
+        ? descriptorState.descriptors
+        : [],
+    [authorizationSession, clusterName, descriptorState]
+  );
+  const reviewRequests = useMemo<OperationReviewRequest[]>(
+    () =>
+      descriptors.map((descriptor) => ({
+        operation: 'usePlugin',
+        params: {
+          cluster: clusterName,
+          name: descriptor.name,
+        },
+      })),
+    [clusterName, descriptors]
+  );
+  const reviews = useOperationReviews(reviewRequests, {
+    enabled:
+      authStatus === 'loggedIn' &&
+      descriptorState.status === 'ready' &&
+      reviewRequests.length > 0,
+  });
+  const allowedDescriptorState = descriptors
+    .map((_, index) => {
+      const review = reviews[index];
+      return review?.isAllowed === true && review.error === undefined
+        ? '1'
+        : '0';
+    })
+    .join('');
+  const allowedDescriptors = useMemo(
+    () =>
+      descriptors.filter((_, index) => allowedDescriptorState[index] === '1'),
+    [allowedDescriptorState, descriptors]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const currentPlugins = allowedDescriptors.flatMap((descriptor) => {
+      const registration = registrationCache.current.get(
+        `${clusterName}:${descriptor.name}:${descriptor.bundleUrl}`
+      );
+      return registration ? [registration] : [];
+    });
+    setPlugins(currentPlugins);
+    const pendingDescriptors = allowedDescriptors.filter(
+      (descriptor) =>
+        !registrationCache.current.has(
+          `${clusterName}:${descriptor.name}:${descriptor.bundleUrl}`
+        )
+    );
+
+    if (pendingDescriptors.length === 0) {
+      setLoadingRegistrations(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setLoadingRegistrations(true);
+    void Promise.all(
+      pendingDescriptors.map(async (descriptor) => {
+        try {
+          const registration = await loadPluginRegistration(
+            clusterName,
+            descriptor
+          );
+          if (registration && !cancelled) {
+            registrationCache.current.set(
+              `${clusterName}:${descriptor.name}:${descriptor.bundleUrl}`,
+              registration
+            );
+          }
+        } catch (error) {
+          if (!cancelled) {
+            // eslint-disable-next-line no-console
+            console.error(
+              `[plugins] Failed to load plugin "${descriptor.name}":`,
+              error
+            );
+          }
+        }
+      })
+    ).finally(() => {
+      if (cancelled) {
+        return;
+      }
+      setPlugins(
+        allowedDescriptors.flatMap((descriptor) => {
+          const registration = registrationCache.current.get(
+            `${clusterName}:${descriptor.name}:${descriptor.bundleUrl}`
+          );
+          return registration ? [registration] : [];
+        })
+      );
+      setLoadingRegistrations(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [allowedDescriptors, clusterName]);
+
+  const allowedNames = new Set(
+    allowedDescriptors.map((descriptor) => descriptor.name)
+  );
+  const visiblePlugins =
+    authStatus === 'loggedIn'
+      ? plugins.filter((plugin) => allowedNames.has(plugin.name))
+      : [];
+  const loading =
+    descriptorState.clusterName !== clusterName ||
+    descriptorState.authorizationSession !== authorizationSession ||
+    descriptorState.status === 'loading' ||
+    reviews.some((review) => review.isLoading) ||
+    loadingRegistrations;
 
   return (
-    <PluginContext.Provider value={{ plugins, loading }}>
+    <PluginContext.Provider value={{ plugins: visiblePlugins, loading }}>
       {children}
     </PluginContext.Provider>
   );

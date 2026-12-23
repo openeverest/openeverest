@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -129,7 +129,7 @@ export const DbActions = ({
   );
 
   // Collect plugin clusterAction extensions.
-  const { plugins } = usePlugins();
+  const { plugins, loading: arePluginsLoading } = usePlugins();
   const pluginActions = useMemo(
     () =>
       plugins.flatMap((p) =>
@@ -144,6 +144,18 @@ export const DbActions = ({
       ),
     [plugins, providerName]
   );
+  const admittedActivePluginAction =
+    activePluginAction &&
+    pluginActions.find(
+      (action) =>
+        action.pluginName === activePluginAction.pluginName &&
+        action.ext === activePluginAction.ext
+    );
+  useEffect(() => {
+    if (activePluginAction && !admittedActivePluginAction) {
+      setActivePluginAction(null);
+    }
+  }, [activePluginAction, admittedActivePluginAction]);
   const canCloneFromBackup = hasBackups && canCreateClusterFromBackup;
   const canRestoreFromBackup = hasBackups && canRestore;
   const hasActions = hasAvailableDbActions({
@@ -154,7 +166,8 @@ export const DbActions = ({
   });
   // The trigger holds its place, disabled, until the reviews answer; with
   // nothing allowed it is not rendered at all.
-  const isResolvingActions = isDeleteReviewLoading || areBackupsLoading;
+  const isResolvingActions =
+    isDeleteReviewLoading || areBackupsLoading || arePluginsLoading;
   const showTrigger = hasActions || isResolvingActions;
 
   const sx = {
@@ -326,9 +339,9 @@ export const DbActions = ({
         handleCloseDetailsDialog={handleCloseDetailsDialog}
         deleteMutation={deleteMutation}
       />
-      {activePluginAction &&
+      {admittedActivePluginAction &&
         (() => {
-          const ActionComponent = activePluginAction.ext.component;
+          const ActionComponent = admittedActivePluginAction.ext.component;
           return (
             <Dialog
               open
@@ -337,7 +350,9 @@ export const DbActions = ({
               fullWidth
             >
               <DialogContent>
-                <PluginErrorBoundary pluginName={activePluginAction.pluginName}>
+                <PluginErrorBoundary
+                  pluginName={admittedActivePluginAction.pluginName}
+                >
                   <ActionComponent
                     cluster={dbInstance}
                     namespace={dbInstance.metadata?.namespace ?? ''}

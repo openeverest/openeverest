@@ -57,8 +57,8 @@ const WithPermissionDetails = ({
   >;
 
   // Collect clusterDetailTab extensions, filtered by engine type
-  // (providers field). Per-namespace plugin visibility is governed by
-  // Everest RBAC on the `/v1/clusters/{cluster}/plugins` endpoint.
+  // (providers field). The plugin provider admits readable descriptors only
+  // after an exact `usePlugin` review for the current user.
   const { plugins } = usePlugins();
   const engineType = instance?.spec?.providerRef?.name;
 
