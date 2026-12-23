@@ -49,6 +49,7 @@ const (
 	StepVerify         = "verify"
 	StepBackup         = "backup"
 	StepConvertBackups = "convert-backups"
+	StepUnmarkBackups  = "unmark-operator-backups"
 	// StepAdmission is the step of the scope adopt that checks every
 	// database's Instance before any is adopted.
 	StepAdmission = "admission-dry-run"
@@ -204,6 +205,13 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 			Timeout: o.BackupTimeout*time.Duration(max(1, len(convertStorages(d)))) + time.Minute,
 			Impact:  "The database runs as before; v1's backups are listed under v2.",
 			Run:     a.convertBackups,
+		},
+		// Before the Instance, whose provider mirrors the operator's
+		// backups it finds marked to Backups that delete their data.
+		{
+			ID: StepUnmarkBackups, Title: "Hide v1's backups of the operator from v2",
+			Impact: "The database runs as before; v2's provider won't list v1's backups a second time, nor delete them.",
+			Run:    a.unmarkOperatorBackups,
 		},
 		{
 			ID: StepCreateInstance, Title: "Create the Instance",

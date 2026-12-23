@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
@@ -47,7 +48,16 @@ type leftovers struct {
 	dropped string
 	// gone is <name>/<UID>, where the deleted database's backups are.
 	gone string
+	// scheduled is a backup v1 took, which carries the mark of the
+	// backups the operator's schedule takes, and its status.destination:
+	// adopt converts it, the test deletes the converted Backup, and v2's
+	// provider must not mirror the operator's backup to one again.
+	scheduled, scheduledAt string
 }
+
+// scheduledAncestor is the schedule the lane makes a v1 backup look taken
+// by: the PSMDB provider mirrors an operator backup with this label.
+const scheduledAncestor = "e2e-daily"
 
 // goneDatabase is the database the engines lane deletes before the
 // migration, keeping its backups.
@@ -80,6 +90,18 @@ func createLeftovers(ctx context.Context, t *testing.T) *leftovers {
 	left.dropped, _, _ = unstructured.NestedString(b.Object, "status", "destination")
 	require.NotEmpty(t, left.dropped, "the backup %s has no destination", dropped)
 	deleteKeepingData(ctx, t, api, "database-cluster-backups", framework.DatabaseClusterBackupGVK.Kind, psmdb.Namespace, dropped)
+
+	// A backup that looks taken by a schedule of the operator: v1 mirrors
+	// those to a DatabaseClusterBackup of the same name, as this one is.
+	left.scheduled = psmdb.Name + "-scheduled"
+	require.NoError(t, framework.BackUp(ctx, cluster, api, psmdb, left.scheduled))
+	b, err = framework.Get(ctx, cluster.Client, framework.DatabaseClusterBackupGVK, psmdb.Namespace, left.scheduled)
+	require.NoError(t, err)
+	left.scheduledAt, _, _ = unstructured.NestedString(b.Object, "status", "destination")
+	require.NotEmpty(t, left.scheduledAt, "the backup %s has no destination", left.scheduled)
+	_, err = cluster.Kubectl(ctx, "label", "-n", psmdb.Namespace, "perconaservermongodbbackups.psmdb.percona.com", left.scheduled,
+		"percona.com/backup-ancestor="+scheduledAncestor)
+	require.NoError(t, err)
 
 	err = framework.Eventually(ctx, 20*time.Minute, 10*time.Second, gone.Key()+" ready", func() error {
 		dc, err := framework.Get(ctx, cluster.Client, framework.DatabaseClusterGVK, gone.Namespace, gone.Name)
@@ -142,11 +164,53 @@ func checkLeftoversNotConverted(ctx context.Context, t *testing.T, left *leftove
 	}
 }
 
+// checkDeletedStaysDeleted checks that adopt removed the schedule's mark
+// from the operator's backup of left.scheduled, then deletes the Backup
+// adopt converted it to, as a user would, makes the operator's backup
+// change, which v2's provider mirrors on, and checks that no Backup of
+// that name comes back: one would have origin Instance and delete v1's
+// data with it.
+func checkDeletedStaysDeleted(ctx context.Context, t *testing.T, left *leftovers) {
+	t.Helper()
+	gvk := schema.GroupVersionKind{Group: "psmdb.percona.com", Version: "v1", Kind: engineBackupKinds[framework.PSMDB]}
+	native, err := framework.Get(ctx, cluster.Client, gvk, left.namespace, left.scheduled)
+	require.NoError(t, err)
+	assert.NotContains(t, native.GetLabels(), "percona.com/backup-ancestor", "adopt removed the mark the provider mirrors by")
+
+	converted, err := framework.Get(ctx, cluster.Client, backupGVK, left.namespace, left.scheduled)
+	require.NoError(t, err, "adopt converted %s", left.scheduled)
+	origin, _, _ := unstructured.NestedString(converted.Object, "spec", "origin", "type")
+	require.Equal(t, "External", origin)
+	require.NoError(t, cluster.Client.Delete(ctx, converted))
+	require.NoError(t, framework.Eventually(ctx, 2*time.Minute, 2*time.Second, "the Backup "+left.scheduled+" deleted", func() error {
+		_, err := framework.Get(ctx, cluster.Client, backupGVK, left.namespace, left.scheduled)
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return errors.Join(err, errors.New("still there"))
+	}))
+	_, err = cluster.Kubectl(ctx, "annotate", "--overwrite", "-n", left.namespace, "perconaservermongodbbackups.psmdb.percona.com", left.scheduled,
+		"e2e.openeverest.io/poke="+time.Now().UTC().Format(time.RFC3339))
+	require.NoError(t, err)
+
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		_, err := framework.Get(ctx, cluster.Client, backupGVK, left.namespace, left.scheduled)
+		require.True(t, apierrors.IsNotFound(err), "a Backup %s is back, which the provider mirrored from v1's backup: %v", left.scheduled, err)
+		time.Sleep(5 * time.Second)
+	}
+	native, err = framework.Get(ctx, cluster.Client, gvk, left.namespace, left.scheduled)
+	require.NoError(t, err, "the operator's backup of v1's data is kept")
+	assert.NotContains(t, native.GetFinalizers(), "percona.com/delete-backup")
+	assert.Empty(t, native.GetOwnerReferences())
+}
+
 // checkImportListsOnce imports every storage of the adopted databases
 // with each of their backup classes, as a user would, and checks that the
 // import lists none of the backups adopt converted again: the path adopt
 // gives a converted backup is the importer's. It also finds the data v1
-// kept but no longer listed, left: the migration left it in the storage.
+// kept but no longer listed, left, and that of the converted backup
+// deleted since: the migration left it in the storage.
 func checkImportListsOnce(ctx context.Context, t *testing.T, dbs []*framework.Database, left *leftovers) {
 	t.Helper()
 	type target struct{ namespace, storage, class string }
@@ -189,7 +253,7 @@ func checkImportListsOnce(ctx context.Context, t *testing.T, dbs []*framework.Da
 		require.NoError(t, err)
 	}
 
-	var dropped, gone bool
+	var dropped, gone, scheduled bool
 	for _, ns := range namespacesOf(dbs) {
 		backups := listOf(ctx, t, backupGVK, ns)
 		byPath := make(map[string][]string)
@@ -204,6 +268,8 @@ func checkImportListsOnce(ctx context.Context, t *testing.T, dbs []*framework.Da
 			if b.GetLabels()[pkgcommon.BackupImportNameLabel] != "" {
 				d, g := left.of(&b)
 				dropped, gone = dropped || d, gone || g
+				p, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "external", "path")
+				scheduled = scheduled || (ns == left.namespace && strings.HasSuffix(p, "/"+path.Base(left.scheduledAt)))
 				t.Cleanup(func() { _ = cluster.Client.Delete(context.WithoutCancel(ctx), &b) })
 				continue
 			}
@@ -219,4 +285,5 @@ func checkImportListsOnce(ctx context.Context, t *testing.T, dbs []*framework.Da
 	}
 	assert.True(t, dropped, "the import finds the data of the deleted backup, which the migration kept")
 	assert.True(t, gone, "the import finds the data of the deleted database, which the migration kept")
+	assert.True(t, scheduled, "the import finds the data of the converted backup deleted after the migration")
 }

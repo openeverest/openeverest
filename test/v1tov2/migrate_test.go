@@ -633,6 +633,11 @@ func TestMigrateEngines(t *testing.T) {
 			})
 		}
 	})
+	// A converted backup deleted, which v2's provider must not mirror
+	// back from the operator's backup of v1's data.
+	t.Run("a deleted converted backup stays deleted", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		checkDeletedStaysDeleted(ctx, t, left)
+	})
 	// Last, as a user would import their storages: the import lists the
 	// leftovers, and none of the converted backups again.
 	t.Run("an import lists v1's backups once", func(t *testing.T) { //nolint:paralleltest // checks of one migration.

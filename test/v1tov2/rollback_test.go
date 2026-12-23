@@ -81,10 +81,11 @@ const rollbackFromEnv = "E2E_ROLLBACK_FROM"
 // 1.18.0 by default; "none" skips it.
 const upgradeToEnv = "E2E_ROLLBACK_UPGRADE_TO"
 
-// adoptStepConvert is the step of adopt before state.CreateInstanceStep,
-// which converts v1's backups: rollback deletes the Backups it made,
-// keeping v1's backups.
-const adoptStepConvert = adopt.StepConvertBackups
+// adoptStepUnmark is the step of adopt before state.CreateInstanceStep,
+// after the one that converts v1's backups: rollback deletes the Backups
+// it made, keeping v1's backups, and puts back the marks it removed from
+// the operators' backups.
+const adoptStepUnmark = adopt.StepUnmarkBackups
 
 // installTimeout bounds each Helm install of switch in the scenarios that
 // make one fail, so that they don't wait out the default.
@@ -204,7 +205,7 @@ func TestRollback(t *testing.T) {
 		runSwitch(ctx, t, tool, 0, "")
 		b := backedUp(t)
 		scope := state.AdoptScope(b.Namespace, b.Name)
-		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepConvert)}, "adopt", b.Key(), "--yes")
+		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepUnmark)}, "adopt", b.Key(), "--yes")
 		assert.NotEmpty(t, managedSecrets(ctx, t), "adopt copied the credentials and took its snapshot")
 		assert.Empty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt makes no BackupImport")
 		_, err := framework.Get(ctx, cluster.Client, backupGVK, b.Namespace, framework.BackupName(b))

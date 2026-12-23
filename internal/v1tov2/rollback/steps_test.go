@@ -346,6 +346,51 @@ func TestRestoreOwnership(t *testing.T) {
 	assert.Len(t, f.writes.list(), n, "running again changes nothing")
 }
 
+// TestRestoreOwnershipPutsBackMarks: rollback puts back the marks adopt
+// removed from the operators' backups, for v1's schedules and v1 to find
+// them as before, and leaves a mark the object has again alone.
+func TestRestoreOwnershipPutsBackMarks(t *testing.T) {
+	t.Parallel()
+
+	psmdb := obj("psmdb.percona.com/v1", "PerconaServerMongoDBBackup", "db", "cron-a-1", "psmdb-b-1")
+	psmdb.SetLabels(map[string]string{"app.kubernetes.io/instance": "a"})
+	pxc := obj("pxc.percona.com/v1", "PerconaXtraDBClusterBackup", "db", "cron-b-1", "pxc-b-1")
+	pg := obj("pgv2.percona.com/v2", "PerconaPGBackup", "db", "c-repo1-full-x1", "pg-b-1")
+	again := obj("psmdb.percona.com/v1", "PerconaServerMongoDBBackup", "db", "cron-a-2", "psmdb-b-2")
+	again.SetLabels(map[string]string{"percona.com/backup-ancestor": "since"})
+	l := &state.Ledger{RemovedMarks: []state.MarkRecord{
+		{Object: ref(psmdb), Labels: map[string]string{"percona.com/backup-ancestor": "daily"}},
+		{
+			Object:        ref(pxc),
+			Labels:        map[string]string{"percona.com/backup-ancestor": "a1b2c-daily", "percona.com/backup-type": "cron"},
+			SchedulerName: "daily",
+		},
+		{Object: ref(pg), GenerateName: "c-repo1-full-"},
+		{Object: ref(again), Labels: map[string]string{"percona.com/backup-ancestor": "daily"}},
+	}}
+	f := newFixture(t, l, psmdb, pxc, pg, again)
+	o := (&fakeHelm{}).options(Options{})
+	err := (&rollback{o: o}).notRestored(t.Context(), f.sc, l)
+	require.ErrorIs(t, err, report.ErrVerification)
+	assert.Contains(t, err.Error(), "would put back the label percona.com/backup-ancestor")
+	assert.Contains(t, err.Error(), "would put back generateName")
+	run := stepByID(t, o, StepRestoreOwnership)
+	require.NoError(t, run(t.Context(), f))
+	require.NoError(t, (&rollback{o: o}).notRestored(t.Context(), f.sc, l), "verify finds it all restored")
+
+	assert.Equal(t, map[string]string{"app.kubernetes.io/instance": "a", "percona.com/backup-ancestor": "daily"}, f.get(t, ref(psmdb)).GetLabels())
+	got := f.get(t, ref(pxc))
+	assert.Equal(t, map[string]string{"percona.com/backup-ancestor": "a1b2c-daily", "percona.com/backup-type": "cron"}, got.GetLabels())
+	name, _, _ := unstructured.NestedString(got.Object, "schedulerName")
+	assert.Equal(t, "daily", name)
+	assert.Equal(t, "c-repo1-full-", f.get(t, ref(pg)).GetGenerateName())
+	assert.Equal(t, map[string]string{"percona.com/backup-ancestor": "since"}, f.get(t, ref(again)).GetLabels(), "the value it has now stays")
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
 func TestRemovePins(t *testing.T) {
 	t.Parallel()
 

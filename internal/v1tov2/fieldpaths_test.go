@@ -65,6 +65,7 @@ const (
 	pgCRD           = "perconapgclusters.pgv2.percona.com"
 	pgBackupCRD     = "perconapgbackups.pgv2.percona.com"
 	psmdbBackupCRD  = "perconaservermongodbbackups.psmdb.percona.com"
+	pxcBackupCRD    = "perconaxtradbclusterbackups.pxc.percona.com"
 	dcCRD           = "databaseclusters.everest.percona.com"
 	dcbCRD          = "databaseclusterbackups.everest.percona.com"
 	dcrCRD          = "databaseclusterrestores.everest.percona.com"
@@ -108,10 +109,12 @@ var scopes = map[string][]string{
 	"adopt.adoption.waitPITRWindow":    {instanceCRD},
 	"adopt.adoption.waitSucceeded":     {backupCRD},
 	"adopt.backupClass":                {instanceCRD},
+	"adopt.backupCluster":              {pxcBackupCRD, psmdbBackupCRD, pgBackupCRD},
 	"adopt.backupStoragesPath":         {pxcCRD, psmdbCRD},
 	"adopt.backupType":                 {psmdbBackupCRD, pgBackupCRD},
 	"adopt.clusterState":               engineCRDs,
 	"adopt.instanceConditions":         {instanceCRD},
+	"adopt.marksOf":                    {pxcBackupCRD},
 	"adopt.pitrEnabledPath":            {pxcCRD},
 	"adopt.pitrStoragePath":            {pxcCRD},
 	"adopt.pitrStorages":               {instanceCRD},
@@ -187,6 +190,7 @@ var scopes = map[string][]string{
 	"rollback.databasesNotReady":         append([]string{dcCRD}, engineCRDs...),
 	"rollback.deleteConverted":           {backupCRD},
 	"rollback.failedPlan":                {installPlanCRD},
+	"rollback.marksMutation":             {pxcBackupCRD},
 	"rollback.olmNamespace.approve":      {installPlanCRD},
 	"rollback.pendingCSVs":               {csvCRD},
 	"rollback.subscriptionsNotReady":     {subscriptionCRD},

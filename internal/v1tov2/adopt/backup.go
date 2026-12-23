@@ -158,7 +158,7 @@ func (a *adoption) backupTo(ctx context.Context, sc *steps.Context, class, stora
 		return time.Time{}, err
 	}
 	sc.Out.Actionf("back %s up to %s: Backup %s", a.db.Key(), storage, name)
-	if err := a.waitSucceeded(ctx, sc, backupGVK, name, "the backup "+name); err != nil {
+	if err := a.waitSucceeded(ctx, sc, backupGVK, name, "the backup "+name, "run adopt again to take it again"); err != nil {
 		return time.Time{}, err
 	}
 	a.res.Backups = append(a.res.Backups, name)
@@ -433,8 +433,9 @@ func createdByTool(obj *unstructured.Unstructured) bool {
 	return obj.GetLabels()[state.ManagedByLabel] == state.ManagedBy && obj.GetAnnotations()[state.CreatedByAnnotation] != ""
 }
 
-// waitSucceeded waits for the Backup name to succeed.
-func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk schema.GroupVersionKind, name, what string) error {
+// waitSucceeded waits for the Backup name to succeed; remedy says what to
+// do when it fails.
+func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk schema.GroupVersionKind, name, what, remedy string) error {
 	return steps.WaitFor(ctx, sc, what, a.opts.BackupTimeout, a.opts.Poll, func(ctx context.Context) (bool, string, error) {
 		obj, err := kube.Get(ctx, sc.Client, gvk, a.db.Plan.Namespace, name)
 		if err != nil {
@@ -449,7 +450,7 @@ func (a *adoption) waitSucceeded(ctx context.Context, sc *steps.Context, gvk sch
 		case s == string(backupv1alpha1.BackupStateSucceeded):
 			return true, s, nil
 		case failed(s):
-			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s; run adopt again to take it again", what, s, msg))
+			return false, "", steps.StopWaiting(fmt.Errorf("%s is %s: %s; %s", what, s, msg, remedy))
 		case s == "":
 			return false, "pending", nil
 		default:

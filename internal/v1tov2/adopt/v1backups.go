@@ -165,7 +165,9 @@ func (a *adoption) convertIn(ctx context.Context, sc *steps.Context, storage, cl
 		res.Converted = append(res.Converted, backup.GetName())
 	}
 	for _, name := range res.Converted {
-		if err := a.waitSucceeded(ctx, sc, backupGVK, name, "the converted backup "+name); err != nil {
+		if err := a.waitSucceeded(ctx, sc, backupGVK, name, "the converted backup "+name,
+			"delete the Backup "+name+", which keeps v1's data, then run adopt again to convert it again",
+		); err != nil {
 			return err
 		}
 	}

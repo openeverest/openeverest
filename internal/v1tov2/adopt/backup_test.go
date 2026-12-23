@@ -63,7 +63,7 @@ func TestBackupFailureStopsTheWait(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			err := a.waitSucceeded(ctx, sc, backupGVK, "b", "the backup b")
+			err := a.waitSucceeded(ctx, sc, backupGVK, "b", "the backup b", "run adopt again to take it again")
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "the backup b is "+s)
 			assert.NoError(t, ctx.Err(), "the wait ended by the state, not the deadline")
@@ -380,18 +380,19 @@ func TestRecordHandoverUsesTheServersTime(t *testing.T) {
 	assert.True(t, created.Equal(p.Database(testNS, "orders").HandoverAt))
 }
 
-// TestStepOrder pins P1's order: the conversion of v1's backups before
-// the Instance, so that the handover follows the Instance at once (#3903);
-// the backup straight after wait-ready; verify last.
+// TestStepOrder pins P1's order: the conversion of v1's backups, and the
+// unmarking of the operator's, before the Instance, so that the handover
+// follows the Instance at once (#3903); the backup straight after
+// wait-ready; verify last.
 func TestStepOrder(t *testing.T) {
 	t.Parallel()
 
-	ids := make([]string, 0, 8)
+	ids := make([]string, 0, 9)
 	for _, s := range Steps(newDatabase("orders"), testOptions(), &Result{}) {
 		ids = append(ids, s.ID)
 	}
 	want := []string{
-		StepCopySecrets, StepSnapshot, StepConvertBackups, StepCreateInstance, StepHandover, StepWaitReady, StepBackup, StepVerify,
+		StepCopySecrets, StepSnapshot, StepConvertBackups, StepUnmarkBackups, StepCreateInstance, StepHandover, StepWaitReady, StepBackup, StepVerify,
 	}
 	assert.Equal(t, want, ids)
 }
