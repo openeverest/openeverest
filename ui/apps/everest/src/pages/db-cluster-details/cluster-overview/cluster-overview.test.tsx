@@ -34,9 +34,14 @@ vi.mock('hooks/api/providers', () => ({
   useProviders: vi.fn(() => ({ data: undefined })),
 }));
 
-vi.mock('hooks/api/self-access-reviews', () => ({
-  useOperationReview,
-}));
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('hooks/api/self-access-reviews')>();
+  return {
+    ...actual,
+    useOperationReview,
+  };
+});
 
 vi.mock('hooks/api/useClusterName', () => ({
   useClusterName: vi.fn(() => 'main'),
