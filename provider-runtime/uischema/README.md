@@ -30,7 +30,7 @@ They run first, together with the [list rules](#list-rules), on every field `m` 
 
 | # | Rule | Condition |
 |---|------|-----------|
-| 1 | `map-unsupported` | `m.itemTemplate` is not a key/value row: an item with `uiType = group`, with `groupType = line` or no `groupType` key, whose `components` hold exactly two items, one with `uiType = text` and `path = key` and one with `uiType = text` and `path = value`, neither having a `components` key |
+| 1 | `map-unsupported` | `m.itemTemplate` is not a key/value row: an item with `uiType = group`, with no `groupType` key (`groupParams.direction` is `row` for a line, or `column`, the default, for stacked fields), whose `components` hold exactly two items, one with `uiType = text` and `path = key` and one with `uiType = text` and `path = value`, neither having a `components` key |
 | 2 | `map-missing-path` | `paths(m)` has no path |
 | 3 | `map-multi-path` | `paths(m)` has more than one path |
 | 4 | `map-overlap` | another field `f` (any field but `m` that the unsupported/missing/multi-path map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(m)` |

@@ -18,7 +18,7 @@ import {
   type TextFieldParams,
   type TextValidation,
   FieldType,
-  GroupType,
+  GroupDirection,
 } from 'components/ui-generator/ui-generator.types';
 
 interface RowField {
@@ -32,7 +32,7 @@ export const keyValueRow = ({
   value,
 }: { key?: RowField; value?: RowField } = {}): ComponentGroup => ({
   uiType: 'group',
-  groupType: GroupType.Line,
+  groupParams: { direction: GroupDirection.Row },
   components: {
     key: { uiType: FieldType.Text, path: 'key', fieldParams: {}, ...key },
     value: { uiType: FieldType.Text, path: 'value', fieldParams: {}, ...value },
@@ -41,4 +41,4 @@ export const keyValueRow = ({
 
 // The same row in a YAML schema, after `itemTemplate:`.
 export const KEY_VALUE_ROW_YAML =
-  '{ uiType: group, groupType: line, components: { key: { uiType: text, path: key }, value: { uiType: text, path: value } } }';
+  '{ uiType: group, groupParams: { direction: row }, components: { key: { uiType: text, path: key }, value: { uiType: text, path: value } } }';

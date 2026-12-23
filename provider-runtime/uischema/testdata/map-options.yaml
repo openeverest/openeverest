@@ -31,7 +31,7 @@ cases:
                         - { celExpr: "!has(original.spec.labels) || has(spec.labels)", message: Keep an entry }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key:
                       uiType: text
@@ -64,7 +64,7 @@ cases:
                       regex: { pattern: '^a', message: A }
                 itemTemplate: &keyValueRow
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value }
@@ -83,7 +83,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key:
                       uiType: text
@@ -109,7 +109,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value:
@@ -123,7 +123,7 @@ cases:
                 fieldParams: { label: Tags }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key:
                       uiType: text
@@ -149,7 +149,7 @@ cases:
                 fieldParams: { label: Sizes }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value, fieldParams: { badge: Gi } }
@@ -159,7 +159,7 @@ cases:
                 fieldParams: { label: Limits }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value, fieldParams: { badgeToApi: true } }
@@ -179,7 +179,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value:
@@ -201,7 +201,7 @@ cases:
                 fieldParams: { label: Secrets }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value:

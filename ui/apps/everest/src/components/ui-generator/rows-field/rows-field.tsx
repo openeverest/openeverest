@@ -33,7 +33,12 @@ import {
 } from 'components/ui-generator/utils/rows-field';
 import { useUiGeneratorContext } from '../ui-generator-context';
 import { Messages } from './rows-field.messages';
-import { FieldType, GroupType, RowsFieldParams } from '../ui-generator.types';
+import {
+  FieldType,
+  GroupDirection,
+  RowsFieldParams,
+} from '../ui-generator.types';
+import { readGroupDirection } from '../utils/group-params/read-group-direction';
 import { RowLocks, RowsFieldProps } from './rows-field.types';
 import { getRowAccess, hasOwnCelRule, toRowAtIndex } from './rows-field.utils';
 import { useRevalidateRows } from './use-revalidate-rows';
@@ -62,7 +67,7 @@ export const RowsField = ({
   const row = getRow(item);
   // Stacked inputs of one row sit as close as two rows do, so a line tells the
   // rows apart.
-  const stacked = row.groupType !== GroupType.Line;
+  const stacked = readGroupDirection(row.groupParams) !== GroupDirection.Row;
   const { control } = useFormContext();
   const { errors } = useFormState({ control, name });
   const { fields, append, remove, replace } = useFieldArray({ control, name });

@@ -29,7 +29,7 @@ import {
   ComponentGroup,
   FieldType,
   FormMode,
-  GroupType,
+  GroupDirection,
   MapFieldParams,
   TextFieldParams,
   TopologyUISchemas,
@@ -248,7 +248,7 @@ describe('UIGenerator - map field', () => {
                 fieldParams: { label: 'Env', defaultValue: { TOKEN: 's3' } },
                 itemTemplate: {
                   uiType: 'group',
-                  groupType: GroupType.Line,
+                  groupParams: { direction: GroupDirection.Row },
                   components: {
                     secret: {
                       uiType: FieldType.Text,
@@ -322,9 +322,9 @@ describe('UIGenerator - map field', () => {
         </TestWrapper>
       );
 
-    // No groupType: the row's inputs are stacked.
+    // No direction: the row's inputs are stacked.
     const { unmount } = renderMap(
-      withRows({ ...keyValueRow(), groupType: undefined })
+      withRows({ ...keyValueRow(), groupParams: undefined })
     );
     expect(screen.getAllByRole('separator')).toHaveLength(1);
     unmount();

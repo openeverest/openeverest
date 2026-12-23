@@ -254,7 +254,8 @@ flowchart TD
   targets) to the field name registered in react-hook-form, while `fieldToStep` maps paths to
   wizard steps for error routing. Consumers that need to attach a runtime error use the
   registered field view; consumers that only navigate to a step use the step view.
-- **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
+- **`UIGroup`** — picks the wrapper by `groupType` and forwards `groupParams` (e.g. `direction`
+  for children layout: `row` | `column`, default `column`). `ToggleableWrapper` mounts the body only
   while the switch is on; turning it on focuses the first field without validating untouched ones.
 - **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
   SwitchInput …). `quantity` reuses the number TextInput; the adornment is `unitLabel ?? unit`,
@@ -580,4 +581,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-20

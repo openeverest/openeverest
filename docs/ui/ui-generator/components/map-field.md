@@ -61,7 +61,7 @@ For a list of strings, edited as the same rows with one input each, see the
 ```yaml
 itemTemplate:
   uiType: group
-  groupType: line
+  groupParams: { direction: row }
   components:
     key:
       uiType: text
@@ -74,8 +74,8 @@ itemTemplate:
 - **`path` says which field is which.** Inside a row a `path` is relative to the row: the field
   with `path: key` holds the entry's key, the one with `path: value` its value. A row has exactly
   these two. The component names (`key` and `value` above) are yours, as anywhere in a schema.
-- **Layout.** `groupType: line` puts the two inputs side by side. With no `groupType` they are
-  stacked, and a line separates the rows. The button that removes the row sits to the right of it
+- **Layout.** `groupParams: { direction: row }` puts the two inputs side by side. With no
+  `groupParams` (or `direction: column`) they are stacked, and a line separates the rows. The button that removes the row sits to the right of it
   in both.
 - **Params and rules are a text field's.** `label`, `placeholder`, `helperText`, `type: password`,
   `disabled` and `modes` under `fieldParams`; `required`, `min`, `max`, `regex` and the transforms
@@ -98,7 +98,8 @@ shown, not sent, and an edit keeps its saved value.
 - A key or a value that isn't `uiType: text`. Both inputs are text, so the map writes strings.
 - A third field, e.g. a note beside the value: an entry holds one value.
 - A group inside the row.
-- A `groupType` other than `line`.
+- A `groupType`: the row is a plain group, and `groupType: line` no longer exists (use
+  `groupParams.direction: row`).
 - A widget, or anything else that isn't the group above.
 
 **The option is ignored** (rule `map-ignored-option`). The map is rendered without it.
@@ -250,7 +251,7 @@ labels:
         disabled: true
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key: { uiType: text, path: key }
       value: { uiType: text, path: value }
@@ -269,7 +270,7 @@ labels:
     label: Labels
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key:
         uiType: text
@@ -300,7 +301,7 @@ labels:
         disableRemove: true
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key: { uiType: text, path: key }
       value: { uiType: text, path: value }
@@ -322,7 +323,7 @@ labels:
         disableAdd: true
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key: { uiType: text, path: key }
       value: { uiType: text, path: value }
@@ -345,7 +346,7 @@ labels:
         disableRemove: true
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key:
         uiType: text
@@ -375,7 +376,7 @@ labels:
         disableRemove: true
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key:
         uiType: text
@@ -408,7 +409,7 @@ annotations:
       service.beta.kubernetes.io/aws-load-balancer-type: nlb
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key:
         uiType: text
@@ -436,7 +437,7 @@ podMonitorLabels:
     max: 10
   itemTemplate:
     uiType: group
-    groupType: line
+    groupParams: { direction: row }
     components:
       key:
         uiType: text
@@ -487,4 +488,4 @@ podMonitorLabels:
 
 Where the field works is listed in [Known Limitations](../known-limitations.md#maps-and-lists).
 
-Last updated: 2026-12-11
+Last updated: 2026-12-20

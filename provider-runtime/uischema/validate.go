@@ -161,7 +161,7 @@ type field struct {
 //	      path: spec.labels
 //	      itemTemplate:
 //	        uiType: group
-//	        groupType: line
+//	        groupParams: {direction: row}
 //	        components:
 //	          key: {uiType: text, path: key}
 //	          value: {uiType: text, path: value}

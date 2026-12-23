@@ -34,8 +34,8 @@ flowchart TD
 flowchart TD
   G["ComponentGroup"] --> U["uiType<br/>(group, hidden)"]
   G --> LD["label? / description?"]
-  G --> GT["groupType?<br/>(accordion, line, bordered, toggleable, collapsible🛠️)"]
-  G --> GP["groupParams?<br/>(Record&lt;string, unknown&gt;, GroupParams🛠️)"]
+  G --> GT["groupType?<br/>(accordion, bordered, toggleable, collapsible🛠️)"]
+  G --> GP["groupParams?<br/>(direction: row|column)"]
   G --> CH["components / componentsOrder?"]
   CH --> GATE["child toggle: gate? 🛠️"]
 
@@ -74,7 +74,7 @@ flowchart TD
   M["Map"] --> MU["uiType: map"]
   M --> MP["path<br/>(one)"]
   M --> MI["itemTemplate"]
-  MI --> MIU["uiType: group<br/>groupType: line | none"]
+  MI --> MIU["uiType: group<br/>groupParams.direction: row | column<br/>no groupType"]
   MI --> MIC["components"]
   MIC --> MIK["text field, path: key"]
   MIC --> MIVA["text field, path: value"]
@@ -90,7 +90,7 @@ flowchart TD
 - **`itemTemplate`** describes one row, written as a group like anywhere else: a mini-section
   whose fields' paths are relative to the row. The container decides what is written: `map` takes
   rows of a field at `key` and a field at `value` and writes an object. Today both are text fields,
-  in a `line` group or stacked; a typed value, more fields and nested groups are planned (🛠️). The
+  in a row-direction group or stacked; a typed value, more fields and nested groups are planned (🛠️). The
   fields are told apart by `path`, so their names are the schema's own. Preprocess prepares the row
   into `_row`, and it renders through the UI Generator, so a text field's params and rules apply,
   transforms included, but for `defaultValue`, badges, CEL and `dataSource`, which the row drops.
@@ -134,8 +134,8 @@ flowchart TD
 - **One field, one `path`**, as for a map: the list writes its whole value to `path`, and a list
   with several paths is dropped.
 - **`itemTemplate`** describes one input per entry. The input is the entry, so it has no
-  `path` or `id`. Preprocess turns it into the same kind of row a map has, in `_row`: a `line`
-  group of that one field at `value` (`toListRow`). From there on a list is rows, and everything a
+  `path` or `id`. Preprocess turns it into the same kind of row a map has, in `_row`: a row-direction
+  group (`groupParams.direction: row`) of that one field at `value` (`toListRow`). From there on a list is rows, and everything a
   map's row does applies: the field renders through the UI Generator with its scalar field's params
   and rules, but for `defaultValue`, badges, CEL, `dataSource` and component-level `modes`, which
   the row drops.
@@ -380,7 +380,7 @@ validator reports it (`reserved-key`).
 | **dataSource / API providers** | `dataSource: { provider }` names an API-backed option source; preprocess dev-validates the provider key, and at runtime `DataSourceField` loads the options through the registry (`DataSourcePrefetcher` sets defaults on mount) | implemented |
 | **CEL validation**             | Cross-field validation rules declared via `celExpressions` (with an `original` namespace available in edit mode)                                                                                                                 | implemented |
 | **CEL conditional rendering**  | Show / hide fields based on another field value through a generic mechanism                                                                                                                                                      | 🛠️          |
-| **group kernel**               | `bordered`, `toggleable` (form-only switch); planned: `collapsible`, persisted `gate` ([#3290](https://github.com/openeverest/openeverest/issues/3290)), `direction`                                                             | partial     |
+| **group kernel**               | `bordered`, `toggleable` (form-only switch); `groupParams.direction` (`row` \| `column`); planned: `collapsible`, persisted `gate` ([#3290](https://github.com/openeverest/openeverest/issues/3290))                             | partial     |
 
 ## To Consider
 
@@ -393,4 +393,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-18
+- Last updated: 2026-12-20
