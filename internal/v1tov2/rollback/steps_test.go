@@ -110,54 +110,48 @@ func TestDeleteV2Objects(t *testing.T) {
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(accounts), &corev1.Secret{}), "restore-platform restores it")
 }
 
-// importedBackup returns a Backup the BackupImport imp made.
-func importedBackup(name string, uid types.UID, imp, policy string) *unstructured.Unstructured {
+// convertedBackup returns a Backup adopt converted from the v1 backup
+// name, or the user's when not ours.
+func convertedBackup(name string, uid types.UID, policy string, ours bool) *unstructured.Unstructured {
 	b := obj("backup.openeverest.io/v1alpha1", "Backup", "db", name, uid)
-	b.SetLabels(map[string]string{common.BackupImportNameLabel: imp})
+	if ours {
+		b.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: name})
+		b.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
+	}
 	b.Object["spec"] = map[string]any{
 		"storageRef":     map[string]any{"name": "s3"},
 		"deletionPolicy": policy,
-		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": "db/" + name}},
+		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": "orders/uid/" + name}},
 	}
 	return b
 }
 
-// TestDeleteV2ObjectsDeletesImports: after an adopt interrupted during its
-// import, rollback deletes the BackupImports adopt made and the Backups
-// they made, which are Retain, so v1's backups stay in the storage, and
-// nothing of an import the user made.
-func TestDeleteV2ObjectsDeletesImports(t *testing.T) {
+// TestDeleteV2ObjectsDeletesConvertedBackups: after an adopt interrupted
+// before its Instance, rollback deletes the Backups adopt converted v1's
+// backups to, which are Retain, so v1's backups stay in the storage, and
+// none of the user's.
+func TestDeleteV2ObjectsDeletesConvertedBackups(t *testing.T) {
 	t.Parallel()
 
-	ours := obj("backup.openeverest.io/v1alpha1", "BackupImport", "db", "v1-orders-s3", "bi-1")
-	ours.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-	ours.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
-	theirs := obj("backup.openeverest.io/v1alpha1", "BackupImport", "db", "mine", "bi-2")
-	imported := importedBackup("import-1", "b-1", "v1-orders-s3", "Retain")
-	userImported := importedBackup("import-2", "b-2", "mine", "Retain")
-	f := newFixture(t, nil, ours, theirs, imported, userImported)
+	ours := convertedBackup("orders-b1", "b-1", "Retain", true)
+	theirs := convertedBackup("mine", "b-2", "Retain", false)
+	f := newFixture(t, nil, ours, theirs)
 	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f))
 
-	for _, u := range []*unstructured.Unstructured{ours, imported} {
-		_, err := kube.Get(t.Context(), f.c, u.GroupVersionKind(), u.GetNamespace(), u.GetName())
-		assert.True(t, apierrors.IsNotFound(err), "%s deleted", u.GetName())
-	}
-	for _, u := range []*unstructured.Unstructured{theirs, userImported} {
-		_, err := kube.Get(t.Context(), f.c, u.GroupVersionKind(), u.GetNamespace(), u.GetName())
-		require.NoError(t, err, "%s, the user's, stays", u.GetName())
-	}
-	assert.Equal(t, []string{"delete db/import-1", "delete db/v1-orders-s3"}, f.writes.list(), "the Backup before its import")
+	_, err := kube.Get(t.Context(), f.c, ours.GroupVersionKind(), ours.GetNamespace(), ours.GetName())
+	assert.True(t, apierrors.IsNotFound(err), "the converted Backup is deleted")
+	_, err = kube.Get(t.Context(), f.c, theirs.GroupVersionKind(), theirs.GetNamespace(), theirs.GetName())
+	require.NoError(t, err, "the user's Backup stays")
+	assert.Equal(t, []string{"delete db/orders-b1"}, f.writes.list())
 	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f), "a step runs again")
 }
 
-// TestDeleteV2ObjectsKeepsImportedData: an imported Backup that would
+// TestDeleteV2ObjectsKeepsConvertedData: a converted Backup that would
 // delete its data on deletion is never deleted.
-func TestDeleteV2ObjectsKeepsImportedData(t *testing.T) {
+func TestDeleteV2ObjectsKeepsConvertedData(t *testing.T) {
 	t.Parallel()
 
-	ours := obj("backup.openeverest.io/v1alpha1", "BackupImport", "db", "v1-orders-s3", "bi-1")
-	ours.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-	f := newFixture(t, nil, ours, importedBackup("import-1", "b-1", "v1-orders-s3", "Delete"))
+	f := newFixture(t, nil, convertedBackup("orders-b1", "b-1", "Delete", true))
 	err := stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f)
 	require.ErrorContains(t, err, "deleting it would delete a backup of v1's")
 	assert.Empty(t, f.writes.list())

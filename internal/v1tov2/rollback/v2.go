@@ -37,7 +37,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/inuse/uninstall"
 )
 
@@ -145,11 +144,11 @@ func deleteOurs(ctx context.Context, sc *steps.Context, printed map[types.UID]bo
 // is held.
 func (r *rollback) deleteV2Objects(ctx context.Context, sc *steps.Context) error {
 	printed := make(map[types.UID]bool)
-	// An adopt interrupted before its Instance leaves the imports of v1's
-	// backups: their Backups hold the storages in use.
-	if err := steps.WaitFor(ctx, sc, "the imports of v1's backups adopt made to be deleted", v2ObjectsTimeout, poll,
+	// An adopt interrupted before its Instance leaves the Backups it
+	// converted v1's backups to, which hold the storages in use.
+	if err := steps.WaitFor(ctx, sc, "the Backups converted from v1's backups to be deleted", v2ObjectsTimeout, poll,
 		func(ctx context.Context) (bool, string, error) {
-			left, names, err := deleteImports(ctx, sc, printed)
+			left, names, err := deleteConverted(ctx, sc, printed)
 			return left == 0, strings.Join(names, ", "), err
 		},
 	); err != nil {
@@ -188,54 +187,38 @@ func (r *rollback) deleteV2Objects(ctx context.Context, sc *steps.Context) error
 	return nil
 }
 
-// Kinds of the imports of v1's backups adopt makes.
-const (
-	kindBackupImport = "BackupImport"
-	kindBackup       = "Backup"
-)
+// kindBackup is the kind of the Backups adopt converts v1's backups to.
+const kindBackup = "Backup"
 
-// deleteImports deletes the BackupImports adopt made, and first the
-// Backups they made, which are External and Retain: deleting them keeps
-// v1's backups in the storage. It returns how many are left. A Backup
-// that would delete its data is an error, never deleted.
-func deleteImports(ctx context.Context, sc *steps.Context, printed map[types.UID]bool) (int, []string, error) {
-	imports, err := ourObjects(ctx, sc.Client, backupv1alpha1.GroupVersion.WithKind(kindBackupImport))
+// deleteConverted deletes the Backups adopt converted v1's backups to,
+// which are External and Retain: deleting them keeps v1's backups in the
+// storage. It returns how many are left. A Backup that would delete its
+// data is an error, never deleted.
+func deleteConverted(ctx context.Context, sc *steps.Context, printed map[types.UID]bool) (int, []string, error) {
+	backups, err := ourObjects(ctx, sc.Client, backupv1alpha1.GroupVersion.WithKind(kindBackup))
 	if err != nil {
 		return 0, nil, ignoreGone(err)
 	}
-	ours := make(map[string]bool, len(imports))
-	for _, o := range imports {
-		ours[o.GetNamespace()+"/"+o.GetName()] = true
-	}
-	if len(ours) == 0 {
-		return 0, nil, nil
-	}
-	backups, err := kube.List(ctx, sc.Client, backupv1alpha1.GroupVersion.WithKind(kindBackup), "", client.HasLabels{pkgcommon.BackupImportNameLabel})
-	if err != nil {
-		return 0, nil, ignoreGone(err)
-	}
-	var imported []client.Object
-	for i := range backups {
-		b := &backups[i]
-		if !ours[b.GetNamespace()+"/"+b.GetLabels()[pkgcommon.BackupImportNameLabel]] {
+	var converted []client.Object
+	for _, o := range backups {
+		if _, ok := o.GetLabels()[state.V1BackupLabel]; !ok {
+			continue
+		}
+		b, ok := o.(*unstructured.Unstructured)
+		if !ok {
 			continue
 		}
 		origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
 		policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
 		if origin != string(backupv1alpha1.BackupOriginTypeExternal) || policy != string(backupv1alpha1.BackupDeletionPolicyRetain) {
-			return 0, nil, steps.StopWaiting(fmt.Errorf("the Backup %s/%s an import of adopt made isn't External and Retain: deleting it would delete a backup of v1's. "+
+			return 0, nil, steps.StopWaiting(fmt.Errorf("the Backup %s/%s adopt converted from a v1 backup isn't External and Retain: deleting it would delete a backup of v1's. "+
 				"Set its spec.deletionPolicy to Retain, then run rollback again",
 				b.GetNamespace(), b.GetName(),
 			))
 		}
-		imported = append(imported, b)
+		converted = append(converted, b)
 	}
-	// The Backups first: once its import is gone, nothing marks a Backup
-	// as adopt's.
-	if len(imported) > 0 {
-		return deleteObjects(ctx, sc, printed, imported)
-	}
-	return deleteObjects(ctx, sc, printed, imports)
+	return deleteObjects(ctx, sc, printed, converted)
 }
 
 // deleteObjects deletes objs, those not being deleted already, and

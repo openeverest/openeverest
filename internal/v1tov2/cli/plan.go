@@ -250,7 +250,7 @@ func gapRestore(engine string) string {
 	return "v2 refuses a restore to a point in that gap."
 }
 
-// snapshotRestore says how v2 restores the v1 backups adopt imports of a
+// snapshotRestore says how v2 restores the v1 backups adopt converts of a
 // database of engine: into a new database.
 func snapshotRestore(engine string) string {
 	switch inventory.Engine(engine) {

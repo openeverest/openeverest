@@ -44,6 +44,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -80,10 +81,10 @@ const rollbackFromEnv = "E2E_ROLLBACK_FROM"
 // 1.18.0 by default; "none" skips it.
 const upgradeToEnv = "E2E_ROLLBACK_UPGRADE_TO"
 
-// adoptStepImport is the step of adopt before state.CreateInstanceStep,
-// which imports v1's backups: rollback deletes the imports, and the
-// Backups they made, keeping v1's backups.
-const adoptStepImport = "import"
+// adoptStepConvert is the step of adopt before state.CreateInstanceStep,
+// which converts v1's backups: rollback deletes the Backups it made,
+// keeping v1's backups.
+const adoptStepConvert = adopt.StepConvertBackups
 
 // installTimeout bounds each Helm install of switch in the scenarios that
 // make one fail, so that they don't wait out the default.
@@ -203,10 +204,11 @@ func TestRollback(t *testing.T) {
 		runSwitch(ctx, t, tool, 0, "")
 		b := backedUp(t)
 		scope := state.AdoptScope(b.Namespace, b.Name)
-		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepImport)}, "adopt", b.Key(), "--yes")
+		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepConvert)}, "adopt", b.Key(), "--yes")
 		assert.NotEmpty(t, managedSecrets(ctx, t), "adopt copied the credentials and took its snapshot")
-		assert.NotEmpty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt imported v1's backups")
-		assert.NotEmpty(t, listOf(ctx, t, backupGVK, b.Namespace), "the import made Backups of v1's backups")
+		assert.Empty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt makes no BackupImport")
+		_, err := framework.Get(ctx, cluster.Client, backupGVK, b.Namespace, framework.BackupName(b))
+		assert.NoError(t, err, "adopt converted v1's backup %s", framework.BackupName(b))
 		// The scenario checks the rollback leaves none, every object of
 		// v1 as it was, and v1 backing up again.
 	})

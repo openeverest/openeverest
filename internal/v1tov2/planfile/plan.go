@@ -187,13 +187,15 @@ type RestartImpact struct {
 	SingleReplica bool `json:"singleReplica,omitempty"`
 }
 
-// BackupPlan is the backups adopt takes and imports.
+// BackupPlan is the backups adopt takes and converts.
 type BackupPlan struct {
 	// Storages are the v2 BackupStorages to back up to after adoption.
 	Storages []string `json:"storages,omitempty"`
-	// Imports are the BackupStorages whose v1 backups of the database
-	// adopt imports: one BackupImport per namespace and storage.
-	Imports []string `json:"imports,omitempty"`
+	// Converts are the BackupStorages whose v1 backups of the database
+	// adopt converts: each DatabaseClusterBackup of the database in them
+	// that succeeded becomes a Backup of the same data. Nothing else in
+	// them is brought over.
+	Converts []string `json:"converts,omitempty"`
 }
 
 // Note is a remark about a v1 setting, as the converters make them.

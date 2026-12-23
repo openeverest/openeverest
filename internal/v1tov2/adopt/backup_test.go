@@ -16,7 +16,6 @@ package adopt
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +28,6 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // backupObject returns the Backup name in the state s, created by the tool
@@ -166,136 +164,6 @@ func TestBackupNeverDeletesAnotherBackup(t *testing.T) {
 			assert.True(t, apierrors.IsNotFound(err), "no other Backup is made")
 		})
 	}
-}
-
-func TestImportRerunReplacesItsFailedImport(t *testing.T) {
-	t.Parallel()
-
-	d := newDatabase("orders")
-	c := adoptionCluster(t, d)
-	sc, _ := newContext(t, c)
-	name := ImportName("orders", "s3-main")
-	failedImport := backupObject(name, "Failed", true)
-	failedImport.SetGroupVersionKind(backupImportGVK)
-	failedImport.SetFinalizers([]string{"example.com/cleanup"})
-	require.NoError(t, c.Create(t.Context(), failedImport))
-
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
-	go complete(t, c, done)
-	res := &Result{}
-	require.NoError(t, runSteps(t, sc, d, res, StepImport))
-	require.Len(t, res.Imports, 1)
-	assert.Equal(t, name+"-2", res.Imports[0].Name)
-}
-
-func TestV2Owner(t *testing.T) {
-	t.Parallel()
-
-	in := &unstructured.Unstructured{}
-	in.SetGroupVersionKind(InstanceGVK())
-	in.SetNamespace(testNS)
-	in.SetName("orders")
-	in.SetUID("uid-1")
-	located := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"backup": map[string]any{
-		"storages": []any{map[string]any{"name": "s3-main", "location": "elsewhere/billing/s3-main"}},
-	}}}}
-	located.SetGroupVersionKind(InstanceGVK())
-	located.SetNamespace(testNS)
-	located.SetName("billing")
-	located.SetUID("uid-3")
-	instances := []unstructured.Unstructured{*in, *located}
-	for _, tc := range []struct {
-		name, storage, path, want string
-	}{
-		{name: "v2's own", storage: "s3-main", path: "backups/" + testNS + "/orders/uid-1/s3-main/2026-12-21T13:56:00Z", want: "orders"},
-		{name: "under a prefix", storage: "s3-main", path: "/team/backups/" + testNS + "/orders/uid-1/s3-main/backup/db/F", want: "orders"},
-		{name: "flat", storage: "s3-main", path: "team_backups_" + testNS + "_orders_uid-1_s3-main/F", want: "orders"},
-		{name: "where the provider says", storage: "s3-main", path: "elsewhere/billing/s3-main/F", want: "billing"},
-		{name: "v1's", storage: "s3-main", path: "orders/v1-uid/2026-12-21T13:40:00Z"},
-		{name: "another Instance", storage: "s3-main", path: "backups/" + testNS + "/orders/uid-2/s3-main/F"},
-		{name: "another storage", storage: "s3-other", path: "backups/" + testNS + "/orders/uid-1/s3-main/F"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			b := importedBackup("b", tc.path, "imp")
-			assert.Equal(t, tc.want, v2Owner(b, tc.storage, instances))
-		})
-	}
-}
-
-// importedBackup returns the External Backup name of the data at path in
-// s3-main, made by the BackupImport imp.
-func importedBackup(name, path, imp string) *unstructured.Unstructured {
-	b := backupObject(name, "Succeeded", false)
-	b.Object["spec"] = map[string]any{
-		"storageRef":     map[string]any{"name": "s3-main"},
-		"deletionPolicy": "Retain",
-		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": path}},
-	}
-	b.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:00Z"}
-	b.SetLabels(map[string]string{pkgcommon.BackupImportNameLabel: imp})
-	return b
-}
-
-func TestImportDropsV2Backups(t *testing.T) {
-	t.Parallel()
-
-	d := newDatabase("orders")
-	c := adoptionCluster(t, d)
-	sc, out := newContext(t, c)
-	a := &adoption{db: d, opts: testOptions(), res: &Result{}}
-	in := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-	in.SetGroupVersionKind(InstanceGVK())
-	in.SetNamespace(testNS)
-	in.SetName("billing")
-	require.NoError(t, c.Create(t.Context(), in))
-	in, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "billing")
-	require.NoError(t, err)
-	v2 := "backups/" + testNS + "/billing/" + string(in.GetUID()) + "/s3-main/F"
-
-	ours := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-	ours.SetGroupVersionKind(backupImportGVK)
-	ours.SetNamespace(testNS)
-	ours.SetName("ours")
-	ours.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-	ours.SetAnnotations(map[string]string{state.CreatedByAnnotation: migration})
-	theirs := ours.DeepCopy()
-	theirs.SetName("theirs")
-	theirs.SetLabels(nil)
-	theirs.SetAnnotations(nil)
-	// The Instance's own Backup of the data dup lists, 20s apart.
-	own := backupObject("billing-1", "Succeeded", false)
-	own.Object["spec"] = map[string]any{
-		"storageRef": map[string]any{"name": "s3-main"},
-		"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": "billing"}},
-	}
-	own.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:20Z"}
-	// Another backup of the Instance that it doesn't list, as PG's first
-	// backup of repo1: the import is its only record.
-	only := importedBackup("only", strings.TrimSuffix(v2, "F")+"G", "ours")
-	only.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T13:50:00Z"}
-	// One that would lose its data.
-	deleting := importedBackup("deleting", v2, "ours")
-	require.NoError(t, unstructured.SetNestedField(deleting.Object, "Delete", "spec", "deletionPolicy"))
-	for _, o := range []*unstructured.Unstructured{
-		ours, theirs, own, only, deleting,
-		importedBackup("dup", v2, "ours"),
-		importedBackup("v1", "billing/v1-uid/F", "ours"),
-		importedBackup("users", v2, "theirs"),
-	} {
-		require.NoError(t, c.Create(t.Context(), o))
-	}
-
-	require.NoError(t, a.dropV2Imports(t.Context(), sc, "s3-main"))
-	_, err = kube.Get(t.Context(), c, backupGVK, testNS, "dup")
-	assert.True(t, apierrors.IsNotFound(err), "the import of v2's own backup is deleted")
-	assert.Contains(t, out.String(), "kept the imported Backup only of the Instance billing")
-	for _, kept := range []string{"v1", "users", "only", "deleting", "billing-1"} {
-		_, err := kube.Get(t.Context(), c, backupGVK, testNS, kept)
-		require.NoError(t, err, "%s is kept", kept)
-	}
-	assert.Contains(t, out.String(), "deleted the imported Backup dup: it is a backup of the Instance billing")
 }
 
 func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
@@ -512,10 +380,9 @@ func TestRecordHandoverUsesTheServersTime(t *testing.T) {
 	assert.True(t, created.Equal(p.Database(testNS, "orders").HandoverAt))
 }
 
-// TestStepOrder pins P1's order: the import before the Instance, so that
-// it can't list the Instance's backups and the handover follows the
-// Instance at once (#3903); the backup straight after wait-ready; verify
-// last.
+// TestStepOrder pins P1's order: the conversion of v1's backups before
+// the Instance, so that the handover follows the Instance at once (#3903);
+// the backup straight after wait-ready; verify last.
 func TestStepOrder(t *testing.T) {
 	t.Parallel()
 
@@ -524,45 +391,7 @@ func TestStepOrder(t *testing.T) {
 		ids = append(ids, s.ID)
 	}
 	want := []string{
-		StepCopySecrets, StepSnapshot, StepImport, StepCreateInstance, StepHandover, StepWaitReady, StepBackup, StepVerify,
+		StepCopySecrets, StepSnapshot, StepConvertBackups, StepCreateInstance, StepHandover, StepWaitReady, StepBackup, StepVerify,
 	}
 	assert.Equal(t, want, ids)
-}
-
-func TestImportStepDropsV2Backups(t *testing.T) {
-	t.Parallel()
-
-	d := newDatabase("orders")
-	c := adoptionCluster(t, d)
-	sc, out := newContext(t, c)
-	billing := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
-	billing.SetGroupVersionKind(InstanceGVK())
-	billing.SetNamespace(testNS)
-	billing.SetName("billing")
-	require.NoError(t, c.Create(t.Context(), billing))
-	billing, err := kube.Get(t.Context(), c, InstanceGVK(), testNS, "billing")
-	require.NoError(t, err)
-
-	// What the import made for billing, adopted before: a copy of
-	// billing's own backup.
-	earlier := backupObject("v1-billing-s3-main", "Succeeded", true)
-	earlier.SetGroupVersionKind(backupImportGVK)
-	own := backupObject("billing-post-adoption-s3-main", "Succeeded", false)
-	own.Object["spec"] = map[string]any{
-		"storageRef": map[string]any{"name": "s3-main"},
-		"origin":     map[string]any{"type": "Instance", "instanceRef": map[string]any{"name": "billing"}},
-	}
-	own.Object["status"] = map[string]any{"state": "Succeeded", "completedAt": "2026-12-21T14:00:00Z"}
-	dup := importedBackup("dup", "backups/"+testNS+"/billing/"+string(billing.GetUID())+"/s3-main/F", "v1-billing-s3-main")
-	for _, o := range []*unstructured.Unstructured{earlier, own, dup} {
-		require.NoError(t, c.Create(t.Context(), o))
-	}
-
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
-	go complete(t, c, done)
-	require.NoError(t, runSteps(t, sc, d, &Result{}, StepImport))
-	_, err = kube.Get(t.Context(), c, backupGVK, testNS, "dup")
-	assert.True(t, apierrors.IsNotFound(err), "the import step deletes the copy of billing's backup")
-	assert.Contains(t, out.String(), "deleted the imported Backup dup")
 }

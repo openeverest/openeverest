@@ -49,6 +49,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
 	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
 )
@@ -447,10 +448,11 @@ func noMonitoringRelease(t *testing.T, res *framework.Result) bool {
 // --yes --finalize, with a writer on every database. Every pod is replaced
 // at most once, and only by adopt; the data, credentials and endpoints
 // work; every Instance is Ready; the first v2 backup succeeds and a v1
-// backup restores through its import. finalize, with --remove-olm-crds
-// when v1 installed OLM, interrupts no database and changes nothing but
-// what it removes of v1, and nothing of v1 remains. Each schedule
-// converted from v1 then runs, and its first backup succeeds. The v1
+// backup restores through the Backup adopt converted it to. finalize,
+// with --remove-olm-crds when v1 installed OLM, interrupts no database
+// and changes nothing but what it removes of v1, and nothing of v1
+// remains. Each schedule converted from v1 then runs, and its first
+// backup succeeds. The v1
 // accounts log in to v2 with their passwords and reach what they did,
 // with the full profile's RBAC policy translated, and PMM keeps
 // reporting to the same server.
@@ -554,7 +556,10 @@ func finalizeAndCheck(ctx context.Context, t *testing.T, tool *framework.Tool, r
 // adopting one changes nothing of the others, nor anything else in the
 // cluster but the objects of the database adopted. After them, a PostgreSQL
 // database nothing writes to, made for the lane, is adopted: without a
-// transaction committed after the handover (#4049).
+// transaction committed after the handover (#4049). Before switch, the
+// lane deletes a v1 backup keeping its data, and a database keeping its
+// backups: adopt converts neither, though an import of the storage finds
+// both (#4068).
 //
 //nolint:paralleltest // The tests share one installation, and run in turn.
 func TestMigrateEngines(t *testing.T) {
@@ -563,6 +568,7 @@ func TestMigrateEngines(t *testing.T) {
 	tool := migrationTool(t)
 	idle := idlePG()
 	createIdle(ctx, t, idle)
+	left := createLeftovers(ctx, t)
 	switchToV2(ctx, t, tool)
 
 	reports := make(map[string]adopt.Result)
@@ -599,6 +605,10 @@ func TestMigrateEngines(t *testing.T) {
 	t.Run(idle.Name, func(t *testing.T) { //nolint:paralleltest // adoptions run in turn.
 		checkIdleAdoption(ctx, t, tool, idle)
 	})
+	// adopt brought over only what v1 listed.
+	t.Run("v1's leftovers aren't converted", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		checkLeftoversNotConverted(ctx, t, left)
+	})
 	// Then the restores of v1's backups, each into a database of its own,
 	// deleted once checked: before point-in-time recovery, whose PXC
 	// restore leaves the database down while #97 is open.
@@ -622,6 +632,11 @@ func TestMigrateEngines(t *testing.T) {
 				checkPITR(ctx, t, d, reports[d.Key()])
 			})
 		}
+	})
+	// Last, as a user would import their storages: the import lists the
+	// leftovers, and none of the converted backups again.
+	t.Run("an import lists v1's backups once", func(t *testing.T) { //nolint:paralleltest // checks of one migration.
+		checkImportListsOnce(ctx, t, append(slices.Clone(installation.Databases), idle), left)
 	})
 }
 
@@ -848,8 +863,8 @@ func checkNeverRejected(ctx context.Context, t *testing.T, d *framework.Database
 // checkAdopted checks the databases dbs after their adoption: their
 // identity, credentials and rows kept, each pod replaced at most once, the
 // Instance Ready and controlling the cluster, the connection details
-// working, and their first v2 backup and v1 import done. reports is what
-// adopt reported, nil when adopt ran more than once.
+// working, their first v2 backup taken and their v1 backups converted.
+// reports is what adopt reported, nil when adopt ran more than once.
 func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, reports map[string]adopt.Result, replaced map[string]int) {
 	t.Helper()
 	after, err := framework.TakeSnapshot(ctx, cluster, dbs, installation.Rows)
@@ -915,12 +930,28 @@ func checkAdopted(ctx context.Context, t *testing.T, dbs []*framework.Database, 
 				assert.Equal(t, "Succeeded", s, "%s: the first v2 backup", d.Key())
 			}
 		}
-		imp, err := importOf(ctx, d)
-		if assert.NoError(t, err, d.Key()) {
-			s, _, _ := unstructured.NestedString(imp.Object, "status", "state")
-			n, _, _ := unstructured.NestedInt64(imp.Object, "status", "discoveredCount")
-			assert.Equal(t, "Succeeded", s, "%s: the import of v1's backups", d.Key())
-			assert.Positive(t, n, "%s: the import found no v1 backup", d.Key())
+		checkConverted(ctx, t, d, reports[d.Key()])
+	}
+}
+
+// checkConverted checks that adopt converted the v1 backup of d the suite
+// took to a v2 Backup of the same name, External, Retain and Succeeded,
+// and that it reported as many converted as succeeded in d's storage.
+func checkConverted(ctx context.Context, t *testing.T, d *framework.Database, r adopt.Result) {
+	t.Helper()
+	b, err := framework.Get(ctx, cluster.Client, backupGVK, d.Namespace, framework.BackupName(d))
+	if assert.NoError(t, err, "%s: its v1 backup isn't converted", d.Key()) {
+		origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
+		policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
+		s, _, _ := unstructured.NestedString(b.Object, "status", "state")
+		assert.Equal(t, "External", origin, d.Key())
+		assert.Equal(t, "Retain", policy, d.Key())
+		assert.Equal(t, "Succeeded", s, "%s: the converted backup", d.Key())
+		assert.Equal(t, framework.BackupName(d), b.GetLabels()[state.V1BackupLabel], d.Key())
+	}
+	for _, c := range r.V1Backups {
+		if c.Storage == d.BackupStorage {
+			assert.Len(t, c.Converted, c.Succeeded, "%s: adopt converted %v of the %d v1 backups that succeeded", d.Key(), c.Converted, c.Succeeded)
 		}
 	}
 }
@@ -944,22 +975,7 @@ func checkConnectionDetails(ctx context.Context, t *testing.T, d *framework.Data
 	assert.True(t, found, "%s: the connection details hold a password the database's users don't have", d.Key())
 }
 
-// importOf returns the BackupImport adopt made for the storage of d.
-func importOf(ctx context.Context, d *framework.Database) (*unstructured.Unstructured, error) {
-	l := &unstructured.UnstructuredList{}
-	l.SetGroupVersionKind(backupImportGVK.GroupVersion().WithKind(backupImportGVK.Kind + "List"))
-	if err := cluster.Client.List(ctx, l, client.InNamespace(d.Namespace)); err != nil {
-		return nil, err
-	}
-	for i := range l.Items {
-		if s, _, _ := unstructured.NestedString(l.Items[i].Object, "spec", "storageRef", "name"); s == d.BackupStorage {
-			return &l.Items[i], nil
-		}
-	}
-	return nil, fmt.Errorf("no BackupImport of storage %s in %s", d.BackupStorage, d.Namespace)
-}
-
-// checkV1Restore restores the v1 backup of d that adopt imported into a
+// checkV1Restore restores the v1 backup of d that adopt converted into a
 // new database, as the plan tells users to (P1 d): PG can't restore into
 // the database itself (provider-percona-postgresql#153), and PXC's prepare
 // job runs out of memory at v1's 1G (provider-percona-xtradb-cluster#97).
@@ -1018,7 +1034,7 @@ func retryDataSource(ctx context.Context, d *framework.Database) error {
 // backup: v1's small buffer pool, 1.3G, needs it (#97).
 const pxcRestoreMemory = "2G"
 
-// restoreV1Backup restores the v1 backup of d that adopt imported into a
+// restoreV1Backup restores the v1 backup of d that adopt converted into a
 // new database, waiting for it up to timeout, checks the row written
 // before the backup reads back there while a row written after it
 // doesn't, and deletes the new database.
@@ -1028,7 +1044,7 @@ func restoreV1Backup(ctx context.Context, t *testing.T, d *framework.Database, t
 	if err := w.Write(ctx, d, 2, "written-after-the-v1-backup"); err != nil {
 		return err
 	}
-	backup := importedBackup(ctx, t, d)
+	backup := convertedBackup(ctx, t, d)
 	if backup == "" {
 		return nil
 	}
@@ -1213,42 +1229,39 @@ func restoredInstance(ctx context.Context, d *framework.Database, backup string)
 	return in, nil
 }
 
-// made from a v1 backup of d: its path is under d's name.
-func importedBackup(ctx context.Context, t *testing.T, d *framework.Database) string {
+// convertedBackup returns the name of the newest Backup adopt converted
+// from a v1 backup of d, in d's storage, once it succeeded: the last one,
+// as PG's first, taken as the cluster started, holds no rows.
+func convertedBackup(ctx context.Context, t *testing.T, d *framework.Database) string {
 	t.Helper()
 	var name string
-	var paths []string
-	err := framework.Eventually(ctx, 5*time.Minute, 10*time.Second, "an imported backup of "+d.Key(), func() error {
+	err := framework.Eventually(ctx, 5*time.Minute, 10*time.Second, "a converted backup of "+d.Key(), func() error {
 		l := &unstructured.UnstructuredList{}
 		l.SetGroupVersionKind(backupGVK.GroupVersion().WithKind(backupGVK.Kind + "List"))
-		if err := cluster.Client.List(ctx, l, client.InNamespace(d.Namespace)); err != nil {
+		if err := cluster.Client.List(ctx, l, client.InNamespace(d.Namespace), client.HasLabels{state.V1BackupLabel}); err != nil {
 			return err
 		}
-		paths, name = paths[:0], ""
 		var newest string
+		var paths []string
 		for i := range l.Items {
 			b := l.Items[i].Object
 			path, _, _ := unstructured.NestedString(b, "spec", "origin", "external", "path")
 			storage, _, _ := unstructured.NestedString(b, "spec", "storageRef", "name")
 			state, _, _ := unstructured.NestedString(b, "status", "state")
-			if path == "" || storage != d.BackupStorage {
+			if storage != d.BackupStorage || !slices.Contains(strings.Split(path, "/"), d.Name) {
 				continue
 			}
 			paths = append(paths, path)
-			// v1's, not v2's under backups/<ns>/<name>/; the last one: PG's
-			// first, taken as the cluster started, holds no rows.
-			done, _, _ := unstructured.NestedString(b, "status", "completedAt")
-			if state == "Succeeded" && slices.Contains(strings.Split(path, "/"), d.Name) &&
-				!strings.Contains(path, "backups/"+d.Namespace+"/"+d.Name+"/") && done > newest {
+			if done, _, _ := unstructured.NestedString(b, "status", "completedAt"); state == "Succeeded" && done > newest {
 				name, newest = l.Items[i].GetName(), done
 			}
 		}
 		if name != "" {
 			return nil
 		}
-		return fmt.Errorf("none among the imported paths %v", paths)
+		return fmt.Errorf("none Succeeded among the converted paths %v", paths)
 	})
-	assert.NoError(t, err, "%s: the import made no Backup of its v1 backup", d.Key())
+	assert.NoError(t, err, "%s: adopt converted no v1 backup of it", d.Key())
 	return name
 }
 
