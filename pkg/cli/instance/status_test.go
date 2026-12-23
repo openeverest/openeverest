@@ -780,3 +780,91 @@ func TestWatch_TransientErrorKeepsPolling(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), calls.Load(), "should have made 3 calls despite transient error")
 }
+
+func TestValidateStatusWatchFlags(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		watchSet        bool
+		intervalChanged bool
+		interval        time.Duration
+		wantErr         string
+	}{
+		{
+			name:            "interval without watch",
+			watchSet:        false,
+			intervalChanged: true,
+			interval:        5 * time.Second,
+			wantErr:         "only valid together with --watch",
+		},
+		{
+			name:            "zero interval without watch",
+			watchSet:        false,
+			intervalChanged: true,
+			interval:        0,
+			wantErr:         "only valid together with --watch",
+		},
+		{
+			name:            "watch with zero interval",
+			watchSet:        true,
+			intervalChanged: true,
+			interval:        0,
+			wantErr:         "positive duration",
+		},
+		{
+			name:            "watch with negative interval",
+			watchSet:        true,
+			intervalChanged: true,
+			interval:        -1 * time.Second,
+			wantErr:         "positive duration",
+		},
+		{
+			name:            "watch with default interval",
+			watchSet:        true,
+			intervalChanged: false,
+			interval:        2 * time.Second,
+		},
+		{
+			name:            "watch with explicit positive interval",
+			watchSet:        true,
+			intervalChanged: true,
+			interval:        5 * time.Second,
+		},
+		{
+			name:            "neither watch nor interval set",
+			watchSet:        false,
+			intervalChanged: false,
+			interval:        2 * time.Second,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateStatusWatchFlags(tc.watchSet, tc.intervalChanged, tc.interval)
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestInstanceStatus_RejectsNonPositiveIntervalWhenWatching(t *testing.T) {
+	t.Parallel()
+
+	runner := NewInstanceStatusRunner(Config{Pretty: true}, zap.NewNop().Sugar())
+	for _, interval := range []time.Duration{0, -1 * time.Second} {
+		err := runner.Run(t.Context(), StatusOptions{
+			Name:      "my-mongo",
+			Namespace: "everest",
+			Cluster:   "main",
+			Watch:     true,
+			Interval:  interval,
+		}, filepath.Join(t.TempDir(), "nonexistent.yaml"))
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "positive duration")
+	}
+}
