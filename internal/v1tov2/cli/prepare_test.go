@@ -171,7 +171,8 @@ func TestPrepareAsksThePMMServer(t *testing.T) {
 		a.pmmVersion = pmm.Version
 		return a
 	}
-	// monitoring-pmm has no release that takes monitoring over yet (#3915).
+	// monitoring-pmm has no release that takes monitoring over yet
+	// (openeverest/monitoring-pmm#27).
 	ignore := []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
 
 	_, stderr, err := run(t, app(), append(planArgs(t, workdir), ignore...)...)

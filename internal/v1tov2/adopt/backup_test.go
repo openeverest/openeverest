@@ -367,6 +367,100 @@ func TestBackupPostgreSQLWaitsForItsPITRWindow(t *testing.T) {
 	assert.Contains(t, out.String(), "to none between its handover at 2026-12-21T13:55:39Z and then")
 }
 
+func TestBackupPostgreSQLTakesTheFullBackupOfAnIdleDatabase(t *testing.T) {
+	t.Parallel()
+
+	handover := time.Now().Add(-time.Hour).Truncate(time.Second).UTC()
+	pgBackup := func(name, repo, state string, completed time.Time) *unstructured.Unstructured {
+		b := &unstructured.Unstructured{Object: map[string]any{
+			"spec":   map[string]any{"pgCluster": "orders", "repoName": repo},
+			"status": map[string]any{"state": state, "completed": completed.Format(time.RFC3339)},
+		}}
+		b.SetGroupVersionKind(pgBackupGVK())
+		b.SetNamespace(testNS)
+		b.SetName(name)
+		return b
+	}
+	first := handover.Add(3 * time.Minute)
+	for _, tc := range []struct {
+		name    string
+		backups []*unstructured.Unstructured
+		want    time.Time
+	}{
+		{
+			name: "idle: the first full backup after the handover",
+			backups: []*unstructured.Unstructured{
+				pgBackup("v1", pgRepo1, "Succeeded", handover.Add(-time.Hour)),
+				pgBackup("later", pgRepo1, "Succeeded", first.Add(time.Minute)),
+				pgBackup("first", pgRepo1, "Succeeded", first),
+				pgBackup("repo2", "repo2", "Succeeded", first.Add(-time.Minute)),
+				pgBackup("failed", pgRepo1, "Failed", first.Add(-time.Minute)),
+			},
+			want: first,
+		},
+		{
+			name: "a backup that completed within the grace waits for the window",
+			backups: []*unstructured.Unstructured{
+				pgBackup("recent", pgRepo1, "Succeeded", time.Now().Add(-10*time.Second)),
+			},
+		},
+		{
+			name: "no backup after the handover",
+			backups: []*unstructured.Unstructured{
+				pgBackup("v1", pgRepo1, "Succeeded", handover.Add(-time.Minute)),
+				pgBackup("running", pgRepo1, "Running", first),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase("orders")
+			d.Plan.Engine = string(inventory.EnginePostgreSQL)
+			storages := []any{map[string]any{"storageRef": map[string]any{"name": "s3-main"}, "pitr": map[string]any{"enabled": true}}}
+			require.NoError(t, unstructured.SetNestedSlice(d.Instance.Object, storages, "spec", "backup", "storages"))
+			d.Plan.Backup.Storages = []string{"s3-main"}
+			c := adoptionCluster(t, d)
+			pg := &unstructured.Unstructured{Object: map[string]any{"spec": make(map[string]any)}}
+			gvk, _ := inventory.EnginePostgreSQL.PerconaGVK()
+			pg.SetGroupVersionKind(gvk)
+			pg.SetNamespace(testNS)
+			pg.SetName("orders")
+			pg.SetAnnotations(map[string]string{pgRepoSlotMapAnnotation: `{"s3-main":0}`})
+			require.NoError(t, c.Create(t.Context(), pg))
+			for _, b := range tc.backups {
+				require.NoError(t, c.Create(t.Context(), b))
+			}
+			sc, out := newContext(t, c)
+			require.NoError(t, updateDatabase(t.Context(), sc, d, func(dp *state.DatabaseProgress, _ *state.Progress) {
+				at := metav1.NewTime(handover)
+				dp.HandoverAt = &at
+			}))
+			// The provider reports no window: the operator has no restorable
+			// time, the time of a commit after the backup.
+			in := d.Instance.DeepCopy()
+			in.Object["status"] = map[string]any{"backup": map[string]any{"storages": []any{map[string]any{
+				"name": "s3-main",
+				"pitr": map[string]any{"state": "Unavailable", "message": "Waiting for the operator to report a restorable time"},
+			}}}}
+			require.NoError(t, c.Create(t.Context(), in))
+
+			res := &Result{}
+			err := runSteps(t, sc, d, res, StepBackup)
+			if tc.want.IsZero() {
+				require.Error(t, err)
+				assert.Contains(t, out.String(), "Waiting for the operator to report a restorable time")
+				return
+			}
+			require.NoError(t, err)
+			assert.Empty(t, res.Backups, "the operator backs repo1 up: the tool takes no backup")
+			require.NotNil(t, res.FirstV2BackupAt)
+			assert.True(t, tc.want.Equal(res.FirstV2BackupAt.Time), "%s, not %s", res.FirstV2BackupAt, tc.want)
+			assert.Contains(t, out.String(), "committed no transaction since its first v2 full backup, first: "+
+				"its point-in-time recovery from s3-main opens with the next one")
+		})
+	}
+}
+
 func TestRepo1Storage(t *testing.T) {
 	t.Parallel()
 

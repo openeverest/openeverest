@@ -252,7 +252,8 @@ func TestPlanAsksThePMMServer(t *testing.T) {
 			workdir := filepath.Join(t.TempDir(), "workdir")
 
 			// monitoring-pmm has no release that takes monitoring over yet
-			// (#3915), so plan is blocked whatever the server.
+			// (openeverest/monitoring-pmm#27), so plan is blocked whatever
+			// the server.
 			stdout, _, err := run(t, a, append(planArgs(t, workdir), "--json")...)
 			require.ErrorIs(t, err, report.ErrBlocked)
 			var got assess.Assessment

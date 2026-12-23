@@ -138,8 +138,8 @@
         {
           "code": "NoMonitoringRelease",
           "severity": "blocker",
-          "message": "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/monitoring-pmm/pull/22); no release is adoption-ready yet.",
-          "remedy": "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on. No release of monitoring-pmm can help yet: this version of the tool doesn't convert PMM 3 monitoring (https://github.com/openeverest/openeverest/issues/3915). Wait for a version of the tool that does. Or turn monitoring off for the database in v1. Then run assess again."
+          "message": "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/monitoring-pmm/pull/22); no release has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27).",
+          "remedy": "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on. No release of monitoring-pmm has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27). Wait for one, and for a version of this tool that accepts it. Or turn monitoring off for the database in v1, or pass --ignore-blocker=NoMonitoringRelease to plan and the phases after it to migrate the database without its monitoring. Then run assess again."
         },
         {
           "code": "AzureBackups",
@@ -353,11 +353,11 @@
         "floor": {
           "needs": [
             {
-              "issue": "https://github.com/openeverest/openeverest/issues/3915",
-              "summary": "convert PMM 3 monitoring",
-              "tool": true
+              "issue": "https://github.com/openeverest/monitoring-pmm/issues/27",
+              "summary": "monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring"
             }
-          ]
+          ],
+          "note": "0.1.0, the only release, predates contract stamping and was never checked with adoption"
         },
         "reason": "no release meets every rule",
         "candidates": [
@@ -370,14 +370,14 @@
               },
               {
                 "rule": "AdoptionFloor",
-                "reason": "no release is adoption-ready yet"
+                "reason": "no release has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27)"
               }
             ]
           }
         ],
         "advice": [
           "Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on.",
-          "No release of monitoring-pmm can help yet: this version of the tool doesn't convert PMM 3 monitoring (https://github.com/openeverest/openeverest/issues/3915). Wait for a version of the tool that does."
+          "No release of monitoring-pmm has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27). Wait for one, and for a version of this tool that accepts it."
         ]
       }
     ]

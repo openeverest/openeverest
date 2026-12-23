@@ -94,8 +94,9 @@ func wantBlockers(chosen map[inventory.Engine]string) map[string][]assess.Code {
 		if _, ok := chosen[inventory.Engine(d.Engine)]; !ok {
 			want["engine "+string(d.Engine)] = []assess.Code{assess.NoProviderRelease}
 		}
-		// TODO(#3915): drop once the tool converts PMM monitoring, and the
-		// monitoring-pmm release it needs is out (D3).
+		// TODO(openeverest/monitoring-pmm#27): drop once a monitoring-pmm
+		// release built for the target core is out and the PMM floor
+		// admits it (D3).
 		if d.MonitoringConfig != "" {
 			want["database "+d.Key()] = []assess.Code{assess.NoMonitoringRelease}
 		}

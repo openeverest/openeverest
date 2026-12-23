@@ -218,6 +218,9 @@ func adoptedState(ctx context.Context, c client.Reader, d Database) (bool, strin
 		return false, "its Instance doesn't control its " + gvk.Kind, nil
 	}
 	if !instanceReady(in) {
+		if inventory.CollectorFailing(cr) {
+			return false, "its Instance isn't Ready: " + inventory.CollectorHint(d.Name), nil
+		}
 		return false, "its Instance isn't Ready", nil
 	}
 	return true, "", nil

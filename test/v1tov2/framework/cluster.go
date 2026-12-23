@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 )
 
 // Cluster is the Kubernetes cluster the suite runs on: a k3d or kind
@@ -156,9 +158,48 @@ func (c *Cluster) Apply(ctx context.Context, manifests string) error {
 	return err
 }
 
-// Helm runs helm against the cluster.
+// Helm runs helm against the cluster. It retries a run that failed to
+// fetch a chart, or its repository's index, on something that passes, such
+// as GitHub's 504s: helm fetches the chart before it changes anything.
 func (c *Cluster) Helm(ctx context.Context, args ...string) (string, error) {
-	return Run(ctx, "helm", append([]string{"--kube-context", c.Context}, args...)...)
+	var out string
+	err := netretry.Do(ctx, helmFetchRetry, func(ctx context.Context) error {
+		var err error
+		out, err = Run(ctx, "helm", append([]string{"--kube-context", c.Context}, args...)...)
+		return err
+	})
+	return out, err
+}
+
+//nolint:gochecknoglobals // a constant, which Go can't declare of a struct.
+var helmFetchRetry = netretry.Policy{
+	Attempts: netretry.Default.Attempts, Wait: 2 * time.Second, MaxWait: 15 * time.Second,
+	Retryable: HelmFetchFailed,
+}
+
+var (
+	// helmFetchStatus matches helm's answer to a chart, or to its
+	// repository's index, other than 200: "failed to fetch <url> : <status>".
+	helmFetchStatus = regexp.MustCompile(`failed to fetch \S+ : (\d{3}) `)
+	// helmFetchBroken matches helm's connection to a chart, or to its
+	// repository's index, that failed.
+	helmFetchBroken = regexp.MustCompile(`(cannot be reached: |Get "[^"]+(\.tgz|/index\.yaml)": ).*` +
+		`(connection reset by peer|connection refused|i/o timeout|TLS handshake timeout|Client\.Timeout exceeded|unexpected EOF|: EOF\b)`)
+)
+
+// HelmFetchFailed reports whether err, of helm, is a failure to fetch a
+// chart or its repository's index that may pass: an answer
+// netretry.TransientStatus, or a connection that failed.
+func HelmFetchFailed(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if m := helmFetchStatus.FindStringSubmatch(msg); m != nil {
+		code, _ := strconv.Atoi(m[1])
+		return netretry.TransientStatus(code)
+	}
+	return helmFetchBroken.MatchString(msg)
 }
 
 // Exec runs a command in a container of a pod.

@@ -244,6 +244,7 @@ func checkDropUnadopted(ctx context.Context, t *testing.T, tool *framework.Tool,
 	t.Cleanup(func() { writers.Stop() })
 	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
 
+	instancesReady(ctx, t, slices.DeleteFunc(slices.Clone(installation.Databases), func(d *framework.Database) bool { return d == left }))
 	res, err := tool.Run(ctx, "finalize", "--yes", "--drop-unadopted")
 	require.NoError(t, err)
 	writeArtifact(t, "finalize.txt", res.String())
