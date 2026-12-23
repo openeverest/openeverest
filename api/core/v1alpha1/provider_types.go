@@ -25,6 +25,27 @@ import (
 // ProviderSpec defines the desired state of Provider
 // +kubebuilder:validation:XValidation:rule="!has(self.defaultTopology) || (has(self.topologies) && self.defaultTopology in self.topologies)",message="spec.defaultTopology must name one of spec.topologies"
 type ProviderSpec struct {
+	// DisplayName is the human-readable name of the provider (e.g.
+	// "Percona Server for MongoDB"). Clients fall back to the object's name.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	DisplayName string `json:"displayName,omitempty"`
+
+	// Description is a short human-readable description of the provider.
+	// +kubebuilder:validation:MaxLength=1024
+	// +optional
+	Description string `json:"description,omitempty"`
+
+	// Vendor is the name of the provider's author or organisation.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Vendor string `json:"vendor,omitempty"`
+
+	// IconData is the provider's icon, inlined as a PNG or WebP data URL so
+	// clients can show it without fetching anything.
+	// +optional
+	IconData common.IconData `json:"iconData,omitempty"`
+
 	// ComponentTypes is the catalog of the software the provider runs,
 	// keyed by type name (e.g. "mongod", "pgbouncer"): each type's kind and
 	// the versions, with their images, that the provider supports.
@@ -348,6 +369,7 @@ type ProviderStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=pr;prv;prov,categories=openeverest
+// +kubebuilder:printcolumn:name="Display Name",type="string",JSONPath=".spec.displayName"
 // +kubebuilder:printcolumn:name="Release",type="string",JSONPath=".spec.release.version"
 // +kubebuilder:printcolumn:name="Default Version",type="string",JSONPath=".spec.defaultVersion"
 // +kubebuilder:printcolumn:name="Default Topology",type="string",JSONPath=".spec.defaultTopology"
