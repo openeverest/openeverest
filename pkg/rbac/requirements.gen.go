@@ -839,7 +839,7 @@ var Operations = []Operation{
 		List: &ListFilter{
 			Items:          []string{"items"},
 			Hooks:          []string{"eventReadable"},
-			UnknownCluster: UnknownCluster{Action: "read-events", Resources: []string{"backup-imports", "backup-storages", "backups", "installed-extensions", "instances", "monitoring-destinations", "namespaces", "plugins", "providers", "restores"}},
+			UnknownCluster: UnknownCluster{Action: "read-events", Resources: []string{"backup-imports", "backup-storages", "backups", "instances", "monitoring-destinations", "namespaces", "plugins", "providers", "restores"}},
 		},
 	},
 	{

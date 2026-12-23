@@ -18,7 +18,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	extensionsv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 )
 
 const (
@@ -44,14 +43,6 @@ var (
 		"version", "contract_version",
 	)
 
-	extensionInfo = newDesc("extension_info",
-		"An installed extension (InstalledExtension). Always 1.",
-		"type", "name", "version",
-	)
-	extensionPhase = newDesc("extension_phase",
-		"Phase of an installed extension: 1 for the current phase, 0 for the others.",
-		"type", "name", "phase",
-	)
 	pluginInfo = newDesc("plugin_info",
 		"A Plugin, whether installed from the catalog or with Helm. Always 1.",
 		"name", "version",
@@ -140,7 +131,7 @@ var (
 
 	allDescs = []*prometheus.Desc{
 		buildInfo,
-		extensionInfo, extensionPhase, pluginInfo, providerInfo, providerCondition,
+		pluginInfo, providerInfo, providerCondition,
 		classInfo, classAccepted, backupStorageInfo, backupStorageAccepted, monitoringDestinationInfo, monitoringDestinationReady,
 		instanceInfo, instancePhase, instanceCondition, instanceComponentReplicas,
 		instanceResourceRequests, instanceResourceLimits, instancePITRAvailable, instanceLastSuccessfulBackup,
@@ -153,14 +144,6 @@ var (
 		string(corev1alpha1.InstancePhasePending),
 		string(corev1alpha1.InstancePhaseProvisioned),
 		string(corev1alpha1.InstancePhaseTerminating),
-	}
-
-	extensionPhases = []string{
-		string(extensionsv1alpha1.InstalledExtensionPhasePending),
-		string(extensionsv1alpha1.InstalledExtensionPhaseInstalled),
-		string(extensionsv1alpha1.InstalledExtensionPhaseUpgrading),
-		string(extensionsv1alpha1.InstalledExtensionPhaseFailed),
-		string(extensionsv1alpha1.InstalledExtensionPhaseUninstalling),
 	}
 
 	// instanceConditions are the summary conditions every client reads; the

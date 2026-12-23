@@ -122,7 +122,6 @@ var workloadResources = map[string]workloadClass{
 	ResourceClusterInstancePresets: workloadReadable,
 	ResourceClusters:               workloadReadable,
 	ResourceConfigMaps:             workloadReadable,
-	ResourceInstalledExtensions:    workloadReadable,
 	ResourceInstancePresets:        workloadReadable,
 	// Read on instances never shows connection credentials: those need
 	// read-connection, which the ceiling never allows.
