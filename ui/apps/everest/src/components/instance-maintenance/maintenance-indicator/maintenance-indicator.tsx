@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
-import { Box, Chip, Tooltip, Typography } from '@mui/material';
+import { Chip, Tooltip } from '@mui/material';
 import { MouseEvent } from 'react';
 import { Instance } from 'shared-types/api.types';
 import {
@@ -26,11 +26,11 @@ import { Messages } from '../instance-maintenance.messages';
 import { HeldMaintenanceState } from '../instance-maintenance.types';
 import {
   formatPendingSince,
-  getMaintenanceImpactLabel,
   getOutageLabel,
 } from '../instance-maintenance.utils';
 import { MaintenanceReviewDialog } from '../maintenance-review-dialog/maintenance-review-dialog';
 import { useMaintenanceReview } from '../useMaintenanceReview';
+import { MaintenanceTooltip } from './maintenance-tooltip/maintenance-tooltip';
 
 interface MaintenanceIndicatorProps {
   instance: Instance;
@@ -92,7 +92,6 @@ export const MaintenanceIndicator = ({
     return null;
   }
 
-  const pendingSince = formatPendingSince(maintenance.pendingSince);
   const handleClick = (event: MouseEvent) => {
     // The chip also sits in a table row that navigates when clicked.
     event.stopPropagation();
@@ -107,28 +106,12 @@ export const MaintenanceIndicator = ({
         // The chip keeps its own name; the tooltip only describes it.
         describeChild
         title={
-          <Box>
-            <Typography variant="subtitle2">{content.title}</Typography>
-            {content.actions.map(({ description, severity, approvalToken }) => (
-              <Typography
-                key={`${approvalToken}-${description}`}
-                variant="caption"
-                component="p"
-              >
-                {description} · {getMaintenanceImpactLabel(severity)}
-              </Typography>
-            ))}
-            {pendingSince && (
-              <Typography variant="caption" component="p" sx={{ mt: 0.5 }}>
-                {pendingSince}
-              </Typography>
-            )}
-            {canReview && (
-              <Typography variant="caption" component="p" sx={{ mt: 0.5 }}>
-                {Messages.indicator.clickToReview}
-              </Typography>
-            )}
-          </Box>
+          <MaintenanceTooltip
+            title={content.title}
+            pendingSince={formatPendingSince(maintenance.pendingSince)}
+            actions={content.actions}
+            canReview={canReview}
+          />
         }
       >
         <Chip

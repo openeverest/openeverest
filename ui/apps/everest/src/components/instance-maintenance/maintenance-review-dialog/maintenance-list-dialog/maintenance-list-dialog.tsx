@@ -16,7 +16,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   DialogActions,
   DialogContent,
   List,
@@ -28,9 +27,8 @@ import {
 import { Dialog, DialogTitle } from '@percona/ui-lib';
 import { PendingMaintenanceAction } from 'shared-types/instance-maintenance.types';
 import { canApproveMaintenanceAction } from 'utils/instance-maintenance';
-import { MAINTENANCE_IMPACT_APPEARANCE } from '../../instance-maintenance.constants';
 import { Messages } from '../../instance-maintenance.messages';
-import { getMaintenanceImpactLevel } from '../../instance-maintenance.utils';
+import { MaintenanceImpactChip } from '../../maintenance-impact-chip/maintenance-impact-chip';
 
 interface MaintenanceListDialogProps {
   isOpen: boolean;
@@ -77,7 +75,6 @@ export const MaintenanceListDialog = ({
       )}
       <List>
         {actions.map((action) => {
-          const level = getMaintenanceImpactLevel(action.severity);
           const approvable = canApproveMaintenanceAction(action);
 
           return (
@@ -101,11 +98,7 @@ export const MaintenanceListDialog = ({
             >
               <Stack direction="row" sx={{ gap: 2, alignItems: 'center' }}>
                 <Box sx={{ width: IMPACT_COLUMN_WIDTH, flexShrink: 0 }}>
-                  <Chip
-                    size="small"
-                    color={MAINTENANCE_IMPACT_APPEARANCE[level].chipColor}
-                    label={Messages.impact.label[level]}
-                  />
+                  <MaintenanceImpactChip severity={action.severity} />
                 </Box>
                 <ListItemText
                   primary={action.description}
