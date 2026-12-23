@@ -49,7 +49,6 @@ export const buildSectionFieldRegistry = (
           if (!path || typeof path !== 'string') return;
 
           targetToField[path] = registeredField;
-          targetToField[registeredField] = registeredField;
 
           fieldToStep[path] = sectionKey;
           const formId = toFormId(path);

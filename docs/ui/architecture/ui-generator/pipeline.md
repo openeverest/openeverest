@@ -153,14 +153,10 @@ flowchart TD
 - **Field codecs** (`utils/field-codecs/`) — a field whose form value differs from its API value
   has a codec: `toForm` (a saved value → the form), `toApi` (the form → the API, given the value
   stored at the same path), `defaultToForm` (a schema default → the form, when the default is
-  written in the API shape), `toCel` (what a CEL rule reads, when not the form's value) and
-  `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
-  stages below call it instead of branching on the field type. Two fields have one today:
   written in the API shape), `emptyToForm` (what the form holds with nothing saved and no
   default, when not the type's empty value), `toCel` (what a CEL rule reads, when not the form's
-  value) and `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
-  stages below call it instead of branching on the field type. Map, list, and quantity fields
-  have codecs.
+  value) and `ownsWholeValue`. `getFieldCodec(component)` returns it, and the stages below call
+  it instead of branching on the field type. Map, list, and quantity fields have codecs.
 
   - **map** (`utils/map-field/map-field-codec.ts`) — rows (`[{ key, value }]`) in the form, a map
     in the API and in the schema's `defaultValue`; owns its whole value. It reads a row's `key`
@@ -178,17 +174,26 @@ flowchart TD
   changes. Zod transforms can't do the conversion: the create wizard runs the generated schema in
   a `superRefine`, so its output never reaches submit.
 
+- The map's and the list's codecs are built by `createRowsFieldCodec`
+  (`utils/rows-field/rows-field-codec.ts`) from the kind's conversions. They give the form one
+  empty row when a saved value or default has no entries, and when the field has no value. The row
+  is marked as added, so it is not written to the API, counted, or read by CEL. It comes with the
+  form's initial values, so those values equal `defaultValues` and the form is not dirty. This
+  matters to flows that use dirty state, such as the wizard's leave guard and restore reset, a
+  dialog's close-on-click-outside, and the monitoring destination's restart notice.
+- The empty row represents no value and does not override a real value. `withEmptyFormValues`
+  supplies it to fields that have no value in forms without defaults, such as the section edit
+  modal. `withoutEmptyFormValues` removes it before a topology merge can fill an unset field from
+  the new topology's defaults.
 - `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one.
+  A field with no usable default gets `getEmptyFormValue`: the codec's `emptyToForm`, or otherwise
+  the empty value for its type.
 - **Topology switch** (create wizard, no preset) — `useDatabaseFormSync` calls
   `switchTopologyValues` (`utils/topology-scope/`). It drops values belonging only to the
   previous topology using RHF form-ID paths, then merges the new topology's defaults over the
-  remaining values.
-  The map's and the list's are built by `createRowsFieldCodec`
-  (`utils/rows-field/rows-field-codec.ts`) from the kind's conversions. They give the form one
-  empty row where a field has no entries. The row is marked as added and is not written, counted,
-  or read by CEL. `withEmptyFormValues` supplies it for forms without defaults, while
-  `withoutEmptyFormValues` removes it before a topology merge can fill the field from the new
-  topology's defaults.
+  remaining values. Switching back therefore starts from defaults rather than stale values. A
+  map or list with no entry counts as unset, so its empty row gives way to the new topology's
+  default; rows the user filled remain.
 - **`extractInstanceValues`** — reads values from the instance (by `sourcePath`). In edit it uses
   **only** the instance, so edit doesn't inject defaults and what it returns can be laid over
   defaults (a section form does). In restore and for a preset it
@@ -568,8 +573,6 @@ components:
 | Section forms              | `utils/section-form/section-form.ts`                        |
 | Field overrides            | `utils/field-overrides/field-overrides.ts`                  |
 | OpenAPI constraints        | `utils/openapi-constraints/openapi-constraints.ts`          |
-| Map fields (rows ↔ map)   | `utils/map-field/`                                          |
-| Map field render           | `map-field/map-field.tsx`                                   |
 | Rows fields (shared)       | `utils/rows-field/`                                         |
 | Map field (rows, map)      | `utils/map-field/`                                          |
 | List field (rows, list)    | `utils/list-field/`                                         |
@@ -588,4 +591,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-22
+- Last updated: 2026-12-23
