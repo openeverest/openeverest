@@ -285,6 +285,10 @@ For [widgets](widgets.md), where the data lives is defined by each widget type.
 
 - **`path`**: Dot-notation string representing where the value should be stored in the form data
   - Example: `"spec.replica.nodes"` → `{ spec: { replica: { nodes: value } } }`
+  - Keys that themselves contain a dot (Kubernetes qualified names like `nvidia.com/gpu`,
+    `app.kubernetes.io/name`) must use a bracket-quoted segment. That is a **key escape** for
+    keys containing dots, not an array index — numeric `[0]`-style segments remain unsupported:
+    `resources.limits['nvidia.com/gpu']` → `{ resources: { limits: { 'nvidia.com/gpu': value } } }`
   - **Use relative field names — never absolute paths, and never array segments (`[]`).**
     See [Path scoping](#path-scoping).
   - It may be an array of dot-notation paths for one control that writes the same value to

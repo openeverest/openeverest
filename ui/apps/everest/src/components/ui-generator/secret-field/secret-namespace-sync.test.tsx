@@ -37,6 +37,7 @@ const sections: Record<string, Section> = {
       kept: secretField('spec.kept'),
       locked: secretField('spec.locked', true),
       cleared: secretField('spec.cleared'),
+      qualified: secretField("spec.resources.credentials['nvidia.com/gpu']"),
     },
   },
 };
@@ -118,5 +119,24 @@ describe('SecretNamespaceSync', () => {
 
     expect(api.get).not.toHaveBeenCalled();
     expect(form.getValues('spec.cleared')).toBe('creds-x');
+  });
+
+  it('clears a qualified-name secret through its RHF form id', async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      data: { items: [{ metadata: { name: 'creds-a' } }] },
+    });
+    const qualifiedFormId = 'spec.resources.credentials.nvidia%2Ecom%2Fgpu';
+    const { form, switchTo } = renderSync(
+      {
+        spec: {
+          resources: { credentials: { 'nvidia%2Ecom%2Fgpu': 'creds-x' } },
+        },
+      },
+      'ns-1'
+    );
+
+    switchTo('ns-2');
+
+    await waitFor(() => expect(form.getValues(qualifiedFormId)).toBe(''));
   });
 });

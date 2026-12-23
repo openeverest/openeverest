@@ -16,7 +16,7 @@ import { z } from 'zod';
 import type { ToggleableMeta } from 'components/ui-generator/ui-generator.types';
 import { validateCelExpression } from './cel-validation';
 import { type CelValueReader, readValuesForCel } from '../field-codecs';
-import { deepClone, deleteByPathBelowRoot } from '../object-path/object-path';
+import { deepClone, deleteByPathBelowRoot, toFormId } from '../object-path';
 import { getSwitchedOffPaths, isToggleableOn } from '../toggleable/toggleable';
 import type { CelExpValidation } from './schema-builder.types';
 
@@ -29,7 +29,7 @@ const withoutSwitchedOffFields = (
   const offPaths = getSwitchedOffPaths(toggleables, data);
   if (offPaths.length === 0) return data;
   const visible = deepClone(data);
-  offPaths.forEach((path) => deleteByPathBelowRoot(visible, path));
+  offPaths.forEach((path) => deleteByPathBelowRoot(visible, toFormId(path)));
   return visible;
 };
 
@@ -44,9 +44,9 @@ export const applyCelValidation = (
     return schema;
   }
 
-  // `original` is read like the form's values, so a rule can compare the two.
+  // `originalData` is API-shaped, so decode its codec values at API paths.
   const celOriginal =
-    originalData && readValuesForCel(originalData, celValueReaders);
+    originalData && readValuesForCel(originalData, celValueReaders, 'api');
 
   return schema.superRefine((data, ctx) => {
     const celData = readValuesForCel(

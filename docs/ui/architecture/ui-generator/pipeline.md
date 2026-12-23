@@ -155,8 +155,9 @@ flowchart TD
   stored at the same path), `defaultToForm` (a schema default → the form, when the default is
   written in the API shape), `emptyToForm` (what the form holds with nothing saved and no
   default, when not the type's empty value), `toCel` (what a CEL rule reads, when not the form's
-  value) and `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
-  stages below call it instead of branching on the field type. Three fields have one today:
+  value) and `ownsWholeValue`. `getFieldCodec(component)` returns it, and the stages below call
+  it instead of branching on the field type. Map, list, and quantity fields have codecs.
+
   - **map** (`utils/map-field/map-field-codec.ts`) — rows (`[{ key, value }]`) in the form, a map
     in the API and in the schema's `defaultValue`; owns its whole value. It reads a row's `key`
     and `value` only, so the mark of an added row (`ADDED_ROW_FLAG`) stays in the form: it reaches
@@ -173,31 +174,26 @@ flowchart TD
   changes. Zod transforms can't do the conversion: the create wizard runs the generated schema in
   a `superRefine`, so its output never reaches submit.
 
-  The map's and the list's are built by `createRowsFieldCodec`
-  (`utils/rows-field/rows-field-codec.ts`) from the kind's conversions. It gives the form **one
-  empty row** wherever the field has no entries: for a saved or default value without any
-  (`toForm`, `defaultToForm`) and for no value at all (`emptyToForm`). The row is marked as added,
-  so no lock holds for it, and it is an empty row like any other: not written, not counted, not
-  read by CEL. It comes with the form's values rather than from the component, so the form holds
-  it from its first render: its values equal its `defaultValues`, and react-hook-form doesn't see
-  the form as dirty. That matters where a form acts on dirty state: the wizard's leave guard and
-  restore reset, a dialog's close-on-click-outside, the monitoring destination's restart notice.
-
-  The empty row is no value, so it is the last thing a field gets and never stands in the way of
-  a value. Two helpers of `field-codecs.ts` keep that true where values are put together:
-  `withEmptyFormValues` gives the row to the fields that hold nothing, for a form with no defaults
-  under its values (the section edit modal), and `withoutEmptyFormValues` takes away the rows of
-  a field with no entry, before a merge that fills only what is unset (the topology switch).
-- `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one. A
-  field with no usable default gets `getEmptyFormValue`: the codec's `emptyToForm`, or else the
-  empty value of its type.
+- The map's and the list's codecs are built by `createRowsFieldCodec`
+  (`utils/rows-field/rows-field-codec.ts`) from the kind's conversions. They give the form one
+  empty row when a saved value or default has no entries, and when the field has no value. The row
+  is marked as added, so it is not written to the API, counted, or read by CEL. It comes with the
+  form's initial values, so those values equal `defaultValues` and the form is not dirty. This
+  matters to flows that use dirty state, such as the wizard's leave guard and restore reset, a
+  dialog's close-on-click-outside, and the monitoring destination's restart notice.
+- The empty row represents no value and does not override a real value. `withEmptyFormValues`
+  supplies it to fields that have no value in forms without defaults, such as the section edit
+  modal. `withoutEmptyFormValues` removes it before a topology merge can fill an unset field from
+  the new topology's defaults.
+- `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one.
+  A field with no usable default gets `getEmptyFormValue`: the codec's `emptyToForm`, or otherwise
+  the empty value for its type.
 - **Topology switch** (create wizard, no preset) — `useDatabaseFormSync` calls
-  `switchTopologyValues` (`utils/topology-scope/`): it drops the previous topology's values with
-  `dropOtherTopologyValues`, then fills what is unset with the new topology's defaults
-  (`mergeTopologyDefaults`). Switching back therefore starts from defaults, not stale values. A
-  map or a list with no entry counts as unset there (`withoutEmptyFormValues`), so at a path both
-  topologies bind the empty row gives way to the new topology's default; rows the user filled
-  stay.
+  `switchTopologyValues` (`utils/topology-scope/`). It drops values belonging only to the
+  previous topology using RHF form-ID paths, then merges the new topology's defaults over the
+  remaining values. Switching back therefore starts from defaults rather than stale values. A
+  map or list with no entry counts as unset, so its empty row gives way to the new topology's
+  default; rows the user filled remain.
 - **`extractInstanceValues`** — reads values from the instance (by `sourcePath`). In edit it uses
   **only** the instance, so edit doesn't inject defaults and what it returns can be laid over
   defaults (a section form does). In restore and for a preset it
@@ -505,6 +501,21 @@ use it.
 5. **Error isolation** — `ComponentErrorBoundary` around every render.
 6. **Engine reuse** — the section edit modal and section forms use the same UIGenerator +
    `buildSectionZodSchema`.
+7. **Shared path tokenizer** — `parsePath` / `formatPath` in `utils/object-path/object-path.ts`
+   parse and stringify canonical schema/API paths. Dots separate segments; object keys containing
+   dots or slashes use quoted bracket segments (for example,
+   `resources.limits['nvidia.com/gpu']`). Unquoted bracket and array-index paths are unsupported.
+   React Hook Form still has its own `stringToPath`, so schema paths are converted to RHF-safe form
+   ids with `toFormId` when registering fields and building defaults / zod shapes.
+
+   Before postprocessing decodes keys, topology scoping removes stale, unshared values in RHF
+   form-id space using the existing shared/parent/child retention rules. Decoding then uses the
+   selected topology's registered API paths plus explicitly registered foreign paths retained by
+   those rules. It traverses only registered path segments: a registered leaf is opaque unless a
+   separately registered retained descendant requires traversal. Arbitrary map keys and
+   unregistered nested data are not recursively decoded. If conversion would overwrite an
+   existing API key, postprocessing throws rather than silently replacing it. Calls without schema
+   metadata do not infer encoded keys or heuristically decode arbitrary data.
 
 ## Modes — override matrix
 
@@ -580,4 +591,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-23

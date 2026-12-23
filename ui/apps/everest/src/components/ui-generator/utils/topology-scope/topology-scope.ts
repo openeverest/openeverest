@@ -13,10 +13,15 @@
 // limitations under the License.
 
 import { TopologyUISchemas } from '../../ui-generator.types';
+import {
+  deepClone,
+  deleteByPath,
+  isSameOrNestedPath,
+  toFormId,
+} from '../object-path';
 import { getDefaultValues } from '../default-values';
 import { mergeTopologyDefaults } from '../default-values/merge-topology-defaults';
 import { withoutEmptyFormValues } from '../field-codecs';
-import { deepClone, deleteByPath, isSameOrNestedPath } from '../object-path';
 import { collectAllSchemaPaths } from '../schema-walker';
 import { collectToggleableMetas } from '../toggleable/toggleable';
 
@@ -34,22 +39,28 @@ const collectTopologySwitches = (
     (meta) => meta.switchName
   );
 
-// Values bound only by other topologies are leftovers from a topology switch.
-export const dropOtherTopologyValues = (
+export const isPathRetainedByTopology = (
+  path: string,
+  selectedPaths: string[]
+): boolean =>
+  selectedPaths.some((selected) => isSameOrNestedPath(path, selected));
+
+const dropOtherTopologyValuesWithPathMapping = (
   input: Record<string, unknown>,
   schema: TopologyUISchemas,
-  selectedTopology: string
+  selectedTopology: string,
+  mapPath: (path: string) => string
 ): Record<string, unknown> => {
-  const selectedPaths = collectTopologyPaths(schema, selectedTopology);
+  const selectedPaths = collectTopologyPaths(schema, selectedTopology).map(
+    mapPath
+  );
   const result = deepClone(input);
 
   Object.keys(schema)
     .filter((topology) => topology !== selectedTopology)
     .flatMap((topology) => collectTopologyPaths(schema, topology))
-    .filter(
-      (path) =>
-        !selectedPaths.some((selected) => isSameOrNestedPath(path, selected))
-    )
+    .map(mapPath)
+    .filter((path) => !isPathRetainedByTopology(path, selectedPaths))
     .forEach((path) => deleteByPath(result, path));
 
   // A switch shared by name keeps the user's choice; the rest start off again.
@@ -63,6 +74,30 @@ export const dropOtherTopologyValues = (
   return result;
 };
 
+// Values bound only by other topologies are leftovers from a topology switch.
+export const dropOtherTopologyValues = (
+  input: Record<string, unknown>,
+  schema: TopologyUISchemas,
+  selectedTopology: string
+): Record<string, unknown> =>
+  dropOtherTopologyValuesWithPathMapping(
+    input,
+    schema,
+    selectedTopology,
+    (path) => path
+  );
+
+export const dropOtherTopologyFormValues = (
+  input: Record<string, unknown>,
+  schema: TopologyUISchemas,
+  selectedTopology: string
+): Record<string, unknown> =>
+  dropOtherTopologyValuesWithPathMapping(
+    input,
+    schema,
+    selectedTopology,
+    toFormId
+  );
 // The form's values once the user switches to `topology`: what only the other
 // topologies bind is dropped, and the new topology's defaults fill what is
 // then unset. A map or a list with no entry counts as unset, though the form
@@ -75,7 +110,7 @@ export const switchTopologyValues = (
   topology: string
 ): Record<string, unknown> => {
   const kept = withoutEmptyFormValues(
-    dropOtherTopologyValues(values, schema, topology),
+    dropOtherTopologyFormValues(values, schema, topology),
     schema[topology]?.sections ?? {}
   );
   return mergeTopologyDefaults(kept, getDefaultValues(schema, topology));

@@ -53,6 +53,7 @@ const (
 	RuleListInvalidDefault      Rule = "list-invalid-default"
 	RuleListInvalidLimits       Rule = "list-invalid-limits"
 	RuleListUnsatisfiableLimits Rule = "list-unsatisfiable-limits"
+	RulePathInvalid             Rule = "path-invalid"
 	RuleReservedKey             Rule = "reserved-key"
 	RuleToggleableUnsafeKey     Rule = "toggleable-unsafe-key"
 	RuleToggleableNoFields      Rule = "toggleable-no-fields"
@@ -109,9 +110,11 @@ func Validate(in Input) []Issue {
 		if !ok {
 			continue
 		}
-		// The UI drops these maps and lists before resolving toggleables, so
-		// the toggleable rules see them as writing nothing.
-		rowsIssues, dropped := validateRowsFields(topology, sections)
+		pathIssues, dropped := validatePaths(topology, sections)
+		issues = append(issues, pathIssues...)
+		// The UI drops these fields before resolving toggleables, so the
+		// toggleable rules see them as writing nothing.
+		rowsIssues, dropped := validateRowsFields(topology, sections, dropped)
 		issues = append(issues, rowsIssues...)
 		issues = append(issues, lintFields(topology, sections, dropped)...)
 		issues = append(issues, validateToggleables(topology, sections, dropped)...)
@@ -173,14 +176,16 @@ type field struct {
 //	      uiType: list
 //	      path: spec.users
 //	      itemTemplate: {uiType: group, components: {role: {uiType: text, path: role}}}
-func validateRowsFields(topology string, sections map[string]any) ([]Issue, map[string]bool) {
+func validateRowsFields(topology string, sections map[string]any, dropped map[string]bool) ([]Issue, map[string]bool) {
 	var issues []Issue
-	dropped := make(map[string]bool)
 	var writers []field
 	for _, key := range sortedKeys(sections) {
 		section, _ := sections[key].(map[string]any)
 		components, _ := section["components"].(map[string]any)
 		for _, f := range collectFields(components, []string{key}) {
+			if dropped[f.key] {
+				continue
+			}
 			if rule, msg := rowsDropRule(f); rule != "" {
 				dropped[f.key] = true
 				issues = append(issues, Issue{
@@ -213,6 +218,162 @@ func validateRowsFields(topology string, sections map[string]any) ([]Issue, map[
 		}
 	}
 	return issues, dropped
+}
+
+func validatePaths(topology string, sections map[string]any) ([]Issue, map[string]bool) {
+	var issues []Issue
+	dropped := make(map[string]bool)
+	for _, sectionKey := range sortedKeys(sections) {
+		section, _ := sections[sectionKey].(map[string]any)
+		components, _ := section["components"].(map[string]any)
+		validateComponentPaths(topology, components, []string{sectionKey}, dropped, &issues)
+	}
+	return issues, dropped
+}
+
+func validateComponentPaths(
+	topology string,
+	components map[string]any,
+	parent []string,
+	dropped map[string]bool,
+	issues *[]Issue,
+) {
+	for _, key := range sortedKeys(components) {
+		item, _ := components[key].(map[string]any)
+		if item == nil {
+			continue
+		}
+		keyPath := slices.Concat(parent, []string{key})
+		fieldKey := strings.Join(keyPath, ".")
+		var invalidPath string
+		for _, path := range normalizePaths(item["path"]) {
+			if !validAPIPath(path) {
+				invalidPath = path
+				break
+			}
+		}
+		if invalidPath != "" {
+			*issues = append(*issues, Issue{
+				Rule:     RulePathInvalid,
+				Topology: topology,
+				Field:    fieldKey,
+				Message:  fmt.Sprintf("has invalid API path %q; the UI does not render it", invalidPath),
+			})
+			dropped[fieldKey] = true
+			if children, ok := item["components"].(map[string]any); ok {
+				markDroppedComponents(children, keyPath, dropped)
+				continue
+			}
+		}
+		if children, ok := item["components"].(map[string]any); ok {
+			validateComponentPaths(topology, children, keyPath, dropped, issues)
+		}
+	}
+}
+
+func markDroppedComponents(components map[string]any, parent []string, dropped map[string]bool) {
+	for key, raw := range components {
+		item, _ := raw.(map[string]any)
+		if item == nil {
+			continue
+		}
+		keyPath := slices.Concat(parent, []string{key})
+		dropped[strings.Join(keyPath, ".")] = true
+		if children, ok := item["components"].(map[string]any); ok {
+			markDroppedComponents(children, keyPath, dropped)
+		}
+	}
+}
+
+func validAPIPath(path string) bool {
+	for i := 0; i < len(path); {
+		if path[i] == '[' {
+			next, valid := parseBracketPathSegment(path, i)
+			if !valid {
+				return false
+			}
+			i = next
+		} else {
+			next, valid := parseDottedPathSegment(path, i)
+			if !valid {
+				return false
+			}
+			i = next
+		}
+		if i < len(path) && path[i] == '.' {
+			i++
+			if i == len(path) || path[i] == '.' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func parseBracketPathSegment(path string, start int) (int, bool) {
+	i := skipPathSpaces(path, start+1)
+	if i == len(path) || path[i] != '\'' && path[i] != '"' {
+		return i, false
+	}
+	quote := path[i]
+	length, next, closed := consumeQuotedPathSegment(path, i+1, quote)
+	if !closed || length == 0 {
+		return next, false
+	}
+	i = skipPathSpaces(path, next)
+	if i == len(path) || path[i] != ']' {
+		return i, false
+	}
+	i++
+	if i < len(path) && path[i] != '.' && path[i] != '[' {
+		return i, false
+	}
+	return i, true
+}
+
+func skipPathSpaces(path string, index int) int {
+	for index < len(path) && path[index] == ' ' {
+		index++
+	}
+	return index
+}
+
+func consumeQuotedPathSegment(path string, start int, quote byte) (int, int, bool) {
+	length := 0
+	for i := start; i < len(path); {
+		if isEscapedPathCharacter(path, i, quote) {
+			length++
+			i += 2
+			continue
+		}
+		if path[i] == quote {
+			return length, i + 1, true
+		}
+		length++
+		i++
+	}
+	return length, len(path), false
+}
+
+func isEscapedPathCharacter(path string, index int, quote byte) bool {
+	return path[index] == '\\' &&
+		index+1 < len(path) &&
+		(path[index+1] == quote || path[index+1] == '\\')
+}
+
+func parseDottedPathSegment(path string, start int) (int, bool) {
+	if path[start] == '.' || path[start] == ']' {
+		return start, false
+	}
+	for i := start; i < len(path); i++ {
+		if path[i] == ']' {
+			return i, false
+		}
+		if path[i] == '.' || path[i] == '[' {
+			return i, true
+		}
+	}
+	return len(path), true
 }
 
 // rowsDropRule returns the rule a map or a list breaks on its own, with its
@@ -347,7 +508,7 @@ func validateToggleables(topology string, sections map[string]any, dropped map[s
 type toggleableWalker struct {
 	topology    string
 	pathWriters map[string]int
-	// dropped holds the key paths of the maps and lists the UI doesn't render.
+	// dropped holds the key paths of fields and containers the UI doesn't render.
 	dropped map[string]bool
 
 	issues      []Issue
@@ -387,6 +548,9 @@ func (w *toggleableWalker) walk(components map[string]any, parent []string, pare
 	for _, key := range sortedKeys(components) {
 		current, _ := components[key].(map[string]any)
 		currentPath := slices.Concat(parent, []string{key})
+		if w.dropped[strings.Join(currentPath, ".")] {
+			continue
+		}
 		uiType, _ := current["uiType"].(string)
 		if uiType != uiTypeGroup && uiType != uiTypeHidden {
 			// A dropped map or list isn't rendered, so its rules never run.

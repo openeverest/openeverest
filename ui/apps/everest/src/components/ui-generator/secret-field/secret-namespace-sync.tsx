@@ -16,6 +16,7 @@ import { useEffect, useRef } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useFetchSecrets } from 'hooks/api/secrets';
 import { useClusterName } from 'hooks/api/useClusterName';
+import { toFormId } from 'components/ui-generator/utils/object-path';
 import { getEditableSecretFields } from './secret-field.utils';
 import { SecretNamespaceSyncProps } from './secret-field.types';
 
@@ -44,18 +45,19 @@ export const SecretNamespaceSync = ({
     }
 
     getEditableSecretFields(sections).forEach(({ path, definition }) => {
-      const pick: unknown = getValues(path);
+      const formId = toFormId(path);
+      const pick: unknown = getValues(formId);
       if (typeof pick !== 'string' || !pick) return;
 
       fetchSecrets(namespace, { provider, definition })
         .then((secrets) => {
           const superseded =
-            namespaceRef.current !== namespace || getValues(path) !== pick;
+            namespaceRef.current !== namespace || getValues(formId) !== pick;
           const exists = secrets.some(
             ({ metadata }) => metadata?.name === pick
           );
           if (!superseded && !exists) {
-            setValue(path, '', { shouldValidate: true });
+            setValue(formId, '', { shouldValidate: true });
           }
         })
         // A pick that can't be checked stays.

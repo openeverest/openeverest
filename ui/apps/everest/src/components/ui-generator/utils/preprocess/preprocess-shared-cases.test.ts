@@ -17,10 +17,12 @@ import { describe, expect, it } from 'vitest';
 import {
   Component,
   ComponentGroup,
+  FieldType,
   GroupType,
   Section,
   TopologyUISchemas,
 } from 'components/ui-generator/ui-generator.types';
+import { parsePath } from '../object-path/object-path';
 import { walkLeafComponents } from '../schema-walker';
 import { getToggleableMeta } from '../toggleable/toggleable';
 import { findUnguardedCelReferences } from '../toggleable/find-unguarded-cel-references';
@@ -69,10 +71,54 @@ const DROP_RULE = /^(map|list)-/;
 // The UI only shows the outcome of a rule, not which rule it was.
 const toUiOutcome = ({ rule, topology, group, field }: SharedIssue): string => {
   if (LINT_RULE.test(rule)) return `lint ${rule} ${topology}:${field}`;
+  if (rule === 'path-invalid') return `hidden ${topology}:${field}`;
   if (rule === CEL_RULE) return `cel ${topology}:${group}:${field}`;
   if (rule.startsWith('toggleable-')) return `bordered ${topology}:${group}`;
   if (DROP_RULE.test(rule)) return `dropped ${topology}:${field}`;
   throw new Error(`No UI outcome to compare rule ${rule} with; add it here.`);
+};
+
+const collectInvalidPathOutcomes = (
+  declared: Record<string, Component | ComponentGroup>,
+  processed: Record<string, Component | ComponentGroup>,
+  parentKey: string,
+  topology: string,
+  outcomes: string[]
+) => {
+  Object.entries(declared).forEach(([key, item]) => {
+    const result = processed[key];
+    const keyPath = `${parentKey}.${key}`;
+    const paths: string[] = [];
+    if ('path' in item) {
+      if (typeof item.path === 'string') {
+        paths.push(item.path);
+      } else if (Array.isArray(item.path)) {
+        paths.push(...item.path);
+      }
+    }
+    const invalid = paths.some((path) => {
+      if (!path) return false;
+      try {
+        parsePath(path);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    if (invalid) {
+      expect(result.uiType).toBe(FieldType.Hidden);
+      outcomes.push(`hidden ${topology}:${keyPath}`);
+    }
+    if ('components' in item && 'components' in result) {
+      collectInvalidPathOutcomes(
+        item.components,
+        result.components,
+        keyPath,
+        topology,
+        outcomes
+      );
+    }
+  });
 };
 
 const collectDegraded = (
@@ -122,6 +168,13 @@ describe('uiSchema rules shared with the Go validator', () => {
       const processedSections = processed[topology].sections;
       Object.entries(sections).forEach(([sectionKey, section]) => {
         const groups: string[] = [];
+        collectInvalidPathOutcomes(
+          section.components,
+          processedSections[sectionKey].components,
+          sectionKey,
+          topology,
+          outcomes
+        );
         collectDegraded(
           section.components,
           processedSections[sectionKey].components,
