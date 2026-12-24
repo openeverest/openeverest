@@ -222,29 +222,38 @@ describe('UIGenerator - group-level modes', () => {
     expect(screen.getByRole('textbox')).toBeDisabled();
   });
 
-  it('shows a mode-aware description on a disabled bordered group', () => {
-    const schema = preprocessSchema(
-      {
-        [TOPOLOGY]: {
-          sections: {
-            advanced: {
-              components: {
-                monitoring: {
-                  uiType: 'group',
-                  groupType: GroupType.Bordered,
-                  label: 'Monitoring',
-                  description: 'Monitoring settings',
-                  modes: {
-                    [FormMode.Edit]: {
-                      disabled: true,
-                      description: "Can't be changed after creation",
+  it.each<[string, GroupType | undefined]>([
+    ['bordered', GroupType.Bordered],
+    ['toggleable', GroupType.Toggleable],
+    ['accordion', GroupType.Accordion],
+    ['line', GroupType.Line],
+    ['stacked', undefined],
+  ])(
+    'shows a mode-aware description on a disabled %s group',
+    (_name, groupType) => {
+      const schema = preprocessSchema(
+        {
+          [TOPOLOGY]: {
+            sections: {
+              advanced: {
+                components: {
+                  monitoring: {
+                    uiType: 'group',
+                    ...(groupType ? { groupType } : {}),
+                    label: 'Monitoring',
+                    description: 'Monitoring settings',
+                    modes: {
+                      [FormMode.Edit]: {
+                        disabled: true,
+                        description: "Can't be changed after creation",
+                      },
                     },
-                  },
-                  components: {
-                    endpoint: {
-                      uiType: FieldType.Text,
-                      path: 'spec.monitoring.endpoint',
-                      fieldParams: { label: 'Endpoint' },
+                    components: {
+                      endpoint: {
+                        uiType: FieldType.Text,
+                        path: 'spec.monitoring.endpoint',
+                        fieldParams: { label: 'Endpoint' },
+                      },
                     },
                   },
                 },
@@ -252,22 +261,22 @@ describe('UIGenerator - group-level modes', () => {
             },
           },
         },
-      },
-      undefined,
-      FormMode.Edit
-    );
+        undefined,
+        FormMode.Edit
+      );
 
-    render(
-      <TestWrapper>
-        <FormWrapper schema={schema} sectionKey="advanced" />
-      </TestWrapper>
-    );
+      render(
+        <TestWrapper>
+          <FormWrapper schema={schema} sectionKey="advanced" />
+        </TestWrapper>
+      );
 
-    expect(
-      screen.getByText("Can't be changed after creation")
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Monitoring settings')).not.toBeInTheDocument();
-  });
+      expect(
+        screen.getByText("Can't be changed after creation")
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Monitoring settings')).not.toBeInTheDocument();
+    }
+  );
 
   it('passes disabled to a nested widget when the group is mode-disabled', () => {
     const received: WidgetRendererProps[] = [];

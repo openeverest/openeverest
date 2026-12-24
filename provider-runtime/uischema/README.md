@@ -96,7 +96,7 @@ A key starting with `_` on any item under `components` (a field, a container or 
 
 ## Group modes rules
 
-`applyModeOverrides` reads two flags from a group's `modes`, `modes.<formMode>.hidden` and `modes.<formMode>.disabled`, for the form's own mode only, and tests each with a truthy check. Anything else a schema writes in `modes` is read by nothing and passes silently, so each of these rules reports one such mistake. They run on every group: an item with `uiType ∈ {group, hidden}` that has a `components` key. A map's `itemTemplate` is not one of them: group modes on it are ignored (`map-ignored-option`). A field's own `modes` (`modes.<mode>.uiType`, `fieldParams.modes`) is not a group's and is not checked.
+`applyModeOverrides` reads three flags from a group's `modes` for the form's own mode only: `modes.<formMode>.hidden` and `modes.<formMode>.disabled` with a truthy check, and `modes.<formMode>.description` as a string that replaces the group's static `description` in that mode. Anything else a schema writes in `modes` is read by nothing and passes silently, so each of these rules reports one such mistake. They run on every group: an item with `uiType ∈ {group, hidden}` that has a `components` key. A map's `itemTemplate` is not one of them: group modes on it are ignored (`map-ignored-option`). A field's own `modes` (`modes.<mode>.uiType`, `fieldParams.modes`) is not a group's and is not checked.
 
 Each rule gives one issue per group, whatever the number of offenders; `Field` is the key path of the group, e.g. `advanced.monitoring`. Issues of one group are in this order:
 

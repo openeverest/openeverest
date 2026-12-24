@@ -175,7 +175,7 @@ A **ComponentGroup** allows you to group multiple components together with custo
 - **`groupType`** (optional). For a detailed description of the type of groups and their use, see [Groups](groups.md).
 - **`label`** (optional): Display label for the group.
 - **`description`** (optional): Description text for the group
-- **`modes`** (optional): Per-mode group overrides (`hidden` / `disabled`). See [Group-level modes](#group-level-modes).
+- **`modes`** (optional): Per-mode group overrides (`hidden` / `disabled` / `description`). See [Group-level modes](#group-level-modes).
 
 The label and description display format may look different for different groups. A detailed description can be found in [Groups](groups.md).
 
@@ -280,7 +280,7 @@ groups: `modes` there are ignored. Hide or disable the map field itself.
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hidden`      | Group and descendants are **not rendered** and **not validated**. Existing instance values are **passthrough** (kept as-is on submit and still present in form data). |
 | `disabled`    | Group renders **read-only**; `disabled` **cascades** to every descendant field, widget, and the toggleable switch. Children cannot re-enable.                    |
-| `description` | Replaces the group's static `description` in that mode (e.g. to explain why a disabled group is locked). Shown by bordered / toggleable wrappers.                |
+| `description` | Replaces the group's static `description` in that mode (e.g. to explain why a disabled group is locked). Shown on every group (no `groupType`, `line`, `bordered`, `accordion`, `toggleable`). |
 
 **`hidden` keeps data on purpose.** It is a FormMode visibility switch (e.g. "don't show Monitoring
 during restore"), not a value-driven if/else branch. Values under the group stay in the form and on

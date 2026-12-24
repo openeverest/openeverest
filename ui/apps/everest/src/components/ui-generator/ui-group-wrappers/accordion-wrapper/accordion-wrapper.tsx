@@ -16,39 +16,42 @@ import {
   Accordion,
   AccordionDetails,
   AccordionSummary,
-  Box,
+  Stack,
   Typography,
 } from '@mui/material';
+import { GroupDescription } from '../group-description';
 import { AccordionWrapperProps } from './accordion-wrapper.types';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 
 // TODO can be customizable with props
-const AccordionWrapper = ({ children, label }: AccordionWrapperProps) => {
+const AccordionWrapper = ({
+  children,
+  label,
+  description,
+}: AccordionWrapperProps) => {
   return (
     <Accordion defaultExpanded>
-      {label && (
+      {(label || description) && (
         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-            }}
-          >
+          <Stack sx={{ gap: 0.5 }}>
             {/* {hasError && (
                             <ErrorOutlineIcon
                                 color="error"
                                 sx={{ mr: 1, position: 'relative', bottom: 1 }}
                             />
                         )} */}
-            <Typography
-              variant="sectionHeading"
-              sx={{
-                textTransform: 'capitalize',
-              }}
-            >
-              {label}
-            </Typography>
-          </Box>
+            {label && (
+              <Typography
+                variant="sectionHeading"
+                sx={{
+                  textTransform: 'capitalize',
+                }}
+              >
+                {label}
+              </Typography>
+            )}
+            {description && <GroupDescription description={description} />}
+          </Stack>
         </AccordionSummary>
       )}
       <AccordionDetails style={{ display: 'flex', flexDirection: 'column' }}>

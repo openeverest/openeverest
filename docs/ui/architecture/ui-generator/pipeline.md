@@ -64,10 +64,11 @@ flowchart TD
     limits no map meets.
   - **`lintGroupModes`** (`utils/group-modes/lint-group-modes.ts`) — warns (dev-time) about a
     group's `modes` that `applyModeOverrides` passes over silently: a mode that isn't a form mode
-    (`restor`), a flag other than `hidden` / `disabled` (`readOnly`), and a flag that isn't a
-    boolean (`hidden: "false"` is truthy and hides the group), and a `modes` or mode entry that
-    isn't an object (`restore: true`). A map's `itemTemplate` is not linted as a group;
-    `modes` there are a map option `lintMapFields` reports.
+    (`restor`), a flag other than `hidden` / `disabled` / `description` (`readOnly`), a boolean
+    flag that isn't a boolean (`hidden: "false"` is truthy and hides the group), a `description`
+    that isn't a string, and a `modes` or mode entry that isn't an object (`restore: true`).
+    A map's `itemTemplate` is not linted as a group; `modes` there are a map option
+    `lintMapFields` reports.
   - **`toMapRow`** (`utils/map-field/map-row.ts`) — prepares a map's row from its `itemTemplate`
     into `_row`: the group as the schema writes it, each field named `Key` or `Value` until the
     schema says otherwise, minus what a row can't act on yet (`defaultValue`, `badge`,
@@ -97,8 +98,9 @@ flowchart TD
   (including fields that omitted `fieldParams`) and `_disabled` on nested widgets (children cannot
   re-enable; a toggleable group's switch is disabled too; a map field's rows are disabled with the
   map). Group `modes` on a map's `itemTemplate` are ignored. A mode may also set `description`,
-  which replaces the group's static description for that
-  mode. `preprocessSchema` runs it last when given a `formMode`: the create wizard (`useSchema`)
+  which replaces the group's static description for that mode; every group wrapper (and the
+  stacked fallback when `groupType` is omitted) renders it. `preprocessSchema` runs it last
+  when given a `formMode`: the create wizard (`useSchema`)
   passes its mode, so defaults, validation, render and postprocess all see the same fields. The
   section edit modal calls it directly. `isSectionEditable` also calls it: overview sections are
   preprocessed without a `formMode`, so editability applies the edit-mode overrides first and then
@@ -238,8 +240,10 @@ flowchart TD
     - has `dataSource` → `<ComponentErrorBoundary><DataSourceField><UIComponent/></DataSourceField></ComponentErrorBoundary>`
       (the wrapper loads options through `api-providers/registry` and sets a default via `useEffect`);
     - otherwise → `<ComponentErrorBoundary><UIComponent/></ComponentErrorBoundary>`.
-- **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
-  while the switch is on; turning it on focuses the first field without validating untouched ones.
+- **`UIGroup`** — picks the wrapper by `groupType`. Every wrapper, and the stacked fallback when
+  `groupType` is omitted, renders the group's `description`. `ToggleableWrapper` mounts the body
+  only while the switch is on; turning it on focuses the first field without validating untouched
+  ones.
 - **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
   SwitchInput …). `quantity` reuses the number TextInput; the adornment is `unitLabel ?? unit`,
   and omitting `step` applies HTML `step="any"`.
@@ -470,7 +474,7 @@ Each `modes` object overrides only the properties of the object it belongs to.
 | `component.modes`   | `uiType` (e.g. `edit → hidden`)                                            | implemented |
 | `fieldParams.modes` | `disabled`, `readOnly`, `label`, `helperText`, `defaultValue`, `autoFocus` | implemented |
 | `validation.modes`  | any validation field + `inheritShared`                                     | implemented |
-| `group.modes`       | `hidden` / `disabled` at the group level (cascades to descendants)         | implemented |
+| `group.modes`       | `hidden` / `disabled` / `description` at the group level (`disabled` cascades to descendants) | implemented |
 
 A `map` field's `fieldParams.modes` also take `disableAdd` and `disableRemove`
 (`MapFieldParams`), which no other field type has.

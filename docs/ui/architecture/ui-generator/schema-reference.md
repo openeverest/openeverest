@@ -36,7 +36,7 @@ flowchart TD
   G --> LD["label? / description?"]
   G --> GT["groupType?<br/>(accordion, line, bordered, toggleable, collapsible🛠️)"]
   G --> GP["groupParams?<br/>(Record&lt;string, unknown&gt;, GroupParams🛠️)"]
-  G --> MOD["modes?<br/>(hidden / disabled per FormMode)"]
+  G --> MOD["modes?<br/>(hidden / disabled / description per FormMode)"]
   G --> CH["components / componentsOrder?"]
   CH --> GATE["child toggle: gate? 🛠️"]
 
@@ -48,7 +48,8 @@ flowchart TD
   from render and validation (instance values stay passthrough in form data / submit — intentional;
   not a value-driven absent branch). `disabled` makes the group read-only and cascades `disabled`
   to every descendant field (and the toggleable switch), marking the group `_disabled`.
-  `description` replaces the group's static description in that mode. Orthogonal to `groupType`.
+  `description` replaces the group's static description in that mode and is rendered by every
+  group wrapper. Orthogonal to `groupType`.
 - `gate` 🛠️ is a flag on a child `toggle` (part of the group-kernel proposal, tracked separately).
 
 ## Level 2 — Component (leaf field)
@@ -327,7 +328,7 @@ validator reports it (`reserved-key`).
 
 | Concept                        | Meaning                                                                                                                                                                                                                          | Status      |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| **FormMode**                   | `new · edit · restore · import` controls `modes` at four levels: component `uiType`, `fieldParams`, `validation`, and group `hidden` / `disabled`                                                                                | implemented |
+| **FormMode**                   | `new · edit · restore · import` controls `modes` at four levels: component `uiType`, `fieldParams`, `validation`, and group `hidden` / `disabled` / `description`                                                                | implemented |
 | **multi-path**                 | `path: [a, b]` writes the same value to all targets                                                                                                                                                                              | implemented |
 | **dataSource / API providers** | `dataSource: { provider }` names an API-backed option source; preprocess dev-validates the provider key, and at runtime `DataSourceField` loads the options through the registry (`DataSourcePrefetcher` sets defaults on mount) | implemented |
 | **CEL validation**             | Cross-field validation rules declared via `celExpressions` (with an `original` namespace available in edit mode)                                                                                                                 | implemented |
@@ -336,7 +337,7 @@ validator reports it (`reserved-key`).
 
 ## To Consider
 
-- **Disabling a group (including a toggleable switch)** — covered by group-level `modes` (`hidden` / `disabled` per form mode) in [#3080](https://github.com/openeverest/openeverest/issues/3080). Conditional disabling via CEL depends on [#1837](https://github.com/openeverest/openeverest/issues/1837).
+- **Disabling a group (including a toggleable switch)** — covered by group-level `modes` (`hidden` / `disabled` / `description` per form mode) in [#3080](https://github.com/openeverest/openeverest/issues/3080). Conditional disabling via CEL depends on [#1837](https://github.com/openeverest/openeverest/issues/1837).
 - **`fieldParams.badge` / `badgeToApi`** — inherited by most field types through `CommonFieldParams`; visual badge rendering is supported for `number` and `select`, while `text` / `toggle` / `hidden` have asymmetric behavior. **`quantity` forbids both** (`never`) and skips them in `extractBadgeMappings` — use `unit` / `unitLabel` instead.
 
   When `badgeToApi` is set on a `number` (or other non-quantity) field, the badge also acts as the value's **unit**: applied on write and converted back on read by `stripBadgeFromValue` (`badge-to-api`), which the overview cards reuse for display. The unit semantics, conversion rules and supported-unit list are documented for users in [number-field](../../ui-generator/components/number-field.md#unit-badge). For resource quantities prefer [quantity-field](../../ui-generator/components/quantity-field.md).
