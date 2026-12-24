@@ -130,6 +130,12 @@ const (
 	FlagInstanceIgnoreNotFound = "ignore-not-found"
 	// FlagInstanceDryRun previews create or update: "client" prints the request, "server" sends it with dryRun=All.
 	FlagInstanceDryRun = "dry-run"
+	// FlagInstanceStorageSize sets the engine's storage size on create.
+	FlagInstanceStorageSize = "storage-size"
+	// FlagInstanceCPU sets the engine's CPU request and limit on create.
+	FlagInstanceCPU = "cpu"
+	// FlagInstanceMemory sets the engine's memory request and limit on create.
+	FlagInstanceMemory = "memory"
 
 	// shared flags.
 
