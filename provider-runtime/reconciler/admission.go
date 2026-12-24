@@ -119,7 +119,7 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 		previous, _, err = a.check(ctx, old, nil, provider, false)
 		errs = ratchet(errs, previous)
 	}
-	removed := removedDefaultsWarnings(in, old)
+	removed := removalWarnings(in, old)
 	if err != nil {
 		logger.Info("Admitting an Instance without validation", "reason", err.Error())
 		return admission.Allowed("").WithWarnings(removed...)
@@ -231,11 +231,12 @@ func (a *instanceAdmission) referenceWarnings(ctx context.Context, in *v1alpha1.
 	return warnings
 }
 
-// removedDefaultsWarnings warns about every component that keeps its entry
-// but loses resources or schedulingPolicy it had in old: the provider's
-// default applies from then on. An empty value is not a removal; it means
-// none.
-func removedDefaultsWarnings(in, old *v1alpha1.Instance) []string {
+// removalWarnings warns about every component that keeps its entry but
+// loses resources or schedulingPolicy it had in old. Without resources the
+// component runs with no requests or limits; without schedulingPolicy the
+// provider's documented default placement applies. An empty value is not a
+// removal.
+func removalWarnings(in, old *v1alpha1.Instance) []string {
 	if old == nil {
 		return nil
 	}
@@ -248,10 +249,10 @@ func removedDefaultsWarnings(in, old *v1alpha1.Instance) []string {
 		now := in.Spec.Components[name]
 		path := field.NewPath("spec", "components").Key(name)
 		if was.Resources != nil && now.Resources == nil {
-			warnings = append(warnings, fmt.Sprintf("%s was removed, so the provider's default resources apply", path.Child("resources")))
+			warnings = append(warnings, fmt.Sprintf("%s was removed, so the component runs with no requests or limits", path.Child("resources")))
 		}
 		if was.SchedulingPolicy != nil && now.SchedulingPolicy == nil {
-			warnings = append(warnings, fmt.Sprintf("%s was removed, so the provider's default scheduling policy applies", path.Child("schedulingPolicy")))
+			warnings = append(warnings, fmt.Sprintf("%s was removed, so the provider's default placement applies", path.Child("schedulingPolicy")))
 		}
 	}
 	return warnings

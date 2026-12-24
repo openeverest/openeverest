@@ -272,7 +272,7 @@ func TestInstanceAdmissionWarnings(t *testing.T) {
 	assert.Equal(t, p.warnings, resp.Warnings, "a denial carries the warnings too")
 }
 
-func TestInstanceAdmissionWarnsWhenADefaultReplacesARemovedValue(t *testing.T) {
+func TestInstanceAdmissionWarnsOnRemovedResourcesOrSchedulingPolicy(t *testing.T) {
 	t.Parallel()
 	limits := &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}}
 	policy := &common.SchedulingPolicy{NodeSelector: map[string]string{"disk": "ssd"}}
@@ -300,8 +300,8 @@ func TestInstanceAdmissionWarnsWhenADefaultReplacesARemovedValue(t *testing.T) {
 			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set, "proxy": set})),
 			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare, "proxy": set})),
 			wantWarnings: []string{
-				"spec.components[engine].resources was removed, so the provider's default resources apply",
-				"spec.components[engine].schedulingPolicy was removed, so the provider's default scheduling policy applies",
+				"spec.components[engine].resources was removed, so the component runs with no requests or limits",
+				"spec.components[engine].schedulingPolicy was removed, so the provider's default placement applies",
 			},
 		},
 		{
@@ -309,8 +309,8 @@ func TestInstanceAdmissionWarnsWhenADefaultReplacesARemovedValue(t *testing.T) {
 			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"proxy": {Resources: limits}, "engine": {SchedulingPolicy: policy}})),
 			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"proxy": {}, "engine": {}})),
 			wantWarnings: []string{
-				"spec.components[engine].schedulingPolicy was removed, so the provider's default scheduling policy applies",
-				"spec.components[proxy].resources was removed, so the provider's default resources apply",
+				"spec.components[engine].schedulingPolicy was removed, so the provider's default placement applies",
+				"spec.components[proxy].resources was removed, so the component runs with no requests or limits",
 			},
 		},
 		{
