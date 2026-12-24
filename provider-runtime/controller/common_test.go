@@ -15,6 +15,8 @@
 package controller
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -186,6 +188,36 @@ func TestStopStatusHelpers(t *testing.T) {
 	starting := Starting("starting")
 	assert.False(t, starting.Converged)
 	assert.Equal(t, "starting", starting.Message)
+}
+
+func TestWaitErrorHelpers(t *testing.T) {
+	t.Parallel()
+
+	wait := WaitForDuration("waiting for the primary", 3*time.Second)
+	tests := []struct {
+		name         string
+		err          error
+		wantIsWait   bool
+		wantDuration time.Duration
+	}{
+		{name: "direct wait error", err: wait, wantIsWait: true, wantDuration: 3 * time.Second},
+		{name: "wrapped wait error", err: fmt.Errorf("sync: %w", wait), wantIsWait: true, wantDuration: 3 * time.Second},
+		{
+			name:         "joined wait error",
+			err:          errors.Join(errors.New("cleanup failed"), wait),
+			wantIsWait:   true,
+			wantDuration: 3 * time.Second,
+		},
+		{name: "other error", err: errors.New("boom"), wantDuration: 10 * time.Second},
+		{name: "nil error", err: nil, wantDuration: 10 * time.Second},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.wantIsWait, IsWaitError(tc.err))
+			assert.Equal(t, tc.wantDuration, GetWaitDuration(tc.err))
+		})
+	}
 }
 
 func TestContext_PodLabels(t *testing.T) {
