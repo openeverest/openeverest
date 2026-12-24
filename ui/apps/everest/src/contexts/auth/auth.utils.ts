@@ -14,6 +14,7 @@
 
 import { AxiosError } from 'axios';
 import { jwtDecode } from 'jwt-decode';
+import { hasCodeInUrl } from 'oidc-react';
 import { api } from 'api/api';
 import type { HttpApi } from '@generated/api-types';
 
@@ -37,6 +38,16 @@ export const logAuthError = (context: string, error: unknown) => {
 };
 
 export const SSO_LOGIN_ERROR_KEY = 'ssoLoginError';
+
+// The OIDC redirect URI's path: the IdP sends the authorization response here.
+export const SSO_CALLBACK_PATH = '/login-callback';
+
+// True while this page load carries an OIDC authorization response that oidc-react
+// processes and hands to onSignIn (see App.tsx), which leaves the page once done.
+// Uses oidc-react's own check, so both agree on which page loads are callbacks.
+export const isSsoCallbackInProgress = (): boolean =>
+  window.location.pathname === SSO_CALLBACK_PATH &&
+  hasCodeInUrl(window.location);
 
 // Survives the OIDC round-trip when React state is lost on the IdP redirect.
 export const POST_LOGIN_REDIRECT_KEY = 'everestPostLoginRedirect';

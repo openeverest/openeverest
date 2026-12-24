@@ -35,7 +35,9 @@ const { mockUserManager, mockRefreshSession, mockApiPost } = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock('oidc-react', () => ({
+vi.mock('oidc-react', async (importOriginal) => ({
+  hasCodeInUrl: (await importOriginal<typeof import('oidc-react')>())
+    .hasCodeInUrl,
   AuthProvider: ({
     children,
     onSignIn,
