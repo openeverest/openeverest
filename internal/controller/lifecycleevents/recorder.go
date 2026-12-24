@@ -56,6 +56,8 @@ type Kind struct {
 	// Owner, when set, returns the Instance an object belongs to and, when the object
 	// tells, its provider. Otherwise the provider is read from the Instance.
 	Owner func(client.Object) (instance, provider string)
+	// BackupStorage, when set, returns the BackupStorage an object is stored in.
+	BackupStorage func(client.Object) string
 }
 
 type emitter interface {
@@ -242,6 +244,9 @@ func (r *Recorder) record(ctx context.Context, kind Kind, obj client.Object, rec
 		if rec.Instance != "" && rec.Provider == "" {
 			rec.Provider = r.providerOf(ctx, obj.GetNamespace(), rec.Instance)
 		}
+	}
+	if kind.BackupStorage != nil {
+		rec.BackupStorage = kind.BackupStorage(obj)
 	}
 	if err := r.emitter.Emit(ctx, rec); err != nil {
 		r.log.Error(err, "Failed to record a lifecycle event",

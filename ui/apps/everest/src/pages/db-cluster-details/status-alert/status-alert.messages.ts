@@ -39,7 +39,7 @@ export const REASON_HINTS: Record<string, string> = {
   ProviderNotFound:
     'The provider this instance belongs to is not installed. Install it and the instance is picked up on its own.',
   UserSecretNotFound:
-    'The Secret holding the database users does not exist. Create it and the instance carries on.',
+    'The Secret holding the instance user credentials does not exist. Create it and the instance carries on.',
   InvalidReference:
     'An object this instance refers to exists but does not fit it. Correct that object or refer to another one.',
   BackupStorageNotFound:
@@ -47,4 +47,6 @@ export const REASON_HINTS: Record<string, string> = {
   BackupStorageCredentialsNotFound:
     'The credentials Secret of a backup storage this instance uses does not exist. Create it again.',
   BackupClassNotFound: 'The backup class this instance uses is not installed.',
+  RetriesExhausted:
+    "An approved maintenance action failed several times in a row and was stopped so it can't keep disrupting the instance. Fix what the details below describe, then retry it.",
 };

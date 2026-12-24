@@ -65,6 +65,15 @@ func DefaultKinds() []Kind {
 				}
 				return o.Spec.Origin.InstanceRef.Name, ""
 			}),
+			// External backups belong to no Instance; their events are
+			// authorized on their storage.
+			BackupStorage: func(o client.Object) string {
+				backup, ok := o.(*backupv1alpha1.Backup)
+				if !ok {
+					return ""
+				}
+				return backup.Spec.StorageRef.Name
+			},
 		},
 		{
 			New:    func() client.Object { return &backupv1alpha1.Restore{} },

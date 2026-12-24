@@ -47,7 +47,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { Instance } from 'shared-types/api.types';
 import { removeUnusedStorages } from '../backups.utils';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useCanRestore } from 'hooks/api/restores/useCanRestore';
 import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateClusterFromBackup';
 
@@ -63,11 +63,6 @@ export const BackupsList = () => {
 
   const { instance, setOpenOnDemandModal, setOpenScheduleModal, setMode } =
     useContext(ScheduleModalContext);
-
-  const { canDelete } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
-  );
 
   const hasSchedules = !!instance.spec?.backup?.storages?.some(
     (storage) => !!storage.schedules?.length
@@ -89,6 +84,25 @@ export const BackupsList = () => {
     {
       refetchInterval: 10 * 1000,
     }
+  );
+  const deleteReviews = useOperationReviews(
+    backups.map((backup) => ({
+      operation: 'deleteBackup',
+      params: {
+        cluster: clusterName,
+        namespace,
+        backup: backup.metadata?.name,
+        instance: instanceName,
+        storage: backup.spec?.storageRef?.name,
+      },
+    }))
+  );
+  const canDelete = new Set(
+    backups.flatMap((backup, index) =>
+      deleteReviews[index]?.isAllowed && backup.metadata?.name
+        ? [backup.metadata.name]
+        : []
+    )
   );
 
   const { mutate: deleteBackupMutate, isPending: deletingBackup } =
@@ -298,7 +312,7 @@ export const BackupsList = () => {
               permissions: {
                 canRestore,
                 canCreateNewDb: canCreateClusterFromBackup,
-                canDelete,
+                canDelete: canDelete.has(row.original.metadata?.name ?? ''),
               },
               isDeleting:
                 deletingBackup &&

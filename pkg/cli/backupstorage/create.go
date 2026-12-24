@@ -241,7 +241,7 @@ func getStorageClass(ctx context.Context, c *client.ClientWithResponses, cluster
 	case resp.StatusCode() == http.StatusNotFound:
 		return nil, fmt.Errorf("backup storage class %q not found", name)
 	case resp.StatusCode() != http.StatusOK || resp.JSON200 == nil:
-		if msg, ok := clienterr.Message(resp.JSON403, resp.JSONDefault); ok {
+		if msg, ok := clienterr.Message(clienterr.FromForbiddenError(resp.JSON403), resp.JSONDefault); ok {
 			return nil, fmt.Errorf("server error: %s", msg)
 		}
 		return nil, fmt.Errorf("unexpected response getting backup storage class %q: %s", name, resp.Status())
@@ -336,7 +336,7 @@ func (cr *CreateRunner) createBackupStorage(
 
 // createStorageError maps a non-201 response to an error.
 func createStorageError(resp *client.CreateBackupStorageResponse) error {
-	if msg, ok := clienterr.Message(resp.JSON400, resp.JSON403, resp.JSON404, clienterr.FromAPIError(resp.JSON422), resp.JSON500, resp.JSONDefault); ok {
+	if msg, ok := clienterr.Message(resp.JSON400, clienterr.FromForbiddenError(resp.JSON403), resp.JSON404, clienterr.FromAPIError(resp.JSON422), resp.JSON500, resp.JSONDefault); ok {
 		return fmt.Errorf("server error: %s", msg)
 	}
 	return fmt.Errorf("unexpected response creating backup storage: %s", resp.Status())

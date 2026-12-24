@@ -57,16 +57,16 @@ func TestRBAC_InstancePreset(t *testing.T) {
 		return h
 	}
 
-	newHandler := func(t *testing.T, ctx context.Context, policy string) *rbacHandler {
+	newHandler := func(t *testing.T, ctx context.Context, policy string) *replayHandler {
 		t.Helper()
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		return &rbacHandler{
+		return replay(t, &rbacHandler{
 			next:       mockInstancePresets(),
 			log:        zap.NewNop().Sugar(),
-			enforcer:   enf,
+			authorizer: enf,
 			userGetter: testUserGetter,
-		}
+		})
 	}
 
 	//nolint:staticcheck // test usage only
@@ -609,6 +609,15 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			Name: name,
 		}
 	}
+	engineOn := func(class string) map[string]corev1alpha1.ComponentSpec {
+		return map[string]corev1alpha1.ComponentSpec{
+			"engine": {
+				Storage: &corev1alpha1.Storage{
+					StorageClass: &class,
+				},
+			},
+		}
+	}
 	// stored is what GetInstancePreset returns: already pointing at references
 	// the caller in most cases below cannot read.
 	stored := func() *corev1alpha1.InstancePreset {
@@ -620,10 +629,10 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		})
 	}
 
-	newHandler := func(t *testing.T, extraPolicy ...string) *rbacHandler {
+	newHandler := func(t *testing.T, extraPolicy ...string) *replayHandler {
 		t.Helper()
 		ctx := testUserContext(rbac.User{Subject: "bob"})
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		next := &handlers.MockHandler{}
 		next.On("GetInstancePreset", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
@@ -646,12 +655,12 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			},
 			nil,
 		)
-		return &rbacHandler{
+		return replay(t, &rbacHandler{
 			next:       next,
 			log:        zap.NewNop().Sugar(),
-			enforcer:   enf,
+			authorizer: enf,
 			userGetter: testUserGetter,
-		}
+		})
 	}
 
 	fromBackup := &backupv1alpha1.DataSource{
@@ -688,6 +697,7 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 		readPMM2     = "p, role:test, monitoring-destinations, read, prod/ns1/pmm2"
 		readBackup   = "p, role:test, backups, read, prod/ns1/source-db"
 		readConn     = "p, role:test, instances, read-connection, prod/ns1/source-db"
+		readGP3      = "p, role:test, storage-classes, read, prod/gp3"
 	)
 
 	t.Run("CreateInstancePreset", func(t *testing.T) {
@@ -705,6 +715,21 @@ func TestRBAC_InstancePresetReferences(t *testing.T) {
 			},
 			{
 				name:    "provider not readable",
+				wantErr: true,
+			},
+			{
+				name:   "storage class readable",
+				policy: []string{readProvider, readGP3},
+				spec: corev1alpha1.InstanceSpec{
+					Components: engineOn("gp3"),
+				},
+			},
+			{
+				name:   "storage class not readable",
+				policy: []string{readProvider},
+				spec: corev1alpha1.InstanceSpec{
+					Components: engineOn("gp3"),
+				},
 				wantErr: true,
 			},
 			{

@@ -39,6 +39,9 @@ func (h *validateHandler) CreateSecret(ctx context.Context, cluster, namespace s
 		return nil, errors.Join(ErrInvalidRequest, fmt.Errorf("invalid name %q: %s", secret.GetName(), strings.Join(errs, "; ")))
 	}
 
+	if !readsCluster(cluster) {
+		return h.next.CreateSecret(ctx, cluster, namespace, secret)
+	}
 	if err := h.validateSecretDefinition(ctx, secret); err != nil {
 		return nil, err
 	}
@@ -53,6 +56,9 @@ func (h *validateHandler) PatchSecret(ctx context.Context, cluster, namespace, n
 	p, err := handlers.ParseSecretPatch(patch)
 	if err != nil {
 		return nil, errors.Join(ErrInvalidRequest, err)
+	}
+	if !readsCluster(cluster) {
+		return h.next.PatchSecret(ctx, cluster, namespace, name, patch)
 	}
 
 	stored, err := h.kubeConnector.GetSecret(ctx, ctrlclient.ObjectKey{Namespace: namespace, Name: name})

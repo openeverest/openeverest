@@ -59,6 +59,8 @@ type Record struct {
 	Instance string
 	// Provider is the provider of that Instance.
 	Provider string
+	// BackupStorage is the BackupStorage a Backup is stored in.
+	BackupStorage string
 	// Key tells apart events with the same reason about the same object, such as two
 	// phase changes. For an object with a UID, an event with the same reason and key is
 	// written only once, so recording it again after a restart or a retry is safe.
@@ -121,6 +123,7 @@ func (e *Emitter) newEvent(r Record) *eventsv1.Event {
 	setIfNotEmpty(annotations, AnnotationSourceIP, r.SourceIP)
 	setIfNotEmpty(annotations, AnnotationInstance, r.Instance)
 	setIfNotEmpty(annotations, AnnotationProvider, r.Provider)
+	setIfNotEmpty(annotations, AnnotationBackupStorage, r.BackupStorage)
 	if r.Generation > 0 {
 		annotations[AnnotationGeneration] = strconv.FormatInt(r.Generation, 10)
 	}

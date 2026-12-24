@@ -44,6 +44,14 @@ var ErrBackupClassLimitsExceeded = errors.New("backup class limits exceeded")
 // conform to the BackupClass's providerManaged.pitrParametersSchema.
 var ErrPITRConfigInvalid = errors.New("PITR config invalid")
 
+// ValidateInstanceNotStopped rejects backup and restore operations against
+// an Instance that has requested a stop.
+//
+// Deprecated: use contract/referents.ValidateInstanceNotStopped.
+func ValidateInstanceNotStopped(in *corev1alpha1.Instance) error {
+	return referents.ValidateInstanceNotStopped(in)
+}
+
 // ValidateInstanceBackupAgainstClass enforces the generic limits declared on
 // a ProviderManaged BackupClass against an Instance's backup configuration.
 // It is safe to call with any combination of nil inputs:

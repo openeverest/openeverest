@@ -120,7 +120,6 @@ describe('group-level modes keep the data of a hidden or disabled group', () => 
           formData,
           sections,
           sectionKey: SECTION,
-          topology: TOPOLOGY,
         })
       ).toEqual({ ...savedSpec(), replicas: 5 });
     }

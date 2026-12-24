@@ -26,6 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -65,18 +66,18 @@ func (e *PresetMismatchError) Is(target error) bool {
 }
 
 // Causes returns one cause per field that differs from the preset.
-func (e *PresetMismatchError) Causes() []metav1.StatusCause {
-	causes := make([]metav1.StatusCause, 0, len(e.Fields)+len(e.Metadata))
+func (e *PresetMismatchError) Causes() []handlers.Cause {
+	causes := make([]handlers.Cause, 0, len(e.Fields)+len(e.Metadata))
 	for _, field := range e.Fields {
-		causes = append(causes, metav1.StatusCause{
-			Type:    metav1.CauseTypeForbidden,
+		causes = append(causes, handlers.Cause{
+			Reason:  handlers.ReasonPresetMismatch,
 			Message: fmt.Sprintf("differs from %s %q", e.PresetKind, e.PresetName),
 			Field:   field,
 		})
 	}
 	for _, field := range e.Metadata {
-		causes = append(causes, metav1.StatusCause{
-			Type:    metav1.CauseTypeForbidden,
+		causes = append(causes, handlers.Cause{
+			Reason:  handlers.ReasonPresetMismatch,
 			Message: "not allowed on an instance created from a preset",
 			Field:   field,
 		})

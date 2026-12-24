@@ -1,0 +1,5 @@
+apiVersion: v2
+name: pg-operator
+description: A Helm chart to deploy the Percona Operator for PostgreSQL
+version: 3.1.0
+appVersion: 3.1.0

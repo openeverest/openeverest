@@ -1,0 +1,12 @@
+OpenEverest v1: no Helm release found in everest-system.
+DB namespaces: everest.
+
+No databases.
+
+Installation:
+  blocker  NoRelease: There is no Helm release everest in everest-system, so the tool can't tell whether OpenEverest v1 is installed there, or which version.
+           Remedy: Leave --release out, so that the tool finds the release of v1's chart, or pass the name of that release with --release. If v1 is installed in another namespace, pass it with --namespace.
+  warning  NoDatabases: v1 manages no databases. Its DB namespaces: everest.
+           Remedy: Nothing to do: the upgrade replaces v1 with v2 all the same. If you expected databases, check that their namespaces have the label app.kubernetes.io/managed-by=everest.
+
+Result: the upgrade is blocked (1 blocker, 1 warning).

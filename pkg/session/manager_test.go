@@ -16,8 +16,10 @@ package session
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -85,7 +87,7 @@ func TestParsePrivateKeyPEM(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			key, err := parsePrivateKeyPEM(tc.in)
+			key, err := ParsePrivateKeyPEM(tc.in)
 			if tc.expectError {
 				require.Error(t, err)
 				assert.Nil(t, key)
@@ -202,6 +204,47 @@ func TestCreateSSO(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, subject, username)
 	assert.False(t, isBuiltInUser)
+}
+
+func TestDeriveKey(t *testing.T) {
+	t.Parallel()
+
+	newManager := func(t *testing.T, pemKey []byte) *Manager {
+		t.Helper()
+		key, err := ParsePrivateKeyPEM(pemKey)
+		require.NoError(t, err)
+		return &Manager{signingKey: key}
+	}
+	newPEM := func(t *testing.T) []byte {
+		t.Helper()
+		key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+		require.NoError(t, err)
+		return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	}
+	signingKey := newPEM(t)
+	mgr := newManager(t, signingKey)
+
+	key, err := mgr.DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.Len(t, key, derivedKeyLength)
+
+	der, err := x509.MarshalPKCS8PrivateKey(mgr.signingKey)
+	require.NoError(t, err)
+	want, err := hkdf.Key(sha256.New, der, nil, "authz-rev", derivedKeyLength)
+	require.NoError(t, err)
+	assert.Equal(t, want, key, "the key is HKDF-SHA256 over the signing key's PKCS #8 DER")
+
+	replica, err := newManager(t, signingKey).DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.Equal(t, key, replica, "replicas that load the same signing key derive the same key")
+
+	other, err := mgr.DeriveKey("other")
+	require.NoError(t, err)
+	assert.NotEqual(t, key, other, "another info derives another key")
+
+	rotated, err := newManager(t, newPEM(t)).DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.NotEqual(t, key, rotated, "a rotated signing key derives another key")
 }
 
 func TestExtractIssueTime(t *testing.T) {
@@ -348,6 +391,81 @@ func TestIsBlocked(t *testing.T) {
 	}
 }
 
+func TestIsBlocked_DelegatedParent(t *testing.T) {
+	t.Parallel()
+
+	const parentExp = float64(1847058325)
+	delegated := func(parent bool) *jwt.Token {
+		claims := jwt.MapClaims{
+			"iat":                  float64(1847058000),
+			"exp":                  parentExp,
+			"jti":                  "delegated-jti",
+			"sub":                  "admin:login",
+			"iss":                  SessionManagerClaimsIssuer,
+			PrincipalTypeClaim:     PrincipalTypeDelegated,
+			"act":                  map[string]any{"sub": "plugin:main/audit", "plugin_uid": "uid"},
+			"aud":                  []any{"openeverest-api"},
+			"sealed_groups":        "",
+			"preferred_username":   "admin",
+			"unrelated_user_claim": "kept",
+		}
+		if parent {
+			claims[ParentJTIClaim] = "session-jti"
+			claims[ParentExpClaim] = parentExp
+		}
+		return &jwt.Token{Claims: claims}
+	}
+	users := `admin:
+  enabled: true
+  capabilities:
+  - login`
+
+	testCases := []struct {
+		name         string
+		token        *jwt.Token
+		revokeParent bool
+		want         bool
+	}{
+		{name: "parent active", token: delegated(true), want: false},
+		{name: "parent revoked", token: delegated(true), revokeParent: true, want: true},
+		{name: "parent missing", token: delegated(false), want: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			manager, err := mockManager(ctx, users, "")
+			require.NoError(t, err)
+			revoked := make(map[string]bool)
+			if tc.revokeParent {
+				revoked["session-jti"] = true
+			}
+			manager.Blocklist = parentBlocklist{blocked: revoked}
+
+			blocked, err := manager.IsBlocked(ctx, tc.token)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, blocked)
+		})
+	}
+}
+
+type parentBlocklist struct {
+	blocked map[string]bool
+}
+
+func (parentBlocklist) Block(context.Context, *jwt.Token) error {
+	return nil
+}
+
+func (b parentBlocklist) IsBlocked(_ context.Context, token *jwt.Token) (bool, error) {
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return false, errors.New("invalid claims")
+	}
+	jti, _ := claims["jti"].(string)
+	return b.blocked[jti], nil
+}
+
 func mockManager(ctx context.Context, usersFile, blocklistContent string) (*Manager, error) {
 	l := zap.NewNop().Sugar()
 
@@ -386,5 +504,97 @@ func userSecret(file string) *corev1.Secret {
 		Data: map[string][]byte{
 			common.EverestAccountsFileName: []byte(file),
 		},
+	}
+}
+
+func TestCreateRequiresExpiry(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+	require.NoError(t, err)
+	mgr := &Manager{signingKey: key}
+
+	for _, seconds := range []int64{0, -1} {
+		_, err := mgr.Create("alice", seconds, "id")
+		require.ErrorIs(t, err, errNoExpiry, "Create with %d seconds", seconds)
+		_, err = mgr.CreateSSO("alice", seconds, "id", "https://idp.example.com", SSOIdentity{})
+		require.ErrorIs(t, err, errNoExpiry, "CreateSSO with %d seconds", seconds)
+	}
+
+	raw, err := mgr.Create("alice", 60, "id")
+	require.NoError(t, err)
+	token, err := ParseAccessToken(raw, mgr.KeyFunc())
+	require.NoError(t, err)
+	exp, err := token.Claims.GetExpirationTime()
+	require.NoError(t, err)
+	require.NotNil(t, exp)
+	assert.WithinDuration(t, exp.Time, time.Now().Add(time.Minute), 5*time.Second)
+}
+
+func TestParseAccessToken(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+	require.NoError(t, err)
+	keyFunc := (&Manager{signingKey: key}).KeyFunc()
+	sign := func(t *testing.T, claims jwt.MapClaims) string {
+		t.Helper()
+		raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+		require.NoError(t, err)
+		return raw
+	}
+	now := time.Now()
+
+	tests := []struct {
+		name    string
+		raw     func(t *testing.T) string
+		wantErr error
+	}{
+		{
+			name: "expiring token",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix()})
+			},
+		},
+		{
+			name: "token without exp",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice"})
+			},
+			wantErr: jwt.ErrTokenRequiredClaimMissing,
+		},
+		{
+			name: "expired token",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				return sign(t, jwt.MapClaims{"sub": "alice", "exp": now.Add(-time.Minute).Unix()})
+			},
+			wantErr: jwt.ErrTokenExpired,
+		},
+		{
+			name: "token signed with another method",
+			raw: func(t *testing.T) string {
+				t.Helper()
+				claims := jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix()}
+				raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+				require.NoError(t, err)
+				return raw
+			},
+			wantErr: jwt.ErrTokenSignatureInvalid,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			token, err := ParseAccessToken(tt.raw(t), keyFunc)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, token.Valid)
+		})
 	}
 }

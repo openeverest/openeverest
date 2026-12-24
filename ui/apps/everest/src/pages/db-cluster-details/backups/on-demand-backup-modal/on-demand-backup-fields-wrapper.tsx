@@ -22,7 +22,6 @@ import { useFormContext } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import { removeUnusedStorages } from '../backups.utils';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
-import { backupClassSupportsProvider } from 'utils/backup-classes';
 import BackupStoragesInput from 'components/backup-storages-input';
 import { BackupConfigFields } from 'components/backup-config-fields';
 import { BackupFields } from './on-demand-backup-modal.types';
@@ -35,38 +34,17 @@ export const OnDemandBackupFieldsWrapper = () => {
   const { watch, setValue } = useFormContext();
 
   const selectedClassName: string = watch(BackupFields.backupClassName);
+  const providerType = instance.spec?.providerRef?.name;
 
   const { data: backupClasses = [], isLoading: loadingClasses } =
-    useBackupClassesList(clusterName);
+    useBackupClassesList(clusterName, { provider: providerType });
 
   const selectedClass = useMemo(
     () => backupClasses.find((bc) => bc.metadata?.name === selectedClassName),
     [backupClasses, selectedClassName]
   );
 
-  // Filter classes that support this instance's provider.
-  const providerType = instance.spec?.providerRef?.name;
-  const instanceClassRef = instance.spec?.backup?.classRef?.name;
-  const instanceClass = backupClasses.find(
-    (bc) => bc.metadata?.name === instanceClassRef
-  );
-  const instanceUsesProviderManaged =
-    instanceClass?.spec?.executionMode === 'ProviderManaged';
-
-  const availableClasses = backupClasses.filter((bc) => {
-    if (providerType && !backupClassSupportsProvider(bc, providerType)) {
-      return false;
-    }
-    // If the instance already uses a ProviderManaged class,
-    // only allow that same PM class or any Job class.
-    if (
-      instanceUsesProviderManaged &&
-      bc.spec?.executionMode === 'ProviderManaged'
-    ) {
-      return bc.metadata?.name === instanceClassRef;
-    }
-    return true;
-  });
+  const availableClasses = backupClasses;
 
   const maxStorages = selectedClass?.spec?.providerManaged?.limits?.maxStorages;
   const maxSchedulesPerStorage =

@@ -12,6 +12,7 @@ dependence on tribal knowledge.
 2. [Everest App Overview](./everest-app-overview.md)
 3. [Plugins Architecture](./plugins-architecture.md)
 4. [UI Generator](./ui-generator/README.md)
+5. [RBAC in the Everest UI](./rbac.md)
 
 ## How to Use This Section
 
@@ -19,6 +20,8 @@ dependence on tribal knowledge.
 2. Continue with [Everest App Overview](./everest-app-overview.md) to see composition root, routing, and major subsystems.
 3. Open [Plugins Architecture](./plugins-architecture.md) as a standalone integration contract document.
 4. Dive into [UI Generator](./ui-generator/README.md) for the schema-driven form engine (pipeline stages and the full schema reference).
+5. Read [RBAC in the Everest UI](./rbac.md) for the host-side authorization
+   review contract, caching and revalidation lifecycle.
 
 ## Maintenance Principles
 
@@ -29,4 +32,4 @@ dependence on tribal knowledge.
 ## Metadata
 
 - Owner: UI
-- Last updated: 2026-09-02
+- Last updated: 2026-12-12

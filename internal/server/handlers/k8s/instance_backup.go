@@ -22,5 +22,9 @@ import (
 
 // ListInstanceBackups returns backups for the specified instance.
 func (h *k8sHandler) ListInstanceBackups(ctx context.Context, cluster, namespace, instance string) (*backupv1alpha1.BackupList, error) {
-	return h.kubeConnector.ListInstanceBackups(ctx, namespace, instance)
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.ListInstanceBackups(ctx, namespace, instance)
 }

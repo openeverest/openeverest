@@ -20,7 +20,7 @@ import {
   type ModeAwareValidation,
   type Section,
   classifyComponent,
-  isMapComponent,
+  isRowsComponent,
   isWidgetComponent,
 } from '../../ui-generator.types';
 
@@ -144,10 +144,10 @@ const applyModeToComponent = (
   }
 
   const component = applyModeToField(classified.item, mode, forceDisabled);
-  // A map's row is not a group the form draws, so group `modes` on it are
-  // ignored; its fields still take their own fieldParams modes. A disabled
-  // map already disables every row.
-  return isMapComponent(component) && component._row
+  // A map's or a list's row is not a group the form draws, so group `modes` on
+  // it are ignored; its fields still take their own fieldParams modes. A
+  // disabled map or list already disables every row.
+  return isRowsComponent(component) && component._row
     ? {
         ...component,
         _row: {

@@ -22,7 +22,8 @@ import { StoragesList } from '../../storages-list';
 import { ExpandableSectionToggle } from 'components/expandable-section-toggle';
 import { BackupListTableHeaderProps } from './backups-list-table-header.types';
 import { Messages } from './backups-list-table-header.messages';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { useActiveBackupClass } from 'hooks/api/backup-classes/useBackupClasses';
 // TODO: v2 — uncomment when schedule limit checking is implemented
 // import { useBackupClassesList } from 'hooks/api/backup-classes/useBackupClasses';
@@ -36,6 +37,7 @@ const BackupListTableHeader = ({
     'schedules' | 'storages' | null
   >(null);
   const { instance } = useContext(ScheduleModalContext);
+  const cluster = useClusterName();
   // const clusterName = useClusterName();
 
   const allSchedules =
@@ -83,17 +85,26 @@ const BackupListTableHeader = ({
     setExpandedSection((prev) => (prev === 'storages' ? null : 'storages'));
   };
 
-  // TODO: RBAC resource names for v2 are not finalized yet.
-  // Using 'backups' as the resource name based on current v2 convention.
-  const { canCreate } = useRBACPermissions(
-    'backups',
-    `${instance.metadata?.namespace}/${instance.metadata?.name}`
-  );
-  // TODO: v2 — RBAC for instances resource name TBD
-  // const { canUpdate: canUpdateInstance } = useRBACPermissions(
-  //   'instances',
-  //   `${instance.metadata?.namespace}/${instance.metadata?.name}`
-  // );
+  const [backupReview, scheduleReview] = useOperationReviews([
+    {
+      operation: 'createBackup',
+      params: {
+        cluster,
+        namespace: instance.metadata?.namespace,
+        instance: instance.metadata?.name,
+      },
+    },
+    {
+      operation: 'updateInstance',
+      params: {
+        cluster,
+        namespace: instance.metadata?.namespace,
+        instance: instance.metadata?.name,
+      },
+    },
+  ]);
+  const canCreateBackup = backupReview.canOpenForm;
+  const canUpdateSchedule = scheduleReview.canOpenForm;
 
   return (
     <>
@@ -126,7 +137,7 @@ const BackupListTableHeader = ({
             )}
           </Box>
         )}
-        {canCreate && (
+        {(canCreateBackup || canUpdateSchedule) && (
           <MenuButton
             matchAnchorWidth
             buttonProps={{
@@ -134,22 +145,28 @@ const BackupListTableHeader = ({
             }}
             buttonText="Create backup"
             children={(handleClose) => [
-              <MenuItem
-                key="now"
-                data-testid="now-menu-item"
-                onClick={() => handleNowClick(handleClose)}
-              >
-                {Messages.now}
-              </MenuItem>,
-              <MenuItem
-                key="schedule"
-                data-testid="schedule-menu-item"
-                // TODO: v2 RBAC - disable/hide Schedule when instances:update
-                // permission check is available and wired in UI.
-                onClick={() => handleScheduleClick(handleClose)}
-              >
-                {Messages.schedule}
-              </MenuItem>,
+              ...(canCreateBackup
+                ? [
+                    <MenuItem
+                      key="now"
+                      data-testid="now-menu-item"
+                      onClick={() => handleNowClick(handleClose)}
+                    >
+                      {Messages.now}
+                    </MenuItem>,
+                  ]
+                : []),
+              ...(canUpdateSchedule
+                ? [
+                    <MenuItem
+                      key="schedule"
+                      data-testid="schedule-menu-item"
+                      onClick={() => handleScheduleClick(handleClose)}
+                    >
+                      {Messages.schedule}
+                    </MenuItem>,
+                  ]
+                : []),
             ]}
           />
         )}

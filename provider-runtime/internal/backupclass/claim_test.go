@@ -279,6 +279,15 @@ func TestCapabilities_Normalization(t *testing.T) {
 			},
 		},
 		{
+			name: "a defaulted volume snapshot className",
+			shipped: func(c *backupv1alpha1.BackupClass) {
+				c.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+			},
+			live: func(c *backupv1alpha1.BackupClass) {
+				c.Spec.VolumeSnapshot.ClassName = backupv1alpha1.VolumeSnapshotOptionNone
+			},
+		},
+		{
 			name: "empty lists",
 			live: func(c *backupv1alpha1.BackupClass) {
 				c.Spec.InstanceConstraints.RequiredFields = []string{}
@@ -313,6 +322,17 @@ func TestCapabilities_Normalization(t *testing.T) {
 			assert.Empty(t, drift)
 		})
 	}
+}
+
+// TestCapabilityDiff_VolumeSnapshotPresence checks that an empty
+// volumeSnapshot, which takes volume snapshots, differs from none.
+func TestCapabilityDiff_VolumeSnapshotPresence(t *testing.T) {
+	t.Parallel()
+	shipped := shippedClass(t)
+	shipped.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{}
+	drift, err := CapabilityDiff(&live(t, nil).Spec, &shipped.Spec)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"spec.volumeSnapshot"}, drift)
 }
 
 // TestCapabilities_KeepsSchemaContents checks that the contents of

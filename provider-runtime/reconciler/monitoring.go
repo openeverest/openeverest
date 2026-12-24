@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -47,8 +48,16 @@ const (
 	identityLabelCluster   = "k8s_cluster_id"
 )
 
-// maxMetricsEndpoints is the maxItems of MonitoringSources.metrics.
-const maxMetricsEndpoints = 32
+// maxSourceEntries is the maxItems of each list of MonitoringSources:
+// metrics, connections and logs.
+const maxSourceEntries = 32
+
+// Limits of the Instance status schema on a LogStream, which validLogs
+// enforces so a stream never fails the status write.
+const (
+	maxLogContainerLength      = 63
+	maxLogMultilineStartLength = 256
+)
 
 // indexDestinationSecrets indexes MonitoringDestinations by the name of
 // every Secret they reference.
@@ -398,9 +407,56 @@ func entryStatus(
 	return st
 }
 
+// applyStatusWithoutRejectedSources retries a status write the API server
+// found invalid without the monitoring sources it may have rejected. A
+// provider ships its own provider-runtime while the cluster runs whatever
+// Instance CRD is installed, so after a core upgrade the two can disagree on
+// status.monitoring.sources, and the whole status, phase and conditions
+// included, would stop updating. It first keeps the sources last written,
+// which the installed CRD accepted (dropping the field straight away would
+// remove them under server-side apply and stop the classes collecting), and
+// then writes none; either way MonitoringConfigured reports the rejection.
+// A status with no sources to fall back from, or one the API server still
+// rejects without them, is invalid for another reason, and that error is
+// returned.
+func (r *ProviderReconciler) applyStatusWithoutRejectedSources(ctx context.Context, p *pass, rejected error) error {
+	in := p.in
+	if in.Status.Monitoring == nil || in.Status.Monitoring.Sources == nil {
+		return rejected
+	}
+	logger := log.FromContext(ctx).WithName("monitoring")
+	var lastGood *v1alpha1.MonitoringSources
+	if p.stored.Monitoring != nil {
+		lastGood = p.stored.Monitoring.Sources
+	}
+	fallbacks := []struct {
+		sources *v1alpha1.MonitoringSources
+		kept    string
+	}{
+		{lastGood, "keeping the previously published ones"},
+		{nil, "publishing none"},
+	}
+	if lastGood == nil {
+		fallbacks = fallbacks[1:]
+	}
+	err := rejected
+	for _, fallback := range fallbacks {
+		logger.Error(rejected, "The API server rejected the monitoring sources; "+fallback.kept)
+		in.Status.Monitoring.Sources = fallback.sources
+		setCondition(in, v1alpha1.ConditionMonitoringConfigured, metav1.ConditionFalse, v1alpha1.ReasonMonitoringSourcesRejected,
+			fmt.Sprintf("monitoring sources rejected by the API server, %s: %v", fallback.kept, rejected), metav1.NewTime(p.now),
+		)
+		settleConditions(p.stored.Conditions, in.Status.Conditions)
+		if err = r.applyStatus(ctx, in); err == nil || !apierrors.IsInvalid(err) {
+			return err
+		}
+	}
+	return err
+}
+
 // monitoringSources asks the provider for its current sources and validates
 // them; a failure keeps the previously published ones. The note, when not
-// empty, reports the failure or the endpoints validation dropped.
+// empty, reports the failure or the entries validation dropped.
 func (r *ProviderReconciler) monitoringSources(ctx context.Context, syncCtx *controller.Context, in *v1alpha1.Instance, logger logr.Logger) (*v1alpha1.MonitoringSources, string) {
 	sp, ok := r.provider.(controller.MonitoringSourcesProvider)
 	if !ok {
@@ -423,13 +479,26 @@ func (r *ProviderReconciler) monitoringSources(ctx context.Context, syncCtx *con
 		logger.Error(err, "Validating monitoring sources failed; keeping the published sources")
 		return previous, "monitoring sources not updated: " + err.Error()
 	}
-	if dropped := len(computed.Metrics) - len(validated.Metrics); dropped > 0 {
-		return validated, fmt.Sprintf("%d of %d metrics endpoints dropped", dropped, len(computed.Metrics))
+	return validated, droppedSourcesNote(computed, validated)
+}
+
+// droppedSourcesNote reports, per list, how many of the computed entries
+// validation dropped; empty when none was.
+func droppedSourcesNote(computed, validated *v1alpha1.MonitoringSources) string {
+	var notes []string
+	for _, l := range []struct {
+		what                string
+		computed, validated int
+	}{
+		{"metrics endpoints", len(computed.Metrics), len(validated.Metrics)},
+		{"connection endpoints", len(computed.Connections), len(validated.Connections)},
+		{"log streams", len(computed.Logs), len(validated.Logs)},
+	} {
+		if dropped := l.computed - l.validated; dropped > 0 {
+			notes = append(notes, fmt.Sprintf("%d of %d %s dropped", dropped, l.computed, l.what))
+		}
 	}
-	if dropped := len(computed.Connections) - len(validated.Connections); dropped > 0 {
-		return validated, fmt.Sprintf("%d of %d connection endpoints dropped", dropped, len(computed.Connections))
-	}
-	return validated, ""
+	return strings.Join(notes, ", ")
 }
 
 // entryConfigured summarises one binding as its entry's Configured
@@ -540,6 +609,7 @@ func (r *ProviderReconciler) validateSources(ctx context.Context, syncCtx *contr
 	}
 	out.Metrics = validMetrics(in, spec, out.Credentials, out.Metrics, logger)
 	out.Connections = validConnections(in, spec, out.Credentials, out.Connections, logger)
+	out.Logs = validLogs(in, spec, out.Logs, logger)
 
 	out.Identity = v1alpha1.MonitoringIdentity{
 		ClusterID: clusterID,
@@ -583,7 +653,7 @@ func (r *ProviderReconciler) controlledCredentials(ctx context.Context, in *v1al
 
 // validMetrics drops the endpoints the Provider declaration or the Instance
 // status schema rejects, sets each kind to its component type's declared
-// kind (see endpointType) and keeps at most maxMetricsEndpoints.
+// kind (see endpointType) and keeps at most maxSourceEntries.
 func validMetrics(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, credentials []v1alpha1.MonitoringCredential, metrics []v1alpha1.MetricsEndpoint, logger logr.Logger) []v1alpha1.MetricsEndpoint {
 	var declared map[string]v1alpha1.MonitoringComponentType
 	if spec.Monitoring != nil {
@@ -618,9 +688,9 @@ func validMetrics(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, credential
 			out = append(out, ep)
 		}
 	}
-	if len(out) > maxMetricsEndpoints {
-		logger.Info("Dropping metrics endpoints beyond the limit", "limit", maxMetricsEndpoints, "dropped", len(out)-maxMetricsEndpoints)
-		out = out[:maxMetricsEndpoints]
+	if len(out) > maxSourceEntries {
+		logger.Info("Dropping metrics endpoints beyond the limit", "limit", maxSourceEntries, "dropped", len(out)-maxSourceEntries)
+		out = out[:maxSourceEntries]
 	}
 	return out
 }
@@ -628,7 +698,7 @@ func validMetrics(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, credential
 // validConnections drops the connection endpoints the Provider declaration
 // or the Instance status schema rejects, sets each kind to its component
 // type's declared kind (see endpointType) and keeps at most
-// maxMetricsEndpoints.
+// maxSourceEntries.
 func validConnections(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, credentials []v1alpha1.MonitoringCredential, connections []v1alpha1.ConnectionEndpoint, logger logr.Logger) []v1alpha1.ConnectionEndpoint {
 	var declared map[string]v1alpha1.MonitoringComponentType
 	if spec.Monitoring != nil {
@@ -661,11 +731,133 @@ func validConnections(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, creden
 			out = append(out, ep)
 		}
 	}
-	if len(out) > maxMetricsEndpoints {
-		logger.Info("Dropping connection endpoints beyond the limit", "limit", maxMetricsEndpoints, "dropped", len(out)-maxMetricsEndpoints)
-		out = out[:maxMetricsEndpoints]
+	if len(out) > maxSourceEntries {
+		logger.Info("Dropping connection endpoints beyond the limit", "limit", maxSourceEntries, "dropped", len(out)-maxSourceEntries)
+		out = out[:maxSourceEntries]
 	}
 	return out
+}
+
+// validLogs drops the log streams the Provider declaration or the Instance
+// status schema rejects, sets each kind to its component type's declared kind
+// (see endpointType) and keeps at most maxSourceEntries.
+func validLogs(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec, streams []v1alpha1.LogStream, logger logr.Logger) []v1alpha1.LogStream {
+	var declared map[string]v1alpha1.MonitoringComponentType
+	if spec.Monitoring != nil {
+		declared = spec.Monitoring.ComponentTypes
+	}
+
+	var out []v1alpha1.LogStream
+	seen := make(map[[2]string]struct{})
+	for _, ls := range streams {
+		ls, ok := validateLog(in, spec, declared, ls, logger)
+		if !ok {
+			continue
+		}
+		if hasLogStream(seen, ls) {
+			logger.Info("Dropping duplicate log stream", "component", ls.Component, "container", ls.Container)
+			continue
+		}
+		seen[[2]string{ls.Component, ls.Container}] = struct{}{}
+		out = append(out, ls)
+	}
+	if len(out) > maxSourceEntries {
+		logger.Info("Dropping log streams beyond the limit", "limit", maxSourceEntries, "dropped", len(out)-maxSourceEntries)
+		out = out[:maxSourceEntries]
+	}
+	return out
+}
+
+func validateLog(
+	in *v1alpha1.Instance,
+	spec *v1alpha1.ProviderSpec,
+	declared map[string]v1alpha1.MonitoringComponentType,
+	ls v1alpha1.LogStream,
+	logger logr.Logger,
+) (v1alpha1.LogStream, bool) {
+	componentType, kind, kindValid := endpointType(in, spec, ls.Component, ls.Kind)
+	decl, isDeclared := declared[componentType]
+	switch {
+	case !isDeclared:
+		logger.Info("Dropping log stream of an undeclared component type", "component", ls.Component, "type", componentType)
+	case !kindValid:
+		logger.Info("Dropping log stream whose kind is not the declared kind of its component type",
+			"component", ls.Component, "type", componentType, "kind", ls.Kind, "declaredKind", kind,
+		)
+	case decl.Logs == nil:
+		logger.Info("Dropping log stream of a component type declared without logs", "component", ls.Component, "type", componentType)
+	case ls.PodSelector[controller.InstanceLabel] != in.Name:
+		logger.Info("Dropping log stream whose pod selector lacks the Instance label", "component", ls.Component)
+	case logStreamShapeIssue(ls) != "":
+		logger.Info("Dropping log stream "+logStreamShapeIssue(ls), "component", ls.Component, "container", ls.Container, "format", ls.Format)
+	case !declaresAllLogTypes(decl.Logs.Types, ls.Types):
+		logger.Info("Dropping log stream with an undeclared type", "component", ls.Component, "types", ls.Types)
+	default:
+		ls.Kind = kind
+		return ls, true
+	}
+	return v1alpha1.LogStream{}, false
+}
+
+// logStreamShapeIssue says why the Instance status schema would reject the
+// stream whatever the Provider declares; empty when it would not.
+func logStreamShapeIssue(ls v1alpha1.LogStream) string {
+	switch {
+	case ls.Container == "":
+		return "without a container"
+	case len(ls.Container) > maxLogContainerLength:
+		return "whose container name is too long"
+	case len(ls.Types) == 0:
+		return "without types"
+	case hasDuplicate(ls.Types):
+		return "with a repeated type"
+	case ls.Format != v1alpha1.LogFormatJSON && ls.Format != v1alpha1.LogFormatText:
+		return "with an unsupported format"
+	case ls.MultilineStart != "" && ls.Format != v1alpha1.LogFormatText:
+		return "with a multilineStart on a stream that is not Text"
+	case len(ls.MultilineStart) > maxLogMultilineStartLength:
+		return "whose multilineStart is too long"
+	case !validMultilineStart(ls.MultilineStart):
+		return "whose multilineStart is not a regular expression"
+	}
+	return ""
+}
+
+func declaresAllLogTypes(declared []v1alpha1.MonitoringLogType, types []string) bool {
+	for _, typ := range types {
+		if !slices.ContainsFunc(declared, func(candidate v1alpha1.MonitoringLogType) bool {
+			return candidate.Type == typ
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasDuplicate(values []string) bool {
+	seen := make(map[string]struct{}, len(values))
+	for _, v := range values {
+		if _, ok := seen[v]; ok {
+			return true
+		}
+		seen[v] = struct{}{}
+	}
+	return false
+}
+
+func hasLogStream(seen map[[2]string]struct{}, stream v1alpha1.LogStream) bool {
+	_, ok := seen[[2]string{stream.Component, stream.Container}]
+	return ok
+}
+
+// validMultilineStart: collectors compile the expression, so a stream with
+// one that does not compile would break their pipeline rather than ours.
+func validMultilineStart(expr string) bool {
+	if expr == "" {
+		return true
+	}
+	_, err := regexp.Compile(expr)
+	return err == nil
 }
 
 // endpointType returns the type of an endpoint's component (from the

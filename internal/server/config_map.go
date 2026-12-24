@@ -25,7 +25,7 @@ import (
 )
 
 // CreateConfigMap creates a new ConfigMap in the specified cluster and namespace.
-func (e *EverestServer) CreateConfigMap(ctx echo.Context, cluster, namespace string) error {
+func (e *EverestServer) CreateConfigMap(ctx echo.Context, cluster, namespace string, _ api.CreateConfigMapParams) error {
 	var configMap corev1.ConfigMap
 	if err := ctx.Bind(&configMap); err != nil {
 		e.l.Errorf("CreateConfigMap failed: failed to read request body %v", err)
@@ -75,7 +75,7 @@ func (e *EverestServer) GetConfigMap(ctx echo.Context, cluster, namespace, name 
 }
 
 // DeleteConfigMap deletes an OpenEverest-managed ConfigMap in the namespace.
-func (e *EverestServer) DeleteConfigMap(ctx echo.Context, cluster, namespace, name string) error {
+func (e *EverestServer) DeleteConfigMap(ctx echo.Context, cluster, namespace, name string, _ api.DeleteConfigMapParams) error {
 	if err := e.handler.DeleteConfigMap(ctx.Request().Context(), cluster, namespace, name); err != nil {
 		e.l.Errorf("DeleteConfigMap failed: %v", err)
 

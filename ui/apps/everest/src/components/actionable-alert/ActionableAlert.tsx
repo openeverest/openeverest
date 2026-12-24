@@ -14,6 +14,10 @@
 
 import { Alert, Button } from '@mui/material';
 import { ActionableAlertProps } from './ActionableAlert.types';
+import {
+  ALERT_ACTION_SX,
+  alertActionButtonSx,
+} from './ActionableAlert.constants';
 
 const ActionableAlert = ({
   message,
@@ -25,19 +29,10 @@ const ActionableAlert = ({
 }: ActionableAlertProps) => (
   <Alert
     severity={severity}
-    sx={{
-      '& .MuiAlert-action': {
-        alignItems: 'center',
-        pt: 0,
-      },
-    }}
+    sx={ALERT_ACTION_SX}
     action={
       <Button
-        sx={{
-          color: `${severity}.contrastText`,
-          fontWeight: 600,
-          whiteSpace: 'nowrap',
-        }}
+        sx={alertActionButtonSx(severity)}
         size="small"
         onClick={onClick}
         {...buttonProps}

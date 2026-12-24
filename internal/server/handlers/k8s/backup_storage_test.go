@@ -134,7 +134,7 @@ func TestK8s_ListBackupStorages(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			list, err := handler.ListBackupStorages(context.Background(), "prod", "ns1", tt.params)
+			list, err := handler.ListBackupStorages(context.Background(), ServedClusterName, "ns1", tt.params)
 			require.NoError(t, err)
 			names := make([]string, 0, len(list.Items))
 			for _, bs := range list.Items {
@@ -159,7 +159,7 @@ func TestK8s_PatchBackupStorage(t *testing.T) {
 	t.Parallel()
 
 	handler := newBackupStorageHandler(testBackupStorage("bs1", "s3", "AccessKey"))
-	result, err := handler.PatchBackupStorage(context.Background(), "prod", "ns1", "bs1",
+	result, err := handler.PatchBackupStorage(context.Background(), ServedClusterName, "ns1", "bs1",
 		[]byte(`{"spec":{"authentication":{"credentialsSecretRef":{"name":"rotated"}}}}`),
 	)
 	require.NoError(t, err)

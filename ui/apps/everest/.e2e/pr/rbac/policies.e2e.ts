@@ -181,7 +181,7 @@ test.describe('Pod scheduling policies RBAC', () => {
       ['database-engines', '*', '*/*'],
       ['database-clusters', '*', '*/*'],
     ]);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await clickAddDbClusterBtn(page, 'pxc');
     await populateBasicInformation(
       page,

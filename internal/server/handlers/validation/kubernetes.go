@@ -21,10 +21,6 @@ import (
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 )
 
-func (h *validateHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissions, error) {
-	return h.next.GetUserPermissions(ctx)
-}
-
 func (h *validateHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
 	return h.next.GetSettings(ctx)
 }

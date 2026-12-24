@@ -85,4 +85,34 @@ describe('useFormEngine', () => {
 
     expect(screen.getByLabelText('Nodes')).toHaveAttribute('min', '5');
   });
+
+  it('maps multipath targets to the registered source field', () => {
+    const uiSchema = preprocessSchema(
+      {
+        single: {
+          sections: {
+            base: {
+              components: {
+                version: {
+                  uiType: FieldType.Text,
+                  path: ['spec.engine.version', 'spec.proxy.version'],
+                  fieldParams: { label: 'Version' },
+                },
+              },
+            },
+          },
+        },
+      },
+      undefined,
+      FormMode.New
+    );
+    const { result } = renderHook(() =>
+      useFormEngine({ uiSchema, selectedTopology: 'single' })
+    );
+
+    expect(result.current.targetToFieldMap).toMatchObject({
+      'spec.engine.version': 'spec.engine.version',
+      'spec.proxy.version': 'spec.engine.version',
+    });
+  });
 });

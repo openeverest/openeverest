@@ -49,3 +49,13 @@
 - name: no-contract-change
   color: c2e0c6
   description: Touches contract-adjacent code without changing what extensions rely on
+
+# everest-v1-to-v2 e2e lanes (.github/workflows/v1-to-v2-e2e.yml). The labeler
+# applies v1-to-v2-e2e to pull requests touching the tool or its suite.
+- name: v1-to-v2-e2e
+  color: 1d76db
+  description: Runs the everest-v1-to-v2 e2e smoke lane on this pull request
+
+- name: v1-to-v2-e2e-full
+  color: 0052cc
+  description: Runs the everest-v1-to-v2 e2e tier-1 matrix on this pull request

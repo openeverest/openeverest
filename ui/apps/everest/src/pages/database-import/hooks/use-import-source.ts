@@ -47,7 +47,11 @@ export const useImportSource = (
   });
   const storageName = storage?.metadata?.name ?? '';
 
-  const { namespaces, isLoading: isNamespacesLoading } = useImportNamespaces();
+  const {
+    namespaces,
+    isLoading: isNamespacesLoading,
+    isError: isNamespacesError,
+  } = useImportNamespaces();
   // The namespace's storages: the storage input itself offers only those the
   // backup class can use.
   const { data: storages = [], isLoading: isStoragesLoading } =
@@ -125,6 +129,7 @@ export const useImportSource = (
     backupClassName,
     namespaces,
     isNamespacesLoading,
+    isNamespacesError,
     storages,
     isStoragesLoading,
     importClasses,

@@ -121,7 +121,7 @@ const lintComponents = (
       ...(isGroupItem(item) ? lintModes(item, keyPath) : []),
       ...lintComponents(item.components, keyPath),
       // A map's row is not a group the form draws; `itemTemplate.modes` is a
-      // map option the UI ignores, reported by lintMapFields.
+      // map option the UI ignores, reported by lintRowsFields.
       ...(isPlainObject(item.itemTemplate)
         ? lintComponents(item.itemTemplate.components, rowKeyPath)
         : []),

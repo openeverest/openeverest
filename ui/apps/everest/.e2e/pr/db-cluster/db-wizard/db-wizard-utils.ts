@@ -347,7 +347,7 @@ export const openCreateScheduleDialogFromDBWizard = async (page: Page) => {
   await expect(scheduleDialog).toBeVisible();
 };
 
-// Drives the "open creation flow" entry point on the /databases page across
+// Drives the "open creation flow" entry point on the /instances page across
 // both the toolbar and empty-state (tiles) UI states.
 export const clickAddDbClusterBtn = async (page: Page, dbType?: string) => {
   const entry = await resolveCreateEntryPoint(page);
@@ -414,6 +414,6 @@ export const selectDbEngine = async (
       .click();
   }
 
-  await page.waitForURL('/databases/new');
+  await page.waitForURL('/instances/new');
   await page.waitForLoadState('load', { timeout: TIMEOUTS.ThirtySeconds });
 };

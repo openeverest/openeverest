@@ -12,7 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { TestWrapper } from 'utils/test';
 import { MonitoringDestinations } from './monitoring-destinations';
@@ -21,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   fetchBindings: vi.fn(),
   deleteDestination: vi.fn(),
   canDelete: vi.fn(),
+  canUpdateDestination: true,
+  canDeleteDestination: true,
   // The destination the page lists; tests set how many Instances core counts.
   destinationStatus: {
     serverVersion: '3.1.0',
@@ -31,21 +39,31 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('hooks/rbac', () => {
-  const namespaces = ['team-a'];
-  const permissions = {
-    canRead: namespaces,
-    canCreate: namespaces,
-    canUpdate: namespaces,
-    canDelete: namespaces,
-    isPermissionsLoading: false,
-  };
-  const classPermissions = { canRead: true };
-  return {
-    useNamespacePermissionsForResource: () => permissions,
-    useRBACPermissions: () => classPermissions,
-  };
-});
+vi.mock(
+  'hooks/api/self-access-reviews/useNamespaceOperationReviews',
+  async () => {
+    const { namespaceReviews } = await import(
+      'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures'
+    );
+    const reviews = namespaceReviews({ authorized: ['team-a'] });
+    return { useNamespaceOperationReviews: () => reviews };
+  }
+);
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
+  isOperationReviewAvailable: () => true,
+  useOperationReviews: () => [
+    { canOpenForm: mocks.canUpdateDestination },
+    { isAllowed: mocks.canDeleteDestination },
+  ],
+  useOperationReview: () => ({
+    isAllowed: true,
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
 
 vi.mock('hooks/api/monitoring-classes', async (importOriginal) => {
   const classes = {
@@ -130,7 +148,7 @@ const binding = (instance: string) => ({
 const inUse = new AxiosError('in use', '409', undefined, undefined, {
   status: 409,
   statusText: 'Conflict',
-  data: { reason: 'InUse', message: 'in use by 1 databases' },
+  data: { reason: 'InUse', message: 'in use by 1 instance' },
   headers: {},
   config: { headers: new AxiosHeaders() },
 });
@@ -151,6 +169,8 @@ describe('MonitoringDestinations', () => {
   beforeEach(() => {
     mocks.fetchBindings.mockReset();
     mocks.deleteDestination.mockReset();
+    mocks.canUpdateDestination = true;
+    mocks.canDeleteDestination = true;
     mocks.canDelete.mockReset();
     mocks.destinationStatus.attachedInstances = 1;
   });
@@ -163,6 +183,20 @@ describe('MonitoringDestinations', () => {
     expect(screen.getByText('https://pmm.example.com')).toBeInTheDocument();
     expect(screen.getByText('Ready · v3.1.0')).toBeInTheDocument();
     expect(screen.getByText('1 instance')).toBeInTheDocument();
+  });
+
+  it('uses exact reviews for each destination action', async () => {
+    mocks.canUpdateDestination = false;
+    mocks.canDeleteDestination = false;
+    renderPage();
+
+    const row = (await screen.findByText('pmm-prod')).closest('tr');
+    if (!row) {
+      throw new Error('expected a monitoring destination row');
+    }
+    expect(
+      within(row).queryByTestId('row-actions-menu-button')
+    ).not.toBeInTheDocument();
   });
 
   it('lists the instances using a destination in a dialog', async () => {

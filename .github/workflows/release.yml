@@ -659,3 +659,146 @@ jobs:
           subject-name: ${{ env.IMAGE_PREFIX }}/${{ steps.manifest_digest.outputs.everest_image }}
           subject-digest: ${{ steps.manifest_digest.outputs.everest_digest }}
           push-to-registry: true
+
+  # everest-v1-to-v2 upgrades an OpenEverest v1 installation to the core it is
+  # built from, so every release publishes it, built from its tag. The build
+  # runs with a read-only token; publish-v1-to-v2 attests what it built and
+  # attaches it to the GitHub release.
+  build-v1-to-v2:
+    name: Build everest-v1-to-v2
+    needs: setup-release-branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+    steps:
+      - name: Enable /mnt (big volume) to be used by runner
+        run: |
+          sudo chown -v runner:runner /mnt
+
+      - name: Check out the release tag
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/tags/v${{ github.event.inputs.version }}
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Build the binaries
+        run: |
+          make release-v1-to-v2 RELEASE_VERSION="v$VERSION"
+
+      - name: Verify the binaries
+        run: |
+          set -euo pipefail
+
+          # Each binary is named after the platform it is built for.
+          for bin in dist/everest-v1-to-v2-*; do
+            want=${bin#dist/everest-v1-to-v2-}
+            got=$(go version -m "$bin" | awk '
+              $1 == "build" && $2 ~ /^GOOS=/ { os = substr($2, 6) }
+              $1 == "build" && $2 ~ /^GOARCH=/ { arch = substr($2, 8) }
+              END { print os "-" arch }')
+            if [[ $got != "$want" ]]; then
+              echo "::error::$bin was built for $got, not $want."
+              exit 1
+            fi
+          done
+
+          # It targets the core it is built from, so it has its version.
+          got=$(dist/everest-v1-to-v2-linux-amd64 version)
+          echo "$got"
+          if ! grep -qxF "Version: v$VERSION" <<< "$got" \
+            || ! grep -qxF "FullCommit: $(git rev-parse HEAD)" <<< "$got"; then
+            echo "::error::everest-v1-to-v2 does not report version v$VERSION and the commit tagged v$VERSION."
+            exit 1
+          fi
+
+      - name: Upload the binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: everest-v1-to-v2
+          path: dist/everest-v1-to-v2-*
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # Attaches the binaries to the GitHub release of the tag, with their SHA-256
+  # checksums and their build provenance attestation, which is also stored
+  # with the repository's attestations. With no release for the tag yet, it
+  # creates a draft for the release manager to publish.
+  publish-v1-to-v2:
+    name: Publish everest-v1-to-v2
+    needs: build-v1-to-v2
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      GH_TAG: v${{ github.event.inputs.version }}
+      GH_REPO: ${{ github.repository }}
+      CHECKSUMS: everest-v1-to-v2-checksums.txt
+      PROVENANCE: everest-v1-to-v2-provenance.sigstore.json
+    steps:
+      - name: Download the binaries
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: everest-v1-to-v2
+          path: dist
+
+      - name: Write the checksums
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -- everest-v1-to-v2-*) > "$CHECKSUMS"
+          cat "$CHECKSUMS"
+
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ env.CHECKSUMS }}
+
+      - name: Verify the attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" "$PROVENANCE"
+          for bin in dist/everest-v1-to-v2-*; do
+            gh attestation verify "$bin" --repo "$GH_REPO" --bundle "$PROVENANCE"
+          done
+
+      - name: Attach the binaries to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          assets=(dist/everest-v1-to-v2-* "$CHECKSUMS" "$PROVENANCE")
+          if draft=$(gh release view "$GH_TAG" --json isDraft --jq .isDraft 2>&1); then
+            if [[ $draft == true ]]; then
+              gh release upload "$GH_TAG" "${assets[@]}" --clobber
+            else
+              # Users may have downloaded the assets of a published release
+              # already, so they are never replaced: the upload fails if they
+              # are there.
+              gh release upload "$GH_TAG" "${assets[@]}"
+            fi
+          elif [[ $draft == "release not found" ]]; then
+            flags=(--draft --verify-tag)
+            if [[ $VERSION == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$GH_TAG" "${assets[@]}" "${flags[@]}"
+          else
+            echo "::error::Could not look up the release $GH_TAG: $draft"
+            exit 1
+          fi

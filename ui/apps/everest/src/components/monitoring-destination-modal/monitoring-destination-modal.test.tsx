@@ -60,25 +60,73 @@ vi.mock('api/monitoring-bindings', () => ({
   getMonitoringBindingsFn: vi.fn().mockResolvedValue({ items: [] }),
 }));
 const rbacMocks = vi.hoisted(() => ({
+  patchSecretReviewFails: false,
   // Checks secrets:use on one Secret, as per-Secret grants allow it.
   check: vi.fn<
     (action: string, resource: string, object: string) => Promise<boolean>
   >(async () => true),
 }));
-vi.mock('hooks/rbac', async (importOriginal) => {
-  const secretPermissions = {
-    canCreate: ['team-a'],
-    canRead: ['team-a'],
-    canUpdate: ['team-a'],
-    canDelete: ['team-a'],
-    isPermissionsLoading: false,
-  };
-  return {
-    ...(await importOriginal<typeof import('hooks/rbac')>()),
-    useNamespacePermissionsForResource: () => secretPermissions,
-    useRBACCheck: () => rbacMocks.check,
-  };
-});
+vi.mock(
+  'hooks/api/self-access-reviews/useNamespaceOperationReviews',
+  async () => {
+    const { namespaceReviews } = await import(
+      'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures'
+    );
+    const reviews = namespaceReviews({ authorized: ['team-a'] });
+    return { useNamespaceOperationReviews: () => reviews };
+  }
+);
+vi.mock(
+  'hooks/api/self-access-reviews/useOperationReview',
+  async (importOriginal) => {
+    const { decisionReview, failedReview, scopeReview } = await import(
+      'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures'
+    );
+    // Lists leave a name unbound, so they get a scope; the rest a decision.
+    const allowed = {
+      list: scopeReview('all'),
+      item: decisionReview('allowed'),
+    };
+    const failed = failedReview();
+    return {
+      ...(await importOriginal<
+        typeof import('hooks/api/self-access-reviews/useOperationReview')
+      >()),
+      useOperationReview: ({ operation }: { operation: string }) =>
+        operation === 'patchSecret' && rbacMocks.patchSecretReviewFails
+          ? failed
+          : operation.startsWith('list')
+            ? allowed.list
+            : allowed.item,
+    };
+  }
+);
+
+// useCanUseSecret asks again right before a save.
+vi.mock(
+  'hooks/api/self-access-reviews/useSelfAccessReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useSelfAccessReview')
+    >()),
+    useFreshSelfAccessReview:
+      () =>
+      async (request: {
+        operation: string;
+        params?: { namespace?: string; name?: string };
+      }) => {
+        const allowed = await rbacMocks.check(
+          'use',
+          'secrets',
+          `${request.params?.namespace}/${request.params?.name}`
+        );
+        return {
+          id: request.operation,
+          decision: allowed ? 'allowed' : 'denied',
+        };
+      },
+  })
+);
 
 const conflict = new AxiosError('exists', '409', undefined, undefined, {
   status: 409,
@@ -127,7 +175,7 @@ const pmm: MonitoringClass = {
     ],
   },
 };
-Reflect.set(pmm.spec, 'uiSchema', {
+const pmmUiSchema = {
   destination: {
     components: {
       url: {
@@ -150,16 +198,20 @@ Reflect.set(pmm.spec, 'uiSchema', {
       },
     },
   },
-});
+};
+Reflect.set(pmm.spec, 'uiSchema', pmmUiSchema);
 
-const renderModal = (target?: MonitoringDestinationTarget) => {
+const renderModal = (
+  target?: MonitoringDestinationTarget,
+  classes: MonitoringClass[] = [pmm]
+) => {
   const onClose = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <TestWrapper>
         <MonitoringDestinationModal
           target={target}
-          classes={[pmm]}
+          classes={classes}
           namespaces={['team-a']}
           onClose={onClose}
         />
@@ -193,6 +245,7 @@ const submit = async () => {
 
 describe('MonitoringDestinationModal', () => {
   beforeEach(() => {
+    rbacMocks.patchSecretReviewFails = false;
     rbacMocks.check.mockReset().mockResolvedValue(true);
     vi.mocked(createSecretFn).mockReset().mockResolvedValue({});
     vi.mocked(getSecretFn)
@@ -362,6 +415,19 @@ describe('MonitoringDestinationModal', () => {
     return stored;
   };
 
+  it('offers no credentials update while the Secret update review failed', async () => {
+    rbacMocks.patchSecretReviewFails = true;
+    vi.mocked(getMonitoringDestinationFn).mockResolvedValue(storedPmm());
+    renderModal({ namespace: 'team-a', name: 'pmm-prod' });
+
+    expect(
+      await screen.findByLabelText('Keep pmm-credentials')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Enter new credentials')
+    ).not.toBeInTheDocument();
+  });
+
   it('updates the credentials in the Secret the destination uses', async () => {
     vi.mocked(getMonitoringDestinationFn).mockResolvedValue(storedPmm());
     vi.mocked(getSecretFn).mockResolvedValue({
@@ -491,6 +557,79 @@ describe('MonitoringDestinationModal', () => {
     );
     expect(screen.getByLabelText(/PMM server URL/)).toHaveValue(
       'https://pmm2.example.com'
+    );
+  });
+
+  it('opens unchanged with the empty rows of a map and a list that hold no entries', async () => {
+    // The PMM class with two more fields the saved destination has no value
+    // for.
+    const withRows = structuredClone(pmm);
+    Reflect.set(withRows.spec, 'uiSchema', {
+      ...pmmUiSchema,
+      destination: {
+        components: {
+          ...pmmUiSchema.destination.components,
+          labels: {
+            uiType: 'map',
+            path: 'parameters.labels',
+            itemTemplate: {
+              uiType: 'group',
+              groupType: 'line',
+              components: {
+                key: { uiType: 'text', path: 'key' },
+                value: { uiType: 'text', path: 'value' },
+              },
+            },
+          },
+          args: {
+            uiType: 'list',
+            path: 'parameters.args',
+            itemTemplate: { uiType: 'text' },
+          },
+        },
+      },
+    });
+    vi.mocked(getMonitoringDestinationFn).mockResolvedValue(storedPmm());
+    vi.mocked(updateMonitoringDestinationFn)
+      .mockReset()
+      .mockResolvedValue(storedPmm());
+    const onClose = renderModal({ namespace: 'team-a', name: 'pmm-prod' }, [
+      withRows,
+    ]);
+
+    const key = await screen.findByRole('textbox', { name: 'Key 1' });
+    expect(key).toHaveValue('');
+    // The warning follows the parameters' dirty state.
+    expect(
+      screen.queryByTestId('monitoring-destination-restart')
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(key, { target: { value: 'team' } });
+    expect(
+      await screen.findByTestId('monitoring-destination-restart')
+    ).toBeInTheDocument();
+
+    // Emptied again, the rows stand for no entry: the parameters are sent as
+    // they were saved.
+    fireEvent.change(key, { target: { value: '' } });
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId('monitoring-destination-restart')
+      ).not.toBeInTheDocument()
+    );
+    const save = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(
+      vi.mocked(updateMonitoringDestinationFn).mock.calls[0]
+    ).toContainEqual(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          parameters: { url: 'https://pmm.example.com' },
+        }),
+      })
     );
   });
 

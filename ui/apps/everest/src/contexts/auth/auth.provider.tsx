@@ -28,16 +28,29 @@ import {
   removeApiAuthInterceptor,
 } from 'api/api';
 import {
-  setAccessToken,
   getAccessToken,
   getAccessTokenExpiry,
   clearAccessToken,
+  clearAuthorizationSession,
+  beginAuthorizationSession,
+  commitAccessToken,
+  commitSsoAccessToken,
+  getAuthorizationLifecycleVersion,
+  isAuthorizationLifecycleCurrent,
+  getAuthToken,
   refreshSession,
+  renewSession,
   setSsoTokenRefresher,
+  getAuthorizationSessionGeneration,
 } from 'api/session-token';
 import { enqueueSnackbar } from 'notistack';
 import AuthContext from './auth.context';
 import { EVEREST_JWT_ISSUER } from 'consts';
+import {
+  refreshAuthorizationRevisionSnapshot,
+  startAuthorizationRevisionSync,
+  stopAuthorizationRevisionSync,
+} from 'api/authorization-revision-sync';
 import {
   AuthMode,
   AuthProviderProps,
@@ -45,15 +58,13 @@ import {
   UserAuthStatus,
 } from './auth.context.types';
 import {
-  initializeAuthorizerFetchLoop,
-  stopAuthorizerFetchLoop,
-} from 'utils/rbac';
-import {
   logAuthError,
   isRunningInIframe,
   exchangeSsoToken,
   withSsoRenewLock,
   isReusableToken,
+  isSsoCallbackInProgress,
+  POST_LOGIN_REDIRECT_KEY,
 } from './auth.utils';
 import type { HttpApi } from '@generated/api-types';
 
@@ -89,8 +100,13 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
   const { signIn, userManager } = useOidcAuth();
 
   const login = async (mode: AuthMode, manualAuthArgs?: ManualAuthArgs) => {
+    const lifecycleVersion = beginAuthorizationSession();
     setAuthStatus('loggingIn');
     if (mode === 'sso') {
+      // React state does not survive the IdP round-trip; persist for onSignIn.
+      if (redirect) {
+        sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, redirect);
+      }
       await signIn();
     } else {
       const { username, password } = manualAuthArgs!;
@@ -105,8 +121,16 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
           // exposed to JS. The access token is kept in memory only.
           refresh_token_delivery: 'cookie',
         } satisfies HttpApi.components['schemas']['AuthTokenRequest']);
-        setAccessToken(response.data.access_token, response.data.expires_in);
-        setLoggedInStatus(username);
+        if (
+          !commitAccessToken(
+            response.data.access_token,
+            response.data.expires_in,
+            lifecycleVersion
+          )
+        ) {
+          return;
+        }
+        setLoggedInStatus();
       } catch (error) {
         if (error instanceof AxiosError) {
           const errorStatus = error.response?.status;
@@ -145,49 +169,79 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
   }, []);
 
   const logout = async () => {
+    const credential = getAuthToken();
+    const localLogout = setLogoutStatus(true);
+    broadcastLogoutSync();
     try {
       // Revokes the refresh token (carried by the HttpOnly cookie) and
       // blocklists the current access JWT.
-      await api.post('/auth/revoke', {});
+      await localLogout;
+    } catch (error) {
+      logAuthError('local session cleanup failed', error);
+    }
+    try {
+      await api.post(
+        '/auth/revoke',
+        {},
+        {
+          headers: credential
+            ? { Authorization: `Bearer ${credential}` }
+            : undefined,
+        }
+      );
     } catch {
       // Best-effort: local session state is cleared regardless.
     }
-
-    broadcastLogoutSync();
-    await setLogoutStatus();
   };
 
   const setRedirectRoute = (route: string) => {
     setRedirect(route);
   };
 
-  const setLoggedInStatus = (username: string) => {
+  const setLoggedInStatus = () => {
     setAuthStatus('loggedIn');
     addApiErrorInterceptor();
     addApiAuthInterceptor();
-    initializeAuthorizerFetchLoop(username);
+    startAuthorizationRevisionSync();
   };
 
-  const setLogoutStatus = useCallback(async () => {
-    setAuthStatus('loggedOut');
-    clearAccessToken();
-    localStorage.removeItem('everestToken');
-    sessionStorage.clear();
-    setRedirect(null);
-    removeApiErrorInterceptor();
-    removeApiAuthInterceptor();
-    if (isSsoEnabled) {
-      await userManager.clearStaleState();
-      await userManager.removeUser();
-    }
-    stopAuthorizerFetchLoop();
-  }, [isSsoEnabled, userManager]);
+  // clearRedirect defaults to false so session bootstrap / expiry / failed login
+  // keep a deep-link saved by ProtectedRoute for post-login navigation.
+  const setLogoutStatus = useCallback(
+    async (clearRedirect = false) => {
+      setAuthStatus('loggedOut');
+      const pendingRefreshes = clearAuthorizationSession();
+      const pendingRedirect = sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY);
+      sessionStorage.clear();
+      if (!clearRedirect && pendingRedirect !== null) {
+        sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
+      }
+      if (clearRedirect) {
+        setRedirect(null);
+      } else if (!window.location.pathname.startsWith('/login')) {
+        setRedirect(window.location.pathname + window.location.search);
+      }
+      removeApiErrorInterceptor();
+      removeApiAuthInterceptor();
+      stopAuthorizationRevisionSync();
+      await pendingRefreshes;
+      if (isSsoEnabled) {
+        await userManager.clearStaleState();
+        await userManager.removeUser();
+      }
+    },
+    [isSsoEnabled, userManager]
+  );
 
   // Renews the Everest JWT from a still-valid IdP session, returning the new token
   // or null if renewal is no longer possible. Also used by the 401 handler (see api.ts).
   const refreshEverestToken = useCallback(async (): Promise<string | null> => {
+    const lifecycleVersion = getAuthorizationLifecycleVersion();
     const tokenBeforeLock = localStorage.getItem('everestToken');
     return withSsoRenewLock(async () => {
+      if (!isAuthorizationLifecycleCurrent(lifecycleVersion)) {
+        return null;
+      }
       // Another tab may have renewed while this one waited for the lock.
       const currentToken = localStorage.getItem('everestToken');
       if (currentToken !== tokenBeforeLock && isReusableToken(currentToken)) {
@@ -197,8 +251,9 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         const newLoggedUser = await userManager.signinSilent();
         if (newLoggedUser?.id_token) {
           const everestToken = await exchangeSsoToken(newLoggedUser.id_token);
-          localStorage.setItem('everestToken', everestToken);
-          return everestToken;
+          return commitSsoAccessToken(everestToken, lifecycleVersion)
+            ? everestToken
+            : null;
         }
         return null;
       } catch (error) {
@@ -209,12 +264,13 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
   }, [userManager]);
 
   const silentlyRenewToken = useCallback(async () => {
-    const everestToken = await refreshEverestToken();
-    if (!everestToken) {
-      setLogoutStatus();
+    const lifecycleVersion = getAuthorizationLifecycleVersion();
+    const everestToken = await renewSession();
+    if (!everestToken && isAuthorizationLifecycleCurrent(lifecycleVersion)) {
+      await setLogoutStatus();
     }
     return everestToken;
-  }, [refreshEverestToken, setLogoutStatus]);
+  }, [setLogoutStatus]);
 
   useEffect(() => {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -238,6 +294,11 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     };
 
     const handleStorageEvent = async (event: StorageEvent) => {
+      if (event.key === 'everestToken') {
+        getAuthorizationSessionGeneration();
+        refreshAuthorizationRevisionSnapshot();
+        return;
+      }
       if (event.key !== LOGOUT_SYNC_STORAGE_KEY || !event.newValue) {
         return;
       }
@@ -329,7 +390,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         if (!isReusableToken(token)) {
           const renewedToken = await silentlyRenewToken();
           if (renewedToken) {
-            setLoggedInStatus(jwtDecode(renewedToken).sub || '');
+            setLoggedInStatus();
           }
           return;
         }
@@ -339,7 +400,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         if (!user) {
           setLogoutStatus();
         } else {
-          setLoggedInStatus(jwtDecode(token).sub || '');
+          setLoggedInStatus();
         }
       } catch (error) {
         logout();
@@ -347,6 +408,13 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     };
 
     const bootstrapSession = async () => {
+      // The SSO callback page belongs to onSignIn (App.tsx), which exchanges the ID token and
+      // then leaves the page. Bootstrapping here would find no session yet and log out,
+      // invalidating the authorization lifecycle that onSignIn commits the new token against.
+      if (isSsoEnabled && (await isSsoCallbackInProgress(userManager))) {
+        return;
+      }
+
       // Try to restore an internal session: the in-memory access token is
       // lost on reload, but the HttpOnly refresh token cookie (if present)
       // can be exchanged for a fresh token pair.
@@ -355,9 +423,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
         try {
           const decoded = jwtDecode(accessToken);
           if (decoded.iss === EVEREST_JWT_ISSUER) {
-            const username =
-              decoded.sub?.substring(0, decoded.sub.indexOf(':')) || '';
-            setLoggedInStatus(username);
+            setLoggedInStatus();
             return;
           }
         } catch {
@@ -376,7 +442,7 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
     };
 
     bootstrapSession();
-  }, [authStatus, silentlyRenewToken, userManager]);
+  }, [authStatus, isSsoEnabled, silentlyRenewToken, userManager]);
 
   // Proactively rotates internal sessions shortly before the access token
   // expires, so requests rarely hit a 401.
@@ -393,14 +459,15 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
       }
       const delay = Math.max(expiry - Date.now() - 60 * 1000, 5 * 1000);
       timer = setTimeout(async () => {
+        const lifecycleVersion = getAuthorizationLifecycleVersion();
         const token = await refreshSession();
         if (token) {
           schedule();
-        } else {
+        } else if (isAuthorizationLifecycleCurrent(lifecycleVersion)) {
           enqueueSnackbar('Your session has expired. Please sign in again.', {
             variant: 'info',
           });
-          setLogoutStatus();
+          await setLogoutStatus();
         }
       }, delay);
     };

@@ -31,7 +31,7 @@ export const ProviderTile = ({
       label={label}
       meta={meta}
       link={{
-        to: '/databases/new',
+        to: '/instances/new',
         state: { selectedDbProvider: provider },
       }}
       footer={<ArrowForwardIcon fontSize="small" aria-hidden="true" />}

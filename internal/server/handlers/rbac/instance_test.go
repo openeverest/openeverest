@@ -190,16 +190,16 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstances(ctx, tc.cluster, tc.ns)
 				require.NoError(t, err)
@@ -300,16 +300,16 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetInstance(ctx, tc.cluster, tc.ns, tc.name)
 				if tc.wantErr != nil {
@@ -387,16 +387,16 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				instance := &corev1alpha1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
@@ -446,16 +446,16 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				instance := &corev1alpha1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
@@ -725,6 +725,47 @@ func TestRBAC_Instance(t *testing.T) {
 					"g, bob, role:developer",
 				),
 			},
+			{
+				desc:    "has create without provider read",
+				cluster: "prod",
+				instance: &corev1alpha1.Instance{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:        "db1",
+						Namespace:   "ns1",
+						Annotations: map[string]string{"openeverest.io/cluster-instance-preset": "standard-mysql"},
+					},
+					Spec: corev1alpha1.InstanceSpec{
+						ProviderRef: apicommon.ObjectRef{Name: "mysql"},
+						Version:     "8.0", // Matches preset exactly
+					},
+				},
+				policy: newPolicy(
+					"p, role:developer, instances, create, prod/ns1/*",
+					"p, role:developer, cluster-instance-presets, read, prod/*",
+					"g, bob, role:developer",
+				),
+			},
+			{
+				desc:    "has create without provider read, with customization",
+				cluster: "prod",
+				instance: &corev1alpha1.Instance{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:        "db1",
+						Namespace:   "ns1",
+						Annotations: map[string]string{"openeverest.io/cluster-instance-preset": "standard-mysql"},
+					},
+					Spec: corev1alpha1.InstanceSpec{
+						ProviderRef: apicommon.ObjectRef{Name: "mysql"},
+						Version:     "9.0", // Different from preset!
+					},
+				},
+				policy: newPolicy(
+					"p, role:developer, instances, create, prod/ns1/*",
+					"p, role:developer, cluster-instance-presets, read, prod/*",
+					"g, bob, role:developer",
+				),
+				wantErr: ErrInsufficientPermissions,
+			},
 		}
 
 		ctx := context.WithValue(context.Background(), common.UserCtxKey, rbac.User{Subject: "bob"})
@@ -732,7 +773,7 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 
 				next := &handlers.MockHandler{}
@@ -740,12 +781,12 @@ func TestRBAC_Instance(t *testing.T) {
 				next.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).
 					Return(testPreset, nil)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.CreateInstance(ctx, tc.cluster, tc.instance)
 				if tc.wantErr != nil {
@@ -1013,6 +1054,47 @@ func TestRBAC_Instance(t *testing.T) {
 					"g, bob, role:developer",
 				),
 			},
+			{
+				desc:    "has create without provider read",
+				cluster: "prod",
+				instance: &corev1alpha1.Instance{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:        "db1",
+						Namespace:   "ns1",
+						Annotations: map[string]string{"openeverest.io/instance-preset": "standard-mysql"},
+					},
+					Spec: corev1alpha1.InstanceSpec{
+						ProviderRef: apicommon.ObjectRef{Name: "mysql"},
+						Version:     "8.0", // Matches preset exactly
+					},
+				},
+				policy: newPolicy(
+					"p, role:developer, instances, create, prod/ns1/*",
+					"p, role:developer, instance-presets, read, prod/*/*",
+					"g, bob, role:developer",
+				),
+			},
+			{
+				desc:    "has create without provider read, with customization",
+				cluster: "prod",
+				instance: &corev1alpha1.Instance{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:        "db1",
+						Namespace:   "ns1",
+						Annotations: map[string]string{"openeverest.io/instance-preset": "standard-mysql"},
+					},
+					Spec: corev1alpha1.InstanceSpec{
+						ProviderRef: apicommon.ObjectRef{Name: "mysql"},
+						Version:     "9.0", // Different from preset!
+					},
+				},
+				policy: newPolicy(
+					"p, role:developer, instances, create, prod/ns1/*",
+					"p, role:developer, instance-presets, read, prod/*/*",
+					"g, bob, role:developer",
+				),
+				wantErr: ErrInsufficientPermissions,
+			},
 		}
 
 		ctx := context.WithValue(context.Background(), common.UserCtxKey, rbac.User{Subject: "bob"}) //nolint:staticcheck // for testing only
@@ -1020,19 +1102,19 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 
 				next := &handlers.MockHandler{}
 				next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(tc.instance, nil)
 				next.On("GetInstancePreset", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(testPreset, nil)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.CreateInstance(ctx, tc.cluster, tc.instance)
 				if tc.wantErr != nil {
@@ -1097,16 +1179,16 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				instance := &corev1alpha1.Instance{
 					ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"},
@@ -1154,15 +1236,15 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       mockInstances(),
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.PatchInstance(ctx, "prod", "ns1", "db1", []byte(`{"spec":{"version":"8.1"}}`))
 				if tc.wantErr != nil {
@@ -1375,7 +1457,7 @@ func TestRBAC_Instance(t *testing.T) {
 		for _, tc := range testCases {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
-				enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(tc.policy), zap.NewNop().Sugar())
 				require.NoError(t, err)
 
 				stored := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}}
@@ -1392,12 +1474,12 @@ func TestRBAC_Instance(t *testing.T) {
 				next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
 				next.On("UpdateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
 				next.On("PatchInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(stored, nil)
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				var (
 					write string
@@ -1475,16 +1557,16 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				err = h.DeleteInstance(ctx, tc.cluster, "ns1", "db1", nil)
 				if tc.wantErr != nil {
@@ -1544,16 +1626,16 @@ func TestRBAC_Instance(t *testing.T) {
 			t.Run(tc.desc, func(t *testing.T) {
 				t.Parallel()
 				k8sMock := newConfigMapMock(tc.policy)
-				enf, err := rbac.NewEnforcer(ctx, k8sMock, zap.NewNop().Sugar())
+				enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 				require.NoError(t, err)
 				next := mockInstances()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
-					enforcer:   enf,
+					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetInstanceConnection(ctx, tc.cluster, "ns1", "db1")
 				if tc.wantErr != nil {
@@ -1585,20 +1667,28 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		s.Schedules = []corev1alpha1.InstanceBackupSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}}
 		return s
 	}
+	// engineOn returns an engine component on the given storage class; "" leaves the class unset.
+	engineOn := func(class string) map[string]corev1alpha1.ComponentSpec {
+		storage := &corev1alpha1.Storage{}
+		if class != "" {
+			storage.StorageClass = &class
+		}
+		return map[string]corev1alpha1.ComponentSpec{"engine": {Type: "mysql", Storage: storage}}
+	}
 	instanceWith := func(spec corev1alpha1.InstanceSpec) *corev1alpha1.Instance {
 		spec.ProviderRef = apicommon.ObjectRef{Name: "mysql"}
 		return &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db1", Namespace: "ns1"}, Spec: spec}
 	}
-	// stored is what GetInstance returns: already pointing at storage s1,
-	// which the caller in most cases below cannot read.
+	// stored is what GetInstance returns: already pointing at storage s1 and
+	// storage class gp3, which the caller in most cases below cannot read.
 	stored := func() *corev1alpha1.Instance {
-		return instanceWith(corev1alpha1.InstanceSpec{Version: "8.0", Backup: withStorages(scheduled("s1"))})
+		return instanceWith(corev1alpha1.InstanceSpec{Version: "8.0", Components: engineOn("gp3"), Backup: withStorages(scheduled("s1"))})
 	}
 
-	newHandler := func(t *testing.T, extraPolicy ...string) *rbacHandler {
+	newHandler := func(t *testing.T, extraPolicy ...string) *replayHandler {
 		t.Helper()
 		ctx := testUserContext(rbac.User{Subject: "bob"})
-		enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
+		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy(append([]string{basePolicy}, extraPolicy...)...)), zap.NewNop().Sugar())
 		require.NoError(t, err)
 		next := &handlers.MockHandler{}
 		next.On("GetInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
@@ -1615,7 +1705,7 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 			},
 			nil,
 		)
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+		return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 	}
 
 	fromBackup := &backupv1alpha1.DataSource{
@@ -1631,6 +1721,8 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		createRestore = "p, role:test, restores, create, prod/ns1/db1"
 		readSource    = "p, role:test, backups, read, prod/ns1/source-db"
 		connectSource = "p, role:test, instances, read-connection, prod/ns1/source-db"
+		readGP3       = "p, role:test, storage-classes, read, prod/gp3"
+		readIO2       = "p, role:test, storage-classes, read, prod/io2"
 	)
 
 	createCases := []struct {
@@ -1641,6 +1733,9 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 	}{
 		{desc: "provider readable", policy: []string{readProvider}},
 		{desc: "provider not readable", wantDeny: true},
+		{desc: "storage class readable", spec: corev1alpha1.InstanceSpec{Components: engineOn("gp3")}, policy: []string{readProvider, readGP3}},
+		{desc: "storage class not readable", spec: corev1alpha1.InstanceSpec{Components: engineOn("gp3")}, policy: []string{readProvider}, wantDeny: true},
+		{desc: "unset storage class needs no grant", spec: corev1alpha1.InstanceSpec{Components: engineOn("")}, policy: []string{readProvider}},
 		{desc: "storage readable", spec: corev1alpha1.InstanceSpec{Backup: withStorages(storage("s1"))}, policy: []string{readProvider, readClass, readS1}},
 		{desc: "storage not readable", spec: corev1alpha1.InstanceSpec{Backup: withStorages(storage("s1"))}, policy: []string{readProvider, readClass}, wantDeny: true},
 		{desc: "backup class not readable", spec: corev1alpha1.InstanceSpec{Backup: withStorages(storage("s1"))}, policy: []string{readProvider, readS1}, wantDeny: true},
@@ -1669,7 +1764,19 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		policy   []string
 		wantDeny bool
 	}{
-		{desc: "untouched unreadable storage does not block an unrelated edit", mutate: func(i *corev1alpha1.Instance) { i.Spec.Version = "8.4" }},
+		{desc: "untouched unreadable references do not block an unrelated edit", mutate: func(i *corev1alpha1.Instance) { i.Spec.Version = "8.4" }},
+		{desc: "changing the storage class requires reading the new one", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Components = engineOn("io2")
+		}, wantDeny: true},
+		{desc: "changing to a readable storage class", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Components = engineOn("io2")
+		}, policy: []string{readIO2}},
+		{desc: "a new component naming the stored class still needs read on it", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Components["hidden"] = engineOn("gp3")["engine"]
+		}, wantDeny: true},
+		{desc: "unsetting the storage class needs no grant", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Components = engineOn("")
+		}},
 		{desc: "adding a storage requires reading it", mutate: func(i *corev1alpha1.Instance) {
 			i.Spec.Backup.Storages = append(i.Spec.Backup.Storages, storage("s2"))
 		}, wantDeny: true},
@@ -1691,6 +1798,18 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		{desc: "removing schedules needs no backups create", mutate: func(i *corev1alpha1.Instance) {
 			i.Spec.Backup.Storages[0].Schedules = nil
 		}},
+		{desc: "adding a volume snapshot schedule requires backups create", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Backup.Storages = nil
+			i.Spec.Backup.VolumeSnapshot = &corev1alpha1.InstanceBackupVolumeSnapshot{
+				Schedules: []corev1alpha1.InstanceVolumeSnapshotSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
+			}
+		}, wantDeny: true},
+		{desc: "adding a volume snapshot schedule with backups create", mutate: func(i *corev1alpha1.Instance) {
+			i.Spec.Backup.Storages = nil
+			i.Spec.Backup.VolumeSnapshot = &corev1alpha1.InstanceBackupVolumeSnapshot{
+				Schedules: []corev1alpha1.InstanceVolumeSnapshotSchedule{{Name: "daily", Enabled: true, Cron: "0 0 * * *"}},
+			}
+		}, policy: []string{createBackups}},
 		{desc: "adding a data source from another instance without read-connection", mutate: func(i *corev1alpha1.Instance) {
 			i.Spec.DataSource = fromBackup
 		}, policy: []string{createRestore, readSource}, wantDeny: true},
@@ -1717,7 +1836,12 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		patch   string
 		wantErr error
 	}{
-		{desc: "untouched unreadable storage does not block an unrelated patch", patch: `{"spec":{"version":"8.4"}}`},
+		{desc: "untouched unreadable references do not block an unrelated patch", patch: `{"spec":{"version":"8.4"}}`},
+		{
+			desc:    "patch changing the storage class",
+			patch:   `{"spec":{"components":{"engine":{"storage":{"storageClass":"io2"}}}}}`,
+			wantErr: ErrInsufficientPermissions,
+		},
 		{
 			desc:    "patch adding an unreadable storage",
 			patch:   `{"spec":{"backup":{"classRef":{"name":"pbm"},"storages":[{"storageRef":{"name":"s1"}},{"storageRef":{"name":"s2"}}]}}}`,
@@ -1756,13 +1880,13 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		ctx := testUserContext(rbac.User{Subject: "bob"})
 		current := stored()
 		current.ResourceVersion = "42"
-		newPinned := func() (*rbacHandler, *handlers.MockHandler) {
+		newPinned := func() (*replayHandler, *handlers.MockHandler) {
 			h := newHandler(t)
 			next := &handlers.MockHandler{}
 			next.On("GetInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(current, nil)
 			next.On("UpdateInstance", mock.Anything, mock.Anything, mock.Anything).Return(current, nil)
 			next.On("PatchInstance", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(current, nil)
-			h.next = next
+			h.SetNext(next)
 			return h, next
 		}
 
@@ -1795,73 +1919,84 @@ func TestRBAC_InstanceReferences(t *testing.T) {
 		t.Parallel()
 		presetSpec := corev1alpha1.InstanceSpec{
 			ProviderRef: apicommon.ObjectRef{Name: "mysql"},
+			Components:  engineOn("gp3"),
 			Backup:      withStorages(scheduled("s1")),
 		}
-		for _, tc := range []struct {
-			desc     string
-			secret   *apicommon.SecretRef
-			source   *backupv1alpha1.DataSource
-			policy   []string
-			wantDeny bool
-		}{
-			{desc: "pinned storage needs no grant"},
-			{desc: "user secret still checked", secret: &apicommon.SecretRef{Name: "creds"}, wantDeny: true},
-			{desc: "readable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, read, prod/ns1/creds"}},
-			{desc: "data source still checked", source: fromBackup, wantDeny: true},
-			{desc: "data source without read-connection on the source", source: fromBackup, policy: []string{"p, role:deployer, backups, read, prod/ns1/source-db"}, wantDeny: true},
-			{desc: "readable data source", source: fromBackup, policy: []string{
-				"p, role:deployer, backups, read, prod/ns1/source-db",
-				"p, role:deployer, instances, read-connection, prod/ns1/source-db",
-			}},
-		} {
-			t.Run(tc.desc, func(t *testing.T) {
-				t.Parallel()
-				ctx := testUserContext(rbac.User{Subject: "alice"})
-				rules := append(
-					[]string{
-						"p, role:deployer, instances, create-from-preset, prod/ns1/*",
-						"p, role:deployer, cluster-instance-presets, read, prod/*",
-						"g, alice, role:deployer",
-					},
-					tc.policy...,
-				)
-				policy := newPolicy(rules...)
-				enf, err := rbac.NewEnforcer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
-				require.NoError(t, err)
+		for _, action := range []string{rbac.ActionCreateFromPreset, rbac.ActionCreate} {
+			for _, tc := range []struct {
+				desc     string
+				secret   *apicommon.SecretRef
+				source   *backupv1alpha1.DataSource
+				policy   []string
+				wantDeny bool
+			}{
+				{desc: "pinned storage and storage class need no grant"},
+				{desc: "user secret still checked", secret: &apicommon.SecretRef{Name: "creds"}, wantDeny: true},
+				// openeverest#3890: with every grant but the secret's, the
+				// create checks allow the instance outright but not the copy.
+				{desc: "user secret still checked with every other grant", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{
+					"p, role:deployer, backups, create, prod/ns1/*",
+					"p, role:deployer, restores, create, prod/ns1/*",
+				}, wantDeny: true},
+				{desc: "readable user secret", secret: &apicommon.SecretRef{Name: "creds"}, policy: []string{"p, role:deployer, secrets, read, prod/ns1/creds"}},
+				{desc: "data source still checked", source: fromBackup, wantDeny: true},
+				{desc: "data source without read-connection on the source", source: fromBackup, policy: []string{"p, role:deployer, backups, read, prod/ns1/source-db"}, wantDeny: true},
+				{desc: "readable data source", source: fromBackup, policy: []string{
+					"p, role:deployer, backups, read, prod/ns1/source-db",
+					"p, role:deployer, instances, read-connection, prod/ns1/source-db",
+				}},
+			} {
+				t.Run(action+": "+tc.desc, func(t *testing.T) {
+					t.Parallel()
+					ctx := testUserContext(rbac.User{Subject: "alice"})
+					rules := append(
+						[]string{
+							"p, role:deployer, instances, " + action + ", prod/ns1/*",
+							// Granted so that, with create, the provider isn't what gets denied.
+							"p, role:deployer, providers, read, prod/*",
+							"p, role:deployer, cluster-instance-presets, read, prod/*",
+							"g, alice, role:deployer",
+						},
+						tc.policy...,
+					)
+					policy := newPolicy(rules...)
+					enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar())
+					require.NoError(t, err)
 
-				spec := *presetSpec.DeepCopy()
-				spec.UserSecretRef = tc.secret
-				spec.DataSource = tc.source
-				preset := &corev1alpha1.ClusterInstancePreset{Spec: corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: spec}}
-				next := &handlers.MockHandler{}
-				next.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(preset, nil)
-				next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
-				next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(
-					&backupv1alpha1.Backup{
-						ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
-						Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
-							Type:        backupv1alpha1.BackupOriginTypeInstance,
-							InstanceRef: &apicommon.ObjectRef{Name: "source-db"},
-						}},
-					},
-					nil,
-				)
-				h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), enforcer: enf, userGetter: testUserGetter}
+					spec := *presetSpec.DeepCopy()
+					spec.UserSecretRef = tc.secret
+					spec.DataSource = tc.source
+					preset := &corev1alpha1.ClusterInstancePreset{Spec: corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: spec}}
+					next := &handlers.MockHandler{}
+					next.On("GetClusterInstancePreset", mock.Anything, mock.Anything, mock.Anything).Return(preset, nil)
+					next.On("CreateInstance", mock.Anything, mock.Anything, mock.Anything).Return(stored(), nil)
+					next.On("GetBackup", mock.Anything, mock.Anything, mock.Anything, "backup-1").Return(
+						&backupv1alpha1.Backup{
+							ObjectMeta: metav1.ObjectMeta{Name: "backup-1", Namespace: "ns1"},
+							Spec: backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{
+								Type:        backupv1alpha1.BackupOriginTypeInstance,
+								InstanceRef: &apicommon.ObjectRef{Name: "source-db"},
+							}},
+						},
+						nil,
+					)
+					h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
-				instance := &corev1alpha1.Instance{
-					ObjectMeta: metav1.ObjectMeta{
-						Name: "db1", Namespace: "ns1",
-						Annotations: map[string]string{common.ClusterInstancePresetAnnotation: "standard"},
-					},
-					Spec: spec,
-				}
-				_, err = h.CreateInstance(ctx, "prod", instance)
-				if tc.wantDeny {
-					require.ErrorIs(t, err, ErrInsufficientPermissions)
-					return
-				}
-				require.NoError(t, err)
-			})
+					instance := &corev1alpha1.Instance{
+						ObjectMeta: metav1.ObjectMeta{
+							Name: "db1", Namespace: "ns1",
+							Annotations: map[string]string{common.ClusterInstancePresetAnnotation: "standard"},
+						},
+						Spec: spec,
+					}
+					_, err = h.CreateInstance(ctx, "prod", instance)
+					if tc.wantDeny {
+						require.ErrorIs(t, err, ErrInsufficientPermissions)
+						return
+					}
+					require.NoError(t, err)
+				})
+			}
 		}
 	})
 }

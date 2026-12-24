@@ -27,14 +27,14 @@ import {
 } from 'components/ui-generator/test-fixtures/key-value-row.fixture';
 import { getDefaultValues } from '../default-values';
 import { extractInstanceValues } from '../default-values/extract-instance-values';
-import { deepMerge, getByPath } from '../object-path';
+import { deepMerge } from '../object-path';
 import { postprocessSchemaData } from '../postprocess/postprocess-schema';
 import { mergeSectionEdit } from '../postprocess/merge-section-edit';
 import { preprocessSchema } from '../preprocess/preprocess-schema';
 import { buildShapeFromComponents } from '../schema-builder/build-shape-from-components';
-import { getMapFieldDisplayRows } from './map-field';
+import { getRow, getRowsFieldDisplayEntries } from '../rows-field';
+import { Messages as RowsMessages } from '../rows-field/rows-field.messages';
 import { Messages } from './map-field.messages';
-import { getMapRow } from './map-row';
 
 const PATH = 'spec.proxy.annotations';
 
@@ -158,7 +158,7 @@ describe('map field rows validation', () => {
     });
 
     it('masks the field that holds the value in a read-only view', () => {
-      expect(getMapFieldDisplayRows({ token: 's3' }, component)).toEqual([
+      expect(getRowsFieldDisplayEntries({ token: 's3' }, component)).toEqual([
         {
           key: 'token',
           value: expect.not.stringContaining('s3'),
@@ -168,7 +168,7 @@ describe('map field rows validation', () => {
     });
 
     it('names the inputs Key and Value, and drops what a row cannot act on yet', () => {
-      const row = getMapRow(component);
+      const row = getRow(component);
       const { secretName, secretValue } = row.components;
 
       expect(row).not.toHaveProperty('modes');
@@ -187,14 +187,14 @@ describe('map field rows validation', () => {
       issuesOf(annotations({ validation: { required: true } }), [
         { key: '', value: '' },
       ])
-    ).toEqual([{ path: ['root'], message: Messages.required }]);
+    ).toEqual([{ path: ['root'], message: RowsMessages.required }]);
 
     expect(
       issuesOf(annotations({ validation: { min: 2 } }), [
         { key: 'a', value: '1' },
         { key: '', value: '' },
       ])
-    ).toEqual([{ path: ['root'], message: Messages.tooFewEntries(2, 1) }]);
+    ).toEqual([{ path: ['root'], message: RowsMessages.tooFewEntries(2, 1) }]);
 
     expect(
       issuesOf(annotations({ validation: { max: 1 } }), [
@@ -202,7 +202,7 @@ describe('map field rows validation', () => {
         { key: '', value: '' },
         { key: 'b', value: '2' },
       ])
-    ).toEqual([{ path: ['root'], message: Messages.tooManyEntries(1, 1) }]);
+    ).toEqual([{ path: ['root'], message: RowsMessages.tooManyEntries(1, 1) }]);
   });
 
   it("puts the count issue beside the rows' issues, not over them", () => {
@@ -213,7 +213,7 @@ describe('map field rows validation', () => {
       ])
     ).toEqual([
       { path: [1, 'key'], message: Messages.duplicateKey('a') },
-      { path: ['root'], message: Messages.tooManyEntries(1, 1) },
+      { path: ['root'], message: RowsMessages.tooManyEntries(1, 1) },
     ]);
   });
 });
@@ -231,7 +231,7 @@ describe('map field through the pipeline', () => {
     });
   });
 
-  it('starts empty from a default that is not a map of strings', () => {
+  it('starts with no entry from a default that is not a map of strings', () => {
     // As a provider's YAML may hold it: read as rows, the 3 would be written
     // back as the string "3".
     const schema: TopologyUISchemas = parse(`
@@ -247,8 +247,11 @@ describe('map field through the pipeline', () => {
     `);
 
     expect(
-      getByPath(getDefaultValues(schema, 'replicaSet'), PATH)
-    ).toBeUndefined();
+      postprocessSchemaData(getDefaultValues(schema, 'replicaSet'), {
+        schema,
+        selectedTopology: 'replicaSet',
+      })
+    ).toEqual({});
   });
 
   it('reads a saved map into rows for edit', () => {
@@ -297,7 +300,6 @@ describe('map field through the pipeline', () => {
         formData: { spec: { proxy: { annotations: rows } } },
         sections: sectionsWith(annotations()),
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       });
 
     expect(edit([{ key: 'team', value: 'db' }])).toEqual({
@@ -343,7 +345,6 @@ describe('map field through the pipeline', () => {
         ),
         sections,
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       })
     ).toEqual(saved);
   });
@@ -405,7 +406,6 @@ describe('map field in a shape this version does not support', () => {
         formData: deepMerge(formData, { spec: { replicas: 5 } }),
         sections,
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       })
     ).toEqual({ users: { alice: { role: 'admin' } }, replicas: 5 });
   });

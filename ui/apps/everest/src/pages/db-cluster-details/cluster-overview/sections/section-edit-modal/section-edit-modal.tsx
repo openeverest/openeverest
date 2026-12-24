@@ -19,6 +19,7 @@ import { UIGenerator } from 'components/ui-generator/ui-generator';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
 import { buildSectionZodSchema } from 'components/ui-generator/utils/schema-builder';
 import { extractInstanceValues } from 'components/ui-generator/utils/default-values/extract-instance-values';
+import { withEmptyFormValues } from 'components/ui-generator/utils/field-codecs';
 import { applyModeOverrides } from 'components/ui-generator/utils/preprocess/apply-mode-overrides';
 import { mergeSectionEdit } from 'components/ui-generator/utils/postprocess/merge-section-edit';
 import {
@@ -34,6 +35,8 @@ import { useStorageClassesList } from 'hooks/api/storage-classes/useStorageClass
 import { useClusterName } from 'hooks/api/useClusterName';
 import type { Instance } from 'shared-types/api.types';
 import { widgetRegistry } from 'pages/database-form/widget-registry';
+import { buildSectionTargetFieldMap } from 'components/ui-generator/utils/component-renderer';
+import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
 import type { SectionEditModalProps } from './section-edit-modal.types';
 import { applyRuntimeOverrides } from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
@@ -48,6 +51,7 @@ const SectionEditModal = ({
   onSuccess,
 }: SectionEditModalProps) => {
   const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<unknown>();
   const clusterName = useClusterName();
   const { data: storageClasses } = useStorageClassesList(clusterName);
 
@@ -57,8 +61,16 @@ const SectionEditModal = ({
   }, [sections, instance, storageClasses]);
 
   const section = editSections[sectionKey];
+  const authorizationFieldAliases = useMemo(
+    () => buildSectionTargetFieldMap(editSections, [sectionKey]),
+    [editSections, sectionKey]
+  );
+  const authorizationFieldPaths = useMemo(
+    () => Array.from(new Set(Object.values(authorizationFieldAliases))),
+    [authorizationFieldAliases]
+  );
 
-  const defaultValues = useMemo(
+  const instanceValues = useMemo(
     () =>
       extractInstanceValues(
         editSections,
@@ -66,6 +78,13 @@ const SectionEditModal = ({
         FormMode.Edit
       ),
     [editSections, instance]
+  );
+
+  // An edit shows the instance and no defaults, so nothing else gives a map
+  // or a list the instance has no value for its empty row.
+  const defaultValues = useMemo(
+    () => withEmptyFormValues(instanceValues, editSections),
+    [instanceValues, editSections]
   );
 
   // CEL compares the form with `original`, so both are read the same way
@@ -99,13 +118,16 @@ const SectionEditModal = ({
       onSuccess();
       onClose();
     },
-    onError: () => {
+    onError: (error) => {
       setSubmitting(false);
+      setSubmissionError(error);
     },
+    suppressForbiddenNotifications: true,
   });
 
   const handleSubmit = (formData: Record<string, unknown>) => {
     setSubmitting(true);
+    setSubmissionError(undefined);
 
     const updatedInstance = deepClone(instance) as Instance;
     // Written with the sections the form was read and rendered with: a field
@@ -115,7 +137,6 @@ const SectionEditModal = ({
       formData,
       sections: editSections,
       sectionKey,
-      topology: instance?.spec?.topology?.type,
     }) as Instance['spec'];
 
     mutate(updatedInstance);
@@ -134,14 +155,24 @@ const SectionEditModal = ({
       size="XL"
       submitting={submitting}
     >
-      <UIGenerator
-        sectionKey={sectionKey}
-        sections={editSections}
-        providerObject={provider}
-        formMode={FormMode.Edit}
-        namespace={namespace}
-        widgetRegistry={widgetRegistry}
-      />
+      {(methods) => (
+        <>
+          <AuthorizationFormError
+            methods={methods}
+            error={submissionError}
+            fieldPaths={authorizationFieldPaths}
+            fieldAliases={authorizationFieldAliases}
+          />
+          <UIGenerator
+            sectionKey={sectionKey}
+            sections={editSections}
+            providerObject={provider}
+            formMode={FormMode.Edit}
+            namespace={namespace}
+            widgetRegistry={widgetRegistry}
+          />
+        </>
+      )}
     </FormDialog>
   );
 };

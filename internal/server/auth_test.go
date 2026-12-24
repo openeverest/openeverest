@@ -27,6 +27,7 @@ import (
 
 	"github.com/AlekSi/pointer"
 	"github.com/golang-jwt/jwt/v5"
+	echojwt "github.com/labstack/echo-jwt/v4"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -256,5 +257,55 @@ func TestEverestJWTKeyFuncRejectsForeignIssuers(t *testing.T) {
 		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": iss, "sub": "alice"})
 		_, err := srv.everestJWTKeyFunc(token)
 		require.Error(t, err, "issuer %q", iss)
+	}
+}
+
+func TestJWTMiddlewareRequiresExpiry(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	keyFunc := func(_ *jwt.Token) (any, error) { return key.Public(), nil }
+	mw := echojwt.WithConfig(echojwt.Config{
+		TokenLookup:    "header:Authorization:Bearer ",
+		ParseTokenFunc: parseAccessToken(keyFunc),
+	})
+	handler := mw(func(c echo.Context) error { return c.NoContent(http.StatusOK) })
+
+	tests := []struct {
+		name   string
+		claims jwt.MapClaims
+		want   int
+	}{
+		{
+			name:   "expiring token",
+			claims: jwt.MapClaims{"sub": "alice", "exp": time.Now().Add(time.Minute).Unix()},
+			want:   http.StatusOK,
+		},
+		{
+			name:   "token without exp",
+			claims: jwt.MapClaims{"sub": "alice"},
+			want:   http.StatusUnauthorized,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, tt.claims).SignedString(key)
+			require.NoError(t, err)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/version", nil)
+			req.Header.Set("Authorization", "Bearer "+raw)
+			rec := httptest.NewRecorder()
+
+			err = handler(echo.New().NewContext(req, rec))
+			if tt.want == http.StatusOK {
+				require.NoError(t, err)
+				assert.Equal(t, http.StatusOK, rec.Code)
+				return
+			}
+			var httpErr *echo.HTTPError
+			require.ErrorAs(t, err, &httpErr)
+			assert.Equal(t, tt.want, httpErr.Code)
+		})
 	}
 }
