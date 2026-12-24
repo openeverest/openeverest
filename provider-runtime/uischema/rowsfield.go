@@ -23,6 +23,8 @@ const (
 	uiTypeNumber  = "number"
 	uiTypeSelect  = "select"
 	groupTypeLine = "line"
+	// keyItemTemplate is the schema key a map or a list uses for its row.
+	keyItemTemplate = "itemTemplate"
 )
 
 // rowsKind is what tells a map from a list, the two fields the UI edits as
@@ -98,7 +100,7 @@ func rowsKindOf(field map[string]any) (rowsKind, bool) {
 			countEntries:   countMapEntries,
 		}, true
 	case uiTypeList:
-		template, _ := field["itemTemplate"].(map[string]any)
+		template, _ := field[keyItemTemplate].(map[string]any)
 		numeric := template["uiType"] == uiTypeNumber
 		shape := "list of strings"
 		if numeric {
@@ -246,7 +248,7 @@ func isStaticSelectParams(params map[string]any) bool {
 // listRowFields returns the one field a list declares, which is its row.
 func listRowFields(itemTemplate any) []rowField {
 	item, _ := itemTemplate.(map[string]any)
-	return []rowField{{at: "itemTemplate", item: item}}
+	return []rowField{{at: keyItemTemplate, item: item}}
 }
 
 func isStringMap(value any) bool {

@@ -126,12 +126,12 @@ func ignoredRowsOptions(item map[string]any, kind rowsKind) []string {
 	// ignores. A map's is a group: group modes there would hide or lock the
 	// inputs without locking the map itself.
 	if kind.uiType == uiTypeMap {
-		itemTemplate, _ := item["itemTemplate"].(map[string]any)
+		itemTemplate, _ := item[keyItemTemplate].(map[string]any)
 		if _, ok := itemTemplate["modes"]; ok {
 			ignored = append(ignored, "itemTemplate.modes")
 		}
 	}
-	for _, f := range kind.rowFields(item["itemTemplate"]) {
+	for _, f := range kind.rowFields(item[keyItemTemplate]) {
 		ignored = append(ignored, ignoredRowFieldSettings(f.at, f.item, kind)...)
 	}
 	return ignored

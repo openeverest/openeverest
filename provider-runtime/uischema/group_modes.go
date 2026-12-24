@@ -85,8 +85,8 @@ func findGroupModes(topology string, components map[string]any, parent []string)
 		}
 		// A map's row is not a group the form draws; `itemTemplate.modes` is a
 		// map option the UI ignores, reported by lintFields.
-		if row, ok := item["itemTemplate"].(map[string]any); ok {
-			rowPath := slices.Concat(keyPath, []string{"itemTemplate"})
+		if row, ok := item[keyItemTemplate].(map[string]any); ok {
+			rowPath := slices.Concat(keyPath, []string{keyItemTemplate})
 			if children, ok := row["components"].(map[string]any); ok {
 				issues = append(issues, findGroupModes(topology, children, rowPath)...)
 			}
