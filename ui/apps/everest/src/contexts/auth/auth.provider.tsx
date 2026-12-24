@@ -407,14 +407,14 @@ const AuthProvider = ({ children, isSsoEnabled }: AuthProviderProps) => {
       }
     };
 
-    // The SSO callback page belongs to onSignIn (App.tsx), which exchanges the ID token and
-    // then leaves the page. Bootstrapping here would find no session yet and log out,
-    // invalidating the authorization lifecycle that onSignIn commits the new token against.
-    if (isSsoEnabled && isSsoCallbackInProgress()) {
-      return;
-    }
-
     const bootstrapSession = async () => {
+      // The SSO callback page belongs to onSignIn (App.tsx), which exchanges the ID token and
+      // then leaves the page. Bootstrapping here would find no session yet and log out,
+      // invalidating the authorization lifecycle that onSignIn commits the new token against.
+      if (isSsoEnabled && (await isSsoCallbackInProgress(userManager))) {
+        return;
+      }
+
       // Try to restore an internal session: the in-memory access token is
       // lost on reload, but the HttpOnly refresh token cookie (if present)
       // can be exchanged for a fresh token pair.
