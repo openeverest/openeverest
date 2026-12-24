@@ -27,7 +27,6 @@ import (
 
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
 // parameterConfiguration is the parameter the providers take a component's
@@ -109,30 +108,11 @@ func (b *component) resources(m map[string]any, path string) *component {
 }
 
 // unlimited sets the resources of a component that runs without limits or
-// requests. Where the provider defaults the group, {} means "none" and an
-// unset group would get the provider's default, so the Instance carries {}.
-// Where the group follows absence, {} means the same as unset, and the
-// group is left unset: the conversion can't say "none" there (spec 015,
-// §4.9).
+// requests to {}. The providers read {} as they read unset resources, as no
+// limits (spec 015, D-7), but {} says so in the Instance, as every value the
+// conversion writes does.
 func (b *component) unlimited() {
-	if b.c.resourcesFollowAbsence(b.name) {
-		b.spec.Resources = nil
-		return
-	}
 	b.spec.Resources = &corev1.ResourceRequirements{}
-}
-
-// resourcesFollowAbsence reports whether the provider treats a component's
-// resources: {} like unset resources, filling every unset value from the
-// engine's, rather than as no limits. The Provider doesn't publish this class,
-// so the conversion knows it for the providers it converts for: only the
-// MongoDB provider's hidden members follow absence, and every other
-// component's resources are defaultable. The conversion never builds hidden
-// members, so that entry is there for completeness. The class isn't keyed by
-// provider release because it can't change between releases (spec 015,
-// §4.9, which provider-sdk's lint enforces).
-func (c *converter) resourcesFollowAbsence(component string) bool {
-	return c.db.Engine == inventory.EnginePSMDB && component == componentHidden
 }
 
 // storage copies the size and class of the persistent volume claim pvc at

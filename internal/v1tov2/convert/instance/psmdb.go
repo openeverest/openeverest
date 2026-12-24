@@ -102,8 +102,9 @@ func (c *converter) psmdbBackupAgentResources(agent *component, backup map[strin
 }
 
 // v1BackupAgentResources are the resources v1 gives the backup agent
-// (everest-operator providers/psmdb/applier.go), which the provider declares
-// as its default too: limits only.
+// (everest-operator providers/psmdb/applier.go), limits only, which are also
+// the constant the provider documents for an agent the Instance sets none
+// for.
 func v1BackupAgentResources() *corev1.ResourceRequirements {
 	return &corev1.ResourceRequirements{Limits: corev1.ResourceList{
 		corev1.ResourceCPU:    resource.MustParse("300m"),

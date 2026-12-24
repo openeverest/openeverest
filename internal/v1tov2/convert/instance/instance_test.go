@@ -297,10 +297,9 @@ wal_level: logical
 // TestConvertWithoutV1Resources converts clusters whose DatabaseCluster sets
 // no resources, with the custom resource v1 renders for them: the v1
 // operator's own values where it has some, and no limits where it has none.
-// The Instance carries either explicitly, so no provider default, today's or
-// a later release's, applies to it. The comparison with want is what pins {}:
-// the provider releases the fixtures come from render {} and unset alike, so
-// rendersLive only checks that adopting changes nothing today.
+// The Instance carries either explicitly, no limits as {}. The comparison
+// with want is what pins {}: the providers render {} and unset alike, so
+// rendersLive only checks that adopting changes nothing.
 func TestConvertWithoutV1Resources(t *testing.T) {
 	t.Parallel()
 
@@ -402,9 +401,9 @@ func TestConvertWithoutV1Resources(t *testing.T) {
 }
 
 // TestConvertBackupAgentWithoutResources converts a MongoDB cluster whose
-// backup agent has no CPU or memory limits. Its resources are defaultable, so
-// the Instance carries the ones v1 renders for an agent, and the conversion
-// reports the change only when the agent runs.
+// backup agent has no CPU or memory limits. The Instance carries the ones v1
+// renders for an agent, and the conversion reports the change only when the
+// agent runs.
 func TestConvertBackupAgentWithoutResources(t *testing.T) {
 	t.Parallel()
 
@@ -543,22 +542,14 @@ func TestConvertPostgreSQLRequestsEqualToLimits(t *testing.T) {
 }
 
 // assertExplicitSizing asserts the Instance carries every sizing value
-// itself, as spec 015 §4.9 requires of the conversion: no provider default,
-// today's Go fallbacks or a later release's declared defaults, applies to it.
-// {} is the explicit "no limits" of a defaultable group, and never appears
-// for a group that follows absence.
+// itself, as spec 015 §4.9 requires of the conversion, so it says what the
+// cluster runs whatever a provider does with a value left out: {} for no
+// limits, and the storage size the providers require.
 func assertExplicitSizing(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
 	t.Helper()
-	// The components whose resources follow absence, by engine, pinned here
-	// rather than read from the code under test, and those without replicas.
-	followsAbsence := map[inventory.Engine][]string{inventory.EnginePSMDB: {"hidden"}}[in.Database.Engine]
 	withoutReplicas := []string{"backupAgent"}
 	assert.NotContains(t, spec.Components, "hidden", "v1 has no hidden members")
 	for name, component := range spec.Components {
-		if slices.Contains(followsAbsence, name) {
-			assert.NotEqualf(t, &corev1.ResourceRequirements{}, component.Resources, "components[%s].resources follows absence: {} means unset", name)
-			continue
-		}
 		if !slices.Contains(withoutReplicas, name) {
 			assert.NotNilf(t, component.Replicas, "components[%s].replicas", name)
 		}
@@ -699,6 +690,12 @@ func TestConvertRefuses(t *testing.T) {
 			fixture: exportedPXC,
 			mutate:  setCR("spec.pxc.volumeSpec", map[string]any{"emptyDir": make(map[string]any)}),
 			err:     "spec.pxc.volumeSpec.persistentVolumeClaim is not set: the provider gives the engine a persistent volume claim",
+		},
+		{
+			name:    "a config server volume without a size",
+			fixture: shardedPSMDB,
+			mutate:  setCR("spec.sharding.configsvrReplSet.volumeSpec.persistentVolumeClaim.resources", make(map[string]any)),
+			err:     "spec.sharding.configsvrReplSet.volumeSpec.persistentVolumeClaim.resources.requests.storage is not set",
 		},
 		{
 			name:    "no proxy",
