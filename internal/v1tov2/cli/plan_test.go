@@ -102,7 +102,9 @@ func v1Backup(t *testing.T, name, database, st string, completed time.Time) *uns
 
 // providerCharts returns a directory of the provider charts of the
 // fixtures, each with templates that render its Provider and BackupClass
-// as the real charts do.
+// as the real charts do, and the chart of monitoring-pmm 0.1.2, the
+// release the fixture index has stamped, with the template of its
+// MonitoringClass.
 func providerCharts(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -128,6 +130,14 @@ func providerCharts(t *testing.T) string {
 			}
 		}
 	}
+	pmm := filepath.Join(dir, "monitoring-pmm-0.1.2")
+	require.NoError(t, os.MkdirAll(filepath.Join(pmm, "templates"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(pmm, "Chart.yaml"),
+		[]byte("apiVersion: v2\nname: monitoring-pmm\nversion: 0.1.2\n"), 0o600,
+	))
+	b, err := os.ReadFile("../convert/monitoring/testdata/monitoringclass-pmm.yaml")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(pmm, "templates", "monitoringclass-pmm.yaml"), b, 0o600)) //nolint:gosec // a test directory
 	return dir
 }
 
@@ -224,45 +234,60 @@ func TestPlanBlocked(t *testing.T) {
 
 // TestPlanAsksThePMMServer runs plan on a database monitored by a PMM 2
 // server, and a PMM 3 one: plan's gate asks the server, as assess does.
+// PMM 2 monitoring blocks; PMM 3 monitoring is taken over by
+// monitoring-pmm 0.1.2, which the lock pins.
 func TestPlanAsksThePMMServer(t *testing.T) {
 	t.Parallel()
-	pmmCodes := func(a assess.Assessment) []assess.Code {
+	t.Run("2.44.1", func(t *testing.T) {
+		t.Parallel()
+		c := v1test.NewClient(t, nil, monitoredPXC(t, pmmVersionServer(t, "2.44.1").URL, true)...)
+		a := migrationApp(c)
+		a.pmmVersion = pmm.Version
+		workdir := filepath.Join(t.TempDir(), "workdir")
+
+		stdout, _, err := run(t, a, append(planArgs(t, workdir), "--json")...)
+		require.ErrorIs(t, err, report.ErrBlocked)
+		var got assess.Assessment
+		require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+		assert.Equal(t, "2.44.1", got.PMMServers["everest/mig-pmm"].Version)
 		var codes []assess.Code
-		for _, d := range a.Databases {
+		for _, d := range got.Databases {
 			for _, f := range d.Findings {
 				if f.Code == assess.PMM2Monitoring || f.Code == assess.PMMVersionUnknown {
 					codes = append(codes, f.Code)
 				}
 			}
 		}
-		return codes
-	}
-	for _, tc := range []struct {
-		version string
-		want    []assess.Code
-	}{
-		{version: "2.44.1", want: []assess.Code{assess.PMM2Monitoring}},
-		{version: "3.4.1"},
-	} {
-		t.Run(tc.version, func(t *testing.T) {
-			t.Parallel()
-			c := v1test.NewClient(t, nil, monitoredPXC(t, pmmVersionServer(t, tc.version).URL, true)...)
-			a := migrationApp(c)
-			a.pmmVersion = pmm.Version
-			workdir := filepath.Join(t.TempDir(), "workdir")
+		assert.Equal(t, []assess.Code{assess.PMM2Monitoring}, codes)
+		assert.NoFileExists(t, filepath.Join(workdir, planfile.LockFile))
+	})
+	t.Run("3.4.1", func(t *testing.T) {
+		t.Parallel()
+		c := v1test.NewClient(t, nil, monitoredPXC(t, pmmVersionServer(t, "3.4.1").URL, true)...)
+		a := migrationApp(c)
+		a.pmmVersion = pmm.Version
+		workdir := filepath.Join(t.TempDir(), "workdir")
 
-			// monitoring-pmm has no release that takes monitoring over yet
-			// (openeverest/monitoring-pmm#27), so plan is blocked whatever
-			// the server.
-			stdout, _, err := run(t, a, append(planArgs(t, workdir), "--json")...)
-			require.ErrorIs(t, err, report.ErrBlocked)
-			var got assess.Assessment
-			require.NoError(t, json.Unmarshal([]byte(stdout), &got))
-			assert.Equal(t, tc.version, got.PMMServers["everest/mig-pmm"].Version)
-			assert.Equal(t, tc.want, pmmCodes(got))
-			assert.NoFileExists(t, filepath.Join(workdir, planfile.LockFile))
-		})
-	}
+		stdout, stderr, err := run(t, a, planArgs(t, workdir)...)
+		require.NoError(t, err, stderr)
+		assert.NotContains(t, stdout, string(assess.PMMVersionUnknown), "the PMM server answered")
+		lock, _, err := planfile.ReadLock(workdir)
+		require.NoError(t, err)
+		i := slices.IndexFunc(lock.Extensions, func(l planfile.ChartLock) bool { return l.Extension == string(providers.PMM) })
+		require.GreaterOrEqual(t, i, 0, "the lock pins monitoring-pmm")
+		assert.Equal(t, "monitoring-pmm", lock.Extensions[i].Release)
+		assert.Equal(t, "0.1.2", lock.Extensions[i].Version)
+		p, _, err := planfile.ReadPlan(workdir)
+		require.NoError(t, err)
+		require.Len(t, p.MonitoringDestinations, 1, "switch creates the MonitoringDestination of mig-pmm")
+		for _, in := range p.Instances {
+			if in.GetName() != "mig-pxc" {
+				continue
+			}
+			dests, _, _ := unstructured.NestedSlice(in.Object, "spec", "monitoring", "destinations")
+			assert.Len(t, dests, 1, "the Instance of mig-pxc keeps its monitoring")
+		}
+	})
 }
 
 // TestPlanHoldsBackPostgreSQL runs plan without the pin of planArgs:

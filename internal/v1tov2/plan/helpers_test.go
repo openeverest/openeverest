@@ -122,7 +122,7 @@ func percona(t *testing.T, pmm bool) []release {
 		)},
 	}
 	if pmm {
-		out = append(out, release{providers.PMM, testChart(t, "monitoring-pmm", "0.1.0",
+		out = append(out, release{providers.PMM, testChart(t, "monitoring-pmm", "0.1.2",
 			"convert/monitoring/testdata/monitoringclass-pmm.yaml",
 		)})
 	}

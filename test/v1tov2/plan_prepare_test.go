@@ -242,14 +242,8 @@ func TestPlanPrepare(t *testing.T) {
 	coreArgs, coreDigest := coreChartArgs(ctx, t, t.TempDir())
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
-	var ignore []string
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
 	pins, pinned := planPins(ctx, t, tool)
-	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned, ignore)
+	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned)
 
 	if engines := unplannable(pins); len(engines) > 0 {
 		t.Run("plan blocked", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
@@ -313,10 +307,11 @@ func TestPlanPrepare(t *testing.T) {
 			}
 		}
 		checkActions(ctx, t, p.Actions)
+		checkMonitoringPlanned(t, lock, p)
 	})
 
 	t.Run("prepare interrupted", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
-		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:prepare/export")}, append([]string{"prepare"}, ignore...)...)
+		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:prepare/export")}, "prepare")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		assert.Equal(t, 137, res.ExitCode, res.String())
@@ -328,7 +323,7 @@ func TestPlanPrepare(t *testing.T) {
 
 	var prepared *state.Progress
 	t.Run("prepare resumed", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
-		res, err := tool.Run(ctx, append([]string{"prepare", "--break-lock", "--take-backups", "--backup-timeout", "20m"}, ignore...)...)
+		res, err := tool.Run(ctx, "prepare", "--break-lock", "--take-backups", "--backup-timeout", "20m")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())
@@ -344,7 +339,7 @@ func TestPlanPrepare(t *testing.T) {
 
 	t.Run("prepare again", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
 		require.NotNil(t, prepared)
-		res, err := tool.Run(ctx, append([]string{"prepare"}, ignore...)...)
+		res, err := tool.Run(ctx, "prepare")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())

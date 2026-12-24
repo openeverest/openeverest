@@ -94,12 +94,6 @@ func wantBlockers(chosen map[inventory.Engine]string) map[string][]assess.Code {
 		if _, ok := chosen[inventory.Engine(d.Engine)]; !ok {
 			want["engine "+string(d.Engine)] = []assess.Code{assess.NoProviderRelease}
 		}
-		// TODO(openeverest/monitoring-pmm#27): drop once a monitoring-pmm
-		// release built for the target core is out and the PMM floor
-		// admits it (D3).
-		if d.MonitoringConfig != "" {
-			want["database "+d.Key()] = []assess.Code{assess.NoMonitoringRelease}
-		}
 	}
 	return want
 }
@@ -151,6 +145,7 @@ func TestAssess(t *testing.T) {
 
 	t.Run("providers", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		checkProviders(t, a, wantChosen)
+		checkMonitoringChosen(t, a)
 		for _, e := range a.Engines {
 			issue, ok := wantHeldBack[e.Engine]
 			if !ok {
@@ -342,6 +337,24 @@ func checkProviders(t *testing.T, a *assess.Assessment, want map[inventory.Engin
 	for _, d := range a.Databases {
 		assert.Equal(t, chosen[d.Engine], d.Provider, "provider release of %s", d.Key())
 	}
+}
+
+// checkMonitoringChosen checks that, when databases are monitored, assess
+// chose a release of monitoring-pmm to take their monitoring over, at
+// wantMonitoring or newer, and none otherwise.
+func checkMonitoringChosen(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	i := slices.IndexFunc(a.Providers.Selections, func(s providers.Selection) bool { return s.Extension == providers.PMM })
+	if len(monitoredDatabases()) == 0 {
+		assert.Negative(t, i, "no database is monitored, yet assess chose a monitoring-pmm release")
+		return
+	}
+	require.GreaterOrEqual(t, i, 0, "databases are monitored, but assess chose no monitoring-pmm release")
+	chosen := a.Providers.Selections[i].Chosen
+	require.NotNil(t, chosen, "no release of monitoring-pmm takes monitoring over: %s", describeSelection(&a.Providers.Selections[i]))
+	got, err := semver.Parse(chosen.Version)
+	require.NoError(t, err)
+	assert.True(t, got.GTE(semver.MustParse(wantMonitoring)), "chose monitoring-pmm %s, older than %s", chosen.Version, wantMonitoring)
 }
 
 // checkBlockers checks that assess reported exactly the blockers of want,

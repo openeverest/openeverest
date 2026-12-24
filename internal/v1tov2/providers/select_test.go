@@ -36,8 +36,9 @@ import (
 //     provider-percona-xtradb-cluster 0.6.0 (PXC operator 1.20.0),
 //     provider-percona-server-mongodb 0.7.0 (PSMDB operator 1.24.0) and
 //     provider-percona-postgresql 0.8.0 (PostgreSQL operator 3.1.1). The others, and
-//     monitoring-pmm 0.1.0, predate the stamps. Tests that need other stamps
-//     set them on the index they load.
+//     monitoring-pmm 0.1.0, predate the stamps. monitoring-pmm 0.1.2, stamped
+//     for 2.0.0-alpha.2, is added from the index of 2026-12-24. Tests that
+//     need other stamps set them on the index they load.
 //   - testdata/charts holds the charts of the releases tests read, trimmed to
 //     what selection reads: Chart.yaml, the bundled operator chart's
 //     Chart.yaml and image values, and the version catalog.
@@ -800,31 +801,49 @@ func (noCharts) Chart(context.Context, string, string, string) (*chart.Chart, er
 func TestSelectMonitoring(t *testing.T) {
 	t.Parallel()
 
-	const pmmNeed = "monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring " +
-		"(https://github.com/openeverest/monitoring-pmm/issues/27)"
-
 	monitored := v117()
 	monitored.Engines[providers.PXC].Clusters[0].Monitored = true
+
+	t.Run("0.1.2", func(t *testing.T) {
+		t.Parallel()
+
+		res := selectFixture(t, monitored, providers.Options{Window: alpha2, Floors: providers.DefaultFloors()})
+		pmm := selection(t, res, providers.PMM)
+		assert.Equal(t, "monitoring-pmm", pmm.Name)
+		assert.Equal(t, &providers.Release{
+			Version:         "0.1.2",
+			Chart:           "oci://ghcr.io/openeverest/charts/monitoring-pmm",
+			Digest:          "sha256:8bae92e3561b21d44b3fac2faedd4e5f6c642dd3f5b2ebe325e698c5264afc1a",
+			ContractVersion: "2.0.0-alpha.2",
+		}, pmm.Chosen,
+		)
+		assert.Empty(t, pmm.Advice)
+
+		// 0.1.0, pinned, declares no contract, which no pin overrides.
+		res = selectFixture(t, monitored, providers.Options{
+			Window: alpha2, Floors: providers.DefaultFloors(), Pins: map[providers.Extension]string{providers.PMM: "0.1.0"},
+		})
+		pmm = selection(t, res, providers.PMM)
+		assert.Nil(t, pmm.Chosen)
+		require.Len(t, pmm.Candidates, 1)
+		assert.Equal(t, map[providers.Rule]string{
+			providers.RuleContract: "does not declare the OpenEverest it was built for: it predates contract stamping " +
+				"(https://github.com/openeverest/monitoring-pmm/pull/22)",
+		}, rejections(pmm.Candidates[0]),
+		)
+	})
 
 	t.Run("no release yet", func(t *testing.T) {
 		t.Parallel()
 
-		res := selectFixture(t, monitored, providers.Options{Window: alpha2})
+		idx := loadStamped(t, "monitoring-pmm", "", "0.1.2")
+		res := selectIndex(t, idx, monitored, providers.Options{Window: alpha2, Floors: providers.DefaultFloors()})
 		pmm := selection(t, res, providers.PMM)
 		assert.Nil(t, pmm.Chosen)
-		assert.Equal(t, "monitoring-pmm", pmm.Name)
-		assert.Equal(t, map[providers.Rule]string{
-			providers.RuleContract: "does not declare the OpenEverest it was built for: it predates contract stamping " +
-				"(https://github.com/openeverest/monitoring-pmm/pull/22)",
-			providers.RuleFloor: "no release has the fixes adoption needs yet: " + pmmNeed,
-		}, rejections(pmm.Candidates[0]),
-		)
 		assert.Equal(t, []string{
 			"Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract " +
 				"stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the " +
 				"OpenEverest it runs on.",
-			"No release of monitoring-pmm has the fixes adoption needs yet: " + pmmNeed + ". Wait for one, and for a " +
-				"version of this tool that accepts it.",
 		}, pmm.Advice,
 		)
 	})
@@ -832,19 +851,18 @@ func TestSelectMonitoring(t *testing.T) {
 	t.Run("rules 1 and 5 only", func(t *testing.T) {
 		t.Parallel()
 
-		idx := loadStamped(t, "monitoring-pmm", "2.0.0-alpha.2", "0.1.0")
 		inst := providers.Installation{V1Version: "1.17.1", Engines: map[providers.Extension]providers.Engine{
 			providers.PXC: monitored.Engines[providers.PXC],
 		}}
-		floors := providers.DefaultFloors()
-		floors[providers.PMM] = providers.Floor{Version: "0.1.0"}
-		res, err := providers.Select(t.Context(), inst, idx, noCharts{}, providers.Options{Window: alpha2, Floors: floors})
+		res, err := providers.Select(t.Context(), inst, loadIndex(t), noCharts{}, providers.Options{
+			Window: alpha2, Floors: providers.DefaultFloors(),
+		})
 		require.NoError(t, err)
 		pxc := selection(t, res, providers.PXC)
 		assert.Equal(t, "registry unreachable", pxc.Error, "a provider's chart is read")
 		pmm := selection(t, res, providers.PMM)
 		require.NotNil(t, pmm.Chosen, "monitoring-pmm's chart is not read")
-		assert.Equal(t, "0.1.0", pmm.Chosen.Version)
+		assert.Equal(t, "0.1.2", pmm.Chosen.Version)
 		assert.Equal(t, "oci://ghcr.io/openeverest/charts/monitoring-pmm", pmm.Chosen.Chart)
 	})
 }

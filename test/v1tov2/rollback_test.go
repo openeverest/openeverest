@@ -45,7 +45,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
@@ -184,8 +183,8 @@ func TestRollback(t *testing.T) {
 		// prepare ran with the core chart: plan again with one whose images
 		// don't exist, then prepare again for the lockfile.
 		broken := brokenCoreChart(ctx, t)
-		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins, migration.ignore)...)
-		run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+		run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan", "--core-chart", broken}, migration.pins)...)
+		run(ctx, t, tool, 0, nil, "prepare", "--yes")
 		res := runSwitch(ctx, t, tool, cli.ExitFailed, "", "--install-timeout", installTimeout)
 		assert.Contains(t, res.String(), ledger.StepInstallCore, "switch fails installing v2's core")
 	})
@@ -500,8 +499,6 @@ func run(ctx context.Context, t *testing.T, tool *framework.Tool, exit int, env 
 type migrationArgs struct {
 	// pins are the --provider arguments of plan.
 	pins []string
-	// ignore are the --ignore-blocker arguments of plan and prepare.
-	ignore []string
 }
 
 // migration are the arguments of the lane's plans and prepares, which
@@ -513,17 +510,11 @@ var migration migrationArgs
 // planFor returns the arguments that plan and prepare the migration of
 // the installation as the switch lanes do: PostgreSQL on the release
 // pinned below the adoption floor (wantPinned), until
-// provider-percona-postgresql#152, and the monitoring blocker ignored
-// with PMM. It first deletes the databases no provider release takes
-// over yet.
+// provider-percona-postgresql#152. It first deletes the databases no
+// provider release takes over yet.
 func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationArgs {
 	t.Helper()
 	var m migrationArgs
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		m.ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
 	var pins map[inventory.Engine]string
 	pins, m.pins = planPins(ctx, t, tool)
 	if engines := unplannable(pins); len(engines) > 0 {
@@ -537,8 +528,8 @@ func planFor(ctx context.Context, t *testing.T, tool *framework.Tool) migrationA
 func prepare(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
 	args, _ := coreChartArgs(ctx, t, t.TempDir())
-	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins, migration.ignore)...)
-	run(ctx, t, tool, 0, nil, append([]string{"prepare", "--yes"}, migration.ignore...)...)
+	run(ctx, t, tool, 0, nil, slices.Concat([]string{"plan"}, args, migration.pins)...)
+	run(ctx, t, tool, 0, nil, "prepare", "--yes")
 }
 
 // serverImage is the server's image repository in the core chart's
