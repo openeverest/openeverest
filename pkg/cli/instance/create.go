@@ -153,8 +153,11 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 
 	prov := provResp.JSON200
 
+	// A preset that pins no version is copied as it is: the runtime resolves
+	// the provider's default bundle and freezes it in status.version, and an
+	// instances:create-from-preset user may only send an exact copy.
 	resolvedVersion := opts.Version
-	if resolvedVersion == "" {
+	if resolvedVersion == "" && pr == nil {
 		resolvedVersion = defaultVersion(prov)
 	}
 
@@ -202,7 +205,7 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 		ic.reportDefaultPreset(dp, opts.Provider, resolvedTopology)
 		annotations = map[string]string{common.ClusterInstancePresetAnnotation: dp.name}
 		appliedPreset = dp.name
-		if opts.Version == "" && dp.version != "" {
+		if opts.Version == "" {
 			resolvedVersion = dp.version
 		}
 		presetSpecBase = dp.specMap
