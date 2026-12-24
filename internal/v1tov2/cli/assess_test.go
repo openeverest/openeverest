@@ -125,8 +125,8 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 	a.pmmVersion = func(context.Context, pmm.Server) (string, error) {
 		return "", errors.New("no PMM server in this test")
 	}
-	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (string, func(), error) {
-		return "", nil, errors.New("no port-forward in this test")
+	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (*tunnel, error) {
+		return nil, errors.New("no port-forward in this test")
 	}
 	a.resolves = func(context.Context, string) bool { return false }
 	a.restConfig = func(kube.Options) (*rest.Config, error) { return &rest.Config{}, nil }

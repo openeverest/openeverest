@@ -163,7 +163,7 @@ type app struct {
 	// pmmVersion asks a PMM server its version.
 	pmmVersion func(context.Context, pmm.Server) (string, error)
 	// portForward forwards a local port to a Service of the cluster.
-	portForward func(context.Context, *rest.Config, client.Reader, service) (string, func(), error)
+	portForward func(context.Context, *rest.Config, client.Reader, service) (*tunnel, error)
 	// resolves reports whether a host name resolves.
 	resolves func(context.Context, string) bool
 	// discover returns what discovers every API group of a cluster.
