@@ -167,6 +167,10 @@ func TestAssess(t *testing.T) {
 		checkBlockers(t, a, res, wantBlockers(wantChosen))
 	})
 
+	t.Run("buffer pool", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
+		checkBufferPool(t, a)
+	})
+
 	t.Run("PMM server", func(t *testing.T) { //nolint:paralleltest // subtests of one run of assess.
 		monitored := make(map[string]bool)
 		for _, d := range installation.Databases {
@@ -355,6 +359,35 @@ func checkMonitoringChosen(t *testing.T, a *assess.Assessment) {
 	got, err := semver.Parse(chosen.Version)
 	require.NoError(t, err)
 	assert.True(t, got.GTE(semver.MustParse(wantMonitoring)), "chose monitoring-pmm %s, older than %s", chosen.Version, wantMonitoring)
+}
+
+// checkBufferPool checks that assess reports, for every PXC database, the
+// buffer pool v1 gives it, which doesn't fit its 1G (Database.Object): a
+// BufferPoolExceedsMemory warning, or a NotAdmittedByProvider blocker if the
+// release chosen refuses it (openeverest/openeverest#4118). No release does
+// yet; one that did would also block the suite's migrations, until the
+// databases have the 2G it fits.
+func checkBufferPool(t *testing.T, a *assess.Assessment) {
+	t.Helper()
+	pxc := 0
+	for _, d := range a.Databases {
+		if d.Engine != inventory.EnginePXC {
+			continue
+		}
+		pxc++
+		want, other := assess.BufferPoolExceedsMemory, assess.NotAdmittedByProvider
+		if d.Provider != nil {
+			if _, refuses := providers.RefusesBufferPool(providers.DefaultBufferPoolRules(), providers.PXC, d.Provider.Version); refuses {
+				want, other = other, want
+			}
+		}
+		got := codes(d.Findings)
+		assert.Contains(t, got, want, "%s: v1's buffer pool doesn't fit its memory limit", d.Key())
+		assert.NotContains(t, got, other, d.Key())
+	}
+	if pxc == 0 {
+		t.Skip("no PXC database in this profile")
+	}
 }
 
 // checkBlockers checks that assess reported exactly the blockers of want,

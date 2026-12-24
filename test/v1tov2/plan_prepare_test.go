@@ -281,6 +281,13 @@ func TestPlanPrepare(t *testing.T) {
 				"plan warns of the pin of %s %s below the floor", e, pins[e],
 			)
 		}
+		for _, d := range installation.Databases {
+			if inventory.Engine(d.Engine) == inventory.EnginePXC {
+				assert.Contains(t, res.Stderr, fmt.Sprintf("Warning, %s (%s): ", d.Key(), assess.BufferPoolExceedsMemory),
+					"plan warns that v1's buffer pool of %s doesn't fit its memory limit", d.Key(),
+				)
+			}
+		}
 		for _, n := range s.Notes {
 			t.Logf("note: %s %s: %s", n.Object, n.Field, n.Message)
 		}

@@ -174,6 +174,13 @@ func TestPlan(t *testing.T) {
 	require.NoError(t, err, stderr)
 	assert.Contains(t, stdout, "OpenEverest v1 1.17.1 to v2 2.0.0-alpha.2")
 	assert.Contains(t, stdout, "Warning, engine postgresql (ProviderPinBelowFloor): ", "plan warns of the pin below the floor")
+	assert.Contains(t, stdout, "Warning, everest/mig-pxc (BufferPoolExceedsMemory): innodb_buffer_pool_size in its MySQL "+
+		"configuration is 1398838681 bytes (1.3GiB), v1's for a PXC cluster below 8G, which doesn't fit its memory limit of 1G.",
+		"plan warns of v1's buffer pool on a 1G PXC database (#4118)",
+	)
+	assert.Contains(t, stdout, "\n  Remedy: Before upgrading, in v1, raise the database's memory limit to at least 2G, ",
+		"plan gives the remedy of a warning",
+	)
 	assert.Contains(t, stdout, "everest/mig-pxc")
 	assert.Contains(t, stdout, "Next: everest-v1-to-v2 prepare")
 
