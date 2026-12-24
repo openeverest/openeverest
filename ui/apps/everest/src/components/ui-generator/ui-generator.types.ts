@@ -40,20 +40,37 @@ export type FieldParamsModeOverrides = Partial<
   Record<FormMode, FieldParamsModeOverride>
 >;
 
-// Group-level per-FormMode overrides. Unlike field `modes` (which hide via
-// `uiType: hidden`), groups use explicit `hidden` / `disabled` flags.
+type GroupModeFlagKind = 'boolean' | 'string';
+
+// Keeps each flag's kind as a literal so GroupModeOverride can be derived.
+const defineGroupModeFlags = <Flags extends Record<string, GroupModeFlagKind>>(
+  flags: Flags
+): Flags => flags;
+
+// Flags a group's `modes.<formMode>` may set, and whether each is a boolean or
+// a string. This table is the TS source of truth: GroupModeOverride and the
+// lint flag lists are derived from it.
+export const GROUP_MODE_FLAG_TYPES = defineGroupModeFlags({
+  hidden: 'boolean',
+  disabled: 'boolean',
+  description: 'string',
+});
+
+type GroupModeFlagValue<Kind extends GroupModeFlagKind> = Kind extends 'boolean'
+  ? boolean
+  : string;
+
+// One form mode's entry in a group's `modes`. Unlike field `modes` (which hide
+// via `uiType: hidden`), groups use explicit `hidden` / `disabled` flags.
 // `description` replaces the group's static description in that mode (e.g. to
 // explain why a disabled group is locked).
-export type GroupModeOverrides = Partial<
-  Record<
-    FormMode,
-    {
-      hidden?: boolean;
-      disabled?: boolean;
-      description?: string;
-    }
-  >
->;
+export type GroupModeOverride = {
+  [Flag in keyof typeof GROUP_MODE_FLAG_TYPES]?: GroupModeFlagValue<
+    (typeof GROUP_MODE_FLAG_TYPES)[Flag]
+  >;
+};
+
+export type GroupModeOverrides = Partial<Record<FormMode, GroupModeOverride>>;
 
 export type OpenAPIObjectProperties = {
   label?: string;

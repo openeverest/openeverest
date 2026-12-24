@@ -17,7 +17,7 @@ import {
   FieldType,
   FormMode,
   GroupType,
-  type GroupModeOverrides,
+  type GroupModeOverride,
   type TopologyUISchemas,
 } from '../../ui-generator.types';
 import { extractInstanceValues } from '../default-values/extract-instance-values';
@@ -26,8 +26,6 @@ import { mergeSectionEdit } from '../postprocess/merge-section-edit';
 import { postprocessSchemaData } from '../postprocess/postprocess-schema';
 import { preprocessSchema } from '../preprocess/preprocess-schema';
 import { buildZodSchema } from '../schema-builder';
-
-type GroupModeOverride = NonNullable<GroupModeOverrides[FormMode]>;
 
 const TOPOLOGY = 'replicaSet';
 const SECTION = 'advanced';

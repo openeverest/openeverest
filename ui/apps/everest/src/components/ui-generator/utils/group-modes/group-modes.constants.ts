@@ -12,18 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { FormMode } from '../../ui-generator.types';
+import { FormMode, GROUP_MODE_FLAG_TYPES } from '../../ui-generator.types';
 
 export const FORM_MODES: string[] = Object.values(FormMode);
 
+const flagsOfKind = (kind: 'boolean' | 'string'): string[] =>
+  Object.entries(GROUP_MODE_FLAG_TYPES)
+    .filter(([, flagKind]) => flagKind === kind)
+    .map(([flag]) => flag);
+
 // Boolean flags applyModeOverrides reads with a truthy check.
-export const GROUP_MODE_BOOL_FLAGS = ['hidden', 'disabled'];
+export const GROUP_MODE_BOOL_FLAGS = flagsOfKind('boolean');
 
 // String flags applyModeOverrides copies onto the group for the active mode.
-export const GROUP_MODE_STRING_FLAGS = ['description'];
+export const GROUP_MODE_STRING_FLAGS = flagsOfKind('string');
 
 // Every flag a group's mode may name (union of the above).
-export const GROUP_MODE_FLAGS = [
-  ...GROUP_MODE_BOOL_FLAGS,
-  ...GROUP_MODE_STRING_FLAGS,
-];
+export const GROUP_MODE_FLAGS = Object.keys(GROUP_MODE_FLAG_TYPES);
