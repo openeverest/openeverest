@@ -70,11 +70,6 @@ block the write. Objects the Instance names that are missing, or whose
 contents `ValidateReferences` rejects, come back as warnings and never block a
 write: they may be created after the Instance.
 
-It also serves a defaulting webhook at `reconciler.DefaultingPath`, which the
-chart registers as a `MutatingWebhookConfiguration` for Instances on create. It
-fills what the request leaves unset from the Provider's `defaultTopology` and
-the `defaults` of that topology's components, before `Validate` runs.
-
 Test `Validate` with `controller/validationtest`, which runs the same checks
 against the `provider-spec.yaml` your chart publishes, with Instance fixtures
 and no cluster.

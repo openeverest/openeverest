@@ -34,7 +34,7 @@ type ProviderSpec struct {
 	DefaultVersion string `json:"defaultVersion,omitempty"`
 
 	// DefaultTopology names the entry in Topologies that an Instance gets
-	// when it names none. Admission writes it into the Instance.
+	// when it names none.
 	// +optional
 	DefaultTopology string `json:"defaultTopology,omitempty"`
 
@@ -180,12 +180,8 @@ type Topology struct {
 
 type TopologyComponent struct {
 	Optional bool `json:"optional,omitempty"`
-
-	// Defaults fills the fields an Instance leaves unset for this component
-	// in this topology. Admission writes them into the Instance, and adds a
-	// non-optional component the Instance does not list.
-	// +optional
-	Defaults *ComponentDefaults `json:"defaults,omitempty"`
+	// TODO: Do we need defaults?
+	// Defaults map[string]interface{} `json:"defaults,omitempty"`
 
 	// SupportedFields declares which ComponentSpec fields this component
 	// honours in this topology, as an OpenAPI v3 schema over ComponentSpec's
@@ -201,18 +197,6 @@ type TopologyComponent struct {
 	// is accepted, which is the behaviour of providers that do not declare.
 	// +optional
 	SupportedFields *common.ParametersSchema `json:"supportedFields,omitempty"`
-}
-
-// ComponentDefaults holds the ComponentSpec fields a provider may default.
-// The rest are left out on purpose: version bundles resolve type, version
-// and image, and parametersSchema describes parameters.
-type ComponentDefaults struct {
-	// +optional
-	Replicas *int32 `json:"replicas,omitempty"`
-	// +optional
-	Storage *Storage `json:"storage,omitempty"`
-	// +optional
-	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 }
 
 // SecretDefinition describes a Secret type that a provider supports.

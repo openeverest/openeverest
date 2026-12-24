@@ -261,11 +261,6 @@ func newReconciler(ctx context.Context, p providerAdapter, opts ...ReconcilerOpt
 			client:   mgr.GetClient(),
 			decoder:  admission.NewDecoder(scheme),
 		}})
-		mgr.GetWebhookServer().Register(DefaultingPath, &webhook.Admission{Handler: &instanceDefaulting{
-			provider: p,
-			client:   mgr.GetClient(),
-			decoder:  admission.NewDecoder(scheme),
-		}})
 	}
 
 	// Setup field indexes if provider implements FieldIndexProvider

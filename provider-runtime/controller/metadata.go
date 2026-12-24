@@ -196,7 +196,6 @@ func EffectiveVersionBundleName(spec *v1alpha1.ProviderSpec, in *v1alpha1.Instan
 //   - All components referenced by topologies exist
 //   - All component versions referenced in version bundles exist in the catalog
 //   - Every defaultVersion names an existing entry
-//   - defaultTopology names an existing topology
 func ValidateProviderSpec(spec *v1alpha1.ProviderSpec) error {
 	// Check that component types referenced by components exist
 	for compName, comp := range spec.Components {
@@ -242,10 +241,6 @@ func ValidateProviderSpec(spec *v1alpha1.ProviderSpec) error {
 		if _, err := ResolveVersionBundle(spec, spec.DefaultVersion); err != nil {
 			return fmt.Errorf("defaultVersion: %w", err)
 		}
-	}
-
-	if _, ok := spec.Topologies[spec.DefaultTopology]; spec.DefaultTopology != "" && !ok {
-		return fmt.Errorf("defaultTopology: topology %q not found", spec.DefaultTopology)
 	}
 
 	for typeName, ct := range spec.ComponentTypes {

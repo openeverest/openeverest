@@ -46,25 +46,9 @@ type (
 	schemaEnvelope = struct {
 		OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"` //nolint:tagliatelle
 	}
-	componentDefaults = struct {
-		Replicas  *int32 `json:"replicas,omitempty"`
-		Resources *struct {
-			Claims *[]struct {
-				Name    string  `json:"name"`
-				Request *string `json:"request,omitempty"`
-			} `json:"claims,omitempty"`
-			Limits   *map[string]client.Provider_Spec_Topologies_Components_Defaults_Resources_Limits_AdditionalProperties   `json:"limits,omitempty"`
-			Requests *map[string]client.Provider_Spec_Topologies_Components_Defaults_Resources_Requests_AdditionalProperties `json:"requests,omitempty"`
-		} `json:"resources,omitempty"`
-		Storage *struct {
-			Size         *client.Provider_Spec_Topologies_Components_Defaults_Storage_Size `json:"size,omitempty"`
-			StorageClass *string                                                           `json:"storageClass,omitempty"`
-		} `json:"storage,omitempty"`
-	}
 	topologyComponent = struct {
-		Defaults        *componentDefaults `json:"defaults,omitempty"`
-		Optional        *bool              `json:"optional,omitempty"`
-		SupportedFields *schemaEnvelope    `json:"supportedFields,omitempty"`
+		Optional        *bool           `json:"optional,omitempty"`
+		SupportedFields *schemaEnvelope `json:"supportedFields,omitempty"`
 	}
 	topologySpec = struct {
 		Components       *map[string]topologyComponent `json:"components,omitempty"`
