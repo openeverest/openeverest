@@ -82,6 +82,16 @@ type presetListServer struct {
 	lists atomic.Int32
 }
 
+// unversionedPresetHandler serves a preset that pins no version.
+func unversionedPresetHandler(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"spec": {
+		"providerRef": {"name": "psmdb"},
+		"topology": {"type": "replicaset"},
+		"components": {"engine": {"replicas": 3, "storage": {"size": "25Gi"}}}
+	}}`))
+}
+
 func newPresetListServer(t *testing.T, listStatus int, list string) *presetListServer {
 	t.Helper()
 	s := &presetListServer{}
@@ -98,6 +108,8 @@ func newPresetListServer(t *testing.T, listStatus int, list string) *presetListS
 		_, _ = w.Write([]byte(list))
 	})
 	mux.HandleFunc("/v1/clusters/main/cluster-instance-presets/my-preset", okPresetHandler)
+	mux.HandleFunc("/v1/clusters/main/cluster-instance-presets/unversioned", unversionedPresetHandler)
+	mux.HandleFunc("/v1/clusters/main/namespaces/everest/instance-presets/unversioned", unversionedPresetHandler)
 	mux.HandleFunc("/v1/clusters/main/namespaces/", func(w http.ResponseWriter, r *http.Request) {
 		var err error
 		s.body, err = io.ReadAll(r.Body)
@@ -139,7 +151,6 @@ func TestRun_DefaultPreset_Payloads(t *testing.T) {
 				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-replicaset-small"}},
 				"spec": {
 					"providerRef": {"name": "psmdb"},
-					"version": "8.0",
 					"topology": {"type": "replicaset"},
 					"components": {"engine": {
 						"replicas": 3,
@@ -158,7 +169,6 @@ func TestRun_DefaultPreset_Payloads(t *testing.T) {
 				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-standalone-small"}},
 				"spec": {
 					"providerRef": {"name": "psmdb"},
-					"version": "8.0",
 					"topology": {"type": "standalone"},
 					"components": {"engine": {"replicas": 1, "storage": {"size": "10Gi"}}}
 				}
@@ -172,7 +182,6 @@ func TestRun_DefaultPreset_Payloads(t *testing.T) {
 				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-standalone-small"}},
 				"spec": {
 					"providerRef": {"name": "psmdb"},
-					"version": "8.0",
 					"topology": {"type": "standalone"},
 					"components": {"engine": {"replicas": 2, "storage": {"size": "10Gi"}}}
 				}
@@ -247,6 +256,57 @@ func TestRun_DefaultPreset_Payloads(t *testing.T) {
 						"storage": {"size": "100Gi"},
 						"resources": {"requests": {"memory": "8Gi"}, "limits": {"memory": "8Gi"}}
 					}}
+				}
+			}`,
+		},
+		{
+			desc: "a --clusterpreset that pins no version is sent without one",
+			opts: CreateOptions{ClusterPreset: "unversioned"},
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "unversioned"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"topology": {"type": "replicaset"},
+					"components": {"engine": {"replicas": 3, "storage": {"size": "25Gi"}}}
+				}
+			}`,
+		},
+		{
+			desc: "a --preset that pins no version is sent without one",
+			opts: CreateOptions{Preset: "unversioned"},
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/instance-preset": "unversioned"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"topology": {"type": "replicaset"},
+					"components": {"engine": {"replicas": 3, "storage": {"size": "25Gi"}}}
+				}
+			}`,
+		},
+		{
+			desc: "--version is written over a preset that pins none",
+			opts: CreateOptions{ClusterPreset: "unversioned", Version: "7.0"},
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "unversioned"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"version": "7.0",
+					"topology": {"type": "replicaset"},
+					"components": {"engine": {"replicas": 3, "storage": {"size": "25Gi"}}}
+				}
+			}`,
+		},
+		{
+			desc:       "--version is written over a default preset",
+			opts:       CreateOptions{Provider: "psmdb", Topology: "standalone", Version: "7.0"},
+			wantLookup: true,
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-standalone-small"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"version": "7.0",
+					"topology": {"type": "standalone"},
+					"components": {"engine": {"replicas": 1, "storage": {"size": "10Gi"}}}
 				}
 			}`,
 		},
