@@ -472,7 +472,7 @@ func TestSizingSummary(t *testing.T) {
 		spec map[string]any
 		want string
 	}{
-		{"no components", map[string]any{}, ""},
+		{"no components", make(map[string]any), ""},
 		{"component without sizing", map[string]any{componentsKey: map[string]any{
 			"engine": map[string]any{"version": "8.0"},
 		}}, ""},

@@ -79,12 +79,12 @@ func validateSizingFlags(opts CreateOptions) error {
 // on the engine. CPU and memory set requests and limits alike, so a request
 // can never exceed its limit.
 func sizingOverrides(opts CreateOptions) map[string]any {
-	engine := map[string]any{}
+	engine := make(map[string]any)
 	if opts.StorageSize != "" {
 		engine[storageKey] = map[string]any{sizeKey: opts.StorageSize}
 	}
-	requests := map[string]any{}
-	limits := map[string]any{}
+	requests := make(map[string]any)
+	limits := make(map[string]any)
 	if opts.CPU != "" {
 		requests[cpuKey] = opts.CPU
 		limits[cpuKey] = opts.CPU
@@ -199,7 +199,8 @@ func noDefaultPresetError(provider, topology string, available []client.ClusterI
 			names = append(names, name)
 		}
 		fmt.Fprintf(&b, "\navailable cluster instance presets for provider %q: %s; pick one with --clusterpreset",
-			provider, strings.Join(names, ", "))
+			provider, strings.Join(names, ", "),
+		)
 	}
 	b.WriteString("\n")
 	b.WriteString(sizingHint())
