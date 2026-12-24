@@ -12,192 +12,96 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import type { InternalAxiosRequestConfig } from 'axios';
+import { User, UserManager } from 'oidc-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beginAuthorizationSession } from 'api/session-token';
 import { POST_LOGIN_REDIRECT_KEY } from 'contexts/auth/auth.utils';
+import { Messages as LoginMessages } from 'pages/login/Login.messages';
+import router from 'router';
 import App from './App';
 
-const { mockUserManager, mockRefreshSession, mockApiPost } = vi.hoisted(() => ({
-  mockUserManager: {
-    events: {
-      addAccessTokenExpiring: vi.fn(),
-      removeAccessTokenExpiring: vi.fn(),
-    },
-    clearStaleState: vi.fn(),
-    removeUser: vi.fn(),
-    signinSilent: vi.fn(),
-    getUser: vi.fn(),
-  },
-  mockRefreshSession: vi.fn().mockResolvedValue(null),
-  mockApiPost: vi.fn().mockResolvedValue({
-    data: { access_token: 'everest-token' },
-  }),
-}));
+// The whole app renders here, which takes longer than the default second on a busy machine.
+const APP_TIMEOUT = { timeout: 10_000 };
 
-vi.mock('oidc-react', async (importOriginal) => ({
-  hasCodeInUrl: (await importOriginal<typeof import('oidc-react')>())
-    .hasCodeInUrl,
-  AuthProvider: ({
-    children,
-    onSignIn,
-  }: {
-    children: ReactNode;
-    onSignIn?: (user: { id_token: string }) => Promise<void>;
-  }) => (
-    <>
-      {children}
-      <button
-        onClick={() => void onSignIn?.({ id_token: 'idp-id-token' })}
-        type="button"
-      >
-        Complete SSO callback
-      </button>
-    </>
-  ),
-  useAuth: () => ({
-    signIn: vi.fn(),
-    userManager: mockUserManager,
-  }),
-}));
+const OIDC_USER_KEY = 'oidc.user:https://idp.example:everest-client';
 
-vi.mock('api/api', () => ({
-  api: { post: mockApiPost },
-  addApiErrorInterceptor: vi.fn(),
-  removeApiErrorInterceptor: vi.fn(),
-  addApiAuthInterceptor: vi.fn(),
-  removeApiAuthInterceptor: vi.fn(),
-}));
-
-vi.mock('api/session-token', () => ({
-  setAccessToken: vi.fn(),
-  commitSsoAccessToken: vi.fn(() => true),
-  getAccessToken: vi.fn(() => null),
-  getAuthToken: vi.fn(() => null),
-  getAuthorizationLifecycleVersion: vi.fn(() => 0),
-  getAuthorizationSessionGeneration: vi.fn(() => 0),
-  clearAuthorizationSession: vi.fn(),
-  subscribeAuthorizationSession: vi.fn(() => vi.fn()),
-  getAccessTokenExpiry: vi.fn(() => null),
-  clearAccessToken: vi.fn(),
-  refreshSession: mockRefreshSession,
-  setSsoTokenRefresher: vi.fn(),
-}));
-
-vi.mock('api/authorization-revision-sync', () => ({
-  startAuthorizationRevisionSync: vi.fn(),
-  stopAuthorizationRevisionSync: vi.fn(),
-  refreshAuthorizationRevisionSnapshot: vi.fn(),
-}));
-
-vi.mock('consts', () => ({
-  DEFAULT_CLUSTER_NAME: 'main',
-  EVEREST_JWT_ISSUER: 'everest',
-}));
-
-vi.mock('jwt-decode', () => ({
-  jwtDecode: () => ({ iss: 'everest', sub: 'admin:', exp: 9999999999 }),
-}));
-
-vi.mock('api/everestConfigs', () => ({
-  getEverestConfigs: vi.fn().mockResolvedValue({
-    oidcConfig: {
-      clientId: 'everest-client',
-      issuerURL: 'https://idp.example',
-      scopes: ['openid'],
-    },
-  }),
-}));
-
-vi.mock('@mui/x-date-pickers/LocalizationProvider', () => ({
-  LocalizationProvider: ({ children }: { children: ReactNode }) => (
-    <>{children}</>
-  ),
-}));
-
-vi.mock('@emotion/react', () => ({
-  CacheProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
-
-vi.mock('@percona/design', () => ({
-  ThemeContextProvider: ({ children }: { children: ReactNode }) => (
-    <>{children}</>
-  ),
-  everestThemeOptions: {},
-}));
-
-vi.mock('@percona/ui-lib', () => ({
-  NotistackMuiSnackbar: () => null,
-}));
-
-vi.mock('notistack', () => ({
-  SnackbarProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  enqueueSnackbar: vi.fn(),
-}));
-
-vi.mock('@tanstack/react-query', () => ({
-  QueryClient: class QueryClient {
-    getQueryCache = () => ({
-      subscribe: vi.fn(() => vi.fn()),
-      findAll: vi.fn(() => []),
-    });
-    invalidateQueries = vi.fn();
-    removeQueries = vi.fn();
-  },
-  QueryClientProvider: ({ children }: { children: ReactNode }) => (
-    <>{children}</>
-  ),
-}));
-
-vi.mock('@tanstack/react-query-devtools', () => ({
-  ReactQueryDevtools: () => null,
-}));
-
-vi.mock('react-router-dom', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-router-dom')>();
-  return { ...actual, RouterProvider: () => null };
+const { everestToken } = vi.hoisted(() => {
+  const claims = { iss: 'everest', sub: 'sso-user', exp: 9999999999 };
+  return { everestToken: `e30.${btoa(JSON.stringify(claims))}.signature` };
 });
 
-vi.mock('router', () => ({ default: {} }));
+// Only the network is faked, so the real session-token and oidc-react decide who owns the
+// callback page and whether the exchanged token is kept.
+vi.mock('axios', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('axios')>();
+  actual.default.defaults.adapter = async (
+    config: InternalAxiosRequestConfig
+  ) => {
+    const reply = (status: number, data: unknown) => {
+      const response = { status, data, statusText: '', headers: {}, config };
+      if (status >= 400) {
+        throw new actual.AxiosError('', '', config, {}, response);
+      }
+      return response;
+    };
 
-vi.mock('contexts/drawer/drawer.context', () => ({
-  DrawerContextProvider: ({ children }: { children: ReactNode }) => (
-    <>{children}</>
-  ),
-}));
+    if (config.url === '/settings') {
+      return reply(200, {
+        oidcConfig: {
+          clientId: 'everest-client',
+          issuerURL: 'https://idp.example',
+          scopes: ['openid'],
+        },
+      });
+    }
+    if (config.url === '/auth/token') {
+      const { subject_token: idToken } = JSON.parse(config.data);
+      // SSO sessions have no refresh token cookie, so the refresh grant fails.
+      if (idToken !== 'idp-id-token') {
+        return reply(400, {});
+      }
+      // Slower than the bootstrap's single request, as the real exchange is.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return reply(200, { access_token: everestToken });
+    }
+    return reply(404, {});
+  };
+  return actual;
+});
 
-vi.mock('contexts/upgrade-everest/upgrade-everest.provider', () => ({
-  default: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
+const oidcUser = new User({
+  id_token: 'idp-id-token',
+  access_token: 'idp-access-token',
+  token_type: 'Bearer',
+  profile: {
+    iss: 'https://idp.example',
+    sub: 'sso-user',
+    aud: 'everest-client',
+    exp: 9999999999,
+    iat: 0,
+  },
+  expires_at: 9999999999,
+});
 
-vi.mock('contexts/plugins', () => ({
-  PluginProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
+describe('App SSO callback page', { timeout: 15_000 }, () => {
+  let assignedHref: string | undefined;
 
-vi.mock('components/loading-page-skeleton/LoadingPageSkeleton', () => ({
-  default: () => null,
-}));
+  const openCallbackPage = async (search: string) => {
+    await router.navigate(`/login-callback${search}`);
+    render(<App />);
+  };
 
-describe('App SSO redirect callback', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     localStorage.clear();
     sessionStorage.clear();
-    window.history.replaceState({}, '', '/login-callback');
-  });
+    beginAuthorizationSession();
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-    localStorage.clear();
-    sessionStorage.clear();
-    window.history.replaceState({}, '', '/');
-  });
-
-  it('consumes and navigates to the deep link preserved by no-session bootstrap', async () => {
-    const pendingRedirect = '/settings/namespaces?probe=sso';
-    let assignedHref: string | undefined;
+    assignedHref = undefined;
     const browserLocation = new Proxy(window.location, {
-      set(target, property, value) {
+      get: (target, property) => Reflect.get(target, property, target),
+      set: (target, property, value) => {
         if (property === 'href') {
           assignedHref = String(value);
           return true;
@@ -205,32 +109,60 @@ describe('App SSO redirect callback', () => {
         return Reflect.set(target, property, value, target);
       },
     });
-    const locationSpy = vi
-      .spyOn(window, 'location', 'get')
-      .mockReturnValue(browserLocation);
+    vi.spyOn(window, 'location', 'get').mockReturnValue(browserLocation);
 
-    sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, pendingRedirect);
-
-    render(<App />);
-
-    await waitFor(() =>
-      expect(mockUserManager.removeUser).toHaveBeenCalledOnce()
+    vi.spyOn(UserManager.prototype, 'signinCallback').mockImplementation(
+      async function (this: UserManager) {
+        await this.storeUser(oidcUser);
+        return oidcUser;
+      }
     );
-    expect(sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)).toBe(
-      pendingRedirect
-    );
+  });
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Complete SSO callback' })
-    );
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
 
-    await waitFor(() => expect(assignedHref).toBe(pendingRedirect));
+  // Regression for #4032: the session bootstrap logged out during the exchange, so its result
+  // was dropped and every SSO login ended on /login.
+  it('keeps the exchanged token and opens the saved deep link', async () => {
+    const deepLink = '/settings/namespaces?probe=sso';
+    sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, deepLink);
+
+    await openCallbackPage('?code=abc&state=xyz');
+
+    await waitFor(() => expect(assignedHref).toBe(deepLink), APP_TIMEOUT);
+    expect(localStorage.getItem('everestToken')).toBe(everestToken);
     expect(sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)).toBeNull();
-    expect(mockApiPost).toHaveBeenCalledWith(
-      '/auth/token',
-      expect.objectContaining({ subject_token: 'idp-id-token' })
-    );
+  });
 
-    locationSpy.mockRestore();
+  it('returns to the login page after a reload interrupted the exchange', async () => {
+    sessionStorage.setItem(OIDC_USER_KEY, oidcUser.toStorageString());
+
+    await openCallbackPage('?code=abc&state=xyz');
+
+    await screen.findByText(LoginMessages.ssoLoginError, {}, APP_TIMEOUT);
+    expect(router.state.location.pathname).toBe('/login');
+    expect(sessionStorage.getItem(OIDC_USER_KEY)).toBeNull();
+  });
+
+  it('opens the app when a logged-in user goes back to the callback page', async () => {
+    sessionStorage.setItem(OIDC_USER_KEY, oidcUser.toStorageString());
+    localStorage.setItem('everestToken', everestToken);
+
+    await openCallbackPage('?code=abc&state=xyz');
+
+    await screen.findByTestId('user-appbar-button', {}, APP_TIMEOUT);
+    expect(router.state.location.pathname).not.toMatch(/^\/login/);
+    expect(localStorage.getItem('everestToken')).toBe(everestToken);
+  });
+
+  it('returns to the login page when the IdP denies access', async () => {
+    await openCallbackPage('?error=access_denied&state=xyz');
+
+    await screen.findByText(LoginMessages.ssoLoginError, {}, APP_TIMEOUT);
+    expect(router.state.location.pathname).toBe('/login');
   });
 });
