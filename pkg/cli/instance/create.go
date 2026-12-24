@@ -180,7 +180,7 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 	}
 	if sizing := sizingOverrides(opts); sizing != nil {
 		if specOverrides == nil {
-			specOverrides = map[string]any{}
+			specOverrides = make(map[string]any)
 		}
 		deepMerge(specOverrides, sizing)
 	}
