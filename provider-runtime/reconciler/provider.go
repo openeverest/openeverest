@@ -893,7 +893,7 @@ func (r *ProviderReconciler) observe(
 	status, lifecycleReason := stopAwareStatus(in, status)
 	p.reported(ctx, status, lifecycleReason)
 	p.state.labelled = sets.New(labelled...)
-	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.now))
+	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.state.storage, p.now))
 	p.podsObserved = true
 
 	// Collect per-storage backup observability data (e.g. the latest
