@@ -117,6 +117,9 @@ const findIgnoredOptions = ({
   ...getDeclaredBranches(validation, 'validation').flatMap(([at, branch]) =>
     branch.regex !== undefined ? [`${at}.regex`] : []
   ),
+  // The map is drawn as rows with Add/Remove, so group modes on the template
+  // would hide or lock the inputs without locking the map itself.
+  ...('modes' in itemTemplate ? ['itemTemplate.modes'] : []),
   ...Object.entries(itemTemplate.components).flatMap(([name, field]) =>
     findIgnoredRowOptions(name, field)
   ),

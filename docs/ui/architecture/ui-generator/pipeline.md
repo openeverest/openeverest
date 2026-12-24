@@ -47,19 +47,21 @@ flowchart TD
     toggleable rules below don't see it.
   - **`lintMapFields`** (`utils/map-field/lint-map-fields.ts`) — warns (dev-time) about what a
     rendered map field ignores or can't use: `regex` on the map, CEL, a `dataSource` or a
-    default / badge on a row's field, a `defaultValue` that isn't a map of strings (`getSchemaDefault` ignores it),
+    default / badge on a row's field, `modes` on `itemTemplate`, a `defaultValue` that isn't a map of strings (`getSchemaDefault` ignores it),
     limits no map meets.
   - **`lintGroupModes`** (`utils/group-modes/lint-group-modes.ts`) — warns (dev-time) about a
     group's `modes` that `applyModeOverrides` passes over silently: a mode that isn't a form mode
     (`restor`), a flag other than `hidden` / `disabled` (`readOnly`), and a flag that isn't a
     boolean (`hidden: "false"` is truthy and hides the group), and a `modes` or mode entry that
-    isn't an object (`restore: true`). It also checks the row a map
-    declares in `itemTemplate`.
+    isn't an object (`restore: true`). A map's `itemTemplate` is not linted as a group;
+    `modes` there are a map option `lintMapFields` reports.
   - **`toMapRow`** (`utils/map-field/map-row.ts`) — prepares a map's row from its `itemTemplate`
     into `_row`: the group as the schema writes it, each field named `Key` or `Value` until the
     schema says otherwise, minus what a row can't act on yet (`defaultValue`, `badge`,
-    `badgeToApi`, `celExpressions`, `dataSource`, component-level `modes`). A row field is the key or the value by its
-    `path` (`getRowFieldRole`), not by its name. `applyModeOverrides` reaches into `_row` too. A
+    `badgeToApi`, `celExpressions`, `dataSource`, component-level `modes` on a field, and
+    group `modes` on the template). A row field is the key or the value by its
+    `path` (`getRowFieldRole`), not by its name. `applyModeOverrides` applies field modes
+    into `_row` and ignores group modes on it. A
     form that skips preprocess gets the same row from `getMapRow`.
   - **`resolveToggleable`** (`utils/toggleable/toggleable.ts`) — sets
     `_toggleable: { switchName, childPaths }` on a `toggleable` group. The switch is
@@ -81,7 +83,8 @@ flowchart TD
   `_disabled` on the group and cascades `fieldParams.disabled` to every descendant field
   (including fields that omitted `fieldParams`) and `_disabled` on nested widgets (children cannot
   re-enable; a toggleable group's switch is disabled too; a map field's rows are disabled with the
-  map). A mode may also set `description`, which replaces the group's static description for that
+  map). Group `modes` on a map's `itemTemplate` are ignored. A mode may also set `description`,
+  which replaces the group's static description for that
   mode. `preprocessSchema` runs it last when given a `formMode`: the create wizard (`useSchema`)
   passes its mode, so defaults, validation, render and postprocess all see the same fields. The
   section edit modal calls it directly.
@@ -509,4 +512,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-15
+- Last updated: 2026-12-24

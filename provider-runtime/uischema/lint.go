@@ -107,6 +107,7 @@ func lintField(f field, droppedMaps map[string]bool) []finding {
 //	  regex: {pattern: "^a"}                   # -> validation.regex
 //	itemTemplate:
 //	  uiType: group
+//	  modes: {edit: {hidden: true}}            # -> itemTemplate.modes
 //	  components:
 //	    value:
 //	      uiType: text
@@ -122,6 +123,11 @@ func ignoredMapOptions(item map[string]any) []string {
 		}
 	}
 	itemTemplate, _ := item["itemTemplate"].(map[string]any)
+	// The map is drawn as rows with Add/Remove, so group modes on the template
+	// would hide or lock the inputs without locking the map itself.
+	if _, ok := itemTemplate["modes"]; ok {
+		ignored = append(ignored, "itemTemplate.modes")
+	}
 	components, _ := itemTemplate["components"].(map[string]any)
 	for _, name := range sortedKeys(components) {
 		rowField, _ := components[name].(map[string]any)

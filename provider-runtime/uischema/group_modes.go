@@ -49,8 +49,8 @@ func groupModeFlags() []string {
 // never reads and a flag of the wrong type (`hidden: "false"` is truthy and
 // hides the group) all pass silently, as does a `modes` or mode entry that
 // isn't a map; this reports each. Groups are the items
-// with `uiType` group or hidden holding `components`, and the row a map
-// declares in `itemTemplate`.
+// with `uiType` group or hidden holding `components`. A map's `itemTemplate`
+// is not one of them: group modes on it are a map option the UI ignores.
 //
 //	monitoring:
 //	  uiType: group
@@ -83,9 +83,10 @@ func findGroupModes(topology string, components map[string]any, parent []string)
 		if children, ok := item["components"].(map[string]any); ok {
 			issues = append(issues, findGroupModes(topology, children, keyPath)...)
 		}
+		// A map's row is not a group the form draws; `itemTemplate.modes` is a
+		// map option the UI ignores, reported by lintFields.
 		if row, ok := item["itemTemplate"].(map[string]any); ok {
 			rowPath := slices.Concat(keyPath, []string{"itemTemplate"})
-			issues = append(issues, checkGroupModes(topology, row, rowPath)...)
 			if children, ok := row["components"].(map[string]any); ok {
 				issues = append(issues, findGroupModes(topology, children, rowPath)...)
 			}

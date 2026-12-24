@@ -141,10 +141,17 @@ const applyModeToComponent = (
   }
 
   const component = applyModeToField(item, mode, forceDisabled);
-  // A map's row fields take their own fieldParams modes; a disabled map
-  // already disables every row.
+  // A map's row is not a group the form draws, so group `modes` on it are
+  // ignored; its fields still take their own fieldParams modes. A disabled
+  // map already disables every row.
   return isMapComponent(component) && component._row
-    ? { ...component, _row: applyModeToGroup(component._row, mode) }
+    ? {
+        ...component,
+        _row: {
+          ...component._row,
+          components: applyModeToComponents(component._row.components, mode),
+        },
+      }
     : component;
 };
 

@@ -137,7 +137,8 @@ every `groupType`, including `toggleable` (the switch is disabled when the group
 also locks nested widgets via `WidgetRendererProps.disabled`. `hidden` keeps instance values
 (passthrough) — it is not a value-driven if/else; see
 [Group-level modes](Readme.md#group-level-modes). Use `modes.<mode>.description` to explain a
-disabled lock at group level.
+disabled lock at group level. A [map field](components/map-field.md)'s `itemTemplate` does not
+take group `modes`; hide or disable the map field itself.
 
 ```yaml
 monitoring:

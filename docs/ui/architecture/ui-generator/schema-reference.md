@@ -98,11 +98,14 @@ flowchart TD
   in a `line` group or stacked; a typed value, more fields and nested groups are planned (🛠️). The
   fields are told apart by `path`, so their names are the schema's own. Preprocess prepares the row
   into `_row`, and it renders through the UI Generator, so a text field's params and rules apply,
-  transforms included, but for `defaultValue`, badges, CEL and `dataSource`, which the row drops.
-- **Ignored options are reported**: what a rendered map can't use (`regex` on the map, CEL,
-  a `dataSource` or a default / badge on a row's field, a `defaultValue` that isn't a map of strings, limits no
-  map meets) is ignored at runtime with a dev warning (`lintMapFields`), and the Go validator
-  reports `map-ignored-option` / `map-invalid-default` / `map-invalid-limits`.
+  transforms included, but for `defaultValue`, badges, CEL, `dataSource` and component-level
+  `modes`, which the row drops. Group `modes` on `itemTemplate` are dropped too: the map is drawn
+  as rows with Add/Remove, so hiding or locking it belongs on the map field.
+- **Ignored options are reported**: what a rendered map can't use (`regex` on the map, `modes` on
+  `itemTemplate`, CEL, a `dataSource`, component-level `modes` or a default / badge on a row's
+  field, a `defaultValue` that isn't a map of strings, limits no map meets) is ignored at runtime
+  with a dev warning (`lintMapFields`), and the Go validator reports `map-ignored-option` /
+  `map-invalid-default` / `map-invalid-limits`.
 - **Unique keys** are implied by the map and can't be switched off.
 - **Row locks** — the form tells the rows it opened with (a saved map's, a default's) from the
   rows the user added since: `MapField` marks an appended row in the form data
@@ -341,4 +344,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-15
+- Last updated: 2026-12-24

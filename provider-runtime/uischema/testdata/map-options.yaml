@@ -166,6 +166,28 @@ cases:
       - { rule: map-ignored-option, topology: replicaSet, field: advanced.limits }
       - { rule: map-ignored-option, topology: replicaSet, field: advanced.sizes }
 
+  - name: modes on itemTemplate are ignored; hide or disable the map itself
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              labels:
+                uiType: map
+                path: spec.labels
+                fieldParams: { label: Labels }
+                itemTemplate:
+                  uiType: group
+                  groupType: line
+                  modes:
+                    edit: { hidden: true }
+                    restore: { disabled: true }
+                  components:
+                    key: { uiType: text, path: key }
+                    value: { uiType: text, path: value }
+    issues:
+      - { rule: map-ignored-option, topology: replicaSet, field: advanced.labels }
+
   - name: a row's field is the same in every form mode, so it can't be hidden in one
     uiSchema:
       replicaSet:

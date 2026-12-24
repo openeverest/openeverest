@@ -177,7 +177,7 @@ cases:
       - { rule: group-modes-unknown-mode, topology: replicaSet, field: advanced.outer.inner }
       - { rule: group-modes-invalid-flag, topology: replicaSet, field: advanced.wrapper }
 
-  - name: the row a map declares is a group too
+  - name: a map's itemTemplate is not a group for modes
     uiSchema:
       replicaSet:
         sections:
@@ -196,7 +196,7 @@ cases:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value }
     issues:
-      - { rule: group-modes-unknown-flag, topology: replicaSet, field: advanced.labels.itemTemplate }
+      - { rule: map-ignored-option, topology: replicaSet, field: advanced.labels }
 
   - name: a field's modes are not a group's modes
     uiSchema:

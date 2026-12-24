@@ -273,7 +273,8 @@ dbName:
 
 Use a group's `modes` to hide or lock a whole section per form mode — without repeating the
 flag on every child. Applies to every group (no `groupType`, `line`, `bordered`, `accordion`,
-`toggleable`).
+`toggleable`). A [map field](components/map-field.md)'s `itemTemplate` is not one of those
+groups: `modes` there are ignored. Hide or disable the map field itself.
 
 | Flag          | Effect                                                                                                                                                           |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |

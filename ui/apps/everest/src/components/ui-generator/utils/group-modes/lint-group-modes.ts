@@ -30,8 +30,7 @@ export type GroupModesLintRule =
   | 'group-modes-invalid-flag';
 
 export interface GroupModesLintIssue {
-  // Section key followed by group keys, e.g. `advanced.monitoring`; a map's
-  // row ends with `itemTemplate`.
+  // Section key followed by group keys, e.g. `advanced.monitoring`.
   keyPath: string;
   rule: GroupModesLintRule;
   message: string;
@@ -121,12 +120,10 @@ const lintComponents = (
     return [
       ...(isGroupItem(item) ? lintModes(item, keyPath) : []),
       ...lintComponents(item.components, keyPath),
-      // The row a map declares is a group the mode overrides reach into.
+      // A map's row is not a group the form draws; `itemTemplate.modes` is a
+      // map option the UI ignores, reported by lintMapFields.
       ...(isPlainObject(item.itemTemplate)
-        ? [
-            ...lintModes(item.itemTemplate, rowKeyPath),
-            ...lintComponents(item.itemTemplate.components, rowKeyPath),
-          ]
+        ? lintComponents(item.itemTemplate.components, rowKeyPath)
         : []),
     ];
   });

@@ -535,4 +535,56 @@ describe('applyModeOverrides', () => {
       isComponentGroup(value) ? undefined : value.fieldParams?.disabled
     ).toBeUndefined();
   });
+
+  it('ignores group modes on a map itemTemplate, so the row stays a group', () => {
+    const labels: Component = {
+      uiType: FieldType.Map,
+      path: 'spec.labels',
+      fieldParams: { label: 'Labels' },
+      itemTemplate: {
+        ...keyValueRow(),
+        modes: {
+          [FormMode.Edit]: { hidden: true },
+          [FormMode.Restore]: { disabled: true },
+        },
+      },
+      _row: {
+        ...keyValueRow(),
+        modes: {
+          [FormMode.Edit]: { hidden: true },
+          [FormMode.Restore]: { disabled: true },
+        },
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { labels } },
+    };
+
+    const hidden = applyModeOverrides(sections, FormMode.Edit).advanced
+      .components.labels;
+    const disabled = applyModeOverrides(sections, FormMode.Restore).advanced
+      .components.labels;
+    if (
+      isComponentGroup(hidden) ||
+      !isMapComponent(hidden) ||
+      !hidden._row ||
+      isComponentGroup(disabled) ||
+      !isMapComponent(disabled) ||
+      !disabled._row
+    ) {
+      throw new Error('expected a map with a prepared row');
+    }
+
+    expect(hidden.uiType).toBe(FieldType.Map);
+    expect(hidden._row.uiType).toBe('group');
+    expect(disabled.fieldParams?.disabled).toBeUndefined();
+    expect(disabled._row._disabled).toBeUndefined();
+    const { key, value } = disabled._row.components;
+    expect(
+      isComponentGroup(key) ? undefined : key.fieldParams?.disabled
+    ).toBeUndefined();
+    expect(
+      isComponentGroup(value) ? undefined : value.fieldParams?.disabled
+    ).toBeUndefined();
+  });
 });

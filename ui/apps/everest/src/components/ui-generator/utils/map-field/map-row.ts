@@ -84,9 +84,11 @@ const withRowFields = (
   ),
 });
 
-// The row a map's item template declares, as the form draws it.
+// The row a map's item template declares, as the form draws it. Group `modes`
+// on the template are dropped: the map is not drawn as a group, so hiding or
+// locking it belongs on the map field itself.
 export const toMapRow = (itemTemplate: ComponentGroup): ComponentGroup =>
-  withRowFields(itemTemplate, toRowField);
+  withRowFields(without(itemTemplate, ['modes']), toRowField);
 
 // Preprocess sets `_row`; a form that skips it gets the row prepared here.
 export const getMapRow = (component: MapComponent): ComponentGroup =>
