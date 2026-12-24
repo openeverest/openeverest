@@ -123,13 +123,16 @@ func (b *component) unlimited() {
 }
 
 // resourcesFollowAbsence reports whether the provider treats a component's
-// resources: {} like unset resources, filling every unset value from its own
-// or from the engine's, rather than as no limits. The Provider doesn't
-// publish this class yet, so the conversion knows it for the providers it
-// converts for: the MongoDB provider's backup agent and hidden members follow
-// absence; every other component's resources are defaultable.
+// resources: {} like unset resources, filling every unset value from the
+// engine's, rather than as no limits. The Provider doesn't publish this class,
+// so the conversion knows it for the providers it converts for: only the
+// MongoDB provider's hidden members follow absence, and every other
+// component's resources are defaultable. The conversion never builds hidden
+// members, so that entry is there for completeness. The class isn't keyed by
+// provider release because it can't change between releases (spec 015,
+// §4.9, which provider-sdk's lint enforces).
 func (c *converter) resourcesFollowAbsence(component string) bool {
-	return c.db.Engine == inventory.EnginePSMDB && (component == componentBackupAgent || component == componentHidden)
+	return c.db.Engine == inventory.EnginePSMDB && component == componentHidden
 }
 
 // storage copies the size and class of the persistent volume claim pvc at

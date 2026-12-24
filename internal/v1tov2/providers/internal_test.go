@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chart"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 func TestCRVersionWindow(t *testing.T) {
@@ -405,6 +406,25 @@ func TestResourceMinimums(t *testing.T) {
 	m, ok = ResourceMinimums(PSMDB, "latest")
 	assert.True(t, ok, "a version that isn't SemVer gets the latest release's, as Admit does")
 	assert.Equal(t, "600m", m.CPU.String())
+}
+
+func TestMinimumRefusalsWithOptionalLimits(t *testing.T) {
+	t.Parallel()
+
+	q := func(s string) *resource.Quantity {
+		v := resource.MustParse(s)
+		return &v
+	}
+	required := Minimums{CPU: resource.MustParse("600m"), Memory: resource.MustParse("512M")}
+	optional := required
+	optional.LimitsOptional = true
+
+	assert.Equal(t, []Refusal{{Rule: AdmitCPU, Want: "600m"}, {Rule: AdmitMemory, Want: "512M"}}, minimumRefusals(required, Shape{}))
+	assert.Empty(t, minimumRefusals(optional, Shape{}), "no limits, which the release admits")
+	assert.Empty(t, minimumRefusals(optional, Shape{CPU: q("0"), Memory: q("0")}), "a zero limit is no limit")
+	assert.Equal(t, []Refusal{{Rule: AdmitMemory, Want: "512M"}}, minimumRefusals(optional, Shape{Memory: q("256M")}),
+		"a limit that is set is still checked",
+	)
 }
 
 func TestClusterProblemsOfUnknownValues(t *testing.T) {

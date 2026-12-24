@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // psmdbDefaultUsersSecret is the users Secret of the Percona Operator for
@@ -70,16 +71,9 @@ func (c *converter) convertPSMDB() error {
 		resources(backup, "spec.backup").
 		onlyCPUAndMemory().
 		image(str(backup, "image"), "spec.backup.image")
-	switch {
-	case agent.err != nil || agent.spec.Resources != nil:
-		if err := agent.done(); err != nil {
-			return err
-		}
-	case backup != nil:
-		c.changedf(c.crRef, "spec.backup.resources",
-			"the backup agent runs without CPU or memory limits, and provider %s gives it its default ones: components[backupAgent].resources follows absence, where {} means the same as unset, so the Instance can't keep none. Adopting changes them%s",
-			c.provider.Name, restartedBy(componentBackupAgent),
-		)
+	c.psmdbBackupAgentResources(agent, backup)
+	if err := agent.done(); err != nil {
+		return err
 	}
 
 	if err := c.psmdbTLS(); err != nil {
@@ -87,6 +81,34 @@ func (c *converter) convertPSMDB() error {
 	}
 	c.psmdbSecrets()
 	return c.checkPSMDBAdmission()
+}
+
+// psmdbBackupAgentResources gives a backup agent without CPU or memory
+// limits the ones v1 renders for it. v1 always renders them for an agent
+// that runs, so one without them has backups disabled, and runs no agent,
+// or was edited by hand.
+func (c *converter) psmdbBackupAgentResources(agent *component, backup map[string]any) {
+	if rr := agent.spec.Resources; agent.err != nil || (rr != nil && (len(rr.Limits) > 0 || len(rr.Requests) > 0)) {
+		return
+	}
+	agent.spec.Resources = v1BackupAgentResources()
+	if boolean(backup, "enabled") {
+		c.changedf(c.crRef, "spec.backup.resources",
+			"the backup agent runs without CPU or memory limits, and the Instance gives it the %s of CPU and %s of memory v1 renders for it: adopting changes them%s. "+
+				"An agent that needs more memory, for a large backup, is then killed: raise components[backupAgent].resources.limits.memory if it does",
+			agent.spec.Resources.Limits.Cpu(), agent.spec.Resources.Limits.Memory(), restartedBy(componentBackupAgent),
+		)
+	}
+}
+
+// v1BackupAgentResources are the resources v1 gives the backup agent
+// (everest-operator providers/psmdb/applier.go), which the provider declares
+// as its default too: limits only.
+func v1BackupAgentResources() *corev1.ResourceRequirements {
+	return &corev1.ResourceRequirements{Limits: corev1.ResourceList{
+		corev1.ResourceCPU:    resource.MustParse("300m"),
+		corev1.ResourceMemory: resource.MustParse("1G"),
+	}}
 }
 
 // psmdbReplsets checks that the provider renders the cluster's replica sets

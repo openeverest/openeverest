@@ -17,6 +17,7 @@ package instance
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -297,7 +298,9 @@ wal_level: logical
 // no resources, with the custom resource v1 renders for them: the v1
 // operator's own values where it has some, and no limits where it has none.
 // The Instance carries either explicitly, so no provider default, today's or
-// a later release's, applies to it.
+// a later release's, applies to it. The comparison with want is what pins {}:
+// the provider releases the fixtures come from render {} and unset alike, so
+// rendersLive only checks that adopting changes nothing today.
 func TestConvertWithoutV1Resources(t *testing.T) {
 	t.Parallel()
 
@@ -399,24 +402,144 @@ func TestConvertWithoutV1Resources(t *testing.T) {
 }
 
 // TestConvertBackupAgentWithoutResources converts a MongoDB cluster whose
-// backup agent runs without limits. The agent's resources follow absence, so
-// {} would mean the same as unset, the provider's own: the conversion leaves
-// the component out and reports the change instead of writing {}.
+// backup agent has no CPU or memory limits. Its resources are defaultable, so
+// the Instance carries the ones v1 renders for an agent, and the conversion
+// reports the change only when the agent runs.
 func TestConvertBackupAgentWithoutResources(t *testing.T) {
 	t.Parallel()
 
-	for _, value := range []any{nil, make(map[string]any), map[string]any{"limits": map[string]any{"ephemeral-storage": "1Gi"}}} {
-		in := exportedPSMDB.input(t)
-		set(in.Database.Percona.Object.Object, "spec.backup.resources", value)
-		res, err := Convert(in)
-		require.NoError(t, err)
+	const field = "PerconaServerMongoDB everest/mig-psmdb spec.backup.resources"
+	for _, tt := range []struct {
+		name      string
+		resources any
+		disabled  bool
+		changed   []string
+		dropped   []string
+	}{
+		{name: "unset", changed: []string{field}},
+		{name: "empty", resources: make(map[string]any), changed: []string{field}},
+		{
+			name:      "only a resource the provider doesn't set",
+			resources: map[string]any{"limits": map[string]any{"ephemeral-storage": "1Gi"}},
+			changed:   []string{field},
+			dropped:   []string{field + ".limits.ephemeral-storage"},
+		},
+		{name: "backups disabled, so no agent runs", disabled: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := exportedPSMDB.input(t)
+			set(in.Database.Percona.Object.Object, "spec.backup.resources", tt.resources)
+			if tt.disabled {
+				set(in.Database.Percona.Object.Object, "spec.backup.enabled", false)
+			}
+			res, err := Convert(in)
+			require.NoError(t, err)
 
-		assert.NotContains(t, res.Instance.Spec.Components, componentBackupAgent, "%v", value)
-		assert.Contains(t, noteFields(res.Changed), "PerconaServerMongoDB everest/mig-psmdb spec.backup.resources", "%v", value)
-		assertExplicitSizing(t, in, res.Instance.Spec)
-		admit(t, res.Instance, in.Provider)
-		rendersLive(t, in, res, "backup.resources")
+			agent := res.Instance.Spec.Components[componentBackupAgent]
+			assert.Equal(t, resources("300m", "1G", "", ""), agent.Resources)
+			assert.Equal(t, tt.changed, noteFields(res.Changed))
+			assert.Equal(t, tt.dropped, noteFields(res.Dropped))
+			assertExplicitSizing(t, in, res.Instance.Spec)
+			admit(t, res.Instance, in.Provider)
+			rendersLive(t, in, res, "backup.resources")
+		})
 	}
+}
+
+// TestConvertRaisesProxySQLMemory converts ProxySQL clusters below the 1G of
+// memory the PXC provider admits, which the Instance raises, checking the
+// limit or, without one, the request.
+func TestConvertRaisesProxySQLMemory(t *testing.T) {
+	t.Parallel()
+
+	const field = "PerconaXtraDBCluster team-a/pxc-sql spec.proxysql.resources"
+	list := func(cpu, memory string) map[string]any { return map[string]any{"cpu": cpu, "memory": memory} }
+	for _, tt := range []struct {
+		name      string
+		resources map[string]any
+		want      *corev1.ResourceRequirements
+		changed   string
+	}{
+		{
+			name:      "a limit below 1G",
+			resources: map[string]any{"limits": list("600m", "512M"), "requests": list("600m", "512M")},
+			want: &corev1.ResourceRequirements{
+				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("600m"), corev1.ResourceMemory: resource.MustParse("1G")},
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("600m"), corev1.ResourceMemory: resource.MustParse("512M")},
+			},
+			changed: field + ".limits.memory",
+		},
+		{
+			name:      "a request below 1G without a limit",
+			resources: map[string]any{"requests": list("100m", "256Mi")},
+			want:      &corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("1G")}},
+			changed:   field + ".requests.memory",
+		},
+		{
+			name:      "a limit of 1G and a smaller request",
+			resources: map[string]any{"limits": list("600m", "1G"), "requests": list("100m", "256Mi")},
+			want:      resources("600m", "1G", "100m", "256Mi"),
+		},
+		{name: "no CPU floor", resources: map[string]any{"limits": list("100m", "2G")}, want: resources("100m", "2G", "", "")},
+		{name: "no resources", resources: nil, want: &corev1.ResourceRequirements{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := proxySQLPXC.input(t)
+			set(in.Database.Percona.Object.Object, "spec.proxysql.resources", tt.resources)
+			res, err := Convert(in)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, res.Instance.Spec.Components[componentProxy].Resources)
+			var raised []string
+			for _, f := range noteFields(res.Changed) {
+				if strings.HasPrefix(f, field) {
+					raised = append(raised, f)
+				}
+			}
+			if tt.changed == "" {
+				assert.Empty(t, raised)
+				rendersLive(t, in, res)
+				return
+			}
+			assert.Equal(t, []string{tt.changed}, raised)
+			rendersLive(t, in, res, "proxysql.resources")
+		})
+	}
+}
+
+// TestConvertPostgreSQLRequestsEqualToLimits converts PostgreSQL clusters
+// whose requests equal their limits. The Instance leaves those requests out,
+// since the provider sets them to the limits, and keeps the others.
+func TestConvertPostgreSQLRequestsEqualToLimits(t *testing.T) {
+	t.Parallel()
+
+	in := tunedPG.input(t)
+	cr := in.Database.Percona.Object.Object
+	set(cr, "spec.instances[0].resources", map[string]any{
+		"limits":   map[string]any{"cpu": "2", "memory": "4G"},
+		"requests": map[string]any{"cpu": "1", "memory": "4G"},
+	})
+	set(cr, "spec.proxy.pgBouncer.resources", map[string]any{
+		"limits":   map[string]any{"cpu": "500m", "memory": "256M"},
+		"requests": map[string]any{"cpu": "500m", "memory": "256M"},
+	})
+	res, err := Convert(in)
+	require.NoError(t, err)
+
+	components := res.Instance.Spec.Components
+	engine := &corev1.ResourceRequirements{
+		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4G")},
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+	}
+	assert.Equal(t, engine, components[componentEngine].Resources)
+	assert.Equal(t, resources("500m", "256M", "", ""), components[componentProxy].Resources)
+	assert.NotContains(t, noteFields(res.Changed), "PerconaPGCluster team-c/pg-tuned spec.instances[0].resources.requests",
+		"the cluster sets every request",
+	)
+	assert.NotContains(t, noteFields(res.Changed), "PerconaPGCluster team-c/pg-tuned spec.proxy.pgBouncer.resources.requests")
+	rendersLive(t, in, res, "backups.pgbackrest.image")
 }
 
 // assertExplicitSizing asserts the Instance carries every sizing value
@@ -426,14 +549,19 @@ func TestConvertBackupAgentWithoutResources(t *testing.T) {
 // for a group that follows absence.
 func assertExplicitSizing(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
 	t.Helper()
-	c := &converter{db: in.Database}
-	assert.NotContains(t, spec.Components, componentHidden, "v1 has no hidden members")
+	// The components whose resources follow absence, by engine, pinned here
+	// rather than read from the code under test, and those without replicas.
+	followsAbsence := map[inventory.Engine][]string{inventory.EnginePSMDB: {"hidden"}}[in.Database.Engine]
+	withoutReplicas := []string{"backupAgent"}
+	assert.NotContains(t, spec.Components, "hidden", "v1 has no hidden members")
 	for name, component := range spec.Components {
-		if c.resourcesFollowAbsence(name) {
+		if slices.Contains(followsAbsence, name) {
 			assert.NotEqualf(t, &corev1.ResourceRequirements{}, component.Resources, "components[%s].resources follows absence: {} means unset", name)
 			continue
 		}
-		assert.NotNilf(t, component.Replicas, "components[%s].replicas", name)
+		if !slices.Contains(withoutReplicas, name) {
+			assert.NotNilf(t, component.Replicas, "components[%s].replicas", name)
+		}
 		assert.NotNilf(t, component.Resources, "components[%s].resources", name)
 	}
 	for _, name := range []string{componentEngine, componentConfigServer} {
