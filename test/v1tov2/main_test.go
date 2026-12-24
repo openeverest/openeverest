@@ -192,5 +192,5 @@ func newTool(t *testing.T) *framework.Tool {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatalf("create the work directory: %v", err)
 	}
-	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Index: cfg.Index}
+	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Index: cfg.Index, Charts: cfg.Charts}
 }

@@ -87,7 +87,7 @@ func migrationTool(t *testing.T) *framework.Tool {
 	t.Helper()
 	dir := filepath.Join(cfg.Artifacts, "workdirs", "migration")
 	require.NoError(t, os.MkdirAll(dir, 0o750))
-	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Timeout: adoptToolTimeout}
+	return &framework.Tool{Path: toolPath, Cluster: cluster, Workdir: dir, Args: cfg.ToolArgs, Index: cfg.Index, Charts: cfg.Charts, Timeout: adoptToolTimeout}
 }
 
 // adoptToolTimeout bounds a run of the tool that adopts every database:

@@ -76,13 +76,19 @@ type Config struct {
 	// is selected.
 	Lane string
 	// Index is the Plugin Hub index the tool reads, --index of the phases
-	// that take it. E2E_INDEX; empty reads the live index.
+	// that take it: assess, plan and run. E2E_INDEX; empty reads the live
+	// index.
 	Index string
+	// Charts is the directory of provider charts the tool reads, --charts
+	// of the phases that take --index. E2E_CHARTS; empty pulls them from
+	// their registry.
+	Charts string
 	// Tool is the everest-v1-to-v2 binary to test. E2E_TOOL; when empty, the
 	// suite builds it from the repository.
 	Tool string
-	// ToolArgs are arguments of every run of the tool, e.g. --provider pins
-	// or --index. E2E_TOOL_ARGS, space-separated.
+	// ToolArgs are arguments of every run of the tool, e.g. --release.
+	// E2E_TOOL_ARGS, space-separated. Not --index or --charts, which only
+	// some phases take: Index and Charts are those.
 	ToolArgs []string
 	// Artifacts is the directory the suite writes reports and the tool's
 	// work directories to. E2E_ARTIFACTS, by default a temporary directory.
@@ -105,6 +111,7 @@ func ConfigFromEnv() *Config {
 		PMM:             os.Getenv("E2E_PMM") != "0",
 		Lane:            os.Getenv("E2E_LANE"),
 		Index:           os.Getenv("E2E_INDEX"),
+		Charts:          os.Getenv("E2E_CHARTS"),
 		Tool:            os.Getenv("E2E_TOOL"),
 		ToolArgs:        strings.Fields(os.Getenv("E2E_TOOL_ARGS")),
 		Artifacts:       os.Getenv("E2E_ARTIFACTS"),

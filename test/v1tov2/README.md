@@ -37,9 +37,10 @@ Every run writes its artifacts under `E2E_ARTIFACTS` (by default a fresh directo
 | `E2E_PROFILE` | `full` | `full` or `smoke`, see below |
 | `E2E_PMM` | on | `0` leaves out PMM and monitoring |
 | `E2E_LANE` | `default` | Lane of scenarios to run, one of `framework.Lanes`; an unknown lane fails the run |
-| `E2E_INDEX` | live | Plugin Hub index of the phases that take `--index` (assess, plan) |
+| `E2E_INDEX` | live | Plugin Hub index of the phases that take `--index` (assess, plan, run), in every lane |
+| `E2E_CHARTS` | registry | Directory of provider charts, `<chart>-<version>.tgz` as `helm pull` saves them, of the phases that take `--charts` (assess, plan, run), in every lane |
 | `E2E_TOOL` | | `everest-v1-to-v2` binary to test; empty builds it from the checkout |
-| `E2E_TOOL_ARGS` | | Extra arguments of every tool command, space-separated |
+| `E2E_TOOL_ARGS` | | Extra arguments of every tool command, space-separated. Not `--index` or `--charts`, which other commands refuse: use `E2E_INDEX` and `E2E_CHARTS` |
 | `E2E_ARTIFACTS` | temp dir | Where the artifacts go |
 | `E2E_RUN` | | Tests to run, as `go test -run` (make variable) |
 | `E2E_TIMEOUT` | `110m` | `go test -timeout` (make variable) |
