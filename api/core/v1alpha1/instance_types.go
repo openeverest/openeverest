@@ -113,6 +113,12 @@ type InstanceSpec struct {
 	// +optional
 	Maintenance *MaintenanceSpec `json:"maintenance,omitempty"`
 
+	// Lifecycle controls whether the Instance runs. Stopping it keeps its
+	// data. It is accepted only when the referenced Provider declares
+	// .spec.lifecycle.stop.
+	// +optional
+	Lifecycle *InstanceLifecycleSpec `json:"lifecycle,omitempty"`
+
 	// UserSecretRef optionally seeds the engine's initial (bootstrap)
 	// credentials from a Secret in the same namespace, for providers whose
 	// engine supports setting initial credentials at creation time.
@@ -201,6 +207,36 @@ type MaintenanceSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +optional
 	Approved string `json:"approved,omitempty"`
+}
+
+// InstanceLifecycleRunPolicy is the desired operating state of an Instance.
+//
+// +kubebuilder:validation:Enum=Running;Stopped
+type InstanceLifecycleRunPolicy string
+
+const (
+	// InstanceLifecycleRunPolicyRunning asks the provider to run the Instance.
+	InstanceLifecycleRunPolicyRunning InstanceLifecycleRunPolicy = "Running"
+
+	// InstanceLifecycleRunPolicyStopped asks the provider to stop the
+	// Instance's compute while keeping its data.
+	InstanceLifecycleRunPolicyStopped InstanceLifecycleRunPolicy = "Stopped"
+)
+
+// InstanceLifecycleSpec controls the lifecycle of an Instance.
+type InstanceLifecycleSpec struct {
+	// RunPolicy controls whether the Instance is running. Omitted means
+	// Running. Stopped asks the provider to stop the Instance through the
+	// operator's own mechanism (e.g. spec.pause, hibernation), keeping
+	// volumes and data. An Instance cannot be created with runPolicy Stopped.
+	//
+	// While the Instance is stopped, and on the update that stops it, no
+	// other spec field may change except deletionPolicy. A single update may
+	// start the Instance and change its spec. Disruptive maintenance is held
+	// until the start converges, scheduled backups do not run, and operations
+	// that need a running Instance wait until it starts.
+	// +optional
+	RunPolicy InstanceLifecycleRunPolicy `json:"runPolicy,omitempty"`
 }
 
 // PendingMaintenanceAction is one disruptive action currently held awaiting
@@ -520,6 +556,12 @@ func (in *Instance) GetComponentsOfType(t string) map[string]ComponentSpec {
 	return result
 }
 
+// StopRequested reports whether spec.lifecycle asks for the Instance to stop.
+func (in *Instance) StopRequested() bool {
+	return in.Spec.Lifecycle != nil &&
+		in.Spec.Lifecycle.RunPolicy == InstanceLifecycleRunPolicyStopped
+}
+
 // GetTopologyType returns the topology type, or empty string if not specified.
 func (in *Instance) GetTopologyType() string {
 	if in.Spec.Topology == nil {
@@ -825,12 +867,18 @@ const (
 
 	// ConditionSynced is a check: False once the provider's Sync or Status
 	// call has failed continuously for a minute, True again on the first
-	// success.
+	// success. It is False at once with reason ResourceNotControlled when an
+	// object the provider applies exists and the Instance does not control it.
 	ConditionSynced = "Synced"
 
 	// ConditionEngineHealthy is a check: False while the provider reports a
 	// problem with the engine.
 	ConditionEngineHealthy = "EngineHealthy"
+
+	// ConditionStopped is True once the provider has stopped the engine as
+	// requested. False with reason Stopping or Starting records a lifecycle
+	// transition in progress; otherwise False with reason Running.
+	ConditionStopped = "Stopped"
 
 	// ConditionRestoring is an operation: True while a restore is running,
 	// including the seeding of a new Instance from a backup.
@@ -932,6 +980,19 @@ const (
 	// converging on its spec and no named operation is running.
 	ReasonApplyingChanges = "ApplyingChanges"
 
+	// ReasonStopping indicates the Instance is stopping its compute.
+	ReasonStopping = "Stopping"
+
+	// ReasonStarting indicates a stopped Instance is starting its compute.
+	ReasonStarting = "Starting"
+
+	// ReasonRunning indicates the lifecycle transition has completed.
+	ReasonRunning = "Running"
+
+	// ReasonRequested indicates the engine reached the requested stopped
+	// state.
+	ReasonRequested = "Requested"
+
 	// ReasonDeleting indicates the Instance is being deleted.
 	ReasonDeleting = "Deleting"
 
@@ -946,6 +1007,13 @@ const (
 	// ReasonReconcileError indicates the provider's Sync or Status call keeps
 	// failing.
 	ReasonReconcileError = "ReconcileError"
+
+	// ReasonResourceNotControlled indicates the provider's Sync stopped
+	// because an object it applies exists and the Instance is not its
+	// controller owner, such as a cluster of the same name created outside
+	// the Instance. The provider does not take it over; the message names the
+	// object. Synced is False with this reason at once.
+	ReasonResourceNotControlled = "ResourceNotControlled"
 
 	// ReasonProgressDeadlineExceeded indicates the Instance has been
 	// converging for longer than the progress deadline with no named
@@ -1082,6 +1150,10 @@ const (
 	// action's token (for actions auto-approved by autoApproveUpTo), or
 	// clear and re-set it.
 	ReasonRetriesExhausted = "RetriesExhausted"
+
+	// ReasonStopped indicates the Instance converged on its requested stopped
+	// state. It also indicates disruptive actions are held while it is stopped.
+	ReasonStopped = "Stopped"
 )
 
 // Reasons for the BackupConfigured condition set by the provider-runtime before
@@ -1178,6 +1250,12 @@ const (
 	// ReasonMonitoringIntegrationUnsupported indicates the provider
 	// implements no monitoring interface, so no destination can be served.
 	ReasonMonitoringIntegrationUnsupported = "MonitoringIntegrationUnsupported"
+
+	// ReasonMonitoringSourcesRejected indicates the API server rejected the
+	// monitoring sources the provider computed, typically because the
+	// provider's runtime and the installed Instance CRD disagree; the
+	// previously published sources, or none, are kept instead.
+	ReasonMonitoringSourcesRejected = "MonitoringSourcesRejected"
 )
 
 // Reasons for the MonitoringReady condition, besides ReasonMonitoringPending

@@ -40,17 +40,19 @@ func TestValidatePolicy(t *testing.T) {
 		{path: "./testdata/policy-6-bad.csv", wantErr: "unknown resource name 'non-existent-resource'"},
 		{path: "./testdata/policy-7-bad.csv", wantErr: "invalid policy line 'a, role:admin, instances, *, */*/*'"},
 		{path: "./testdata/policy-8-bad.csv", wantErr: "unknown action 'read*'"},
-		// The policy examples of spec 013 §4.9.
+		// The policy examples of spec 013 §4.9, which follow its rule that a
+		// namespace a user works in is one they may read.
 		{path: "./testdata/policy-9-good.csv"},
 	}
 
 	for _, tc := range testcases {
 		t.Run(tc.path, func(t *testing.T) {
 			t.Parallel()
-			dropped, err := ValidatePolicy(t.Context(), nil, tc.path)
+			validation, err := ValidatePolicy(t.Context(), nil, tc.path)
 			if tc.wantErr == "" {
 				require.NoError(t, err)
-				assert.Empty(t, dropped)
+				assert.Empty(t, validation.Dropped)
+				assert.Empty(t, validation.Warnings)
 				return
 			}
 			require.ErrorIs(t, err, errPolicySyntax)
@@ -114,8 +116,9 @@ func TestValidatePolicyDropsUnsatisfiable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policy.csv")
 	require.NoError(t, os.WriteFile(path, []byte(policy), 0o600))
 
-	dropped, err := ValidatePolicy(t.Context(), nil, path)
+	validation, err := ValidatePolicy(t.Context(), nil, path)
 	require.NoError(t, err)
+	dropped := validation.Dropped
 	assert.Equal(t, []DroppedRule{
 		{
 			Rule:   []string{"alice", "instances", "read", "prod/-*/*"},
@@ -584,4 +587,99 @@ func TestRBACName(t *testing.T) {
 	assert.Equal(t, "ns/", ObjectName("ns", ""))
 	assert.Equal(t, "/", ObjectName("", ""))
 	assert.Equal(t, "ns", ObjectName("ns"))
+}
+
+// TestValidatePolicyWarnsAboutUnreadNamespaces checks a rule in a namespace
+// is warned about when someone it applies to may not read the namespace:
+// the UI offers only the namespaces a user may read (spec 013 §4.6, §4.9).
+func TestValidatePolicyWarnsAboutUnreadNamespaces(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		policy []string
+		want   []PolicyWarning
+	}{
+		{
+			name:   "a namespace the subject may read",
+			policy: []string{"p, alice, namespaces, read, prod/dev", "p, alice, instances, *, prod/dev/*"},
+		},
+		{
+			name:   "a namespace a pattern covers",
+			policy: []string{"p, alice, namespaces, read, */team-*", "p, alice, instances, read, prod/team-a*/*"},
+		},
+		{
+			name:   "a wildcard on resources and actions",
+			policy: []string{"p, alice, *, *, prod/*", "p, alice, instances, *, prod/*/*"},
+		},
+		{
+			name:   "read through a role",
+			policy: []string{"p, role:ns, namespaces, read, prod/*", "p, alice, instances, read, prod/dev/db", "g, alice, role:ns"},
+		},
+		{
+			name:   "an unbound role, which no one holds",
+			policy: []string{"p, role:dev, instances, read, prod/dev/*", "g, role:other, role:dev"},
+		},
+		{
+			name:   "a rule on a cluster-scoped object needs no namespace",
+			policy: []string{"p, alice, providers, read, prod/*"},
+		},
+		{
+			name:   "no namespaces:read at all",
+			policy: []string{"p, alice, clusters, read, prod", "p, alice, instances, read, prod/default/my-db"},
+			want: []PolicyWarning{{
+				Rule:   []string{"alice", "instances", "read", "prod/default/my-db"},
+				Reason: "alice may not read namespace prod/default (namespaces:read), so the UI does not show it to them",
+			}},
+		},
+		{
+			name:   "a narrower namespaces:read than the rule's",
+			policy: []string{"p, alice, namespaces, read, prod/team-a", "p, alice, instances, read, prod/team-*/*"},
+			want: []PolicyWarning{{
+				Rule:   []string{"alice", "instances", "read", "prod/team-*/*"},
+				Reason: "alice may not read namespace prod/team-* (namespaces:read), so the UI does not show it to them",
+			}},
+		},
+		{
+			name:   "another cluster",
+			policy: []string{"p, alice, namespaces, read, staging/*", "p, alice, instances, read, prod/dev/*"},
+			want: []PolicyWarning{{
+				Rule:   []string{"alice", "instances", "read", "prod/dev/*"},
+				Reason: "alice may not read namespace prod/dev (namespaces:read), so the UI does not show it to them",
+			}},
+		},
+		{
+			name:   "namespaces:update is not read",
+			policy: []string{"p, alice, namespaces, update, prod/*", "p, alice, instances, read, prod/dev/*"},
+			want: []PolicyWarning{{
+				Rule:   []string{"alice", "instances", "read", "prod/dev/*"},
+				Reason: "alice may not read namespace prod/dev (namespaces:read), so the UI does not show it to them",
+			}},
+		},
+		{
+			name: "a role's rule names every group holding it without read",
+			policy: []string{
+				"p, role:dev, instances, *, prod/dev/*",
+				"p, role:ns, namespaces, read, prod/dev",
+				"g, dev-group, role:dev",
+				"g, ops-group, role:dev",
+				"g, ops-group, role:ns",
+				"g, qa-group, role:dev",
+			},
+			want: []PolicyWarning{{
+				Rule:   []string{"role:dev", "instances", "*", "prod/dev/*"},
+				Reason: "dev-group, qa-group may not read namespace prod/dev (namespaces:read), so the UI does not show it to them",
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "policy.csv")
+			require.NoError(t, os.WriteFile(path, []byte(strings.Join(tt.policy, "\n")), 0o600))
+			validation, err := ValidatePolicy(t.Context(), nil, path)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, validation.Warnings)
+		})
+	}
 }

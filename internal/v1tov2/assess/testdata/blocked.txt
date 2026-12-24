@@ -1,0 +1,53 @@
+OpenEverest v1 1.17.1: Helm release everest in everest-system, revision 2, deployed.
+DB namespaces: a-team, everest.
+
+ENGINE      OPERATOR        PROVIDER                               DATABASES  BLOCKERS  WARNINGS
+postgresql  3.1.0           provider-percona-postgresql 0.8.0      1          0         0
+psmdb       1.23.1          provider-percona-server-mongodb 0.7.0  1          0         0
+pxc         1.19.0, 1.20.0  none                                   2          2         0
+
+Provider releases, from the index ../providers/testdata/index.json, generated 2026-12-19T05:44:50Z, for OpenEverest contract versions 2.0.0-alpha.2 to 2.0.0-alpha.2:
+  postgresql  provider-percona-postgresql 0.8.0: the newest release, and it meets every rule.
+  psmdb       provider-percona-server-mongodb 0.7.0: the newest release, and it meets every rule.
+  pxc         none: no release meets every rule.
+  pmm         none: no release meets every rule.
+
+DATABASE           ENGINE      VERSION    CRVERSION  STATUS  PROVIDER                               BLOCKERS  WARNINGS
+a-team/mig-pxc     pxc         8.4.8-8.1  1.20.0     ready   none                                   0         0
+everest/mig-pg     postgresql  17.11.1-3  3.1.0      ready   provider-percona-postgresql 0.8.0      1         0
+everest/mig-psmdb  psmdb       7.0.43-23  1.23.1     paused  provider-percona-server-mongodb 0.7.0  2         0
+everest/mig-pxc    pxc         8.4.8-8.1  1.20.0     ready   none                                   2         2
+
+Installation:
+  blocker  DatabaseOutsideDBNamespaces: Namespace b-team has DatabaseClusters but isn't a DB namespace: it doesn't have the label app.kubernetes.io/managed-by=everest. The tool upgrades only the databases of the DB namespaces, and removing v1 would remove these: orders (pxc).
+           Remedy: v1 manages these databases if its operator's DB_NAMESPACES lists b-team. Make b-team a DB namespace, so that the tool upgrades them with the others: kubectl label namespace b-team app.kubernetes.io/managed-by=everest, then run assess again.
+  warning  UnusedAzureBackupStorage: BackupStorage everest/old-azure is Azure Blob Storage, which v2 doesn't support. No database uses it, so it isn't carried over to v2.
+           Remedy: Nothing to do. To keep backups in v2, use S3 storage there.
+
+Engine pxc:
+  blocker  OperatorVersionsDiffer: percona-xtradb-cluster-operator runs different minor versions in the DB namespaces: 1.19.0 in a-team, 1.20.0 in everest. v2 runs one operator per engine for the whole cluster.
+           Remedy: In v1, upgrade the operator in the namespaces that are behind, so that each DB namespace with databases of the engine runs the same minor version, then run assess again.
+  blocker  NoProviderRelease: No release of provider-percona-xtradb-cluster can take over the pxc databases. 0.6.0: bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team. 0.5.1 to 0.1.0 (8 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79); older than 0.6.0, the first release adoption works with.
+           Remedy: In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0. Then run assess again.
+
+Database everest/mig-pg:
+  blocker  DataImportInProgress: DataImportJob mig-pg-import-2 is in progress (Running).
+           Remedy: Wait until v1 is done with it, then run assess again. If it seems stuck, look into it in v1, from its status and the operator's logs.
+
+Database everest/mig-psmdb:
+  blocker  Paused: The database is paused.
+           Remedy: Resume it in v1 and wait until it is ready, then run assess again.
+  blocker  ResourcesBelowProviderMinimum: provider-percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M and a storage size of at least 1G; the database has a CPU limit of 500m.
+           Remedy: In v1, raise its CPU limit to at least 600m. Then run assess again.
+
+Database everest/mig-pxc:
+  blocker  AzureBackupStorage: The database writes to BackupStorage mig-azure, which is Azure Blob Storage, with its backup schedule daily. v2 doesn't support Azure Blob Storage.
+           Remedy: In v1, point the backup schedules and point-in-time recovery that write to it at S3 storage, or remove those schedules and turn point-in-time recovery off, then run assess again.
+  blocker  NoMonitoringRelease: The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/monitoring-pmm/pull/22); no release has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27).
+           Remedy: Wait for a release of monitoring-pmm built for OpenEverest 2.0.0-alpha.2: its releases predate contract stamping, which https://github.com/openeverest/monitoring-pmm/pull/22 adds, so none declares the OpenEverest it runs on. No release of monitoring-pmm has the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27). Wait for one, and for a version of this tool that accepts it. Or turn monitoring off for the database in v1, or pass --ignore-blocker=NoMonitoringRelease to plan and the phases after it to migrate the database without its monitoring. Then run assess again.
+  warning  AzureBackups: 1 backup of the database (mig-pxc-backup) is kept in BackupStorage mig-azure, which is Azure Blob Storage. v2 won't list it or restore from it. Its data stays in the Azure container mig-backups: the upgrade doesn't touch it.
+           Remedy: To have a backup that v2 can restore, take a new backup of the database to S3 storage in v1 before upgrading.
+  warning  PMMVersionUnknown: The database is monitored with MonitoringConfig mig-pmm, of PMM server https://pmm.example.com, but v1 didn't record the version of the PMM server, and the database's PMM client doesn't tell whether it is PMM 3: Secret everest-secrets-mig-pxc, of the client's credentials, doesn't exist.
+           Remedy: Make sure that the PMM server is PMM 3, which v2 requires, and that v1 can reach it.
+
+Result: the upgrade is blocked (8 blockers, 3 warnings).

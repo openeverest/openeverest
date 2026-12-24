@@ -20,21 +20,25 @@ import { MonitoringCard } from './monitoring-card';
 import { MONITORING_READY_CONDITION } from './monitoring-card.constants';
 import { ConditionStatus } from './monitoring-card.types';
 
-const mocks = vi.hoisted(() => ({ classes: { data: [{}] } }));
+const mocks = vi.hoisted(() => ({
+  classes: { data: [{}] },
+  operationReview: { canOpenForm: true },
+}));
 
 vi.mock('hooks/api/monitoring-classes', () => ({
   useMonitoringClassesForProvider: () => mocks.classes,
 }));
-vi.mock('hooks/rbac', () => {
-  const permissions = { canUpdate: true };
-  return { useRBACPermissions: () => permissions };
-});
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview: () => mocks.operationReview,
+}));
 
 // Tests may swap the classes response; put the default back so a test
 // added later does not inherit it.
 const initialClasses = mocks.classes;
+const initialOperationReview = mocks.operationReview;
 afterEach(() => {
   mocks.classes = initialClasses;
+  mocks.operationReview = initialOperationReview;
 });
 
 const condition = (
@@ -161,6 +165,16 @@ describe('MonitoringCard', () => {
     renderCard(monitoredInstance);
 
     expect(screen.getByTestId('monitoring-edit-button')).toBeInTheDocument();
+  });
+
+  it('hides the edit action when updating the instance is unavailable', () => {
+    mocks.operationReview = { canOpenForm: false };
+
+    renderCard(monitoredInstance);
+
+    expect(
+      screen.queryByTestId('monitoring-edit-button')
+    ).not.toBeInTheDocument();
   });
 
   it('is hidden when the provider has no monitoring and none is set', () => {

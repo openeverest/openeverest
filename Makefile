@@ -225,6 +225,31 @@ build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
 build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
 
+# everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
+# v2 in place. It is removed when v1 reaches end of life (#3923).
+V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everest-v1-to-v2'
+# Where build-v1-to-v2 writes the binary; release-v1-to-v2 sets it per platform.
+V1_TO_V2_BIN = $(LOCALBIN)/everest-v1-to-v2
+# The GOOS/GOARCH pairs release-v1-to-v2 builds, which the Release workflow
+# attaches to the GitHub release of every core release.
+V1_TO_V2_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+
+.PHONY: build-v1-to-v2
+build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
+build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
+	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
+	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/everest-v1-to-v2
+
+.PHONY: release-v1-to-v2
+release-v1-to-v2: ## Build everest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/everest-v1-to-v2-<os>-<arch>. (Use for building release only!)
+	@set -e; for platform in $(V1_TO_V2_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; \
+		$(MAKE) --no-print-directory build-v1-to-v2 GOOS=$$os GOARCH=$$arch \
+			V1_TO_V2_BIN="$(CWD)/dist/everest-v1-to-v2-$$os-$$arch"; \
+	done
+
 UI_DIR = $(CWD)/ui
 .PHONY: build-ui
 build-ui:
@@ -335,26 +360,72 @@ test-integration-backup: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image depl
 test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
 	chainsaw test --config test/integration/.monitoring.yaml test/integration/monitoring
 
+# The everest-v1-to-v2 e2e suite: installs OpenEverest v1 on a kind or k3d
+# cluster and upgrades it. Environment variables in test/v1tov2/README.md;
+# E2E_RUN selects tests, as go test -run; E2E_TIMEOUT bounds the run (CI sets
+# it below the job's timeout); E2E_GOFLAGS adds go test flags, such as -json.
+E2E_TIMEOUT ?= 110m
+.PHONY: test-v1-to-v2-e2e
+test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
+	go test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v $(E2E_GOFLAGS) $(if $(E2E_RUN),-run "$$E2E_RUN") ./test/v1tov2
+
+# Checks, against the live v1 releases and Plugin Hub index, that the newest
+# v1 release can be upgraded by the provider releases the tool would choose.
+.PHONY: test-v1-to-v2-drift
+test-v1-to-v2-drift: ## Check the newest v1 release against the live Hub index.
+	go test -tags drift -count=1 -v ./test/v1tov2/drift
+
 ##@ Deployment management
 
 DB_NAMESPACES = everest
+# Comma- or space-separated; the list form is for kubectl.
+comma := ,
+DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
+# Namespace, and Helm release name, of the dev install.
+EVEREST_NAMESPACE ?= everest-system
+DEV_CHART_MODULE = github.com/openeverest/helm-charts/charts/everest
+DEV_CHART_DIR ?= $(LOCALBIN)/dev-chart
+# Extra flags for `helm upgrade --install`, e.g. --set server.apiRequestsRateLimit=200.
+HELM_ARGS ?=
+
+.PHONY: dev-chart
+dev-chart: ## Copy the Helm chart pinned in go.mod to DEV_CHART_DIR and build its dependencies.
+	rm -rf "$(DEV_CHART_DIR)"
+	mkdir -p "$(DEV_CHART_DIR)"
+	cp -R "$$(go list -m -f '{{.Dir}}' $(DEV_CHART_MODULE))/." "$(DEV_CHART_DIR)/"
+	@# The module cache is read-only, and Go modules drop the chart's CRD symlinks.
+	chmod -R u+w "$(DEV_CHART_DIR)"
+	$(MAKE) -s -C "$(DEV_CHART_DIR)" link-crds > /dev/null
+	@# The pmm dependency comes from an HTTP repo, which Helm only resolves once added.
+	$(HELM) repo add percona https://percona.github.io/percona-helm-charts/
+	$(HELM) dependency build "$(DEV_CHART_DIR)"
+
+.PHONY: helm-install-dev
+helm-install-dev: dev-chart ## Install the dev chart and image into EVEREST_NAMESPACE, then create DB_NAMESPACES.
+	$(info Installing OpenEverest ($(IMG)) into namespace $(EVEREST_NAMESPACE) with Helm)
+	$(HELM) upgrade --install $(EVEREST_NAMESPACE) "$(DEV_CHART_DIR)" \
+	--namespace $(EVEREST_NAMESPACE) --create-namespace \
+	--set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
+	--set server.image.tag=$(IMAGE_TAG) \
+	--set versionMetadataURL=https://check-dev.percona.com \
+	--set telemetry=false \
+	--set upgrade.preflightChecks=false \
+	--set dbNamespace.enabled=false \
+	$(HELM_ARGS)
+	kubectl rollout status deployment/everest-server --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/everest-controller --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	@for ns in $(DB_NAMESPACE_LIST); do \
+		kubectl create namespace "$$ns" --dry-run=client -o yaml | kubectl apply -f -; \
+	done
+
+DEPLOY_HELM_ARGS = \
+	--set server.apiRequestsRateLimit=500 \
+	--set server.sessionRequestsRateLimit=200 \
+	--set server.initialAdminPassword=admin
+
 .PHONY: deploy
-deploy:  ## Deploy Everest to K8S cluster using Everest CLI.
-	$(info Deploying Everest ($(IMG)) into K8S cluster using everestctl)
-	"$(LOCALBIN)/everestctl" install -v \
-	--disable-telemetry \
-	--version=$(IMAGE_TAG) \
-	--version-metadata-url=https://check-dev.percona.com \
-	--operator.mongodb=true \
-	--operator.postgresql=true \
-	--operator.mysql=true \
-	--skip-wizard \
-	--namespaces $(DB_NAMESPACES) \
-	--helm.set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
-	--helm.set server.apiRequestsRateLimit=500 \
-	--helm.set server.sessionRequestsRateLimit=200 \
-	--helm.set versionMetadataURL=https://check-dev.percona.com \
-	--helm.set server.initialAdminPassword=admin
+deploy: ## Deploy OpenEverest to the K8S cluster with Helm, from the chart pinned in go.mod.
+	$(MAKE) helm-install-dev HELM_ARGS="$(DEPLOY_HELM_ARGS) $(HELM_ARGS)"
 	$(MAKE) expose
 
 # Test cluster runtime: k3d locally, kind on CI (containerized runners).
@@ -366,10 +437,13 @@ DEPLOY_ALL_DEPS += $(CLUSTER_PROVIDER)-upload-server-image deploy
 .PHONY: deploy-all
 deploy-all: $(DEPLOY_ALL_DEPS) ## Helper to build Everest and its dependencies and deploy to the $(CLUSTER_PROVIDER) test cluster.
 
-.PHONY: undeploy-cli
-undeploy: build-cli-debug ## Undeploy Everest from K8S cluster using Everest CLI.
-	$(info Uninstalling Everest from K8S cluster using everestctl)
-	"$(LOCALBIN)/everestctl" uninstall -y -f -v
+.PHONY: undeploy
+undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from EVEREST_NAMESPACE.
+	@# The database namespaces go first, while the controller still runs to
+	@# release its in-use finalizers; the chart's pre-delete hook refuses otherwise.
+	$(if $(strip $(DB_NAMESPACE_LIST)),kubectl delete namespace $(DB_NAMESPACE_LIST) --ignore-not-found --wait)
+	$(HELM) uninstall $(EVEREST_NAMESPACE) --namespace $(EVEREST_NAMESPACE) --ignore-not-found --wait
+	kubectl delete namespace $(EVEREST_NAMESPACE) --ignore-not-found
 
 .PHONY: add-shared-everest-namespace
 add-shared-everest-namespace: ## Add shared Everest namespace with all operators (usage: DB_NAMESPACES=everest make add-shared-everest-namespace).
@@ -417,7 +491,7 @@ kind-upload-pxc-provider-image:
 
 .PHONY: expose
 expose:
-	kubectl patch svc -n everest-system everest --type=merge \
+	kubectl patch svc -n $(EVEREST_NAMESPACE) everest --type=merge \
 	-p '{"spec": {"type": "NodePort", "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": 8080, "nodePort": 30080}]}}'
 
 .PHONY: k3d-cluster-up

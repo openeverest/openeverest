@@ -17,6 +17,7 @@ package server
 import (
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/labstack/echo/v4"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -62,18 +63,31 @@ func limitInFlightPerCaller(
 			release, ok := limiter.Acquire(inFlightKey(user))
 			if !ok {
 				metrics.throttled.WithLabelValues(operation).Inc()
-				c.Response().Header().Set("Retry-After", retryAfterSeconds)
-				return c.JSON(http.StatusTooManyRequests, apiErrorBody{
-					Message: "too many requests in flight; retry after " + retryAfterSeconds + "s",
-					Reason:  string(metav1.StatusReasonTooManyRequests),
-				})
+				return tooManyInFlight(c, retryAfterSeconds, "too many requests in flight; retry after "+retryAfterSeconds+"s")
 			}
-			// Deferred, so the slot is released however the handler ends: an
-			// error, a panic, or a client that went away.
-			defer release()
+			// Deferred, so the slot is released and the request counted however
+			// the handler ends: an error, a panic, or a client that went away.
+			metrics.inFlight.Inc()
+			start := time.Now()
+			defer func() {
+				metrics.reviewDuration.WithLabelValues(operation).Observe(time.Since(start).Seconds())
+				metrics.inFlight.Dec()
+				release()
+			}()
 			return next(c)
 		}
 	}
+}
+
+// tooManyInFlight answers 429 with message and a Retry-After of
+// retryAfter seconds to a request refused for its caller having too many in
+// flight.
+func tooManyInFlight(c echo.Context, retryAfter, message string) error {
+	c.Response().Header().Set("Retry-After", retryAfter)
+	return c.JSON(http.StatusTooManyRequests, apiErrorBody{
+		Message: message,
+		Reason:  string(metav1.StatusReasonTooManyRequests),
+	})
 }
 
 // inFlightKey is whose budget of requests in flight a request of user

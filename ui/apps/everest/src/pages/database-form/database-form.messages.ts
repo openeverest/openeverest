@@ -20,12 +20,15 @@ export const Messages = {
   previous: 'Previous',
   continue: 'Continue',
   createDatabase: 'Create',
-  editDatabase: 'Edit database',
+  editDatabase: 'Edit instance',
   cancel: 'Cancel',
+  authorization: {
+    title: 'The instance could not be created with your current access.',
+  },
   dialog: {
     title: 'Are you sure you want to cancel?',
     content:
-      'Cancelling will discard all your current changes to this database.',
+      'Cancelling will discard all your current changes to this instance.',
     reject: 'No',
     accept: 'Yes, cancel',
   },
@@ -34,8 +37,8 @@ export const Messages = {
       invalid: 'Invalid URL',
     },
     dbName: {
-      tooLong: errorMessages.tooLong('database'),
-      duplicate: errorMessages.duplicate('database'),
+      tooLong: errorMessages.tooLong('instance'),
+      duplicate: errorMessages.duplicate('instance'),
     },
     sharding: {
       invalid: 'Please fill in valid values for sharding',

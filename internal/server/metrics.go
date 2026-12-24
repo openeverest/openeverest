@@ -47,8 +47,8 @@ const (
 	unknownOperation = "unknown"
 )
 
-// apiMetrics are the API server's Prometheus metrics. Their labels are
-// bounded: never an object name or a user.
+// apiMetrics are the API server's Prometheus metrics, each of the replica
+// serving them. Their labels are bounded: never an object name or a user.
 type apiMetrics struct {
 	registry *prometheus.Registry
 	// denials counts the requests RBAC denied.
@@ -56,6 +56,14 @@ type apiMetrics struct {
 	// throttled counts the reviews and authorization dry runs refused for
 	// their caller having too many in flight.
 	throttled *prometheus.CounterVec
+	// eventStreamsThrottled counts the event streams refused for their
+	// caller holding too many open.
+	eventStreamsThrottled prometheus.Counter
+	// reviewDuration times the reviews and authorization dry runs the
+	// in-flight limit let through, and inFlight counts those in flight:
+	// what the limit is tuned from.
+	reviewDuration *prometheus.HistogramVec
+	inFlight       prometheus.Gauge
 }
 
 func newAPIMetrics() *apiMetrics {
@@ -63,7 +71,7 @@ func newAPIMetrics() *apiMetrics {
 		registry: prometheus.NewRegistry(),
 		denials: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
-				Name: "everest_rbac_denials_total",
+				Name: "openeverest_rbac_denials_total",
 				Help: "Requests the API denied for want of a permission, by the reason of a cause of the 403 " +
 					"(a request denied for several reasons counts once for each), the OpenAPI operation, " +
 					"what the client's own review answered before (Everest-Client-Precheck: allowed, conditional, " +
@@ -73,11 +81,35 @@ func newAPIMetrics() *apiMetrics {
 		),
 		throttled: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
-				Name: "everest_rbac_reviews_throttled_total",
+				Name: "openeverest_rbac_reviews_throttled_total",
 				Help: "Review requests and authorization dry runs (dryRun=Authorization) answered 429 because their caller " +
 					"had too many in flight, by OpenAPI operation.",
 			},
 			[]string{"operation"},
+		),
+		eventStreamsThrottled: prometheus.NewCounter(
+			prometheus.CounterOpts{
+				Name: "openeverest_event_streams_throttled_total",
+				Help: "Event streams (listEvents with watch=true) answered 429 because their caller " +
+					"held too many open on this replica.",
+			},
+		),
+		reviewDuration: prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Name: "openeverest_rbac_review_duration_seconds",
+				Help: "How long review requests and authorization dry runs (dryRun=Authorization) took, from when the " +
+					"per-user in-flight limit let them through until they were answered, by OpenAPI operation. " +
+					"A request answered 429 is counted by openeverest_rbac_reviews_throttled_total instead.",
+				Buckets: []float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+			},
+			[]string{"operation"},
+		),
+		inFlight: prometheus.NewGauge(
+			prometheus.GaugeOpts{
+				Name: "openeverest_rbac_reviews_in_flight",
+				Help: "Review requests and authorization dry runs (dryRun=Authorization) in flight on this API server " +
+					"replica, which the per-user in-flight limit (REVIEW_REQUESTS_IN_FLIGHT_PER_USER) let through.",
+			},
 		),
 	}
 	m.registry.MustRegister(
@@ -85,6 +117,9 @@ func newAPIMetrics() *apiMetrics {
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.denials,
 		m.throttled,
+		m.eventStreamsThrottled,
+		m.reviewDuration,
+		m.inFlight,
 	)
 	return m
 }

@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import {
   getMonitoringDestinationFn,
   getMonitoringDestinationsFn,
 } from 'api/monitoring-destinations';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import {
   MonitoringDestination,
@@ -49,18 +49,21 @@ export const useMonitoringDestinations = (
   >
 ) => {
   const cluster = useClusterName();
-  const { canRead } = useRBACPermissions(
-    'monitoring-destinations',
-    `${namespace}/*`
+  return useReviewedQuery<
+    MonitoringDestinationList,
+    unknown,
+    MonitoringDestination[]
+  >(
+    { operation: 'listMonitoringDestinations', params: { cluster, namespace } },
+    {
+      queryKey: getMonitoringDestinationsQueryKey(cluster, namespace),
+      queryFn: () => getMonitoringDestinationsFn(cluster, namespace),
+      select: ({ items = [] }) => items,
+      ...options,
+      enabled: (options?.enabled ?? true) && !!namespace,
+    },
+    { reviewEnabled: Boolean(namespace) }
   );
-
-  return useQuery<MonitoringDestinationList, unknown, MonitoringDestination[]>({
-    queryKey: getMonitoringDestinationsQueryKey(cluster, namespace),
-    queryFn: () => getMonitoringDestinationsFn(cluster, namespace),
-    select: ({ items = [] }) => items,
-    ...options,
-    enabled: (options?.enabled ?? true) && canRead && !!namespace,
-  });
 };
 
 // The destinations of each namespace, refreshed to follow their status.
@@ -85,11 +88,17 @@ export const useMonitoringDestination = (
   options?: PerconaQueryOptions<MonitoringDestination>
 ) => {
   const cluster = useClusterName();
-
-  return useQuery<MonitoringDestination>({
-    queryKey: getMonitoringDestinationQueryKey(cluster, namespace, name),
-    queryFn: () => getMonitoringDestinationFn(cluster, namespace, name),
-    ...options,
-    enabled: (options?.enabled ?? true) && !!namespace && !!name,
-  });
+  return useReviewedQuery<MonitoringDestination>(
+    {
+      operation: 'getMonitoringDestination',
+      params: { cluster, namespace, name },
+    },
+    {
+      queryKey: getMonitoringDestinationQueryKey(cluster, namespace, name),
+      queryFn: () => getMonitoringDestinationFn(cluster, namespace, name),
+      ...options,
+      enabled: (options?.enabled ?? true) && !!namespace && !!name,
+    },
+    { reviewEnabled: Boolean(namespace && name) }
+  );
 };

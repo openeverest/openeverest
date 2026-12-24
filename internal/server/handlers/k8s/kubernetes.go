@@ -20,23 +20,9 @@ import (
 	"errors"
 
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
-
-func (h *k8sHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissions, error) {
-	cm, err := h.kubeConnector.GetConfigMap(ctx, types.NamespacedName{Namespace: h.kubeConnector.Namespace(), Name: common.EverestRBACConfigMapName})
-	if err != nil {
-		return nil, errors.Join(err, errors.New("could not get Everest RBAC ConfigMap"))
-	}
-	enabled := rbac.IsEnabled(cm)
-	return &api.UserPermissions{
-		Enabled: enabled,
-	}, nil
-}
 
 func (h *k8sHandler) GetSettings(ctx context.Context) (*api.Settings, error) {
 	settings, err := h.kubeConnector.GetEverestSettings(ctx)
@@ -68,4 +54,10 @@ func (h *k8sHandler) CreateSelfAccessReview(_ context.Context, review *api.SelfA
 // help is configurable.
 func (h *k8sHandler) GetWhoAmI(_ context.Context) (*api.WhoAmI, error) {
 	return &api.WhoAmI{}, nil
+}
+
+// GetAuthorizationRevision reads nothing: the RBAC handler, which holds
+// the policy, adds the revision, so the answer never depends on a cluster.
+func (h *k8sHandler) GetAuthorizationRevision(_ context.Context) (*api.AuthorizationRevision, error) {
+	return &api.AuthorizationRevision{}, nil
 }

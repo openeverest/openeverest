@@ -22,10 +22,12 @@ import (
 	"strings"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
@@ -47,9 +49,15 @@ import (
 // A review that is allowed while the handler denies is consistent when the
 // handler's causes are all on parts of the body the review does not name,
 // such as a monitoring destination a picker offers, or the edits of a
-// preset copy the review answers conditional. Calls that fail other than
-// by a denial, lists, and items a review does not answer yet (a preset
-// copy seeding from a backup without its instance) are not compared.
+// preset copy the review answers conditional. A call that creates an exact
+// copy of the preset its item names has no such parts: the review asks
+// about that very body, so the handler denies it exactly when the review
+// does (openeverest#3890). The one difference allowed is a review denied
+// because the caller may not read the preset, or it does not exist: such a
+// caller could not have built the copy, and the request, which reads no
+// preset on the create path, may allow it. Calls that fail other than by a
+// denial, lists, and items a review does not answer yet (one seeding from
+// a backup without its instance) are not compared.
 //
 // The call is also one object of every scope that contains it, so each
 // scope question it answers is compared too (compareScope): the item with
@@ -61,9 +69,9 @@ import (
 // The reviewer has no handler to fetch through, only the presets the
 // test's next answers, so every comparison also shows the review read
 // nothing else. A copy of a preset is asked about with the preset the
-// request names, and, for a data source from a backup, with the instance
-// the backup was taken from as sourceInstance, as a client names it from
-// the backup it renders.
+// request names, and a data source from a backup with the instance the
+// backup was taken from as sourceInstance, as a client names it from the
+// backup it renders.
 //
 // TODO(openeverest#3818): also compare with the outcome of the same
 // request with dryRun=Authorization.
@@ -90,7 +98,7 @@ func (r *replayHandler) compareReview(c *replayCall, err error) {
 		}
 	}
 	next := r.shadow().next
-	if bound["clusterInstancePreset"] != "" && bound["sourceBackup"] != "" && bound["sourceInstance"] == "" {
+	if bound["sourceBackup"] != "" && bound["sourceInstance"] == "" && answers(next, "GetBackup") {
 		if backup, err := next.GetBackup(c.ctx, c.cluster, bound["namespace"], bound["sourceBackup"]); err == nil && backup.Spec.Origin.InstanceRef != nil {
 			bound["sourceInstance"] = backup.Spec.Origin.InstanceRef.Name
 		}
@@ -101,14 +109,16 @@ func (r *replayHandler) compareReview(c *replayCall, err error) {
 		r.compareAbsentOwner(c, rev, bound, *got.answer.Scope, err)
 		return
 	}
-	if r.compareDecision(c, bound, got, err) {
+	if r.compareDecision(c, bound, got, err, copyField(c, bound, next)) {
 		r.compareScopes(c, rev, bound, got, err)
 	}
 }
 
 // compareDecision compares the decision got of the bound item with the
-// handler's answer err. It reports whether the review decided the item.
-func (r *replayHandler) compareDecision(c *replayCall, bound map[string]string, got reviewResult, err error) bool {
+// handler's answer err. copied is the field naming the preset the call
+// creates an exact copy of, or empty. It reports whether the review
+// decided the item.
+func (r *replayHandler) compareDecision(c *replayCall, bound map[string]string, got reviewResult, err error, copied string) bool {
 	r.t.Helper()
 	answer := got.answer
 	handlerDenied := errors.Is(err, ErrInsufficientPermissions)
@@ -128,16 +138,25 @@ func (r *replayHandler) compareDecision(c *replayCall, bound map[string]string, 
 	// body triggers too.
 	reported := append(handlerCauses(answer.Reasons), got.unmet...)
 
-	if reviewDenied {
+	// A denial about the preset a copy names: one the caller may not read,
+	// or that does not exist.
+	aboutPreset := func(c handlers.Cause) bool { return copied != "" && c.Field == copied }
+	if reviewDenied && !slices.ContainsFunc(handlerCauses(answer.Reasons), aboutPreset) {
 		assert.True(r.t, handlerDenied, "review %s %v: the review denies %v; the handler allows", c.op.ID, bound, handlerCauses(answer.Reasons))
+	}
+	if copied != "" && handlerDenied {
+		assert.True(r.t, reviewDenied, "review %s %v: the handler denies an exact copy of the preset %v; the review answers %s", c.op.ID, bound, handlerCausesOf, *answer.Decision)
 	}
 	if hidden {
 		assert.True(r.t, reviewDenied, "review %s %v: the handler hides the object; the review answers %s", c.op.ID, bound, *answer.Decision)
 	}
 	if reviewDenied && handlerDenied && !hidden {
 		for _, reason := range handlerCauses(answer.Reasons) {
+			if aboutPreset(reason) {
+				continue
+			}
 			assert.True(
-				r.t, slices.ContainsFunc(handlerCausesOf, sameGrant(reason)),
+				r.t, slices.ContainsFunc(handlerCausesOf, sameGrant(reason)) || slices.ContainsFunc(handlerCausesOf, withholds(reason)),
 				"review %s %v: the review names %v, which the handler does not: %v", c.op.ID, bound, reason, handlerCausesOf,
 			)
 		}
@@ -168,6 +187,21 @@ func sameGrant(want handlers.Cause) func(handlers.Cause) bool {
 				c.Required[0].Resource == want.Required[0].Resource && c.Required[0].Action == want.Required[0].Action
 		}
 		return slices.Equal(c.Required, want.Required)
+	}
+}
+
+// withholds returns whether a cause denies the grant want names on an
+// object the handler read rather than was given, so names no object: the
+// backup of a data source, answered not found or not permitted, or the
+// instance that backup was taken from. A review names that object, as the
+// client gives it as a param (sourceInstance).
+func withholds(want handlers.Cause) func(handlers.Cause) bool {
+	return func(c handlers.Cause) bool {
+		if len(c.Required) > 0 || len(want.Required) != 1 || want.Field == "" || !strings.HasPrefix(c.Field, want.Field) {
+			return false
+		}
+		grant := want.Required[0].Resource + ":" + want.Required[0].Action
+		return c.Reason == handlers.ReasonNotFoundOrDenied || strings.Contains(c.Message, grant)
 	}
 }
 
@@ -299,7 +333,8 @@ func renderCheck(template string, params, absent map[string]string) string {
 }
 
 // presetsByName lists the preset a review item names, as the test's next
-// answers when it is got by name.
+// answers when it is got by name. It lists nothing else: a create mode,
+// which needs every preset of a cluster, is left out, as when a list fails.
 type presetsByName struct {
 	next   handlers.Handler
 	params map[string]string
@@ -307,6 +342,9 @@ type presetsByName struct {
 
 func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespace, _ string) (*corev1alpha1.InstancePresetList, error) {
 	name := p.params["instancePreset"]
+	if name == "" {
+		return nil, errOnlyNamedPresets
+	}
 	preset, err := p.next.GetInstancePreset(ctx, cluster, namespace, name)
 	if err != nil {
 		return nil, err
@@ -319,6 +357,9 @@ func (p presetsByName) ListInstancePresets(ctx context.Context, cluster, namespa
 
 func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, _ string) (*corev1alpha1.ClusterInstancePresetList, error) {
 	name := p.params["clusterInstancePreset"]
+	if name == "" {
+		return nil, errOnlyNamedPresets
+	}
 	preset, err := p.next.GetClusterInstancePreset(ctx, cluster, name)
 	if err != nil {
 		return nil, err
@@ -326,4 +367,56 @@ func (p presetsByName) ListClusterInstancePresets(ctx context.Context, cluster, 
 	item := *preset.DeepCopy()
 	item.SetName(name)
 	return &corev1alpha1.ClusterInstancePresetList{Items: []corev1alpha1.ClusterInstancePreset{item}}, nil
+}
+
+// errOnlyNamedPresets is the error of a list presetsByName can't answer.
+var errOnlyNamedPresets = errors.New("the replay harness lists only the preset an item names")
+
+// answers reports whether next answers method: a mock answers only the
+// calls a test expects.
+func answers(next handlers.Handler, method string) bool {
+	m, ok := next.(*handlers.MockHandler)
+	if !ok {
+		return true
+	}
+	return slices.ContainsFunc(m.ExpectedCalls, func(c *mock.Call) bool { return c.Method == method })
+}
+
+// copyField returns the field naming the preset c's item names, when c
+// creates an exact copy of it, as the handler tells one: the preset's spec,
+// and no metadata besides the name, the namespace and the annotation
+// naming it. It returns empty for any other call.
+func copyField(c *replayCall, bound map[string]string, next handlers.Handler) string {
+	instance, ok := c.body.(*corev1alpha1.Instance)
+	if !ok || c.op.ID != "createInstance" {
+		return ""
+	}
+	var (
+		spec       corev1alpha1.InstanceSpec
+		kind       string
+		name       string
+		annotation string
+	)
+	switch {
+	case bound["instancePreset"] != "" && answers(next, "GetInstancePreset"):
+		kind, name, annotation = instancePresetKind, bound["instancePreset"], common.InstancePresetAnnotation
+		preset, err := next.GetInstancePreset(c.ctx, c.cluster, instance.GetNamespace(), name)
+		if err != nil {
+			return ""
+		}
+		spec = preset.Spec.InstanceSpec
+	case bound["instancePreset"] == "" && bound["clusterInstancePreset"] != "" && answers(next, "GetClusterInstancePreset"):
+		kind, name, annotation = clusterInstancePresetKind, bound["clusterInstancePreset"], common.ClusterInstancePresetAnnotation
+		preset, err := next.GetClusterInstancePreset(c.ctx, c.cluster, name)
+		if err != nil {
+			return ""
+		}
+		spec = preset.Spec.InstanceSpec
+	default:
+		return ""
+	}
+	if presetMismatch(instance, spec, kind, name, annotation) != nil {
+		return ""
+	}
+	return (&presetCopy{annotation: annotation}).field()
 }

@@ -51,7 +51,7 @@ export const ImportSourceBanner = ({
         message={message}
         buttonMessage={Messages.changeBackup}
         // The import page restores its choice from the same router state.
-        onClick={() => navigate('/databases/import', { state })}
+        onClick={() => navigate('/instances/import', { state })}
         data-testid="import-source-banner"
       />
     </Box>

@@ -15,6 +15,7 @@
 package reconciler
 
 import (
+	"fmt"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +23,21 @@ import (
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
+
+func (r *ProviderReconciler) judgeBackupConfiguration(
+	c *controller.Context,
+	in *v1alpha1.Instance,
+) ([]controller.ResolvedBackupStorage, *controller.ResolvedVolumeSnapshot, error) {
+	storages, err := r.judgedBackupStorages(c, in)
+	if err != nil {
+		return nil, nil, fmt.Errorf("judging backup storages: %w", err)
+	}
+	volumeSnapshot, err := r.judgedVolumeSnapshot(c, in)
+	if err != nil {
+		return nil, nil, fmt.Errorf("judging volume snapshot configuration: %w", err)
+	}
+	return storages, volumeSnapshot, nil
+}
 
 // judgedBackupStorages returns the verdict on every backup storage entry of
 // an Instance with backups enabled, including the entries the provider

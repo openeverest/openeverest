@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -172,6 +173,8 @@ func TestBackup(t *testing.T) {
 	t.Parallel()
 
 	db := instance("mongo", provider, nil)
+	stoppedDB := db.DeepCopy()
+	stoppedDB.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
 	pbm := class("pbm", backupv1alpha1.CompatibilityCompatible, "")
 	aws := storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")
 	onDB := &common.ObjectRef{Name: db.Name}
@@ -192,6 +195,15 @@ func TestBackup(t *testing.T) {
 			name:    "compatible",
 			backup:  backup("b", "pbm", "aws", onDB),
 			objects: []client.Object{db, pbm, aws},
+		},
+		{
+			name:    "stopped instance",
+			backup:  backup("b", "pbm", "aws", onDB),
+			objects: []client.Object{stoppedDB, pbm, aws},
+			want: outcome{
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
+			},
 		},
 		{
 			name:    "class pending",
@@ -334,6 +346,8 @@ func TestRestore(t *testing.T) {
 	}
 	// The target writes with physical; the source Backup was written with pbm.
 	target := instance("mongo", provider, archiving("physical", "aws"))
+	stoppedTarget := target.DeepCopy()
+	stoppedTarget.Spec.Lifecycle = &corev1alpha1.InstanceLifecycleSpec{RunPolicy: corev1alpha1.InstanceLifecycleRunPolicyStopped}
 	succeeded := func(b *backupv1alpha1.Backup, state backupv1alpha1.BackupState) *backupv1alpha1.Backup {
 		b.Status.State = state
 		return b
@@ -366,6 +380,46 @@ func TestRestore(t *testing.T) {
 		}
 	}
 
+	latest := time.Date(2026, time.January, 1, 11, 0, 0, 0, time.UTC)
+	toDate := func(source string, date time.Time) *backupv1alpha1.Restore {
+		r := pointInTime(source, "aws")
+		r.Spec.DataSource.PointInTime.RecoveryTarget = backupv1alpha1.RecoveryTargetDate
+		r.Spec.DataSource.PointInTime.Date = &metav1.Time{Time: date}
+		return r
+	}
+	// restorableUntil publishes a one-hour window on aws that ends at end.
+	restorableUntil := func(in *corev1alpha1.Instance, end time.Time) *corev1alpha1.Instance {
+		in = in.DeepCopy()
+		in.Status.Backup = &corev1alpha1.InstanceBackupStatus{Storages: []corev1alpha1.InstanceBackupStorageStatus{{
+			Name: "aws",
+			PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{
+				State:                  corev1alpha1.PITRStateAvailable,
+				EarliestRestorableTime: &metav1.Time{Time: end.Add(-time.Hour)},
+				LatestRestorableTime:   &metav1.Time{Time: end},
+			},
+		}}}
+		return in
+	}
+	unavailable := func(in *corev1alpha1.Instance) *corev1alpha1.Instance {
+		in.Status.Backup = &corev1alpha1.InstanceBackupStatus{Storages: []corev1alpha1.InstanceBackupStorageStatus{{
+			Name: "aws",
+			PITR: &corev1alpha1.InstanceBackupStoragePITRStatus{State: corev1alpha1.PITRStateUnavailable, Reason: "NoBackups"},
+		}}}
+		return in
+	}
+	// The provider runtime makes the Instance it seeds control the Restore.
+	seeded := target.DeepCopy()
+	seeded.UID = "seeded-uid"
+	seeded.Spec.DataSource = &toDate("source", latest).Spec.DataSource
+	notSeeded := target.DeepCopy()
+	notSeeded.UID = "not-seeded-uid"
+	other := instance("other", provider, nil)
+	other.UID = "other-uid"
+	controlledBy := func(r *backupv1alpha1.Restore, in *corev1alpha1.Instance) *backupv1alpha1.Restore {
+		r.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(in, corev1alpha1.GroupVersion.WithKind("Instance"))}
+		return r
+	}
+
 	tests := []struct {
 		name    string
 		restore *backupv1alpha1.Restore
@@ -376,6 +430,15 @@ func TestRestore(t *testing.T) {
 			name:    "the class the source backup was written with",
 			restore: fromBackup("old"),
 			objects: []client.Object{target, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
+		},
+		{
+			name:    "target instance is stopped",
+			restore: fromBackup("old"),
+			objects: []client.Object{stoppedTarget, physical, pbm, succeeded(backup("old", "pbm", "aws", nil), backupv1alpha1.BackupStateSucceeded)},
+			want: outcome{
+				denied: referents.ErrInstanceStopped,
+				reason: "instance is stopped: 'mongo'",
+			},
 		},
 		{
 			name:    "source backup's class incompatible",
@@ -460,6 +523,63 @@ func TestRestore(t *testing.T) {
 			restore: pointInTime("source", "aws"),
 			objects: []client.Object{target, instance("source", provider, archiving("no-pitr", "aws")), noPITR, storage("aws", noPITR, backupv1alpha1.CompatibilityCompatible, "")},
 			want:    outcome{denied: referents.ErrRestorePITRUnsupported, reason: `BackupClass "no-pitr"`},
+		},
+		{
+			name:    "point in time after the window of the target's own stream",
+			restore: toDate("mongo", latest.Add(time.Second)),
+			objects: []client.Object{restorableUntil(target, latest), physical, storage("aws", physical, backupv1alpha1.CompatibilityCompatible, "")},
+			want:    outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2026-01-01T11:00:00Z"},
+		},
+		{
+			name:    "point in time inside the source's window but not the target's",
+			restore: toDate("source", latest),
+			objects: []client.Object{
+				restorableUntil(target, latest.Add(-24*time.Hour)),
+				restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
+				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+			},
+		},
+		{
+			name:    "point in time inside the target's window but not the source's",
+			restore: toDate("source", latest),
+			objects: []client.Object{
+				restorableUntil(target, latest),
+				restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest.Add(-24*time.Hour)),
+				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+			},
+			want: outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2025-12-31T11:00:00Z"},
+		},
+		{
+			name:    "point in time while the source's window is unavailable",
+			restore: pointInTime("source", "aws"),
+			objects: []client.Object{target, unavailable(instance("source", provider, archiving("pbm", "aws"))), pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, "")},
+			want:    outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "the window is Unavailable (NoBackups)"},
+		},
+		{
+			name:    "point in time after the window, seeding the instance that controls the restore",
+			restore: controlledBy(toDate("source", latest.Add(time.Second)), seeded),
+			objects: []client.Object{
+				seeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
+				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+			},
+		},
+		{
+			name:    "point in time after the window, controlled by a target without a dataSource",
+			restore: controlledBy(toDate("source", latest.Add(time.Second)), notSeeded),
+			objects: []client.Object{
+				notSeeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
+				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+			},
+			want: outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2026-01-01T11:00:00Z"},
+		},
+		{
+			name:    "point in time after the window, controlled by another instance",
+			restore: controlledBy(toDate("source", latest.Add(time.Second)), other),
+			objects: []client.Object{
+				seeded, restorableUntil(instance("source", provider, archiving("pbm", "aws")), latest),
+				pbm, storage("aws", pbm, backupv1alpha1.CompatibilityCompatible, ""),
+			},
+			want: outcome{denied: referents.ErrRestorePITROutsideWindow, reason: "2026-01-01T11:00:00Z"},
 		},
 		{
 			name:    "point in time from an instance without a backup class",

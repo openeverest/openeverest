@@ -174,17 +174,20 @@ func TestMetricsHandler(t *testing.T) {
 
 	m := newAPIMetrics()
 	m.throttled.WithLabelValues(reviewOperation).Inc()
+	m.reviewDuration.WithLabelValues(reviewOperation).Observe(0.01)
 
 	tests := []struct {
 		path     string
 		wantCode int
 		wantBody string
 	}{
-		{path: "/metrics", wantCode: http.StatusOK, wantBody: `everest_rbac_reviews_throttled_total{operation="createSelfAccessReview"} 1`},
+		{path: "/metrics", wantCode: http.StatusOK, wantBody: `openeverest_rbac_reviews_throttled_total{operation="createSelfAccessReview"} 1`},
+		{path: "/metrics", wantCode: http.StatusOK, wantBody: `openeverest_rbac_reviews_in_flight 0`},
+		{path: "/metrics", wantCode: http.StatusOK, wantBody: `# TYPE openeverest_rbac_review_duration_seconds histogram`},
 		{path: "/", wantCode: http.StatusNotFound},
 	}
 	for _, tt := range tests {
-		t.Run(tt.path, func(t *testing.T) {
+		t.Run(tt.path+" "+tt.wantBody, func(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()

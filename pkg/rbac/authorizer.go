@@ -78,18 +78,9 @@ type Authorizer interface {
 	ScopeOperation(ctx context.Context, user User, req OperationRequest) (ScopeResult, error)
 
 	// Explain answers like Decide, and lists the rules that allow req,
-	// in the order of Grants. It is the "why" behind a decision, for
-	// access reviews and denials.
+	// ordered by resource, action, object and holder. It is the "why"
+	// behind a decision, for access reviews and denials.
 	Explain(ctx context.Context, user User, req Request) (Explanation, error)
-
-	// Grants lists the rules user holds, resolved through its groups and
-	// roles, each once, ordered by resource, action, object and holder.
-	// For a delegated user token, a rule is narrowed to the resource and
-	// action pairs its acting plugin declared that the rule's patterns
-	// match. It is what GET /permissions shows, never a decision input:
-	// an engine that cannot list its rules may answer
-	// ErrGrantsUnavailable.
-	Grants(ctx context.Context, user User) ([]Grant, error)
 
 	// Bindings lists the roles the policy binds to user and counts the
 	// rules that apply to it, for GET /whoami. It is never a decision
@@ -241,8 +232,9 @@ type UserBindings struct {
 	// Roles are the roles the user holds, directly or through another
 	// role, once for each of its subject and groups that holds them.
 	Roles []RoleBinding
-	// Rules is the number of rules that apply to the user, as Grants
-	// lists them. It is nil when they do not decide what the user may do:
+	// Rules is the number of rules that apply to the user, resolved
+	// through its groups and roles, each once; for a delegated user
+	// token, narrowed to what its acting plugin declared. It is nil when they do not decide what the user may do:
 	// while enforcement is disabled, every request is allowed.
 	Rules *int
 }

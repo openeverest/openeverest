@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useContext, useMemo } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ScheduleFormDialog } from 'components/schedule-form-dialog/schedule-form-dialog';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
@@ -31,6 +31,7 @@ import {
 } from '../backups.utils';
 
 export const ScheduledBackupModal = () => {
+  const [submissionError, setSubmissionError] = useState<unknown>();
   const {
     mode,
     setMode,
@@ -60,6 +61,8 @@ export const ScheduledBackupModal = () => {
   const { mutate: updateInstance, isPending } =
     useUpdateDbInstanceWithConflictRetry(instance, {
       onSuccess: () => setOpenScheduleModal(false),
+      onError: (error) => setSubmissionError(error),
+      suppressForbiddenNotifications: true,
     });
 
   const namespace = instance.metadata?.namespace ?? '';
@@ -78,6 +81,7 @@ export const ScheduledBackupModal = () => {
   const schedules = useMemo(() => flattenSchedules(instance), [instance]);
 
   const handleSubmit = (data: ScheduleFormData) => {
+    setSubmissionError(undefined);
     const updatedSchedules = getSchedulesPayload({
       formData: data,
       mode,
@@ -136,6 +140,7 @@ export const ScheduledBackupModal = () => {
         handleSubmit,
         handleClose,
         isPending,
+        submissionError,
         selectedScheduleName,
         setSelectedScheduleName,
         openScheduleModal,

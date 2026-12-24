@@ -31,15 +31,16 @@ import (
 
 // A preset card asks whether the caller may create an exact copy of a
 // preset, with everything it pins: createInstance with instancePreset or
-// clusterInstancePreset (spec 013 §4.10). A caller whose instances:create
-// allows the instance outright is answered from the table like any other
-// create. For one who may only create from the preset, or whose create
-// checks deny or list conditions the copy may meet, the answer depends on
-// what the preset pins, so the review reads it: the one read a review
-// makes. instances:create opens the preset path too (openeverest#3563):
-// a copy it allows is conditional, with what the create checks found as
-// the conditions of an edit, and a copy it denies is answered as the
-// create checks answered it, as the handler tells only their denial.
+// clusterInstancePreset (spec 013 §4.10). The answer depends on what the
+// preset pins, so the review reads it: the one read a review makes. That
+// holds on every path (openeverest#3890). A caller whose instances:create
+// allows the instance has the copy checked as the create checks check a
+// body, and a copy they deny falls back to the preset path, which
+// instances:create opens too (openeverest#3563): a copy it allows is
+// conditional, with what the create checks found as the conditions of an
+// edit, and a copy it denies is answered as the create checks answered it,
+// as the handler tells only their denial. A caller who may only create
+// from the preset has the copy checked on the preset path alone.
 //
 // Every item is first decided up to that read: instances:create-from-preset
 // on the new instance, then read on the preset. The presets left to read
@@ -170,6 +171,12 @@ func (r *reviewer) decideCopies(ctx context.Context, reviews []*itemReview, fail
 	}
 	for _, scope := range scopes {
 		list := waiting[scope]
+		if err := ctx.Err(); err != nil {
+			for _, i := range list.items {
+				failures[i] = cancelledItem(err)
+			}
+			continue
+		}
 		specs, err := r.listPresets(ctx, scope, list.namespaces)
 		for _, i := range list.items {
 			failures[i] = reviews[i].decideCopy(ctx, specs, err)
@@ -307,12 +314,14 @@ func (ir *itemReview) checkCopy(ctx context.Context, hooks []string, copied *cor
 	return err != nil, causesOf(err), nil
 }
 
-// denyCopy denies the item's copy for causes or, when the item fell back to
-// the preset, as its own checks did.
+// denyCopy denies the item's copy for causes, about the preset itself: one
+// the caller may not read, or that does not exist, is one it can't copy.
+// An item that fell back to the preset also names what its own checks
+// found, as the request's 403 does.
 func (ir *itemReview) denyCopy(causes []handlers.Cause) {
 	if ir.fallback != nil {
 		ir.denyFallback()
-		return
+		ir.conditions = nil
 	}
 	ir.reasons = append(ir.reasons, causes...)
 }

@@ -21,7 +21,8 @@ const NO_CLASSES: BackupStorageClass[] = [];
 
 // The storages of every namespace, each with its class's display name.
 export const useStorageLocationRows = () => {
-  const storageResults = useBackupStorages();
+  const storageQuery = useBackupStorages();
+  const storageResults = storageQuery.results;
   const { data: classes = NO_CLASSES } = useBackupStorageClasses();
 
   return {
@@ -29,6 +30,8 @@ export const useStorageLocationRows = () => {
       storageResults.flatMap((result) => result.data ?? []),
       classes
     ),
-    isLoading: storageResults.some((result) => result.isLoading),
+    isDenied: storageQuery.isDenied,
+    isLoading: storageQuery.isLoading,
+    isError: storageQuery.isError,
   };
 };

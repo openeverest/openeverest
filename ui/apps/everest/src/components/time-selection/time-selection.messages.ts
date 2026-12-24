@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -24,7 +25,7 @@ export const Messages = {
     'Some time slots are not available due to operator limitations.',
   help: 'Help',
   infoText: (value: string) =>
-    `Everest will create a backup of your database every ${value}`,
+    `Everest will create a backup of your instance every ${value}`,
   getTimeText: {
     hours: 'hour, starting at minute',
     days: 'day, at',

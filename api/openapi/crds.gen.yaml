@@ -3374,6 +3374,29 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data. An Instance cannot be created with runPolicy Stopped.
+
+                    While the Instance is stopped, and on the update that stops it, no
+                    other spec field may change except deletionPolicy. A single update may
+                    start the Instance and change its spec. Disruptive maintenance is held
+                    until the start converges, scheduled backups do not run, and operations
+                    that need a running Instance wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -3473,6 +3496,26 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -5695,6 +5738,29 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data. An Instance cannot be created with runPolicy Stopped.
+
+                    While the Instance is stopped, and on the update that stops it, no
+                    other spec field may change except deletionPolicy. A single update may
+                    start the Instance and change its spec. Disruptive maintenance is held
+                    until the start converges, scheduled backups do not run, and operations
+                    that need a running Instance wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -5794,6 +5860,26 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -6398,6 +6484,83 @@ components:
                             openeverest_namespace, openeverest_provider, k8s_cluster_id).
                           type: object
                       type: object
+                    logs:
+                      description: Logs lists the log streams that are currently being
+                        written.
+                      items:
+                        description: |-
+                          LogStream describes one log stream: the stdout and stderr of one container
+                          of the selected pods. It never names a file, so collectors read only the
+                          node's pod logs and need no access to data volumes; a provider streams a
+                          file-based log through a container (e.g. a tailer sidecar) to publish it.
+                        properties:
+                          component:
+                            description: Component is the Instance component name
+                              (e.g. "engine", "proxy").
+                            type: string
+                          container:
+                            description: |-
+                              Container is the name of the container whose stdout and stderr carry
+                              the stream.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          format:
+                            description: 'Format is how each record is encoded: JSON
+                              or Text.'
+                            enum:
+                            - JSON
+                            - Text
+                            type: string
+                          kind:
+                            description: |-
+                              Kind is the kind of the component's type
+                              (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+                              A provider may leave it empty; a stream it computes with another kind
+                              is not published.
+                            pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                            type: string
+                          multilineStart:
+                            description: |-
+                              MultilineStart is a regular expression (RE2) matching the first line
+                              of a record, for Text records that span several lines. Empty means
+                              one record per line. Only allowed with format Text.
+                            maxLength: 256
+                            type: string
+                          podSelector:
+                            additionalProperties:
+                              type: string
+                            description: PodSelector selects the pods writing the
+                              stream.
+                            minProperties: 1
+                            type: object
+                          types:
+                            description: |-
+                              Types lists what the stream carries. Until records can split a
+                              container, destinations receive the entire stream and therefore need to
+                              accept every sensitive type it lists.
+                            items:
+                              maxLength: 63
+                              pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                              type: string
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-type: set
+                        required:
+                        - component
+                        - container
+                        - format
+                        - kind
+                        - podSelector
+                        - types
+                        type: object
+                        x-kubernetes-validations:
+                        - message: multilineStart is only allowed with format Text
+                          rule: '!has(self.multilineStart) || self.format == ''Text'''
+                      maxItems: 32
+                      type: array
+                      x-kubernetes-list-type: atomic
                     metrics:
                       description: Metrics lists the OpenMetrics endpoints that are
                         currently serving.
@@ -8466,6 +8629,29 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data. An Instance cannot be created with runPolicy Stopped.
+
+                    While the Instance is stopped, and on the update that stops it, no
+                    other spec field may change except deletionPolicy. A single update may
+                    start the Instance and change its spec. Disruptive maintenance is held
+                    until the start converges, scheduled backups do not run, and operations
+                    that need a running Instance wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -8565,6 +8751,26 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -9187,11 +9393,32 @@ components:
                       maxItems: 32
                       type: array
                       x-kubernetes-list-type: set
+                    logs:
+                      description: |-
+                        Logs requires the component to publish log streams
+                        (logs.source: Native or Sidecar).
+                      type: boolean
                     metrics:
                       description: |-
                         Metrics requires the component to expose OpenMetrics
                         (metrics: Native or Exporter).
                       type: boolean
+                  type: object
+                signals:
+                  description: |-
+                    Signals lists the source signals this class consumes when a provider
+                    publishes them, in addition to those Requires names. When omitted,
+                    the signals are those Requires names. Put a signal in Requires
+                    instead only when the class cannot work without every eligible
+                    provider publishing it: a class that merely can use logs lists them
+                    here, or it drops every provider without logs.
+                  properties:
+                    logs:
+                      description: Logs consumes container log streams.
+                      type: object
+                    metrics:
+                      description: Metrics consumes OpenMetrics endpoints.
+                      type: object
                   type: object
               type: object
             instanceParametersSchema:
@@ -10177,6 +10404,18 @@ components:
                 DefaultVersion names the bundle in Versions used when an Instance
                 omits Spec.Version.
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle declares the lifecycle operations supported by the provider.
+                Unset means the provider cannot stop Instances, and Instances asking
+                to stop are rejected.
+              properties:
+                stop:
+                  description: |-
+                    Stop declares that the provider can stop and start Instances through
+                    Instance.spec.lifecycle.runPolicy.
+                  type: object
+              type: object
             monitoring:
               description: |-
                 Monitoring is the provider's monitoring contract: the operator-native
@@ -10197,6 +10436,50 @@ components:
                         - Supported
                         - None
                         type: string
+                      logs:
+                        description: |-
+                          Logs describes the container log streams the component provides.
+                          Omitted when the component has none.
+                        properties:
+                          source:
+                            description: Source states how the component's logs reach
+                              a container stream.
+                            enum:
+                            - Native
+                            - Sidecar
+                            type: string
+                          types:
+                            description: |-
+                              Types lists every kind of log that can appear in the component's
+                              streams. Consumers must explicitly select sensitive types.
+                            items:
+                              description: MonitoringLogType describes one type of
+                                log a component can publish.
+                              properties:
+                                sensitive:
+                                  description: Sensitive excludes this type from an
+                                    unfiltered destination.
+                                  type: boolean
+                                type:
+                                  description: |-
+                                    Type identifies the log using a shared name such as "audit", or an
+                                    engine-specific name such as "postgresql/pgbackrest".
+                                  maxLength: 63
+                                  pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                  type: string
+                              required:
+                              - type
+                              type: object
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - type
+                            x-kubernetes-list-type: map
+                        required:
+                        - source
+                        - types
+                        type: object
                       metrics:
                         default: None
                         description: Metrics states how the component exposes OpenMetrics.

@@ -28,8 +28,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
@@ -512,6 +515,8 @@ type reviewScopeCase struct {
 	params map[string]string
 	// pieces are the values examples are built from.
 	pieces []string
+	// presets are the presets the reviewer reads.
+	presets *fakePresets
 }
 
 func (sc reviewScopeCase) String() string {
@@ -622,6 +627,11 @@ func genReviewScopeCase(rnd *rand.Rand, op *rbac.Operation) reviewScopeCase {
 			bound[p.Name] = pick(scopeValues)
 		}
 	}
+	// A client names the instance a backup was taken from with the backup,
+	// as a review is answered only then (backupSourceUnnamed).
+	if bound["sourceBackup"] != "" && bound["sourceInstance"] == "" {
+		bound["sourceInstance"] = pick(scopeValues)
+	}
 	if op.ObjectResolver != "" {
 		bound["resource"] = rbac.ResourceInstances
 		if rnd.IntN(2) == 0 {
@@ -636,7 +646,41 @@ func genReviewScopeCase(rnd *rand.Rand, op *rbac.Operation) reviewScopeCase {
 		pieces = append(pieces, v)
 	}
 	slices.Sort(pieces)
-	return reviewScopeCase{op: op, policy: newPolicy(lines...), user: user, params: bound, pieces: slices.Compact(pieces)}
+	pieces = slices.Compact(pieces)
+	return reviewScopeCase{op: op, policy: newPolicy(lines...), user: user, params: bound, pieces: pieces, presets: genPresets(rnd, pieces)}
+}
+
+// genPresets returns presets of every name in every namespace pieces make,
+// each pinning what one of a few specs pins, so that the copies of the
+// presets an item names are checked, rather than failing to be read. The
+// generated policies grant neither providers nor secrets, so only a copy
+// that pins neither may pass the create checks.
+func genPresets(rnd *rand.Rand, pieces []string) *fakePresets {
+	plain := corev1alpha1.InstanceSpec{Version: "8.0"}
+	specs := []corev1alpha1.InstanceSpec{
+		plain,
+		{ProviderRef: apicommon.ObjectRef{Name: "mysql"}, Version: "8.0"},
+		{Version: "8.0", UserSecretRef: &apicommon.SecretRef{Name: "admin"}},
+		{Version: "8.0", Monitoring: &corev1alpha1.InstanceMonitoringSpec{Destinations: []corev1alpha1.InstanceMonitoringDestination{
+			{Name: "pmm", DestinationRef: apicommon.MonitoringDestinationRef{Name: "pmm"}},
+		}}},
+	}
+	f := &fakePresets{anyCluster: true}
+	for _, name := range pieces {
+		spec := specs[rnd.IntN(len(specs))]
+		f.clusterPresets = append(f.clusterPresets, corev1alpha1.ClusterInstancePreset{
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			Spec:       corev1alpha1.ClusterInstancePresetSpec{InstanceSpec: *spec.DeepCopy()},
+		})
+		for _, namespace := range pieces {
+			spec := specs[rnd.IntN(len(specs))]
+			f.instancePresets = append(f.instancePresets, corev1alpha1.InstancePreset{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+				Spec:       corev1alpha1.InstancePresetSpec{InstanceSpec: *spec.DeepCopy()},
+			})
+		}
+	}
+	return f
 }
 
 // propertyScheme is the scheme of the property test's clients, built once:
@@ -659,7 +703,7 @@ func checkReviewScopeCase(t *testing.T, sc reviewScopeCase, rnd *rand.Rand) (api
 	client := fakeclient.NewClientBuilder().WithScheme(propertyScheme()).WithObjects(newConfigMapPolicy(sc.policy)).Build()
 	authorizer, err := rbac.NewAuthorizer(ctx, kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(client), zap.NewNop().Sugar())
 	require.NoError(t, err, sc.String())
-	r := &reviewer{authorizer: authorizer, user: sc.user}
+	r := &reviewer{authorizer: authorizer, user: sc.user, presets: sc.presets}
 	ir, failure := r.prepare(api.SelfAccessReviewItem{Id: "scope", Operation: sc.op.ID, Params: &sc.params})
 	require.Nil(t, failure, sc.String())
 	unbound := ir.unbound()

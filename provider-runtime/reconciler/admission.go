@@ -110,10 +110,10 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 		}
 	}
 
-	errs, warnings, err := a.check(ctx, in, old, provider)
+	errs, warnings, err := a.check(ctx, in, old, provider, true)
 	if err == nil && old != nil && len(errs) > 0 {
 		var previous field.ErrorList
-		previous, _, err = a.check(ctx, old, nil, provider)
+		previous, _, err = a.check(ctx, old, nil, provider, false)
 		errs = ratchet(errs, previous)
 	}
 	if err != nil {
@@ -138,9 +138,18 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 // one that is Pending a warning, as is a volume snapshot configuration the
 // class does not support.
 func (a *instanceAdmission) check(
-	ctx context.Context, in, old *v1alpha1.Instance, provider *v1alpha1.Provider,
+	ctx context.Context,
+	in, old *v1alpha1.Instance,
+	provider *v1alpha1.Provider,
+	admission bool,
 ) (field.ErrorList, []string, error) {
-	res := validation.Run(ctx, a.provider, controller.ValidationInput{Instance: in, Old: old, Provider: provider})
+	input := controller.ValidationInput{Instance: in, Old: old, Provider: provider}
+	var res controller.ValidationResult
+	if admission {
+		res = validation.RunAdmission(ctx, a.provider, input)
+	} else {
+		res = validation.Run(ctx, a.provider, input)
+	}
 	errs, warnings := slices.Clip(res.Errors), slices.Clip(res.Warnings)
 	if _, ok := a.provider.(controller.BackupProvider); !ok || in.Spec.Backup == nil || !in.Spec.Backup.Enabled {
 		return errs, warnings, nil
@@ -205,7 +214,7 @@ func (a *instanceAdmission) referenceWarnings(ctx context.Context, in *v1alpha1.
 		return missing
 	}
 
-	errs, err := rv.ValidateReferences(newContext(ctx, a.client, in, a.provider, a.provider.Name()))
+	errs, err := rv.ValidateReferences(newContext(ctx, a.client, nil, in, a.provider, a.provider.Name()))
 	if err != nil {
 		logger.Info("Skipping the reference checks", "reason", err.Error())
 		return nil

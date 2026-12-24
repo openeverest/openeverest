@@ -197,11 +197,6 @@ func (a *PolicyAuthorizer) Explain(ctx context.Context, user User, req Request) 
 	return a.snapshot(ctx).explain(user, req)
 }
 
-// Grants implements Authorizer.
-func (a *PolicyAuthorizer) Grants(ctx context.Context, user User) ([]Grant, error) {
-	return a.snapshot(ctx).grants(user)
-}
-
 // Bindings implements Authorizer.
 func (a *PolicyAuthorizer) Bindings(ctx context.Context, user User) (UserBindings, error) {
 	return a.snapshot(ctx).bindings(user)
@@ -288,6 +283,10 @@ func (s *policySnapshot) ruleSet(user User) *ruleSet {
 	return rs
 }
 
+// grants lists the rules user holds, resolved through its groups and
+// roles, each once, ordered by resource, action, object and holder. For
+// a delegated user token, a rule is narrowed to the resource and action
+// pairs its acting plugin declared that the rule's patterns match.
 func (s *policySnapshot) grants(user User) ([]Grant, error) {
 	rules := s.ruleSet(user).Rules()
 	if user.Kind != PrincipalDelegated {

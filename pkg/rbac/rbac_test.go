@@ -417,7 +417,7 @@ func TestPolicyAuthorizerReload(t *testing.T) {
 
 		a.reload(cmWithPolicy("p, alice, instances, read, prod/ns/my-inst\np, alice, instances, read, prod/-*/*"))
 
-		grants, err := a.Grants(t.Context(), alice)
+		grants, err := a.snapshot(t.Context()).grants(alice)
 		require.NoError(t, err)
 		assert.Equal(t, []Grant{{Holder: "alice", Resource: "instances", Action: "read", Object: "prod/ns/my-inst"}}, grants)
 		assert.True(t, allowed(t, a, alice))

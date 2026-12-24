@@ -1,0 +1,34 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DataImportJob
+metadata:
+  creationTimestamp: "2026-12-01T11:12:30Z"
+  generation: 1
+  name: mig-pg-import
+  namespace: everest
+  ownerReferences:
+  - apiVersion: everest.percona.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: DatabaseCluster
+    name: mig-pg
+    uid: 5f23dd73-9bd0-47cf-85e8-ccbc53f80a09
+  resourceVersion: "2894"
+  uid: 7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f
+spec:
+  dataImporterName: everest-percona-pg-operator
+  source:
+    path: /mig-pg/backup
+    s3:
+      bucket: mig-import
+      credentialsSecretName: mig-pg-import
+      endpointURL: https://s3.us-east-2.amazonaws.com
+      forcePathStyle: false
+      region: us-east-2
+      verifyTLS: true
+  targetClusterName: mig-pg
+status:
+  completedAt: "2026-12-01T11:14:52Z"
+  jobName: mig-pg-import
+  lastObservedGeneration: 1
+  startedAt: "2026-12-01T11:12:31Z"
+  state: Succeeded

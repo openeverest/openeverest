@@ -1,0 +1,28 @@
+dropped: line 19: v2 has no split-horizon DNS; kept as a comment
+dropped: line 20: v2 has no pod scheduling policies; kept as a comment
+dropped: line 21: v2 has no load balancer configs; kept as a comment
+dropped: line 24: v1's update on database-engines upgraded an engine's operator in a namespace; v2 has no such action, and its providers are cluster-wide and installed with Helm, so only read is kept
+dropped: line 28: not added "p, role:devteam, secrets, create, main/*/*", "p, role:devteam, secrets, update, main/*/*", "p, role:devteam, secrets, delete, main/*/*": on a wildcard object they would cover every labelled Secret it matches, monitoring credentials and CA bundles included, so only read and use are added; grant the Secrets this subject must create, update or delete by hand
+dropped: line 29: not added "p, role:devteam, secrets, create, main/*/*", "p, role:devteam, secrets, update, main/*/*", "p, role:devteam, secrets, delete, main/*/*": on a wildcard object they would cover every labelled Secret it matches, monitoring credentials and CA bundles included, so only read and use are added; grant the Secrets this subject must create, update or delete by hand
+dropped: line 30: v2 has no split-horizon DNS; kept as a comment
+dropped: line 31: v2 has no pod scheduling policies; kept as a comment
+dropped: line 32: v2 has no load balancer configs; kept as a comment
+changed: line 1: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 2: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 3: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 4: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 5: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 6: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 7: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 8: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 9: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 10: role:admin is built into v2 and allows every action on every resource; kept as a comment
+changed: line 24: providers aren't namespaced in v2, so the rule covers them whatever the namespace
+changed: line 25: every action became create, read, update, delete, read-events: on instances, v2's '*' also allows read-connection, which v1 granted on database-cluster-credentials
+changed: line 25: added "p, role:devteam, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 25: added "p, role:devteam, backup-classes, read, main/*": v2 checks it when an instance's backups name a backup class, which v1 didn't have
+changed: line 28: added "p, role:devteam, backup-storage-classes, read, main/*": v2 checks it when a backup storage names its class, which v1 didn't have
+changed: line 28: added "p, role:devteam, secrets, read, main/*/*", "p, role:devteam, secrets, use, main/*/*": v2 keeps a backup storage's credentials in a Secret the client writes and the backup storage references, where v1 took them inline; on a wildcard object only read and use, which cover every labelled Secret it matches
+changed: line 29: added "p, role:devteam, monitoring-classes, read, main/*": v2 checks it when a monitoring destination names its class, which v1 didn't have
+changed: line 34: added "p, alice, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 34: added "p, alice, backup-classes, read, main/*": v2 checks it when an instance's backups name a backup class, which v1 didn't have

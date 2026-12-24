@@ -27,6 +27,7 @@ import (
 	"unicode"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -109,6 +110,7 @@ type tracked struct {
 	// and the problem only a person can resolve. They stand in on a pass
 	// that does not get to ask.
 	lastConverged bool
+	reason        string
 	message       string
 	terminal      *summary.Cause
 	// desired is how many pods the provider last said each component will
@@ -141,6 +143,9 @@ func (t *tracker) track(in *v1alpha1.Instance, now time.Time) *tracked {
 	ready := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionReady)
 	converged := ready != nil && ready.Status == metav1.ConditionTrue && ready.ObservedGeneration == in.Generation
 	st := &tracked{uid: in.UID, generation: in.Generation, start: now, converged: converged, lastConverged: converged}
+	if converged {
+		st.reason = ready.Reason
+	}
 	if in.Status.ObservedGeneration == in.Generation {
 		st.desired = storedDesired(in)
 	}
@@ -266,6 +271,24 @@ func (p *pass) wait(err error) {
 	p.lookAgainIn(controller.GetWaitDuration(err))
 }
 
+func (p *pass) stoppingFor(message string) {
+	p.transitioningFor(v1alpha1.ReasonStopping, message)
+}
+
+func (p *pass) transitioningFor(reason, message string) {
+	p.message = message
+	p.state.lastConverged = false
+	p.state.reason = reason
+	p.state.message = message
+	p.waiting = &summary.Cause{Reason: reason, Message: message}
+	p.check(
+		v1alpha1.ConditionStopped,
+		metav1.ConditionFalse,
+		reason,
+		message,
+	)
+}
+
 // referentsExist records that the Provider and the user Secret exist.
 // Whether their contents fit is checked later in the pass, so a verdict
 // about contents stands until then.
@@ -296,16 +319,18 @@ func (p *pass) flushDataSource(syncCtx *controller.Context) {
 }
 
 // reported records what the provider observes about the engine.
-func (p *pass) reported(ctx context.Context, status controller.Status) {
+func (p *pass) reported(ctx context.Context, status controller.Status, reason string) {
 	p.report = &status
 	p.message = status.Message
 	p.providerRan = true
 
 	st := p.state
 	st.lastConverged = status.Converged
+	st.reason = reason
 	st.message = status.Message
 	st.terminal = nil
-	st.desired = p.desiredReplicas(ctx, status.DesiredReplicas)
+	st.desired = p.desiredReplicas(ctx, status)
+	p.setStoppedCondition(status, reason)
 
 	for _, op := range status.Operations {
 		if !slices.Contains(summary.Operations(), op.Type) {
@@ -324,7 +349,7 @@ func (p *pass) reported(ctx context.Context, status controller.Status) {
 		return cmp.Compare(boolRank(b.Terminal), boolRank(a.Terminal))
 	})
 	lead := problems[0]
-	reason := reasonOr(lead.Reason, v1alpha1.ReasonEngineError)
+	problemReason := reasonOr(lead.Reason, v1alpha1.ReasonEngineError)
 	messages := make([]string, 0, len(problems))
 	for _, problem := range problems {
 		if problem.Message != "" {
@@ -332,24 +357,51 @@ func (p *pass) reported(ctx context.Context, status controller.Status) {
 		}
 	}
 	message := strings.Join(messages, "\n")
-	p.check(v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, reason, message)
+	p.check(v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, problemReason, message)
 	if lead.Terminal {
-		st.terminal = &summary.Cause{Reason: reason, Message: message}
+		st.terminal = &summary.Cause{Reason: problemReason, Message: message}
 	}
+}
+
+func (p *pass) setStoppedCondition(status controller.Status, reason string) {
+	if !p.in.StopRequested() && p.find(v1alpha1.ConditionStopped) == nil {
+		return
+	}
+
+	conditionReason := v1alpha1.ReasonRunning
+	conditionMessage := ""
+	conditionStatus := metav1.ConditionFalse
+	switch {
+	case status.Stopped:
+		conditionStatus = metav1.ConditionTrue
+		conditionReason = v1alpha1.ReasonRequested
+		conditionMessage = status.Message
+	case reason != "":
+		conditionReason = reason
+		conditionMessage = status.Message
+	}
+	p.check(v1alpha1.ConditionStopped, conditionStatus, conditionReason, conditionMessage)
 }
 
 // desiredReplicas returns the desired replicas the provider reported, by
 // component. A name that is not a key of spec.components, or a negative
 // count, which the API would reject with the whole status, is logged once
 // per generation and ignored.
-func (p *pass) desiredReplicas(ctx context.Context, reported []controller.ComponentReplicas) map[string]int32 {
+func (p *pass) desiredReplicas(ctx context.Context, status controller.Status) map[string]int32 {
 	st := p.state
+	if status.Stopped {
+		desired := make(map[string]int32, len(p.in.Spec.Components))
+		for component := range p.in.Spec.Components {
+			desired[component] = 0
+		}
+		return desired
+	}
 	var desired map[string]int32
-	for _, r := range reported {
+	for _, r := range status.DesiredReplicas {
 		_, known := p.in.Spec.Components[r.Component]
 		if known && r.Desired >= 0 {
 			if desired == nil {
-				desired = make(map[string]int32, len(reported))
+				desired = make(map[string]int32, len(status.DesiredReplicas))
 			}
 			desired[r.Component] = r.Desired
 
@@ -563,6 +615,11 @@ func (r *ProviderReconciler) observeStoredPods(ctx context.Context, p *pass) {
 	if p.podsObserved || len(p.stored.Components) == 0 {
 		return
 	}
+	p.lookAgainIn(r.setPodStatus(ctx, p.in, p.storedLabelledComponents(), p.state.desired, p.now))
+	p.podsObserved = true
+}
+
+func (p *pass) storedLabelledComponents() []string {
 	labelled := make([]string, 0, len(p.stored.Components))
 	for _, c := range p.stored.Components {
 		// Until the provider is asked in this generation, which of the
@@ -572,8 +629,7 @@ func (r *ProviderReconciler) observeStoredPods(ctx context.Context, p *pass) {
 			labelled = append(labelled, c.Name)
 		}
 	}
-	p.lookAgainIn(r.setPodStatus(ctx, p.in, labelled, p.state.desired, p.now))
-	p.podsObserved = true
+	return labelled
 }
 
 // restoreInProgress reports whether a Restore of the Instance is running.
@@ -618,6 +674,7 @@ func (r *ProviderReconciler) summarize(p *pass) {
 		GenerationStart:   st.start,
 		HadConverged:      st.converged,
 		Converged:         st.lastConverged,
+		Reason:            st.reason,
 		Message:           cmp.Or(p.message, st.message),
 		Rejected:          p.rejected,
 		TerminalProblem:   st.terminal,
@@ -659,7 +716,12 @@ func (r *ProviderReconciler) writeStatus(ctx context.Context, p *pass) error {
 		return nil
 	}
 	if err := r.applyStatus(ctx, in); err != nil {
-		return err
+		if !apierrors.IsInvalid(err) {
+			return err
+		}
+		if err := r.applyStatusWithoutRejectedSources(ctx, p, err); err != nil {
+			return err
+		}
 	}
 	p.stored = *in.Status.DeepCopy()
 
@@ -688,6 +750,7 @@ func settleConditions(stored, conditions []metav1.Condition) {
 		summary.GatingChecks(),
 		[]string{
 			v1alpha1.ConditionConnectionDetailsReady,
+			v1alpha1.ConditionStopped,
 			v1alpha1.ConditionMonitoringConfigured,
 			v1alpha1.ConditionMonitoringReady,
 		},
@@ -717,6 +780,7 @@ func runtimeCondition(t string) bool {
 		v1alpha1.ConditionNeedsAttention,
 		v1alpha1.ConditionReferencesResolved,
 		v1alpha1.ConditionSynced,
+		v1alpha1.ConditionStopped,
 		v1alpha1.ConditionEngineHealthy,
 		v1alpha1.ConditionRestoring,
 		v1alpha1.ConditionUpgrading,

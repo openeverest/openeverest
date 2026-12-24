@@ -15,7 +15,9 @@
 package rbac
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -152,7 +154,7 @@ func TestRBAC_GetWhoAmIRefusesDelegatedTokens(t *testing.T) {
 func TestRBAC_CreateSelfAccessReviewNeedsNoGrant(t *testing.T) {
 	t.Parallel()
 
-	review := &api.SelfAccessReviewRequest{Items: []api.SelfAccessReviewItem{{Id: "a", Operation: "getUserPermissions"}}}
+	review := &api.SelfAccessReviewRequest{Items: []api.SelfAccessReviewItem{{Id: "a", Operation: "getSettings"}}}
 	next := &handlers.MockHandler{}
 	next.On("CreateSelfAccessReview", mock.Anything, review).Return(&api.SelfAccessReview{}, nil)
 	authorizer, err := rbac.NewAuthorizer(t.Context(), newConfigMapMock(newPolicy()), zap.NewNop().Sugar())
@@ -165,4 +167,85 @@ func TestRBAC_CreateSelfAccessReviewNeedsNoGrant(t *testing.T) {
 		{Id: "a", Decision: decision(api.SelfAccessReviewAnswerDecisionAllowed)},
 	}}
 	assert.Equal(t, want, got)
+}
+
+// failingRevisions is an Authorizer whose revisions fail.
+type failingRevisions struct {
+	rbac.Authorizer
+}
+
+func (failingRevisions) Revision(context.Context, rbac.User) (rbac.Revision, error) {
+	return "", errors.New("boom")
+}
+
+// TestRBAC_GetAuthorizationRevision checks that any caller, a plugin acting
+// for the user included, gets its own revision without any grant.
+func TestRBAC_GetAuthorizationRevision(t *testing.T) {
+	t.Parallel()
+
+	policy := newPolicy(
+		"p, role:dev, instances, read, prod/dev/*",
+		"g, alice, role:dev",
+	)
+	alice := rbac.User{Subject: "alice", Kind: rbac.PrincipalUser, Issuer: session.SessionManagerClaimsIssuer}
+	delegated := alice
+	delegated.Kind = rbac.PrincipalDelegated
+	delegated.Actor = "plugin:main/audit"
+	delegated.ActorPermissions = []plugintoken.Permission{{Resource: "instances", Verb: "read"}}
+	mallory := rbac.User{Subject: "mallory", Kind: rbac.PrincipalUser, Issuer: session.SessionManagerClaimsIssuer}
+
+	newHandler := func(t *testing.T, user rbac.User, opts ...rbac.AuthorizerOption) (*replayHandler, context.Context, *handlers.MockHandler) {
+		t.Helper()
+		ctx := testUserContext(user)
+		authorizer, err := rbac.NewAuthorizer(ctx, newConfigMapMock(policy), zap.NewNop().Sugar(), opts...)
+		require.NoError(t, err)
+		next := &handlers.MockHandler{}
+		next.On("GetAuthorizationRevision", mock.Anything).Return(&api.AuthorizationRevision{}, nil)
+		return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: authorizer, userGetter: testUserGetter}), ctx, next
+	}
+	revisionOf := func(t *testing.T, user rbac.User) string {
+		t.Helper()
+		h, ctx, next := newHandler(t, user, rbac.WithRevisionKey(testRevisionKey()))
+		got, err := h.GetAuthorizationRevision(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, got.Revision)
+		next.AssertCalled(t, "GetAuthorizationRevision", mock.Anything)
+
+		want, err := h.h.authorizer.Revision(ctx, user)
+		require.NoError(t, err)
+		assert.Equal(t, string(want), *got.Revision)
+		return *got.Revision
+	}
+
+	t.Run("a caller with no grants", func(t *testing.T) {
+		t.Parallel()
+		assert.NotEmpty(t, revisionOf(t, mallory))
+	})
+
+	t.Run("a delegated token has its own revision", func(t *testing.T) {
+		t.Parallel()
+		assert.NotEqual(t, revisionOf(t, alice), revisionOf(t, delegated))
+	})
+
+	t.Run("none when the authorizer computes no revision", func(t *testing.T) {
+		t.Parallel()
+		h, ctx, _ := newHandler(t, alice)
+		got, err := h.GetAuthorizationRevision(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, &api.AuthorizationRevision{}, got)
+	})
+
+	t.Run("a failing revision fails", func(t *testing.T) {
+		t.Parallel()
+		h, ctx, _ := newHandler(t, alice, rbac.WithRevisionKey(testRevisionKey()))
+		h.h.authorizer = failingRevisions{Authorizer: h.h.authorizer}
+		got, err := h.GetAuthorizationRevision(ctx)
+		require.Error(t, err)
+		assert.Nil(t, got)
+	})
+}
+
+// testRevisionKey returns a revision key of the shortest length accepted.
+func testRevisionKey() []byte {
+	return bytes.Repeat([]byte{0x5a}, 32) //nolint:mnd // the shortest key accepted
 }

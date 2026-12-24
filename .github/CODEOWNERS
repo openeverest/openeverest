@@ -45,3 +45,7 @@
 /internal/controller/inuse/                @openeverest/maintainers
 /pkg/inuse/                                @openeverest/maintainers
 # END contract-adjacent
+
+# The v1 to v2 migration tool, removed when v1 reaches end of life (#3923).
+/cmd/everest-v1-to-v2/                     @recharte @openeverest/maintainers
+/internal/v1tov2/                          @recharte @openeverest/maintainers

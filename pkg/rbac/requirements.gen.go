@@ -339,6 +339,13 @@ var Operations = []Operation{
 		},
 	},
 	{
+		ID:     "getAuthorizationRevision",
+		Kind:   KindOperation,
+		Method: "GET",
+		Path:   "/authorization/revision",
+		Access: AccessAuthenticated,
+	},
+	{
 		ID:       "getBackup",
 		Kind:     KindOperation,
 		Method:   "GET",
@@ -640,13 +647,6 @@ var Operations = []Operation{
 			{Name: "cluster", In: FromPath},
 			{Name: "name", In: FromPath, From: []string{"metadata", "name"}},
 		},
-	},
-	{
-		ID:     "getUserPermissions",
-		Kind:   KindOperation,
-		Method: "GET",
-		Path:   "/permissions",
-		Access: AccessAuthenticated,
 	},
 	{
 		ID:               "getWhoAmI",
@@ -1227,6 +1227,18 @@ var Operations = []Operation{
 //
 //nolint:gochecknoglobals // generated table
 var PseudoOperations = []Operation{
+	{
+		ID:       "createPlugin",
+		Kind:     KindPseudoOperation,
+		Access:   AccessGranted,
+		Resource: "plugins",
+		Action:   "create",
+		Object:   ObjectTemplate{{Param: "cluster"}, {Param: "name"}},
+		Params: []Param{
+			{Name: "cluster", In: FromReview},
+			{Name: "name", In: FromReview},
+		},
+	},
 	{
 		ID:             "readEvents",
 		Kind:           KindPseudoOperation,

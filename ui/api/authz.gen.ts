@@ -17,6 +17,7 @@ export type ReviewOperation =
   | 'createInstance'
   | 'createInstancePreset'
   | 'createMonitoringDestination'
+  | 'createPlugin'
   | 'createRestore'
   | 'createSecret'
   | 'createSelfAccessReview'
@@ -29,6 +30,7 @@ export type ReviewOperation =
   | 'deleteMonitoringDestination'
   | 'deleteRestore'
   | 'deleteSecret'
+  | 'getAuthorizationRevision'
   | 'getBackup'
   | 'getBackupClass'
   | 'getBackupImport'
@@ -49,7 +51,6 @@ export type ReviewOperation =
   | 'getSecret'
   | 'getSettings'
   | 'getStorageClass'
-  | 'getUserPermissions'
   | 'getWhoAmI'
   | 'listBackupClasses'
   | 'listBackupImports'
@@ -87,6 +88,7 @@ export type ReviewOperation =
 
 /** The pseudo-operations: actions with no endpoint of their own. */
 export const pseudoOperations = [
+  'createPlugin',
   'readEvents',
   'usePlugin',
   'useSecret',
@@ -139,6 +141,10 @@ export interface ReviewParams {
   createMonitoringDestination: {
     cluster?: string;
     namespace?: string;
+    name?: string;
+  };
+  createPlugin: {
+    cluster?: string;
     name?: string;
   };
   createRestore: {
@@ -203,6 +209,7 @@ export interface ReviewParams {
     namespace?: string;
     name?: string;
   };
+  getAuthorizationRevision: Record<string, never>;
   getBackup: {
     cluster?: string;
     namespace?: string;
@@ -294,7 +301,6 @@ export interface ReviewParams {
     cluster?: string;
     name?: string;
   };
-  getUserPermissions: Record<string, never>;
   getWhoAmI: Record<string, never>;
   listBackupClasses: {
     cluster?: string;
@@ -481,6 +487,7 @@ export const objectParamPaths: {
     namespace: ['metadata', 'namespace'],
     name: ['metadata', 'name'],
   },
+  createPlugin: {},
   createRestore: {
     namespace: ['metadata', 'namespace'],
     instance: ['spec', 'instanceRef', 'name'],
@@ -539,6 +546,7 @@ export const objectParamPaths: {
     namespace: ['metadata', 'namespace'],
     name: ['metadata', 'name'],
   },
+  getAuthorizationRevision: {},
   getBackup: {
     namespace: ['metadata', 'namespace'],
     backup: ['metadata', 'name'],
@@ -609,7 +617,6 @@ export const objectParamPaths: {
   getStorageClass: {
     name: ['metadata', 'name'],
   },
-  getUserPermissions: {},
   getWhoAmI: {},
   listBackupClasses: {},
   listBackupImports: {},

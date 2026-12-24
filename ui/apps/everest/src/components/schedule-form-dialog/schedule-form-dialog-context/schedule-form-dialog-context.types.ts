@@ -45,6 +45,7 @@ export type ScheduleFormDialogContextType = {
   handleClose: () => void;
   handleSubmit: (data: ScheduleFormData) => void;
   isPending: boolean;
+  submissionError?: unknown;
   dbInstanceInfo: {
     dbInstanceName?: string;
     namespace: string;

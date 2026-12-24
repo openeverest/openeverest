@@ -25,6 +25,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 	echomiddleware "github.com/labstack/echo/v4/middleware"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -161,12 +162,21 @@ func TestLimitInFlightPerCaller(t *testing.T) {
 				assert.Empty(t, rec.Header().Get("Retry-After"))
 			}
 			assert.InDelta(t, wantThrottled, testutil.ToFloat64(f.metrics.throttled.WithLabelValues(reviewOperation)), 0)
+			assert.InDelta(t, float64(limit), testutil.ToFloat64(f.metrics.inFlight), 0, "alice's reviews are in flight")
 
 			close(release)
 			for _, done := range reviewsHeld {
 				<-done
 			}
 			assert.Equal(t, 0, f.limiter.Keys())
+			assert.InDelta(t, 0, testutil.ToFloat64(f.metrics.inFlight), 0)
+			// Every review the limit let through is timed: alice's, and
+			// bob's.
+			wantTimed := uint64(limit)
+			if tt.user == "bob" {
+				wantTimed++
+			}
+			assert.Equal(t, wantTimed, sampleCount(t, f.metrics.registry, "openeverest_rbac_review_duration_seconds", reviewOperation))
 			assert.Equal(t, http.StatusOK, f.serve(context.Background(), "alice", testOtherPath).Code)
 		})
 	}
@@ -289,4 +299,25 @@ func TestInFlightKey(t *testing.T) {
 			assert.Equal(t, tt.same, inFlightKey(tt.a) == inFlightKey(tt.b))
 		})
 	}
+}
+
+// sampleCount returns the number of observations the histogram name of
+// registry has for operation.
+func sampleCount(t *testing.T, registry *prometheus.Registry, name, operation string) uint64 {
+	t.Helper()
+	families, err := registry.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "operation" && label.GetValue() == operation {
+					return metric.GetHistogram().GetSampleCount()
+				}
+			}
+		}
+	}
+	return 0
 }

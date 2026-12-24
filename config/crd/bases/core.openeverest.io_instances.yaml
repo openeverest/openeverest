@@ -4,8 +4,8 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
-    openeverest.io/contract-version: 2.0.0-alpha.1.next
-    openeverest.io/min-contract-version: 2.0.0-alpha.1
+    openeverest.io/contract-version: 2.0.0-alpha.2.next
+    openeverest.io/min-contract-version: 2.0.0-alpha.2
     openeverest.io/upgradable-from: ""
   name: instances.core.openeverest.io
 spec:
@@ -1840,6 +1840,29 @@ spec:
                 - Cascade
                 - Orphan
                 type: string
+              lifecycle:
+                description: |-
+                  Lifecycle controls whether the Instance runs. Stopping it keeps its
+                  data. It is accepted only when the referenced Provider declares
+                  .spec.lifecycle.stop.
+                properties:
+                  runPolicy:
+                    description: |-
+                      RunPolicy controls whether the Instance is running. Omitted means
+                      Running. Stopped asks the provider to stop the Instance through the
+                      operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                      volumes and data. An Instance cannot be created with runPolicy Stopped.
+
+                      While the Instance is stopped, and on the update that stops it, no
+                      other spec field may change except deletionPolicy. A single update may
+                      start the Instance and change its spec. Disruptive maintenance is held
+                      until the start converges, scheduled backups do not run, and operations
+                      that need a running Instance wait until it starts.
+                    enum:
+                    - Running
+                    - Stopped
+                    type: string
+                type: object
               maintenance:
                 description: |-
                   Maintenance governs how disruptive actions raised against this
@@ -1939,6 +1962,26 @@ spec:
                       Sources configures the monitoring sources the Instance runs whether or
                       not a destination needs them.
                     properties:
+                      logs:
+                        description: Logs configures the Instance's log streams.
+                        properties:
+                          policy:
+                            default: OnDemand
+                            description: |-
+                              Policy says when the provider runs the tailers that stream the
+                              file-based logs (logs.source: Sidecar) of the Instance's components.
+                              OnDemand runs them while a destination's class consumes logs. Always
+                              runs them without a destination, for log collectors that OpenEverest
+                              does not configure. Logs a component already writes to its containers'
+                              stdout (logs.source: Native) are published whatever the policy. Which
+                              logs the engine writes (e.g. the slow log) stays with the engine
+                              configuration. The streams being written are listed in
+                              status.monitoring.sources.logs.
+                            enum:
+                            - OnDemand
+                            - Always
+                            type: string
+                        type: object
                       metrics:
                         description: Metrics configures the Instance's OpenMetrics
                           endpoints.
@@ -2546,6 +2589,83 @@ spec:
                               openeverest_namespace, openeverest_provider, k8s_cluster_id).
                             type: object
                         type: object
+                      logs:
+                        description: Logs lists the log streams that are currently
+                          being written.
+                        items:
+                          description: |-
+                            LogStream describes one log stream: the stdout and stderr of one container
+                            of the selected pods. It never names a file, so collectors read only the
+                            node's pod logs and need no access to data volumes; a provider streams a
+                            file-based log through a container (e.g. a tailer sidecar) to publish it.
+                          properties:
+                            component:
+                              description: Component is the Instance component name
+                                (e.g. "engine", "proxy").
+                              type: string
+                            container:
+                              description: |-
+                                Container is the name of the container whose stdout and stderr carry
+                                the stream.
+                              maxLength: 63
+                              minLength: 1
+                              type: string
+                            format:
+                              description: 'Format is how each record is encoded:
+                                JSON or Text.'
+                              enum:
+                              - JSON
+                              - Text
+                              type: string
+                            kind:
+                              description: |-
+                                Kind is the kind of the component's type
+                                (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+                                A provider may leave it empty; a stream it computes with another kind
+                                is not published.
+                              pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                              type: string
+                            multilineStart:
+                              description: |-
+                                MultilineStart is a regular expression (RE2) matching the first line
+                                of a record, for Text records that span several lines. Empty means
+                                one record per line. Only allowed with format Text.
+                              maxLength: 256
+                              type: string
+                            podSelector:
+                              additionalProperties:
+                                type: string
+                              description: PodSelector selects the pods writing the
+                                stream.
+                              minProperties: 1
+                              type: object
+                            types:
+                              description: |-
+                                Types lists what the stream carries. Until records can split a
+                                container, destinations receive the entire stream and therefore need to
+                                accept every sensitive type it lists.
+                              items:
+                                maxLength: 63
+                                pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                type: string
+                              maxItems: 32
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: set
+                          required:
+                          - component
+                          - container
+                          - format
+                          - kind
+                          - podSelector
+                          - types
+                          type: object
+                          x-kubernetes-validations:
+                          - message: multilineStart is only allowed with format Text
+                            rule: '!has(self.multilineStart) || self.format == ''Text'''
+                        maxItems: 32
+                        type: array
+                        x-kubernetes-list-type: atomic
                       metrics:
                         description: Metrics lists the OpenMetrics endpoints that
                           are currently serving.

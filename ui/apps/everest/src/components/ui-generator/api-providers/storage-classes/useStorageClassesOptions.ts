@@ -13,8 +13,8 @@
 // limitations under the License.
 
 import { useMemo } from 'react';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useStorageClassesList } from 'hooks/api/storage-classes/useStorageClasses';
-import { useRBACPermissions } from 'hooks/rbac';
 import { Messages } from '../providers.messages';
 import type { ProviderOptions, ProviderParams } from '../types';
 
@@ -22,8 +22,10 @@ export const useStorageClassesOptions = ({
   cluster,
 }: ProviderParams): ProviderOptions => {
   const { data, isLoading, error } = useStorageClassesList(cluster);
-  const { canRead, isPermissionsLoading } =
-    useRBACPermissions('storage-classes');
+  const review = useOperationReview({
+    operation: 'listStorageClasses',
+    params: { cluster },
+  });
 
   const options = useMemo(
     () =>
@@ -33,12 +35,14 @@ export const useStorageClassesOptions = ({
     [data]
   );
 
-  const isEmpty = !isLoading && options.length === 0;
-  const lacksReadPermission = !isPermissionsLoading && !canRead;
+  const reviewLoading = review.isLoading;
+  const isEmpty = !isLoading && !reviewLoading && options.length === 0;
+  const lacksReadPermission =
+    review.answerKind === 'scope' && review.scope === 'none';
 
   return {
     options,
-    isLoading,
+    isLoading: isLoading || reviewLoading,
     error,
     isEmpty,
     emptyHint:

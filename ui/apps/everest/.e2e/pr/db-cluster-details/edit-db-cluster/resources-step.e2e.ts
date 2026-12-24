@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -63,7 +64,7 @@ const openResourcesModal = async (page: Page) => {
         page,
       }) => {
         expect(storageClasses.length).toBeGreaterThan(0);
-        await page.goto('/databases');
+        await page.goto('/instances');
         await selectDbEngine(page, db);
 
         await test.step('Populate basic info', async () => {
@@ -107,7 +108,7 @@ const openResourcesModal = async (page: Page) => {
       test(`Show the correct default values during editing of ${db}`, async ({
         page,
       }) => {
-        await page.goto('/databases');
+        await page.goto('/instances');
 
         await findDbAndClickRow(page, clusterName);
         await test.step('Open edit resource modal', async () => {
@@ -147,7 +148,7 @@ const openResourcesModal = async (page: Page) => {
       test(`Disk resize during edition for ${db} should be disabled`, async ({
         page,
       }) => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await findDbAndClickRow(page, clusterName);
 
         await test.step('Open edit resource modal', async () => {
@@ -159,7 +160,7 @@ const openResourcesModal = async (page: Page) => {
       test('Set custom resources to nodes and proxies during editing', async ({
         page,
       }) => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await findDbAndClickRow(page, clusterName);
         await test.step('Open edit resource modal', async () => {
           openResourcesModal(page);

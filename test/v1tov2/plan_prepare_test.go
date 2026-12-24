@@ -1,0 +1,436 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build e2e
+
+package v1tov2_test
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/export"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/plan"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
+	"github.com/openeverest/openeverest/v2/test/v1tov2/framework"
+)
+
+// coreChartVersion is the OpenEverest chart plan pins, which a build of
+// the tool from a checkout can't name: E2E_CORE_CHART_VERSION, by default
+// the latest v2 release.
+func coreChartVersion() string {
+	if v := os.Getenv("E2E_CORE_CHART_VERSION"); v != "" {
+		return v
+	}
+	return "2.0.0-alpha.2"
+}
+
+// coreChartArgs returns the arguments that give plan the OpenEverest
+// chart, and the digest the chart repository's index lists for it, which
+// the lockfile must pin. A tool built from the checkout has no published
+// chart of its own: it gets the published one with --core-chart,
+// downloaded and checked against the index here, or E2E_CORE_CHART, a
+// development chart that has no digest. A published tool (E2E_TOOL) pulls
+// and checks it itself.
+func coreChartArgs(ctx context.Context, t *testing.T, dir string) ([]string, string) {
+	t.Helper()
+	if p := os.Getenv("E2E_CORE_CHART"); p != "" {
+		return []string{"--core-chart", p}, ""
+	}
+	data, digest, err := plan.FetchCoreChart(ctx, nil, plan.DefaultCoreRepository, coreChartVersion())
+	require.NoError(t, err)
+	require.NotEmpty(t, digest)
+	if cfg.Tool != "" {
+		return nil, digest
+	}
+	p := filepath.Join(dir, "openeverest-"+coreChartVersion()+".tgz")
+	require.NoError(t, os.WriteFile(p, data, 0o600))
+	return []string{"--core-chart", p}, digest
+}
+
+// unplannable returns the engines of the installation that no provider
+// release takes over yet: those wantChosen and pins leave out, sorted.
+func unplannable(pins map[inventory.Engine]string) []framework.Engine {
+	var out []framework.Engine
+	for _, d := range installation.Databases {
+		e := inventory.Engine(d.Engine)
+		_, chosen := wantChosen[e]
+		_, pinned := pins[e]
+		if !chosen && !pinned && !slices.Contains(out, d.Engine) {
+			out = append(out, d.Engine)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// planPins returns the releases of wantPinned that plan may pin, and the
+// --provider arguments that pin them. On the live Plugin Hub index, which
+// the nightly reads, a release the index marks isn't pinned: no pin
+// overrides the mark, and the engine is then one plan blocks on.
+func planPins(ctx context.Context, t *testing.T, tool *framework.Tool) (map[inventory.Engine]string, []string) {
+	t.Helper()
+	pins := maps.Clone(wantPinned)
+	if cfg.Index == "" {
+		res, err := tool.Run(ctx, append([]string{"assess", "--json"}, pinArgs(pins)...)...)
+		require.NoError(t, err)
+		a := &assess.Assessment{}
+		require.NoError(t, res.DecodeJSON(a), res.String())
+		if marked := heldBackByHub(a, pins); len(marked) > 0 {
+			t.Logf("the live Plugin Hub index holds back %s from adoption, which no pin overrides: "+
+				"plan doesn't pin it, and blocks on its engine", strings.Join(marked, ", "),
+			)
+			for _, m := range marked {
+				delete(pins, inventory.Engine(strings.Fields(m)[0]))
+			}
+		}
+	}
+	return pins, pinArgs(pins)
+}
+
+// pinArgs returns the --provider arguments that pin the releases of pins.
+func pinArgs(pins map[inventory.Engine]string) []string {
+	args := make([]string, 0, 2*len(pins))
+	for _, e := range slices.Sorted(maps.Keys(pins)) {
+		args = append(args, "--provider", string(e)+"="+pins[e])
+	}
+	return args
+}
+
+// notIgnored returns the blockers of a blocked plan that weren't ignored,
+// by scope.
+func notIgnored(t *testing.T, res *framework.Result) map[string][]assess.Code {
+	t.Helper()
+	a := &assess.Assessment{}
+	require.NoError(t, res.DecodeJSON(a), res.String())
+	got := make(map[string][]assess.Code)
+	for _, f := range allFindings(a) {
+		if f.Severity == assess.Blocker && !f.Ignored {
+			got[f.scope] = append(got[f.scope], f.Code)
+		}
+	}
+	return got
+}
+
+// removeDatabases deletes the databases of engines through their v1
+// DatabaseCluster, waits until they and their volumes are gone and the
+// cluster has settled, and leaves the installation with the others.
+func removeDatabases(ctx context.Context, t *testing.T, engines []framework.Engine) {
+	t.Helper()
+	var kept, removed []*framework.Database
+	for _, d := range installation.Databases {
+		if !slices.Contains(engines, d.Engine) {
+			kept = append(kept, d)
+			continue
+		}
+		removed = append(removed, d)
+		dc, err := framework.Get(ctx, cluster.Client, framework.DatabaseClusterGVK, d.Namespace, d.Name)
+		require.NoError(t, err)
+		require.NoError(t, client.IgnoreNotFound(cluster.Client.Delete(ctx, dc)))
+		t.Logf("deleting %s, which no provider release takes over yet", d.Key())
+	}
+	require.NoError(t, framework.Eventually(ctx, 15*time.Minute, 5*time.Second, "the databases deleted", func() error {
+		for _, d := range removed {
+			for _, gvk := range []schema.GroupVersionKind{framework.DatabaseClusterGVK, d.UpstreamGVK()} {
+				_, err := framework.Get(ctx, cluster.Client, gvk, d.Namespace, d.Name)
+				switch {
+				case err == nil:
+					return fmt.Errorf("%s %s isn't gone", gvk.Kind, d.Key())
+				case !apierrors.IsNotFound(err):
+					return err
+				}
+			}
+			var pvcs corev1.PersistentVolumeClaimList
+			if err := cluster.Client.List(ctx, &pvcs, client.InNamespace(d.Namespace),
+				client.MatchingLabels{"app.kubernetes.io/instance": d.Name},
+			); err != nil {
+				return err
+			}
+			if len(pvcs.Items) > 0 {
+				return fmt.Errorf("%d PersistentVolumeClaims of %s aren't gone", len(pvcs.Items), d.Key())
+			}
+		}
+		return nil
+	}))
+	installation.Databases = kept
+	// What the operators and the garbage collector delete after them.
+	require.NoError(t, framework.Eventually(ctx, 10*time.Minute, time.Second, "the cluster settled", func() error {
+		before, err := framework.SnapshotCluster(ctx, cluster)
+		if err != nil {
+			return err
+		}
+		time.Sleep(30 * time.Second)
+		after, err := framework.SnapshotCluster(ctx, cluster)
+		if err != nil {
+			return err
+		}
+		if diff := framework.DiffCluster(before, after); len(diff) > 0 {
+			return fmt.Errorf("%d objects changed in 30s: %s", len(diff), strings.Join(diff, "; "))
+		}
+		return nil
+	}))
+}
+
+// migrationObjects are the objects plan and prepare may create or change:
+// their own, in the system namespace.
+func migrationObjects() []framework.Allow {
+	ns := framework.SystemNamespace
+	return []framework.Allow{
+		{
+			Kind: "ConfigMap", Namespace: ns, Name: state.ProgressName, Changes: []framework.Change{framework.Created, framework.Changed},
+			Why: "the progress record of the migration",
+		},
+		{
+			Kind: "Secret", Namespace: ns, Name: state.ManagedBy + "-*", Changes: []framework.Change{framework.Created},
+			Why: "the copy of the export and the ledger",
+		},
+	}
+}
+
+// TestPlanPrepare plans the upgrade of the installation and prepares it,
+// in a lane of its own: it leaves a prepared migration behind.
+//
+// Plan pins the releases of wantPinned below the adoption floor
+// (PostgreSQL 0.8.0, until provider-percona-postgresql#152), and must
+// first block on exactly the engines no provider release takes over yet
+// if any, which the scenario then
+// deletes. Then plan, which must warn of each pin, with every database's writer running;
+// prepare, interrupted after its export, resumed, and run once more, which
+// must redo nothing. It checks that the plan validates, that the
+// lockfile's charts are in the work directory, that actions.json acts on
+// every object of the v1 releases, that the export and the ledger in the
+// cluster are the work directory's, that no write failed, and that nothing
+// but the migration's own objects changed.
+//
+//nolint:paralleltest // The tests share one installation, and run in turn.
+func TestPlanPrepare(t *testing.T) {
+	framework.Lane(t, cfg, framework.LanePlanPrepare)
+	ctx := context.Background()
+	tool := newTool(t)
+	ns := framework.SystemNamespace
+	coreArgs, coreDigest := coreChartArgs(ctx, t, t.TempDir())
+	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
+
+	var ignore []string
+	if installation.PMM {
+		// No release of monitoring-pmm is stamped for a contract yet
+		// (openeverest/monitoring-pmm#27).
+		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
+	}
+	pins, pinned := planPins(ctx, t, tool)
+	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned, ignore)
+
+	if engines := unplannable(pins); len(engines) > 0 {
+		t.Run("plan blocked", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
+			res, err := tool.Run(ctx, planArgs...)
+			require.NoError(t, err)
+			writeArtifact(t, "plan.json", res.Stdout)
+			require.Equal(t, 2, res.ExitCode, res.String())
+			want := make(map[string][]assess.Code)
+			for _, e := range engines {
+				want["engine "+string(e)] = []assess.Code{assess.NoProviderRelease}
+			}
+			assert.Equal(t, want, notIgnored(t, res), "plan blocks on the engines no provider takes over, and nothing else")
+		})
+		removeDatabases(ctx, t, engines)
+	}
+	require.NotEmpty(t, installation.Databases)
+
+	writers := framework.StartWriters(ctx, cluster, installation.Databases, t.Name(), 2*time.Second)
+	t.Cleanup(func() { writers.Stop() })
+	require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+	before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
+
+	planned, err := tool.Run(ctx, planArgs...)
+	require.NoError(t, err)
+	writeArtifact(t, "plan.json", planned.Stdout)
+
+	t.Run("plan", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
+		res := planned
+		require.Equal(t, 0, res.ExitCode, res.String())
+		var s planfile.Summary
+		require.NoError(t, res.DecodeJSON(&s))
+		assert.Equal(t, len(installation.Databases), s.Databases)
+		for _, e := range slices.Sorted(maps.Keys(pins)) {
+			assert.Contains(t, res.Stderr, fmt.Sprintf("Warning, engine %s (%s): ", e, assess.ProviderPinBelowFloor),
+				"plan warns of the pin of %s %s below the floor", e, pins[e],
+			)
+		}
+		for _, n := range s.Notes {
+			t.Logf("note: %s %s: %s", n.Object, n.Field, n.Message)
+		}
+
+		lock, _, err := planfile.ReadLock(tool.Workdir)
+		require.NoError(t, err)
+		p, sum, err := planfile.ReadPlan(tool.Workdir)
+		require.NoError(t, err, "plan wrote a plan that doesn't validate")
+		assert.Equal(t, lock.PlanSHA256, sum)
+		assert.Len(t, p.Instances, len(installation.Databases))
+		assert.Equal(t, coreChartVersion(), lock.Core.Version)
+		if coreDigest != "" {
+			assert.Equal(t, coreDigest, lock.Core.ArchiveSHA256, "the core chart pinned is the one the repository's index lists")
+		}
+		if cfg.Tool != "" {
+			assert.Equal(t, coreDigest, lock.Core.IndexDigest, "a published tool checks the core chart against the index")
+		}
+		for _, c := range lock.Charts() {
+			require.NoError(t, planfile.VerifyChart(tool.Workdir, c), "chart %s", c.Chart)
+		}
+		for _, d := range p.Databases {
+			if assert.NotNil(t, d.Backup, "%s: every database of the installation is backed up", d.Key()) {
+				assert.NotEmpty(t, d.Backup.Converts, "%s: adopt converts the backups of a storage", d.Key())
+			}
+		}
+		checkActions(ctx, t, p.Actions)
+	})
+
+	t.Run("prepare interrupted", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
+		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:prepare/export")}, append([]string{"prepare"}, ignore...)...)
+		require.NoError(t, err)
+		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
+		assert.Equal(t, 137, res.ExitCode, res.String())
+		p, err := state.NewStore(cluster.Client, ns).Load(ctx)
+		require.NoError(t, err)
+		assert.False(t, p.PhaseDone(state.PhasePrepare))
+		assert.True(t, p.Export.IsZero(), "the export isn't stored before store-export")
+	})
+
+	var prepared *state.Progress
+	t.Run("prepare resumed", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
+		res, err := tool.Run(ctx, append([]string{"prepare", "--break-lock", "--take-backups", "--backup-timeout", "20m"}, ignore...)...)
+		require.NoError(t, err)
+		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
+		require.Equal(t, 0, res.ExitCode, res.String())
+		assert.Contains(t, res.Stdout, "Resuming migration")
+		assert.Equal(t, 4, strings.Count(res.Stdout, "done earlier"), res.Stdout)
+
+		p, err := state.NewStore(cluster.Client, ns).Load(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, state.StatePrepared, p.State)
+		assert.False(t, p.Export.IsZero())
+		prepared = p
+	})
+
+	t.Run("prepare again", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
+		require.NotNil(t, prepared)
+		res, err := tool.Run(ctx, append([]string{"prepare"}, ignore...)...)
+		require.NoError(t, err)
+		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
+		require.Equal(t, 0, res.ExitCode, res.String())
+		assert.Equal(t, 5, strings.Count(res.Stdout, "done earlier"), "prepare redoes nothing:\n%s", res.Stdout)
+		p, err := state.NewStore(cluster.Client, ns).Load(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, prepared.Export, p.Export, "the export isn't stored again")
+		assert.Equal(t, prepared.MigrationID, p.MigrationID)
+	})
+
+	t.Run("export and ledger", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
+		blobs := state.NewBlobStore(cluster.Client, ns)
+		progress := state.NewStore(cluster.Client, ns)
+		stored, err := export.Load(ctx, blobs, progress)
+		require.NoError(t, err)
+		local, err := export.ReadDir(filepath.Join(tool.Workdir, export.Dir))
+		require.NoError(t, err)
+		assert.True(t, local.Equal(stored), "the export in the cluster is the work directory's")
+		for _, r := range installation.V1.DBNamespaces() {
+			assert.Contains(t, local.Files, filepath.ToSlash(filepath.Join(export.NamespacesDir, r+".yaml")))
+		}
+		for _, d := range installation.Databases {
+			assert.Contains(t, local.Files, export.ObjectPath(framework.DatabaseClusterGVK, d.Namespace, d.Name))
+		}
+		l, err := state.NewLedgerStore(blobs, progress, tool.Workdir).Load(ctx)
+		require.NoError(t, err)
+		assert.NotEmpty(t, l.SystemNamespaceUID)
+		assert.NotEmpty(t, l.V1Releases)
+		assert.Len(t, l.PerconaCRs, len(installation.Databases))
+		require.NoError(t, ledger.CheckCurrent(ctx, cluster.Client, l), "v1 is what prepare recorded")
+	})
+
+	t.Run("changed nothing", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
+		require.NoError(t, writers.WaitWrites(ctx, 2*time.Minute))
+		stats := writers.Stop()
+		framework.CheckOutages(t, installation.Databases, stats, framework.NoOutage)
+		require.NoError(t, framework.VerifyWrites(ctx, cluster, installation.Databases, stats))
+		framework.AssertUnchanged(ctx, t, before, framework.KeptAll, migrationObjects()...)
+	})
+}
+
+// checkActions checks that actions lists every live object of the v1
+// releases, as the release records them.
+func checkActions(ctx context.Context, t *testing.T, actions []planfile.Action) {
+	t.Helper()
+	listed := make(map[string]bool, len(actions))
+	for _, a := range actions {
+		listed[a.Object.Kind+"/"+a.Object.Namespace+"/"+a.Object.Name] = true
+	}
+	ns := framework.SystemNamespace
+	rels, err := helmx.DiscoverV1Releases(ctx, cluster.Client, ns, "", installation.V1.DBNamespaces())
+	require.NoError(t, err)
+	all := rels.All()
+	assert.Len(t, all, 1+len(rels.DBNamespaces))
+	for _, r := range all {
+		var s corev1.Secret
+		require.NoError(t, cluster.Client.Get(ctx, client.ObjectKey{Namespace: r.Secret.Namespace, Name: r.Secret.Name}, &s))
+		rel, err := helmx.ReleaseFromRecord(&s)
+		require.NoError(t, err)
+		objs, err := helmx.DecodeManifest(rel.Manifest)
+		require.NoError(t, err)
+		for _, o := range objs {
+			if o.GetKind() == "" || o.GetName() == "" {
+				continue
+			}
+			namespaced := o.GetNamespace()
+			key := o.GetKind() + "/" + namespaced + "/" + o.GetName()
+			keyDefault := o.GetKind() + "/" + r.Namespace + "/" + o.GetName()
+			keyCluster := o.GetKind() + "//" + o.GetName()
+			if _, err := kube.Get(ctx, cluster.Client, o.GroupVersionKind(), firstNonEmpty(namespaced, r.Namespace), o.GetName()); err != nil {
+				if _, cerr := kube.Get(ctx, cluster.Client, o.GroupVersionKind(), "", o.GetName()); cerr != nil {
+					continue // not live
+				}
+			}
+			assert.True(t, listed[key] || listed[keyDefault] || listed[keyCluster],
+				"actions.json doesn't list %s %s of release %s/%s", o.GetKind(), o.GetName(), r.Namespace, r.Name,
+			)
+		}
+	}
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

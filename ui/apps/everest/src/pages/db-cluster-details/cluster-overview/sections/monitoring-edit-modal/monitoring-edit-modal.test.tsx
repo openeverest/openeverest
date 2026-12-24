@@ -13,22 +13,50 @@
 // limitations under the License.
 
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { Instance } from 'shared-types/api.types';
 import { TestWrapper } from 'utils/test';
 import { MonitoringEditModal } from './monitoring-edit-modal';
 
-const mocks = vi.hoisted(() => ({ mutate: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  mutationOptions: {
+    current: undefined as
+      | {
+          onError?: (error: unknown) => void;
+          suppressForbiddenNotifications?: boolean;
+        }
+      | undefined,
+  },
+}));
 
-vi.mock('hooks/rbac', () => {
-  const permissions = { canRead: true, isPermissionsLoading: false };
-  return { useRBACPermissions: () => permissions };
-});
+vi.mock('hooks/api/self-access-reviews', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('hooks/api/self-access-reviews')>()),
+  isOperationReviewAvailable: () => true,
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['team-a'],
+    authorizedNamespaces: ['team-a'],
+    isLoading: false,
+    isError: false,
+  }),
+  useOperationReview: () => ({
+    isAllowed: true,
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
+vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
+  reviewOperation: async () => ({ id: 'use-secret', decision: 'allowed' }),
+}));
 
 vi.mock('hooks/api/monitoring-classes', () => {
   const classes = {
@@ -78,7 +106,13 @@ vi.mock('hooks/api/monitoring-destinations', () => {
 });
 
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
-  useUpdateDbInstanceWithConflictRetry: () => ({ mutate: mocks.mutate }),
+  useUpdateDbInstanceWithConflictRetry: (
+    _instance: unknown,
+    options: typeof mocks.mutationOptions.current
+  ) => {
+    mocks.mutationOptions.current = options;
+    return { mutate: mocks.mutate };
+  },
 }));
 
 const instance: Instance = {
@@ -138,6 +172,40 @@ const save = async () => {
 afterEach(() => mocks.mutate.mockReset());
 
 describe('MonitoringEditModal', () => {
+  it('shows a structured 403 below the monitoring destinations widget', async () => {
+    renderModal(instance);
+    const error = new AxiosError('Forbidden', '403', undefined, undefined, {
+      data: {
+        reason: 'Forbidden',
+        causes: [
+          {
+            reason: 'ReferenceNotPermitted',
+            field: 'spec.monitoring.destinations[0].destinationRef.name',
+            message: 'You cannot save this monitoring destination.',
+          },
+        ],
+      },
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+
+    act(() => mocks.mutationOptions.current?.onError?.(error));
+
+    expect(
+      await screen.findByText('You cannot save this monitoring destination.')
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('monitoring-destinations-authorization-anchor')
+      ).toHaveFocus()
+    );
+    expect(mocks.mutationOptions.current?.suppressForbiddenNotifications).toBe(
+      true
+    );
+  });
+
   it('warns about the restart an added destination causes and saves the entries', async () => {
     renderModal(instance);
 

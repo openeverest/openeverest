@@ -54,13 +54,14 @@ import (
 
 // The reasons of a review item's error.
 const (
-	// reviewInvalidRequest is an item the server can't interpret, such as
-	// an unknown operation or param: asking again unchanged gets the same
-	// answer.
+	// reviewInvalidRequest is an item no version of the server answers,
+	// such as a list asked about with a row's params: asking again
+	// unchanged gets the same answer.
 	reviewInvalidRequest = "InvalidRequest"
 	// reviewNotImplemented is an item this version of the server can't
-	// answer yet, such as a preset copy that seeds from a backup without
-	// naming the instance it was taken from.
+	// answer, such as an operation, param or expand it doesn't know, or a
+	// preset copy that seeds from a backup without naming the instance it
+	// was taken from. A newer server may answer it.
 	reviewNotImplemented = "NotImplemented"
 	// reviewInternalError is an item the policy could not be evaluated
 	// for.
@@ -147,7 +148,7 @@ func eventObject(params map[string]string) (string, rbac.ObjectTemplate, *api.Se
 	case resource == "":
 		return "", nil, invalidItem("params.resource", "readEvents needs the resource whose events it asks about")
 	case !slices.Contains(eventResourceNames(), resource):
-		return "", nil, invalidItem("params.resource", fmt.Sprintf("no lifecycle events are recorded for resource %q", resource))
+		return "", nil, notImplementedItem("params.resource", fmt.Sprintf("no lifecycle events are recorded for resource %q", resource))
 	case rbac.IsClusterNamespacedResource(resource):
 		return resource, rbac.ObjectTemplate{cluster, namespace, name}, nil
 	case params["namespace"] != "":
@@ -165,6 +166,10 @@ type reviewer struct {
 	// rows answers items about a list's rows, which a client may not ask
 	// (listRow): for tests that check a list's scope against its rows.
 	rows bool
+
+	// clusterPresets are the presets of each cluster a create mode read,
+	// read once however many items need them (review_create.go).
+	clusterPresets map[string]*clusterPresets
 }
 
 // reviewResult is the answer to an item and the grants decided for it.
@@ -202,6 +207,9 @@ type itemReview struct {
 	// scopeAnswer is the answer of an item that leaves a keyed param
 	// unbound (review_scope.go).
 	scopeAnswer api.SelfAccessReviewAnswerScope
+	// create is how the caller may create in a createInstance scope
+	// (review_create.go).
+	create *api.SelfAccessReviewCreate
 }
 
 // ownAnswer is what the own checks of an item found.
@@ -244,11 +252,17 @@ func (r *reviewer) review(ctx context.Context, item api.SelfAccessReviewItem) re
 }
 
 // reviewAll answers items in order. The presets they ask to copy are read
-// together, once every item has been decided up to that read.
+// together, once every item has been decided up to that read. Once ctx is
+// done the items left are not decided, so a cancelled request stops at
+// the next item and gives back its in-flight slot.
 func (r *reviewer) reviewAll(ctx context.Context, items []api.SelfAccessReviewItem) []reviewResult {
 	reviews := make([]*itemReview, len(items))
 	failures := make([]*api.SelfAccessReviewError, len(items))
 	for i, item := range items {
+		if err := ctx.Err(); err != nil {
+			failures[i] = cancelledItem(err)
+			continue
+		}
 		reviews[i], failures[i] = r.decideItem(ctx, item)
 	}
 	r.decideCopies(ctx, reviews, failures)
@@ -270,8 +284,14 @@ func (r *reviewer) decideItem(ctx context.Context, item api.SelfAccessReviewItem
 		if failure != nil || ir.op.Access != rbac.AccessGranted {
 			break
 		}
+		if failure = ir.backupSourceUnnamed(); failure != nil {
+			break
+		}
 		if unbound := ir.unbound(); len(unbound) > 0 {
 			ir.scopeAnswer, failure = ir.scope(ctx, unbound)
+			if failure == nil && ir.asksCreateMode() {
+				ir.create, failure = ir.createMode(ctx)
+			}
 		} else {
 			failure = ir.decide(ctx)
 		}
@@ -291,6 +311,7 @@ func answer(item api.SelfAccessReviewItem, ir *itemReview, failure *api.SelfAcce
 		res.answer.Error = failure
 	case ir.scopeAnswer != "":
 		res.answer.Scope = &ir.scopeAnswer
+		res.answer.Create = ir.create
 		if len(ir.conditions) > 0 {
 			res.answer.Conditions = apiConditions(ir.conditions)
 		}
@@ -310,17 +331,18 @@ func answer(item api.SelfAccessReviewItem, ir *itemReview, failure *api.SelfAcce
 func (r *reviewer) prepare(item api.SelfAccessReviewItem) (*itemReview, *api.SelfAccessReviewError) {
 	op, ok := rbac.LookupOperation(item.Operation)
 	if !ok {
-		return nil, invalidItem("operation", fmt.Sprintf("unknown operation %q", item.Operation))
+		return nil, notImplementedItem("operation", fmt.Sprintf("unknown operation %q", item.Operation))
 	}
 	if item.Expand != nil {
-		// TODO(openeverest#3819): expand namespaces.
-		return nil, invalidItem("expand", fmt.Sprintf("expand %q is not supported", *item.Expand))
+		// A client lists the namespaces the caller may read and asks about
+		// each (openeverest#3819).
+		return nil, notImplementedItem("expand", fmt.Sprintf("expand %q is not supported: list the namespaces the caller may read, and ask about each", *item.Expand))
 	}
 	params := make(map[string]string)
 	if item.Params != nil {
 		for _, name := range slices.Sorted(maps.Keys(*item.Params)) {
 			if _, ok := operationParam(op, name); !ok {
-				return nil, invalidItem("params."+name, fmt.Sprintf("operation %s takes no param %q", op.ID, name))
+				return nil, notImplementedItem("params."+name, fmt.Sprintf("operation %s takes no param %q", op.ID, name))
 			}
 			if value := (*item.Params)[name]; value != "" {
 				params[name] = value
@@ -420,6 +442,33 @@ func (ir *itemReview) listRow() *api.SelfAccessReviewError {
 	return nil
 }
 
+// backupSourceUnnamed returns the error of an item that seeds from a
+// backup, as sourceBackup, without naming the instance the backup was
+// taken from, as sourceInstance. The request reads the backup to find that
+// instance and checks the caller may read its backups; a review reads no
+// backups, so without it the check would go unanswered, and an answer
+// would claim what the request may deny. A client names the instance from
+// the backup it renders; for a backup with none, such as one of an
+// External storage, it dry-runs the request instead (dryRun=Authorization).
+// A preset copy whose preset seeds from a backup is answered the same way,
+// once the preset is read (copyNeedsSource).
+func (ir *itemReview) backupSourceUnnamed() *api.SelfAccessReviewError {
+	if ir.params["sourceBackup"] == "" || ir.params["sourceInstance"] != "" {
+		return nil
+	}
+	if _, ok := operationParam(ir.op, "sourceInstance"); !ok {
+		return nil
+	}
+	return &api.SelfAccessReviewError{
+		Reason: reviewNotImplemented,
+		Message: fmt.Sprintf(
+			"backup %q is answered only given the instance it was taken from, as sourceInstance: name it, or dry-run the request instead (dryRun=Authorization)",
+			ir.params["sourceBackup"],
+		),
+		Field: new("params.sourceInstance"),
+	}
+}
+
 // unboundIn returns the first param of object the item leaves unbound.
 func (ir *itemReview) unboundIn(object rbac.ObjectTemplate) (string, bool) {
 	for _, name := range object.Params() {
@@ -441,9 +490,9 @@ func (ir *itemReview) requirements() []rbac.Requirement {
 
 // decide decides a bound item in the order enforcement does: the own grant,
 // or the alternative when that is denied and applies; then requirements;
-// then conditions; then, unless they allow it outright, the alternative if
-// the own grant opens it too. Denials after the own grant are collected, so the item
-// names everything it lacks, like the 403 of the request.
+// then conditions; then the alternative, if the own grant opens it too.
+// Denials after the own grant are collected, so the item names everything
+// it lacks, like the 403 of the request.
 func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	object, _ := ir.object.Render(ir.params, nil)
 	d, err := ir.check(ctx, ir.resource, ir.op.Action, object)
@@ -467,21 +516,25 @@ func (ir *itemReview) decide(ctx context.Context) *api.SelfAccessReviewError {
 	if err := ir.hooks(ir.op.Hooks); err != nil {
 		return err
 	}
-	if alt := ir.op.Alternative; alt != nil && alt.Fallback && alt.When.Holds(ir.params) && (len(ir.reasons) > 0 || len(ir.conditions) > 0) {
+	if alt := ir.op.Alternative; alt != nil && alt.Fallback && alt.When.Holds(ir.params) {
 		return ir.decideFallback(ctx, alt)
 	}
 	return nil
 }
 
-// decideFallback decides an item the own grant's checks do not allow
-// outright by the alternative the own grant opens too: a caller with
+// decideFallback decides an item that names a preset, which the own grant
+// allows, by the alternative the own grant opens too: a caller with
 // instances:create may create an exact copy of a preset it can read,
-// whatever the preset pins. Unmet conditions count, as the copy may meet
-// them. As in enforcement, the own answer stands when the alternative
-// denies too. Otherwise the alternative allows the item, and what the own
-// checks found becomes the conditions of a body it does not allow, such as
-// an edited copy. A preset is read with the other items' first
-// (review_preset.go).
+// whatever the preset pins (openeverest#3563). The item asks about the
+// exact copy, so the own checks the table leaves to the body are run on it
+// too, even when the table's allow it outright (openeverest#3890). As in
+// enforcement, the own answer stands when the alternative denies too.
+// Otherwise the alternative allows the item, and what the own checks found
+// becomes the conditions of a body it does not allow, such as an edited
+// copy. A preset is read with the other items' first (review_preset.go).
+//
+// A preset the caller may not read is one it can't copy: the item is
+// denied, whatever the own grant allows, as it is on the alternative.
 func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative) *api.SelfAccessReviewError {
 	ir.fallback = &ownAnswer{reasons: ir.reasons, conditions: ir.conditions}
 	ir.reasons, ir.conditions = nil, nil
@@ -489,7 +542,7 @@ func (ir *itemReview) decideFallback(ctx context.Context, alt *rbac.Alternative)
 		return err
 	}
 	if len(ir.reasons) > 0 {
-		ir.denyFallback()
+		ir.denyCopy(ir.reasons)
 		return nil
 	}
 	if err := ir.hooks(alt.Hooks); err != nil {
@@ -678,6 +731,16 @@ func decision(d api.SelfAccessReviewAnswerDecision) *api.SelfAccessReviewAnswerD
 
 func invalidItem(field, message string) *api.SelfAccessReviewError {
 	return &api.SelfAccessReviewError{Reason: reviewInvalidRequest, Message: message, Field: new(field)}
+}
+
+func notImplementedItem(field, message string) *api.SelfAccessReviewError {
+	return &api.SelfAccessReviewError{Reason: reviewNotImplemented, Message: message, Field: new(field)}
+}
+
+// cancelledItem answers an item left undecided because the request was
+// cancelled. Nobody reads it: the handler returns the cancellation instead.
+func cancelledItem(err error) *api.SelfAccessReviewError {
+	return &api.SelfAccessReviewError{Reason: reviewUnavailable, Message: fmt.Sprintf("the review was not answered: %v", err)}
 }
 
 func policyError(err error) *api.SelfAccessReviewError {

@@ -12,10 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// TODO: Replace hardcoded cluster name when multi-cluster support is implemented.
-// This hook centralizes the cluster name so it can be swapped out in one place.
-const CLUSTER_NAME = 'main';
+import { DEFAULT_CLUSTER_NAME } from 'consts';
 
 export const useClusterName = (): string => {
-  return CLUSTER_NAME;
+  return DEFAULT_CLUSTER_NAME;
 };

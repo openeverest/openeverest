@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Package main is the entry point for the Everest controller manager, and
-// for its uninstall-check subcommand.
+// for its uninstall-check and upgrade-check subcommands.
 package main
 
 import (
@@ -72,6 +72,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == uninstallCheckCommand {
 		os.Exit(runUninstallCheck(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == upgradeCheckCommand {
+		os.Exit(runUpgradeCheck(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
@@ -81,6 +84,8 @@ func main() {
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var secretProtection bool
+	var applyBuiltinManifests bool
+	var apiServerServiceAccount string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -104,6 +109,12 @@ func main() {
 		"Hold the openeverest.io/in-use-protection finalizer and usage counts on the Secrets objects use, so the "+
 			"secret-in-use admission policy refuses deleting them. With --secret-protection=false the controller removes "+
 			"them from every Secret at start instead.")
+	flag.BoolVar(&applyBuiltinManifests, "apply-builtin-manifests", true,
+		"At start and periodically, apply the admission policies and built-in BackupStorageClasses. "+
+			"Turn this off when the installer owns these objects.")
+	flag.StringVar(&apiServerServiceAccount, "api-server-service-account", "everest-admin",
+		"The name of the ServiceAccount running the Everest API server.",
+	)
 	opts := zap.Options{
 		Development: true,
 	}
@@ -305,6 +316,11 @@ func main() {
 
 	if err := ctrlmetrics.Registry.Register(newInventoryCollector(mgr)); err != nil {
 		setupLog.Error(err, "Failed to register the inventory metrics")
+		os.Exit(1)
+	}
+
+	if err := setupBootstrap(mgr, applyBuiltinManifests, secretProtection, apiServerServiceAccount); err != nil {
+		setupLog.Error(err, "Failed to set up bootstrap")
 		os.Exit(1)
 	}
 

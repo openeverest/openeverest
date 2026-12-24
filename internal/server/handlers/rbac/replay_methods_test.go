@@ -40,14 +40,6 @@ func (r *replayHandler) WatchEvents(ctx context.Context, cluster string, namespa
 	return r.h.WatchEvents(ctx, cluster, namespaces, resourceVersion)
 }
 
-func (r *replayHandler) GetUserPermissions(ctx context.Context) (*api.UserPermissions, error) {
-	c := r.call("getUserPermissions", "", params())
-	want := r.evaluate(ctx, c)
-	got, err := r.h.GetUserPermissions(ctx)
-	r.compare(c, want, err)
-	return got, err
-}
-
 func (r *replayHandler) CreateSelfAccessReview(ctx context.Context, review *api.SelfAccessReviewRequest) (*api.SelfAccessReview, error) {
 	c := r.call("createSelfAccessReview", "", params())
 	want := r.evaluate(ctx, c)
@@ -63,6 +55,14 @@ func (r *replayHandler) GetWhoAmI(ctx context.Context) (*api.WhoAmI, error) {
 	c := r.call("getWhoAmI", "", params())
 	want := r.evaluate(ctx, c)
 	got, err := r.h.GetWhoAmI(ctx)
+	r.compare(c, want, err)
+	return got, err
+}
+
+func (r *replayHandler) GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error) {
+	c := r.call("getAuthorizationRevision", "", params())
+	want := r.evaluate(ctx, c)
+	got, err := r.h.GetAuthorizationRevision(ctx)
 	r.compare(c, want, err)
 	return got, err
 }

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -259,6 +260,9 @@ func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 			return err
 		}
 	}
+	if err := denied.add(h.ensureStorageClassesReadable(ctx, cluster, current.Components, spec.Components)); err != nil {
+		return err
+	}
 	if err := denied.add(h.ensureUserSecretReadable(ctx, cluster, namespace, current, spec)); err != nil {
 		return err
 	}
@@ -277,6 +281,33 @@ func (h *rbacHandler) ensureInstanceReferencesAuthorized(
 		}
 	}
 	return denied.err()
+}
+
+// ensureStorageClassesReadable checks the caller may read every storage class
+// a component newly names, or names instead of the one stored for it. A
+// component without a class names nothing: Kubernetes gives each of its
+// volumes the cluster's default class when the volume is created. Every
+// check runs, and the denial names each component whose class fails.
+func (h *rbacHandler) ensureStorageClassesReadable(ctx context.Context, cluster string, current, components map[string]corev1alpha1.ComponentSpec) error {
+	var denied denials
+	for _, name := range slices.Sorted(maps.Keys(components)) {
+		class := storageClassOf(components[name])
+		if class == "" || class == storageClassOf(current[name]) {
+			continue
+		}
+		field := fmt.Sprintf("spec.components[%s].storage.storageClass", name)
+		if err := denied.add(h.requireRef(ctx, field, rbac.ResourceStorageClasses, rbac.ActionRead, rbac.ClusterObjectName(cluster, class))); err != nil {
+			return err
+		}
+	}
+	return denied.err()
+}
+
+func storageClassOf(component corev1alpha1.ComponentSpec) string {
+	if component.Storage == nil || component.Storage.StorageClass == nil {
+		return ""
+	}
+	return *component.Storage.StorageClass
 }
 
 // ensureUserSecretReadable checks the caller may read a user secret the

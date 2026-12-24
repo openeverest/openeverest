@@ -58,12 +58,6 @@ func authzRevision(ctx context.Context, authorizer rbac.Authorizer, l *zap.Sugar
 	if err != nil {
 		return ""
 	}
-	return userAuthzRevision(ctx, authorizer, l, user)
-}
-
-// userAuthzRevision returns user's authorization revision from the
-// snapshot ctx pins, or "" when the authorizer does not compute revisions.
-func userAuthzRevision(ctx context.Context, authorizer rbac.Authorizer, l *zap.SugaredLogger, user rbac.User) rbac.Revision {
 	revision, err := authorizer.Revision(ctx, user)
 	if errors.Is(err, rbac.ErrRevisionUnavailable) {
 		return ""

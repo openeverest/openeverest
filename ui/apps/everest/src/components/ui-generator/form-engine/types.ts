@@ -74,6 +74,8 @@ export type FormEngineResult = {
   celDependencyGroups: string[][];
   /** Map from field path → step ID (for error routing). */
   fieldToStepMap: Record<string, string>;
+  /** Map from schema/API target path → the RHF field registered by the renderer. */
+  targetToFieldMap: Record<string, string>;
   /** Schema-derived default values (nested object). */
   defaultValues: Record<string, unknown>;
   /** Post-process submitted form data (multipath expansion, empty removal). */
