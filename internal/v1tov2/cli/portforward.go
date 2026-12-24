@@ -24,7 +24,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -90,9 +95,12 @@ func serviceOf(rawURL string) (service, bool) {
 }
 
 // backendOf returns a ready Pod behind port s.Port of Service s, and the
-// port of the Pod it goes to, as the Service's EndpointSlices give them.
+// port of the Pod it goes to, as the Service's EndpointSlices give them. A
+// headless Service's clients connect to its Pods on the port they name, as
+// kubectl port-forward does: the Service's own port, whatever its
+// targetPort.
 func backendOf(ctx context.Context, c client.Reader, s service) (string, int32, error) {
-	portName, err := portNameOf(ctx, c, s)
+	portName, headless, err := portOf(ctx, c, s)
 	if err != nil {
 		return "", 0, err
 	}
@@ -104,27 +112,31 @@ func backendOf(ctx context.Context, c client.Reader, s service) (string, int32, 
 	}
 	for i := range slices.Items {
 		if pod, port := readyPodOf(&slices.Items[i], portName); pod != "" {
+			if headless {
+				port = s.Port
+			}
 			return pod, port, nil
 		}
 	}
 	return "", 0, fmt.Errorf("service %s/%s has no ready Pod behind port %d", s.Namespace, s.Name, s.Port)
 }
 
-// portNameOf returns the name of TCP port s.Port of Service s.
-func portNameOf(ctx context.Context, c client.Reader, s service) (string, error) {
+// portOf returns the name of TCP port s.Port of Service s, and whether s is
+// headless.
+func portOf(ctx context.Context, c client.Reader, s service) (string, bool, error) {
 	var svc corev1.Service
 	if err := c.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: s.Name}, &svc); err != nil {
 		if apierrors.IsNotFound(err) {
-			return "", fmt.Errorf("%w %s/%s", errNoService, s.Namespace, s.Name)
+			return "", false, fmt.Errorf("%w %s/%s", errNoService, s.Namespace, s.Name)
 		}
-		return "", fmt.Errorf("read Service %s/%s: %w", s.Namespace, s.Name, err)
+		return "", false, fmt.Errorf("read Service %s/%s: %w", s.Namespace, s.Name, err)
 	}
 	for _, p := range svc.Spec.Ports {
 		if p.Port == s.Port && (p.Protocol == "" || p.Protocol == corev1.ProtocolTCP) {
-			return p.Name, nil
+			return p.Name, svc.Spec.ClusterIP == corev1.ClusterIPNone, nil
 		}
 	}
-	return "", fmt.Errorf("service %s/%s has no TCP port %d", s.Namespace, s.Name, s.Port)
+	return "", false, fmt.Errorf("service %s/%s has no TCP port %d", s.Namespace, s.Name, s.Port)
 }
 
 // readyPodOf returns a ready Pod of es, and its port named portName, or ""
@@ -148,58 +160,208 @@ func readyPodOf(es *discoveryv1.EndpointSlice, portName string) (string, int32) 
 	return "", 0
 }
 
-// portForward forwards a local port to port s.Port of Service s, as
-// kubectl port-forward service/<name> does, until ctx is done or stop is
-// called. It returns the local address. It changes nothing in the
-// cluster.
-func portForward(ctx context.Context, cfg *rest.Config, c client.Reader, s service) (string, func(), error) {
-	pod, port, err := backendOf(ctx, c, s)
-	if err != nil {
-		return "", nil, err
-	}
+// tunnel is a port-forward to a Pod behind a Service.
+type tunnel struct {
+	// addr is its local end, host:port.
+	addr string
+	// pod is the Pod it forwards to, namespace/name, and port the Pod's
+	// port.
+	pod  string
+	port int32
+	// svc is the Service the Pod is behind.
+	svc service
+	// stop stops it.
+	stop func()
+	// reported returns what it reported of its failures, "" if nothing.
+	// The port-forward reports a connection's failure, such as the Pod
+	// refusing it, after the connection breaks: reported waits up to
+	// reportGrace for that, or until ctx is done.
+	reported func(ctx context.Context) string
+}
+
+func (t *tunnel) String() string {
+	return fmt.Sprintf("a port-forward to Pod %s port %d, behind Service %s", t.pod, t.port, t.svc)
+}
+
+// portForwardDialer returns the dialer of a port-forward to Pod
+// namespace/pod: WebSockets first, then SPDY on clusters that don't take
+// them, as kubectl.
+//
+//nolint:ireturn // the port-forward takes either dialer
+func portForwardDialer(cfg *rest.Config, namespace, pod string) (httpstream.Dialer, error) {
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
-		return "", nil, fmt.Errorf("port-forward to Service %s: %w", s, err)
+		return nil, err
 	}
-	u := cs.CoreV1().RESTClient().Post().Namespace(s.Namespace).Resource("pods").Name(pod).SubResource("portforward").URL()
+	u := cs.CoreV1().RESTClient().Post().Namespace(namespace).Resource("pods").Name(pod).SubResource("portforward").URL()
 	transport, upgrader, err := spdy.RoundTripperFor(cfg)
 	if err != nil {
-		return "", nil, fmt.Errorf("port-forward to Service %s: %w", s, err)
+		return nil, err
 	}
 	dialer := spdy.NewDialerForStreaming(upgrader, &http.Client{Transport: transport}, http.MethodPost, u)
-	// As kubectl: WebSockets first, SPDY on clusters that don't take them.
-	if ws, err := portforward.NewSPDYOverWebsocketDialerForStreaming(u, cfg); err == nil {
-		dialer = portforward.NewFallbackDialerForStreaming(ws, dialer, func(err error) bool {
-			return httpstream.IsUpgradeFailure(err) || httpstream.IsHTTPSProxyError(err)
-		})
+	ws, err := portforward.NewSPDYOverWebsocketDialerForStreaming(u, cfg)
+	if err != nil {
+		return dialer, nil //nolint:nilerr // SPDY only, then
 	}
-	fwCtx, stop := context.WithCancel(ctx)
+	return portforward.NewFallbackDialerForStreaming(ws, dialer, func(err error) bool {
+		return httpstream.IsUpgradeFailure(err) || httpstream.IsHTTPSProxyError(err)
+	}), nil
+}
+
+// reportGrace bounds how long a broken connection's report is waited for.
+const reportGrace = time.Second
+
+// portForward forwards a local port to port s.Port of Service s, as
+// kubectl port-forward service/<name> does, until ctx is done or the
+// tunnel is stopped. It changes nothing in the cluster.
+func portForward(ctx context.Context, cfg *rest.Config, c client.Reader, s service) (*tunnel, error) {
+	pod, port, err := backendOf(ctx, c, s)
+	if err != nil {
+		return nil, err
+	}
+	t := &tunnel{pod: s.Namespace + "/" + pod, port: port, svc: s}
+	dialer, err := portForwardDialer(cfg, s.Namespace, pod)
+	if err != nil {
+		return nil, fmt.Errorf("port-forward to Service %s: %w", s, err)
+	}
+	// The port-forward writes some failures to its error output, and logs
+	// the others, such as the Pod refusing a connection, with the logger
+	// of its context (klog.FromContext): both go to the reports, not to
+	// the tool's output.
+	var rep reports
+	fwCtx, stop := context.WithCancel(logr.NewContext(ctx, logr.New(reportSink{&rep})))
 	ready := make(chan struct{})
 	fw, err := portforward.NewOnAddressesForStreamingWithContext(fwCtx, dialer, []string{"127.0.0.1"},
-		[]string{"0:" + strconv.Itoa(int(port))}, ready, io.Discard, io.Discard,
+		[]string{"0:" + strconv.Itoa(int(port))}, ready, io.Discard, &rep,
 	)
 	if err != nil {
 		stop()
-		return "", nil, fmt.Errorf("port-forward to Service %s: %w", s, err)
+		return nil, fmt.Errorf("port-forward to Service %s: %w", s, err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- fw.ForwardPorts() }()
+	var ended error
+	done := make(chan struct{})
+	go func() {
+		ended = fw.ForwardPorts()
+		if ended == nil {
+			ended = errors.New("stopped")
+		}
+		close(done)
+	}()
 	select {
 	case <-ready:
-	case err := <-done:
+	case <-done:
 		stop()
-		if err == nil {
-			err = errors.New("stopped")
-		}
-		return "", nil, fmt.Errorf("port-forward to Pod %s/%s, behind Service %s: %w", s.Namespace, pod, s, err)
+		return nil, fmt.Errorf("%s: %w", t, rep.with(ended))
 	case <-ctx.Done():
 		stop()
-		return "", nil, ctx.Err()
+		return nil, ctx.Err()
 	}
 	ports, err := fw.GetPorts()
 	if err != nil || len(ports) == 0 {
 		stop()
-		return "", nil, fmt.Errorf("port-forward to Service %s: no local port: %w", s, err)
+		return nil, fmt.Errorf("%s: no local port: %w", t, err)
 	}
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(int(ports[0].Local))), stop, nil
+	t.addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(int(ports[0].Local)))
+	t.stop = stop
+	t.reported = func(ctx context.Context) string {
+		timer := time.NewTimer(reportGrace)
+		defer timer.Stop()
+		select {
+		case <-done:
+			if s := rep.String(); s != "" {
+				return s + "; " + ended.Error()
+			}
+			return ended.Error()
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+		return rep.String()
+	}
+	return t, nil
+}
+
+const (
+	// maxReports bounds the reports of a port-forward kept, and
+	// maxReportLen the length of each.
+	maxReports   = 5
+	maxReportLen = 512
+)
+
+// reports is what a port-forward reports of its failures: its error
+// output, and what it logs as errors. It keeps the first maxReports, each
+// cut at maxReportLen bytes.
+type reports struct {
+	mu      sync.Mutex
+	lines   []string
+	dropped int
+}
+
+// Write takes each line of p as a report: the port-forward's error output.
+func (r *reports) Write(p []byte) (int, error) {
+	for line := range strings.SplitSeq(string(p), "\n") {
+		r.add(line)
+	}
+	return len(p), nil
+}
+
+// String joins the reports, "" if there are none.
+func (r *reports) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := strings.Join(r.lines, "; ")
+	if r.dropped > 0 {
+		s += fmt.Sprintf("; and %d more", r.dropped)
+	}
+	return s
+}
+
+func (r *reports) add(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	if len(line) > maxReportLen {
+		line = strings.ToValidUTF8(line[:maxReportLen], "") + "…"
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.lines) == maxReports {
+		r.dropped++
+		return
+	}
+	r.lines = append(r.lines, line)
+}
+
+// with returns err, the error the port-forward ended with, with the
+// reports.
+func (r *reports) with(err error) error {
+	if s := r.String(); s != "" {
+		return fmt.Errorf("%w (%s)", err, s)
+	}
+	return err
+}
+
+// reportSink is the log of a port-forward: it adds the errors it logs to
+// reports, and drops the rest.
+type reportSink struct{ r *reports }
+
+func (reportSink) Init(logr.RuntimeInfo)    {}
+func (reportSink) Enabled(int) bool         { return false }
+func (reportSink) Info(int, string, ...any) {}
+
+//nolint:ireturn // logr.LogSink's
+func (s reportSink) WithValues(...any) logr.LogSink { return s }
+
+//nolint:ireturn // logr.LogSink's
+func (s reportSink) WithName(string) logr.LogSink { return s }
+
+func (s reportSink) Error(err error, msg string, _ ...any) {
+	// "An error occurred forwarding" reads on in a sentence.
+	if r, n := utf8.DecodeRuneInString(msg); n > 0 {
+		msg = string(unicode.ToLower(r)) + msg[n:]
+	}
+	if err != nil {
+		msg += ": " + err.Error()
+	}
+	s.r.add(msg)
 }

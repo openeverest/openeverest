@@ -18,6 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -152,10 +154,10 @@ func TestAssessAsksThePMMServer(t *testing.T) {
 			a.pmmVersion = pmm.Version
 			a.restConfig = func(kube.Options) (*rest.Config, error) { return &rest.Config{}, nil }
 			if tc.forwardTo != "" {
-				a.portForward = func(_ context.Context, _ *rest.Config, _ client.Reader, s service) (string, func(), error) {
+				a.portForward = func(_ context.Context, _ *rest.Config, _ client.Reader, s service) (*tunnel, error) {
 					want := service{Namespace: "pmm", Name: "monitoring-service", Port: 80, host: "monitoring-service.pmm.svc.cluster.local"}
 					assert.Equal(t, want, s)
-					return tc.forwardTo, func() {}, nil
+					return &tunnel{addr: tc.forwardTo, stop: func() {}}, nil
 				}
 			}
 			// monitoring-pmm 0.1.2 takes PMM 3 monitoring over: only PMM 2
@@ -237,8 +239,8 @@ func neverResolves(context.Context, string) bool { return false }
 
 // noForward is the forwarder of tests whose PMM servers are outside the
 // cluster.
-func noForward(context.Context, service) (string, func(), error) {
-	return "", nil, errors.New("no port-forward in this test")
+func noForward(context.Context, service) (*tunnel, error) {
+	return nil, errors.New("no port-forward in this test")
 }
 
 func TestServiceOf(t *testing.T) {
@@ -290,6 +292,8 @@ func TestBackendOf(t *testing.T) {
 			{Name: "https", Port: 443, TargetPort: intstr.FromString("https")},
 		}},
 	}
+	headless := svc.DeepCopy()
+	headless.Spec.ClusterIP = corev1.ClusterIPNone
 	str := func(s string) *string { return &s }
 	port := func(n int32) *int32 { return &n }
 	ready := func(b bool) *bool { return &b }
@@ -339,11 +343,23 @@ func TestBackendOf(t *testing.T) {
 			name: "no ready Pod", port: 443, wantErr: "service pmm/monitoring-service has no ready Pod behind port 443",
 			objs: []client.Object{svc, slice("a", podEndpoint("pmm-0", false))},
 		},
+		{
+			// Its clients connect to the Pods on the port they name, as
+			// kubectl port-forward does, whatever the targetPort.
+			name: "headless", port: 443, wantPod: "pmm-0", wantPort: 443,
+			objs: []client.Object{headless, slice("a", podEndpoint("pmm-0", true))},
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := v1test.NewClient(t, nil, tc.objs...)
+			// The fake client sets the resourceVersion of the objects it
+			// gets: each subtest gets its own.
+			objs := make([]client.Object, 0, len(tc.objs))
+			for _, o := range tc.objs {
+				objs = append(objs, o.DeepCopyObject().(client.Object)) //nolint:forcetypeassert // a copy of one
+			}
+			c := v1test.NewClient(t, nil, objs...)
 			pod, port, err := backendOf(t.Context(), c, service{Namespace: "pmm", Name: "monitoring-service", Port: tc.port})
 			if tc.wantErr != "" {
 				require.EqualError(t, err, tc.wantErr)
@@ -361,9 +377,9 @@ func TestAskPMMServerInTheCluster(t *testing.T) {
 
 	srv := pmmVersionServer(t, "3.5.0")
 	stopped := false
-	forward := func(_ context.Context, s service) (string, func(), error) {
+	forward := func(_ context.Context, s service) (*tunnel, error) {
 		assert.Equal(t, service{Namespace: "pmm", Name: "monitoring-service", Port: 80, host: "monitoring-service.pmm.svc.cluster.local"}, s)
-		return strings.TrimPrefix(srv.URL, "http://"), func() { stopped = true }, nil
+		return &tunnel{addr: strings.TrimPrefix(srv.URL, "http://"), stop: func() { stopped = true }}, nil
 	}
 	s := pmm.Server{URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: "placeholder"}
 	got, err := pmmReach{ask: pmm.Version, forward: forward, resolves: neverResolves}.version(t.Context(), s)
@@ -396,9 +412,9 @@ func TestAskPMMServerDirectly(t *testing.T) {
 		return true
 	}
 	forwarded := false
-	forward := func(context.Context, service) (string, func(), error) {
+	forward := func(context.Context, service) (*tunnel, error) {
 		forwarded = true
-		return "", nil, fmt.Errorf("%w pmm/monitoring-service", errNoService)
+		return nil, fmt.Errorf("%w pmm/monitoring-service", errNoService)
 	}
 
 	_, err := pmmReach{ask: ask, forward: forward, resolves: resolvesIt}.version(t.Context(), s)
@@ -411,6 +427,121 @@ func TestAskPMMServerDirectly(t *testing.T) {
 	assert.Equal(t, []pmm.Server{s, s}, asked, "both asked directly, without an Address")
 }
 
+// hangUp listens for connections and closes each on its request, as a
+// port-forward whose Pod refuses it, or a proxy that can't reach the
+// server, does: the client gets EOF. It returns the address.
+func hangUp(t *testing.T) string {
+	t.Helper()
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			// Hang up on the request, read whole: a close with unread
+			// data would be a reset, not EOF.
+			_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+			_, _ = io.Copy(io.Discard, conn)
+			_ = conn.Close()
+		}
+	}()
+	return l.Addr().String()
+}
+
+// hangUpError is the error of a server that hangs up: EOF, and no answer.
+type hangUpError struct{}
+
+func (hangUpError) Error() string        { return "EOF" }
+func (hangUpError) Is(target error) bool { return target == pmm.ErrNoAnswer }
+
+// TestAskPMMServerDirectlySaysWhy asks a server whose Service name resolves
+// here directly, and, when that gets no answer, says the name may resolve
+// outside the cluster, as a VPN's DNS makes it: it doesn't port-forward.
+func TestAskPMMServerDirectlySaysWhy(t *testing.T) {
+	t.Parallel()
+
+	s := pmm.Server{URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: "placeholder"}
+	resolvesIt := func(context.Context, string) bool { return true }
+	// ask asks directly as the direct answer says, nil for the server's
+	// version.
+	ask := func(direct error) func(context.Context, pmm.Server) (string, error) {
+		return func(_ context.Context, s pmm.Server) (string, error) {
+			if direct != nil {
+				return "", fmt.Errorf("GET %s/v1/version, directly to 198.18.0.12:80: %w", s.URL, direct)
+			}
+			return "3.12.0", nil
+		}
+	}
+	var forwarded bool
+	forward := func(context.Context, service) (*tunnel, error) {
+		forwarded = true
+		return nil, errors.New("no port-forward in this test")
+	}
+
+	got, err := pmmReach{ask: ask(nil), forward: forward, resolves: resolvesIt}.version(t.Context(), s)
+	require.NoError(t, err)
+	assert.Equal(t, "3.12.0", got)
+
+	_, err = pmmReach{ask: ask(hangUpError{}), forward: forward, resolves: resolvesIt}.version(t.Context(), s)
+	require.ErrorIs(t, err, pmm.ErrNoAnswer)
+	require.EqualError(t, err, "GET http://monitoring-service.pmm.svc.cluster.local/v1/version, directly to 198.18.0.12:80: EOF. "+
+		"monitoring-service.pmm.svc.cluster.local names a Service of the cluster, but resolves where assess runs: "+
+		"that is usually a VPN or a local DNS, and may lead outside the cluster. "+
+		"Where the name doesn't resolve, assess port-forwards to the Service instead",
+	)
+
+	// A server that answers, wrongly, is the one the name leads to.
+	_, err = pmmReach{ask: ask(errors.New("401 Unauthorized")), forward: forward, resolves: resolvesIt}.version(t.Context(), s)
+	require.EqualError(t, err, "GET http://monitoring-service.pmm.svc.cluster.local/v1/version, directly to 198.18.0.12:80: 401 Unauthorized")
+	assert.False(t, forwarded, "a name that resolves is asked directly only")
+}
+
+// TestAskPMMServerThroughABrokenPortForward reports which Pod the
+// port-forward goes to, and what it reported, when the server doesn't
+// answer through it, rather than a bare EOF.
+func TestAskPMMServerThroughABrokenPortForward(t *testing.T) {
+	t.Parallel()
+
+	refusing := hangUp(t)
+	s := pmm.Server{URL: "https://admin:s3cret@monitoring-service.pmm.svc", APIKey: "placeholder"} //nolint:gosec // a test URL
+	var asked bool
+	forward := func(_ context.Context, svc service) (*tunnel, error) {
+		return &tunnel{
+			addr: refusing, pod: "pmm/pmm-0", port: 8443, svc: svc, stop: func() {},
+			reported: func(context.Context) string {
+				asked = true
+				return "lost connection to pod"
+			},
+		}, nil
+	}
+	_, err := pmmReach{ask: pmm.Version, forward: forward, resolves: neverResolves}.version(t.Context(), s)
+	require.EqualError(t, err, "through a port-forward to Pod pmm/pmm-0 port 8443, behind Service pmm/monitoring-service:443: "+
+		"GET https://admin:xxxxx@monitoring-service.pmm.svc/v1/version: EOF; the port-forward reported: lost connection to pod",
+	)
+	assert.True(t, asked)
+
+	// A server that answers, wrongly, through the port-forward is not the
+	// port-forward's failure.
+	asked = false
+	wrong := pmmVersionServer(t, "3.12.0")
+	forward = func(_ context.Context, svc service) (*tunnel, error) {
+		return &tunnel{
+			addr: wrong.Listener.Addr().String(), pod: "pmm/pmm-0", port: 8080, svc: svc, stop: func() {},
+			reported: func(context.Context) string { asked = true; return "nothing" },
+		}, nil
+	}
+	_, err = pmmReach{ask: pmm.Version, forward: forward, resolves: neverResolves}.version(t.Context(),
+		pmm.Server{URL: "http://monitoring-service.pmm.svc", APIKey: "wrong"},
+	)
+	require.EqualError(t, err, "through a port-forward to Pod pmm/pmm-0 port 8080, behind Service pmm/monitoring-service:80: "+
+		"GET http://monitoring-service.pmm.svc/v1/version: 400 Bad Request",
+	)
+	assert.False(t, asked)
+}
+
 // TestAskPMMServerGivesUp bounds the port-forward and the request with
 // pmmDeadline.
 func TestAskPMMServerGivesUp(t *testing.T) {
@@ -418,11 +549,11 @@ func TestAskPMMServerGivesUp(t *testing.T) {
 
 	s := pmm.Server{URL: "https://monitoring-service.pmm.svc", APIKey: "placeholder"}
 	start := time.Now()
-	forward := func(ctx context.Context, _ service) (string, func(), error) {
+	forward := func(ctx context.Context, _ service) (*tunnel, error) {
 		deadline, ok := ctx.Deadline()
 		require.True(t, ok, "the port-forward has a deadline")
 		assert.WithinDuration(t, start.Add(pmmDeadline), deadline, time.Second)
-		return "", nil, errors.New("hangs")
+		return nil, errors.New("hangs")
 	}
 	_, err := pmmReach{ask: pmm.Version, forward: forward, resolves: neverResolves}.version(t.Context(), s)
 	require.ErrorContains(t, err, "hangs")
@@ -430,9 +561,9 @@ func TestAskPMMServerGivesUp(t *testing.T) {
 	// A deadline of the caller's that comes first holds.
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	hang := func(ctx context.Context, _ service) (string, func(), error) {
+	hang := func(ctx context.Context, _ service) (*tunnel, error) {
 		<-ctx.Done()
-		return "", nil, ctx.Err()
+		return nil, ctx.Err()
 	}
 	_, err = pmmReach{ask: pmm.Version, forward: hang, resolves: neverResolves}.version(ctx, s)
 	require.ErrorIs(t, err, context.DeadlineExceeded)

@@ -64,8 +64,8 @@ func migrationApp(c client.Client) *app {
 	a.pmmVersion = func(context.Context, pmm.Server) (string, error) {
 		return "", errors.New("no PMM server in this test")
 	}
-	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (string, func(), error) {
-		return "", nil, errors.New("no port-forward in this test")
+	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (*tunnel, error) {
+		return nil, errors.New("no port-forward in this test")
 	}
 	a.resolves = func(context.Context, string) bool { return false }
 	a.discover = func(*rest.Config) (func() error, error) { return func() error { return nil }, nil }
