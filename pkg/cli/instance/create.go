@@ -152,19 +152,24 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 		resolvedVersion = defaultVersion(prov)
 	}
 
+	// Merge order: preset < -f file < --set flags.
+	specOverrides, err := buildSpecOverrides(opts.ValuesFile, opts.Set)
+	if err != nil {
+		return err
+	}
+
 	resolvedTopology := opts.Topology
+	if resolvedTopology == "" {
+		if t, ok := specOverrides["topology"].(map[string]any); ok {
+			resolvedTopology, _ = t["type"].(string)
+		}
+	}
 	if resolvedTopology == "" && prov.Spec.DefaultTopology != nil {
 		resolvedTopology = *prov.Spec.DefaultTopology
 	}
 	if resolvedTopology == "" {
 		resolvedTopology = firstTopology(prov)
 	} else if err := validateTopology(resolvedTopology, prov); err != nil {
-		return err
-	}
-
-	// Merge order: preset < -f file < --set flags.
-	specOverrides, err := buildSpecOverrides(opts.ValuesFile, opts.Set)
-	if err != nil {
 		return err
 	}
 	// Checked before the preset merge, so this only validates names the user
@@ -473,7 +478,7 @@ func missingComponents(prov *client.Provider, topology string, spec map[string]a
 	if !ok || t.Components == nil {
 		return nil
 	}
-	set := map[string]struct{}{}
+	set := make(map[string]struct{})
 	for _, name := range patchedComponents(spec) {
 		set[name] = struct{}{}
 	}
@@ -488,11 +493,12 @@ func missingComponents(prov *client.Provider, topology string, spec map[string]a
 }
 
 // missingComponentsError names the --set paths and the presets for topology
-// that would fill in the missing components, rather than picking a preset.
+// that would fill in the missing components.
 func (ic *InstanceCreator) missingComponentsError(ctx context.Context, c *client.ClientWithResponses, opts CreateOptions, topology string, missing []string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "topology %q of provider %q requires component(s) %s; set them with --set or -f, for example:",
-		topology, opts.Provider, strings.Join(missing, ", "))
+		topology, opts.Provider, strings.Join(missing, ", "),
+	)
 	for _, name := range missing {
 		fmt.Fprintf(&b, "\n  --set components.%s.<field>=<value>", name)
 	}

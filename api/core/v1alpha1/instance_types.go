@@ -31,7 +31,7 @@ import (
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.dataSource) || (has(self.dataSource) && self.dataSource == oldSelf.dataSource)",message="spec.dataSource is immutable once set"
 // +kubebuilder:validation:XValidation:rule="!has(self.dataSource) || self.dataSource.type != 'PointInTime' || has(self.dataSource.pointInTime.source.instanceRef)",message="spec.dataSource.pointInTime.source.instanceRef is required when seeding an Instance: a new Instance has no stream of its own, so there is no target Instance to default to"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef == oldSelf.userSecretRef)",message="spec.userSecretRef is immutable once set"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.topology) || !has(oldSelf.topology.type) || (has(self.topology) && has(self.topology.type) && self.topology.type == oldSelf.topology.type)",message="spec.topology.type is immutable once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type) == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type == oldSelf.topology.type)",message="spec.topology.type is immutable once set",fieldPath=".topology.type",reason=FieldValueForbidden
 type InstanceSpec struct {
 	// ProviderRef references the cluster-scoped Provider that manages this
 	// Instance (e.g., "percona-server-mongodb", "postgresql"). An Instance's
@@ -466,7 +466,7 @@ type InstanceBackupStoragePITR struct {
 type TopologySpec struct {
 	// Type is the topology name (e.g., "sharded", "replicaset").
 	// The available topologies are defined by the provider.
-	// If omitted, the provider's default topology is used.
+	// If omitted, the Provider's spec.defaultTopology is used.
 	// +optional
 	Type string `json:"type,omitempty"`
 

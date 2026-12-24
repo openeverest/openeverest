@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 )
@@ -41,9 +43,14 @@ func TestAPIServer_DefaultTopologyNamesATopology(t *testing.T) {
 	}
 	require.NoError(t, c.Create(t.Context(), provider("replicaSet")))
 	require.NoError(t, c.Create(t.Context(), provider("")))
-	err := c.Create(t.Context(), provider("sharded"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "spec.defaultTopology must name one of spec.topologies")
+	noTopologies := provider("replicaSet")
+	noTopologies.Spec.Topologies = nil
+	for _, p := range []*corev1alpha1.Provider{provider("sharded"), noTopologies} {
+		err := c.Create(t.Context(), p)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "spec.defaultTopology must name one of spec.topologies")
+		assert.NotContains(t, err.Error(), "no such key", "the rule must reject, not fail to evaluate")
+	}
 }
 
 // TestAPIServer_TopologyTypeImmutable checks the CRD rule that an Instance's
@@ -82,7 +89,31 @@ func TestAPIServer_TopologyTypeImmutable(t *testing.T) {
 				return
 			}
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), immutable)
+			assert.Contains(t, err.Error(), "spec.topology.type: Forbidden: "+immutable)
 		})
 	}
+}
+
+// TestAPIServer_EmptyTopologyTypeCountsAsUnset covers a stored type of "",
+// which a typed client drops on its next update: that update must not count
+// as removing the type. Only an unstructured create can store "".
+func TestAPIServer_EmptyTopologyTypeCountsAsUnset(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": corev1alpha1.GroupVersion.String(),
+		"kind":       "Instance",
+		"metadata":   map[string]any{"name": "orders", "namespace": ns},
+		"spec": map[string]any{
+			"providerRef": map[string]any{"name": "psmdb"},
+			"topology":    map[string]any{"type": ""},
+		},
+	}}
+	require.NoError(t, c.Create(t.Context(), obj))
+
+	in := &corev1alpha1.Instance{}
+	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), in))
+	in.Spec.Components = map[string]corev1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+	require.NoError(t, c.Update(t.Context(), in))
 }

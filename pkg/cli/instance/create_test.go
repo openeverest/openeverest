@@ -688,6 +688,10 @@ func TestRun_MissingComponents(t *testing.T) {
 			wantErr: []string{`requires component(s) proxy;`},
 		},
 		{name: "set components are sent", set: []string{"components.engine.replicas=3", "components.proxy.replicas=2"}},
+		{
+			name: "a topology from --set is the one checked",
+			set:  []string{"topology.type=standalone", "components.engine.replicas=1"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -697,7 +701,7 @@ func TestRun_MissingComponents(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				if err := json.NewEncoder(w).Encode(buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine", "proxy"}})); err != nil {
+				if err := json.NewEncoder(w).Encode(buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine", "proxy"}, "standalone": {"engine"}})); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 				}
 			})

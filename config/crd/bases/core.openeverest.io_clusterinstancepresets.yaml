@@ -2016,7 +2016,7 @@ spec:
                     description: |-
                       Type is the topology name (e.g., "sharded", "replicaset").
                       The available topologies are defined by the provider.
-                      If omitted, the provider's default topology is used.
+                      If omitted, the Provider's spec.defaultTopology is used.
                     type: string
                 type: object
               userSecretRef:
@@ -2066,9 +2066,12 @@ spec:
             - message: spec.userSecretRef is immutable once set
               rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
                 == oldSelf.userSecretRef)'
-            - message: spec.topology.type is immutable once set
-              rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || (has(self.topology)
-                && has(self.topology.type) && self.topology.type == oldSelf.topology.type)'
+            - fieldPath: .topology.type
+              message: spec.topology.type is immutable once set
+              reason: FieldValueForbidden
+              rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
+                == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
+                == oldSelf.topology.type)'
           status:
             description: status defines the observed state of ClusterInstancePreset
             properties:
