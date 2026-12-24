@@ -46,7 +46,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -90,7 +89,7 @@ func testSwitch(t *testing.T, crashAfter []string) {
 	t.Helper()
 	ctx := context.Background()
 	tool := newTool(t)
-	ignore := prepareMigration(ctx, t, tool)
+	prepareMigration(ctx, t, tool)
 	lock, _, err := planfile.ReadLock(tool.Workdir)
 	require.NoError(t, err)
 
@@ -104,13 +103,13 @@ func testSwitch(t *testing.T, crashAfter []string) {
 	switched := t.Run("switch", func(t *testing.T) {
 		for _, id := range crashAfter {
 			res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:switch/" + id)},
-				append([]string{"switch", "--yes", "--break-lock"}, ignore...)...,
+				"switch", "--yes", "--break-lock",
 			)
 			require.NoError(t, err)
 			writeArtifact(t, "switch-"+id+".txt", res.Stdout+res.Stderr)
 			require.Equal(t, 137, res.ExitCode, "crash after %s: %s", id, res.String())
 		}
-		res, err := tool.Run(ctx, append([]string{"switch", "--yes", "--break-lock"}, ignore...)...)
+		res, err := tool.Run(ctx, "switch", "--yes", "--break-lock")
 		require.NoError(t, err)
 		writeArtifact(t, "switch.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())
@@ -160,17 +159,10 @@ func testSwitch(t *testing.T, crashAfter []string) {
 }
 
 // prepareMigration plans and prepares the migration of the installation,
-// leaving out the databases no provider release takes over yet, and
-// returns the arguments that ignore the blockers the suite can't lift.
-func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) []string {
+// leaving out the databases no provider release takes over yet.
+func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) {
 	t.Helper()
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
-	var ignore []string
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
 	// PostgreSQL migrates on a release pinned below the adoption floor
 	// (wantPinned), as a user may, until provider-percona-postgresql#152.
 	pins, pinned := planPins(ctx, t, tool)
@@ -179,15 +171,14 @@ func prepareMigration(ctx context.Context, t *testing.T, tool *framework.Tool) [
 	}
 	require.NotEmpty(t, installation.Databases)
 	coreArgs, _ := coreChartArgs(ctx, t, t.TempDir())
-	res, err := tool.Run(ctx, slices.Concat([]string{"plan"}, coreArgs, pinned, ignore)...)
+	res, err := tool.Run(ctx, slices.Concat([]string{"plan"}, coreArgs, pinned)...)
 	require.NoError(t, err)
 	writeArtifact(t, "plan.txt", res.Stdout+res.Stderr)
 	require.Equal(t, 0, res.ExitCode, res.String())
-	res, err = tool.Run(ctx, append([]string{"prepare", "--take-backups", "--backup-timeout", "20m"}, ignore...)...)
+	res, err = tool.Run(ctx, "prepare", "--take-backups", "--backup-timeout", "20m")
 	require.NoError(t, err)
 	writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 	require.Equal(t, 0, res.ExitCode, res.String())
-	return ignore
 }
 
 // v1Namespaces are the namespaces v1's release renders besides the system

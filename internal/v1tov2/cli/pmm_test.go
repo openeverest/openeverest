@@ -158,10 +158,14 @@ func TestAssessAsksThePMMServer(t *testing.T) {
 					return tc.forwardTo, func() {}, nil
 				}
 			}
-			// monitoring-pmm has no release that takes monitoring over yet
-			// (openeverest/monitoring-pmm#27), which assess reports too.
+			// monitoring-pmm 0.1.2 takes PMM 3 monitoring over: only PMM 2
+			// monitoring blocks.
 			_, _, err := run(t, a, append([]string{"assess", "--workdir", workdir}, fixtureSources()...)...)
-			require.ErrorIs(t, err, report.ErrBlocked)
+			if tc.wantBlocked {
+				require.ErrorIs(t, err, report.ErrBlocked)
+			} else {
+				require.NoError(t, err)
+			}
 
 			var payload assess.Assessment
 			_, err = report.Read(workdir, "assess", v1Cluster(), &payload)

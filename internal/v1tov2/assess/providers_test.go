@@ -305,21 +305,33 @@ func TestProviderChecks(t *testing.T) {
 			message:   "--provider pmm=0.1.0 is ignored: no database is monitored.",
 		},
 		{
+			name: "a monitoring release",
+			objects: func(t *testing.T) objects {
+				t.Helper()
+				return monitored(t, providerReady(t), "pxc", "percona/pmm-client:3", "pmmservertoken")
+			},
+			want: nil,
+		},
+		{
 			name: "no monitoring release",
 			objects: func(t *testing.T) objects {
 				t.Helper()
 				return monitored(t, providerReady(t), "pxc", "percona/pmm-client:3", "pmmservertoken")
 			},
+			selection: selection{
+				floors: map[providers.Extension]providers.Floor{providers.PMM: {Needs: []providers.Fix{{Issue: "https://example.com/1", Summary: "a fix"}}}},
+			},
 			want: []found{{pxc, NoMonitoringRelease, Blocker}},
 			code: NoMonitoringRelease,
 			message: "The database is monitored with MonitoringConfig mig-pmm, and no release of monitoring-pmm can take its " +
-				"monitoring over. 0.1.0: does not declare the OpenEverest it was built for: it predates contract stamping " +
+				"monitoring over. 0.1.2: no release has the fixes adoption needs yet: a fix (https://example.com/1). 0.1.0: " +
+				"does not declare the OpenEverest it was built for: it predates contract stamping " +
 				"(https://github.com/openeverest/monitoring-pmm/pull/22); no release has the fixes adoption needs yet: " +
-				"monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring " +
-				"(https://github.com/openeverest/monitoring-pmm/issues/27).",
-			remedy: "No release of monitoring-pmm has the fixes adoption needs yet: monitoring-pmm must be released for " +
-				"OpenEverest v2 and checked to take over v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27). " +
-				"Wait for one, and for a version of this tool that accepts it. Or turn monitoring off for the database in v1, " +
+				"a fix (https://example.com/1).",
+			remedy: "No release of monitoring-pmm has the fixes adoption needs yet: a fix (https://example.com/1). " +
+				"Wait for one, and for a version of this tool that accepts it. To migrate anyway with a release that isn't " +
+				"adoption-ready, pin it: monitoring-pmm 0.1.2 is the newest that runs on OpenEverest 2.0.0-alpha.2 " +
+				"(--provider pmm=0.1.2). Adoption may fail or change the clusters. Or turn monitoring off for the database in v1, " +
 				"or pass --ignore-blocker=NoMonitoringRelease to plan and the phases after it to migrate the database without " +
 				"its monitoring. Then run assess again.",
 		},
@@ -345,9 +357,8 @@ func TestProviderChecks(t *testing.T) {
 			},
 			want: []found{{installationScope, ProviderPinBelowFloor, Warning}},
 			code: ProviderPinBelowFloor,
-			message: "monitoring-pmm 0.1.0, pinned with --provider pmm=0.1.0, is below the adoption-ready floor: no release has " +
-				"the fixes adoption needs yet: monitoring-pmm must be released for OpenEverest v2 and checked to take over " +
-				"v1's PMM 3 monitoring (https://github.com/openeverest/monitoring-pmm/issues/27).",
+			message: "monitoring-pmm 0.1.0, pinned with --provider pmm=0.1.0, is below the adoption-ready floor: 0.1.2 is " +
+				"the oldest release adoption is known to work with.",
 		},
 		{
 			name: "a monitoring pin below a floor that waits for a fix",

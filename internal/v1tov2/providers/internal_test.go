@@ -187,10 +187,8 @@ func TestDefaultFloors(t *testing.T) {
 	assert.Equal(t, "a fix (https://example.com/1) and another fix (https://example.com/3)", f.needs(false))
 	assert.Equal(t, "convert it (https://example.com/2)", f.needs(true))
 	assert.Empty(t, Floor{}.needs(true))
-	assert.Equal(t, []Fix{{
-		Issue:   "https://github.com/openeverest/monitoring-pmm/issues/27",
-		Summary: "monitoring-pmm must be released for OpenEverest v2 and checked to take over v1's PMM 3 monitoring",
-	}}, floors[PMM].Needs, "monitoring-pmm waits for a release of its own, not for this tool",
+	assert.Equal(t, "0.1.2", floors[PMM].Version,
+		"monitoring-pmm 0.1.2 is the first release built for OpenEverest v2 (openeverest/monitoring-pmm#27)",
 	)
 }
 

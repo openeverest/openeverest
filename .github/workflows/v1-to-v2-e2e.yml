@@ -46,8 +46,9 @@ permissions:
   contents: read
 
 env:
-  # openeverest/hub at 2026-12-20.
-  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/ca2db00d48aadb48364c317f203c2c0e23f3a685/index/index.json
+  # openeverest/hub at 2026-12-24: monitoring-pmm 0.1.2, the first release
+  # that takes v1's PMM 3 monitoring over.
+  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/1e6fb74218d347673e78566e8c808707e1eca8b9/index/index.json
   NIGHTLY_ISSUE: "everest-v1-to-v2 nightly e2e is failing"
 
 concurrency:
