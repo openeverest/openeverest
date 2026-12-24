@@ -131,8 +131,9 @@ flowchart TD
 
 - **Supported props:** `uiType: widget` and `widgetType`.
 - **`_disabled?`** — engine key set by the group-level `modes` cascade (widgets have no
-  `fieldParams`); passed to the host renderer as `WidgetRendererProps.disabled`. A schema can't
-  set it.
+  `fieldParams`). `UIComponent` passes `WidgetRendererProps.disabled` when this is set, or when
+  the host is loading defaults for edition; the renderer treats that as read-only because the
+  host/section is disabled. A schema can't set `_disabled`.
 - **`widgetType`** selects the renderer from the consumer's `WidgetRegistry` (edit) and
   `WidgetSummaryRegistry` (`label` + `View` + `digest` for the overview and wizard preview).
   Unknown types render nothing.

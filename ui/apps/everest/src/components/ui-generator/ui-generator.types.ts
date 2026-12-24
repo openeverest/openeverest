@@ -454,7 +454,7 @@ export type WidgetRendererProps = {
   // later migrate to plain schema fields without reworking name/path handling.
   name: string;
   item: WidgetComponent;
-  // True when a parent group's modes (or cascade) locked this widget read-only.
+  // True when the widget is read-only because the host/section is disabled.
   disabled?: boolean;
 };
 export type WidgetRenderer = ComponentType<WidgetRendererProps>;
