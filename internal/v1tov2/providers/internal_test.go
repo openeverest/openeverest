@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chart"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
@@ -441,4 +442,40 @@ func TestClusterProblemsOfUnknownValues(t *testing.T) {
 	reason, remedy = buildProblem(info, Cluster{}, map[string][]string{"7.0.43-23": {"7.0.43"}}, "r 1")
 	assert.Equal(t, "Its engine build isn't known.", reason)
 	assert.NotEmpty(t, remedy)
+}
+
+func TestResourceRules(t *testing.T) {
+	t.Parallel()
+
+	for _, e := range []Extension{PXC, PSMDB, PostgreSQL} {
+		assert.Equal(t, ResourceRules{}, ResourceRulesAt(e, "0.7.0"), "no release of %s enforces them yet", e)
+	}
+
+	list := func(cpu, memory string) corev1.ResourceList {
+		out := corev1.ResourceList{}
+		if cpu != "" {
+			out[corev1.ResourceCPU] = resource.MustParse(cpu)
+		}
+		if memory != "" {
+			out[corev1.ResourceMemory] = resource.MustParse(memory)
+		}
+		return out
+	}
+	components := []ComponentResources{
+		{Name: "engine", DataBearing: true, Resources: &corev1.ResourceRequirements{Requests: list("1", "2G")}},
+		{Name: "configServer", DataBearing: true, Resources: &corev1.ResourceRequirements{}},
+		{Name: "proxy", Resources: &corev1.ResourceRequirements{Requests: list("", "1G")}},
+		{Name: "backupAgent", Resources: &corev1.ResourceRequirements{Limits: list("300m", "1G"), Requests: list("500m", "2G")}},
+		{Name: "hidden", DataBearing: true, Resources: &corev1.ResourceRequirements{Limits: list("1", "")}},
+	}
+	want := []ResourceRefusal{
+		{Rule: AdmitMemoryLimit, Component: "engine"},
+		{Rule: AdmitRequestWithinLimit, Component: "backupAgent", Resource: corev1.ResourceCPU},
+		{Rule: AdmitRequestWithinLimit, Component: "backupAgent", Resource: corev1.ResourceMemory},
+		{Rule: AdmitMemoryLimit, Component: "hidden"},
+	}
+	assert.Equal(t, want, ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}.Refusals(components),
+		"{} and a proxy without a memory limit are admitted",
+	)
+	assert.Empty(t, ResourceRules{}.Refusals(components))
 }

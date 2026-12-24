@@ -30,6 +30,7 @@ import (
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // pgAdoptionChanges are the fields of the PostgreSQL clusters the provider
@@ -1221,4 +1222,74 @@ func qualified(in Input, fields []string) []string {
 		out = append(out, objectRef(in.Database.Percona.Object.GetKind(), in.Database.Namespace, in.Database.Name)+" "+f)
 	}
 	return out
+}
+
+// TestResourceRuleErrors checks what the conversion says of resources a
+// provider release refuses on any component. No released provider enforces
+// those rules yet (providers.ResourceRulesAt), so the conversion is run
+// first, and the rules applied to what it built.
+func TestResourceRuleErrors(t *testing.T) {
+	t.Parallel()
+
+	rules := providers.ResourceRules{MemoryLimit: true, RequestsWithinLimits: true}
+	for _, tt := range []struct {
+		name    string
+		fixture fixture
+		mutate  func(t *testing.T, in *Input)
+		err     []string
+	}{
+		{
+			name:    "an engine with requests and no memory limit",
+			fixture: exportedPG,
+			mutate:  setCR("spec.instances[0].resources", map[string]any{"requests": map[string]any{"cpu": "1", "memory": "2G"}}),
+			err: []string{
+				"spec.instances[0].resources sets resources without a memory limit, and provider provider-percona-postgresql 0.8.0 admits the engine's resources only with one: set a memory limit on the engine in v1 first",
+			},
+		},
+		{
+			name:    "a config server with a CPU limit only",
+			fixture: shardedPSMDB,
+			mutate:  setCR("spec.sharding.configsvrReplSet.resources", map[string]any{"limits": map[string]any{"cpu": "1"}}),
+			err:     []string{"spec.sharding.configsvrReplSet.resources sets resources without a memory limit"},
+		},
+		{
+			name:    "a request above its limit",
+			fixture: exportedPXC,
+			mutate: setCR("spec.pxc.resources", map[string]any{
+				"limits":   map[string]any{"cpu": "600m", "memory": "1G"},
+				"requests": map[string]any{"cpu": "600m", "memory": "2G"},
+			}),
+			err: []string{"spec.pxc.resources.requests.memory is above spec.pxc.resources.limits.memory, which provider percona-xtradb-cluster 0.6.0 refuses: lower the engine's request or raise its limit in v1 first"},
+		},
+		{
+			name:    "a proxy with requests and no memory limit",
+			fixture: exportedPG,
+			mutate:  setCR("spec.proxy.pgBouncer.resources", map[string]any{"requests": map[string]any{"memory": "128Mi"}}),
+		},
+		{
+			name:    "no limits",
+			fixture: shardedPSMDB,
+			mutate:  setCR("spec.sharding.mongos.resources", nil),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := tt.fixture.input(t)
+			tt.mutate(t, &in)
+			_, err := Convert(in)
+			require.NoError(t, err, "no released provider enforces the rules")
+
+			c, err := newConverter(in)
+			require.NoError(t, err)
+			require.NoError(t, c.convert())
+			err = c.resourceRuleErrors(rules)
+			if len(tt.err) == 0 {
+				assert.NoError(t, err)
+				return
+			}
+			for _, want := range tt.err {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
 }
