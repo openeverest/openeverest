@@ -26,6 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
@@ -233,29 +234,74 @@ func TestCheckCoreComponents(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
-		objects     []*appsv1.Deployment
-		wantHealthy bool
+		name           string
+		objects        []*appsv1.Deployment
+		wantHealthy    bool
+		wantComponents int
 	}{
 		{
-			name: "All core components healthy",
+			name: "Required core components healthy without plugin-hub",
 			objects: []*appsv1.Deployment{
 				readyDeployment(common.PerconaEverestDeploymentName, "test-ns"),
-				readyDeployment(common.PerconaEverestOperatorDeploymentName, "test-ns"),
+				readyDeployment(controllerDeploymentName, "test-ns"),
 			},
-			wantHealthy: true,
+			wantHealthy:    true,
+			wantComponents: 2,
+		},
+		{
+			name: "Core components and plugin-hub healthy",
+			objects: []*appsv1.Deployment{
+				readyDeployment(common.PerconaEverestDeploymentName, "test-ns"),
+				readyDeployment(controllerDeploymentName, "test-ns"),
+				readyDeployment(pluginHubDeploymentName, "test-ns"),
+			},
+			wantHealthy:    true,
+			wantComponents: 3,
+		},
+		{
+			name: "Plugin-hub present but not ready",
+			objects: []*appsv1.Deployment{
+				readyDeployment(common.PerconaEverestDeploymentName, "test-ns"),
+				readyDeployment(controllerDeploymentName, "test-ns"),
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:       pluginHubDeploymentName,
+						Namespace:  "test-ns",
+						Generation: 1,
+					},
+					Status: appsv1.DeploymentStatus{
+						Replicas:            1,
+						ReadyReplicas:       0,
+						UpdatedReplicas:     1,
+						UnavailableReplicas: 1,
+						ObservedGeneration:  1,
+					},
+				},
+			},
+			wantHealthy:    false,
+			wantComponents: 3,
 		},
 		{
 			name: "Server missing",
 			objects: []*appsv1.Deployment{
-				readyDeployment(common.PerconaEverestOperatorDeploymentName, "test-ns"),
+				readyDeployment(controllerDeploymentName, "test-ns"),
 			},
-			wantHealthy: false,
+			wantHealthy:    false,
+			wantComponents: 2,
 		},
 		{
-			name:        "Both missing",
-			objects:     []*appsv1.Deployment{},
-			wantHealthy: false,
+			name: "Controller missing",
+			objects: []*appsv1.Deployment{
+				readyDeployment(common.PerconaEverestDeploymentName, "test-ns"),
+			},
+			wantHealthy:    false,
+			wantComponents: 2,
+		},
+		{
+			name:           "Both missing",
+			objects:        []*appsv1.Deployment{},
+			wantHealthy:    false,
+			wantComponents: 2,
 		},
 	}
 
@@ -281,8 +327,110 @@ func TestCheckCoreComponents(t *testing.T) {
 			s.checkCoreComponents(context.Background(), result)
 
 			assert.Equal(t, tc.wantHealthy, result.Healthy)
-			// Should always check 2 core components.
-			assert.Len(t, result.Components, 2)
+			assert.Len(t, result.Components, tc.wantComponents)
+		})
+	}
+}
+
+func TestCheckProviders(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		providers     []*corev1alpha1.Provider
+		wantHealthy   bool
+		wantProviders []ProviderStatus
+	}{
+		{
+			name:        "No providers installed",
+			wantHealthy: true,
+		},
+		{
+			name: "Healthy providers sorted by name",
+			providers: []*corev1alpha1.Provider{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "percona-server-mongodb"},
+					Spec: corev1alpha1.ProviderSpec{
+						Release: &corev1alpha1.Release{Version: "0.7.0"},
+					},
+					Status: corev1alpha1.ProviderStatus{
+						Conditions: []metav1.Condition{
+							{Type: "Ready", Status: metav1.ConditionTrue},
+						},
+					},
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "percona-postgresql"},
+					Spec: corev1alpha1.ProviderSpec{
+						Release: &corev1alpha1.Release{Version: "0.8.0"},
+					},
+				},
+			},
+			wantHealthy: true,
+			wantProviders: []ProviderStatus{
+				{Name: "percona-postgresql", Version: "0.8.0", Ready: true},
+				{Name: "percona-server-mongodb", Version: "0.7.0", Ready: true},
+			},
+		},
+		{
+			name: "Provider Ready=False marks overall status unhealthy",
+			providers: []*corev1alpha1.Provider{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "percona-xtradb-cluster"},
+					Status: corev1alpha1.ProviderStatus{
+						Conditions: []metav1.Condition{
+							{Type: "Ready", Status: metav1.ConditionFalse, Reason: "Incompatible", Message: "waiting for core"},
+						},
+					},
+				},
+			},
+			wantHealthy: false,
+			wantProviders: []ProviderStatus{
+				{Name: "percona-xtradb-cluster", Ready: false, Message: "waiting for core"},
+			},
+		},
+		{
+			name: "Provider Ready=False without message falls back to reason",
+			providers: []*corev1alpha1.Provider{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "percona-xtradb-cluster"},
+					Status: corev1alpha1.ProviderStatus{
+						Conditions: []metav1.Condition{
+							{Type: "Ready", Status: metav1.ConditionFalse, Reason: "Incompatible"},
+						},
+					},
+				},
+			},
+			wantHealthy: false,
+			wantProviders: []ProviderStatus{
+				{Name: "percona-xtradb-cluster", Ready: false, Message: "Incompatible"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			builder := fakeclient.NewClientBuilder().
+				WithScheme(kubernetes.CreateScheme())
+			for _, p := range tc.providers {
+				builder = builder.WithObjects(p)
+			}
+
+			k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").
+				WithKubernetesClient(builder.Build())
+
+			s := &Status{
+				l:          zap.NewNop().Sugar(),
+				kubeClient: k,
+			}
+
+			result := &OverallStatus{Healthy: true}
+			s.checkProviders(context.Background(), result)
+
+			assert.Equal(t, tc.wantHealthy, result.Healthy)
+			assert.Equal(t, tc.wantProviders, result.Providers)
 		})
 	}
 }
@@ -369,10 +517,11 @@ func TestRun_Healthy(t *testing.T) {
 			// Core deployments.
 			&appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:       common.PerconaEverestDeploymentName,
-					Namespace:  "test-ns",
-					Generation: 1,
-					Labels:     map[string]string{"app.kubernetes.io/name": "everest-server"},
+					Name:              common.PerconaEverestDeploymentName,
+					Namespace:         "test-ns",
+					Generation:        1,
+					CreationTimestamp: metav1.Now(),
+					Labels:            map[string]string{"app.kubernetes.io/name": "everest-server"},
 				},
 				Spec: appsv1.DeploymentSpec{
 					Selector: &metav1.LabelSelector{
@@ -396,7 +545,7 @@ func TestRun_Healthy(t *testing.T) {
 			},
 			&appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:       common.PerconaEverestOperatorDeploymentName,
+					Name:       controllerDeploymentName,
 					Namespace:  "test-ns",
 					Generation: 1,
 				},
@@ -405,6 +554,12 @@ func TestRun_Healthy(t *testing.T) {
 					ReadyReplicas:      1,
 					UpdatedReplicas:    1,
 					ObservedGeneration: 1,
+				},
+			},
+			&corev1alpha1.Provider{
+				ObjectMeta: metav1.ObjectMeta{Name: "percona-postgresql"},
+				Spec: corev1alpha1.ProviderSpec{
+					Release: &corev1alpha1.Release{Version: "0.7.0"},
 				},
 			},
 			// DB namespace.
@@ -425,23 +580,29 @@ func TestRun_Healthy(t *testing.T) {
 		kubeClient: k,
 	}
 
-	err := s.Run(context.Background())
+	result, err := s.collect(context.Background())
 	require.NoError(t, err)
+	assert.True(t, result.Healthy)
+	assert.Equal(t, "v1.0.0", result.EverestVersion)
+	assert.Len(t, result.Components, 2)
+	assert.Equal(t, []ProviderStatus{{Name: "percona-postgresql", Version: "0.7.0", Ready: true}}, result.Providers)
+	assert.Equal(t, []string{"everest"}, result.Namespaces)
 }
 
 func TestRun_Unhealthy(t *testing.T) {
 	t.Parallel()
 
-	// Create a cluster with a missing operator deployment.
+	// Create a cluster with a missing controller deployment.
 	builder := fakeclient.NewClientBuilder().
 		WithScheme(kubernetes.CreateScheme()).
 		WithObjects(
 			&appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:       common.PerconaEverestDeploymentName,
-					Namespace:  "test-ns",
-					Generation: 1,
-					Labels:     map[string]string{"app.kubernetes.io/name": "everest-server"},
+					Name:              common.PerconaEverestDeploymentName,
+					Namespace:         "test-ns",
+					Generation:        1,
+					CreationTimestamp: metav1.Now(),
+					Labels:            map[string]string{"app.kubernetes.io/name": "everest-server"},
 				},
 				Spec: appsv1.DeploymentSpec{
 					Selector: &metav1.LabelSelector{
@@ -463,7 +624,7 @@ func TestRun_Unhealthy(t *testing.T) {
 					ObservedGeneration: 1,
 				},
 			},
-			// everest-operator is MISSING - should cause unhealthy status
+			// everest-controller is MISSING - should cause unhealthy status
 		)
 
 	k := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").
@@ -475,6 +636,13 @@ func TestRun_Unhealthy(t *testing.T) {
 		kubeClient: k,
 	}
 
-	err := s.Run(context.Background())
+	result, err := s.collect(context.Background())
 	require.NoError(t, err)
+	assert.False(t, result.Healthy)
+	assert.Equal(t, "v1.0.0", result.EverestVersion)
+	require.Len(t, result.Components, 2)
+	assert.True(t, result.Components[0].Ready)
+	assert.False(t, result.Components[1].Ready)
+	assert.Equal(t, controllerDeploymentName, result.Components[1].Name)
+	assert.Equal(t, "not found", result.Components[1].Message)
 }

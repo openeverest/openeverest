@@ -31,7 +31,7 @@ var (
 		Use:   "status [flags]",
 		Args:  cobra.NoArgs,
 		Short: "Show health status of Everest components",
-		Long:  "Show health status of all Everest components including core services, OLM, monitoring, and database operators",
+		Long:  "Show health status of all Everest components including core services and installed providers",
 		Run:   statusRun,
 	}
 	statusCfg = status.Config{
