@@ -49,8 +49,12 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.providerManaged) || !has(self.providerManaged.supportsPITR) || !self.providerManaged.supportsPITR || (has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0)",message="spec.providerManaged.supportsPITR requires spec.backupStorageClasses: PITR is configured on spec.backup.storages[] of an Instance"
 type BackupClassSpec struct {
 	// DisplayName is a human-readable name for the backup class.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
 	DisplayName string `json:"displayName,omitempty"`
 	// Description is the description of the backup class.
+	// +kubebuilder:validation:MaxLength=1024
+	// +optional
 	Description string `json:"description,omitempty"`
 	// BackupStorageClasses lists the BackupStorageClasses the class's executor
 	// can write to, each with the authentication modes it supports. A

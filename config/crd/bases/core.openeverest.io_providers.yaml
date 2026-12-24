@@ -21,7 +21,14 @@ spec:
     singular: provider
   scope: Cluster
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.displayName
+      name: Display Name
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: Provider is the Schema for the providers API
@@ -132,6 +139,33 @@ spec:
                   DefaultVersion names the bundle in Versions used when an Instance
                   omits Spec.Version.
                 type: string
+              description:
+                description: Description is a short human-readable description of
+                  the provider.
+                maxLength: 1024
+                type: string
+              displayName:
+                description: |-
+                  DisplayName is the human-readable name of the provider (e.g.
+                  "Percona Server for MongoDB"). Clients fall back to the object's name.
+                maxLength: 63
+                type: string
+              iconData:
+                description: |-
+                  IconData is the provider's icon, inlined as a PNG or WebP data URL so
+                  clients can show it without fetching anything.
+                maxLength: 21871
+                pattern: ^data:image/(png|webp);base64,([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
+                type: string
+                x-kubernetes-validations:
+                - message: must be a PNG or WebP image whose data URL media type matches
+                    its contents
+                  rule: self.startsWith('data:image/png;base64,iVBORw0KGgo') || (self.startsWith('data:image/webp;base64,UklGR')
+                    && size(self) >= 39 && self.substring(35, 39) == 'RUJQ')
+                - message: must hold at most 16 KiB (16384 bytes) of image data
+                  rule: '(size(self) - (self.startsWith(''data:image/png;'') ? 22
+                    : 23)) / 4 * 3 - (self.endsWith(''=='') ? 2 : (self.endsWith(''='')
+                    ? 1 : 0)) <= 16384'
               lifecycle:
                 description: |-
                   Lifecycle declares the lifecycle operations supported by the provider.
@@ -393,6 +427,10 @@ spec:
                 description: UISchema holds the UI rendering hints for each topology.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+              vendor:
+                description: Vendor is the name of the provider's author or organisation.
+                maxLength: 63
+                type: string
               versions:
                 description: |-
                   Versions defines curated version bundles — named sets of component

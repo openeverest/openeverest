@@ -123,6 +123,7 @@ spec:
                   rule: self == oldSelf
               description:
                 description: Description describes the monitoring technology.
+                maxLength: 1024
                 type: string
               destinationParametersSchema:
                 description: DestinationParametersSchema validates MonitoringDestination.spec.parameters.
@@ -136,6 +137,7 @@ spec:
               displayName:
                 description: DisplayName is a human-readable name for the monitoring
                   technology.
+                maxLength: 63
                 type: string
               extensionManaged:
                 description: |-

@@ -194,10 +194,12 @@ spec:
               description:
                 description: Description is a short human-readable description of
                   what the plugin does.
+                maxLength: 1024
                 type: string
               displayName:
                 description: DisplayName is the human-readable name shown in the UI
                   sidebar.
+                maxLength: 63
                 type: string
               enabled:
                 default: true
@@ -230,7 +232,13 @@ spec:
                         point contribution.
                       properties:
                         icon:
-                          description: Icon is an optional icon identifier.
+                          description: |-
+                            Icon is the path of an image on the plugin's backend shown with the
+                            contribution (e.g. "/icon.png" for a "sidebarItem"). It is served
+                            like PluginSpec.Icon, as a declared asset of the plugin proxy, and
+                            follows the same rules.
+                          maxLength: 255
+                          pattern: ^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$
                           type: string
                         label:
                           description: Label is the human-readable label displayed
@@ -264,8 +272,36 @@ spec:
                     type: array
                 type: object
               icon:
-                description: Icon is a URL to the plugin's icon image.
+                description: |-
+                  Icon is the path of the plugin's icon image on its backend (e.g.
+                  "/icon.png"). The plugin proxy serves it under
+                  /v1/clusters/<cluster>/plugins/<name>/ without authentication, as a
+                  declared asset. URLs of other servers are not accepted. Prefer
+                  IconData, which needs no request to the backend.
+
+                  The pattern accepts a relative or absolute path of non-empty segments
+                  of unreserved URL characters, without "." or ".." segments: a segment
+                  is up to two dots and then a character other than a dot, or three
+                  dots or more. It has no scheme, host, query, fragment or escapes, so
+                  it always names a file of this plugin.
+                maxLength: 255
+                pattern: ^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$
                 type: string
+              iconData:
+                description: IconData is the plugin's icon, inlined as a PNG or WebP
+                  data URL.
+                maxLength: 21871
+                pattern: ^data:image/(png|webp);base64,([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
+                type: string
+                x-kubernetes-validations:
+                - message: must be a PNG or WebP image whose data URL media type matches
+                    its contents
+                  rule: self.startsWith('data:image/png;base64,iVBORw0KGgo') || (self.startsWith('data:image/webp;base64,UklGR')
+                    && size(self) >= 39 && self.substring(35, 39) == 'RUJQ')
+                - message: must hold at most 16 KiB (16384 bytes) of image data
+                  rule: '(size(self) - (self.startsWith(''data:image/png;'') ? 22
+                    : 23)) / 4 * 3 - (self.endsWith(''=='') ? 2 : (self.endsWith(''='')
+                    ? 1 : 0)) <= 16384'
               vendor:
                 description: Vendor is the name of the plugin author or organisation.
                 type: string

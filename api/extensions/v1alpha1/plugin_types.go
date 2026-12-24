@@ -23,10 +23,12 @@ import (
 // PluginSpec defines the desired state of Plugin
 type PluginSpec struct {
 	// DisplayName is the human-readable name shown in the UI sidebar.
+	// +kubebuilder:validation:MaxLength=63
 	// +required
 	DisplayName string `json:"displayName"`
 
 	// Description is a short human-readable description of what the plugin does.
+	// +kubebuilder:validation:MaxLength=1024
 	// +optional
 	Description string `json:"description,omitempty"`
 
@@ -38,9 +40,25 @@ type PluginSpec struct {
 	// +optional
 	Vendor string `json:"vendor,omitempty"`
 
-	// Icon is a URL to the plugin's icon image.
+	// Icon is the path of the plugin's icon image on its backend (e.g.
+	// "/icon.png"). The plugin proxy serves it under
+	// /v1/clusters/<cluster>/plugins/<name>/ without authentication, as a
+	// declared asset. URLs of other servers are not accepted. Prefer
+	// IconData, which needs no request to the backend.
+	//
+	// The pattern accepts a relative or absolute path of non-empty segments
+	// of unreserved URL characters, without "." or ".." segments: a segment
+	// is up to two dots and then a character other than a dot, or three
+	// dots or more. It has no scheme, host, query, fragment or escapes, so
+	// it always names a file of this plugin.
+	// +kubebuilder:validation:MaxLength=255
+	// +kubebuilder:validation:Pattern=`^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$`
 	// +optional
 	Icon string `json:"icon,omitempty"`
+
+	// IconData is the plugin's icon, inlined as a PNG or WebP data URL.
+	// +optional
+	IconData common.IconData `json:"iconData,omitempty"`
 
 	// CompatibleHostVersions is a SemVer range expression specifying which
 	// OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
@@ -118,7 +136,12 @@ type PluginExtensionPoint struct {
 	// +optional
 	Path string `json:"path,omitempty"`
 
-	// Icon is an optional icon identifier.
+	// Icon is the path of an image on the plugin's backend shown with the
+	// contribution (e.g. "/icon.png" for a "sidebarItem"). It is served
+	// like PluginSpec.Icon, as a declared asset of the plugin proxy, and
+	// follows the same rules.
+	// +kubebuilder:validation:MaxLength=255
+	// +kubebuilder:validation:Pattern=`^/?(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*)(/(\.{0,2}[A-Za-z0-9_~@+-][A-Za-z0-9._~@+-]*|\.{3,}[A-Za-z0-9._~@+-]*))*$`
 	// +optional
 	Icon string `json:"icon,omitempty"`
 

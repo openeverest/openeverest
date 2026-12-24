@@ -7591,7 +7591,10 @@ type Plugin struct {
 			// This enables the host to show/hide contributions before loading the bundle
 			// and enables RBAC-based filtering.
 			ExtensionPoints *[]struct {
-				// Icon Icon is an optional icon identifier.
+				// Icon Icon is the path of an image on the plugin's backend shown with the
+				// contribution (e.g. "/icon.png" for a "sidebarItem"). It is served
+				// like PluginSpec.Icon, as a declared asset of the plugin proxy, and
+				// follows the same rules.
 				Icon *string `json:"icon,omitempty"`
 
 				// Label Label is the human-readable label displayed for this contribution.
@@ -7616,8 +7619,21 @@ type Plugin struct {
 			} `json:"extensionPoints,omitempty"`
 		} `json:"frontend,omitempty"`
 
-		// Icon Icon is a URL to the plugin's icon image.
+		// Icon Icon is the path of the plugin's icon image on its backend (e.g.
+		// "/icon.png"). The plugin proxy serves it under
+		// /v1/clusters/<cluster>/plugins/<name>/ without authentication, as a
+		// declared asset. URLs of other servers are not accepted. Prefer
+		// IconData, which needs no request to the backend.
+		//
+		// The pattern accepts a relative or absolute path of non-empty segments
+		// of unreserved URL characters, without "." or ".." segments: a segment
+		// is up to two dots and then a character other than a dot, or three
+		// dots or more. It has no scheme, host, query, fragment or escapes, so
+		// it always names a file of this plugin.
 		Icon *string `json:"icon,omitempty"`
+
+		// IconData IconData is the plugin's icon, inlined as a PNG or WebP data URL.
+		IconData *string `json:"iconData,omitempty"`
 
 		// Vendor Vendor is the name of the plugin author or organisation.
 		Vendor *string `json:"vendor,omitempty"`
@@ -7750,6 +7766,17 @@ type Provider struct {
 		// DefaultVersion DefaultVersion names the bundle in Versions used when an Instance
 		// omits Spec.Version.
 		DefaultVersion *string `json:"defaultVersion,omitempty"`
+
+		// Description Description is a short human-readable description of the provider.
+		Description *string `json:"description,omitempty"`
+
+		// DisplayName DisplayName is the human-readable name of the provider (e.g.
+		// "Percona Server for MongoDB"). Clients fall back to the object's name.
+		DisplayName *string `json:"displayName,omitempty"`
+
+		// IconData IconData is the provider's icon, inlined as a PNG or WebP data URL so
+		// clients can show it without fetching anything.
+		IconData *string `json:"iconData,omitempty"`
 
 		// Lifecycle Lifecycle declares the lifecycle operations supported by the provider.
 		// Unset means the provider cannot stop Instances, and Instances asking
@@ -7906,6 +7933,9 @@ type Provider struct {
 
 		// UiSchema UISchema holds the UI rendering hints for each topology.
 		UiSchema *map[string]any `json:"uiSchema,omitempty"`
+
+		// Vendor Vendor is the name of the provider's author or organisation.
+		Vendor *string `json:"vendor,omitempty"`
 
 		// Versions Versions defines curated version bundles — named sets of component
 		// versions that are known to be mutually compatible. Users reference

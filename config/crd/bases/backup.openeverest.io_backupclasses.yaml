@@ -136,9 +136,11 @@ spec:
                 x-kubernetes-list-type: map
               description:
                 description: Description is the description of the backup class.
+                maxLength: 1024
                 type: string
               displayName:
                 description: DisplayName is a human-readable name for the backup class.
+                maxLength: 63
                 type: string
               executionMode:
                 description: |-
