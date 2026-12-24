@@ -27,6 +27,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -240,6 +241,52 @@ func TestAPIServer_InstanceStatus(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), key, got))
 	assert.Nil(t, meta.FindStatusCondition(got.Status.Conditions, coreCondition().Type), "core removes its own condition")
 	assert.NotNil(t, meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady))
+}
+
+// TestAPIServer_ComponentStorageSize checks, on a real API server, that the
+// storage size a provider reports is published in the component's status and
+// removed once the provider no longer reports it.
+func TestAPIServer_ComponentStorageSize(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := testProviderCR()
+	provider.Name = "envtest-storage-provider"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{
+		status: controller.Ready().WithStorageSize("engine", resource.MustParse("10Gi")),
+	}, name: provider.Name}
+
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		in.Spec.Version = "7.0"
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+
+	r := &ProviderReconciler{provider: p, Client: c}
+	r.pods.Store(client.Reader(c))
+	_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	got := &v1alpha1.Instance{}
+	require.NoError(t, c.Get(t.Context(), key, got))
+	require.Len(t, got.Status.Components, 1)
+	require.NotNil(t, got.Status.Components[0].Storage)
+	require.NotNil(t, got.Status.Components[0].Storage.Size)
+	assert.Equal(t, "10Gi", got.Status.Components[0].Storage.Size.String())
+
+	p.status = controller.Ready()
+	_, err = r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	require.NoError(t, c.Get(t.Context(), key, got))
+	assert.Empty(t, got.Status.Components, "a component nothing reports on has no entry")
 }
 
 // TestAPIServer_RejectedSourcesFallBack checks that monitoring sources the
