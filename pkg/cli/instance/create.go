@@ -69,6 +69,9 @@ type CreateOptions struct {
 	Wait          bool          // block until the instance is ready
 	Timeout       time.Duration // bounds --wait; must be positive
 	DryRun        string        // cli.DryRunClient prints the Instance without sending it, cli.DryRunServer sends it with dryRun=All
+	StorageSize   string        // engine storage.size; wins over the preset, -f and --set
+	CPU           string        // engine CPU request and limit; wins over the preset, -f and --set
+	Memory        string        // engine memory request and limit; wins over the preset, -f and --set
 }
 
 type InstanceCreator struct {
@@ -97,6 +100,9 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 	}
 	if cli.IsDryRun(opts.DryRun) && opts.Wait {
 		return fmt.Errorf("--dry-run cannot be combined with --wait")
+	}
+	if err := validateSizingFlags(opts); err != nil {
+		return err
 	}
 
 	c, err := authcli.NewAPIClient(authcli.Config{Pretty: ic.config.Pretty}, ic.l.Desugar().Sugar(), cfgPath, opts.Context)
@@ -152,7 +158,7 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 		resolvedVersion = defaultVersion(prov)
 	}
 
-	// Merge order: preset < -f file < --set flags.
+	// Merge order: preset < -f file < --set flags < sizing flags.
 	specOverrides, err := buildSpecOverrides(opts.ValuesFile, opts.Set)
 	if err != nil {
 		return err
@@ -172,12 +178,34 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 	} else if err := validateTopology(resolvedTopology, prov); err != nil {
 		return err
 	}
+	if sizing := sizingOverrides(opts); sizing != nil {
+		if specOverrides == nil {
+			specOverrides = map[string]any{}
+		}
+		deepMerge(specOverrides, sizing)
+	}
 	// Checked before the preset merge, so this only validates names the user
 	// actually supplied via -f/--set, covering both instead of --set alone.
 	if names := patchedComponents(specOverrides); len(names) > 0 {
 		if err := validateComponentNames(names, prov, resolvedTopology); err != nil {
 			return err
 		}
+	}
+	// With no preset named and no sizing given, the provider's default
+	// preset sizes the instance: the server defaults no capacity.
+	var appliedPreset string
+	if pr == nil && !specifiesSizing(specOverrides) {
+		dp, err := ic.getDefaultClusterInstancePreset(ctx, c, opts.Cluster, opts.Provider, resolvedTopology)
+		if err != nil {
+			return err
+		}
+		ic.reportDefaultPreset(dp, opts.Provider, resolvedTopology)
+		annotations = map[string]string{common.ClusterInstancePresetAnnotation: dp.name}
+		appliedPreset = dp.name
+		if opts.Version == "" && dp.version != "" {
+			resolvedVersion = dp.version
+		}
+		presetSpecBase = dp.specMap
 	}
 	if presetSpecBase != nil {
 		if specOverrides != nil {
@@ -188,7 +216,7 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 
 	if pr == nil {
 		if missing := missingComponents(prov, resolvedTopology, specOverrides); len(missing) > 0 {
-			return ic.missingComponentsError(ctx, c, opts, resolvedTopology, missing)
+			return ic.missingComponentsError(ctx, c, opts, resolvedTopology, missing, appliedPreset)
 		}
 	}
 
@@ -441,7 +469,13 @@ func (ic *InstanceCreator) getClusterInstancePreset(ctx context.Context, c *clie
 		return nil, fmt.Errorf("unexpected response getting cluster instance preset %q: %s", preset, resp.Status())
 	}
 
-	spec := resp.JSON200.Spec
+	return presetFromCluster(resp.JSON200)
+}
+
+// presetFromCluster reads what create bootstraps from out of a
+// ClusterInstancePreset.
+func presetFromCluster(preset *client.ClusterInstancePreset) (*presetResult, error) {
+	spec := preset.Spec
 	pr := &presetResult{
 		provider: spec.ProviderRef.Name,
 	}
@@ -451,6 +485,7 @@ func (ic *InstanceCreator) getClusterInstancePreset(ctx context.Context, c *clie
 	if spec.Topology != nil && spec.Topology.Type != nil {
 		pr.topology = *spec.Topology.Type
 	}
+	var err error
 	if pr.specMap, err = specToMap(spec); err != nil {
 		return nil, err
 	}
@@ -493,17 +528,33 @@ func missingComponents(prov *client.Provider, topology string, spec map[string]a
 }
 
 // missingComponentsError names the --set paths and the presets for topology
-// that would fill in the missing components.
-func (ic *InstanceCreator) missingComponentsError(ctx context.Context, c *client.ClientWithResponses, opts CreateOptions, topology string, missing []string) error {
+// that would fill in the missing components. appliedPreset names the
+// default preset create applied, if any: it is left out of the presets
+// offered, since it did not set them.
+func (ic *InstanceCreator) missingComponentsError(ctx context.Context, c *client.ClientWithResponses, opts CreateOptions, topology string, missing []string, appliedPreset string) error {
 	var b strings.Builder
-	fmt.Fprintf(&b, "topology %q of provider %q requires component(s) %s; set them with --set or -f, for example:",
+	fmt.Fprintf(&b, "topology %q of provider %q requires component(s) %s",
 		topology, opts.Provider, strings.Join(missing, ", "),
 	)
+	if appliedPreset != "" {
+		fmt.Fprintf(&b, ", which the default preset %q does not set", appliedPreset)
+	}
+	b.WriteString("; set them with --set or -f, for example:")
 	for _, name := range missing {
 		fmt.Fprintf(&b, "\n  --set components.%s.<field>=<value>", name)
 	}
-	if presets := ic.presetFlags(ctx, c, opts, topology); len(presets) > 0 {
-		b.WriteString("\nor start from a preset:")
+	var presets []string
+	for _, p := range ic.presetFlags(ctx, c, opts, topology) {
+		if appliedPreset == "" || p != "--clusterpreset "+appliedPreset {
+			presets = append(presets, p)
+		}
+	}
+	if len(presets) > 0 {
+		if appliedPreset != "" {
+			b.WriteString("\nor start from another preset:")
+		} else {
+			b.WriteString("\nor start from a preset:")
+		}
 		for _, p := range presets {
 			b.WriteString("\n  " + p)
 		}
