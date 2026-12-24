@@ -466,6 +466,132 @@ func TestBackupImportReconcile_InstanceBackups(t *testing.T) {
 	}
 }
 
+// An import must not pick up, as External Backups, the backups an Instance in
+// another namespace writes to a BackupStorage that shares its bucket and
+// prefix.
+func TestBackupImportReconcile_OtherNamespaceInstanceBackups(t *testing.T) {
+	t.Parallel()
+
+	importName := types.NamespacedName{Namespace: testImportNamespace, Name: "import-1"}
+	location := backupv1alpha1.BackupStorageLocation{
+		ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "bucket", Prefix: "prod"},
+	}
+	otherStorage := func(prefix string) *backupv1alpha1.BackupStorage {
+		return &backupv1alpha1.BackupStorage{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "other", Name: "storage-1"},
+			Spec: backupv1alpha1.BackupStorageSpec{
+				Location: backupv1alpha1.BackupStorageLocation{
+					ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "bucket", Prefix: prefix},
+				},
+			},
+		}
+	}
+	otherInstance := func() *corev1alpha1.Instance {
+		return &corev1alpha1.Instance{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "other", Name: "db", UID: "uid-2"},
+		}
+	}
+
+	tests := []struct {
+		name        string
+		flat        bool
+		existing    []client.Object
+		discovered  []*backupv1alpha1.Backup
+		wantCreated []string
+	}{
+		{
+			name:     "other namespace sharing bucket and prefix",
+			existing: []client.Object{otherStorage("prod"), otherInstance()},
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-v1", "storage-1", "db/2026-12-01T10:00:00Z"),
+				externalBackup("import-other", "storage-1", "backups/other/db/uid-2/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "other namespace sharing bucket and prefix, flat layout",
+			flat:     true,
+			existing: []client.Object{otherStorage("prod"), otherInstance()},
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-v1", "storage-1", "db/2026-12-01T10:00:00Z"),
+				externalBackup("import-other", "storage-1", "backups_other_db_uid-2_storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name: "other namespace Instance deleted, Backup left",
+			existing: []client.Object{
+				otherStorage("prod"),
+				&backupv1alpha1.Backup{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "other", Name: "db-backup"},
+					Spec: backupv1alpha1.BackupSpec{
+						StorageRef: common.ObjectRef{Name: "storage-1"},
+						Origin: backupv1alpha1.BackupOrigin{
+							Type:        backupv1alpha1.BackupOriginTypeInstance,
+							InstanceRef: &common.ObjectRef{Name: "db"},
+						},
+					},
+					Status: backupv1alpha1.BackupStatus{Path: "prod/backups/other/db/uid-2/storage-1"},
+				},
+			},
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-v1", "storage-1", "db/2026-12-01T10:00:00Z"),
+				externalBackup("import-other", "storage-1", "backups/other/db/uid-2/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-v1"},
+		},
+		{
+			name:     "other namespace with a different prefix",
+			existing: []client.Object{otherStorage("staging"), otherInstance()},
+			discovered: []*backupv1alpha1.Backup{
+				externalBackup("import-other", "storage-1", "backups/other/db/uid-2/storage-1/2026-12-20T10:00:00Z"),
+			},
+			wantCreated: []string{"import-other"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			storage := testStorage()
+			storage.Spec.Location = location
+			imp := backupImport(testImportNamespace, importName.Name, "class-1", storage.Name)
+			objs := append([]client.Object{imp, providerManagedBackupClass("class-1"), storage}, tt.existing...)
+			c := newImportFakeClient(objs...)
+
+			result := controller.BackupImportExecutionStatus{State: backupv1alpha1.BackupImportStateSucceeded}
+			for _, b := range tt.discovered {
+				result.Backups = append(result.Backups, b.DeepCopy())
+			}
+			var importer controller.BackupImporter = &fakeImporter{result: result}
+			if tt.flat {
+				importer = &flatImporter{fakeImporter{result: result}}
+			}
+
+			r := &backupImportReconciler{client: c, importer: importer, providerName: testImportProvider}
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: importName})
+			require.NoError(t, err)
+
+			bi := &backupv1alpha1.BackupImport{}
+			require.NoError(t, c.Get(t.Context(), importName, bi))
+			assert.Equal(t, backupv1alpha1.BackupImportStateSucceeded, bi.Status.State)
+			assert.EqualValues(t, len(tt.discovered), bi.Status.DiscoveredCount)
+			assert.EqualValues(t, len(tt.wantCreated), bi.Status.CreatedCount)
+
+			list := &backupv1alpha1.BackupList{}
+			require.NoError(t, c.List(t.Context(), list, client.InNamespace(testImportNamespace)))
+			var created []string
+			for _, b := range list.Items {
+				if b.Spec.Origin.External != nil {
+					created = append(created, b.Name)
+				}
+			}
+			assert.ElementsMatch(t, tt.wantCreated, created)
+		})
+	}
+}
+
 func TestBackupImportReconcile_Status(t *testing.T) {
 	t.Parallel()
 

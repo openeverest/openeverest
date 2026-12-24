@@ -188,7 +188,10 @@ func (r *backupImportReconciler) updateErrorStatus(
 // dedupBackups filters out the discovered backups whose data the storage's
 // namespace already tracks: an external Backup with the same (storageRef,
 // external.path) pair, or data under a directory an Instance backs up to on
-// the storage.
+// the storage. It also skips data under a directory an Instance in another
+// namespace backs up to when that namespace has a BackupStorage pointing at
+// the same bucket and prefix, so a shared bucket never exposes another
+// namespace's backups as imports.
 //
 // While the Instance exists, everything under its directory is skipped. That
 // includes backups no Backup records, such as those the engine took on its
@@ -268,35 +271,83 @@ func (r *backupImportReconciler) existingBackups(
 	return index, instanceDirs, nil
 }
 
-// instanceBackupDirs returns the directories the Instances in the storage's
-// namespace back up to on the storage: the location each reports in
-// status.backup.storages, and the path core assigns it there, which also
-// covers an Instance that has not reported one yet. Both are laid out in
-// style.
+// instanceBackupDirs returns the directories the Instances back up to on the
+// storage: the location each reports in status.backup.storages, and the path
+// core assigns it there, which also covers an Instance that has not reported
+// one yet. Both are laid out in style. It covers every namespace that has a
+// BackupStorage pointing at the same bucket and prefix, including the
+// directories recorded by that namespace's remaining Backups, so an import
+// cannot pick up another namespace's Instance backups from a shared bucket.
 func (r *backupImportReconciler) instanceBackupDirs(
 	ctx context.Context,
 	storage *backupv1alpha1.BackupStorage,
 	style backupv1alpha1.BackupPathStyle,
 ) ([]string, error) {
+	storages := &backupv1alpha1.BackupStorageList{}
+	if err := r.client.List(ctx, storages); err != nil {
+		return nil, fmt.Errorf("list BackupStorages: %w", err)
+	}
+
+	byNamespace := make(map[string]map[string]backupv1alpha1.BackupStorageLocation)
+	addStorage := func(bs *backupv1alpha1.BackupStorage) {
+		if !sameStorageLocation(bs.Spec.Location, storage.Spec.Location) {
+			return
+		}
+		if byNamespace[bs.Namespace] == nil {
+			byNamespace[bs.Namespace] = make(map[string]backupv1alpha1.BackupStorageLocation)
+		}
+		byNamespace[bs.Namespace][bs.Name] = bs.Spec.Location
+	}
+	addStorage(storage)
+	for i := range storages.Items {
+		addStorage(&storages.Items[i])
+	}
+
 	list := &v1alpha1.InstanceList{}
-	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+	if err := r.client.List(ctx, list); err != nil {
 		return nil, fmt.Errorf("list Instances: %w", err)
 	}
 
 	dirs := make([]string, 0, len(list.Items))
 	for i := range list.Items {
 		in := &list.Items[i]
-		dirs = append(dirs, backupv1alpha1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, storage.Name))
+		storagesInNamespace := byNamespace[in.Namespace]
+		for name, location := range storagesInNamespace {
+			dirs = append(dirs, backupv1alpha1.BackupPathFor(style, location, in.Namespace, in.Name, in.UID, name))
+		}
 		if in.Status.Backup == nil {
 			continue
 		}
 		for _, s := range in.Status.Backup.Storages {
-			if s.Name == storage.Name && s.Location != "" {
+			if _, ok := storagesInNamespace[s.Name]; ok && s.Location != "" {
 				dirs = append(dirs, style.Apply(s.Location))
 			}
 		}
 	}
+
+	backups := &backupv1alpha1.BackupList{}
+	if err := r.client.List(ctx, backups); err != nil {
+		return nil, fmt.Errorf("list Backups: %w", err)
+	}
+	for i := range backups.Items {
+		b := &backups.Items[i]
+		if b.Namespace == storage.Namespace || b.Spec.Origin.External != nil || b.Status.Path == "" {
+			continue
+		}
+		if _, ok := byNamespace[b.Namespace][b.Spec.StorageRef.Name]; ok {
+			dirs = append(dirs, style.Apply(b.Status.Path))
+		}
+	}
 	return dirs, nil
+}
+
+// sameStorageLocation reports whether a and b point at the same bucket and
+// prefix.
+func sameStorageLocation(a, b backupv1alpha1.BackupStorageLocation) bool {
+	if a.ObjectStore == nil || b.ObjectStore == nil {
+		return false
+	}
+	return a.ObjectStore.Bucket == b.ObjectStore.Bucket && a.ObjectStore.Prefix == b.ObjectStore.Prefix
 }
 
 // underAny reports whether p is one of dirs or lies under one of them.
