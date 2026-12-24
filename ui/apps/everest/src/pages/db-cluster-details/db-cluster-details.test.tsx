@@ -33,6 +33,13 @@ vi.mock('contexts/plugins', () => ({
   usePlugins: () => ({ plugins: [] }),
 }));
 
+vi.mock('hooks/api/db-instances', () => ({
+  useCanApproveMaintenance: () => true,
+  useApproveMaintenance: () => ({ mutate: vi.fn(), isPending: false }),
+  useRetryMaintenance: () => ({ mutate: vi.fn(), isPending: false }),
+  MaintenanceRetryTimeoutError: class extends Error {},
+}));
+
 const condition = (
   type: string,
   status: InstanceCondition['status'],
@@ -76,7 +83,7 @@ const crashLoop = (stalled: boolean) => [
   condition('NeedsAttention', 'True', 'CrashLoopBackOff', CRASH_LOOP_MESSAGE),
 ];
 
-const renderDetails = (
+const detailsOf = (
   instance: Instance,
   context: Partial<DbInstanceContextProps> = {}
 ) => {
@@ -89,7 +96,7 @@ const renderDetails = (
     ...context,
   };
 
-  return render(
+  return (
     <MemoryRouter initialEntries={['/instances/test-ns/my-test-db/overview']}>
       <Routes>
         <Route
@@ -106,6 +113,9 @@ const renderDetails = (
     </MemoryRouter>
   );
 };
+
+const renderDetails = (...args: Parameters<typeof detailsOf>) =>
+  render(detailsOf(...args));
 
 describe('DbClusterDetails', () => {
   it('does not render details when the getInstance review denies access', () => {
@@ -250,5 +260,42 @@ describe('DbClusterDetails', () => {
     expect(
       screen.queryByTestId('instance-status-alert')
     ).not.toBeInTheDocument();
+  });
+
+  // A retry clears the approval first, which ends the failure its button and
+  // alert report. How it goes on is told in the dialog.
+  it('keeps the retry dialog open when the failure it retries goes away', () => {
+    const TOKEN = 'rotate-certs-2026H2';
+    const withApproval = (reason: string, approved: string): Instance => {
+      const instance = instanceWith([
+        condition('Ready', 'False', reason),
+        condition('Stalled', 'True', reason),
+        condition('MaintenancePending', 'True', reason),
+      ]);
+      return {
+        ...instance,
+        spec: { ...instance.spec, maintenance: { approved } },
+        status: {
+          ...instance.status,
+          pendingMaintenance: [
+            {
+              description: 'Rotate TLS certificates',
+              severity: 'RollingRestart',
+              approvalToken: TOKEN,
+            },
+          ],
+        },
+      };
+    };
+    const { rerender } = renderDetails(withApproval('RetriesExhausted', TOKEN));
+    fireEvent.click(
+      screen.getByRole('button', { name: Messages.retryMaintenance })
+    );
+
+    rerender(detailsOf(withApproval('AwaitingApproval', '')));
+
+    expect(
+      within(screen.getByRole('dialog')).getByText('Retry maintenance')
+    ).toBeInTheDocument();
   });
 });

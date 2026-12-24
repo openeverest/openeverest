@@ -41,6 +41,7 @@ export const Messages = {
   dbActions: 'Actions',
   instanceUnavailable: "Couldn't load this instance. Please try again.",
   retry: 'Retry',
+  retryMaintenance: 'Retry',
   restoringDb:
     'We are recovering your instance. Do not perform any actions on the instance until recovery is complete.',
   // pitrError: `PITR can experience issues resulting from gaps, which may occur due to reasons such as disabling and then enabling PITR or technical issues like data loss.

@@ -24,3 +24,6 @@ export const INSTANCE_TONES: readonly InstanceTone[] = [
   'deleting',
   'ok',
 ];
+
+export const MAINTENANCE_AWAITING_APPROVAL_FILTER =
+  'maintenanceAwaitingApproval';
