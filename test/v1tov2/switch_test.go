@@ -46,6 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/monitoring"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
@@ -214,7 +215,7 @@ func systemNamespaceChanges() []framework.Allow {
 	created := []framework.Change{framework.Created}
 	deleted := []framework.Change{framework.Deleted}
 	replaced := []framework.Change{framework.Replaced}
-	v2 := []string{"everest-controller*", "*-plugin-hub*", "provider-*"}
+	v2 := []string{"everest-controller*", "*-plugin-hub*", "provider-*", "monitoring-pmm*"}
 	table := []named{
 		{
 			kind: "Secret", names: []string{"sh.helm.release.v1.*"},
@@ -230,22 +231,22 @@ func systemNamespaceChanges() []framework.Allow {
 		{kind: "ConfigMap", names: []string{state.ProgressName}, changes: []framework.Change{framework.Changed}, why: "the progress"},
 		{
 			kind: "Service", names: append([]string{"percona-xtradb-cluster-operator"}, v2...), changes: created,
-			why: "v2's controller and plugin hub, the providers and their operators",
+			why: "v2's controller and plugin hub, the providers and their operators, and monitoring-pmm",
 		},
 		{kind: "Service", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "ServiceAccount", names: v2, changes: created, why: "v2's and the providers'"},
 		{kind: "ServiceAccount", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "ServiceAccount", names: []string{"everest-admin"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
-		{kind: "Deployment", names: v2, changes: created, why: "v2's controller and plugin hub, the providers and their operators"},
+		{kind: "Deployment", names: v2, changes: created, why: "v2's controller and plugin hub, the providers and their operators, and monitoring-pmm's controller"},
 		{kind: "Deployment", names: []string{"everest-operator"}, changes: deleted, why: "v1's operator"},
 		{kind: "Deployment", names: []string{"everest-server"}, changes: replaced, why: "v1's server goes, v2's comes"},
 		{kind: "ReplicaSet", names: append([]string{"everest-server-*"}, v2...), changes: created, why: "of v2's Deployments"},
 		{kind: "ReplicaSet", names: []string{"everest-operator-*", "everest-server-*"}, changes: deleted, why: "of v1's Deployments"},
 		{kind: "PodDisruptionBudget", names: v2, changes: created, why: "v2's controller's"},
-		{kind: "Role", names: v2, changes: created, why: "v2's controller's"},
+		{kind: "Role", names: v2, changes: created, why: "v2's controller's, and monitoring-pmm's leader election"},
 		{kind: "Role", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "Role", names: []string{"everest-admin-role"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
-		{kind: "RoleBinding", names: v2, changes: created, why: "v2's controller's"},
+		{kind: "RoleBinding", names: v2, changes: created, why: "v2's controller's, and monitoring-pmm's leader election"},
 		{kind: "RoleBinding", names: []string{"everest-operator-*"}, changes: deleted, why: "v1's operator's"},
 		{kind: "RoleBinding", names: []string{"everest-admin-role-binding"}, changes: replaced, why: "rendered by v1's release and v2's alike"},
 	}
@@ -340,6 +341,7 @@ func clusterChanges() []framework.Allow {
 		"provider-*", "service-account-provider-*", "percona-*", // the providers' and the Percona operators'
 		"aggregate-olm-*", "olm.og.*", "olm-*", "packageserver-*", "system:controller:operator-lifecycle-manager", // OLM's
 		"kube-state-metrics", "vm-operator*", // v1's monitoring's
+		"monitoring-pmm*", // monitoring-pmm's controller's
 	}
 	allow := make([]framework.Allow, 0, 4+len(names))
 	allow = append(allow, []framework.Allow{
@@ -349,7 +351,7 @@ func clusterChanges() []framework.Allow {
 		{Group: admission, Name: "percona-xtradbcluster-webhook", Changes: created, Why: "the PXC provider's operator's webhook"},
 	}...)
 	for _, name := range names {
-		allow = append(allow, framework.Allow{Group: rbac, Kind: "ClusterRole*", Name: name, Why: "v1's, OLM's and v1's monitoring's go; v2's and the providers' come"})
+		allow = append(allow, framework.Allow{Group: rbac, Kind: "ClusterRole*", Name: name, Why: "v1's, OLM's and v1's monitoring's go; v2's, the providers' and monitoring-pmm's come"})
 	}
 	return allow
 }
@@ -357,12 +359,16 @@ func clusterChanges() []framework.Allow {
 // dbNamespaceChanges are the changes switch makes in the DB namespace ns.
 func dbNamespaceChanges(ns string) []framework.Allow {
 	kinds := []string{"Deployment", "ReplicaSet", "Service", "ServiceAccount", "Role", "RoleBinding"}
-	allow := make([]framework.Allow, 0, 3+len(kinds)+(2+len(perconaClusterKinds))*len(perconaGroups))
+	allow := make([]framework.Allow, 0, 4+len(kinds)+(2+len(perconaClusterKinds))*len(perconaGroups))
 	allow = append(allow, []framework.Allow{
 		{Kind: "Namespace", Name: ns, Parts: []string{framework.PartLabels, framework.PartAnnotations}, Why: "disowned from v1's release"},
 		{
 			Kind: "Secret", Namespace: ns, Parts: []string{framework.PartLabels, framework.PartAnnotations, framework.PartOwnerReferences},
 			Why: "owner-audit: the credentials get v2's labels and annotations, and lose their owner references to v1's objects",
+		},
+		{
+			Kind: "Secret", Namespace: ns, Name: monitoring.TokenSecretName("*"), Changes: []framework.Change{framework.Created},
+			Why: "the PMM tokens of v1's MonitoringConfigs, copied for the MonitoringDestinations converted from them",
 		},
 		{
 			Kind: "Secret", Namespace: ns, Name: "sh.helm.release.v1.*", Changes: []framework.Change{framework.Deleted},
