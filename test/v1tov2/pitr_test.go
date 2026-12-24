@@ -101,6 +101,10 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 
 	t.Run("b: a target in the gap never hangs", func(t *testing.T) {
 		target := handover.Add(first.Sub(handover) / 2)
+		// Admission refuses a target after the latest restorable time
+		// too, and that refusal says nothing about the gap: wait for the
+		// window to reach the target, so that only the gap can refuse it.
+		waitWindow(ctx, t, d, target)
 		check := func() error { return restoreInGap(ctx, d, target) }
 		switch d.Engine {
 		case framework.PSMDB:
