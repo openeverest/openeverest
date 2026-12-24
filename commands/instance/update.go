@@ -45,9 +45,13 @@ server applies:
     merge, not a desired-state replacement: it never prunes.
   - Lists are replaced wholesale, never merged element by element. A partial
     backup.storages list in a -f file drops the entries it omits.
-  - --set path=null removes the field. Also works in -f files. Removing a
-    required field is rejected by the server. Removing a field does not bring
-    back its default: to return to a default, set the value.`,
+  - --set path=null removes the field. Also works in -f files. The server
+    rejects removing a required field, and removing replicas, storage,
+    storage.size, storage.storageClass or a component's type once they are
+    set. storage.storageClass can't be changed once set either. Removing
+    resources or schedulingPolicy brings back the provider's default; set {}
+    to clear them instead. To return any other field to a default, set the
+    value.`,
 		Example: `  # Scale the engine
   everestctl instance update --name my-mongo --namespace everest \
     --set components.engine.replicas=5
@@ -65,7 +69,7 @@ server applies:
     --set components.engine.storage.size=100Gi \
     --set backup.enabled=true
 
-  # Remove an optional component, such as hidden members
+  # Remove an optional component, such as the hidden members of a replica set
   everestctl instance update --name my-mongo --namespace everest \
     --set components.hidden=null
 
