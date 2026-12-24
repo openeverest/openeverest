@@ -12,10 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type {
-  Component,
-  ComponentGroup,
-  Section,
+import {
+  FieldType,
+  classifyComponent,
+  type Component,
+  type ComponentGroup,
+  type Section,
 } from 'components/ui-generator/ui-generator.types';
 import { getToggleableMeta } from './toggleable';
 
@@ -62,12 +64,14 @@ const collect = (
 ) => {
   Object.entries(components).forEach(([key, item]) => {
     const keyPath = `${parentKey}.${key}`;
-    if (item.uiType === 'group' || item.uiType === 'hidden') {
-      if (!('components' in item) || !item.components) return;
-      const meta = getToggleableMeta(item);
+    const classified = classifyComponent(item);
+    if (classified.kind !== 'leaf') {
+      const group = classified.item;
+      if (!group.components) return;
+      const meta = getToggleableMeta(group);
       if (meta) toggleables.push({ key: keyPath, paths: meta.childPaths });
       collect(
-        item.components,
+        group.components,
         keyPath,
         meta ? keyPath : enclosing,
         toggleables,
@@ -75,7 +79,8 @@ const collect = (
       );
       return;
     }
-    const exprs = getCelExpressions(item);
+    if (classified.item.uiType === FieldType.Hidden) return;
+    const exprs = getCelExpressions(classified.item);
     if (exprs.length > 0) celFields.push({ key: keyPath, enclosing, exprs });
   });
 };

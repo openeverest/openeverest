@@ -20,7 +20,7 @@ import {
   GroupType,
   SelectFieldParams,
   TopologyUISchemas,
-  isComponentGroup,
+  classifyComponent,
   isMapComponent,
 } from '../../ui-generator.types';
 import { Provider } from 'shared-types/api.types';
@@ -118,8 +118,12 @@ const preprocessComponent = (
   providerObject?: Provider,
   formMode?: FormMode
 ): Component | ComponentGroup => {
-  if (isComponentGroup(item)) {
-    const resolution = resolveToggleable(item, keyPath, scope);
+  const classified = classifyComponent(item);
+  // Hidden groups still preprocess children: path metadata and nested modes
+  // must exist so extract/passthrough can keep the saved values.
+  if (classified.kind !== 'leaf') {
+    const group = classified.item;
+    const resolution = resolveToggleable(group, keyPath, scope);
     const warning = describeDegrade(resolution);
     if (warning && import.meta.env.DEV) {
       // eslint-disable-next-line no-console
@@ -128,11 +132,11 @@ const preprocessComponent = (
       );
     }
     return {
-      ...item,
+      ...group,
       ...(resolution.degradeReason && { groupType: GroupType.Bordered }),
       _toggleable: resolution.meta,
       components: preprocessComponents(
-        item.components,
+        group.components,
         keyPath,
         resolution.childScope,
         providerObject,
@@ -141,7 +145,7 @@ const preprocessComponent = (
     };
   }
 
-  const component = item as Component;
+  const component = classified.item;
 
   // Dev-time validation: warn if a dataSource references an unregistered provider.
   // TODO: Extract into a dedicated dev-time validation pass

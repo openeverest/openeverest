@@ -20,8 +20,7 @@ import {
   Component,
   ComponentGroup,
   FieldType,
-  isComponentGroup,
-  isHiddenContainer,
+  classifyComponent,
   isMapComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
@@ -65,23 +64,26 @@ export const renderComponent = (
 ): React.ReactNode => {
   if (!component) return null;
 
-  if (isHiddenContainer(component)) {
+  const classified = classifyComponent(component);
+
+  if (classified.kind === 'hidden-group') {
     return null;
   }
 
-  if (isComponentGroup(component)) {
+  if (classified.kind === 'group') {
+    const group = classified.item;
     // Sections are preprocessed, so degraded toggleables are already bordered.
-    const toggleable = getToggleableMeta(component);
+    const toggleable = getToggleableMeta(group);
     if (toggleable && !isToggleableOn(formValues, toggleable.switchName)) {
       return (
         <PreviewContentText
           key={`${parentPrefix}:${toggleable.switchName}`}
-          text={`${component.label || componentKey.split('.').pop()}: ${Messages.disabled}`}
+          text={`${group.label || componentKey.split('.').pop()}: ${Messages.disabled}`}
         />
       );
     }
 
-    return orderComponents(component.components, component.componentsOrder).map(
+    return orderComponents(group.components, group.componentsOrder).map(
       ([subKey, subComp]) =>
         renderComponent(
           `${componentKey}.${subKey}`,
@@ -92,7 +94,7 @@ export const renderComponent = (
     );
   }
 
-  const leafComponent = component;
+  const leafComponent = classified.item;
 
   if (isWidgetComponent(leafComponent)) {
     const summary = widgetSummaryRegistry[leafComponent.widgetType];

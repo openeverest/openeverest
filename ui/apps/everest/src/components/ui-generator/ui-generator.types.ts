@@ -363,11 +363,25 @@ export const isComponentGroup = (
 ): item is ComponentGroup =>
   (item.uiType === 'group' || item.uiType === 'hidden') && 'components' in item;
 
-// Deliberately not a type guard: a `false` result must not narrow a hidden
-// container out of `ComponentGroup` for the `isComponentGroup` check after it.
-// Distinct from a hidden leaf field, which has no children to drop.
-export const isHiddenContainer = (item: Component | ComponentGroup): boolean =>
-  item.uiType === 'hidden' && isComponentGroup(item);
+// Every walker classifies an item once, then names its hidden-group policy:
+// skip the subtree (render, validation, create defaults) or traverse it
+// (passthrough values, path collection, preprocess). A hidden leaf is a leaf.
+export type ClassifiedComponent =
+  | { kind: 'group'; item: ComponentGroup }
+  | { kind: 'hidden-group'; item: ComponentGroup }
+  | { kind: 'leaf'; item: Component };
+
+export const classifyComponent = (
+  item: Component | ComponentGroup
+): ClassifiedComponent => {
+  if (!isComponentGroup(item)) {
+    return { kind: 'leaf', item };
+  }
+  if (item.uiType === 'hidden') {
+    return { kind: 'hidden-group', item };
+  }
+  return { kind: 'group', item };
+};
 
 const isMapRowField = (item: unknown, role: MapRowRole): boolean =>
   typeof item === 'object' &&

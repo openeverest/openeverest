@@ -19,7 +19,7 @@ import {
   type FormMode,
   type ModeAwareValidation,
   type Section,
-  isComponentGroup,
+  classifyComponent,
   isMapComponent,
   isWidgetComponent,
 } from '../../ui-generator.types';
@@ -136,11 +136,14 @@ const applyModeToComponent = (
   mode: FormMode,
   forceDisabled = false
 ): Component | ComponentGroup => {
-  if (isComponentGroup(item)) {
-    return applyModeToGroup(item, mode, forceDisabled);
+  const classified = classifyComponent(item);
+  // A hidden group still applies modes to its children: the subtree stays in
+  // the schema so later stages can passthrough saved values.
+  if (classified.kind !== 'leaf') {
+    return applyModeToGroup(classified.item, mode, forceDisabled);
   }
 
-  const component = applyModeToField(item, mode, forceDisabled);
+  const component = applyModeToField(classified.item, mode, forceDisabled);
   // A map's row is not a group the form draws, so group `modes` on it are
   // ignored; its fields still take their own fieldParams modes. A disabled
   // map already disables every row.

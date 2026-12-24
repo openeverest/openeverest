@@ -6,6 +6,19 @@ The schema goes through 5 stages: **Preprocess → (Build-Zod ‖ Defaults ‖ R
 Key principle — **path metadata is computed once** in preprocess and reused by all stages
 (no repeated tree traversal).
 
+**Container classification.** `classifyComponent` (`ui-generator.types.ts`) returns
+`group` | `hidden-group` | `leaf`. A mode-hidden group keeps its children and carries
+`uiType: hidden`; a hidden leaf is classified as a leaf. Each walker then names its
+hidden-group policy:
+
+- **Skip** the subtree: render, wizard preview, zod validation, create defaults,
+  `isSectionEditable`. Values still passthrough via form defaults and zod `.passthrough()`.
+- **Traverse** the subtree: preprocess, mode overrides, `extractInstanceValues`,
+  `walkLeafComponents` (path collection, codecs, merge), field overrides, widget targets.
+
+A new stage that classifies must pick one of those two policies. `walkLeafComponents`
+always traverses hidden groups: its callers collect paths that still exist on the instance.
+
 ```mermaid
 flowchart TD
   PRE["1. Preprocess"] --> ZOD["2. Build-Zod"]
@@ -160,6 +173,7 @@ flowchart TD
   written in the API shape), `toCel` (what a CEL rule reads, when not the form's value) and
   `ownsWholeValue`. `getFieldCodec(component)` returns it, and the
   stages below call it instead of branching on the field type. Two fields have one today:
+
   - **map** (`utils/map-field/map-field-codec.ts`) — rows (`[{ key, value }]`) in the form, a map
     in the API and in the schema's `defaultValue`; owns its whole value. It reads a row's `key`
     and `value` only, so the mark of an added row (`ADDED_ROW_FLAG`) stays in the form: it reaches
@@ -170,6 +184,7 @@ flowchart TD
   A new field type that converts adds its resolver to `RESOLVERS` in `field-codecs.ts`; no stage
   changes. Zod transforms can't do the conversion: the create wizard runs the generated schema in
   a `superRefine`, so its output never reaches submit.
+
 - `getSchemaDefault` reads a default through the codec's `defaultToForm`, when it has one.
 - **Topology switch** (create wizard, no preset) — `useDatabaseFormSync` drops the previous
   topology's values with `dropOtherTopologyValues` (`utils/topology-scope/`), then merges the new
@@ -177,9 +192,11 @@ flowchart TD
   defaults, not stale values.
 - **`extractInstanceValues`** — reads values from the instance (by `sourcePath`). In edit it uses
   **only** the instance, so edit doesn't inject defaults; in restore and for a preset it falls back
-  to schema defaults. A field hidden in the mode has no `sourcePath`, so restore doesn't copy its
-  value from the source. A field with a codec is read through its `toForm`: a `quantity` into a
-  number in `unit` (or cores / bytes when `unit` is omitted), a `map` into rows.
+  to schema defaults. It **traverses hidden groups**, so their saved values stay in form data.
+  Create defaults (`buildDefaultsFromComponents`) **skip** hidden groups. A field hidden in the
+  mode has no `sourcePath`, so restore doesn't copy its value from the source. A field with a
+  codec is read through its `toForm`: a `quantity` into a number in `unit` (or cores / bytes when
+  `unit` is omitted), a `map` into rows.
 - **Toggleable switches** — `false` on create; when values come from an instance or preset, on
   if any of the group's `childPaths` has a value.
 
@@ -198,7 +215,8 @@ flowchart TD
   circular dependency).
 - **`orderComponents(components, componentsOrder)`** — field order.
 - **`renderComponent({ item, name, root })`** — recursive traversal:
-  - `group` / `hidden` → recurse into nested `components`;
+  - `group` → recurse into nested `components`;
+  - `hidden-group` → skip the subtree (authored or from group `modes`);
   - leaf → `generateFieldId(item, name)` joined with `root` (form field name) →
     - `secret` → `SecretField`; `map` → `MapField`: `useFieldArray` rows, each rendered by
       `renderComponent` from the row group under `root` `<path>.<index>` (so row fields are
@@ -483,7 +501,7 @@ components:
 | CEL validation             | `utils/schema-builder/cel-validation/`                      |
 | Defaults                   | `utils/default-values/`                                     |
 | Instance values            | `utils/default-values/extract-instance-values.ts`           |
-| Field codecs (form ↔ API)  | `utils/field-codecs/`                                       |
+| Field codecs (form ↔ API) | `utils/field-codecs/`                                       |
 | Quantity read / write      | `utils/quantity/`                                           |
 | Section editability        | `utils/section-editable/is-section-editable.ts`             |
 | Renderer                   | `utils/component-renderer/render-component.tsx`             |
@@ -496,7 +514,7 @@ components:
 | Section forms              | `utils/section-form/section-form.ts`                        |
 | Field overrides            | `utils/field-overrides/field-overrides.ts`                  |
 | OpenAPI constraints        | `utils/openapi-constraints/openapi-constraints.ts`          |
-| Map fields (rows ↔ map)    | `utils/map-field/`                                          |
+| Map fields (rows ↔ map)   | `utils/map-field/`                                          |
 | Map field render           | `map-field/map-field.tsx`                                   |
 | Topology scope             | `utils/topology-scope/topology-scope.ts`                    |
 | Object path                | `utils/object-path/object-path.ts`                          |

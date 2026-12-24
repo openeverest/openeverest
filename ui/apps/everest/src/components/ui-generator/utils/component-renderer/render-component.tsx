@@ -18,8 +18,7 @@ import {
   FieldType,
   type Component,
   type ComponentGroup,
-  isComponentGroup,
-  isHiddenContainer,
+  classifyComponent,
   isMapComponent,
 } from 'components/ui-generator/ui-generator.types';
 import UIComponent from 'components/ui-generator/ui-component/ui-component';
@@ -29,7 +28,6 @@ import { orderComponents } from './order-components';
 import {
   DataSourceField,
   hasDataSource,
-  type ComponentWithDataSource,
 } from 'components/ui-generator/api-providers';
 import { ComponentErrorBoundary } from 'components/ui-generator/component-error-boundary';
 import { SecretField } from 'components/ui-generator/secret-field';
@@ -50,67 +48,70 @@ export const renderComponent = ({
 }: RenderComponentProps): ReactNode => {
   const fieldId = generateFieldId(item, name);
   const fieldName = joinPath(root, fieldId);
+  const classified = classifyComponent(item);
 
   // A hidden container (authored or from group.modes) drops the whole subtree;
   // instance values stay in form defaults and pass through on submit.
-  if (isHiddenContainer(item)) {
+  if (classified.kind === 'hidden-group') {
     return null;
   }
 
-  const isGroup = isComponentGroup(item);
+  if (classified.kind === 'group') {
+    const group = classified.item;
+    const children = orderComponents(
+      group.components,
+      group.componentsOrder
+    ).map(([childKey, childItem]) => {
+      const childName = `${fieldId}.${childKey}`;
+      return (
+        <React.Fragment key={childName}>
+          {renderComponent({
+            item: childItem,
+            name: childName,
+            root,
+          })}
+        </React.Fragment>
+      );
+    });
 
-  const children = isGroup ? (
-    orderComponents(item.components, item.componentsOrder).map(
-      ([childKey, childItem]) => {
-        const childName = `${fieldId}.${childKey}`;
-        return (
-          <React.Fragment key={childName}>
-            {renderComponent({
-              item: childItem,
-              name: childName,
-              root,
-            })}
-          </React.Fragment>
-        );
-      }
-    )
-  ) : item.uiType === FieldType.Secret ? (
-    <ComponentErrorBoundary key={fieldName} componentName={name}>
-      <SecretField item={item} name={fieldName} />
-    </ComponentErrorBoundary>
-  ) : item.uiType === FieldType.Map ? (
-    // A shape this version doesn't implement renders nothing, like an unknown
-    // uiType (preprocess drops it; this covers forms that skip preprocess).
-    isMapComponent(item) && (
-      <ComponentErrorBoundary key={fieldName} componentName={name}>
-        <MapField item={item} name={fieldName}>
-          {(row, rowRoot) =>
-            renderComponent({ item: row, name: `${name}.row`, root: rowRoot })
-          }
-        </MapField>
-      </ComponentErrorBoundary>
-    )
-  ) : hasDataSource(item as Component) ? (
-    <ComponentErrorBoundary key={fieldName} componentName={name}>
-      <DataSourceField item={item as ComponentWithDataSource} name={fieldName}>
-        {(patchedItem: Component) => (
-          <UIComponent key={fieldName} item={patchedItem} name={fieldName} />
-        )}
-      </DataSourceField>
-    </ComponentErrorBoundary>
-  ) : (
-    <UIComponent key={fieldName} item={item as Component} name={fieldName} />
-  );
-
-  if (isGroup) {
     return (
       <ComponentErrorBoundary key={fieldName} componentName={name}>
-        <UIGroup key={fieldName} item={item} groupType={item.groupType}>
+        <UIGroup key={fieldName} item={group} groupType={group.groupType}>
           {children}
         </UIGroup>
       </ComponentErrorBoundary>
     );
   }
+
+  const leaf = classified.item;
+  const children =
+    leaf.uiType === FieldType.Secret ? (
+      <ComponentErrorBoundary key={fieldName} componentName={name}>
+        <SecretField item={leaf} name={fieldName} />
+      </ComponentErrorBoundary>
+    ) : leaf.uiType === FieldType.Map ? (
+      // A shape this version doesn't implement renders nothing, like an unknown
+      // uiType (preprocess drops it; this covers forms that skip preprocess).
+      isMapComponent(leaf) && (
+        <ComponentErrorBoundary key={fieldName} componentName={name}>
+          <MapField item={leaf} name={fieldName}>
+            {(row, rowRoot) =>
+              renderComponent({ item: row, name: `${name}.row`, root: rowRoot })
+            }
+          </MapField>
+        </ComponentErrorBoundary>
+      )
+    ) : hasDataSource(leaf) ? (
+      <ComponentErrorBoundary key={fieldName} componentName={name}>
+        <DataSourceField item={leaf} name={fieldName}>
+          {(patchedItem: Component) => (
+            <UIComponent key={fieldName} item={patchedItem} name={fieldName} />
+          )}
+        </DataSourceField>
+      </ComponentErrorBoundary>
+    ) : (
+      <UIComponent key={fieldName} item={leaf} name={fieldName} />
+    );
 
   return (
     <ComponentErrorBoundary key={fieldName} componentName={name}>

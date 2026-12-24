@@ -17,7 +17,7 @@ import {
   ComponentGroup,
   FormMode,
   Section,
-  isComponentGroup,
+  classifyComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { UI_TYPE_DEFAULT_VALUE } from 'components/ui-generator/constants';
@@ -52,8 +52,12 @@ const extractFlat = (
   for (const [key, item] of Object.entries(components)) {
     const generatedName = basePath ? `${basePath}.${key}` : key;
 
-    if (isComponentGroup(item)) {
-      const toggleable = getToggleableMeta(item);
+    const classified = classifyComponent(item);
+    // Hidden groups still contribute instance values: they are not rendered or
+    // validated, but their saved data must survive restore and edit.
+    if (classified.kind !== 'leaf') {
+      const group = classified.item;
+      const toggleable = getToggleableMeta(group);
       if (toggleable) {
         result[toggleable.switchName] = isToggleableOnInInstance(
           toggleable,
@@ -62,12 +66,12 @@ const extractFlat = (
       }
       Object.assign(
         result,
-        extractFlat(item.components, instance, generatedName, formMode)
+        extractFlat(group.components, instance, generatedName, formMode)
       );
       continue;
     }
 
-    const component = item as Component;
+    const component = classified.item;
     const fieldId = generateFieldId(component, generatedName);
     const sourcePath = getComponentSourcePath(component);
 

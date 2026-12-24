@@ -63,6 +63,28 @@ describe('schema-walker utils', () => {
       expect(collected).toEqual(['psmdb.replicas']);
     });
 
+    it('skips a hidden leaf and does not treat it as a group', () => {
+      const components: Record<string, Component | ComponentGroup> = {
+        token: {
+          uiType: FieldType.Hidden,
+          path: 'spec.token',
+          fieldParams: { label: 'Token' },
+        },
+        name: {
+          uiType: FieldType.Text,
+          path: 'spec.name',
+          fieldParams: { label: 'Name' },
+        },
+      };
+
+      const collected: string[] = [];
+      walkLeafComponents(components, ({ generatedName }) => {
+        collected.push(generatedName);
+      });
+
+      expect(collected).toEqual(['name']);
+    });
+
     it('walks hidden groups the same as regular groups', () => {
       const components: Record<string, Component | ComponentGroup> = {
         hidden: {

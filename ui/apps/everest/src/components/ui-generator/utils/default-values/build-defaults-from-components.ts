@@ -15,8 +15,7 @@
 import {
   Component,
   ComponentGroup,
-  isComponentGroup,
-  isHiddenContainer,
+  classifyComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { generateFieldId } from '../component-renderer/generate-field-id';
@@ -42,36 +41,39 @@ export const buildDefaultsFromComponents = (
   Object.entries(components).forEach(([key, item]) => {
     const generatedName = basePath ? `${basePath}.${key}` : key;
     const fieldId = generateFieldId(item, generatedName);
+    const classified = classifyComponent(item);
 
     // Mode-hidden containers are omitted from create defaults (restore/edit use
     // extractInstanceValues, which still walks them for passthrough).
-    if (isHiddenContainer(item)) {
+    if (classified.kind === 'hidden-group') {
       return;
     }
 
-    if (isComponentGroup(item)) {
-      const toggleable = getToggleableMeta(item);
+    if (classified.kind === 'group') {
+      const group = classified.item;
+      const toggleable = getToggleableMeta(group);
       // Schema defaults are not user intent: a new toggleable section starts off.
       if (toggleable && !buildOnlySchemaDefaults) {
         result[toggleable.switchName] = false;
       }
       // Recursively process nested components
       const nestedDefaults = buildDefaultsFromComponents(
-        item.components,
+        group.components,
         generatedName,
         buildOnlySchemaDefaults
       );
       Object.assign(result, nestedDefaults);
-    } else {
-      const component = item as Component;
-      const schemaDefault = getSchemaDefault(component);
-      if (schemaDefault !== undefined) {
-        result[fieldId] = schemaDefault;
-      } else if (isWidgetComponent(component)) {
-        // Widget components manage their own default value.
-      } else if (!buildOnlySchemaDefaults) {
-        result[fieldId] = UI_TYPE_DEFAULT_VALUE[component.uiType];
-      }
+      return;
+    }
+
+    const component = classified.item;
+    const schemaDefault = getSchemaDefault(component);
+    if (schemaDefault !== undefined) {
+      result[fieldId] = schemaDefault;
+    } else if (isWidgetComponent(component)) {
+      // Widget components manage their own default value.
+    } else if (!buildOnlySchemaDefaults) {
+      result[fieldId] = UI_TYPE_DEFAULT_VALUE[component.uiType];
     }
   });
 

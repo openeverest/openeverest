@@ -19,6 +19,7 @@ import {
   GroupType,
   Section,
   ToggleableMeta,
+  classifyComponent,
 } from 'components/ui-generator/ui-generator.types';
 import {
   getByPath,
@@ -44,8 +45,10 @@ const isToggleableGroup = (
 // were not preprocessed, which then render as plain bordered cards.
 export const getToggleableMeta = (
   item: Component | ComponentGroup
-): ToggleableMeta | undefined =>
-  'components' in item ? item._toggleable : undefined;
+): ToggleableMeta | undefined => {
+  const classified = classifyComponent(item);
+  return classified.kind === 'leaf' ? undefined : classified.item._toggleable;
+};
 
 // Named after the group's position (section and group keys), which YAML keeps
 // unique and form modes never change.
@@ -152,10 +155,11 @@ const collectFromComponents = (
   metas: ToggleableMeta[]
 ) => {
   Object.values(components).forEach((item) => {
-    if (!('components' in item)) return;
-    const meta = getToggleableMeta(item);
+    const classified = classifyComponent(item);
+    if (classified.kind === 'leaf') return;
+    const meta = getToggleableMeta(classified.item);
     if (meta) metas.push(meta);
-    collectFromComponents(item.components, metas);
+    collectFromComponents(classified.item.components, metas);
   });
 };
 

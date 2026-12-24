@@ -17,7 +17,7 @@ import {
   type ComponentGroup,
   type FormMode,
   type Section,
-  isComponentGroup,
+  classifyComponent,
 } from '../../ui-generator.types';
 
 const hasEditableComponent = (
@@ -25,25 +25,29 @@ const hasEditableComponent = (
   mode: FormMode
 ): boolean => {
   for (const item of Object.values(components)) {
-    if (isComponentGroup(item)) {
-      const groupOverrides = item.modes?.[mode];
-      // A hidden or disabled group contributes no editable fields (authored
-      // uiType: hidden, mode-applied hidden, or disabled cascade).
+    const classified = classifyComponent(item);
+    if (classified.kind === 'hidden-group') {
+      continue;
+    }
+    if (classified.kind === 'group') {
+      const group = classified.item;
+      const groupOverrides = group.modes?.[mode];
+      // A disabled group, or a group whose modes hide it before preprocess,
+      // contributes no editable fields.
       if (
-        item.uiType === 'hidden' ||
         groupOverrides?.hidden ||
         groupOverrides?.disabled ||
-        item._disabled
+        group._disabled
       ) {
         continue;
       }
-      if (hasEditableComponent(item.components, mode)) {
+      if (hasEditableComponent(group.components, mode)) {
         return true;
       }
       continue;
     }
 
-    const component = item as Component;
+    const component = classified.item;
 
     // Component-level modes: check if uiType is overridden to 'hidden'
     const componentOverrides = component.modes?.[mode];

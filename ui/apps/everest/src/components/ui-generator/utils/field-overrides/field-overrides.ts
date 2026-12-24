@@ -15,6 +15,7 @@
 import {
   Component,
   ComponentGroup,
+  classifyComponent,
   isWidgetComponent,
   Section,
 } from '../../ui-generator.types';
@@ -41,21 +42,23 @@ const overrideItem = (
   overrides: FieldOverrides,
   lockedByGroup: boolean
 ): Component | ComponentGroup => {
-  if ('components' in item) {
+  const classified = classifyComponent(item);
+  if (classified.kind !== 'leaf') {
+    const group = classified.item;
     return {
-      ...item,
+      ...group,
       components: overrideComponents(
-        item.components,
+        group.components,
         overrides,
-        lockedByGroup || !!item._disabled
+        lockedByGroup || !!group._disabled
       ),
     };
   }
-  const path = getComponentSourcePath(item);
+  const path = getComponentSourcePath(classified.item);
   const override = path ? overrides[path] : undefined;
-  return override && !isWidgetComponent(item)
-    ? withOverride(item, override, lockedByGroup)
-    : item;
+  return override && !isWidgetComponent(classified.item)
+    ? withOverride(classified.item, override, lockedByGroup)
+    : classified.item;
 };
 
 const overrideComponents = (
