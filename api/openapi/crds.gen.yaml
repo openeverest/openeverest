@@ -3574,7 +3574,7 @@ components:
                   description: |-
                     Type is the topology name (e.g., "sharded", "replicaset").
                     The available topologies are defined by the provider.
-                    If omitted, the provider's default topology is used.
+                    If omitted, the Provider's spec.defaultTopology is used.
                   type: string
               type: object
             userSecretRef:
@@ -3624,6 +3624,12 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - fieldPath: .topology.type
+            message: spec.topology.type is immutable once set
+            reason: FieldValueForbidden
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
+              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
+              == oldSelf.topology.type)'
         status:
           description: status defines the observed state of ClusterInstancePreset
           properties:
@@ -5938,7 +5944,7 @@ components:
                   description: |-
                     Type is the topology name (e.g., "sharded", "replicaset").
                     The available topologies are defined by the provider.
-                    If omitted, the provider's default topology is used.
+                    If omitted, the Provider's spec.defaultTopology is used.
                   type: string
               type: object
             userSecretRef:
@@ -5991,6 +5997,12 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - fieldPath: .topology.type
+            message: spec.topology.type is immutable once set
+            reason: FieldValueForbidden
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
+              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
+              == oldSelf.topology.type)'
         status:
           default: {}
           description: InstanceStatus defines the observed state of Instance.
@@ -8829,7 +8841,7 @@ components:
                   description: |-
                     Type is the topology name (e.g., "sharded", "replicaset").
                     The available topologies are defined by the provider.
-                    If omitted, the provider's default topology is used.
+                    If omitted, the Provider's spec.defaultTopology is used.
                   type: string
               type: object
             userSecretRef:
@@ -8879,6 +8891,12 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - fieldPath: .topology.type
+            message: spec.topology.type is immutable once set
+            reason: FieldValueForbidden
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
+              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
+              == oldSelf.topology.type)'
         status:
           description: status defines the observed state of InstancePreset
           properties:
@@ -10399,6 +10417,13 @@ components:
                 type: object
               description: ConfigMaps defines ConfigMap types this provider supports.
               type: object
+            defaultTopology:
+              description: |-
+                DefaultTopology names the entry in Topologies that the provider runs
+                for an Instance that sets no spec.topology.type, and that clients such
+                as everestctl and the UI pre-select. It is not written into the
+                Instance, so the provider's own fallback must name the same topology.
+              type: string
             defaultVersion:
               description: |-
                 DefaultVersion names the bundle in Versions used when an Instance
@@ -10693,6 +10718,10 @@ components:
                 type: object
               type: array
           type: object
+          x-kubernetes-validations:
+          - message: spec.defaultTopology must name one of spec.topologies
+            rule: '!has(self.defaultTopology) || (has(self.topologies) && self.defaultTopology
+              in self.topologies)'
         status:
           description: ProviderStatus defines the observed state of Provider.
           properties:

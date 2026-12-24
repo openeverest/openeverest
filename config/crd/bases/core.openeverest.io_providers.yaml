@@ -127,6 +127,13 @@ spec:
                   type: object
                 description: ConfigMaps defines ConfigMap types this provider supports.
                 type: object
+              defaultTopology:
+                description: |-
+                  DefaultTopology names the entry in Topologies that the provider runs
+                  for an Instance that sets no spec.topology.type, and that clients such
+                  as everestctl and the UI pre-select. It is not written into the
+                  Instance, so the provider's own fallback must name the same topology.
+                type: string
               defaultVersion:
                 description: |-
                   DefaultVersion names the bundle in Versions used when an Instance
@@ -421,6 +428,10 @@ spec:
                   type: object
                 type: array
             type: object
+            x-kubernetes-validations:
+            - message: spec.defaultTopology must name one of spec.topologies
+              rule: '!has(self.defaultTopology) || (has(self.topologies) && self.defaultTopology
+                in self.topologies)'
           status:
             description: ProviderStatus defines the observed state of Provider.
             properties:

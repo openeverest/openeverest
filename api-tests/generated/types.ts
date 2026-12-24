@@ -3542,7 +3542,7 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the Provider's spec.defaultTopology is used.
                      */
                     type?: string;
                 };
@@ -4990,7 +4990,7 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the Provider's spec.defaultTopology is used.
                      */
                     type?: string;
                 };
@@ -5154,6 +5154,13 @@ export interface components {
                         uiSchema?: Record<string, never>;
                     };
                 };
+                /**
+                 * @description DefaultTopology names the entry in Topologies that the provider runs
+                 *     for an Instance that sets no spec.topology.type, and that clients such
+                 *     as everestctl and the UI pre-select. It is not written into the
+                 *     Instance, so the provider's own fallback must name the same topology.
+                 */
+                defaultTopology?: string;
                 /**
                  * @description DefaultVersion names the bundle in Versions used when an Instance
                  *     omits Spec.Version.
@@ -6815,7 +6822,7 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the Provider's spec.defaultTopology is used.
                      */
                     type?: string;
                 };
