@@ -279,6 +279,7 @@ var conditionKinds = map[string]conditionKind{
 
 	corev1alpha1.ConditionMaintenancePending:         kindNotice,
 	corev1alpha1.ConditionComponentVersionDeprecated: kindNotice,
+	corev1alpha1.ConditionSpecOutdated:               kindNotice,
 }
 
 // conditionTitle is how a person reads a condition's type. A type reads well
