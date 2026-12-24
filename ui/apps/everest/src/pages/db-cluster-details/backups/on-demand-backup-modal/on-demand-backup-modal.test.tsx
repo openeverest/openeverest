@@ -146,10 +146,10 @@ const renderModal = (contextOverrides = {}) => {
 
   return {
     ...render(
-      <MemoryRouter initialEntries={['/databases/test-ns/my-instance/backups']}>
+      <MemoryRouter initialEntries={['/instances/test-ns/my-instance/backups']}>
         <Routes>
           <Route
-            path="/databases/:namespace/:instanceName/backups"
+            path="/instances/:namespace/:instanceName/backups"
             element={
               <QueryClientProvider client={queryClient}>
                 <ScheduleModalContext.Provider value={contextValue}>

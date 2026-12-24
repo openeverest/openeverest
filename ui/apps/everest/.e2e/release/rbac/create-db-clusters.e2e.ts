@@ -57,7 +57,7 @@ test.describe(
     });
 
     test.beforeEach(async ({ page }) => {
-      await page.goto('/databases');
+      await page.goto('/instances');
     });
 
     // step 4
@@ -194,7 +194,7 @@ test.describe(
     });
 
     test.beforeEach(async ({ page }) => {
-      await page.goto('/databases');
+      await page.goto('/instances');
     });
 
     // step 5
@@ -290,7 +290,7 @@ test.describe(
       });
 
       await test.step(`User should not be able to access databases in ${namespace1} namespace`, async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await expect(page.getByText(`${namespace1}`)).not.toBeVisible();
       });
     });

@@ -1,0 +1,8 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: LoadBalancerConfig
+metadata:
+  name: internal-lb
+spec:
+  annotations:
+    external-dns.alpha.kubernetes.io/hostname: '{{ .Name }}.db.example.com'
+    service.beta.kubernetes.io/aws-load-balancer-internal: "true"

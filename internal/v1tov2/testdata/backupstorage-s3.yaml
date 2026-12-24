@@ -1,0 +1,22 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: BackupStorage
+metadata:
+  creationTimestamp: "2026-12-01T11:10:02Z"
+  finalizers:
+  - everest.percona.com/in-use-protection
+  generation: 1
+  name: mig-s3
+  namespace: everest
+  resourceVersion: "2511"
+  uid: 0b5f2f1e-6a51-4a0e-9d0e-3c1f4f6e2a10
+spec:
+  bucket: mig-backups
+  credentialsSecretName: mig-s3
+  endpointURL: https://s3.us-east-2.amazonaws.com
+  forcePathStyle: false
+  region: us-east-2
+  type: s3
+  verifyTLS: true
+status:
+  inUse: true
+  lastObservedGeneration: 1

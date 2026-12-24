@@ -1,0 +1,75 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package platform
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"helm.sh/helm/v3/pkg/chartutil"
+)
+
+func TestCoreValues(t *testing.T) {
+	t.Parallel()
+	v1 := map[string]any{
+		"server": chartutil.Values{
+			"tls":       map[string]any{"enabled": true},
+			"resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
+			"image":     "custom",
+		},
+		"operator":           map[string]any{"affinity": make(map[string]any), "env": []any{}},
+		"proxy":              map[string]any{"noProxy": "10.0.0.0/8"},
+		"ingress":            map[string]any{"enabled": true},
+		"telemetry":          true,
+		"versionMetadataURL": "https://check.example.com",
+	}
+	got, dropped := CoreValues(v1)
+	assert.Equal(t, map[string]any{
+		"server": map[string]any{
+			"tls":       map[string]any{"enabled": true},
+			"resources": map[string]any{"limits": map[string]any{"cpu": "1"}},
+		},
+		"ingress":            map[string]any{"enabled": true},
+		"telemetry":          map[string]any{"enabled": true},
+		"versionMetadataURL": "https://check.example.com",
+	}, got,
+	)
+	assert.Equal(t, []string{"operator.affinity", "operator.env", "proxy.noProxy", "server.image"}, dropped,
+		"every leaf not carried over, an empty object included, sorted",
+	)
+
+	got, dropped = CoreValues(nil)
+	assert.Empty(t, got)
+	assert.Empty(t, dropped)
+}
+
+func TestDroppedValues(t *testing.T) {
+	t.Parallel()
+	notes := DroppedValues("everest-system/everest", map[string]any{
+		"operator":  map[string]any{"resources": map[string]any{"requests": map[string]any{"memory": "1Gi"}}},
+		"proxy":     map[string]any{"httpsProxy": "http://proxy:3128"},
+		"olm":       map[string]any{"install": false},
+		"telemetry": false,
+	})
+	if assert.Len(t, notes, 3) {
+		assert.Equal(t, Note{Object: "Helm release everest-system/everest", Field: "olm.install", Message: droppedValueReason("olm.install")}, notes[0])
+		assert.Equal(t, "operator.resources.requests.memory", notes[1].Field)
+		assert.Contains(t, notes[1].Message, "the Everest operator it configures is gone in v2")
+		assert.Equal(t, "proxy.httpsProxy", notes[2].Field)
+		assert.Contains(t, notes[2].Message, "HTTP_PROXY, HTTPS_PROXY and NO_PROXY")
+	}
+	assert.Contains(t, droppedValueReason("olm.install"), "no such value")
+	assert.Empty(t, DroppedValues("everest-system/everest", nil))
+}

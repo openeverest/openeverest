@@ -1,0 +1,325 @@
+{
+  "apiVersion": "hub.openeverest.io/v1",
+  "kind": "ExtensionIndex",
+  "metadata": {
+    "catalogId": "openeverest-official",
+    "generatedAt": "2026-12-19T05:44:50Z",
+    "schemaVersion": "v1",
+    "totalExtensions": 5
+  },
+  "extensions": [
+    {
+      "name": "altinity-clickhouse",
+      "type": "provider",
+      "displayName": "ClickHouse",
+      "provider": {
+        "providerName": "provider-altinity-clickhouse",
+        "supportedEngines": [
+          "clickhouse"
+        ]
+      },
+      "integration": null,
+      "artifacts": {
+        "chart": {
+          "channels": {
+            "stable": {
+              "head": "0.5.0",
+              "ref": "oci://ghcr.io/openeverest/charts/provider-altinity-clickhouse",
+              "releases": [
+                {
+                  "contractVersion": "2.0.0-alpha.2",
+                  "digest": "sha256:d17b2b772c3d0ca53f00dcaa7c350b13448607b5f2719211437df8730b266db6",
+                  "version": "0.5.0"
+                },
+                {
+                  "digest": "sha256:01fd3fb038adc1db7b71f62dee0b0de3b2dcdff2d1273201b30fa285fc7f72e9",
+                  "version": "0.4.2"
+                },
+                {
+                  "digest": "sha256:d6712bc892e36dbb3be7e874476f2601c2874379dfc5149ea120891230e923e4",
+                  "version": "0.4.1"
+                },
+                {
+                  "digest": "sha256:f1cd5da19f39bc4b07f006bf8bbc13b01ed11d1adbb06bb8ae0087fd474fc698",
+                  "version": "0.4.0"
+                },
+                {
+                  "digest": "sha256:76cb0b63ad05e7f58ac1e31aca363fa67ff5e84a0fd9855afef7d3f35cbb27bd",
+                  "version": "0.3.1"
+                },
+                {
+                  "digest": "sha256:558727aee07003bfe9348fc93a9f2e2e6e2b3bf6d2cf564c07c71f161784caeb",
+                  "version": "0.3.0"
+                },
+                {
+                  "digest": "sha256:c4b8f3b31be36676a8d87a0d46eea806a80778c785fdcc8075161a40adbda3da",
+                  "version": "0.2.0"
+                },
+                {
+                  "digest": "sha256:cd3a3255b92a7233e2e2cb3b4fc28b19c52acce43d923a99c24cad7d5fa2aa15",
+                  "version": "0.1.2"
+                },
+                {
+                  "digest": "sha256:8b3028979cdce06a987d1221733878d6926b29daae2d059e649129f6157a191f",
+                  "version": "0.1.1"
+                },
+                {
+                  "digest": "sha256:9bf1f968a67c1b6405d202d792cb0aec35a8ae1ca05addcc1c141dd47fcd2a44",
+                  "version": "0.1.0"
+                }
+              ],
+              "version": "0.5.0"
+            }
+          },
+          "defaultChannel": "stable"
+        }
+      }
+    },
+    {
+      "name": "monitoring-pmm",
+      "type": "integration",
+      "displayName": "PMM",
+      "provider": null,
+      "integration": {
+        "area": "monitoring",
+        "monitoring": {
+          "classes": [
+            "pmm"
+          ],
+          "executionModes": [
+            "ProviderManaged"
+          ],
+          "nativeIntegration": "pmm"
+        }
+      },
+      "artifacts": {
+        "chart": {
+          "channels": {
+            "stable": {
+              "head": "0.1.2",
+              "ref": "oci://ghcr.io/openeverest/charts/monitoring-pmm",
+              "releases": [
+                {
+                  "contractVersion": "2.0.0-alpha.2",
+                  "digest": "sha256:8bae92e3561b21d44b3fac2faedd4e5f6c642dd3f5b2ebe325e698c5264afc1a",
+                  "version": "0.1.2"
+                },
+                {
+                  "digest": "sha256:2f7552e65890705d42b56aa1587d65e5d7d1d59e4e2e114dfb192b76afdccc94",
+                  "version": "0.1.0"
+                }
+              ],
+              "version": "0.1.2"
+            }
+          },
+          "defaultChannel": "stable"
+        }
+      }
+    },
+    {
+      "name": "percona-postgresql",
+      "type": "provider",
+      "displayName": "PostgreSQL",
+      "provider": {
+        "providerName": "provider-percona-postgresql",
+        "supportedEngines": [
+          "postgresql"
+        ]
+      },
+      "integration": null,
+      "artifacts": {
+        "chart": {
+          "channels": {
+            "stable": {
+              "head": "0.8.0",
+              "ref": "oci://ghcr.io/openeverest/charts/provider-percona-postgresql",
+              "releases": [
+                {
+                  "contractVersion": "2.0.0-alpha.2",
+                  "digest": "sha256:0affd6271c52f3e85141461c6c581fa723cfa6e9f2bed233cc325274c779522d",
+                  "version": "0.8.0"
+                },
+                {
+                  "digest": "sha256:a431368eea4b01a941304bbdc76d9f51db7562b58d9a045c5e07a8f82f31904e",
+                  "version": "0.7.3"
+                },
+                {
+                  "digest": "sha256:98eeb24069c0cfa231843609a307e2a9aeef620633c1f807066d423ed7238886",
+                  "version": "0.7.2"
+                },
+                {
+                  "digest": "sha256:2ad4d551b82dcc9568622ace9c9cbebe6eb9ae9f64bcb76fa56a19b928c7984f",
+                  "version": "0.7.0"
+                },
+                {
+                  "digest": "sha256:0ae4766d6d66174c049eac0dcbe18f4896fc9322c31386bf4a1f044700e6b6aa",
+                  "version": "0.6.2"
+                },
+                {
+                  "digest": "sha256:8f2bb50e2ee8b0e36e634d61c12053aab4105d75b6b74c86fa2621e8d2c94751",
+                  "version": "0.6.1"
+                },
+                {
+                  "digest": "sha256:be0ffa7d8b13bb8bcd33e50732e275970931ba9f9cd36f105034b1103e4b969f",
+                  "version": "0.6.0"
+                },
+                {
+                  "digest": "sha256:d2463e3e45249ec8889c87fce1ef0181da096f7f1a416e00ecfc64023398baee",
+                  "version": "0.5.1"
+                },
+                {
+                  "digest": "sha256:3193dad3662bc9403e3f91799a536b810beb18e030c14142d2ad7863fdf788f5",
+                  "version": "0.5.0"
+                },
+                {
+                  "digest": "sha256:bb929a409fb0dead135260e64c768fedfd2cce92f622cf9900898da3d802b2ea",
+                  "version": "0.4.0"
+                },
+                {
+                  "digest": "sha256:64cb7d1c222bf1efa27a632a0f662d290a5888cc987b7014f8fd2eca45a123b7",
+                  "version": "0.3.0"
+                },
+                {
+                  "digest": "sha256:ea18a3a5af6dbd7f006082832d3dbe7a503d6cc8b0206eecc76ea9c7667e0eb0",
+                  "version": "0.2.0"
+                },
+                {
+                  "digest": "sha256:af8cea74750970652e51365c36d5c086ce3e7fe3149a6a3ae8663d04df67dea6",
+                  "version": "0.1.0"
+                }
+              ],
+              "version": "0.8.0"
+            }
+          },
+          "defaultChannel": "stable"
+        }
+      }
+    },
+    {
+      "name": "percona-server-mongodb",
+      "type": "provider",
+      "displayName": "MongoDB",
+      "provider": {
+        "providerName": "percona-server-mongodb",
+        "supportedEngines": [
+          "mongodb"
+        ]
+      },
+      "integration": null,
+      "artifacts": {
+        "chart": {
+          "channels": {
+            "stable": {
+              "head": "0.7.0",
+              "ref": "oci://ghcr.io/openeverest/charts/provider-percona-server-mongodb",
+              "releases": [
+                {
+                  "contractVersion": "2.0.0-alpha.2",
+                  "digest": "sha256:cbeeb2d7ecbff313f3d19cee0706e447fcdb0f84d06a7e8b53f7a8330e56bdb1",
+                  "version": "0.7.0"
+                },
+                {
+                  "digest": "sha256:103589c54b9bb99cb2e020420e11acb3810ae32e43f9ee625c076b146c879e21",
+                  "version": "0.6.2"
+                },
+                {
+                  "digest": "sha256:633e6333b4a78b603461642f913075ca858474eea5abb9270f8869fcddb488eb",
+                  "version": "0.6.1"
+                },
+                {
+                  "digest": "sha256:95ae291969c460d6742f2528ac12cb2f3d6ef71071f551b11302ba409b9bbcdc",
+                  "version": "0.6.0"
+                },
+                {
+                  "digest": "sha256:15ccd3072056a37ff5772efe8db0d02dae6c12c91db5c63ed9ee5ceb0548d986",
+                  "version": "0.5.0"
+                },
+                {
+                  "digest": "sha256:8ede2921071493eaef853c7cd307415d101ef03f750e82c21ce275a1c01074a3",
+                  "version": "0.4.1"
+                },
+                {
+                  "digest": "sha256:ad5553f105d6c700eba4b15b4c9b6d3313b3dd3b0161cc27339e2acb4bae6e4d",
+                  "version": "0.4.0"
+                },
+                {
+                  "digest": "sha256:1017dacd833b3bbeec6f6cc6866c30f2e4c0130a753f2a3eee14032b3fb64a40",
+                  "version": "0.3.0"
+                },
+                {
+                  "digest": "sha256:1191bd143aaab8e102fa35b3442ab8144f9b1b1e9b2de3e9b002fe1f3ade95a0",
+                  "version": "0.2.0"
+                }
+              ],
+              "version": "0.7.0"
+            }
+          },
+          "defaultChannel": "stable"
+        }
+      }
+    },
+    {
+      "name": "percona-xtradb-cluster",
+      "type": "provider",
+      "displayName": "MySQL (PXC)",
+      "provider": {
+        "providerName": "percona-xtradb-cluster",
+        "supportedEngines": [
+          "mysql"
+        ]
+      },
+      "integration": null,
+      "artifacts": {
+        "chart": {
+          "channels": {
+            "stable": {
+              "head": "0.6.0",
+              "ref": "oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster",
+              "releases": [
+                {
+                  "contractVersion": "2.0.0-alpha.2",
+                  "digest": "sha256:e422be33310a219a6d0f7e268089a358adaba65f494f7a7979dcb9139edfc709",
+                  "version": "0.6.0"
+                },
+                {
+                  "digest": "sha256:982c5b87c4e4d79e2f52c88790ac1c60c618c3a87037f65c1b3c37d8bed7cb6b",
+                  "version": "0.5.1"
+                },
+                {
+                  "digest": "sha256:136092423335d1bfcb4cefb4b9b4d2a02e55fccef1c12ea9a91220fb3933ea2f",
+                  "version": "0.5.0"
+                },
+                {
+                  "digest": "sha256:cf0d2c1c7ca174090415be9606618aa015d808438f79e5f2f19705b8ade2d44d",
+                  "version": "0.4.0"
+                },
+                {
+                  "digest": "sha256:bd2e2081bfe01868aff37f77cf351a904d646d9fee2fa03d1ff609dad29d64af",
+                  "version": "0.3.2"
+                },
+                {
+                  "digest": "sha256:79cc2a5e3eb5d8d0db76b009b9761594394794931f2f8aa13f2ccbb938a836ae",
+                  "version": "0.3.1"
+                },
+                {
+                  "digest": "sha256:b8de286845fd1a6122b6bef5cd3e76a80bfec360db61ea0d99a0e8b2110ce73f",
+                  "version": "0.3.0"
+                },
+                {
+                  "digest": "sha256:c82ff2f19425bd20f0076a9465df7edc63bc1aa85728f4cddda26044fd429a28",
+                  "version": "0.2.0"
+                },
+                {
+                  "digest": "sha256:6b90fdf2f26519cbf3827a860bbf6bf1f579e2e6b4182efb31d2ae3a474d7aaf",
+                  "version": "0.1.0"
+                }
+              ],
+              "version": "0.6.0"
+            }
+          },
+          "defaultChannel": "stable"
+        }
+      }
+    }
+  ]
+}

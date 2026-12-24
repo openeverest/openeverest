@@ -1,0 +1,7 @@
+Migration 7c1d…  state: switching  (switch failed at remove-olm, 14:04 UTC)
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 2: 2 v1
+Rollback to v1: available
+Failed          switch/remove-olm: delete Subscription db-a/percona-xtradb-cluster-operator: boom
+Safe to re-run  yes
+Next:     everest-v1-to-v2 switch, to resume it, or everest-v1-to-v2 rollback

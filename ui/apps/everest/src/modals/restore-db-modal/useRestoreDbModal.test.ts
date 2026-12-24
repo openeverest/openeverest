@@ -105,7 +105,7 @@ describe('useRestoreDbModal', () => {
     result.current.onSubmit({} as never);
 
     expect(mockCloseModal).toHaveBeenCalledTimes(1);
-    expect(mockNavigate).toHaveBeenCalledWith('/databases/new', {
+    expect(mockNavigate).toHaveBeenCalledWith('/instances/new', {
       state: {
         selectedDbCluster: 'source-db',
         namespace: 'ns-a',

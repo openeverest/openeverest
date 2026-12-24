@@ -868,7 +868,8 @@ const (
 
 	// ConditionSynced is a check: False once the provider's Sync or Status
 	// call has failed continuously for a minute, True again on the first
-	// success.
+	// success. It is False at once with reason ResourceNotControlled when an
+	// object the provider applies exists and the Instance does not control it.
 	ConditionSynced = "Synced"
 
 	// ConditionEngineHealthy is a check: False while the provider reports a
@@ -1007,6 +1008,13 @@ const (
 	// ReasonReconcileError indicates the provider's Sync or Status call keeps
 	// failing.
 	ReasonReconcileError = "ReconcileError"
+
+	// ReasonResourceNotControlled indicates the provider's Sync stopped
+	// because an object it applies exists and the Instance is not its
+	// controller owner, such as a cluster of the same name created outside
+	// the Instance. The provider does not take it over; the message names the
+	// object. Synced is False with this reason at once.
+	ReasonResourceNotControlled = "ResourceNotControlled"
 
 	// ReasonProgressDeadlineExceeded indicates the Instance has been
 	// converging for longer than the progress deadline with no named

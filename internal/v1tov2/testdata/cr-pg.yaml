@@ -1,0 +1,132 @@
+apiVersion: pgv2.percona.com/v2
+kind: PerconaPGCluster
+metadata:
+  annotations:
+    pgv2.percona.com/patroni-version: 4.1.5
+  creationTimestamp: "2026-12-01T11:12:34Z"
+  finalizers:
+  - percona.com/delete-pvc
+  - percona.com/delete-ssl
+  generation: 1
+  name: mig-pg
+  namespace: everest
+  resourceVersion: "2375"
+  uid: 3c5bbacd-71c4-4096-b109-2df0fc02f17f
+spec:
+  backups:
+    enabled: false
+    pgbackrest:
+      image: percona/percona-pgbackrest:2.59.1-2
+      repos: []
+  crVersion: 3.1.0
+  extensions:
+    builtin: {}
+    image: docker.io/percona/percona-postgresql-operator:3.1.0
+    imagePullPolicy: IfNotPresent
+    pg_audit: {}
+    pg_cron: {}
+    pg_repack: {}
+    pg_stat_monitor: {}
+    pg_stat_statements: {}
+    pg_tde: {}
+    pgvector: {}
+    set_user: {}
+    storage: {}
+  image: percona/percona-distribution-postgresql:17.11.1-3
+  imagePullPolicy: IfNotPresent
+  instances:
+  - dataVolumeClaimSpec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 2Gi
+    name: instance1
+    replicas: 1
+    resources:
+      limits:
+        cpu: 500m
+        memory: 1G
+  patroni:
+    dynamicConfiguration:
+      postgresql:
+        parameters:
+          track_commit_timestamp: "on"
+    leaderLeaseDurationSeconds: 30
+    port: 8008
+    syncPeriodSeconds: 10
+  pause: false
+  port: 5432
+  postgresVersion: 17
+  proxy:
+    pgBouncer:
+      config: {}
+      expose:
+        type: ClusterIP
+      exposeSuperusers: true
+      image: percona/percona-pgbouncer:1.25.2-8
+      port: 5432
+      replicas: 1
+      resources:
+        limits:
+          cpu: 200m
+          memory: 128M
+  secrets: {}
+  users:
+  - name: postgres
+    secretName: everest-secrets-mig-pg
+status:
+  conditions:
+  - lastTransitionTime: "2026-12-01T11:12:35Z"
+    message: ""
+    observedGeneration: 1
+    reason: PGBackRestRepoHostReady
+    status: "False"
+    type: ReadyForBackup
+  - lastTransitionTime: "2026-12-01T11:12:35Z"
+    message: certManagementPolicy is auto
+    observedGeneration: 1
+    reason: TLSSecretsFound
+    status: "True"
+    type: TLSSecretsReady
+  - lastTransitionTime: "2026-12-01T11:12:58Z"
+    message: Deployment has minimum availability.
+    observedGeneration: 1
+    reason: MinimumReplicasAvailable
+    status: "True"
+    type: ProxyAvailable
+  - lastTransitionTime: "2026-12-01T11:13:22Z"
+    message: Legacy API group is not installed
+    observedGeneration: 1
+    reason: APIGroupMigrationNotNeeded
+    status: "True"
+    type: APIGroupMigration
+  - lastTransitionTime: "2026-12-01T11:13:28Z"
+    message: pg_tde is disabled in PerconaPGCluster
+    observedGeneration: 1
+    reason: Disabled
+    status: "False"
+    type: PGTDEEnabled
+  host: mig-pg-pgbouncer.everest.svc
+  installedCustomExtensions: []
+  observedGeneration: 1
+  patroni:
+    status:
+      systemIdentifier: "7714292129750847603"
+    version: 4.1.5
+  patroniVersion: 4.1.5
+  pgbackrest: {}
+  pgbouncer:
+    ready: 1
+    size: 1
+  postgres:
+    distribution: percona
+    imageID: docker.io/percona/percona-distribution-postgresql@sha256:b5e66df1a76d7309241e03d1bc741b53d2d867f27e21389e0512c81d05024969
+    instances:
+    - name: instance1
+      ready: 1
+      size: 1
+    ready: 1
+    size: 1
+    version: 17
+  state: ready

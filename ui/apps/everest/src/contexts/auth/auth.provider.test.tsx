@@ -38,7 +38,9 @@ const mockUserManager = {
   getUser: vi.fn(),
 };
 
-vi.mock('oidc-react', () => ({
+vi.mock('oidc-react', async (importOriginal) => ({
+  hasCodeInUrl: (await importOriginal<typeof import('oidc-react')>())
+    .hasCodeInUrl,
   AuthProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
@@ -537,4 +539,33 @@ describe('AuthProvider — cross-tab logout redirect', () => {
       );
     }
   );
+});
+
+describe('AuthProvider — SSO callback page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    mockGetAccessToken.mockReturnValue(null);
+    mockRefreshSession.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('bootstraps the callback page when SSO is not enabled', async () => {
+    window.history.replaceState({}, '', '/login-callback?code=abc&state=xyz');
+
+    render(
+      <Provider>
+        <RedirectProbe />
+      </Provider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').textContent).toBe('loggedOut')
+    );
+    expect(mockRefreshSession).toHaveBeenCalledOnce();
+  });
 });

@@ -1,0 +1,504 @@
+# The Provider of provider-percona-postgresql, as its chart renders it from
+# charts/provider-percona-postgresql/generated/provider-spec.yaml, without the UI schemas.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Provider
+metadata:
+  name: provider-percona-postgresql
+spec:
+  componentTypes:
+    fluentbit:
+      defaultVersion: 5.1.4-2
+      versions:
+        - image: percona/fluentbit:5.1.1-1
+          version: 5.1.1-1
+        - image: percona/fluentbit:5.1.4-2
+          version: 5.1.4-2
+    pgbackrest:
+      defaultVersion: 2.60.1-2
+      versions:
+        - image: percona/percona-pgbackrest:2.57.0-1
+          version: 2.57.0-1
+        - image: percona/percona-pgbackrest:2.58.0-1
+          version: 2.58.0-1
+        - image: percona/percona-pgbackrest:2.58.0-2
+          version: 2.58.0-2
+        - image: percona/percona-pgbackrest:2.59.0-1
+          version: 2.59.0-1
+        - image: percona/percona-pgbackrest:2.60.1-2
+          version: 2.60.1-2
+    pgbouncer:
+      defaultVersion: 1.26.1-2
+      kind: pgbouncer
+      versions:
+        - image: percona/percona-pgbouncer:1.25.0-1
+          version: 1.25.0-1
+        - image: percona/percona-pgbouncer:1.25.1-1
+          version: 1.25.1-1
+        - image: percona/percona-pgbouncer:1.25.2-1
+          version: 1.25.2-1
+        - image: percona/percona-pgbouncer:1.25.2-6
+          version: 1.25.2-6
+        - image: percona/percona-pgbouncer:1.25.2-8
+          version: 1.25.2-8
+        - image: percona/percona-pgbouncer:1.26.1-2
+          version: 1.26.1-2
+    pgbouncerExporter:
+      defaultVersion: 0.12.1
+      versions:
+        - image: quay.io/prometheuscommunity/pgbouncer-exporter:v0.12.1
+          version: 0.12.1
+    postgresExporter:
+      defaultVersion: 0.20.1
+      versions:
+        - image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+          version: 0.20.1
+    postgresql:
+      defaultVersion: 18.7.1-2
+      kind: postgresql
+      versions:
+        - image: percona/percona-distribution-postgresql:14.20-2
+          version: 14.20-2
+        - image: percona/percona-distribution-postgresql:14.22-1
+          version: 14.22-1
+        - image: percona/percona-distribution-postgresql:14.23-1
+          version: 14.23-1
+        - image: percona/percona-distribution-postgresql:14.24-1
+          version: 14.24-1
+        - image: percona/percona-distribution-postgresql:14.24-3
+          version: 14.24-3
+        - image: percona/percona-distribution-postgresql:14.25-2
+          version: 14.25-2
+        - image: percona/percona-distribution-postgresql:15.15-2
+          version: 15.15-2
+        - image: percona/percona-distribution-postgresql:15.17-1
+          version: 15.17-1
+        - image: percona/percona-distribution-postgresql:15.18-1
+          version: 15.18-1
+        - image: percona/percona-distribution-postgresql:15.19-1
+          version: 15.19-1
+        - image: percona/percona-distribution-postgresql:15.19-3
+          version: 15.19-3
+        - image: percona/percona-distribution-postgresql:15.20-2
+          version: 15.20-2
+        - image: percona/percona-distribution-postgresql:16.11-2
+          version: 16.11-2
+        - image: percona/percona-distribution-postgresql:16.13-1
+          version: 16.13-1
+        - image: percona/percona-distribution-postgresql:16.14-1
+          version: 16.14-1
+        - image: percona/percona-distribution-postgresql:16.15-1
+          version: 16.15-1
+        - image: percona/percona-distribution-postgresql:16.15-3
+          version: 16.15-3
+        - image: percona/percona-distribution-postgresql:16.16-2
+          version: 16.16-2
+        - image: percona/percona-distribution-postgresql:17.7-2
+          version: 17.7-2
+        - image: percona/percona-distribution-postgresql:17.9-1
+          version: 17.9-1
+        - image: percona/percona-distribution-postgresql:17.10-1
+          version: 17.10-1
+        - image: percona/percona-distribution-postgresql:17.11.1-1
+          version: 17.11.1-1
+        - image: percona/percona-distribution-postgresql:17.11.1-3
+          version: 17.11.1-3
+        - image: percona/percona-distribution-postgresql:17.12.1-2
+          version: 17.12.1-2
+        - image: percona/percona-distribution-postgresql:18.1-3
+          version: 18.1-3
+        - image: percona/percona-distribution-postgresql:18.3-1
+          version: 18.3-1
+        - image: percona/percona-distribution-postgresql:18.4-1
+          version: 18.4-1
+        - image: percona/percona-distribution-postgresql:18.6.1-1
+          version: 18.6.1-1
+        - image: percona/percona-distribution-postgresql:18.6.1-3
+          version: 18.6.1-3
+        - image: percona/percona-distribution-postgresql:18.7.1-2
+          version: 18.7.1-2
+        - image: percona/percona-distribution-postgresql:19.0.1-2
+          version: 19.0.1-2
+    postgresqlGis:
+      defaultVersion: 18.7.1-2
+      versions:
+        - image: percona/percona-distribution-postgresql-with-postgis:14.22-1
+          version: 14.22-1
+        - image: percona/percona-distribution-postgresql-with-postgis:14.23-2
+          version: 14.23-1
+        - image: percona/percona-distribution-postgresql-with-postgis:14.24-1
+          version: 14.24-1
+        - image: percona/percona-distribution-postgresql-with-postgis:14.24-3
+          version: 14.24-3
+        - image: percona/percona-distribution-postgresql-with-postgis:14.25-2
+          version: 14.25-2
+        - image: percona/percona-distribution-postgresql-with-postgis:15.17-1
+          version: 15.17-1
+        - image: percona/percona-distribution-postgresql-with-postgis:15.18-2
+          version: 15.18-1
+        - image: percona/percona-distribution-postgresql-with-postgis:15.19-1
+          version: 15.19-1
+        - image: percona/percona-distribution-postgresql-with-postgis:15.19-3
+          version: 15.19-3
+        - image: percona/percona-distribution-postgresql-with-postgis:15.20-2
+          version: 15.20-2
+        - image: percona/percona-distribution-postgresql-with-postgis:16.13-1
+          version: 16.13-1
+        - image: percona/percona-distribution-postgresql-with-postgis:16.14-2
+          version: 16.14-1
+        - image: percona/percona-distribution-postgresql-with-postgis:16.15-1
+          version: 16.15-1
+        - image: percona/percona-distribution-postgresql-with-postgis:16.15-3
+          version: 16.15-3
+        - image: percona/percona-distribution-postgresql-with-postgis:16.16-2
+          version: 16.16-2
+        - image: percona/percona-distribution-postgresql-with-postgis:17.9-1
+          version: 17.9-1
+        - image: percona/percona-distribution-postgresql-with-postgis:17.10-2
+          version: 17.10-1
+        - image: percona/percona-distribution-postgresql-with-postgis:17.11.1-1
+          version: 17.11.1-1
+        - image: percona/percona-distribution-postgresql-with-postgis:17.11.1-3
+          version: 17.11.1-3
+        - image: percona/percona-distribution-postgresql-with-postgis:17.12.1-2
+          version: 17.12.1-2
+        - image: percona/percona-distribution-postgresql-with-postgis:18.3-1
+          version: 18.3-1
+        - image: percona/percona-distribution-postgresql-with-postgis:18.4-2
+          version: 18.4-1
+        - image: percona/percona-distribution-postgresql-with-postgis:18.6.1-1
+          version: 18.6.1-1
+        - image: percona/percona-distribution-postgresql-with-postgis:18.6.1-3
+          version: 18.6.1-3
+        - image: percona/percona-distribution-postgresql-with-postgis:18.7.1-2
+          version: 18.7.1-2
+        - image: percona/percona-distribution-postgresql-with-postgis:19.0.1-2
+          version: 19.0.1-2
+  components:
+    engine:
+      parametersSchema:
+        openAPIV3Schema:
+          description: PostgresqlParameters defines custom parameters for postgresql components.
+          properties:
+            configuration:
+              description: |-
+                Configuration allows specifying custom PostgreSQL configuration
+                parameters as a YAML document of flat key/value pairs, e.g.:
+
+                  max_connections: "500"
+                  shared_buffers: 1GB
+                  wal_level: replica
+
+                applied on top of, and overrides, the operator's built-in defaults.
+              type: string
+            gis:
+              description: |-
+                GIS switches the engine to the PostGIS variant of the Percona
+                Distribution for PostgreSQL image and creates the postgis extension.
+              properties:
+                enabled:
+                  description: |-
+                    Enabled selects the PostGIS build of the engine image for the
+                    instance's PostgreSQL version instead of the plain image, and creates
+                    the postgis extension in the postgres database (CREATE EXTENSION
+                    postgis). Switching it restarts every instance pod with the new image
+                    (a rolling restart); on an existing instance this requires
+                    maintenance approval (spec.maintenance), a newly created instance
+                    applies it immediately. Turning it back off does not remove the
+                    already-installed extension or revert the image by itself.
+                  type: boolean
+              type: object
+            logCollector:
+              description: |-
+                LogCollector configures the operator's log collector: a Fluent Bit
+                "logs" sidecar on each instance pod that streams PostgreSQL and
+                pgBackRest logs to its stdout as JSON, plus a "logrotate" sidecar that
+                caps the log files on the data volume.
+              properties:
+                enabled:
+                  description: |-
+                    Enabled turns the log collector on or off. Unset turns it on for new
+                    instances and leaves existing ones as they are (off for instances
+                    created before the log collector was available). Changing it restarts
+                    the instance pods.
+                  type: boolean
+              type: object
+            pgHBA:
+              description: |-
+                PgHBA declares which clients may connect to which databases as which
+                users: pg_hba.conf records, one per line, such as
+
+                  hostssl orders orders_app 10.0.0.0/8 scram-sha-256
+                  host    orders all        all        reject
+
+                Blank lines and # comments are ignored. Records are checked in order,
+                after the operator's own rules (replication, pgBouncer, monitoring) and
+                before the default rule that lets every user in over TLS with a
+                password, so end with a reject record to allow only what is listed.
+                Records may be host, hostssl or hostnossl with the methods
+                scram-sha-256, md5, cert, ldap, radius or reject; trust is not allowed.
+                With tls.mode requireTLS, unencrypted connections stay rejected.
+              type: string
+          type: object
+      type: postgresql
+    proxy:
+      parametersSchema:
+        openAPIV3Schema:
+          description: PgbouncerParameters defines custom parameters for pgbouncer components.
+          properties:
+            configuration:
+              description: |-
+                Configuration allows specifying custom PgBouncer configuration
+                parameters as a YAML document of flat key/value pairs, e.g.:
+
+                  max_client_conn: "500"
+                  default_pool_size: 20
+                  query_wait_timeout: 30
+
+                applied on top of, and overriding, the operator's built-in defaults.
+                More info: https://www.pgbouncer.org/config.html
+              type: string
+          type: object
+      type: pgbouncer
+  defaultVersion: 18.7.1-2
+  monitoring:
+    componentTypes:
+      pgbouncer:
+        metrics: Exporter
+      postgresql:
+        connection: Supported
+        metrics: Exporter
+    integrations:
+      pmm:
+        agentVersions: '>=3.0.0 <4.0.0'
+        authModes:
+          - ServiceAccountToken
+  parametersSchema:
+    openAPIV3Schema:
+      description: |-
+        Parameters defines instance-wide structured parameters that apply to the
+        entire cluster (Instance.spec.parameters).
+      properties:
+        tls:
+          description: |-
+            TLS configures encryption in transit, between clients and the instance
+            and between its members.
+          properties:
+            additionalNames:
+              description: |-
+                AdditionalNames are DNS names the certificates would be valid for
+                besides the instance's in-cluster names, such as an external name
+                clients connect to. Not supported yet: the Percona Operator for
+                PostgreSQL can't add names to the certificates it issues
+                (https://github.com/percona/percona-postgresql-operator/issues/1811),
+                so it is rejected. Meanwhile, issue a certificate with the names and
+                set CertificateSecretName.
+              items:
+                type: string
+              type: array
+            certificateSecretName:
+              description: |-
+                CertificateSecretName names a Secret in the instance namespace with
+                the certificate clients connect to: tls.crt, tls.key and ca.crt. Its
+                subject alternative names must cover the instance's service names.
+                Requires InternalCertificateSecretName.
+              type: string
+            internalCertificateSecretName:
+              description: |-
+                InternalCertificateSecretName names a Secret in the instance
+                namespace with the client certificate members use to authenticate
+                replication connections, in the same format and sharing the same CA
+                as the certificate secret.
+              type: string
+            issuer:
+              description: |-
+                Issuer is the cert-manager issuer that signs the instance's
+                certificates, instead of a CA created for the instance. Requires
+                cert-manager. The issuer must write its CA certificate to ca.crt, as
+                the CA and Vault issuers do. Can't be combined with
+                CertificateSecretName or RootCASecretName.
+              properties:
+                group:
+                  default: cert-manager.io
+                  description: |-
+                    Group is the API group of an external issuer, such as
+                    awspca.cert-manager.io.
+                  type: string
+                kind:
+                  default: ClusterIssuer
+                  description: |-
+                    Kind of the issuer: ClusterIssuer, or the kind of an external issuer
+                    of group, such as AWSPCAClusterIssuer. Defaults to ClusterIssuer, the
+                    only kind the Percona Operator for PostgreSQL supports for the
+                    cert-manager.io group. A namespaced Issuer is not supported, as the
+                    operator takes it over as its own and deletes it with the instance.
+                  type: string
+                name:
+                  description: Name of the issuer.
+                  type: string
+              type: object
+            mode:
+              default: preferTLS
+              description: Mode controls whether non-TLS connections are rejected.
+              enum:
+                - preferTLS
+                - requireTLS
+              type: string
+            rootCASecretName:
+              description: |-
+                RootCASecretName names a Secret in the instance namespace with the CA
+                certificate and key (root.crt, root.key) the operator signs the
+                certificates it generates with, instead of creating its own CA for
+                the instance. Can't be combined with CertificateSecretName or Issuer.
+              type: string
+          type: object
+      type: object
+  release:
+    version: 0.8.0
+  topologies:
+    cluster:
+      components:
+        engine: {}
+        proxy: {}
+      parametersSchema:
+        openAPIV3Schema:
+          description: |-
+            ClusterTopologyParameters defines parameters for the cluster topology.
+            Add fields here when the cluster topology needs custom parameters
+            beyond what the base Instance spec provides.
+
+            Example:
+
+            	type ClusterTopologyParameters struct {
+            	    NumShards int32 `json:"numShards,omitempty"`
+            	}
+
+            Then reference it in topology.yaml:
+
+            	config:
+            	  parametersSchema: ClusterTopologyParameters
+          type: object
+  versions:
+    - components:
+        engine: 14.20-2
+        proxy: 1.26.1-2
+      name: 14.20-2
+    - components:
+        engine: 14.22-1
+        proxy: 1.26.1-2
+      name: 14.22-1
+    - components:
+        engine: 14.23-1
+        proxy: 1.26.1-2
+      name: 14.23-1
+    - components:
+        engine: 14.24-1
+        proxy: 1.26.1-2
+      name: 14.24-1
+    - components:
+        engine: 14.24-3
+        proxy: 1.25.2-8
+      name: 14.24-3
+    - components:
+        engine: 14.25-2
+        proxy: 1.26.1-2
+      name: 14.25-2
+    - components:
+        engine: 15.15-2
+        proxy: 1.26.1-2
+      name: 15.15-2
+    - components:
+        engine: 15.17-1
+        proxy: 1.26.1-2
+      name: 15.17-1
+    - components:
+        engine: 15.18-1
+        proxy: 1.26.1-2
+      name: 15.18-1
+    - components:
+        engine: 15.19-1
+        proxy: 1.26.1-2
+      name: 15.19-1
+    - components:
+        engine: 15.19-3
+        proxy: 1.25.2-8
+      name: 15.19-3
+    - components:
+        engine: 15.20-2
+        proxy: 1.26.1-2
+      name: 15.20-2
+    - components:
+        engine: 16.11-2
+        proxy: 1.26.1-2
+      name: 16.11-2
+    - components:
+        engine: 16.13-1
+        proxy: 1.26.1-2
+      name: 16.13-1
+    - components:
+        engine: 16.14-1
+        proxy: 1.26.1-2
+      name: 16.14-1
+    - components:
+        engine: 16.15-1
+        proxy: 1.26.1-2
+      name: 16.15-1
+    - components:
+        engine: 16.15-3
+        proxy: 1.25.2-8
+      name: 16.15-3
+    - components:
+        engine: 16.16-2
+        proxy: 1.26.1-2
+      name: 16.16-2
+    - components:
+        engine: 17.7-2
+        proxy: 1.26.1-2
+      name: 17.7-2
+    - components:
+        engine: 17.9-1
+        proxy: 1.26.1-2
+      name: 17.9-1
+    - components:
+        engine: 17.10-1
+        proxy: 1.26.1-2
+      name: 17.10-1
+    - components:
+        engine: 17.11.1-1
+        proxy: 1.26.1-2
+      name: 17.11.1-1
+    - components:
+        engine: 17.11.1-3
+        proxy: 1.25.2-8
+      name: 17.11.1-3
+    - components:
+        engine: 17.12.1-2
+        proxy: 1.26.1-2
+      name: 17.12.1-2
+    - components:
+        engine: 18.1-3
+        proxy: 1.26.1-2
+      name: 18.1-3
+    - components:
+        engine: 18.3-1
+        proxy: 1.26.1-2
+      name: 18.3-1
+    - components:
+        engine: 18.4-1
+        proxy: 1.26.1-2
+      name: 18.4-1
+    - components:
+        engine: 18.6.1-1
+        proxy: 1.26.1-2
+      name: 18.6.1-1
+    - components:
+        engine: 18.6.1-3
+        proxy: 1.25.2-8
+      name: 18.6.1-3
+    - components:
+        engine: 18.7.1-2
+        proxy: 1.26.1-2
+      name: 18.7.1-2
+    - components:
+        engine: 19.0.1-2
+        proxy: 1.26.1-2
+      name: 19.0.1-2

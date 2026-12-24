@@ -17,7 +17,7 @@ export const Messages = {
   pickProvider: 'Pick a provider to get started.',
   noPermissions: 'You lack permission to create a resource.',
   noProvidersBody:
-    'No providers are installed yet. Install one to create databases, storage or AI services.',
+    'No providers are installed yet. Install one to create instances for databases, storage, or AI services.',
   howToInstall: 'How to install',
   browsePluginHub: 'Browse Plugin Hub',
   browseExtensionHub: 'Browse Extension Hub',

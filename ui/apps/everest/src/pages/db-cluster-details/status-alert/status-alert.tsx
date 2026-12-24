@@ -13,17 +13,22 @@
 // limitations under the License.
 
 import { Alert, AlertTitle, Box } from '@mui/material';
+import { ReactNode } from 'react';
+import { ALERT_ACTION_SX } from 'components/actionable-alert/ActionableAlert.constants';
 import { CodeCopyBlock } from '@percona/ui-lib';
 import { InstanceStatusSource } from 'shared-types/instance.types';
 import { getInstanceProblem } from 'utils/instance-status';
+import { INSTANCE_ALERT_SX } from '../db-cluster-details.constants';
 import { Messages, REASON_HINTS } from './status-alert.messages';
 
 interface StatusAlertProps {
   instance?: InstanceStatusSource;
+  // What the person can do about the problem, if anything.
+  action?: ReactNode;
 }
 
 // Says what is wrong with the Instance and whether waiting can still help.
-export const StatusAlert = ({ instance }: StatusAlertProps) => {
+export const StatusAlert = ({ instance, action }: StatusAlertProps) => {
   const problem = getInstanceProblem(instance);
 
   if (!problem) {
@@ -45,7 +50,8 @@ export const StatusAlert = ({ instance }: StatusAlertProps) => {
   return (
     <Alert
       severity={severity}
-      sx={{ mt: 1, mb: 2, '& > .MuiAlert-message': { width: '100%' } }}
+      sx={[INSTANCE_ALERT_SX, ALERT_ACTION_SX]}
+      action={action}
       data-testid="instance-status-alert"
     >
       <AlertTitle>{problem.label}</AlertTitle>
