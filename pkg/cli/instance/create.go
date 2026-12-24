@@ -301,7 +301,8 @@ func (ic *InstanceCreator) emitClientDryRun(payload map[string]any, opts CreateO
 }
 
 // emitServerDryRun reports a create the server accepted without persisting it:
-// a line in pretty mode, the Instance the server would have stored in JSON mode.
+// a line in pretty mode, or in JSON/YAML mode the Instance the server would
+// have stored, as a manifest ready to commit to Git (see writeManifest).
 func (ic *InstanceCreator) emitServerDryRun(created *client.Instance, opts CreateOptions) error {
 	if ic.config.Pretty {
 		_, _ = fmt.Fprint(os.Stdout, output.Success("Dry run for instance %q accepted by the server, nothing created", opts.Name))
@@ -310,7 +311,7 @@ func (ic *InstanceCreator) emitServerDryRun(created *client.Instance, opts Creat
 	if created == nil {
 		return fmt.Errorf("the server accepted instance %q but returned an unreadable response body", opts.Name)
 	}
-	return writeInstance(created, ic.config.YAML)
+	return writeManifest(os.Stdout, created, ic.config.YAML)
 }
 
 // emitCreated reports a non-waiting create: a success line in pretty mode, or

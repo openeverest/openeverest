@@ -105,6 +105,11 @@ the default preset: the instance gets exactly what you gave.`,
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=client
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=server
 
+  # Write a complete manifest for Git: the Instance as the server would store it, without status
+  # and the metadata fields the server fills in
+  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+    --dry-run=server -o yaml > my-mongo.yaml
+
   # Block until the instance is ready (Ctrl-C only stops waiting; the instance keeps provisioning)
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --wait
 
@@ -134,7 +139,7 @@ func init() {
 	createCmd.Flags().BoolVar(&createOpts.Wait, cli.FlagInstanceWait, false, "Block until the instance is ready; exit non-zero if it will not become ready without intervention, is deleted, or the wait times out")
 	createCmd.Flags().DurationVar(&createOpts.Timeout, cli.FlagInstanceTimeout, 10*time.Minute, "Maximum time to wait (only valid with --wait); must be positive")
 	createCmd.Flags().StringVar(&createOpts.DryRun, cli.FlagInstanceDryRun, cli.DryRunNone,
-		`"client" prints the instance without sending it; "server" has the server validate it, without creating it`,
+		`"client" prints the instance without sending it; "server" has the server validate it, without creating it, and with -o yaml or -o json prints it as a manifest for Git`,
 	)
 
 	createCmd.Flags().StringVar(&createOpts.StorageSize, cli.FlagInstanceStorageSize, "", "Engine storage size, e.g. 10Gi (default: taken from the preset)")
