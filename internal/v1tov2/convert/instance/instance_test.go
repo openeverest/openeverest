@@ -279,7 +279,7 @@ wal_level: logical
 			assert.Equal(t, tt.version, inst.Spec.Version)
 			assert.Equal(t, tt.topology, inst.Spec.Topology.Type)
 			assert.Nil(t, inst.Spec.Backup, "backups are converted by #3914")
-			assert.Nil(t, inst.Spec.Monitoring, "monitoring is converted by #3915")
+			assert.Nil(t, inst.Spec.Monitoring, "monitoring is converted by convert/monitoring")
 			tt.check(t, in, inst.Spec)
 
 			assert.Equal(t, tt.copies, res.SecretCopies)

@@ -180,10 +180,45 @@ func TestPlanRoundTrip(t *testing.T) {
 	assert.NotEqual(t, sum2, hash, "an edit changes the hash")
 }
 
+// TestPlanWithImportsRefused: a plan an older version of the tool wrote,
+// whose databases list the storages adopt imported v1's backups from, is
+// refused rather than read without the backups to convert.
+func TestPlanWithImportsRefused(t *testing.T) {
+	t.Parallel()
+
+	workdir := t.TempDir()
+	p := &Plan{Databases: []DatabasePlan{{
+		Namespace: "db-a", Name: "orders", Engine: "pxc", Instance: InstancePath("db-a", "orders"),
+		Backup: &BackupPlan{Storages: []string{"s3"}, Converts: []string{"s3"}},
+	}}}
+	_, err := WritePlan(workdir, p)
+	require.NoError(t, err)
+	_, _, err = ReadPlan(workdir)
+	require.NoError(t, err)
+
+	file := filepath.Join(workdir, PlanDir, DatabasesDir, "db-a", "orders.json")
+	old := `{"namespace":"db-a","name":"orders","engine":"pxc","instance":"instances/db-a/orders.yaml",` +
+		`"backup":{"storages":["s3"],"imports":["s3"]}}`
+	require.NoError(t, os.WriteFile(file, []byte(old), 0o600))
+	_, _, err = ReadPlan(workdir)
+	require.ErrorIs(t, err, report.ErrPrecondition)
+	require.ErrorContains(t, err, "databases/db-a/orders.json")
+	require.ErrorContains(t, err, "run plan again")
+}
+
 func TestPlanDuplicate(t *testing.T) {
 	t.Parallel()
 
 	o := object("core.openeverest.io/v1alpha1", "Instance", "db-a", "orders")
 	_, err := WritePlan(t.TempDir(), &Plan{Instances: []*unstructured.Unstructured{o, o}})
 	require.ErrorContains(t, err, "two objects of the plan are instances/db-a/orders.yaml")
+}
+
+func TestPITRWindow(t *testing.T) {
+	t.Parallel()
+
+	roll := "until v2's first full backup completes, after the adoption has rolled the database's pods (a few minutes, up to about 20 for PXC)"
+	assert.Equal(t, roll, (&PITRPlan{Storage: "s3"}).Window())
+	want := roll + " and the backup has run, about 2m35s as v1's last one did"
+	assert.Equal(t, want, (&PITRPlan{Storage: "s3", LastBackupSeconds: 155}).Window())
 }

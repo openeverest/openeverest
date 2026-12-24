@@ -19,6 +19,8 @@
       "name": "orders",
       "engine": "pxc",
       "state": "adopted",
+      "handoverAt": "2026-12-14T14:07:00Z",
+      "firstV2BackupAt": "2026-12-14T14:09:00Z",
       "instance": {
         "exists": true,
         "controlsCluster": true,
@@ -31,6 +33,7 @@
       "engine": "pxc",
       "state": "adopting",
       "step": "wait-ready",
+      "handoverAt": "2026-12-14T14:10:00Z",
       "instance": {
         "exists": true,
         "controlsCluster": true,
@@ -51,5 +54,8 @@
       "db-a/users"
     ]
   },
+  "notes": [
+    "switch deleted the object of pod everest/percona-xtradb-cluster-operator-7d9-x (pxc), which still ran on node-1 after its deletion at 2026-12-14T14:04:00Z: its bound token is now rejected, so the operator can't act even if its process lingers"
+  ],
   "next": "everest-v1-to-v2 adopt --all, or everest-v1-to-v2 adopt \u003cnamespace\u003e/\u003cname\u003e"
 }

@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,8 +37,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/adopt"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/assess"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/cli"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
@@ -74,9 +81,11 @@ const rollbackFromEnv = "E2E_ROLLBACK_FROM"
 // 1.18.0 by default; "none" skips it.
 const upgradeToEnv = "E2E_ROLLBACK_UPGRADE_TO"
 
-// adoptStepSnapshot is the step of adopt before state.CreateInstanceStep,
-// which records the database.
-const adoptStepSnapshot = "snapshot"
+// adoptStepUnmark is the step of adopt before state.CreateInstanceStep,
+// after the one that converts v1's backups: rollback deletes the Backups
+// it made, keeping v1's backups, and puts back the marks it removed from
+// the operators' backups.
+const adoptStepUnmark = adopt.StepUnmarkBackups
 
 // installTimeout bounds each Helm install of switch in the scenarios that
 // make one fail, so that they don't wait out the default.
@@ -156,6 +165,9 @@ func TestRollback(t *testing.T) {
 	tool := newTool(t)
 	require.NotEmpty(t, subscriptionCSVs(ctx, t), "v1 runs its operators through OLM")
 	migration = planFor(ctx, t, tool)
+	// v1's backup that the setup takes can trip PXC's binlog collector
+	// (#100): the first scenario's plan would find the database in error.
+	databasesStable(ctx, t)
 
 	for _, step := range rollbackFrom() {
 		scenario(ctx, t, tool, "rollback-from/"+step, func(t *testing.T) {
@@ -191,9 +203,15 @@ func TestRollback(t *testing.T) {
 	scenarioIf(ctx, t, tool, adopts, "adopt-crashed-before-its-instance", func(t *testing.T) {
 		t.Helper()
 		runSwitch(ctx, t, tool, 0, "")
-		scope := state.AdoptScope(d.Namespace, d.Name)
-		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepSnapshot)}, "adopt", d.Key(), "--yes")
+		b := backedUp(t)
+		scope := state.AdoptScope(b.Namespace, b.Name)
+		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + adoptStepUnmark)}, "adopt", b.Key(), "--yes")
 		assert.NotEmpty(t, managedSecrets(ctx, t), "adopt copied the credentials and took its snapshot")
+		assert.Empty(t, listOf(ctx, t, backupImportGVK, b.Namespace), "adopt makes no BackupImport")
+		_, err := framework.Get(ctx, cluster.Client, backupGVK, b.Namespace, framework.BackupName(b))
+		assert.NoError(t, err, "adopt converted v1's backup %s", framework.BackupName(b))
+		// The scenario checks the rollback leaves none, every object of
+		// v1 as it was, and v1 backing up again.
 	})
 	t.Run("v1 upgrades after a rollback", func(t *testing.T) {
 		upgradeV1(ctx, t)
@@ -210,6 +228,7 @@ func TestRollback(t *testing.T) {
 
 		scope := state.AdoptScope(d.Namespace, d.Name)
 		run(ctx, t, tool, steps.ExitCrash, []string{framework.FaultEnv("crash-after:" + scope + "/" + state.CreateInstanceStep)}, "adopt", d.Key(), "--yes")
+		require.NoError(t, operatorsSettled(ctx))
 		before := framework.Capture(ctx, t, cluster, installation.Databases, installation.Rows, cfg.Artifacts)
 		res := run(ctx, t, tool, int(cli.ExitBlocked), nil, "rollback", "--yes", "--break-lock")
 		assert.Contains(t, res.Stderr, "rollback to v1 is not available: adoption started for "+d.Key())
@@ -218,12 +237,96 @@ func TestRollback(t *testing.T) {
 		assert.False(t, st.Rollback.Available)
 		assert.NotEqual(t, string(state.StateRollingBack), st.State, "a refused rollback changes nothing")
 		// The adoption crashed with the Instance created: its provider may
-		// be rolling the database's pods, which isn't rollback's doing.
-		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true},
+		// be rolling the database's pods, and removing the PMM token of a
+		// database it doesn't monitor, which isn't rollback's doing.
+		framework.AssertUnchanged(ctx, t, before, framework.Kept{Identity: true, Credentials: true, Rows: true, Droppable: pmmTokenKeys},
 			framework.Allow{Name: state.ManagedBy + "*", Why: "the progress records the lock --break-lock takes"},
 			framework.Allow{Group: "apps", Namespace: d.Namespace, Why: "the provider of the Instance adopt created reconciles the database's workloads"},
 		)
 	})
+}
+
+// operatorsSettled waits until the Percona operators that run lead, and
+// the PXC operator has set up its webhook: a Lease counts when a
+// Deployment of everest-system named its holder's pod. A new operator
+// waits for the leader Lease of the one it replaced to expire, up to a
+// minute and a half after switch, and only then does the PXC operator
+// take over the Service percona-xtradb-cluster-operator the provider's
+// chart created: it sets the Service's owner and selector. That is the
+// operator settling, which a snapshot taken before it would put down to
+// whatever ran next.
+func operatorsSettled(ctx context.Context) error {
+	return framework.Eventually(ctx, 5*time.Minute, 5*time.Second, "the Percona operators to lead", func() error {
+		leases := &unstructured.UnstructuredList{}
+		leases.SetAPIVersion("coordination.k8s.io/v1")
+		leases.SetKind("LeaseList")
+		if err := cluster.Client.List(ctx, leases, client.InNamespace(framework.SystemNamespace)); err != nil {
+			return err
+		}
+		deployments := &appsv1.DeploymentList{}
+		if err := cluster.Client.List(ctx, deployments, client.InNamespace(framework.SystemNamespace)); err != nil {
+			return err
+		}
+		for _, l := range leases.Items {
+			if !strings.HasSuffix(l.GetName(), ".percona.com") {
+				continue
+			}
+			holder, _, _ := unstructured.NestedString(l.Object, "spec", "holderIdentity")
+			name, _, _ := strings.Cut(holder, "_")
+			// The Lease of an operator that is gone, as v1's
+			// everest-operator after switch, stays as it was left.
+			if !slices.ContainsFunc(deployments.Items, func(d appsv1.Deployment) bool {
+				// <deployment>-<pod template hash>-<suffix>
+				rest, ok := strings.CutPrefix(name, d.Name+"-")
+				return ok && strings.Count(rest, "-") == 1
+			}) {
+				continue
+			}
+			pod := &corev1.Pod{}
+			err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: name}, pod)
+			if err != nil {
+				return fmt.Errorf("the Lease %s is held by %q: %w", l.GetName(), holder, err)
+			}
+			if pod.DeletionTimestamp != nil {
+				return fmt.Errorf("the Lease %s is held by %q, which is deleted", l.GetName(), holder)
+			}
+		}
+		svc := &corev1.Service{}
+		err := cluster.Client.Get(ctx, client.ObjectKey{Namespace: framework.SystemNamespace, Name: "percona-xtradb-cluster-operator"}, svc)
+		if client.IgnoreNotFound(err) != nil {
+			return err
+		}
+		if err == nil && len(svc.OwnerReferences) == 0 {
+			return errors.New("the PXC operator hasn't set up its webhook Service yet")
+		}
+		return nil
+	})
+}
+
+// backedUp returns a database of the installation with a backup storage.
+func backedUp(t *testing.T) *framework.Database {
+	t.Helper()
+	for _, d := range installation.Databases {
+		if d.BackupStorage != "" {
+			return d
+		}
+	}
+	t.Fatal("the installation has no database with backups")
+	return nil
+}
+
+// listOf returns the objects of gvk in namespace, nil when the kind is
+// gone.
+func listOf(ctx context.Context, t *testing.T, gvk schema.GroupVersionKind, namespace string) []unstructured.Unstructured {
+	t.Helper()
+	l := &unstructured.UnstructuredList{}
+	l.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+	err := cluster.Client.List(ctx, l, client.InNamespace(namespace))
+	if meta.IsNoMatchError(err) {
+		return nil
+	}
+	require.NoError(t, err)
+	return l.Items
 }
 
 // rollbackFrom returns the steps of switch to roll back from.
@@ -265,10 +368,75 @@ func scenario(ctx context.Context, t *testing.T, tool *framework.Tool, name stri
 		framework.AssertUnchanged(ctx, t, before, framework.KeptAll, rollbackAllow...)
 		assertV1Back(ctx, t, tool, v1)
 		v1WritesAndBacksUp(ctx, t)
+		databasesStable(ctx, t)
 	})
 	if !ok {
 		t.Fatalf("v1 isn't back after the scenario %s: the next scenarios would start from a broken installation", name)
 	}
+}
+
+// stableFor is how long every database must stay ready, with no container
+// restarting, for databasesStable.
+const stableFor = time.Minute
+
+// databasesStable checks every database is ready again after the
+// scenario's backup, and stays so for stableFor, with no container of its
+// pods restarting: a database left in error fails its scenario, not the
+// next one's plan. The PXC operator removes the binlog collector's
+// timeline file each time it reconciles a succeeded backup, which races
+// the collector: it exits on "update timeline file", and its restarts
+// put the cluster in error until the operator stops (#100). That
+// settles: the wait allows it, and names it when it doesn't.
+func databasesStable(ctx context.Context, t *testing.T) {
+	t.Helper()
+	var restarts map[string]int32
+	since := time.Time{}
+	err := framework.Eventually(ctx, 15*time.Minute, 10*time.Second, "every database ready and stable for "+stableFor.String(), func() error {
+		if err := installation.WaitReady(ctx, cluster, 20*time.Second); err != nil {
+			since = time.Time{}
+			return err
+		}
+		now, err := containerRestarts(ctx)
+		if err != nil {
+			return err
+		}
+		if since.IsZero() || !maps.Equal(now, restarts) {
+			restarts, since = now, time.Now()
+		}
+		if time.Since(since) < stableFor {
+			return fmt.Errorf("ready since %s, no container restarted", since.Format(time.TimeOnly))
+		}
+		return nil
+	})
+	if err != nil {
+		for _, d := range installation.Databases {
+			if d.Engine == framework.PXC && collectorDown(ctx, d) {
+				t.Errorf("%s: the binlog collector crash-loops, %s", d.Key(), pxcCollectorIssue)
+			}
+		}
+	}
+	require.NoError(t, err)
+}
+
+// containerRestarts returns the restart count of each container of the
+// databases' pods, by pod/container.
+func containerRestarts(ctx context.Context) (map[string]int32, error) {
+	out := make(map[string]int32)
+	for _, d := range installation.Databases {
+		pods := &corev1.PodList{}
+		if err := cluster.Client.List(ctx, pods, client.InNamespace(d.Namespace)); err != nil {
+			return nil, err
+		}
+		for _, p := range pods.Items {
+			if !strings.HasPrefix(p.Name, d.Name+"-") || p.Status.Phase == corev1.PodSucceeded {
+				continue
+			}
+			for _, cs := range p.Status.ContainerStatuses {
+				out[p.Name+"/"+cs.Name] = cs.RestartCount
+			}
+		}
+	}
+	return out, nil
 }
 
 // scenarioIf runs scenario name when ok, and skips it otherwise: one

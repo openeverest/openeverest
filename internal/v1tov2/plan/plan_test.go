@@ -94,8 +94,8 @@ func TestBuild(t *testing.T) {
 
 	for _, d := range p.Databases {
 		require.NotNil(t, d.Backup, d.Key())
-		assert.Equal(t, []string{"mig-s3"}, d.Backup.Imports,
-			"%s: adopt imports from the namespace's only storage, which prepare takes a backup to", d.Key(),
+		assert.Equal(t, []string{"mig-s3"}, d.Backup.Converts,
+			"%s: adopt converts the backups in the namespace's only storage, which prepare takes a backup to", d.Key(),
 		)
 		assert.Empty(t, d.SecretCopies, "the provider uses v1's names of the Secrets of %s", d.Key())
 		for _, path := range d.StripPaths {

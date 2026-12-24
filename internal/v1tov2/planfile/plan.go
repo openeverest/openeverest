@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
@@ -34,6 +35,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/backup"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/convert/instance"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
 
@@ -129,6 +131,9 @@ type DatabasePlan struct {
 	InitImagePin *PinPlan      `json:"initImagePin,omitempty"`
 	Restarts     RestartImpact `json:"restarts"`
 	Backup       *BackupPlan   `json:"backup,omitempty"`
+	// PITR is what adoption does to the database's point-in-time
+	// recovery, nil when v1 has none.
+	PITR *PITRPlan `json:"pitr,omitempty"`
 	// Dropped are the v1 settings v2 doesn't carry over, Changed those it
 	// carries over differently.
 	Dropped []Note `json:"dropped,omitempty"`
@@ -145,6 +150,32 @@ type PinPlan struct {
 	Image string `json:"image"`
 }
 
+// PITRPlan is what adoption does to a database's point-in-time recovery.
+// v2 streams the logs to a path of its own, from its first full backup
+// on: v2 recovers to no point before the handover, and to none between the
+// handover and the end of that backup. v1's backups and logs stay where v1
+// wrote them.
+type PITRPlan struct {
+	// Storage is the storage v1 streams the database's logs to.
+	Storage string `json:"storage"`
+	// LastBackupSeconds is how long v1's last successful backup of the
+	// database took, which v2's first full backup takes about as long as;
+	// 0 when unknown.
+	LastBackupSeconds int64 `json:"lastBackupSeconds,omitempty"`
+}
+
+// Window describes how long the database has no point to recover to after
+// its handover: the roll adoption makes, then v2's first full backup,
+// which takes about as long as v1's last one did.
+func (p *PITRPlan) Window() string {
+	w := "until v2's first full backup completes, after the adoption has rolled the database's pods " +
+		"(a few minutes, up to about 20 for PXC)"
+	if p.LastBackupSeconds <= 0 {
+		return w
+	}
+	return w + " and the backup has run, about " + (time.Duration(p.LastBackupSeconds) * time.Second).String() + " as v1's last one did"
+}
+
 // RestartImpact is what adoption restarts.
 type RestartImpact struct {
 	Replicas int `json:"replicas"`
@@ -157,13 +188,15 @@ type RestartImpact struct {
 	SingleReplica bool `json:"singleReplica,omitempty"`
 }
 
-// BackupPlan is the backups adopt takes and imports.
+// BackupPlan is the backups adopt takes and converts.
 type BackupPlan struct {
 	// Storages are the v2 BackupStorages to back up to after adoption.
 	Storages []string `json:"storages,omitempty"`
-	// Imports are the BackupStorages whose v1 backups of the database
-	// adopt imports: one BackupImport per namespace and storage.
-	Imports []string `json:"imports,omitempty"`
+	// Converts are the BackupStorages whose v1 backups of the database
+	// adopt converts: each DatabaseClusterBackup of the database in them
+	// that succeeded becomes a Backup of the same data. Nothing else in
+	// them is brought over.
+	Converts []string `json:"converts,omitempty"`
 }
 
 // Note is a remark about a v1 setting, as the converters make them.
@@ -339,6 +372,9 @@ func ReadPlan(workdir string) (*Plan, string, error) {
 		case dir == DatabasesDir:
 			var db DatabasePlan
 			if err = json.Unmarshal(data, &db); err == nil {
+				err = checkNoImports(data)
+			}
+			if err == nil {
 				p.Databases = append(p.Databases, db)
 			}
 		case dir == InstancesDir:
@@ -358,6 +394,30 @@ func ReadPlan(workdir string) (*Plan, string, error) {
 	}
 	slices.SortFunc(p.Databases, func(a, b DatabasePlan) int { return cmp.Compare(a.Key(), b.Key()) })
 	return p, hashFiles(files), nil
+}
+
+// errImportsPlanned is the error of a database plan that lists, as
+// older versions of the tool did, the storages adopt imported v1's
+// backups from: this version converts each of v1's backups instead.
+var errImportsPlanned = fmt.Errorf("%w: it lists the storages to import v1's backups from, as an older version of the tool planned, "+
+	"while this one converts each of v1's backups: run plan again", report.ErrPrecondition,
+)
+
+// checkNoImports returns errImportsPlanned when the database plan data
+// has backup.imports.
+func checkNoImports(data []byte) error {
+	var old struct {
+		Backup *struct {
+			Imports json.RawMessage `json:"imports"`
+		} `json:"backup"`
+	}
+	if err := json.Unmarshal(data, &old); err != nil {
+		return err
+	}
+	if old.Backup != nil && old.Backup.Imports != nil {
+		return errImportsPlanned
+	}
+	return nil
 }
 
 func appendObject(objs *[]*unstructured.Unstructured, data []byte) error {

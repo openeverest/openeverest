@@ -141,7 +141,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every lane of framework.Lanes, each on a cluster of its own.
-        lane: [default, plan-prepare, switch, switch-interrupted, rollback]
+        lane: [default, plan-prepare, switch, switch-interrupted, rollback, full-smoke, engines, adopt-faults, adopt-partial]
         include:
           # Eight switches and rollbacks, and a v1 upgrade.
           - lane: rollback
@@ -167,11 +167,16 @@ jobs:
         source: [everestctl, helm]
         v1-version: ["1.17.1", "1.18.0"]
         # A phase PR adds its lane here, to smoke's (and to framework.Lanes).
-        lane: [default, plan-prepare, switch, switch-interrupted, rollback]
+        # The whole migration runs on every source and version; the lanes
+        # that only vary adopt run on one, to keep the cluster count down.
+        lane: [default, plan-prepare, switch, switch-interrupted, rollback, full-smoke]
         include:
           # Eleven switches and rollbacks, and a v1 upgrade.
           - lane: rollback
             timeout: 180
+          - {source: everestctl, v1-version: "1.17.1", lane: engines}
+          - {source: everestctl, v1-version: "1.17.1", lane: adopt-faults}
+          - {source: helm, v1-version: "1.18.0", lane: adopt-partial}
     uses: ./.github/workflows/v1-to-v2-e2e-run.yml
     with:
       name: tier1-${{ matrix.lane }}-${{ matrix.source }}-${{ matrix.v1-version }}

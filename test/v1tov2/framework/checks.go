@@ -18,6 +18,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
 // Kept says what of a database must be the same in two snapshots.
@@ -29,6 +32,9 @@ type Kept struct {
 	Identity bool
 	// Credentials: the users Secret has the same keys and values.
 	Credentials bool
+	// Droppable are the keys of the users Secret that may go, though
+	// Credentials is set.
+	Droppable []string
 	// Rows: every row of the earlier snapshot reads back the same.
 	Rows bool
 }
@@ -66,6 +72,11 @@ func diffDatabase(b, a *DatabaseSnapshot, keep Kept) []string {
 			switch {
 			case x.UID != y.UID:
 				return "was replaced"
+			case y.Restarts != x.Restarts && knownRestart(a.Engine, y) != "":
+				return ""
+			case y.Restarts != x.Restarts && y.LastLog != "":
+				lines := strings.Split(y.LastLog, "\n")
+				return fmt.Sprintf("restarted %d times; last: %s; its log ends: %s", y.Restarts-x.Restarts, y.LastTermination, lines[len(lines)-1])
 			case y.Restarts != x.Restarts:
 				return fmt.Sprintf("restarted %d times; last: %s", y.Restarts-x.Restarts, y.LastTermination)
 			}
@@ -73,11 +84,13 @@ func diffDatabase(b, a *DatabaseSnapshot, keep Kept) []string {
 		})...)
 	}
 	if keep.Credentials {
-		out = append(out, diffMap("users Secret key", b.Credentials, a.Credentials, func(x, y string) string {
+		out = append(out, slices.DeleteFunc(diffMap("users Secret key", b.Credentials, a.Credentials, func(x, y string) string {
 			if x != y {
 				return "changed"
 			}
 			return ""
+		}), func(d string) bool {
+			return slices.ContainsFunc(keep.Droppable, func(k string) bool { return d == "users Secret key "+k+" is gone" })
 		})...)
 	}
 	if keep.Rows {
@@ -143,6 +156,43 @@ func diffMap[V any](what string, b, a map[string]V, differ func(b, a V) string) 
 	for _, k := range slices.Sorted(maps.Keys(a)) {
 		if _, ok := b[k]; !ok {
 			out = append(out, fmt.Sprintf("%s %s is new", what, k))
+		}
+	}
+	return out
+}
+
+// PXCCollectorIssue is the bug that has PXC's binlog collector exit when
+// it resumes after a restart: "update timeline file: open
+// /tmp/pitr-timeline: no such file or directory".
+const PXCCollectorIssue = inventory.PXCCollectorIssue
+
+// knownRestart returns the known bug that the last restart of pod p of a
+// database of engine is, "" when it is none.
+func knownRestart(engine Engine, p PodID) string {
+	if engine == PXC && p.LastContainer == "pitr" &&
+		strings.Contains(p.LastLog, "update timeline file") && strings.Contains(p.LastLog, "/tmp/pitr-timeline: no such file") {
+		return PXCCollectorIssue
+	}
+	return ""
+}
+
+// KnownRestarts returns the restarts between two snapshots of the same
+// databases that Diff leaves out, as known bugs, one line each.
+func KnownRestarts(before, after *Snapshot) []string {
+	var out []string
+	for _, key := range slices.Sorted(maps.Keys(before.Databases)) {
+		b, a := before.Databases[key], after.Databases[key]
+		if a == nil {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(b.Pods)) {
+			x, y := b.Pods[name], a.Pods[name]
+			if x.UID != y.UID || x.Restarts == y.Restarts {
+				continue
+			}
+			if issue := knownRestart(a.Engine, y); issue != "" {
+				out = append(out, fmt.Sprintf("%s: pod %s restarted %d times, %s: %s", key, name, y.Restarts-x.Restarts, issue, y.LastTermination))
+			}
 		}
 	}
 	return out

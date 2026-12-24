@@ -440,14 +440,17 @@ func (in *Installation) backUp(ctx context.Context, c *Cluster, api *V1API) erro
 		}
 	}
 	return parallel(mapSlice(backed, func(d *Database) func() error {
-		return func() error { return backUpOne(ctx, c, api, d) }
+		return func() error { return BackUp(ctx, c, api, d, BackupName(d)) }
 	})...)
 }
 
-func backUpOne(ctx context.Context, c *Cluster, api *V1API, d *Database) error {
-	name := d.Namespace + "/" + BackupName(d)
+// BackUp takes an on-demand backup of d through v1's API, named backup,
+// and waits for it to succeed. A backup of that name that succeeded
+// already is kept.
+func BackUp(ctx context.Context, c *Cluster, api *V1API, d *Database, backup string) error {
+	name := d.Namespace + "/" + backup
 	for attempt := 1; ; attempt++ {
-		b, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, BackupName(d))
+		b, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, backup)
 		switch {
 		case apierrors.IsNotFound(err):
 			if err := waitNoBackupRunning(ctx, c, d); err != nil {
@@ -460,7 +463,7 @@ func backUpOne(ctx context.Context, c *Cluster, api *V1API, d *Database) error {
 				err := api.Create(ctx, "/v1/namespaces/"+d.Namespace+"/database-cluster-backups", map[string]any{
 					"apiVersion": DatabaseClusterBackupGVK.GroupVersion().String(),
 					"kind":       DatabaseClusterBackupGVK.Kind,
-					"metadata":   map[string]any{"name": BackupName(d), "namespace": d.Namespace},
+					"metadata":   map[string]any{"name": backup, "namespace": d.Namespace},
 					"spec":       map[string]any{"dbClusterName": d.Name, "backupStorageName": d.BackupStorage},
 				})
 				if err != nil && !strings.Contains(strings.ToLower(err.Error()), "running") {
@@ -476,7 +479,7 @@ func backUpOne(ctx context.Context, c *Cluster, api *V1API, d *Database) error {
 			// A reused cluster's.
 			return nil
 		}
-		state, err := waitBackup(ctx, c, d)
+		state, err := waitBackup(ctx, c, d, backup)
 		if err != nil || state == backupSucceeded {
 			return err
 		}
@@ -487,12 +490,12 @@ func backUpOne(ctx context.Context, c *Cluster, api *V1API, d *Database) error {
 		failed := &unstructured.Unstructured{}
 		failed.SetGroupVersionKind(DatabaseClusterBackupGVK)
 		failed.SetNamespace(d.Namespace)
-		failed.SetName(BackupName(d))
+		failed.SetName(backup)
 		if err := c.Client.Delete(ctx, failed); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("delete backup %s: %w", name, err)
 		}
 		if err := Eventually(ctx, 5*time.Minute, 5*time.Second, "backup "+name+" deleted", func() error {
-			_, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, BackupName(d))
+			_, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, backup)
 			if apierrors.IsNotFound(err) {
 				return nil
 			}
@@ -516,10 +519,10 @@ func backupDone(state string) bool {
 
 // waitBackup waits until the on-demand backup of d is done, and returns
 // its state.
-func waitBackup(ctx context.Context, c *Cluster, d *Database) (string, error) {
+func waitBackup(ctx context.Context, c *Cluster, d *Database, backup string) (string, error) {
 	var state string
-	err := Eventually(ctx, 20*time.Minute, 10*time.Second, "backup "+d.Namespace+"/"+BackupName(d), func() error {
-		b, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, BackupName(d))
+	err := Eventually(ctx, 20*time.Minute, 10*time.Second, "backup "+d.Namespace+"/"+backup, func() error {
+		b, err := Get(ctx, c.Client, DatabaseClusterBackupGVK, d.Namespace, backup)
 		if err != nil {
 			return err
 		}

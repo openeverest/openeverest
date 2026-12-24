@@ -85,11 +85,11 @@ function renderOverview(
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter
-        initialEntries={[`/databases/${namespace}/${instanceName}/overview`]}
+        initialEntries={[`/instances/${namespace}/${instanceName}/overview`]}
       >
         <Routes>
           <Route
-            path="/databases/:namespace/:instanceName/overview"
+            path="/instances/:namespace/:instanceName/overview"
             element={
               <DbInstanceContext.Provider value={value}>
                 <ClusterOverview />
@@ -202,12 +202,12 @@ describe('ClusterOverview', () => {
               ha: {
                 sections: {
                   databaseVersion: {
-                    label: 'Database Version',
+                    label: 'Version',
                     components: {
                       version: {
                         uiType: FieldType.Text,
                         path: 'spec.database.version',
-                        fieldParams: { label: 'Database Version' },
+                        fieldParams: { label: 'Version' },
                       },
                     },
                   },
@@ -231,10 +231,93 @@ describe('ClusterOverview', () => {
       },
     });
 
-    expect(screen.getAllByText('Database Version')).toHaveLength(2);
+    expect(screen.getAllByText('Version')).toHaveLength(2);
     expect(
       screen.queryByTestId('databaseVersion-overview-section')
     ).toBeInTheDocument();
     expect(screen.getByText('6.0.19-16')).toBeInTheDocument();
+  });
+
+  describe('editing an instance that names no topology', () => {
+    const resourcesForm = {
+      sections: {
+        resources: {
+          label: 'Resources',
+          components: {
+            replicas: {
+              uiType: FieldType.Number,
+              path: 'spec.components.engine.replicas',
+              fieldParams: { label: 'Nodes' },
+            },
+          },
+        },
+      },
+    };
+    const renderWith = (
+      topologies: string[],
+      forms: string[],
+      topology?: string
+    ) => {
+      vi.mocked(useProviders).mockReturnValue({
+        data: [
+          {
+            metadata: { name: 'test-provider' },
+            spec: {
+              topologies: Object.fromEntries(
+                topologies.map((name) => [name, {}])
+              ),
+              uiSchema: Object.fromEntries(
+                forms.map((name) => [name, resourcesForm])
+              ),
+            },
+          },
+        ],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useProviders>);
+      renderOverview('my-ns', 'my-test-db', {
+        instance: {
+          ...mockInstance,
+          spec: {
+            providerRef: { name: 'test-provider' },
+            ...(topology && { topology: { type: topology } }),
+            components: { engine: { replicas: 3 } },
+          },
+        },
+      });
+    };
+    const editButton = () => screen.queryByTestId('resources-edit-button');
+    const BOTH = ['cluster', 'replication'];
+
+    it('shows the settings but does not edit them when the provider has several', () => {
+      renderWith(BOTH, BOTH);
+
+      expect(screen.getByTestId('unknown-topology-alert')).toHaveTextContent(
+        'its provider has several: cluster, replication.'
+      );
+      expect(screen.getByText('Nodes')).toBeInTheDocument();
+      expect(editButton()).not.toBeInTheDocument();
+    });
+
+    it('counts a topology that has no form', () => {
+      renderWith(BOTH, ['cluster']);
+
+      expect(editButton()).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { name: 'the provider has only one', topologies: ['cluster'] },
+      {
+        name: 'the instance names its own',
+        topologies: BOTH,
+        topology: 'replication',
+      },
+    ])('edits as usual when $name', ({ topologies, topology }) => {
+      renderWith(topologies, topologies, topology);
+
+      expect(editButton()).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('unknown-topology-alert')
+      ).not.toBeInTheDocument();
+    });
   });
 });

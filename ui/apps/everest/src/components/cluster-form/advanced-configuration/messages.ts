@@ -27,7 +27,7 @@ export const Messages = {
     storage: {
       title: 'Storage',
       description:
-        'Defines the type and performance of storage for your database. Select based on workload needs, such as high IOPS for fast access or cost-effective options for less frequent use.',
+        'Defines the type and performance of storage for your instance. Select based on workload needs, such as high IOPS for fast access or cost-effective options for less frequent use.',
     },
     policies: {
       title: 'Pod scheduling policy',
@@ -48,7 +48,7 @@ export const Messages = {
     sourceRange: {
       title: 'Source Range',
       description:
-        'Specify trusted IP addresses to restrict access. Leaving this blank will expose the database to all IP addresses.',
+        'Specify trusted IP addresses to restrict access. Leaving this blank will expose the instance to all IP addresses.',
     },
     splitHorizonDNS: {
       title: 'Split-Horizon DNS',

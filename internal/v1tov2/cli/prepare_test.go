@@ -171,7 +171,8 @@ func TestPrepareAsksThePMMServer(t *testing.T) {
 		a.pmmVersion = pmm.Version
 		return a
 	}
-	// monitoring-pmm has no release that takes monitoring over yet (#3915).
+	// monitoring-pmm has no release that takes monitoring over yet
+	// (openeverest/monitoring-pmm#27).
 	ignore := []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
 
 	_, stderr, err := run(t, app(), append(planArgs(t, workdir), ignore...)...)
@@ -335,7 +336,7 @@ func TestPrepareTakeBackups(t *testing.T) {
 	i := slices.IndexFunc(pl.Databases, func(d planfile.DatabasePlan) bool { return d.Name == "mig-pg" })
 	require.GreaterOrEqual(t, i, 0)
 	require.NotNil(t, pl.Databases[i].Backup)
-	assert.Contains(t, pl.Databases[i].Backup.Imports, storage, "adopt imports the backup prepare took")
+	assert.Contains(t, pl.Databases[i].Backup.Converts, storage, "adopt converts the backup prepare took")
 }
 
 func TestPrepareTakenBackupFails(t *testing.T) {

@@ -18,8 +18,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -64,6 +66,10 @@ type Outage struct {
 	Start    time.Time     `json:"start"`
 	Duration time.Duration `json:"duration"`
 	Failures int           `json:"failures"`
+	// FirstError and LastError are the outage's first and last failures,
+	// what the database answered when it went and before it came back.
+	FirstError string `json:"firstError,omitempty"`
+	LastError  string `json:"lastError,omitempty"`
 }
 
 // ErrorRate is the share of writes that failed.
@@ -198,7 +204,11 @@ func (ws *Writers) write(ctx context.Context, w *Workload, d *Database, st *Writ
 			if rejected {
 				st.Rejected++
 			}
-			run.fail(start, rejected)
+			run.fail(start, err, rejected)
+			if run.podsDue() {
+				dir := run.podsSaved(w.Cluster.Artifacts, d)
+				ws.wg.Go(func() { SavePods(context.WithoutCancel(ctx), w.Cluster, d, dir) })
+			}
 		} else {
 			st.Writes++
 			st.Acknowledged = append(st.Acknowledged, seq)
@@ -216,21 +226,61 @@ func (ws *Writers) write(ctx context.Context, w *Workload, d *Database, st *Writ
 	}
 }
 
+// savePodsAfter is how long a run of failed writes lasts before the writer
+// saves the state and logs of the database's pods, and then again every
+// savePodsAfter while it lasts. The diagnostics taken at the end of a run
+// can't tell why an outage lasted: kubectl keeps the logs of a container's
+// last two runs alone.
+const savePodsAfter = 2 * time.Minute
+
 // failureRun is a run of failed writes in a row.
 type failureRun struct {
 	start    time.Time
 	failures int
 	rejected int
+	first    string
+	last     string
+	saves    int
 }
 
-func (r *failureRun) fail(at time.Time, rejected bool) {
+func (r *failureRun) fail(at time.Time, err error, rejected bool) {
 	if r.failures == 0 {
 		r.start = at
+		r.first = errSummary(err)
 	}
+	r.last = errSummary(err)
 	r.failures++
 	if rejected {
 		r.rejected++
 	}
+}
+
+// podsDue tells whether the run has lasted long enough to save the
+// database's pods (again).
+func (r *failureRun) podsDue() bool {
+	return r.failures > 0 && time.Since(r.start) >= time.Duration(r.saves+1)*savePodsAfter
+}
+
+// podsSaved counts a save of the pods and returns the directory under
+// artifacts it goes to, empty when artifacts is.
+func (r *failureRun) podsSaved(artifacts string, d *Database) string {
+	r.saves++
+	if artifacts == "" {
+		return ""
+	}
+	return filepath.Join(artifacts, "outages", fmt.Sprintf("%s-%s-%s-%d",
+		d.Namespace, d.Name, r.start.UTC().Format("150405"), r.saves,
+	))
+}
+
+// errSummary is err's message without the command that failed, which
+// every failed write repeats: what the database answered.
+func errSummary(err error) string {
+	s := err.Error()
+	if _, after, ok := strings.Cut(s, ": exit status "); ok {
+		return "exit status " + after
+	}
+	return s
 }
 
 // end ends the run, as an outage when it is long enough, and otherwise
@@ -238,7 +288,10 @@ func (r *failureRun) fail(at time.Time, rejected bool) {
 func (r *failureRun) end(st *WriterStats) {
 	switch {
 	case r.failures >= OutageFailures:
-		st.Outages = append(st.Outages, Outage{Start: r.start, Duration: time.Since(r.start), Failures: r.failures})
+		st.Outages = append(st.Outages, Outage{
+			Start: r.start, Duration: time.Since(r.start), Failures: r.failures,
+			FirstError: r.first, LastError: r.last,
+		})
 	case r.failures > 0:
 		st.Stray += r.rejected
 	}
@@ -316,8 +369,8 @@ func CheckOutages(tb testing.TB, dbs []*Database, stats map[string]WriterStats, 
 		}
 		tb.Logf("writer %s: %s", d.Key(), st)
 		for _, o := range st.Outages {
-			tb.Logf("writer %s: outage of %s (%d failed writes) from %s", d.Key(),
-				o.Duration.Round(time.Second), o.Failures, o.Start.Format(time.TimeOnly),
+			tb.Logf("writer %s: outage of %s (%d failed writes) from %s: first %q, last %q", d.Key(),
+				o.Duration.Round(time.Second), o.Failures, o.Start.Format(time.TimeOnly), o.FirstError, o.LastError,
 			)
 		}
 		b := budget(d)

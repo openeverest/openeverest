@@ -19,7 +19,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -227,4 +229,27 @@ func TestObjectStateOperatorGroupClusterRole(t *testing.T) {
 	assert.Len(t, o.Object["rules"], 1, "the object itself isn't changed")
 	selectors, _, _ := unstructured.NestedSlice(o.Object, "aggregationRule", "clusterRoleSelectors")
 	assert.Equal(t, []any{selector("pxc"), selector("psmdb")}, selectors, "nor are its selectors sorted")
+}
+
+// TestSnapshotted: a ClusterSnapshot records the listable resources, but
+// those that churn on their own, as the CertificateSigningRequests
+// kube-controller-manager deletes an hour after their approval.
+func TestSnapshotted(t *testing.T) {
+	t.Parallel()
+	list := []string{"get", "list", "watch"}
+	for _, tc := range []struct {
+		gv   schema.GroupVersion
+		r    metav1.APIResource
+		want bool
+	}{
+		{gv: schema.GroupVersion{Version: "v1"}, r: metav1.APIResource{Name: "secrets", Verbs: list}, want: true},
+		{gv: schema.GroupVersion{Group: "pxc.percona.com", Version: "v1"}, r: metav1.APIResource{Name: "perconaxtradbclusters", Verbs: list}, want: true},
+		{gv: schema.GroupVersion{Group: "certificates.k8s.io", Version: "v1"}, r: metav1.APIResource{Name: "certificatesigningrequests", Verbs: list}},
+		{gv: schema.GroupVersion{Group: "coordination.k8s.io", Version: "v1"}, r: metav1.APIResource{Name: "leases", Verbs: list}},
+		{gv: schema.GroupVersion{Version: "v1"}, r: metav1.APIResource{Name: "pods", Verbs: list}},
+		{gv: schema.GroupVersion{Version: "v1"}, r: metav1.APIResource{Name: "secrets/status", Verbs: list}},
+		{gv: schema.GroupVersion{Group: "authorization.k8s.io", Version: "v1"}, r: metav1.APIResource{Name: "selfsubjectaccessreviews", Verbs: []string{"create"}}},
+	} {
+		assert.Equal(t, tc.want, snapshotted(tc.gv, tc.r), "%s %s", tc.gv, tc.r.Name)
+	}
 }

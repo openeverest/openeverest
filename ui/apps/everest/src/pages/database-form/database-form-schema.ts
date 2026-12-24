@@ -23,7 +23,7 @@ import { Instance } from 'shared-types/api.types.ts';
 const basicInfoFieldsSchema = z.object({
   [DbWizardFormFields.provider]: z.string(),
   [DbWizardFormFields.dbName]: rfc_123_schema({
-    fieldName: 'database name',
+    fieldName: 'instance name',
   })
     .max(MAX_DB_CLUSTER_NAME_LENGTH, Messages.errors.dbName.tooLong)
     .nonempty(),

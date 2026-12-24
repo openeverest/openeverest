@@ -110,6 +110,53 @@ func TestDeleteV2Objects(t *testing.T) {
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(accounts), &corev1.Secret{}), "restore-platform restores it")
 }
 
+// convertedBackup returns a Backup adopt converted from the v1 backup
+// name, or the user's when not ours.
+func convertedBackup(name string, uid types.UID, policy string, ours bool) *unstructured.Unstructured {
+	b := obj("backup.openeverest.io/v1alpha1", "Backup", "db", name, uid)
+	if ours {
+		b.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: name})
+		b.SetAnnotations(map[string]string{state.CreatedByAnnotation: "m-1"})
+	}
+	b.Object["spec"] = map[string]any{
+		"storageRef":     map[string]any{"name": "s3"},
+		"deletionPolicy": policy,
+		"origin":         map[string]any{"type": "External", "external": map[string]any{"path": "orders/uid/" + name}},
+	}
+	return b
+}
+
+// TestDeleteV2ObjectsDeletesConvertedBackups: after an adopt interrupted
+// before its Instance, rollback deletes the Backups adopt converted v1's
+// backups to, which are Retain, so v1's backups stay in the storage, and
+// none of the user's.
+func TestDeleteV2ObjectsDeletesConvertedBackups(t *testing.T) {
+	t.Parallel()
+
+	ours := convertedBackup("orders-b1", "b-1", "Retain", true)
+	theirs := convertedBackup("mine", "b-2", "Retain", false)
+	f := newFixture(t, nil, ours, theirs)
+	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f))
+
+	_, err := kube.Get(t.Context(), f.c, ours.GroupVersionKind(), ours.GetNamespace(), ours.GetName())
+	assert.True(t, apierrors.IsNotFound(err), "the converted Backup is deleted")
+	_, err = kube.Get(t.Context(), f.c, theirs.GroupVersionKind(), theirs.GetNamespace(), theirs.GetName())
+	require.NoError(t, err, "the user's Backup stays")
+	assert.Equal(t, []string{"delete db/orders-b1"}, f.writes.list())
+	require.NoError(t, stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f), "a step runs again")
+}
+
+// TestDeleteV2ObjectsKeepsConvertedData: a converted Backup that would
+// delete its data on deletion is never deleted.
+func TestDeleteV2ObjectsKeepsConvertedData(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, nil, convertedBackup("orders-b1", "b-1", "Delete", true))
+	err := stepByID(t, (&fakeHelm{}).options(Options{}), StepDeleteV2Objects)(t.Context(), f)
+	require.ErrorContains(t, err, "deleting it would delete a backup of v1's")
+	assert.Empty(t, f.writes.list())
+}
+
 func TestDeleteV2ObjectsWaitsForWhatV2Protects(t *testing.T) {
 	t.Parallel()
 
@@ -293,6 +340,51 @@ func TestRestoreOwnership(t *testing.T) {
 
 	require.NoError(t, f.c.Get(t.Context(), client.ObjectKeyFromObject(moved), got))
 	assert.Empty(t, got.OwnerReferences, "another object has the name now")
+
+	n := len(f.writes.list())
+	require.NoError(t, run(t.Context(), f))
+	assert.Len(t, f.writes.list(), n, "running again changes nothing")
+}
+
+// TestRestoreOwnershipPutsBackMarks: rollback puts back the marks adopt
+// removed from the operators' backups, for v1's schedules and v1 to find
+// them as before, and leaves a mark the object has again alone.
+func TestRestoreOwnershipPutsBackMarks(t *testing.T) {
+	t.Parallel()
+
+	psmdb := obj("psmdb.percona.com/v1", "PerconaServerMongoDBBackup", "db", "cron-a-1", "psmdb-b-1")
+	psmdb.SetLabels(map[string]string{"app.kubernetes.io/instance": "a"})
+	pxc := obj("pxc.percona.com/v1", "PerconaXtraDBClusterBackup", "db", "cron-b-1", "pxc-b-1")
+	pg := obj("pgv2.percona.com/v2", "PerconaPGBackup", "db", "c-repo1-full-x1", "pg-b-1")
+	again := obj("psmdb.percona.com/v1", "PerconaServerMongoDBBackup", "db", "cron-a-2", "psmdb-b-2")
+	again.SetLabels(map[string]string{"percona.com/backup-ancestor": "since"})
+	l := &state.Ledger{RemovedMarks: []state.MarkRecord{
+		{Object: ref(psmdb), Labels: map[string]string{"percona.com/backup-ancestor": "daily"}},
+		{
+			Object:        ref(pxc),
+			Labels:        map[string]string{"percona.com/backup-ancestor": "a1b2c-daily", "percona.com/backup-type": "cron"},
+			SchedulerName: "daily",
+		},
+		{Object: ref(pg), GenerateName: "c-repo1-full-"},
+		{Object: ref(again), Labels: map[string]string{"percona.com/backup-ancestor": "daily"}},
+	}}
+	f := newFixture(t, l, psmdb, pxc, pg, again)
+	o := (&fakeHelm{}).options(Options{})
+	err := (&rollback{o: o}).notRestored(t.Context(), f.sc, l)
+	require.ErrorIs(t, err, report.ErrVerification)
+	assert.Contains(t, err.Error(), "would put back the label percona.com/backup-ancestor")
+	assert.Contains(t, err.Error(), "would put back generateName")
+	run := stepByID(t, o, StepRestoreOwnership)
+	require.NoError(t, run(t.Context(), f))
+	require.NoError(t, (&rollback{o: o}).notRestored(t.Context(), f.sc, l), "verify finds it all restored")
+
+	assert.Equal(t, map[string]string{"app.kubernetes.io/instance": "a", "percona.com/backup-ancestor": "daily"}, f.get(t, ref(psmdb)).GetLabels())
+	got := f.get(t, ref(pxc))
+	assert.Equal(t, map[string]string{"percona.com/backup-ancestor": "a1b2c-daily", "percona.com/backup-type": "cron"}, got.GetLabels())
+	name, _, _ := unstructured.NestedString(got.Object, "schedulerName")
+	assert.Equal(t, "daily", name)
+	assert.Equal(t, "c-repo1-full-", f.get(t, ref(pg)).GetGenerateName())
+	assert.Equal(t, map[string]string{"percona.com/backup-ancestor": "since"}, f.get(t, ref(again)).GetLabels(), "the value it has now stays")
 
 	n := len(f.writes.list())
 	require.NoError(t, run(t.Context(), f))

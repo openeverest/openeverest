@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -57,7 +58,7 @@ func WaitFor(ctx context.Context, sc *Context, what string, timeout, every time.
 			}
 			return nil
 		}
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && (err == nil || last == "" || !deadlineError(err)) {
 			if err != nil {
 				status = "error: " + err.Error()
 			}
@@ -70,6 +71,14 @@ func WaitFor(ctx context.Context, sc *Context, what string, timeout, every time.
 		case <-t.C:
 		}
 	}
+}
+
+// deadlineError reports whether err is a request that failed for the
+// wait's deadline, rather than a status of what it waits for: client-go's
+// rate limiter refuses a request it couldn't send before the deadline
+// with an error that doesn't wrap context.DeadlineExceeded.
+func deadlineError(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "would exceed context deadline")
 }
 
 // waitEnded returns the error of a wait whose context ended.

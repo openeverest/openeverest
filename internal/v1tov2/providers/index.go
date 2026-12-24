@@ -19,7 +19,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -27,6 +26,8 @@ import (
 	"time"
 
 	"github.com/blang/semver/v4"
+
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 )
 
 // DefaultIndexURL is where the Plugin Hub publishes its index
@@ -299,25 +300,9 @@ func (h HTTPIndex) Index(ctx context.Context) (*Index, error) {
 	if client == nil {
 		client = &http.Client{Timeout: defaultTimeout}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.URL, nil)
+	data, err := netretry.Get(ctx, client, h.URL, http.Header{"Accept": {"application/json"}}, maxIndexSize)
 	if err != nil {
-		return nil, fmt.Errorf("read the index from %s: %w", h.URL, err)
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("read the index from %s: %w", h.URL, err)
-	}
-	defer resp.Body.Close() //nolint:errcheck
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("read the index from %s: %s", h.URL, resp.Status)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIndexSize+1))
-	if err != nil {
-		return nil, fmt.Errorf("read the index from %s: %w", h.URL, err)
-	}
-	if len(data) > maxIndexSize {
-		return nil, fmt.Errorf("read the index from %s: larger than %d bytes", h.URL, maxIndexSize)
+		return nil, fmt.Errorf("read the index: %w", err)
 	}
 	return ParseIndex(data, h.URL)
 }

@@ -15,11 +15,14 @@
 package framework
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // recorder is a testing.TB that records failures instead of failing.
@@ -107,18 +110,20 @@ func TestFailureRun(t *testing.T) {
 	st := &WriterStats{}
 	var r failureRun
 	now := time.Now()
-	r.fail(now, true)
-	r.fail(now, false)
+	r.fail(now, errors.New("first"), true)
+	r.fail(now, ErrTransport, false)
 	r.end(st)
 	assert.Equal(t, 1, st.Stray, "a run too short for an outage leaves its rejected writes stray")
 	assert.Empty(t, st.Outages)
 
-	for range OutageFailures {
-		r.fail(now, true)
+	for i := range OutageFailures {
+		r.fail(now, fmt.Errorf("mysql -e INSERT ...: exit status 1: ERROR %d", i), true)
 	}
 	r.end(st)
 	assert.Len(t, st.Outages, 1)
 	assert.Equal(t, OutageFailures, st.Outages[0].Failures)
+	assert.Equal(t, "exit status 1: ERROR 0", st.Outages[0].FirstError, "without the command")
+	assert.Equal(t, fmt.Sprintf("exit status 1: ERROR %d", OutageFailures-1), st.Outages[0].LastError)
 	assert.Equal(t, 1, st.Stray, "an outage's rejected writes aren't stray")
 
 	r.end(st)
@@ -131,4 +136,25 @@ func TestNewToken(t *testing.T) {
 	assert.NotEqual(t, a, b, "two writers of a scenario must not share a token")
 	assert.Regexp(t, `^TestSwitch-[0-9a-z]+$`, a)
 	assert.LessOrEqual(t, len(newToken(string(make([]byte, 100)))), 64, "the PXC column is VARCHAR(64)")
+}
+
+func TestFailureRunSavesPods(t *testing.T) {
+	t.Parallel()
+	d := &Database{Namespace: "everest", Name: "pxc"}
+	var r failureRun
+	assert.False(t, r.podsDue(), "no run")
+	r.fail(time.Now().Add(-savePodsAfter+time.Minute), errors.New("refused"), true)
+	assert.False(t, r.podsDue(), "a short run")
+
+	r.start = time.Now().Add(-savePodsAfter)
+	require.True(t, r.podsDue())
+	dir := r.podsSaved("/artifacts", d)
+	assert.Equal(t, filepath.Join("/artifacts", "outages", "everest-pxc-"+r.start.UTC().Format("150405")+"-1"), dir)
+	assert.False(t, r.podsDue(), "saved once already")
+	r.start = time.Now().Add(-2 * savePodsAfter)
+	assert.True(t, r.podsDue(), "and again a while later")
+	assert.Empty(t, r.podsSaved("", d), "nowhere to save to")
+
+	r.end(&WriterStats{})
+	assert.Zero(t, r.saves, "a new run saves anew")
 }

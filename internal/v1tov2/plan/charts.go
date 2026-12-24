@@ -20,13 +20,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -41,6 +41,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/netretry"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 )
@@ -58,8 +59,8 @@ type CoreChart struct {
 	Repository string
 	// Version is the chart's version: the tool's.
 	Version string
-	// HTTPClient fetches from the repository, http.DefaultClient by
-	// default.
+	// HTTPClient fetches from the repository, one whose requests time out
+	// after fetchTimeout by default.
 	HTTPClient *http.Client
 }
 
@@ -164,7 +165,7 @@ func FetchCoreChart(ctx context.Context, c *http.Client, repoURL, version string
 // the index of the Helm repository at repoURL.
 func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version string) (*repo.ChartVersion, error) {
 	if c == nil {
-		c = http.DefaultClient
+		c = defaultClient
 	}
 	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
 	if err != nil {
@@ -189,7 +190,7 @@ func coreChartVersion(ctx context.Context, c *http.Client, repoURL, version stri
 // repository at repoURL, and checks it against the entry's digest.
 func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.ChartVersion) ([]byte, error) {
 	if c == nil {
-		c = http.DefaultClient
+		c = defaultClient
 	}
 	base, err := url.Parse(strings.TrimSuffix(repoURL, "/") + "/")
 	if err != nil {
@@ -212,20 +213,21 @@ func fetchChart(ctx context.Context, c *http.Client, repoURL string, cv *repo.Ch
 	return data, nil
 }
 
+const (
+	// maxChartSize bounds the size of a chart or a repository's index.
+	maxChartSize = 64 << 20
+	// fetchTimeout bounds a request of a chart or a repository's index,
+	// so that a stalled connection fails, and is retried.
+	fetchTimeout = 2 * time.Minute
+)
+
+// defaultClient fetches charts when the caller gives no client.
+//
+//nolint:gochecknoglobals // shared, as http.DefaultClient is.
+var defaultClient = &http.Client{Timeout: fetchTimeout}
+
 func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", u, resp.Status)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	return netretry.Get(ctx, c, u, nil, maxChartSize)
 }
 
 // saveChart keeps ch in the work directory as lock.File, unless it is

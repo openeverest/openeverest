@@ -40,7 +40,7 @@ import (
 // anything instead. An object is the migration's when the migration
 // marked it so, a Helm release of l's v2 releases manages it, or it is
 // owned by an object that is the migration's, as a MonitoringBinding is
-// by its Instance.
+// by its Instance. The Backups adopt converts v1's backups to are marked.
 func CheckNoUserV2Objects(ctx context.Context, c client.Reader, l *state.Ledger) error {
 	crds, err := v2CRDs(ctx, c, time.Time{})
 	if err != nil {

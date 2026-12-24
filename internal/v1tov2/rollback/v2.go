@@ -144,6 +144,19 @@ func deleteOurs(ctx context.Context, sc *steps.Context, printed map[types.UID]bo
 // is held.
 func (r *rollback) deleteV2Objects(ctx context.Context, sc *steps.Context) error {
 	printed := make(map[types.UID]bool)
+	// An adopt interrupted before its Instance leaves the Backups it
+	// converted v1's backups to, which hold the storages in use.
+	if err := steps.WaitFor(ctx, sc, "the Backups converted from v1's backups to be deleted", v2ObjectsTimeout, poll,
+		func(ctx context.Context) (bool, string, error) {
+			left, names, err := deleteConverted(ctx, sc, printed)
+			return left == 0, strings.Join(names, ", "), err
+		},
+	); err != nil {
+		if errors.Is(err, steps.ErrStopWaiting) {
+			return err
+		}
+		return fmt.Errorf("%w; is OpenEverest v2's controller running in %s?", err, r.o.SystemNamespace)
+	}
 	what := "v2's controller to release the BackupStorages and MonitoringDestinations the migration created"
 	if err := steps.WaitFor(ctx, sc, what, v2ObjectsTimeout, poll, func(ctx context.Context) (bool, string, error) {
 		left, names, err := deleteOurs(ctx, sc, printed, nil, v2Kinds()...)
@@ -172,6 +185,65 @@ func (r *rollback) deleteV2Objects(ctx context.Context, sc *steps.Context) error
 		)
 	}
 	return nil
+}
+
+// kindBackup is the kind of the Backups adopt converts v1's backups to.
+const kindBackup = "Backup"
+
+// deleteConverted deletes the Backups adopt converted v1's backups to,
+// which are External and Retain: deleting them keeps v1's backups in the
+// storage. It returns how many are left. A Backup that would delete its
+// data is an error, never deleted.
+func deleteConverted(ctx context.Context, sc *steps.Context, printed map[types.UID]bool) (int, []string, error) {
+	backups, err := ourObjects(ctx, sc.Client, backupv1alpha1.GroupVersion.WithKind(kindBackup))
+	if err != nil {
+		return 0, nil, ignoreGone(err)
+	}
+	var converted []client.Object
+	for _, o := range backups {
+		if _, ok := o.GetLabels()[state.V1BackupLabel]; !ok {
+			continue
+		}
+		b, ok := o.(*unstructured.Unstructured)
+		if !ok {
+			continue
+		}
+		origin, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "type")
+		policy, _, _ := unstructured.NestedString(b.Object, "spec", "deletionPolicy")
+		if origin != string(backupv1alpha1.BackupOriginTypeExternal) || policy != string(backupv1alpha1.BackupDeletionPolicyRetain) {
+			return 0, nil, steps.StopWaiting(fmt.Errorf("the Backup %s/%s adopt converted from a v1 backup isn't External and Retain: deleting it would delete a backup of v1's. "+
+				"Set its spec.deletionPolicy to Retain, then run rollback again",
+				b.GetNamespace(), b.GetName(),
+			))
+		}
+		converted = append(converted, b)
+	}
+	return deleteObjects(ctx, sc, printed, converted)
+}
+
+// deleteObjects deletes objs, those not being deleted already, and
+// returns how many are left.
+func deleteObjects(ctx context.Context, sc *steps.Context, printed map[types.UID]bool, objs []client.Object) (int, []string, error) {
+	names := make([]string, 0, len(objs))
+	for _, o := range objs {
+		names = append(names, kube.RefOf(o).String())
+		if o.GetDeletionTimestamp() != nil {
+			continue
+		}
+		uid := o.GetUID()
+		err := sc.Client.Delete(ctx, o, client.Preconditions{UID: &uid})
+		switch {
+		case err == nil:
+			if !printed[uid] {
+				sc.Out.Actionf("delete %s", kube.RefOf(o))
+				printed[uid] = true
+			}
+		case ignoreGone(err) == nil, apierrors.IsConflict(err):
+		default:
+			return 0, nil, fmt.Errorf("delete %s: %w", kube.RefOf(o), err)
+		}
+	}
+	return len(objs), names, nil
 }
 
 // isPlatform reports whether o is a platform object of the system

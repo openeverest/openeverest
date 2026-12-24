@@ -101,7 +101,7 @@ export const DatabaseImportPage = () => {
     if (!provider || !selectedStorageName || !backup) {
       return;
     }
-    navigate('/databases/new', {
+    navigate('/instances/new', {
       state: buildImportNavigationRouteState(provider, {
         namespace: values.namespace,
         backupClassName: values.backupClassName,
@@ -151,7 +151,7 @@ export const DatabaseImportPage = () => {
           disableBack
           disableNext={!methods.formState.isValid || !isBackupListed}
           onNextClick={handleContinue}
-          onCancel={() => navigate('/databases')}
+          onCancel={() => navigate('/instances')}
         />
       </form>
     </FormProvider>

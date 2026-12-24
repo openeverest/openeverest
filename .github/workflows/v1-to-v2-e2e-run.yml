@@ -222,8 +222,17 @@ jobs:
           # The logs of every pod outside kube-system, current and previous.
           kubectl get pods -A --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name 2>/dev/null \
             | grep -v '^kube-system ' | while read -r ns pod; do
-              kubectl -n "$ns" logs "$pod" --all-containers --prefix --tail=500 > "$dir/logs-$ns-$pod.txt" 2>&1 || true
-              kubectl -n "$ns" logs "$pod" --all-containers --prefix --previous --tail=500 > "$dir/logs-$ns-$pod-previous.txt" 2>/dev/null || true
+              # OLM's whole: a resolution that fails in setup is long gone
+              # from the last 500 lines.
+              tail=500
+              [ "$ns" = everest-olm ] && tail=-1
+              kubectl -n "$ns" logs "$pod" --all-containers --prefix --tail="$tail" > "$dir/logs-$ns-$pod.txt" 2>&1 || true
+              # --all-containers --previous fails, and writes nothing, when
+              # any container has no previous instance: ask each that has.
+              kubectl -n "$ns" get pod "$pod" -o jsonpath='{range .status.containerStatuses[?(@.restartCount>0)]}{.name}{"\n"}{end}' 2>/dev/null \
+                | while read -r c; do
+                    kubectl -n "$ns" logs "$pod" -c "$c" --prefix --previous --tail=2000 2>&1 || true
+                  done > "$dir/logs-$ns-$pod-previous.txt"
             done
 
       - name: Upload the suite's artifacts

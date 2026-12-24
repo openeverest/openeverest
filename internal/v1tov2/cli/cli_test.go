@@ -27,7 +27,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -85,46 +84,14 @@ func TestHelp(t *testing.T) {
 	assert.Contains(t, out, "./everest-v1-to-v2-<context>")
 }
 
-func TestPhasesNotImplemented(t *testing.T) {
+func TestEveryPhaseImplemented(t *testing.T) {
 	t.Parallel()
 
-	implemented := []string{"assess", "plan", "prepare", "rollback", "switch"}
-	testCases := []struct {
-		phase string
-		issue int
-	}{
-		{phase: "adopt", issue: 3920},
-		{phase: "finalize", issue: 3921},
-		{phase: "run", issue: 3921},
-	}
-	require.Len(t, phases(), len(implemented)+len(testCases), "every phase is tested")
+	implemented := []string{"assess", "plan", "prepare", "rollback", "switch", "adopt", "finalize", "run"}
+	require.Len(t, phases(), len(implemented), "every phase is tested")
 	for _, p := range phases() {
-		assert.Equal(t, slices.Contains(implemented, p.name), p.run != nil, p.name)
-	}
-	for _, tc := range testCases {
-		t.Run(tc.phase, func(t *testing.T) {
-			t.Parallel()
-			workdir := filepath.Join(t.TempDir(), "workdir")
-			a := newApp()
-			a.newClient = func(kube.Options) (client.Client, error) {
-				return nil, errors.New("a stub must not connect to the cluster")
-			}
-			a.restConfig = func(kube.Options) (*rest.Config, error) {
-				return nil, errors.New("a stub must not connect to the cluster")
-			}
-
-			_, err := execute(t, a, tc.phase, "--workdir", workdir)
-			var notImplemented *notImplementedError
-			require.ErrorAs(t, err, &notImplemented)
-			assert.Equal(t, tc.issue, notImplemented.issue)
-			require.EqualError(t, err, fmt.Sprintf(
-				"%s is not implemented yet: see https://github.com/openeverest/openeverest/issues/%d", tc.phase, tc.issue))
-			assert.NoDirExists(t, workdir)
-
-			out, err := execute(t, newApp(), tc.phase, "--help")
-			require.NoError(t, err)
-			assert.Contains(t, out, fmt.Sprintf("Not implemented yet: see https://github.com/openeverest/openeverest/issues/%d.", tc.issue))
-		})
+		assert.True(t, slices.Contains(implemented, p.name), p.name)
+		assert.NotNil(t, p.run, p.name)
 	}
 }
 

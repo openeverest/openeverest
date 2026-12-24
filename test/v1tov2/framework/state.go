@@ -97,6 +97,11 @@ func AssertUnchanged(ctx context.Context, tb testing.TB, before *State, keep Kep
 	for _, d := range Diff(before.Databases, after.Databases, keep) {
 		tb.Errorf("database %s", d)
 	}
+	if keep.Pods {
+		for _, k := range KnownRestarts(before.Databases, after.Databases) {
+			tb.Logf("known failure, database %s", k)
+		}
+	}
 	for _, d := range DiffCluster(before.Cluster, after.Cluster, allow...) {
 		tb.Errorf("object %s", d)
 	}

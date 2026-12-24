@@ -157,8 +157,12 @@ func TestStatus(t *testing.T) {
 					state.PhasePrepare: donePhase("13:50", "13:58"),
 					state.PhaseSwitch:  donePhase("14:03", "14:05"),
 				}
+				p.AddNote("switch deleted the object of pod everest/percona-xtradb-cluster-operator-7d9-x (pxc), which still ran on node-1 " +
+					"after its deletion at 2026-12-14T14:04:00Z: its bound token is now rejected, so the operator can't act even if its process lingers")
 				p.Databases = dbs(state.DBAdopted, state.DBAdopting, state.DBv1)
+				p.Databases[0].HandoverAt, p.Databases[0].FirstV2BackupAt = at("14:07"), at("14:09")
 				p.Databases[1].Step = "wait-ready"
+				p.Databases[1].HandoverAt = at("14:10")
 				adoptScope(p, "orders", state.StepProgress{ID: state.CreateInstanceStep, State: state.StepDone})
 				adoptScope(p, "users", state.StepProgress{ID: state.CreateInstanceStep, State: state.StepDone})
 			},

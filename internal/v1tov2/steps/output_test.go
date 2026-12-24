@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,16 @@ func TestWaitFor(t *testing.T) {
 		{
 			name: "error", polls: 1, err: errors.New("connection refused"), timeout: 100 * time.Millisecond,
 			wantErr: "timed out after 100ms waiting for the operator to go; last status: error: connection refused",
+		},
+		{
+			// The last poll, refused for the deadline, isn't a status.
+			name: "deadline error", polls: 1000, timeout: 100 * time.Millisecond,
+			err:     errors.New("list the pods: client rate limiter Wait returned an error: rate: Wait(n=1) would exceed context deadline"),
+			wantErr: "timed out after 100ms waiting for the operator to go; last status: 1 left",
+		},
+		{
+			name: "deadline exceeded", polls: 1000, timeout: 100 * time.Millisecond, err: fmt.Errorf("list the pods: %w", context.DeadlineExceeded),
+			wantErr: "timed out after 100ms waiting for the operator to go; last status: 1 left",
 		},
 		{name: "stop", polls: 1, err: StopWaiting(errors.New("forbidden")), timeout: time.Second, wantErr: "wait for the operator to go: stop waiting: forbidden"},
 	}

@@ -309,7 +309,7 @@ func TestPlanPrepare(t *testing.T) {
 		}
 		for _, d := range p.Databases {
 			if assert.NotNil(t, d.Backup, "%s: every database of the installation is backed up", d.Key()) {
-				assert.NotEmpty(t, d.Backup.Imports, "%s: adopt imports the backups of a storage", d.Key())
+				assert.NotEmpty(t, d.Backup.Converts, "%s: adopt converts the backups of a storage", d.Key())
 			}
 		}
 		checkActions(ctx, t, p.Actions)

@@ -16,6 +16,7 @@ package plan
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -23,6 +24,7 @@ import (
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/planfile"
 )
 
 // v1CR returns a Percona custom resource configured by v1's operator: PMM,
@@ -63,6 +65,10 @@ func TestStripPaths(t *testing.T) {
 	t.Parallel()
 	disabled := backupOn("s3-a", true, true)
 	disabled.Spec.Backup.Enabled = false
+	// A schedule turned off: PSMDB's provider renders it, as a disabled
+	// task; PXC's doesn't.
+	scheduleOff := backupOn("s3-a", true, true)
+	scheduleOff.Spec.Backup.Storages[0].Schedules[0].Enabled = false
 
 	tests := []struct {
 		name   string
@@ -99,6 +105,14 @@ func TestStripPaths(t *testing.T) {
 			want: []string{"/spec/backup/storages/s3-b", "/spec/backup/pitr/enabled"},
 		},
 		{
+			name: "pxc with its schedule off", engine: inventory.EnginePXC, inst: scheduleOff,
+			want: []string{"/spec/backup/storages/s3-b", "/spec/backup/schedule"},
+		},
+		{
+			name: "psmdb with its schedule off", engine: inventory.EnginePSMDB, inst: scheduleOff,
+			want: []string{"/spec/backup/storages/s3-b"},
+		},
+		{
 			name: "postgresql keeps its repositories", engine: inventory.EnginePostgreSQL, inst: &corev1alpha1.Instance{},
 			want: nil,
 		},
@@ -131,4 +145,33 @@ func TestPointer(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "a~1b~0c", escapePointer("a/b~c"))
 	assert.Equal(t, []string{"spec", "a/b~c"}, pointerFields("/spec/"+escapePointer("a/b~c")))
+}
+
+func TestPITRPlan(t *testing.T) {
+	t.Parallel()
+
+	at := func(m, s int) *time.Time {
+		t := time.Date(2026, 12, 21, 13, m, s, 0, time.UTC)
+		return &t
+	}
+	backup := func(db, state string, started, completed *time.Time) inventory.DatabaseClusterBackup {
+		return inventory.DatabaseClusterBackup{
+			Operation: inventory.Operation{Namespace: "ns", Database: db, State: state},
+			Started:   started, Completed: completed,
+		}
+	}
+	db := &inventory.Database{Namespace: "ns", Name: "orders"}
+	assert.Nil(t, pitrPlan(db, nil), "no PITR, no plan")
+
+	db.Backup.PITR = inventory.PITR{Enabled: true, BackupStorageName: "s3"}
+	assert.Equal(t, &planfile.PITRPlan{Storage: "s3"}, pitrPlan(db, nil))
+
+	got := pitrPlan(db, []inventory.DatabaseClusterBackup{
+		backup("orders", "Succeeded", at(10, 0), at(11, 0)),
+		backup("orders", "Succeeded", at(20, 0), at(22, 35)), // The last: 2m35s.
+		backup("orders", "Failed", at(30, 0), at(40, 0)),
+		backup("orders", "Succeeded", at(25, 0), nil),
+		backup("billing", "Succeeded", at(30, 0), at(50, 0)),
+	})
+	assert.Equal(t, &planfile.PITRPlan{Storage: "s3", LastBackupSeconds: 155}, got)
 }

@@ -158,17 +158,43 @@ func needDone(p *Progress, phase, prev string) error {
 	return nil
 }
 
+// checkFinalize refuses finalize until every database is adopted or
+// dropped. dropUnadopted lets the databases adopt never started through,
+// but never one whose adoption is under way or failed verification: a
+// person must look at those before v1 goes.
 func checkFinalize(p *Progress, dropUnadopted bool) error {
-	if err := needDone(p, PhaseFinalize, PhaseSwitch); err != nil || dropUnadopted {
+	if err := needDone(p, PhaseFinalize, PhaseSwitch); err != nil {
 		return err
 	}
-	var left []string
+	past := make(map[string]bool)
+	for _, k := range p.PastPointOfNoReturn() {
+		past[k] = true
+	}
+	var left, unsafe []string
 	for _, d := range p.Databases {
-		if d.State != DBAdopted && d.State != DBDropped {
+		switch d.State {
+		case DBAdopted, DBDropped:
+		case DBv1:
+			if past[d.Key()] {
+				// Its adoption's steps went past create-instance.
+				unsafe = append(unsafe, d.Key()+" (adopting)")
+				continue
+			}
 			left = append(left, d.Key())
+		case DBAdopting, DBVerificationFailed:
+			unsafe = append(unsafe, d.Key()+" ("+string(d.State)+")")
+		default:
+			// A state this release doesn't know.
+			unsafe = append(unsafe, d.Key()+" ("+string(d.State)+")")
 		}
 	}
-	if len(left) > 0 {
+	if len(unsafe) > 0 {
+		return fmt.Errorf("%w: finalize needs every adoption that started to be done and verified: %s "+
+			"(run adopt for them again, or look at why verification failed; --drop-unadopted doesn't drop these)",
+			report.ErrPrecondition, strings.Join(unsafe, ", "),
+		)
+	}
+	if len(left) > 0 && !dropUnadopted {
 		return fmt.Errorf("%w: finalize needs every database adopted; not adopted: %s (adopt them, or pass --drop-unadopted)",
 			report.ErrPrecondition, strings.Join(left, ", "),
 		)
@@ -187,11 +213,42 @@ func checkRollback(p *Progress) error {
 		return fmt.Errorf("%w: rollback to v1 is not available: finalize has removed v1", report.ErrPrecondition)
 	}
 	if past := p.PastPointOfNoReturn(); len(past) > 0 {
-		return fmt.Errorf("%w: rollback to v1 is not available: adoption started for %s",
-			report.ErrPrecondition, strings.Join(past, ", "),
+		at := make([]string, 0, len(past))
+		for _, key := range past {
+			at = append(at, key+p.adoptStepOf(key))
+		}
+		return fmt.Errorf("%w: rollback to v1 is not available: adoption started for %s. "+
+			"Adopt creates the Instance of a database at its create-instance step, the point of no return. "+
+			"Finish the adoption of each with adopt <namespace>/<name>, which resumes where it stopped; status shows where each is",
+			report.ErrPrecondition, strings.Join(at, ", "),
 		)
 	}
 	return nil
+}
+
+// adoptStepOf says at which step of adopt the database key, as
+// <namespace>/<name>, is: " (at step <id>)", or "" when the record doesn't
+// say.
+func (p *Progress) adoptStepOf(key string) string {
+	for _, d := range p.Databases {
+		if d.Key() == key && d.Step != "" {
+			return " (at step " + d.Step + ")"
+		}
+	}
+	ph, ok := p.Phases[PhaseAdopt+"/"+key]
+	if !ok {
+		return ""
+	}
+	step := ""
+	for _, s := range ph.Steps {
+		if s.State != StepPending {
+			step = s.ID
+		}
+	}
+	if step == "" {
+		return ""
+	}
+	return " (at step " + step + ")"
 }
 
 // PastPointOfNoReturn returns the databases that went past the creation of

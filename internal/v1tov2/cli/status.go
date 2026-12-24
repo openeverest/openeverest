@@ -61,6 +61,8 @@ type Status struct {
 	Failure *report.Failure `json:"failure,omitempty"`
 	// Warnings are about the progress record itself.
 	Warnings []string `json:"warnings,omitempty"`
+	// Notes are what the phases did that the user should know of.
+	Notes []string `json:"notes,omitempty"`
 	// Next is what to run next.
 	Next string `json:"next"`
 }
@@ -83,6 +85,12 @@ type DatabaseStatus struct {
 	State     state.DBState `json:"state"`
 	Step      string        `json:"step,omitempty"`
 	Error     string        `json:"error,omitempty"`
+	// HandoverAt is when adopt handed the database over to its Instance.
+	HandoverAt *metav1.Time `json:"handoverAt,omitempty"`
+	// FirstV2BackupAt is when v2's first full backup of the database
+	// completed: v2 recovers it to no point in time between the handover
+	// and then.
+	FirstV2BackupAt *metav1.Time `json:"firstV2BackupAt,omitempty"`
 	// Instance is the v2 Instance of the database as it is, checked for
 	// the databases whose adoption started.
 	Instance *InstanceStatus `json:"instance,omitempty"`
@@ -157,7 +165,7 @@ func readStatus(ctx context.Context, c client.Client, namespace string, now time
 	if err != nil {
 		return nil, err
 	}
-	s.MigrationID, s.State = p.MigrationID, string(p.State)
+	s.MigrationID, s.State, s.Notes = p.MigrationID, string(p.State), p.Notes
 	if s.State == "" {
 		s.State = statePreparing
 	}
@@ -183,7 +191,10 @@ func readStatus(ctx context.Context, c client.Client, namespace string, now time
 // whose adoption started.
 func (s *Status) readDatabases(ctx context.Context, c client.Reader, p *state.Progress) error {
 	for _, d := range p.Databases {
-		ds := DatabaseStatus{Namespace: d.Namespace, Name: d.Name, Engine: d.Engine, State: d.State, Step: d.Step, Error: d.Error}
+		ds := DatabaseStatus{
+			Namespace: d.Namespace, Name: d.Name, Engine: d.Engine, State: d.State, Step: d.Step, Error: d.Error,
+			HandoverAt: d.HandoverAt, FirstV2BackupAt: d.FirstV2BackupAt,
+		}
 		if d.State != state.DBv1 && d.State != state.DBDropped && d.State != "" {
 			var err error
 			if ds.Instance, err = checkInstance(ctx, c, d); err != nil {
@@ -334,11 +345,19 @@ func (s *Status) write(w io.Writer) {
 	for _, warning := range s.Warnings {
 		fmt.Fprintf(w, "Warning   %s\n", warning)
 	}
+	for _, note := range s.Notes {
+		fmt.Fprintf(w, "Note      %s\n", note)
+	}
 	fmt.Fprintf(w, "Lock      %s\n", lockSummary(s.Lock))
 	fmt.Fprintf(w, "Databases %s\n", s.databasesSummary())
 	for _, d := range s.Databases {
 		if problem := d.problem(); problem != "" {
 			fmt.Fprintf(w, "          %s: %s\n", d.Key(), problem)
+		}
+		if d.State == state.DBAdopting && d.HandoverAt != nil && d.FirstV2BackupAt == nil {
+			fmt.Fprintf(w, "          %s: handed over at %s, and no point in time to recover to until v2's first full backup\n",
+				d.Key(), d.HandoverAt.UTC().Format(time.RFC3339),
+			)
 		}
 	}
 	fmt.Fprintf(w, "Rollback to v1: %s\n", s.rollbackSummary())
