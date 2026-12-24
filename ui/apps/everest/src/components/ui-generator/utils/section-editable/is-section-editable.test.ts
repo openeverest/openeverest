@@ -134,6 +134,25 @@ describe('isSectionEditable', () => {
     expect(isSectionEditable(section, FormMode.Edit)).toBe(false);
   });
 
+  it('returns false when the only field is uiType hidden', () => {
+    const section: Section = {
+      components: {
+        name: makeComponent({ uiType: FieldType.Hidden }),
+      },
+    };
+    expect(isSectionEditable(section, FormMode.Edit)).toBe(false);
+  });
+
+  it('returns false when engine state already disabled the group', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      _disabled: true,
+      components: { name: makeComponent() },
+    };
+    const section: Section = { components: { group } };
+    expect(isSectionEditable(section, FormMode.Edit)).toBe(false);
+  });
+
   it('returns false when the only group is hidden via group.modes', () => {
     const group: ComponentGroup = {
       uiType: 'group',

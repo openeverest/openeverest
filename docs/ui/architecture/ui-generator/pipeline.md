@@ -100,7 +100,10 @@ flowchart TD
   which replaces the group's static description for that
   mode. `preprocessSchema` runs it last when given a `formMode`: the create wizard (`useSchema`)
   passes its mode, so defaults, validation, render and postprocess all see the same fields. The
-  section edit modal calls it directly.
+  section edit modal calls it directly. `isSectionEditable` also calls it: overview sections are
+  preprocessed without a `formMode`, so editability applies the edit-mode overrides first and then
+  inspects only the resulting engine state (`uiType: hidden`, group `_disabled`,
+  `fieldParams.disabled` / `readOnly`).
 
 **Principle:** after this stage the tree is ready — nothing parses paths again.
 
@@ -335,7 +338,7 @@ Read-only and disabled fields keep their value.
 
 ```mermaid
 flowchart TD
-  OVERVIEW["Overview page"] --> EDITABLE["isSectionEditable(section, Edit)"]
+  OVERVIEW["Overview page"] --> EDITABLE["isSectionEditable(section, Edit)<br/>applyModeOverrides, then engine state"]
   EDITABLE --> MODAL["SectionEditModal"]
   MODAL --> MODE["applyModeOverrides(sections, Edit)"]
   MODE --> VALUES["extractInstanceValues(editSections, instance)"]
