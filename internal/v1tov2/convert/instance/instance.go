@@ -55,6 +55,9 @@ const (
 	componentProxy        = "proxy"
 	componentConfigServer = "configServer"
 	componentBackupAgent  = "backupAgent"
+	// componentHidden is the MongoDB provider's hidden members, which v1
+	// doesn't have: the conversion never builds it.
+	componentHidden = "hidden"
 )
 
 // Input is a v1 database and what the conversion reads besides it.

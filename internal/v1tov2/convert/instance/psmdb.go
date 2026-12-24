@@ -70,10 +70,16 @@ func (c *converter) convertPSMDB() error {
 		resources(backup, "spec.backup").
 		onlyCPUAndMemory().
 		image(str(backup, "image"), "spec.backup.image")
-	if agent.err != nil || agent.spec.Resources != nil {
+	switch {
+	case agent.err != nil || agent.spec.Resources != nil:
 		if err := agent.done(); err != nil {
 			return err
 		}
+	case backup != nil:
+		c.changedf(c.crRef, "spec.backup.resources",
+			"the backup agent runs without CPU or memory limits, and provider %s gives it its default ones: components[backupAgent].resources follows absence, where {} means the same as unset, so the Instance can't keep none. Adopting changes them%s",
+			c.provider.Name, restartedBy(componentBackupAgent),
+		)
 	}
 
 	if err := c.psmdbTLS(); err != nil {
@@ -191,7 +197,7 @@ func (b *component) onlyCPUAndMemory() *component {
 		}
 	}
 	if len(rr.Limits) == 0 && len(rr.Requests) == 0 {
-		b.spec.Resources = nil
+		b.unlimited()
 	}
 	return b
 }

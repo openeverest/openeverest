@@ -195,7 +195,7 @@ func TestConvert(t *testing.T) {
 				cfg := spec.Components[componentConfigServer]
 				assert.Equal(t, int32(3), *cfg.Replicas)
 				assert.Equal(t, &corev1alpha1.Storage{Size: resource.MustParse("20Gi"), StorageClass: new("standard")}, cfg.Storage)
-				assert.Nil(t, cfg.Resources)
+				assert.Equal(t, &corev1.ResourceRequirements{}, cfg.Resources, "v1 leaves the config servers without limits, which {} keeps")
 				assert.Nil(t, cfg.Parameters)
 				assert.Equal(t, policyAffinity(t, in, "psmdb", "configServer"), cfg.SchedulingPolicy.Affinity)
 
@@ -281,6 +281,7 @@ wal_level: logical
 			assert.Nil(t, inst.Spec.Backup, "backups are converted by #3914")
 			assert.Nil(t, inst.Spec.Monitoring, "monitoring is converted by convert/monitoring")
 			tt.check(t, in, inst.Spec)
+			assertExplicitSizing(t, in, inst.Spec)
 
 			assert.Equal(t, tt.copies, res.SecretCopies)
 			assert.Equal(t, tt.dropped, noteFields(res.Dropped), "dropped")
@@ -289,6 +290,181 @@ wal_level: logical
 			admit(t, inst, in.Provider)
 			rendersLive(t, in, res, tt.skip...)
 		})
+	}
+}
+
+// TestConvertWithoutV1Resources converts clusters whose DatabaseCluster sets
+// no resources, with the custom resource v1 renders for them: the v1
+// operator's own values where it has some, and no limits where it has none.
+// The Instance carries either explicitly, so no provider default, today's or
+// a later release's, applies to it.
+func TestConvertWithoutV1Resources(t *testing.T) {
+	t.Parallel()
+
+	// v1 1.17's operator renders these (internal/controller/everest/providers):
+	// pxc/applier.go defaultSpec, pxc/haproxy_configs.go for a small engine,
+	// and pg/applier.go defaultSpec.
+	pxcEngine := map[string]any{
+		"limits":   map[string]any{"cpu": "600m", "memory": "1G"},
+		"requests": map[string]any{"cpu": "600m", "memory": "1G"},
+	}
+	smallHAProxy := map[string]any{
+		"limits":   map[string]any{"cpu": "200m", "memory": "204Mi"},
+		"requests": map[string]any{"cpu": "190m", "memory": "195Mi"},
+	}
+	proxySQL := map[string]any{"limits": map[string]any{"cpu": "600m", "memory": "1G"}}
+	pgBouncer := map[string]any{"limits": map[string]any{"cpu": "200m", "memory": "128Mi"}}
+	noLimits := map[string]any{"limits": make(map[string]any)}
+
+	tests := []struct {
+		name    string
+		fixture fixture
+		// cr are the resources v1 renders, by field of the custom resource.
+		cr   map[string]any
+		want map[string]*corev1.ResourceRequirements
+		skip []string
+	}{
+		{
+			name:    "PXC with HAProxy",
+			fixture: exportedPXC,
+			cr:      map[string]any{"spec.pxc.resources": pxcEngine, "spec.haproxy.resources": smallHAProxy},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine: resources("600m", "1G", "600m", "1G"),
+				componentProxy: {
+					Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("204Mi")},
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("190m"), corev1.ResourceMemory: resource.MustParse("195Mi")},
+				},
+			},
+			skip: []string{"haproxy.affinity"},
+		},
+		{
+			name:    "PXC with ProxySQL",
+			fixture: proxySQLPXC,
+			cr:      map[string]any{"spec.pxc.resources": pxcEngine, "spec.proxysql.resources": proxySQL},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine: resources("600m", "1G", "600m", "1G"),
+				componentProxy:  resources("600m", "1G", "", ""),
+			},
+		},
+		{
+			// The engine keeps its limits: provider percona-server-mongodb
+			// refuses a replica set without them (TestConvertRefuses).
+			name:    "sharded PSMDB",
+			fixture: shardedPSMDB,
+			cr:      map[string]any{"spec.sharding.mongos.resources": noLimits},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine:       resources("1", "2G", "", ""),
+				componentConfigServer: {},
+				componentProxy:        {},
+				componentBackupAgent:  resources("300m", "1G", "", ""),
+			},
+			skip: []string{"sharding.configsvrReplSet.configuration", "sharding.mongos.affinity"},
+		},
+		{
+			name:    "PostgreSQL",
+			fixture: exportedPG,
+			cr:      map[string]any{"spec.instances[0].resources": noLimits, "spec.proxy.pgBouncer.resources": pgBouncer},
+			want: map[string]*corev1.ResourceRequirements{
+				componentEngine: {},
+				componentProxy:  {Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("128Mi")}},
+			},
+			skip: pgAdoptionChanges,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := tt.fixture.input(t)
+			dc := in.Database.Object.Object
+			unstructured.RemoveNestedField(dc, "spec", "engine", "resources")
+			unstructured.RemoveNestedField(dc, "spec", "proxy", "resources")
+			for path, value := range tt.cr {
+				set(in.Database.Percona.Object.Object, path, value)
+			}
+
+			res, err := Convert(in)
+			require.NoError(t, err)
+			spec := res.Instance.Spec
+			got := make(map[string]*corev1.ResourceRequirements, len(spec.Components))
+			for name, component := range spec.Components {
+				got[name] = component.Resources
+			}
+			assert.Equal(t, tt.want, got)
+			assertExplicitSizing(t, in, spec)
+
+			admit(t, res.Instance, in.Provider)
+			rendersLive(t, in, res, tt.skip...)
+		})
+	}
+}
+
+// TestConvertBackupAgentWithoutResources converts a MongoDB cluster whose
+// backup agent runs without limits. The agent's resources follow absence, so
+// {} would mean the same as unset, the provider's own: the conversion leaves
+// the component out and reports the change instead of writing {}.
+func TestConvertBackupAgentWithoutResources(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []any{nil, make(map[string]any), map[string]any{"limits": map[string]any{"ephemeral-storage": "1Gi"}}} {
+		in := exportedPSMDB.input(t)
+		set(in.Database.Percona.Object.Object, "spec.backup.resources", value)
+		res, err := Convert(in)
+		require.NoError(t, err)
+
+		assert.NotContains(t, res.Instance.Spec.Components, componentBackupAgent, "%v", value)
+		assert.Contains(t, noteFields(res.Changed), "PerconaServerMongoDB everest/mig-psmdb spec.backup.resources", "%v", value)
+		assertExplicitSizing(t, in, res.Instance.Spec)
+		admit(t, res.Instance, in.Provider)
+		rendersLive(t, in, res, "backup.resources")
+	}
+}
+
+// assertExplicitSizing asserts the Instance carries every sizing value
+// itself, as spec 015 §4.9 requires of the conversion: no provider default,
+// today's Go fallbacks or a later release's declared defaults, applies to it.
+// {} is the explicit "no limits" of a defaultable group, and never appears
+// for a group that follows absence.
+func assertExplicitSizing(t *testing.T, in Input, spec corev1alpha1.InstanceSpec) {
+	t.Helper()
+	c := &converter{db: in.Database}
+	assert.NotContains(t, spec.Components, componentHidden, "v1 has no hidden members")
+	for name, component := range spec.Components {
+		if c.resourcesFollowAbsence(name) {
+			assert.NotEqualf(t, &corev1.ResourceRequirements{}, component.Resources, "components[%s].resources follows absence: {} means unset", name)
+			continue
+		}
+		assert.NotNilf(t, component.Replicas, "components[%s].replicas", name)
+		assert.NotNilf(t, component.Resources, "components[%s].resources", name)
+	}
+	for _, name := range []string{componentEngine, componentConfigServer} {
+		component, ok := spec.Components[name]
+		if !ok {
+			continue
+		}
+		if assert.NotNilf(t, component.Storage, "components[%s].storage", name) {
+			assert.Falsef(t, component.Storage.Size.IsZero(), "components[%s].storage.size", name)
+		}
+	}
+	require.Contains(t, spec.Components, componentEngine)
+	if in.Database.Engine == inventory.EnginePXC {
+		assert.NotEmpty(t, spec.Components[componentProxy].Type, "components[proxy].type: the PXC provider has two")
+	}
+	if spec.Topology.Type == topologySharded {
+		require.NotNil(t, spec.Topology.Parameters)
+		var params map[string]any
+		require.NoError(t, json.Unmarshal(spec.Topology.Parameters.Raw, &params))
+		assert.Positive(t, params["numShards"], "topology.parameters.numShards")
+		assert.Contains(t, spec.Components, componentConfigServer)
+		assert.Contains(t, spec.Components, componentProxy)
+	}
+	exposed := componentProxy
+	if spec.Topology.Type == topologyReplicaSet {
+		exposed = componentEngine
+	}
+	if want := in.Database.Proxy.ExposeType; want != "" {
+		if svc := spec.Components[exposed].Service; assert.NotNilf(t, svc, "components[%s].service", exposed) {
+			assert.Equalf(t, corev1.ServiceType(want), svc.ServiceType, "components[%s].service.serviceType", exposed)
+		}
 	}
 }
 

@@ -27,6 +27,7 @@ import (
 
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
 )
 
 // parameterConfiguration is the parameter the providers take a component's
@@ -87,26 +88,48 @@ func (b *component) replicas(m map[string]any, path, key string, def int32) *com
 	return b
 }
 
-// resources copies path.resources.
+// resources copies path.resources. Where the cluster sets none, the
+// component runs without limits or requests, which unlimited writes down.
 func (b *component) resources(m map[string]any, path string) *component {
 	if b.err != nil {
 		return b
 	}
-	raw := object(m, "resources")
-	if len(raw) == 0 {
-		return b
-	}
 	rr := &corev1.ResourceRequirements{}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, rr); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object(m, "resources"), rr); err != nil {
 		b.err = fmt.Errorf("%s.resources: %w", path, err)
 		return b
 	}
+	b.c.source(b.name, "resources", path+".resources")
 	if len(rr.Limits) == 0 && len(rr.Requests) == 0 {
+		b.unlimited()
 		return b
 	}
 	b.spec.Resources = rr
-	b.c.source(b.name, "resources", path+".resources")
 	return b
+}
+
+// unlimited sets the resources of a component that runs without limits or
+// requests. Where the provider defaults the group, {} means "none" and an
+// unset group would get the provider's default, so the Instance carries {}.
+// Where the group follows absence, {} means the same as unset, and the
+// group is left unset: the conversion can't say "none" there (spec 015,
+// §4.9).
+func (b *component) unlimited() {
+	if b.c.resourcesFollowAbsence(b.name) {
+		b.spec.Resources = nil
+		return
+	}
+	b.spec.Resources = &corev1.ResourceRequirements{}
+}
+
+// resourcesFollowAbsence reports whether the provider treats a component's
+// resources: {} like unset resources, filling every unset value from its own
+// or from the engine's, rather than as no limits. The Provider doesn't
+// publish this class yet, so the conversion knows it for the providers it
+// converts for: the MongoDB provider's backup agent and hidden members follow
+// absence; every other component's resources are defaultable.
+func (c *converter) resourcesFollowAbsence(component string) bool {
+	return c.db.Engine == inventory.EnginePSMDB && (component == componentBackupAgent || component == componentHidden)
 }
 
 // storage copies the size and class of the persistent volume claim pvc at
