@@ -204,10 +204,14 @@ func checkMonitoringTakenOver(ctx context.Context, t *testing.T, want map[string
 		})
 		require.NoError(t, err)
 
+		var connected int
 		err = framework.Eventually(ctx, 5*time.Minute, 10*time.Second, d.Key()+": pmm-client connected", func() error {
-			return pmmClientsConnected(ctx, d)
+			var err error
+			connected, err = pmmClientsConnected(ctx, d)
+			return err
 		})
 		require.NoError(t, err)
+		t.Logf("%s: MonitoringBinding Ready; %d pmm-clients ready, connected to the PMM server and running exporters", d.Key(), connected)
 
 		got, err := pmmServerOf(ctx, d)
 		if assert.NoError(t, err) {
@@ -246,13 +250,14 @@ var (
 	pmmRunning   = regexp.MustCompile(`(?mi)_exporter\s+running\b`)
 )
 
-// pmmClientsConnected returns nil once every pod of d with a pmm-client
-// container has it ready, its pmm-agent connected to the PMM server, and
-// an exporter running, as pmm-admin status reports them.
-func pmmClientsConnected(ctx context.Context, d *framework.Database) error {
+// pmmClientsConnected returns how many pods of d have a pmm-client
+// container, and nil once each has it ready, its pmm-agent connected to
+// the PMM server, and an exporter running, as pmm-admin status reports
+// them.
+func pmmClientsConnected(ctx context.Context, d *framework.Database) (int, error) {
 	pods, err := databasePods(ctx, d)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var errs []error
 	n := 0
@@ -279,9 +284,9 @@ func pmmClientsConnected(ctx context.Context, d *framework.Database) error {
 		}
 	}
 	if n == 0 {
-		return fmt.Errorf("no pod of %s has a pmm-client container", d.Key())
+		return 0, fmt.Errorf("no pod of %s has a pmm-client container", d.Key())
 	}
-	return errors.Join(errs...)
+	return n, errors.Join(errs...)
 }
 
 // databasePods returns the pods of d.
