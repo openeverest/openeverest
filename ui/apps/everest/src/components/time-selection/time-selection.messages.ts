@@ -21,6 +21,8 @@ export const Messages = {
   at: 'at',
   am: 'AM',
   pm: 'PM',
+  // The picked time is sent as is, not converted from the local time zone.
+  timeZone: 'UTC',
   notAvailable:
     'Some time slots are not available due to operator limitations.',
   help: 'Help',

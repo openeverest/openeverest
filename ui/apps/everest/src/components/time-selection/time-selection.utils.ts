@@ -39,15 +39,15 @@ export const getTimeText = (
   const minuteWithZero = addZeroToSingleDigit(minute);
 
   if (selectedTime === TimeValue.days) {
-    return `${Messages.getTimeText.days} ${hour}:${minuteWithZero}${amPm}.`;
+    return `${Messages.getTimeText.days} ${hour}:${minuteWithZero}${amPm} ${Messages.timeZone}.`;
   }
   if (selectedTime === TimeValue.weeks) {
-    return `${Messages.getTimeText.weeks} ${weekDay}, ${Messages.at} ${hour}:${minuteWithZero}${amPm}.`;
+    return `${Messages.getTimeText.weeks} ${weekDay}, ${Messages.at} ${hour}:${minuteWithZero}${amPm} ${Messages.timeZone}.`;
   }
   if (selectedTime === TimeValue.months) {
-    return `${Messages.getTimeText.months} ${onDay} ${Messages.at} ${hour}:${minuteWithZero}${amPm}.`;
+    return `${Messages.getTimeText.months} ${onDay} ${Messages.at} ${hour}:${minuteWithZero}${amPm} ${Messages.timeZone}.`;
   }
-  return `${Messages.getTimeText.hours} ${minute}.`;
+  return `${Messages.getTimeText.hours} ${minute} ${Messages.timeZone}.`;
 };
 
 export const getCronExpressionFromFormValues = (

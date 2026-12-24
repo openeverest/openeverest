@@ -138,6 +138,7 @@ export const TimeFields = ({
           </MenuItem>
         ))}
       </SelectInput>
+      <Typography variant="sectionHeading">{Messages.timeZone}</Typography>
     </Box>
   );
 };
