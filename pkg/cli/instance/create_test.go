@@ -515,14 +515,23 @@ func respondCreated(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(`{"metadata":{"name":"my-db"}}`))
 }
 
+// psmdbProvider marks every component optional, so Run tests about other
+// behaviour need no --set; TestRun_MissingComponents covers required ones.
 func psmdbProvider() *client.Provider {
-	return buildProvider("psmdb", []struct {
+	prov := buildProvider("psmdb", []struct {
 		name      string
 		isDefault bool
 	}{{"8.0", true}}, map[string][]string{
 		"replicaset": {"engine", "proxy"},
 		"standalone": {"engine"},
 	})
+	for _, topo := range *prov.Spec.Topologies {
+		for name, comp := range *topo.Components {
+			comp.Optional = new(true)
+			(*topo.Components)[name] = comp
+		}
+	}
+	return prov
 }
 
 func TestRun_HappyPath(t *testing.T) {
@@ -647,6 +656,82 @@ func TestRun_UsesDeclaredDefaultTopology(t *testing.T) {
 	opts := CreateOptions{Name: "my-db", Namespace: "everest", Provider: "psmdb", Cluster: "main"}
 	require.NoError(t, NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, cfgPath))
 	assert.Contains(t, string(body), `"topology":{"type":"standalone"}`)
+}
+
+// TestRun_MissingComponents covers a topology whose required components
+// the user leaves unset: nothing fills them in, so the CLI fails before
+// sending, naming the --set paths and that topology's presets.
+func TestRun_MissingComponents(t *testing.T) {
+	t.Parallel()
+
+	presets := `{"items":[
+		{"metadata":{"name":"psmdb-rs"},"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"replicaset"}}},
+		{"metadata":{"name":"psmdb-sharded"},"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"sharded"}}}]}`
+	tests := []struct {
+		name    string
+		set     []string
+		wantErr []string
+	}{
+		{
+			name: "unset components are named, with presets",
+			wantErr: []string{
+				`requires component(s) engine, proxy`,
+				"--set components.engine.<field>=<value>",
+				"--set components.proxy.<field>=<value>",
+				"--clusterpreset psmdb-rs",
+				"--preset psmdb-rs",
+			},
+		},
+		{
+			name:    "only the unset component is named",
+			set:     []string{"components.engine.replicas=3"},
+			wantErr: []string{`requires component(s) proxy;`},
+		},
+		{name: "set components are sent", set: []string{"components.engine.replicas=3", "components.proxy.replicas=2"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var created atomic.Bool
+			mux := http.NewServeMux()
+			mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if err := json.NewEncoder(w).Encode(buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine", "proxy"}})); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+				}
+			})
+			listPresets := func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(presets))
+			}
+			mux.HandleFunc("GET /v1/clusters/main/cluster-instance-presets", listPresets)
+			mux.HandleFunc("GET /v1/clusters/main/namespaces/everest/instance-presets", listPresets)
+			mux.HandleFunc("POST /v1/clusters/main/namespaces/everest/instances", func(w http.ResponseWriter, _ *http.Request) {
+				created.Store(true)
+				respondCreated(w)
+			})
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+
+			cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, newTestConfig(srv.URL).Save(cfgPath))
+
+			opts := CreateOptions{Name: "my-db", Namespace: "everest", Provider: "psmdb", Cluster: "main", Set: tt.set}
+			err := NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, cfgPath)
+			if len(tt.wantErr) == 0 {
+				require.NoError(t, err)
+				assert.True(t, created.Load())
+				return
+			}
+			require.Error(t, err)
+			for _, want := range tt.wantErr {
+				assert.Contains(t, err.Error(), want)
+			}
+			assert.NotContains(t, err.Error(), "psmdb-sharded")
+			assert.False(t, created.Load(), "an Instance missing required components must not be sent")
+		})
+	}
 }
 
 func TestRun_DryRunWithWaitRejected(t *testing.T) {

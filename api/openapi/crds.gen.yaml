@@ -3624,6 +3624,9 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - message: spec.topology.type is immutable once set
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || (has(self.topology)
+              && has(self.topology.type) && self.topology.type == oldSelf.topology.type)'
         status:
           description: status defines the observed state of ClusterInstancePreset
           properties:
@@ -5991,6 +5994,9 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - message: spec.topology.type is immutable once set
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || (has(self.topology)
+              && has(self.topology.type) && self.topology.type == oldSelf.topology.type)'
         status:
           default: {}
           description: InstanceStatus defines the observed state of Instance.
@@ -8879,6 +8885,9 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - message: spec.topology.type is immutable once set
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || (has(self.topology)
+              && has(self.topology.type) && self.topology.type == oldSelf.topology.type)'
         status:
           description: status defines the observed state of InstancePreset
           properties:
@@ -10698,6 +10707,9 @@ components:
                 type: object
               type: array
           type: object
+          x-kubernetes-validations:
+          - message: spec.defaultTopology must name one of spec.topologies
+            rule: '!has(self.defaultTopology) || self.defaultTopology in self.topologies'
         status:
           description: ProviderStatus defines the observed state of Provider.
           properties:

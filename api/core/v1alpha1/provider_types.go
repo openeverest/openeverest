@@ -23,6 +23,7 @@ import (
 )
 
 // ProviderSpec defines the desired state of Provider
+// +kubebuilder:validation:XValidation:rule="!has(self.defaultTopology) || self.defaultTopology in self.topologies",message="spec.defaultTopology must name one of spec.topologies"
 type ProviderSpec struct {
 	ComponentTypes map[string]ComponentType `json:"componentTypes,omitempty"`
 	Components     map[string]Component     `json:"components,omitempty"`

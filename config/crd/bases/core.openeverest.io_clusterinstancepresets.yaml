@@ -2066,6 +2066,9 @@ spec:
             - message: spec.userSecretRef is immutable once set
               rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
                 == oldSelf.userSecretRef)'
+            - message: spec.topology.type is immutable once set
+              rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || (has(self.topology)
+                && has(self.topology.type) && self.topology.type == oldSelf.topology.type)'
           status:
             description: status defines the observed state of ClusterInstancePreset
             properties:
