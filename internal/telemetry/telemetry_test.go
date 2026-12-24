@@ -210,10 +210,6 @@ func TestReportCarriesNoUserChosenNames(t *testing.T) {
 		&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: secret + "-provider"}},
 		&corev1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "valkey"}},
 		&extensionsv1alpha1.Plugin{ObjectMeta: metav1.ObjectMeta{Name: secret + "-plugin"}},
-		&extensionsv1alpha1.InstalledExtension{
-			ObjectMeta: metav1.ObjectMeta{Name: secret + "-ext"},
-			Spec:       extensionsv1alpha1.InstalledExtensionSpec{Type: extensionsv1alpha1.InstalledExtensionTypeProvider, CatalogID: secret + "-catalog"},
-		},
 		&corev1alpha1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: secret + "-db", Namespace: secret + "-ns"},
 			Spec:       corev1alpha1.InstanceSpec{ProviderRef: common.ObjectRef{Name: secret + "-provider"}},

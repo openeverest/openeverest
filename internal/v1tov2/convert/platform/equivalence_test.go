@@ -248,7 +248,6 @@ func TestTranslatedPolicyAllowsWhatV1Allowed(t *testing.T) {
 					{Resource: rbac.ResourceInstancePresets, Action: rbac.ActionRead, Object: localCluster + "/dev/small"},
 					{Resource: rbac.ResourceClusterInstancePresets, Action: rbac.ActionRead, Object: localCluster + "/small"},
 					{Resource: rbac.ResourcePlugins, Action: rbac.ActionCreate, Object: localCluster + "/audit"},
-					{Resource: rbac.ResourceInstalledExtensions, Action: rbac.ActionRead, Object: localCluster + "/audit"},
 					{Resource: rbac.ResourceBackupImports, Action: rbac.ActionCreate, Object: localCluster + "/dev/import"},
 					{Resource: rbac.ResourceClusters, Action: rbac.ActionRead, Object: localCluster},
 					{Resource: rbac.ResourcePlatformEvents, Action: rbac.ActionRead, Object: "*"},

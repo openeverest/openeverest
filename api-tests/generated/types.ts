@@ -522,10 +522,10 @@ export interface paths {
          *     when `watch=true`.
          *
          *     Lifecycle events are recorded for the objects OpenEverest manages (Instances,
-         *     Backups, Restores, BackupImports, BackupStorages, MonitoringDestinations, Plugins,
-         *     InstalledExtensions and managed Namespaces), whether they were changed through
-         *     this API, kubectl or a GitOps tool, and for logins and logouts. They use a small,
-         *     kind-independent set of reasons; `object.kind` tells what the event is about:
+         *     Backups, Restores, BackupImports, BackupStorages, MonitoringDestinations, Plugins
+         *     and managed Namespaces), whether they were changed through this API, kubectl or a
+         *     GitOps tool, and for logins and logouts. They use a small, kind-independent set
+         *     of reasons; `object.kind` tells what the event is about:
          *
          *     - `Created`, `Updated` (spec changed), `PhaseChanged` (with `phase.from` and
          *       `phase.to`), `DeletionRequested` and `Deleted`.
@@ -563,10 +563,9 @@ export interface paths {
          *
          *     **Access.** The events about an object require `read-events` on the object's own
          *     resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
-         *     `plugins` for `{cluster}/{name}`; InstalledExtensions use `installed-extensions`.
-         *     `read` does not imply `read-events`. Login and logout events require `read` on the
-         *     global `platform-events`. These checks use the object the Event is about, not the
-         *     namespace where Kubernetes stores the Event.
+         *     `plugins` for `{cluster}/{name}`. `read` does not imply `read-events`. Login and
+         *     logout events require `read` on the global `platform-events`. These checks use the
+         *     object the Event is about, not the namespace where Kubernetes stores the Event.
          */
         get: operations["listEvents"];
         put?: never;

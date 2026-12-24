@@ -12,7 +12,6 @@ var AllResources = []string{
 	"cluster-instance-presets",
 	"clusters",
 	"config-maps",
-	"installed-extensions",
 	"instance-presets",
 	"instances",
 	"monitoring-bindings",

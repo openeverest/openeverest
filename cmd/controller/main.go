@@ -294,14 +294,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&plugincontroller.InstalledExtensionReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "InstalledExtension")
-		os.Exit(1)
-	}
-
 	if err := (&instancecontroller.UnattendedReconciler{
 		Client: mgr.GetClient(),
 	}).SetupWithManager(mgr); err != nil {

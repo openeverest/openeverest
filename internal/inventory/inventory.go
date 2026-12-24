@@ -37,7 +37,6 @@ import (
 // time. Readers must treat the objects as read-only: they may be shared with
 // an informer cache.
 type Snapshot struct {
-	InstalledExtensions    []extensionsv1alpha1.InstalledExtension
 	Plugins                []extensionsv1alpha1.Plugin
 	Providers              []corev1alpha1.Provider
 	Instances              []corev1alpha1.Instance
@@ -55,7 +54,6 @@ type Snapshot struct {
 // that its cache holds them all before collecting.
 func Kinds() []client.Object {
 	return []client.Object{
-		&extensionsv1alpha1.InstalledExtension{},
 		&extensionsv1alpha1.Plugin{},
 		&corev1alpha1.Provider{},
 		&corev1alpha1.Instance{},
@@ -75,7 +73,6 @@ func Kinds() []client.Object {
 // the cached objects.
 func Collect(ctx context.Context, r client.Reader) (*Snapshot, error) {
 	var (
-		installedExtensions    extensionsv1alpha1.InstalledExtensionList
 		plugins                extensionsv1alpha1.PluginList
 		providers              corev1alpha1.ProviderList
 		instances              corev1alpha1.InstanceList
@@ -92,7 +89,6 @@ func Collect(ctx context.Context, r client.Reader) (*Snapshot, error) {
 		kind string
 		list client.ObjectList
 	}{
-		{"InstalledExtension", &installedExtensions},
 		{"Plugin", &plugins},
 		{"Provider", &providers},
 		{"Instance", &instances},
@@ -111,7 +107,6 @@ func Collect(ctx context.Context, r client.Reader) (*Snapshot, error) {
 		}
 	}
 	return &Snapshot{
-		InstalledExtensions:    installedExtensions.Items,
 		Plugins:                plugins.Items,
 		Providers:              providers.Items,
 		Instances:              instances.Items,

@@ -74,6 +74,10 @@ func validatePolicy(policy [][]string, roles []string) ([]DroppedRule, error) {
 		return nil, errors.Join(errPolicySyntax, err)
 	}
 
+	// lines naming a removed resource grant nothing: drop them rather than
+	// check them against the resources that exist.
+	removed, policy := removedResourceRules(policy)
+
 	// ensure that non-existent resources are not used.
 	if err := checkResourceNames(policy); err != nil {
 		return nil, errors.Join(errPolicySyntax, err)
@@ -89,7 +93,36 @@ func validatePolicy(policy [][]string, roles []string) ([]DroppedRule, error) {
 		return nil, errors.Join(errPolicySyntax, err)
 	}
 
-	return unsatisfiableRules(policy), nil
+	return append(removed, unsatisfiableRules(policy)...), nil
+}
+
+// removedResources are the resources a recent release removed, with why. A
+// policy written for an earlier release may still name one, so a line that
+// does is dropped and reported instead of rejecting the policy.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var removedResources = map[string]string{
+	// TODO: remove after the first release without the InstalledExtension
+	// CRD (the one after 2.0.0-alpha.2); from then on, the validator rejects
+	// the name like any other unknown resource.
+	"installed-extensions": "the InstalledExtension resource was removed, so the line grants nothing",
+}
+
+// removedResourceRules splits the lines naming a removed resource from the
+// others, returning the former as dropped rules.
+func removedResourceRules(policies [][]string) ([]DroppedRule, [][]string) {
+	var (
+		dropped []DroppedRule
+		kept    = make([][]string, 0, len(policies))
+	)
+	for _, policy := range policies {
+		if reason, ok := removedResources[policy[termResource]]; ok {
+			dropped = append(dropped, DroppedRule{Rule: policy, Reason: reason})
+			continue
+		}
+		kept = append(kept, policy)
+	}
+	return dropped, kept
 }
 
 func logDroppedRules(l *zap.SugaredLogger, dropped []DroppedRule) {

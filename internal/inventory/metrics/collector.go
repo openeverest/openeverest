@@ -156,7 +156,6 @@ func (c *Collector) emitInventory(e *emitter) {
 }
 
 func emitSnapshot(e *emitter, s *inventory.Snapshot) {
-	emitExtensions(e, s.InstalledExtensions)
 	emitPlugins(e, s.Plugins)
 	emitProviders(e, s.Providers)
 	emitClasses(e, s)
@@ -165,15 +164,6 @@ func emitSnapshot(e *emitter, s *inventory.Snapshot) {
 	emitInstances(e, s.Instances)
 	emitBackups(e, s.Backups, s.Instances)
 	emitRestores(e, s.Restores)
-}
-
-func emitExtensions(e *emitter, extensions []extensionsv1alpha1.InstalledExtension) {
-	for i := range extensions {
-		ie := &extensions[i]
-		typ := string(ie.Spec.Type)
-		e.gauge(extensionInfo, 1, typ, ie.Name, ie.Spec.Version)
-		e.oneHot(extensionPhase, string(ie.Status.Phase), extensionPhases, typ, ie.Name)
-	}
 }
 
 func emitPlugins(e *emitter, plugins []extensionsv1alpha1.Plugin) {
