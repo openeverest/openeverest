@@ -552,6 +552,35 @@ func TestRun_HappyPath(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestRun_SetVersionOverridesProviderDefault(t *testing.T) {
+	t.Parallel()
+
+	provider := buildProvider("psmdb", []struct {
+		name      string
+		isDefault bool
+	}{{"7.0", false}, {"8.0", true}}, nil)
+	srv := newRunServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(provider))
+	}, func(w http.ResponseWriter, r *http.Request) {
+		var inst client.Instance
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&inst))
+		if assert.NotNil(t, inst.Spec.Version) {
+			assert.Equal(t, "7.0", *inst.Spec.Version)
+		}
+		respondCreated(w)
+	})
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, newTestConfig(srv.URL).Save(cfgPath))
+	opts := CreateOptions{
+		Name: "my-db", Namespace: "everest", Provider: "psmdb", Cluster: "main",
+		Set: []string{"version=7.0"},
+	}
+	require.NoError(t, NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(t.Context(), opts, cfgPath))
+}
+
 func TestRun_PrintsAPIWarnings(t *testing.T) {
 	t.Parallel()
 
