@@ -35,8 +35,12 @@ import { rebaseEdits } from 'utils/rebase-edits/rebase-edits';
 import { widgetRegistry } from 'pages/database-form/widget-registry';
 import { buildSectionTargetFieldMap } from 'components/ui-generator/utils/component-renderer';
 import { AuthorizationFormError } from 'components/form-dialog/authorization-form-error';
+import { InstanceConflictAlert } from 'components/instance-conflict-alert';
 import type { SectionEditModalProps } from './section-edit-modal.types';
-import { applyRuntimeOverrides } from './section-edit-modal.utils';
+import {
+  applyRuntimeOverrides,
+  getFieldLabels,
+} from './section-edit-modal.utils';
 import { Messages } from './section-edit-modal.messages';
 
 const SectionEditModal = ({
@@ -49,7 +53,7 @@ const SectionEditModal = ({
   onSuccess,
 }: SectionEditModalProps) => {
   // The page keeps polling, while the fields keep the values they opened with.
-  const [instance] = useState(currentInstance);
+  const [instance, setInstance] = useState(currentInstance);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
   const clusterName = useClusterName();
@@ -123,6 +127,7 @@ const SectionEditModal = ({
       setSubmissionError(error);
     },
     suppressForbiddenNotifications: true,
+    suppressConflictNotifications: true,
   });
 
   // Written with the sections the form was read and rendered with: a field
@@ -151,8 +156,14 @@ const SectionEditModal = ({
     mutate(rebased);
   };
 
+  const handleLoadLatest = (latest: Instance) => {
+    setSubmissionError(undefined);
+    setInstance(latest);
+  };
+
   return (
     <FormDialog
+      key={instance.metadata?.resourceVersion}
       isOpen
       closeModal={onClose}
       headerMessage={section?.label ?? sectionKey}
@@ -171,6 +182,11 @@ const SectionEditModal = ({
             error={submissionError}
             fieldPaths={authorizationFieldPaths}
             fieldAliases={authorizationFieldAliases}
+          />
+          <InstanceConflictAlert
+            error={submissionError}
+            getFieldLabels={(paths) => getFieldLabels(section, paths)}
+            onLoadLatest={handleLoadLatest}
           />
           <UIGenerator
             sectionKey={sectionKey}

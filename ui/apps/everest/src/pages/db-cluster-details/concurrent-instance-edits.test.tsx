@@ -28,6 +28,7 @@ import {
 import { AxiosError, AxiosHeaders } from 'axios';
 import { api } from 'api/api';
 import { getDbInstanceFn } from 'api/instanceApi';
+import { InstanceConflictAlert } from 'components/instance-conflict-alert';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
 import {
   RetentionDurationUnit,
@@ -44,10 +45,12 @@ import {
 } from 'components/ui-generator/ui-generator.types';
 import { preprocessSchema } from 'components/ui-generator/utils/preprocess/preprocess-schema';
 import { getDbInstanceQueryKey } from 'hooks/api/db-instances/useDbInstance';
+import { Messages as ConflictMessages } from 'components/instance-conflict-alert/instance-conflict-alert.messages';
 import { Messages } from 'hooks/api/db-instances/useUpdateDbInstance.messages';
 import type { Instance } from 'shared-types/api.types';
 import { TestWrapper } from 'utils/test';
 import { ScheduleModalContext } from './backups/backups.context';
+import { Messages as BackupMessages } from './backups/backups.messages';
 import { ScheduledBackupModal } from './backups/scheduled-backup-modal';
 import { StoragePitrToggle } from './backups/storages-list/storage-pitr-toggle';
 import { MonitoringEditModal } from './cluster-overview/sections/monitoring-edit-modal/monitoring-edit-modal';
@@ -129,30 +132,45 @@ vi.mock('hooks/api/backup-classes/useBackupClasses', () => {
     useBackupClassUiSchema: () => schema,
   };
 });
-// Submits the schedule form with a new hour and the rest as it was opened.
+// Submits the schedule form with a new hour and the rest as it was opened. The
+// conflict alert is the real one.
 vi.mock('components/schedule-form-dialog/schedule-form-dialog', () => ({
   ScheduleFormDialog: () => {
-    const { handleSubmit } = useContext(ScheduleFormDialogContext);
+    const { handleSubmit, submissionError, onLoadLatest, dbInstanceInfo } =
+      useContext(ScheduleFormDialogContext);
     return (
-      <button
-        onClick={() =>
-          handleSubmit({
-            scheduleName: 'daily',
-            backupClassName: 'psmdb-managed',
-            storageLocation: 's1',
-            retentionType: RetentionType.keepAll,
-            retentionCopies: '7',
-            retentionDurationValue: '7',
-            retentionDurationUnit: RetentionDurationUnit.days,
-            selectedTime: TimeValue.days,
-            minute: 0,
-            hour: 5,
-            amPm: AmPM.AM,
-          })
-        }
-      >
-        Save schedule
-      </button>
+      <>
+        {onLoadLatest && (
+          <InstanceConflictAlert
+            error={submissionError}
+            onLoadLatest={onLoadLatest}
+          />
+        )}
+        <span>
+          {dbInstanceInfo.schedules.map(
+            ({ retention }) => `Keeps ${retention?.count ?? 'all'}`
+          )}
+        </span>
+        <button
+          onClick={() =>
+            handleSubmit({
+              scheduleName: 'daily',
+              backupClassName: 'psmdb-managed',
+              storageLocation: 's1',
+              retentionType: RetentionType.keepAll,
+              retentionCopies: '7',
+              retentionDurationValue: '7',
+              retentionDurationUnit: RetentionDurationUnit.days,
+              selectedTime: TimeValue.days,
+              minute: 0,
+              hour: 5,
+              amPm: AmPM.AM,
+            })
+          }
+        >
+          Save schedule
+        </button>
+      </>
     );
   },
 }));
@@ -262,10 +280,22 @@ const expectRefused = async () => {
   );
 };
 
+const expectConflictInForm = async () => {
+  const alert = await screen.findByTestId('instance-conflict');
+  expect(enqueueSnackbar).not.toHaveBeenCalled();
+  return alert;
+};
+
+const loadLatest = () =>
+  fireEvent.click(
+    screen.getByRole('button', { name: ConflictMessages.loadLatest })
+  );
+
 const getEngine = () => stored.spec?.components?.engine;
 const getStorage = () => stored.spec?.backup?.storages?.[0];
 
 describe('editing an instance somebody else changes', () => {
+  const setOpenScheduleModal = vi.fn();
   const inBackups = (instance: Instance, children: ReactNode) => (
     <ScheduleModalContext.Provider
       value={{
@@ -273,7 +303,7 @@ describe('editing an instance somebody else changes', () => {
         mode: FormMode.Edit,
         setMode: vi.fn(),
         openScheduleModal: true,
-        setOpenScheduleModal: vi.fn(),
+        setOpenScheduleModal,
         selectedScheduleName: 'daily',
         setSelectedScheduleName: vi.fn(),
         openOnDemandModal: false,
@@ -345,8 +375,48 @@ describe('editing an instance somebody else changes', () => {
       await waitFor(() => expect(save).toBeEnabled());
       fireEvent.click(save);
 
-      await expectRefused();
+      await expectConflictInForm();
       expect(getStorage()?.pitr?.parameters).toEqual({ interval: 30 });
+
+      loadLatest();
+      const interval = await screen.findByLabelText('Upload interval');
+      expect(interval).toHaveValue(30);
+      fireEvent.change(interval, { target: { value: '60' } });
+      const saveAgain = screen.getByTestId('form-dialog-save');
+      await waitFor(() => expect(saveAgain).toBeEnabled());
+      fireEvent.click(saveAgain);
+
+      await waitFor(() =>
+        expect(Number(getStorage()?.pitr?.parameters?.interval)).toBe(60)
+      );
+      await waitFor(() =>
+        expect(screen.queryByTestId('form-dialog')).not.toBeInTheDocument()
+      );
+    });
+
+    it('closes the form instead of turning PITR back on', async () => {
+      changeOnServer((instance) => {
+        instance.spec!.backup!.storages![0].pitr = { enabled: true };
+      });
+      await renderPitr();
+      fireEvent.click(screen.getByTestId('edit-editable-item-button-s1'));
+      changeOnServer((instance) => {
+        instance.spec!.backup!.storages![0].pitr = { enabled: false };
+      });
+      fireEvent.change(await screen.findByLabelText('Upload interval'), {
+        target: { value: '60' },
+      });
+      const save = screen.getByTestId('form-dialog-save');
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      await expectConflictInForm();
+
+      loadLatest();
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('form-dialog')).not.toBeInTheDocument()
+      );
+      expect(getStorage()?.pitr).toEqual({ enabled: false });
     });
   });
 
@@ -362,11 +432,38 @@ describe('editing an instance somebody else changes', () => {
 
     fireEvent.click(screen.getByText('Save schedule'));
 
-    await expectRefused();
+    await expectConflictInForm();
     expect(getStorage()?.schedules?.[0]).toMatchObject({
       cron: '0 2 * * *',
       retention,
     });
+
+    loadLatest();
+    expect(await screen.findByText('Keeps 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Save schedule'));
+
+    await waitFor(() =>
+      expect(getStorage()?.schedules?.[0].cron).toBe('0 5 * * *')
+    );
+  });
+
+  it('does not save a schedule somebody else deleted', async () => {
+    await renderPage((instance) =>
+      inBackups(instance, <ScheduledBackupModal />)
+    );
+    changeOnServer((instance) => {
+      instance.spec!.backup!.storages![0].schedules = [];
+    });
+    fireEvent.click(screen.getByText('Save schedule'));
+    await expectConflictInForm();
+
+    loadLatest();
+
+    expect(setOpenScheduleModal).toHaveBeenCalledWith(false);
+    expect(enqueueSnackbar).toHaveBeenCalledWith(
+      BackupMessages.scheduleDeleted('daily'),
+      { variant: 'info' }
+    );
   });
 
   it('does not drop a monitoring destination the open form never showed', async () => {
@@ -389,9 +486,20 @@ describe('editing an instance somebody else changes', () => {
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
 
-    await expectRefused();
+    await expectConflictInForm();
     expect(stored.spec?.monitoring?.destinations).toEqual(destinations);
     expect(onClose).not.toHaveBeenCalled();
+
+    loadLatest();
+    fireEvent.click(await screen.findByRole('button', { name: /^pmm-a/ }));
+    const saveAgain = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(saveAgain).toBeEnabled());
+    fireEvent.click(saveAgain);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(
+      stored.spec?.monitoring?.destinations?.map(({ name }) => name).sort()
+    ).toEqual(['pmm-a', 'pmm-b']);
   });
 
   describe('section form', () => {
@@ -490,7 +598,7 @@ describe('editing an instance somebody else changes', () => {
       expect(stored.spec?.components?.proxy.replicas).toBe(2);
     });
 
-    it('stays open and saves nothing when the same field was changed', async () => {
+    it('names the field somebody else changed and saves after loading it', async () => {
       const { poll } = await renderSection();
       changeOnServer((instance) => {
         Object.assign(instance.spec!.components!.engine, {
@@ -501,9 +609,19 @@ describe('editing an instance somebody else changes', () => {
 
       await saveCpu('2');
 
-      await expectRefused();
+      expect(await expectConflictInForm()).toHaveTextContent(
+        ConflictMessages.changed(['CPU'])
+      );
       expect(getEngine()?.resources).toEqual({ limits: { cpu: '4' } });
       expect(onClose).not.toHaveBeenCalled();
+
+      loadLatest();
+      expect(await screen.findByLabelText('CPU')).toHaveValue(4);
+      expect(screen.queryByTestId('instance-conflict')).not.toBeInTheDocument();
+      await saveCpu('2');
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(getEngine()?.resources).toEqual({ limits: { cpu: '2' } });
     });
   });
 });

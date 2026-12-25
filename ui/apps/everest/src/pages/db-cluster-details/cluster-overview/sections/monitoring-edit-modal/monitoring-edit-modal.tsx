@@ -15,6 +15,7 @@
 import { useMemo, useState } from 'react';
 import { enqueueSnackbar } from 'notistack';
 import { FormDialog } from 'components/form-dialog';
+import { InstanceConflictAlert } from 'components/instance-conflict-alert';
 import { getByPath } from 'components/ui-generator/utils/object-path';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import {
@@ -25,6 +26,7 @@ import {
   parseMonitoringDestinations,
   useMonitoringInstanceForms,
 } from 'components/monitoring-destinations-picker';
+import type { Instance } from 'shared-types/api.types';
 import { DisruptionNotice } from './disruption-notice/disruption-notice';
 import { Messages } from './monitoring-edit-modal.messages';
 import { MonitoringEditModalProps } from './monitoring-edit-modal.types';
@@ -44,7 +46,7 @@ export const MonitoringEditModal = ({
   onClose,
 }: MonitoringEditModalProps) => {
   // The page keeps polling, while the picker keeps the entries it opened with.
-  const [instance] = useState(currentInstance);
+  const [instance, setInstance] = useState(currentInstance);
   const provider = instance.spec?.providerRef.name ?? '';
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<unknown>();
@@ -73,6 +75,7 @@ export const MonitoringEditModal = ({
       setSubmissionError(error);
     },
     suppressForbiddenNotifications: true,
+    suppressConflictNotifications: true,
   });
 
   const handleSubmit = (values: Record<string, unknown>) => {
@@ -89,8 +92,14 @@ export const MonitoringEditModal = ({
     );
   };
 
+  const handleLoadLatest = (latest: Instance) => {
+    setSubmissionError(undefined);
+    setInstance(latest);
+  };
+
   return (
     <FormDialog<Record<string, unknown>>
+      key={instance.metadata?.resourceVersion}
       isOpen
       closeModal={onClose}
       headerMessage={Messages.title}
@@ -109,6 +118,10 @@ export const MonitoringEditModal = ({
             error={submissionError}
             fieldPaths={MONITORING_AUTHORIZATION_FIELD_PATHS}
             fieldAliases={MONITORING_AUTHORIZATION_FIELD_ALIASES}
+          />
+          <InstanceConflictAlert
+            error={submissionError}
+            onLoadLatest={handleLoadLatest}
           />
           <MonitoringDestinationsPicker
             namespace={namespace}
