@@ -16,12 +16,7 @@ import { Stack } from '@mui/material';
 import { GroupDirection } from 'components/ui-generator/ui-generator.types';
 import { StackWrapperProps } from './stack-wrapper.types';
 
-// Lays out a group's direct children. Row keeps equal-width flex children
-// (the former `groupType: line` behavior); column is the default stack.
-const StackWrapper = ({
-  children,
-  direction = GroupDirection.Column,
-}: StackWrapperProps) => {
+const StackWrapper = ({ children, direction }: StackWrapperProps) => {
   if (direction === GroupDirection.Row) {
     return (
       <Stack

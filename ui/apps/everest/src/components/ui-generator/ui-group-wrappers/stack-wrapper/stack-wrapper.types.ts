@@ -18,5 +18,5 @@ import {
 } from 'components/ui-generator/ui-generator.types';
 
 export type StackWrapperProps = Pick<GroupWrapperProps, 'children'> & {
-  direction?: GroupDirection;
+  direction: GroupDirection;
 };
