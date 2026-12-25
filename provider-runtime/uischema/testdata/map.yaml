@@ -96,6 +96,7 @@ cases:
                     value: { uiType: text, path: value }
     issues:
       - { rule: map-unsupported, topology: replicaSet, field: advanced.labels }
+      - { rule: group-unknown-type, topology: replicaSet, group: advanced.labels.itemTemplate }
 
   - name: a row may set the column direction explicitly
     uiSchema:

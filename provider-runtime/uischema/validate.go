@@ -54,6 +54,8 @@ const (
 	RuleListInvalidLimits       Rule = "list-invalid-limits"
 	RuleListUnsatisfiableLimits Rule = "list-unsatisfiable-limits"
 	RuleReservedKey             Rule = "reserved-key"
+	RuleGroupUnknownType        Rule = "group-unknown-type"
+	RuleGroupUnknownDirection   Rule = "group-unknown-direction"
 	RuleToggleableUnsafeKey     Rule = "toggleable-unsafe-key"
 	RuleToggleableNoFields      Rule = "toggleable-no-fields"
 	RuleToggleableNested        Rule = "toggleable-nested"
@@ -65,7 +67,7 @@ const (
 type Issue struct {
 	Rule     Rule
 	Topology string
-	// Group is the dotted key path of the toggleable group: section key followed
+	// Group is the dotted key path of the group: section key followed
 	// by group keys, e.g. "advanced.monitoring". Empty for map and list rules.
 	Group string
 	// Field is the dotted key path of the field a map or list rule is about, of the
@@ -116,6 +118,7 @@ func Validate(in Input) []Issue {
 		issues = append(issues, lintFields(topology, sections, dropped)...)
 		issues = append(issues, validateToggleables(topology, sections, dropped)...)
 		issues = append(issues, validateReservedKeys(topology, sections)...)
+		issues = append(issues, validateGroups(topology, sections)...)
 	}
 	slices.SortStableFunc(issues, func(a, b Issue) int {
 		return cmp.Or(

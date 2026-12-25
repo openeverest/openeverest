@@ -44,6 +44,7 @@ import {
   withRow,
 } from '../rows-field';
 import { stripEngineKeys } from './strip-engine-keys';
+import { lintGroups } from '../group-params/lint-groups';
 
 const describeIgnoredRowsField = ({
   kind,
@@ -280,6 +281,10 @@ export const preprocessSchema = (
           console.warn(
             `[UISchema] "${keyPath}" sets "${key}", a key reserved for the engine; it is ignored.`
           )
+        );
+        lintGroups(declared).forEach(({ keyPath, message }) =>
+          // eslint-disable-next-line no-console
+          console.warn(`[UISchema] Group "${keyPath}" ${message}.`)
         );
         ignored.forEach((field) =>
           // eslint-disable-next-line no-console

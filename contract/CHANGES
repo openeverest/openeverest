@@ -15,3 +15,4 @@
 # MAINTAINING.md.
 
 - #3798: core refuses a point-in-time Restore whose date is outside the window an Instance publishes, or whose window is Unavailable, so providers must publish only a window they can stand behind.
+- #3657: uiSchema groupType: line was removed before the uiSchema 1.0 contract; providers must move horizontal groups to groupParams.direction: row.

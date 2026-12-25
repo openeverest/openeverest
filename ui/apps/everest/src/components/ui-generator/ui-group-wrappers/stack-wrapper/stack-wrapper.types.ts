@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Ref } from 'react';
 import {
   GroupDirection,
   GroupWrapperProps,
@@ -20,5 +19,4 @@ import {
 
 export type StackWrapperProps = Pick<GroupWrapperProps, 'children'> & {
   direction?: GroupDirection;
-  stackRef?: Ref<HTMLDivElement>;
 };

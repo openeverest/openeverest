@@ -30,19 +30,22 @@ export type UIGroupProps = {
 
 const UIGroup = ({ groupType, children, item }: UIGroupProps) => {
   const Component = groupType ? componentGroupMap[groupType] : undefined;
-  const direction = readGroupDirection(item?.groupParams);
+  const body = children && (
+    <StackWrapper direction={readGroupDirection(item?.groupParams)}>
+      {children}
+    </StackWrapper>
+  );
 
   return Component ? (
     <Component
       label={item?.label}
       description={item?.description}
-      groupParams={item?.groupParams}
       toggleable={item && getToggleableMeta(item)}
     >
-      {children}
+      {body}
     </Component>
   ) : (
-    <StackWrapper direction={direction}>{children}</StackWrapper>
+    body
   );
 };
 

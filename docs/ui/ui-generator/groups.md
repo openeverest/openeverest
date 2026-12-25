@@ -35,7 +35,6 @@ cpuMem:
 # column is the default — omit direction
 resources:
   uiType: group
-  label: Resources
   components:
     storageClass: { uiType: select, path: spec.engine.storage.class }
     replicas: { uiType: number, path: spec.engine.replicas }
@@ -62,7 +61,7 @@ resources: { uiType: group, groupType: line, components: { … } }
 resources: { uiType: group, groupParams: { direction: row }, components: { … } }
 ```
 
-`groupType: line` is no longer accepted.
+`groupType: line` is removed before the uiSchema `1.0` contract. `provider-sdk generate` rejects it. On an existing alpha installation, a regular group that still sets it is stacked as a plain column, while a [map](components/map-field.md) whose row sets it is not rendered. Migrate providers before upgrading to a core release that contains this change.
 
 ## Accordion Group
 

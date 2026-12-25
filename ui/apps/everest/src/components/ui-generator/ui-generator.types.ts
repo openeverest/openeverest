@@ -573,7 +573,6 @@ export interface GroupWrapperProps {
   children: ReactNode;
   label?: string;
   description?: string;
-  groupParams?: Record<string, unknown>;
   // Set only for an active toggleable group.
   toggleable?: ToggleableMeta;
 }

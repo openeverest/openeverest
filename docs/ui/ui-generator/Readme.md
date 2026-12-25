@@ -1,6 +1,6 @@
 # UI Generator
 
-Last updated: 2026-12-03
+Last updated: 2026-12-26
 
 ## Table of Contents
 
@@ -191,7 +191,6 @@ resources:
   uiType: group
   groupParams:
     direction: row
-  label: Resources
   components:
     cpu:
       uiType: number
@@ -630,4 +629,4 @@ uiSchema:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-26

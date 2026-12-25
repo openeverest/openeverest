@@ -148,6 +148,17 @@ They run on every list field `l` the UI renders (no [list rule](#list-rules) mat
 
 **Why.** The same as for a map: a row starts empty and writes only its entry, takes no options from an API, is the same field in every form mode, and a rule set on the item has no row to read yet (a rule on the list or on another field can read the list). `required` on the item has nothing to check: a row is an entry only once it holds a value. List defaults are not coerced across types. Limits that clash block every save. The item's own `min` and `max` constrain text length or numeric value rather than the entry count.
 
+## Group rules
+
+They run on every item with `uiType = group`, a map's `itemTemplate` included. The UI applies them in `lintGroups` (`utils/group-params/lint-groups.ts`) as dev-time warnings.
+
+| Rule | Condition |
+|------|-----------|
+| `group-unknown-type` | `groupType` is present and is not `accordion`, `bordered` or `toggleable`. The removed `line` is reported with its replacement, `groupParams: {direction: row}`. |
+| `group-unknown-direction` | `groupParams.direction` is present and is not `row` or `column` |
+
+**Effect.** The UI renders the group without chrome (`group-unknown-type`) or as a column (`group-unknown-direction`).
+
 ## Reserved key rule: `reserved-key`
 
 A key starting with `_` on any item under `components` (a field, a container or an item without `uiType`), at any depth, or on the `itemTemplate` of a map or a list field and the items under its `components`, is reserved: the UI derives such keys itself (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_renderOverrides`) and drops any a schema sets before reading it. One issue per item that sets at least one; `Field` is the item's key path, a group's included. An item template's key path is its field's followed by `itemTemplate`, e.g. `advanced.labels.itemTemplate.key` in a map and `advanced.args.itemTemplate` in a list.

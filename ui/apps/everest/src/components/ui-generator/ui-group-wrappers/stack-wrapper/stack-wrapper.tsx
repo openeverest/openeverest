@@ -21,15 +21,12 @@ import { StackWrapperProps } from './stack-wrapper.types';
 const StackWrapper = ({
   children,
   direction = GroupDirection.Column,
-  stackRef,
 }: StackWrapperProps) => {
   if (direction === GroupDirection.Row) {
     return (
       <Stack
-        ref={stackRef}
         direction="row"
         spacing={2}
-        data-group-direction={GroupDirection.Row}
         sx={{
           alignItems: 'flex-start',
           width: '100%',
@@ -42,15 +39,7 @@ const StackWrapper = ({
     );
   }
 
-  return (
-    <Stack
-      ref={stackRef}
-      spacing={2}
-      data-group-direction={GroupDirection.Column}
-    >
-      {children}
-    </Stack>
-  );
+  return <Stack spacing={2}>{children}</Stack>;
 };
 
 export default StackWrapper;

@@ -16,5 +16,5 @@ import { GroupWrapperProps } from 'components/ui-generator/ui-generator.types';
 
 export type ToggleableWrapperProps = Pick<
   GroupWrapperProps,
-  'children' | 'label' | 'description' | 'groupParams' | 'toggleable'
+  'children' | 'label' | 'description' | 'toggleable'
 >;

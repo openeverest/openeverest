@@ -17,244 +17,78 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { TestWrapper } from 'utils/test';
 import { UIGenerator } from '../ui-generator';
 import {
+  type Component,
+  type ComponentGroup,
   FieldType,
   GroupDirection,
   GroupType,
-  TopologyUISchemas,
 } from '../ui-generator.types';
-import { getDefaultValues } from '../utils/default-values';
 import { preprocessSchema } from '../utils/preprocess/preprocess-schema';
 
-const TOPOLOGY = 'replicaSet';
+const field = (name: string): Component => ({
+  uiType: FieldType.Text,
+  path: `spec.${name}`,
+  fieldParams: { label: name },
+});
 
-const FormWrapper = ({ schema }: { schema: TopologyUISchemas }) => {
-  const methods = useForm({
-    defaultValues: getDefaultValues(schema, TOPOLOGY),
+const group = (settings: Partial<ComponentGroup> = {}): ComponentGroup => ({
+  uiType: 'group',
+  components: { cpu: field('cpu'), memory: field('memory') },
+  ...settings,
+});
+
+const Form = ({ item }: { item: ComponentGroup }) => {
+  const schema = preprocessSchema({
+    replicaSet: { sections: { resources: { components: { item } } } },
   });
-
   return (
-    <FormProvider {...methods}>
-      <UIGenerator
-        sections={schema[TOPOLOGY].sections}
-        sectionKey="resources"
-      />
-    </FormProvider>
+    <TestWrapper>
+      <FormProvider {...useForm()}>
+        <UIGenerator
+          sections={schema.replicaSet.sections}
+          sectionKey="resources"
+        />
+      </FormProvider>
+    </TestWrapper>
   );
 };
 
+// The box that lays out the field: the parent of its input's root.
+const layoutOf = (name: string) =>
+  screen.getByLabelText(name).closest('.MuiFormControl-root')?.parentElement;
+
 describe('UIGenerator - groupParams.direction', () => {
-  it('defaults to a column stack when direction is omitted', () => {
-    const schema = preprocessSchema({
-      [TOPOLOGY]: {
-        sections: {
-          resources: {
-            components: {
-              resources: {
-                uiType: 'group',
-                components: {
-                  cpu: {
-                    uiType: FieldType.Text,
-                    path: 'spec.cpu',
-                    fieldParams: { label: 'CPU' },
-                  },
-                  memory: {
-                    uiType: FieldType.Text,
-                    path: 'spec.memory',
-                    fieldParams: { label: 'Memory' },
-                  },
-                },
-                componentsOrder: ['cpu', 'memory'],
-              },
-            },
-          },
-        },
-      },
-    });
-
-    render(
-      <TestWrapper>
-        <FormWrapper schema={schema} />
-      </TestWrapper>
-    );
-
-    expect(
-      screen
-        .getByTestId('text-input-spec.cpu')
-        .closest('[data-group-direction]')
-    ).toHaveAttribute('data-group-direction', GroupDirection.Column);
-    expect(
-      screen
-        .getByTestId('text-input-spec.cpu')
-        .closest('[data-group-direction]')
-    ).toHaveStyle({ display: 'flex', flexDirection: 'column' });
+  it('stacks the fields when direction is omitted', () => {
+    render(<Form item={group()} />);
+    expect(layoutOf('cpu')).toHaveStyle({ flexDirection: 'column' });
   });
 
-  it.each([GroupDirection.Row, GroupDirection.Column])(
-    'lays out direct children in the %s direction',
-    (direction) => {
-      const schema = preprocessSchema({
-        [TOPOLOGY]: {
-          sections: {
-            resources: {
-              components: {
-                resources: {
-                  uiType: 'group',
-                  groupParams: { direction },
-                  components: {
-                    cpu: {
-                      uiType: FieldType.Text,
-                      path: 'spec.cpu',
-                      fieldParams: { label: 'CPU' },
-                    },
-                    memory: {
-                      uiType: FieldType.Text,
-                      path: 'spec.memory',
-                      fieldParams: { label: 'Memory' },
-                    },
-                  },
-                  componentsOrder: ['cpu', 'memory'],
-                },
-              },
-            },
-          },
-        },
-      });
-
+  it.each([undefined, GroupType.Bordered, GroupType.Accordion])(
+    'puts the fields of a group with groupType %s in a row',
+    (groupType) => {
       render(
-        <TestWrapper>
-          <FormWrapper schema={schema} />
-        </TestWrapper>
+        <Form
+          item={group({
+            groupType,
+            groupParams: { direction: GroupDirection.Row },
+          })}
+        />
       );
-
-      expect(
-        screen
-          .getByTestId('text-input-spec.cpu')
-          .closest('[data-group-direction]')
-      ).toHaveAttribute('data-group-direction', direction);
-      expect(
-        screen
-          .getByTestId('text-input-spec.cpu')
-          .closest('[data-group-direction]')
-      ).toHaveStyle({ display: 'flex', flexDirection: direction });
+      expect(layoutOf('cpu')).toHaveStyle({ flexDirection: 'row' });
+      expect(layoutOf('cpu')).toBe(layoutOf('memory'));
     }
   );
 
-  it('composes bordered chrome with a row body', () => {
-    const schema = preprocessSchema({
-      [TOPOLOGY]: {
-        sections: {
-          resources: {
-            components: {
-              resources: {
-                uiType: 'group',
-                groupType: GroupType.Bordered,
-                label: 'Resources',
-                groupParams: { direction: GroupDirection.Row },
-                components: {
-                  cpu: {
-                    uiType: FieldType.Text,
-                    path: 'spec.cpu',
-                    fieldParams: { label: 'CPU' },
-                  },
-                  memory: {
-                    uiType: FieldType.Text,
-                    path: 'spec.memory',
-                    fieldParams: { label: 'Memory' },
-                  },
-                },
-                componentsOrder: ['cpu', 'memory'],
-              },
-            },
-          },
-        },
-      },
-    });
-
+  it('keeps a nested group in its own direction', () => {
     render(
-      <TestWrapper>
-        <FormWrapper schema={schema} />
-      </TestWrapper>
+      <Form
+        item={group({
+          groupParams: { direction: GroupDirection.Row },
+          components: { name: field('name'), limits: group() },
+        })}
+      />
     );
-
-    expect(screen.getByText('Resources')).toBeInTheDocument();
-    expect(
-      screen
-        .getByTestId('text-input-spec.cpu')
-        .closest('[data-group-direction]')
-    ).toHaveAttribute('data-group-direction', GroupDirection.Row);
-    expect(
-      screen
-        .getByTestId('text-input-spec.cpu')
-        .closest('[data-group-direction]')
-    ).toHaveStyle({ display: 'flex', flexDirection: 'row' });
-  });
-
-  it('keeps nested groups in their own directions', () => {
-    const schema = preprocessSchema({
-      [TOPOLOGY]: {
-        sections: {
-          resources: {
-            components: {
-              resources: {
-                uiType: 'group',
-                groupParams: { direction: GroupDirection.Row },
-                components: {
-                  outerField: {
-                    uiType: FieldType.Text,
-                    path: 'spec.name',
-                    fieldParams: { label: 'Name' },
-                  },
-                  cpuMem: {
-                    uiType: 'group',
-                    groupParams: { direction: GroupDirection.Column },
-                    components: {
-                      cpu: {
-                        uiType: FieldType.Text,
-                        path: 'spec.cpu',
-                        fieldParams: { label: 'CPU' },
-                      },
-                      memory: {
-                        uiType: FieldType.Text,
-                        path: 'spec.memory',
-                        fieldParams: { label: 'Memory' },
-                      },
-                    },
-                    componentsOrder: ['cpu', 'memory'],
-                  },
-                },
-                componentsOrder: ['outerField', 'cpuMem'],
-              },
-            },
-          },
-        },
-      },
-    });
-
-    render(
-      <TestWrapper>
-        <FormWrapper schema={schema} />
-      </TestWrapper>
-    );
-
-    expect(
-      screen
-        .getByTestId('text-input-spec.name')
-        .closest('[data-group-direction]')
-    ).toHaveAttribute('data-group-direction', GroupDirection.Row);
-    expect(
-      screen
-        .getByTestId('text-input-spec.name')
-        .closest('[data-group-direction]')
-    ).toHaveStyle({ display: 'flex', flexDirection: 'row' });
-    expect(
-      screen
-        .getByTestId('text-input-spec.cpu')
-        .closest('[data-group-direction]')
-    ).toHaveAttribute('data-group-direction', GroupDirection.Column);
-    expect(
-      screen
-        .getByTestId('text-input-spec.cpu')
-        .closest('[data-group-direction]')
-    ).toHaveStyle({ display: 'flex', flexDirection: 'column' });
+    expect(layoutOf('name')).toHaveStyle({ flexDirection: 'row' });
+    expect(layoutOf('cpu')).toHaveStyle({ flexDirection: 'column' });
   });
 });
