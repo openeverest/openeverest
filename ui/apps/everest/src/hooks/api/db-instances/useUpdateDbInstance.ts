@@ -22,6 +22,7 @@ import { enqueueSnackbar } from 'notistack';
 import { getDbInstanceFn, updateDbInstanceFn } from 'api/instanceApi';
 import { Instance } from 'shared-types/api.types';
 import { rebaseEdits } from 'utils/rebase-edits/rebase-edits';
+import { InstanceConflictError } from './instance-conflict-error';
 import { getDbInstanceQueryKey } from './useDbInstance';
 import { Messages } from './useUpdateDbInstance.messages';
 
@@ -33,12 +34,16 @@ interface InstanceEdit {
   edited: Instance;
 }
 
+type UpdateError = AxiosError | InstanceConflictError;
+
 type UpdateMutationOptions = MutateOptions<
   Instance,
-  AxiosError,
+  UpdateError,
   InstanceEdit
 > & {
   suppressForbiddenNotifications?: boolean;
+  // For a form that shows the InstanceConflictError itself.
+  suppressConflictNotifications?: boolean;
 };
 
 // TODO change to global use of cluster name during implementing multicluster feature
@@ -88,7 +93,7 @@ const saveInstanceEdit = async (
       const latest = await getLatest();
       const { rebased, conflicts } = rebaseEdits({ base, edited, latest });
       if (conflicts.length > 0) {
-        throw error;
+        throw new InstanceConflictError(latest, conflicts);
       }
       toSave = rebased;
     }
@@ -106,6 +111,7 @@ export const useUpdateDbInstanceWithConflictRetry = (
     onSuccess: ownOnSuccess,
     onError: ownOnError,
     suppressForbiddenNotifications = false,
+    suppressConflictNotifications = false,
     ...restMutationOptions
   } = mutationOptions || {};
 
@@ -120,7 +126,7 @@ export const useUpdateDbInstanceWithConflictRetry = (
     isPending,
     error,
     reset,
-  } = useMutation<Instance, AxiosError, InstanceEdit>({
+  } = useMutation<Instance, UpdateError, InstanceEdit>({
     mutationFn: (edit) =>
       saveInstanceEdit(
         edit,
@@ -134,8 +140,11 @@ export const useUpdateDbInstanceWithConflictRetry = (
         () => getDbInstanceFn(CLUSTER_NAME, namespace, instanceName)
       ),
     onError: (error, vars, ctx) => {
-      if (isConflict(error)) {
-        enqueueSnackbar(Messages.conflict, { variant: 'error' });
+      const isRefused = error instanceof InstanceConflictError;
+      if (isRefused || isConflict(error)) {
+        if (!isRefused || !suppressConflictNotifications) {
+          enqueueSnackbar(Messages.conflict, { variant: 'error' });
+        }
         queryClient.invalidateQueries({ queryKey });
       }
       ownOnError?.(error, vars, ctx);
@@ -149,7 +158,7 @@ export const useUpdateDbInstanceWithConflictRetry = (
 
   const mutate = (
     edited: Instance,
-    options?: MutateOptions<Instance, AxiosError, InstanceEdit>
+    options?: MutateOptions<Instance, UpdateError, InstanceEdit>
   ) => mutateEdit({ base: instance, edited }, options);
 
   return { mutate, isPending, error, reset };

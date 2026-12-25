@@ -35,6 +35,7 @@ export const PitrConfigModal = ({
   currentParameters,
   submitting,
   namespace,
+  alert,
   onClose,
   onSubmit,
 }: PitrConfigModalProps) => {
@@ -61,6 +62,7 @@ export const PitrConfigModal = ({
       schema={schema}
       defaultValues={defaultValues}
     >
+      {alert}
       <PitrConfigFields backupClass={backupClass} namespace={namespace} />
     </FormDialog>
   );

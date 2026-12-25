@@ -398,7 +398,8 @@ flowchart TD
   CHANGED --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
   UPDATE -->|"409"| LATEST["read the latest instance,<br/>rebaseEdits the change onto it"]
   LATEST -->|"no conflicts"| UPDATE
-  LATEST -->|"the same value changed"| REFUSED["error toast, the form stays open"]
+  LATEST -->|"the same value changed"| REFUSED["InstanceConflictAlert names the fields,<br/>the form stays open"]
+  REFUSED -->|"Load latest values"| MODAL
   UPDATE -->|"saved"| CLOSED["the form closes"]
 ```
 
@@ -434,8 +435,14 @@ The API server answers 409 to an update made from an older `resourceVersion`, al
 status moved on. `useUpdateDbInstanceWithConflictRetry` then reads the latest instance, puts the
 user's change on it with the same `rebaseEdits` and sends it again, for up to 5 seconds. It gives up
 at once when a path the user changed has another new value in the latest instance. A list is one
-value here, so changes to different entries of the same list conflict. Nothing is saved then, and
-the form stays open with what the user typed.
+value here, so changes to different entries of the same list conflict. Nothing is saved then: the
+hook fails with an `InstanceConflictError`, and the form stays open with what the user typed.
+
+Saving again from the same instance would be refused again, so the form shows an
+`InstanceConflictAlert` with the labels of the changed fields. Its "Load latest values" makes the
+latest instance the one the form starts from, and the form is built anew with its values. When the
+5 seconds run out without such a path, the form shows only a toast: the same edit can go through on
+the next try.
 
 How a value converts for the API (a quantity's unit, a badge, a number) depends on those sections
 alone, so an instance that leaves out the optional `spec.topology.type` converts like any other.

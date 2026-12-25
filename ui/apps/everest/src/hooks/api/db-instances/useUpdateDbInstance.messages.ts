@@ -14,5 +14,5 @@
 
 export const Messages = {
   conflict:
-    "Your changes weren't saved because the instance was changed at the same time. Close any open form to see the latest values, then try again.",
+    "Your changes weren't saved because the instance was changed at the same time. Try again.",
 };

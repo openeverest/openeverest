@@ -17,10 +17,10 @@ import { format } from 'date-fns';
 import { DATE_FORMAT } from 'consts';
 import { ConfirmDialog } from 'components/confirm-dialog/confirm-dialog';
 import { PitrStorageRow } from 'components/pitr-storage-row';
-import { PitrConfigModal } from 'components/pitr-config-modal';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
 import { getStoragePitrWindow } from '../../pitr.utils';
+import { StoragePitrConfig } from './storage-pitr-config';
 import { useStoragePitr } from './use-storage-pitr';
 import { Messages } from './storage-pitr-toggle.messages';
 
@@ -38,16 +38,10 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
     showConfig,
     configDisabled,
     activeClass,
-    currentParameters,
-    namespace,
-    isPending,
     setEnabled,
-    setParameters,
   } = useStoragePitr(storage);
   const [confirmingDisable, setConfirmingDisable] = useState(false);
-  // Kept from the moment the form opens: the page keeps polling, and the
-  // parameters must be saved against the Instance the form shows.
-  const [saveConfig, setSaveConfig] = useState<typeof setParameters>();
+  const [configuring, setConfiguring] = useState(false);
 
   if (!visible) {
     return null;
@@ -87,7 +81,7 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
         toggleReason={reason}
         showConfig={showConfig}
         configDisabled={configDisabled}
-        onConfigClick={() => setSaveConfig(() => setParameters)}
+        onConfigClick={() => setConfiguring(true)}
         caption={caption}
       />
 
@@ -106,19 +100,12 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
         {Messages.disable.body(storageName)}
       </ConfirmDialog>
 
-      {saveConfig && (
-        <PitrConfigModal
-          open
+      {configuring && (
+        <StoragePitrConfig
+          instance={instance}
           storageName={storageName}
           backupClass={activeClass}
-          currentParameters={currentParameters}
-          submitting={isPending}
-          namespace={namespace}
-          onClose={() => setSaveConfig(undefined)}
-          onSubmit={(parameters) => {
-            saveConfig(parameters);
-            setSaveConfig(undefined);
-          }}
+          onClose={() => setConfiguring(false)}
         />
       )}
     </>
