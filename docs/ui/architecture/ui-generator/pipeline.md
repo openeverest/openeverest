@@ -449,14 +449,16 @@ alone, so an instance that leaves out the optional `spec.topology.type` converts
 
 Which sections those are does depend on the topology. When the instance names none, it runs the
 provider's `spec.defaultTopology` (`getInstanceTopology`), and the overview edits it with that
-form, without writing the topology into the instance. If that topology has no form, no sections are
-shown, as for an instance that names it. When the provider declares no default but has one topology,
+form, without writing the topology into the instance. If the topology it runs has no form, no
+sections are shown and the page says why. When the provider declares no default but has one topology,
 that one is used. When it has several, nothing says which one the instance runs, so the overview
 shows its values with the first topology's sections, offers no edit and says why
 (`getPossibleTopologies`).
 
 The create wizard starts with the same `spec.defaultTopology`, or with the first topology of the
-schema when none is declared or it has no form (`getDefaultTopology`).
+schema when none is declared (`getDefaultTopology`). A default without a form is kept and marked
+invalid (`getDBWizardSchema`), so the user has to pick a topology that has one: the topology can't be
+changed later, so another one is never picked for them.
 
 ## Section forms
 

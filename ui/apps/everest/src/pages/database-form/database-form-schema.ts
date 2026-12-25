@@ -33,10 +33,10 @@ const basicInfoFieldsSchema = z.object({
   [DbWizardFormFields.presetId]: z.string().optional(),
 });
 
-const basicInfoSchema = (dbInstances: DbInstanceName[]) =>
+const basicInfoSchema = (dbInstances: DbInstanceName[], topologies: string[]) =>
   basicInfoFieldsSchema
     .passthrough()
-    .superRefine(({ dbName, k8sNamespace }, ctx) => {
+    .superRefine(({ dbName, k8sNamespace, topology }, ctx) => {
       const dbInstancesInNamespaceNamesList = dbInstances.filter(
         (res) => res.namespace === k8sNamespace
       );
@@ -48,6 +48,15 @@ const basicInfoSchema = (dbInstances: DbInstanceName[]) =>
           code: z.ZodIssueCode.custom,
           path: [DbWizardFormFields.dbName],
           message: Messages.errors.dbName.duplicate,
+        });
+      }
+
+      // A provider without any form is created from the static steps alone.
+      if (topologies.length > 0 && !topologies.includes(topology.type)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [DbWizardFormFields.topology],
+          message: Messages.errors.topology.noForm,
         });
       }
     });
@@ -99,9 +108,11 @@ export const getDBWizardSchema = (
   openApiValidationSchema?: z.ZodTypeAny,
   // Validates fields the static steps render from other schemas, e.g. the
   // monitoring entries' parameters.
-  stepsValidationSchema?: z.ZodTypeAny
+  stepsValidationSchema?: z.ZodTypeAny,
+  // The topologies the provider has a form for.
+  topologies: string[] = []
 ) => {
-  let combinedSchema: z.ZodTypeAny = basicInfoSchema(dbInstances);
+  let combinedSchema: z.ZodTypeAny = basicInfoSchema(dbInstances, topologies);
 
   [openApiValidationSchema, stepsValidationSchema].forEach((schema) => {
     if (!schema) {

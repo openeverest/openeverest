@@ -375,11 +375,20 @@ describe('ClusterOverview', () => {
       }
     });
 
-    it("does not offer another topology's form when the default has none", () => {
-      renderWith(BOTH, ['cluster'], { defaultTopology: 'replication' });
+    it.each([
+      { name: 'the default', options: { defaultTopology: 'replication' } },
+      { name: 'its own topology', options: { topology: 'replication' } },
+    ])(
+      "says why there are no settings when $name has no form, without another topology's",
+      ({ options }) => {
+        renderWith(BOTH, ['cluster'], options);
 
-      expect(screen.queryByText('Nodes')).not.toBeInTheDocument();
-      expect(editButton()).not.toBeInTheDocument();
-    });
+        expect(screen.getByTestId('no-settings-form-alert')).toHaveTextContent(
+          'no settings form for the replication topology'
+        );
+        expect(screen.queryByText('Nodes')).not.toBeInTheDocument();
+        expect(editButton()).not.toBeInTheDocument();
+      }
+    );
   });
 });

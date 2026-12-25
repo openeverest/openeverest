@@ -484,7 +484,8 @@ export const DatabasePage = () => {
   const validationSchema = useDbValidationSchema(
     dbInstancesList,
     engine.zodSchema,
-    monitoringStep.parametersSchema
+    monitoringStep.parametersSchema,
+    topologies
   ) as unknown as ZodType<DbWizardType>;
 
   useEffect(() => {

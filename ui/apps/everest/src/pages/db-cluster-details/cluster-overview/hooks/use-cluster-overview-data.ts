@@ -110,6 +110,11 @@ export const useClusterOverviewData = () => {
     };
   }, [provider, topologyType]);
 
+  const topologyWithoutForm =
+    provider && topologyType && !provider.spec?.uiSchema?.[topologyType]
+      ? topologyType
+      : undefined;
+
   // Schema-driven section cards
   const instanceAsRecord = instance as unknown as Record<string, unknown>;
 
@@ -164,6 +169,7 @@ export const useClusterOverviewData = () => {
     provider,
     sections,
     possibleTopologies: getPossibleTopologies(instance, provider),
+    topologyWithoutForm,
     backupsSupported,
     selectedTopology: instance?.spec?.topology?.type,
   };

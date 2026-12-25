@@ -14,18 +14,13 @@
 
 import type { Instance, Provider } from 'shared-types/api.types';
 
-// The topology a form for a new instance starts with, out of those that have
-// one. The provider's own default wins, since the topology can't be changed
-// once the instance is created.
+// The topology a new instance starts with. The provider's own default wins even
+// without a form: the topology can't be changed once the instance is created,
+// so another one is never picked in its place.
 export const getDefaultTopology = (
   provider: Provider | undefined,
   topologies: string[]
-): string => {
-  const declared = provider?.spec?.defaultTopology;
-  return declared && topologies.includes(declared)
-    ? declared
-    : (topologies[0] ?? '');
-};
+): string => provider?.spec?.defaultTopology || (topologies[0] ?? '');
 
 // The topology an existing instance runs, whether or not it has a form.
 // Undefined when neither the instance nor its provider says.

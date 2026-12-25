@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   QueryClient,
   QueryClientProvider,
@@ -121,16 +121,31 @@ describe("the wizard's topology", () => {
   it.each([
     { name: 'the declared default', declared: 'sharded', expected: 'sharded' },
     { name: 'the first one when none is declared', expected: 'replicaSet' },
-    {
-      name: 'the first one when the default has no form',
-      declared: 'standalone',
-      expected: 'replicaSet',
-    },
   ])('starts as $name', async ({ declared, expected }) => {
     const provider = makeProvider(declared);
     openWizard({ selectedDbProvider: provider }, provider);
 
     expect(await topologyInput()).toHaveValue(expected);
+  });
+
+  it('blocks a default without a form until the user picks another', async () => {
+    const provider = makeProvider('standalone');
+    openWizard({ selectedDbProvider: provider }, provider);
+
+    expect(await topologyInput()).toHaveValue('standalone');
+    expect(
+      await screen.findByText("This topology can't be set up here.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+
+    fireEvent.change(await topologyInput(), {
+      target: { value: 'replicaSet' },
+    });
+
+    expect(await screen.findByText(/Nodes/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled()
+    );
   });
 
   it('stays what the user picks over the default', async () => {
