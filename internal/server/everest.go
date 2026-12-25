@@ -364,7 +364,7 @@ func (e *EverestServer) registerRoutes() error {
 	apiGroup.Use(blocklistMW)
 
 	// After authentication and the blocklist, so the token is already verified.
-	apiGroup.Use(delegatedTokenMiddleware(e.l, e.pluginTokens, e.kubeConnector, basePath)) //nolint:contextcheck // the middleware uses the per-request context by design
+	apiGroup.Use(delegatedTokenMiddleware(e.l, e.pluginTokens, e.kubeConnector, basePath))
 
 	// Every RBAC check of a request answers from the policy pinned here, and
 	// every response from here on carries the caller's revision in it.

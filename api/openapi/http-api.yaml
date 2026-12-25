@@ -1302,7 +1302,9 @@ paths:
         A stream lasts no longer than the access token that opened it. When the token
         expires or is revoked, the stream sends an `error` event with code 401 and
         ends: stream again with a valid token and `since` set to the last cursor
-        received.
+        received. A stream opened with a plugin's token ends the same way within 30
+        seconds of its Plugin being disabled or removed, or declaring other
+        permissions.
 
         Like every response, a stream carries the caller's `Everest-Authz-Revision`
         header when it opens. The stream does not report later changes to it: read

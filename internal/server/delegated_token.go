@@ -70,29 +70,14 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 				l.Infow("plugin token refused on an endpoint it may not call", "type", kind, "path", c.Request().URL.Path)
 				return errPluginTokenNotEligible
 			}
-			switch kind {
-			case plugintoken.PrincipalTypeDelegated:
-				delegation, err := admitDelegatedToken(ctx, tokens, kc, claims)
-				switch {
-				case errors.Is(err, errDelegatedTokenRejected):
-					l.Infow("delegated user token rejected", "reason", err, "path", c.Request().URL.Path)
-					return errInvalidDelegatedToken
-				case err != nil:
-					l.Errorw("cannot admit delegated user token", "error", err)
-					return err
-				}
-				ctx = rbac.WithDelegation(ctx, delegation)
-			case plugintoken.PrincipalTypePlugin:
-				workload, err := admitWorkloadToken(ctx, kc, claims)
-				switch {
-				case errors.Is(err, errWorkloadTokenRejected):
-					l.Infow("plugin workload token rejected", "reason", err, "path", c.Request().URL.Path)
-					return errInvalidDelegatedToken
-				case err != nil:
-					l.Errorw("cannot admit plugin workload token", "error", err)
-					return err
-				}
-				ctx = rbac.WithWorkload(ctx, workload)
+			ctx, err = admitPluginToken(ctx, tokens, kc, kind, claims)
+			switch {
+			case isPluginTokenRejection(err):
+				l.Infow("plugin token rejected", "type", kind, "reason", err, "path", c.Request().URL.Path)
+				return errInvalidDelegatedToken
+			case err != nil:
+				l.Errorw("cannot admit plugin token", "type", kind, "error", err)
+				return err
 			}
 			c.SetRequest(c.Request().WithContext(ctx))
 			if _, err := rbac.GetUser(ctx); err != nil {
@@ -126,6 +111,34 @@ var (
 	errPluginTokenNotEligible = echo.NewHTTPError(http.StatusForbidden, "Plugin tokens may not call this endpoint")
 	errDelegatedTokenRejected = errors.New("delegated user token rejected")
 )
+
+// admitPluginToken checks a token of kind, a plugintoken principal type,
+// against its Plugin as it is now, and returns ctx with what the Plugin
+// declares for it. A user token, which has no kind, needs no admission. See
+// isPluginTokenRejection for the errors.
+func admitPluginToken(ctx context.Context, tokens *plugintoken.Service, kc kubernetes.KubernetesConnector, kind string, claims jwt.MapClaims) (context.Context, error) {
+	switch kind {
+	case plugintoken.PrincipalTypeDelegated:
+		delegation, err := admitDelegatedToken(ctx, tokens, kc, claims)
+		if err != nil {
+			return ctx, err
+		}
+		return rbac.WithDelegation(ctx, delegation), nil
+	case plugintoken.PrincipalTypePlugin:
+		workload, err := admitWorkloadToken(ctx, kc, claims)
+		if err != nil {
+			return ctx, err
+		}
+		return rbac.WithWorkload(ctx, workload), nil
+	}
+	return ctx, nil
+}
+
+// isPluginTokenRejection reports whether err says that a plugin token is not
+// valid, rather than that it could not be checked.
+func isPluginTokenRejection(err error) bool {
+	return errors.Is(err, errDelegatedTokenRejected) || errors.Is(err, errWorkloadTokenRejected)
+}
 
 // admitDelegatedToken verifies a delegated user token's live Plugin binding
 // and returns the groups and permissions the RBAC handler uses. A rejection
