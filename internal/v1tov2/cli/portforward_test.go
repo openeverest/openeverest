@@ -22,8 +22,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -77,18 +79,29 @@ func (k *kubelet) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close() //nolint:errcheck
-	// The error stream of a request comes first, then its data stream.
-	errStreams := make(map[string]httpstream.Stream)
+	// A request has an error stream and a data stream, which the client
+	// opens in that order but which come here in either, as each waits for
+	// its reply: a kubelet pairs them by the request's ID.
+	type pair struct{ errStream, data httpstream.Stream }
+	pairs := make(map[string]*pair)
 	for {
 		select {
 		case s := <-streams:
 			id := s.Headers().Get(corev1.PortForwardRequestIDHeader)
+			p := pairs[id]
+			if p == nil {
+				p = &pair{}
+				pairs[id] = p
+			}
 			switch s.Headers().Get(corev1.StreamType) {
 			case corev1.StreamTypeError:
-				errStreams[id] = s
+				p.errStream = s
 			case corev1.StreamTypeData:
-				go k.forward(errStreams[id], s)
-				delete(errStreams, id)
+				p.data = s
+			}
+			if p.errStream != nil && p.data != nil {
+				go k.forward(p.errStream, p.data)
+				delete(pairs, id)
 			}
 		case <-conn.CloseChan():
 			return
@@ -183,11 +196,13 @@ func TestPortForward(t *testing.T) {
 func TestPortForwardReportsThePodsRefusal(t *testing.T) {
 	t.Parallel()
 
-	closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	refusing := closed.Addr().String()
-	require.NoError(t, closed.Close())
-	apiServer := httptest.NewServer(&kubelet{dial: dialTo(t, refusing)})
+	// The Pod refuses the connection. A dial of a port just closed may not
+	// be refused: a parallel test's server may listen on it already.
+	refused := &net.OpError{
+		Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080},
+		Err: os.NewSyscallError("connect", syscall.ECONNREFUSED),
+	}
+	apiServer := httptest.NewServer(&kubelet{dial: func() (net.Conn, error) { return nil, refused }})
 	t.Cleanup(apiServer.Close)
 
 	reach := pmmReach{
@@ -197,12 +212,17 @@ func TestPortForwardReportsThePodsRefusal(t *testing.T) {
 		},
 		resolves: neverResolves,
 	}
-	_, err = reach.version(t.Context(), pmm.Server{URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: "placeholder"})
-	require.Error(t, err)
+	_, err := reach.version(t.Context(), pmm.Server{URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: "placeholder"})
+	require.ErrorIs(t, err, pmm.ErrNoAnswer)
+	// How the connection breaks, an EOF or a reset, and whether the
+	// port-forward also reports its copy failing, depend on when the
+	// port-forward closes it: before or after it reads the request, or
+	// even before the request is sent. Whichever, the error says why the
+	// Pod refused it.
 	assert.Regexp(t, `^through a port-forward to Pod pmm/pmm-0 port 8080, behind Service pmm/monitoring-service:80: `+
-		`GET http://monitoring-service\.pmm\.svc\.cluster\.local/v1/version: (EOF|read tcp [^;]+: read: connection reset by peer); `+
-		`the port-forward reported: an error occurred forwarding: error forwarding port 8080 to pod pmm-0, uid : `+
-		`dial tcp 127\.0\.0\.1:\d+: connect: connection refused; lost connection to pod$`, err.Error(),
+		`GET http://monitoring-service\.pmm\.svc\.cluster\.local/v1/version: [^;]+; `+
+		`the port-forward reported: (.+; )?an error occurred forwarding: error forwarding port 8080 to pod pmm-0, uid : `+
+		`dial tcp 127\.0\.0\.1:8080: connect: connection refused; (.+; )?lost connection to pod$`, err.Error(),
 	)
 }
 
