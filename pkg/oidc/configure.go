@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/types"
@@ -215,6 +216,25 @@ func ValidateClientID(clientID string) error {
 	}
 
 	return nil
+}
+
+// ParseScopes parses a comma-separated list of scopes, trimming whitespace
+// around each scope and skipping empty and duplicate entries. Scopes are sent
+// to the IdP verbatim, so "openid, email" must not yield " email".
+func ParseScopes(scopes string) []string {
+	result := []string{}
+	for scope := range strings.SplitSeq(scopes, ",") {
+		scope = strings.TrimSpace(scope)
+		if scope == "" {
+			continue
+		}
+
+		if !slices.Contains(result, scope) {
+			result = append(result, scope)
+		}
+	}
+
+	return result
 }
 
 // ValidateScopes checks if the provided scopes are valid.
