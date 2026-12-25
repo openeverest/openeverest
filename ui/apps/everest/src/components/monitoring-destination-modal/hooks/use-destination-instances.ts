@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useMonitoringBindingsForNamespaces } from 'hooks/api/monitoring-bindings';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
+import { useNamespaceOperationReviews } from 'hooks/api/self-access-reviews';
 import { groupInstancesByDestination } from 'utils/monitoring-destinations';
 
 // The Instances the user may read that send to the destination.
@@ -21,8 +21,13 @@ export const useDestinationInstances = (
   namespace: string,
   name: string
 ): string[] => {
-  const { canRead } = useNamespacePermissionsForResource('monitoring-bindings');
-  const readable = canRead.includes(namespace);
+  const { queryableNamespaces } = useNamespaceOperationReviews(
+    (cluster, candidateNamespace) => ({
+      operation: 'listMonitoringBindings',
+      params: { cluster, namespace: candidateNamespace },
+    })
+  );
+  const readable = queryableNamespaces.includes(namespace);
   const [bindings] = useMonitoringBindingsForNamespaces(
     readable ? [namespace] : []
   );

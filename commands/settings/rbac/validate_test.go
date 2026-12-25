@@ -36,9 +36,18 @@ func TestPrintValidation(t *testing.T) {
 	}{
 		{
 			name:      "valid",
-			policy:    "p, alice, instances, read, prod/*/*",
+			policy:    "p, alice, namespaces, read, prod/*\np, alice, instances, read, prod/*/*",
 			valid:     true,
 			wantLines: []string{"Valid"},
+		},
+		{
+			name:   "a namespace the subject may not read",
+			policy: "p, alice, instances, read, prod/dev/*",
+			valid:  true,
+			wantLines: []string{
+				"Line 'p, alice, instances, read, prod/dev/*': alice may not read namespace prod/dev (namespaces:read), so the UI does not show it to them",
+				"Valid",
+			},
 		},
 		{
 			name:   "invalid form",
@@ -60,7 +69,7 @@ func TestPrintValidation(t *testing.T) {
 		},
 		{
 			name:   "line that never matches",
-			policy: "p, alice, instances, read, prod/*/*\np, alice, instances, read, prod/-*/*",
+			policy: "p, alice, namespaces, read, prod/*\np, alice, instances, read, prod/*/*\np, alice, instances, read, prod/-*/*",
 			valid:  true,
 			wantLines: []string{
 				"Line 'p, alice, instances, read, prod/-*/*': no DNS-1123 name matches '-*'",
@@ -76,9 +85,9 @@ func TestPrintValidation(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "policy.csv")
 			require.NoError(t, os.WriteFile(path, []byte(tc.policy), 0o600))
 
-			dropped, err := rbac.ValidatePolicy(t.Context(), nil, path)
+			validation, err := rbac.ValidatePolicy(t.Context(), nil, path)
 			var out bytes.Buffer
-			assert.Equal(t, tc.valid, printValidation(&out, dropped, err))
+			assert.Equal(t, tc.valid, printValidation(&out, validation, err))
 			for _, line := range tc.wantLines {
 				assert.Contains(t, out.String(), line)
 			}

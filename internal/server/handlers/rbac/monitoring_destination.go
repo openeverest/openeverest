@@ -18,69 +18,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
-
-// ListMonitoringDestinations returns monitoring destinations filtered by RBAC permissions.
-func (h *rbacHandler) ListMonitoringDestinations(ctx context.Context, cluster, namespace string, params *api.ListMonitoringDestinationsParams) (*monitoringv1alpha1.MonitoringDestinationList, error) {
-	list, err := h.next.ListMonitoringDestinations(ctx, cluster, namespace, params)
-	if err != nil {
-		return hideUnknownCluster(ctx, h, fmt.Errorf("ListMonitoringDestinations failed: %w", err), &monitoringv1alpha1.MonitoringDestinationList{}, cluster, rbac.ActionRead, rbac.ResourceMonitoringDestinations)
-	}
-	filtered := make([]monitoringv1alpha1.MonitoringDestination, 0, len(list.Items))
-	for _, destination := range list.Items {
-		object := rbac.ClusterNamespacedObjectName(cluster, destination.GetNamespace(), destination.GetName())
-		if err := h.enforce(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, object); errors.Is(err, ErrInsufficientPermissions) {
-			continue
-		} else if err != nil {
-			return nil, fmt.Errorf("enforce failed: %w", err)
-		}
-		filtered = append(filtered, destination)
-	}
-	list.Items = filtered
-	return list, nil
-}
-
-// GetMonitoringDestination returns a monitoring destination, gated by RBAC.
-func (h *rbacHandler) GetMonitoringDestination(ctx context.Context, cluster, namespace, name string) (*monitoringv1alpha1.MonitoringDestination, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionRead, object); err != nil {
-		return nil, err
-	}
-	return h.next.GetMonitoringDestination(ctx, cluster, namespace, name)
-}
-
-// CreateMonitoringDestination creates a monitoring destination, gated by RBAC.
-// It also requires read on the class it references and use on every Secret it
-// references, whose contents are sent to or trusted for the destination.
-func (h *rbacHandler) CreateMonitoringDestination(ctx context.Context, cluster, namespace string, destination *monitoringv1alpha1.MonitoringDestination) (*monitoringv1alpha1.MonitoringDestination, error) {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, destination.GetName())
-	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionCreate, object); err != nil {
-		return nil, err
-	}
-	var denied denials
-	class := rbac.ClusterObjectName(cluster, destination.Spec.ClassRef.Name)
-	if err := denied.add(h.requireRef(ctx, "spec.classRef.name", rbac.ResourceMonitoringClasses, rbac.ActionRead, class)); err != nil {
-		return nil, err
-	}
-	refs := secretRefs(destination.Spec.Authentication, destination.Spec.TLS)
-	if err := denied.add(h.enforceUseSecrets(ctx, cluster, namespace, refs, refs)); err != nil {
-		return nil, err
-	}
-	if err := denied.err(); err != nil {
-		return nil, err
-	}
-	return h.next.CreateMonitoringDestination(ctx, cluster, namespace, destination)
-}
 
 // UpdateMonitoringDestination updates a monitoring destination, gated by RBAC.
 // It also requires read on the class it references and, when the update
@@ -94,8 +39,7 @@ func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, 
 		return nil, err
 	}
 	var denied denials
-	class := rbac.ClusterObjectName(cluster, destination.Spec.ClassRef.Name)
-	if err := denied.add(h.requireRef(ctx, "spec.classRef.name", rbac.ResourceMonitoringClasses, rbac.ActionRead, class)); err != nil {
+	if err := denied.add(h.monitoringClassReadable(ctx, cluster, namespace, destination)); err != nil {
 		return nil, err
 	}
 	stored, err := h.next.GetMonitoringDestination(ctx, cluster, namespace, name)
@@ -118,6 +62,14 @@ func (h *rbacHandler) UpdateMonitoringDestination(ctx context.Context, cluster, 
 		return nil, err
 	}
 	return h.next.UpdateMonitoringDestination(ctx, cluster, namespace, name, destination)
+}
+
+// monitoringClassReadable is a hook of createMonitoringDestination and
+// updateMonitoringDestination: the caller must read the class the
+// destination references.
+func (h *rbacHandler) monitoringClassReadable(ctx context.Context, cluster, _ string, destination *monitoringv1alpha1.MonitoringDestination) error {
+	class := rbac.ClusterObjectName(cluster, destination.Spec.ClassRef.Name)
+	return h.requireRef(ctx, "spec.classRef.name", rbac.ResourceMonitoringClasses, rbac.ActionRead, class)
 }
 
 // secretRef is a Secret a spec names, and the path of the field naming it.
@@ -183,13 +135,4 @@ func jsonDocument(v any) (any, error) {
 		return nil, err
 	}
 	return document, nil
-}
-
-// DeleteMonitoringDestination deletes a monitoring destination, gated by RBAC.
-func (h *rbacHandler) DeleteMonitoringDestination(ctx context.Context, cluster, namespace, name string) error {
-	object := rbac.ClusterNamespacedObjectName(cluster, namespace, name)
-	if err := h.require(ctx, rbac.ResourceMonitoringDestinations, rbac.ActionDelete, object); err != nil {
-		return err
-	}
-	return h.next.DeleteMonitoringDestination(ctx, cluster, namespace, name)
 }

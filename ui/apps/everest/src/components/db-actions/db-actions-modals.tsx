@@ -78,7 +78,7 @@ export const DbActionsModals = ({
           selectedId={dbInstance.metadata?.name || ''}
           handleConfirm={({ dataCheckbox: keepBackupStorageData }) =>
             handleConfirmDelete(keepBackupStorageData, () =>
-              handleCloseDeleteDialog('/databases')
+              handleCloseDeleteDialog('/instances')
             )
           }
           alertMessage={Messages.deleteModal.alertMessage}

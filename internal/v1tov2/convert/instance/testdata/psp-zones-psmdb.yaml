@@ -1,0 +1,24 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: PodSchedulingPolicy
+metadata:
+  name: zones-psmdb
+spec:
+  engineType: psmdb
+  affinityConfig:
+    psmdb:
+      engine:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: mongod
+                app.kubernetes.io/instance: mongo-shard
+            topologyKey: topology.kubernetes.io/zone
+      configServer:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: cfg
+                app.kubernetes.io/instance: mongo-shard
+            topologyKey: topology.kubernetes.io/zone

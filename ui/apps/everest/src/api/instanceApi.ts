@@ -19,6 +19,7 @@ import {
   GetInstances,
   Instance,
   InstanceConnectionDetails,
+  InstanceMergePatch,
 } from 'shared-types/api.types';
 import { api } from './api';
 
@@ -27,7 +28,8 @@ export const createDbInstanceFn = async (
   instanceName: string,
   namespace: string,
   data: CreateDbInstancePayload['spec'],
-  annotations?: Record<string, string>
+  annotations?: Record<string, string>,
+  config?: AxiosRequestConfig
 ) => {
   const payload: CreateDbInstancePayload = {
     apiVersion: 'core.openeverest.io/v1alpha1',
@@ -44,7 +46,8 @@ export const createDbInstanceFn = async (
   };
   const response = await api.post(
     `clusters/${clusterName}/namespaces/${namespace}/instances`,
-    payload
+    payload,
+    config
   );
 
   return response.data;
@@ -95,6 +98,22 @@ export const updateDbInstanceFn = async (
     `clusters/${clusterName}/namespaces/${namespace}/instances/${instanceName}`,
     data,
     config
+  );
+  return response.data;
+};
+
+// Sets only the fields in the patch and keeps the rest of the stored
+// Instance, so it never races an edit of another field.
+export const patchDbInstanceFn = async (
+  clusterName: string,
+  namespace: string,
+  instanceName: string,
+  patch: InstanceMergePatch
+) => {
+  const response = await api.patch<Instance>(
+    `clusters/${clusterName}/namespaces/${namespace}/instances/${instanceName}`,
+    patch,
+    { headers: { 'Content-Type': 'application/merge-patch+json' } }
   );
   return response.data;
 };

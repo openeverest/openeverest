@@ -451,7 +451,7 @@ func TestWorkloadCeilingGrants(t *testing.T) {
 		perm(ActionRead, ResourceSecrets),
 	)
 
-	got, err := a.Grants(t.Context(), user)
+	got, err := a.snapshot(t.Context()).grants(user)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []Grant{
 		{Holder: testWorkloadSubject, Resource: ResourceInstances, Action: ActionRead, Object: "main/*/*"},
@@ -463,7 +463,7 @@ func TestWorkloadCeilingGrants(t *testing.T) {
 		got,
 	)
 
-	got, err = a.Grants(t.Context(), User{Subject: testWorkloadSubject, Kind: PrincipalWorkload})
+	got, err = a.snapshot(t.Context()).grants(User{Subject: testWorkloadSubject, Kind: PrincipalWorkload})
 	require.NoError(t, err)
 	assert.Empty(t, got, "a workload principal without its workload holds nothing")
 }

@@ -1,0 +1,19 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: BackupStorage
+metadata:
+  creationTimestamp: "2026-12-01T11:18:27Z"
+  finalizers:
+  - everest.percona.com/in-use-protection
+  generation: 1
+  name: azure
+  namespace: everest
+  resourceVersion: "2850"
+  uid: 3e5f7a9b-1c3d-4e5f-8a0b-2c4d6e8f0a1b
+spec:
+  bucket: everest-backups
+  credentialsSecretName: azure
+  type: azure
+  verifyTLS: true
+status:
+  inUse: true
+  lastObservedGeneration: 1

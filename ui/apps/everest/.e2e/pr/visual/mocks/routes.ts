@@ -49,7 +49,6 @@ import {
   mockAuthTokenResponse,
   mockVersion,
   mockSettings,
-  mockPermissions,
   mockPlugins,
 } from './platform.data';
 
@@ -197,10 +196,6 @@ export const mockVersionRoute = (page: Page) =>
 export const mockSettingsRoute = (page: Page) =>
   page.route(/\/settings$/, (route) => route.fulfill(json(mockSettings)));
 
-// GET /v1/permissions (RBAC disabled)
-export const mockPermissionsRoute = (page: Page) =>
-  page.route(/\/permissions$/, (route) => route.fulfill(json(mockPermissions)));
-
 // GET /v1/clusters/{cluster}/plugins (may carry a query string)
 export const mockPluginsRoute = (page: Page) =>
   page.route(/\/plugins(\?|$)/, (route) => route.fulfill(json(mockPlugins)));
@@ -209,7 +204,6 @@ export const mockPluginsRoute = (page: Page) =>
 export const installPlatformMocks = async (page: Page) => {
   await mockVersionRoute(page);
   await mockSettingsRoute(page);
-  await mockPermissionsRoute(page);
   await mockPluginsRoute(page);
 };
 

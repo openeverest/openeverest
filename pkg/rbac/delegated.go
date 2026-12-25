@@ -17,6 +17,7 @@ package rbac
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
@@ -76,6 +77,27 @@ func ActorNarrow(declared []plugintoken.Permission, resource, action string) [][
 		}
 		out = append(out, [2]string{p.Resource, p.Verb})
 	}
+	return out
+}
+
+// narrowRules narrows rules to what a delegated token's acting plugin
+// declared: each rule's resource and action, which may be globs, become
+// the declared pairs they match, its object and holder stay. It returns
+// the rules each once, in canonical order.
+func narrowRules(rules []Grant, declared []plugintoken.Permission) []Grant {
+	var out []Grant
+	seen := make(map[Grant]struct{})
+	for _, r := range rules {
+		for _, ra := range ActorNarrow(declared, r.Resource, r.Action) {
+			g := Grant{Holder: r.Holder, Resource: ra[0], Action: ra[1], Object: r.Object}
+			if _, ok := seen[g]; ok {
+				continue
+			}
+			seen[g] = struct{}{}
+			out = append(out, g)
+		}
+	}
+	slices.SortFunc(out, compareGrants)
 	return out
 }
 

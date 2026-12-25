@@ -26,25 +26,267 @@ vi.mock('axios', () => ({
 const {
   refreshSession,
   renewSession,
+  beginAuthorizationSession,
+  getAuthorizationLifecycleVersion,
+  commitAccessToken,
+  commitSsoAccessToken,
   setSsoTokenRefresher,
-  setAccessToken,
   getAccessToken,
   clearAccessToken,
+  clearAuthorizationSession,
+  getAuthorizationSessionGeneration,
+  subscribeAuthorizationSession,
+  subscribeAuthorizationCredential,
 } = await import('./session-token');
 
+const jwt = (claims: Record<string, unknown>) =>
+  `${btoa(JSON.stringify({ alg: 'none' }))}.${btoa(
+    JSON.stringify(claims)
+  )}.signature`;
+
+const setAccessToken = (token: string, expiresInSeconds: number) => {
+  commitAccessToken(
+    token,
+    expiresInSeconds,
+    getAuthorizationLifecycleVersion()
+  );
+};
+
+const setSsoAccessToken = (token: string) => {
+  commitSsoAccessToken(token, getAuthorizationLifecycleVersion());
+};
+
 describe('session-token', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     mockPost.mockReset();
-    clearAccessToken();
+    await clearAuthorizationSession();
+    beginAuthorizationSession();
     setSsoTokenRefresher(null);
-    localStorage.clear();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
+  describe('authorization session generation', () => {
+    it('notifies on identity changes but not credential-only rotation', () => {
+      const listener = vi.fn();
+      const unsubscribe = subscribeAuthorizationSession(listener);
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 100, jti: 'a' }),
+        900
+      );
+      const first = getAuthorizationSessionGeneration();
+      listener.mockClear();
+
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 200, jti: 'b' }),
+        900
+      );
+      expect(listener).not.toHaveBeenCalled();
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+
+      clearAccessToken();
+      expect(listener).toHaveBeenLastCalledWith(first + 1);
+      unsubscribe();
+    });
+
+    it('stays stable when only credential claims rotate', () => {
+      const credentialListener = vi.fn();
+      const unsubscribe = subscribeAuthorizationCredential(credentialListener);
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 100, jti: 'a' }),
+        900
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setAccessToken(
+        jwt({ iss: 'everest', sub: 'alice:login', exp: 200, jti: 'b' }),
+        900
+      );
+
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+      expect(credentialListener).toHaveBeenCalledTimes(2);
+      unsubscribe();
+    });
+
+    it('normalizes SSO groups while detecting effective identity changes', () => {
+      setAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators', 'auditors', 'operators'],
+        }),
+        900
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['auditors', 'operators'],
+        }),
+        900
+      );
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+
+      setAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators', 'admins'],
+        }),
+        900
+      );
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
+
+    it('changes generation for an explicit same-subject logout and login', () => {
+      const token = jwt({ iss: 'everest', sub: 'alice:login' });
+      setAccessToken(token, 900);
+      const first = getAuthorizationSessionGeneration();
+
+      clearAccessToken();
+      setAccessToken(token, 900);
+
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
+
+    it('keeps generation stable when an SSO credential rotates', () => {
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators'],
+          exp: 100,
+          jti: 'a',
+        })
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators'],
+          exp: 200,
+          jti: 'b',
+        })
+      );
+
+      expect(getAuthorizationSessionGeneration()).toBe(first);
+    });
+
+    it('changes generation after an explicit SSO logout and login', () => {
+      const token = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+      });
+      setSsoAccessToken(token);
+      const first = getAuthorizationSessionGeneration();
+
+      clearAuthorizationSession();
+      setSsoAccessToken(token);
+
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
+
+    it('detects an SSO identity change written through the session boundary', () => {
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators'],
+        })
+      );
+      const first = getAuthorizationSessionGeneration();
+
+      setSsoAccessToken(
+        jwt({
+          iss: 'everest',
+          oidc_issuer: 'https://idp.example.com',
+          sub: 'alice',
+          groups: ['operators', 'admins'],
+        })
+      );
+
+      expect(getAuthorizationSessionGeneration()).not.toBe(first);
+    });
+  });
+
   describe('refreshSession — single-flight', () => {
+    it('aborts and drains an internal refresh when the session ends', async () => {
+      let signal: AbortSignal | undefined;
+      mockPost.mockImplementationOnce(
+        (_url: string, _body: unknown, config: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            signal = config.signal;
+            signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'));
+            });
+          })
+      );
+
+      const refresh = refreshSession();
+      await clearAuthorizationSession();
+
+      expect(signal?.aborted).toBe(true);
+      await expect(refresh).resolves.toBeNull();
+    });
+
+    it('does not commit a refresh completed after the session ended', async () => {
+      let finishRefresh: ((value: unknown) => void) | undefined;
+      mockPost.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRefresh = resolve;
+          })
+      );
+
+      const refresh = refreshSession();
+      const endedSession = clearAuthorizationSession();
+      finishRefresh?.({
+        data: {
+          access_token: 'stale-token',
+          token_type: 'Bearer',
+          expires_in: 900,
+        },
+      });
+      await endedSession;
+
+      await expect(refresh).resolves.toBeNull();
+      expect(getAccessToken()).toBeNull();
+    });
+
+    it('does not let an old refresh failure clear a newer login', async () => {
+      let failRefresh: ((error: Error) => void) | undefined;
+      mockPost.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject;
+          })
+      );
+
+      const refresh = refreshSession();
+      const endedSession = clearAuthorizationSession();
+      beginAuthorizationSession();
+      setAccessToken('new-session-token', 900);
+      failRefresh?.(new Error('old refresh failed'));
+      await endedSession;
+
+      await expect(refresh).resolves.toBeNull();
+      expect(getAccessToken()).toBe('new-session-token');
+    });
+
     it('deduplicates concurrent calls into a single network request', async () => {
       mockPost.mockResolvedValueOnce({
         data: {
@@ -156,14 +398,55 @@ describe('session-token', () => {
     });
 
     it('reuses an SSO token that already replaced the rejected one', async () => {
-      localStorage.setItem('everestToken', 'renewed-by-other-tab');
+      const oldToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+      });
+      const newToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+        jti: 'rotated',
+      });
+      localStorage.setItem('everestToken', newToken);
       const ssoRefresher = vi.fn();
       setSsoTokenRefresher(ssoRefresher);
 
-      await expect(renewSession('expired-sso-token')).resolves.toBe(
-        'renewed-by-other-tab'
-      );
+      await expect(renewSession(oldToken)).resolves.toBe(newToken);
       expect(ssoRefresher).not.toHaveBeenCalled();
+    });
+
+    it('does not reuse a token from a different authorization identity', async () => {
+      const oldToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'alice',
+        groups: ['operators'],
+      });
+      const newToken = jwt({
+        iss: 'everest',
+        oidc_issuer: 'https://idp.example.com',
+        sub: 'bob',
+        groups: ['operators'],
+      });
+      localStorage.setItem('everestToken', newToken);
+      const ssoRefresher = vi.fn();
+      setSsoTokenRefresher(ssoRefresher);
+
+      await expect(renewSession(oldToken)).resolves.toBeNull();
+      expect(ssoRefresher).not.toHaveBeenCalled();
+    });
+
+    it('rejects an SSO token committed after session invalidation', () => {
+      const lifecycleVersion = getAuthorizationLifecycleVersion();
+
+      void clearAuthorizationSession();
+
+      expect(commitSsoAccessToken('late-token', lifecycleVersion)).toBe(false);
+      expect(localStorage.getItem('everestToken')).toBeNull();
     });
   });
 });

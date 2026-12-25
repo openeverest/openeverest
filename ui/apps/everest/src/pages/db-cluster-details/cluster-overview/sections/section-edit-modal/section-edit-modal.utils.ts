@@ -20,6 +20,8 @@ import {
   FieldOverrides,
 } from 'components/ui-generator/utils/field-overrides';
 import { getByPath } from 'components/ui-generator/utils/object-path/object-path';
+import { getComponentTargetPaths } from 'components/ui-generator/utils/preprocess/normalized-component';
+import { walkLeafComponents } from 'components/ui-generator/utils/schema-walker';
 
 const STORAGE_SIZE_PATH = 'spec.components.engine.storage.size';
 const STORAGE_CLASS_PATH = 'spec.components.engine.storage.storageClass';
@@ -68,4 +70,28 @@ const buildStorageSizeOverrides = (
       tooltip: DISABLED_DISK_TOOLTIP,
     },
   };
+};
+
+const isSameOrInside = (path: string, parent: string) =>
+  path === parent || path.startsWith(`${parent}.`);
+
+// A path may stand for a part of what a field writes, or for an object that
+// holds the values of several fields.
+export const getFieldLabels = (
+  section: Section | undefined,
+  paths: string[]
+): string[] => {
+  const labels = new Set<string>();
+  walkLeafComponents(section?.components ?? {}, ({ component }) => {
+    const label = component.fieldParams?.label;
+    const isAffected = getComponentTargetPaths(component).some((target) =>
+      paths.some(
+        (path) => isSameOrInside(path, target) || isSameOrInside(target, path)
+      )
+    );
+    if (label && isAffected) {
+      labels.add(label);
+    }
+  });
+  return [...labels];
 };

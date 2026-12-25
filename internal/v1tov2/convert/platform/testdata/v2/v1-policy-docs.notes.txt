@@ -1,0 +1,38 @@
+dropped: line 11: v1's update on database-engines upgraded an engine's operator in a namespace; v2 has no such action, and its providers are cluster-wide and installed with Helm, so only read is kept
+dropped: line 16: not added "p, role:namespaceAadmin, secrets, create, main/namespace-a/*", "p, role:namespaceAadmin, secrets, update, main/namespace-a/*", "p, role:namespaceAadmin, secrets, delete, main/namespace-a/*": on a wildcard object they would cover every labelled Secret it matches, monitoring credentials and CA bundles included, so only read and use are added; grant the Secrets this subject must create, update or delete by hand
+dropped: line 17: not added "p, role:namespaceAadmin, secrets, create, main/namespace-a/*", "p, role:namespaceAadmin, secrets, update, main/namespace-a/*", "p, role:namespaceAadmin, secrets, delete, main/namespace-a/*": on a wildcard object they would cover every labelled Secret it matches, monitoring credentials and CA bundles included, so only read and use are added; grant the Secrets this subject must create, update or delete by hand
+dropped: line 18: v2 has no load balancer configs; kept as a comment
+dropped: line 19: v2 has no pod scheduling policies; kept as a comment
+dropped: line 29: v2 has no load balancer configs; kept as a comment
+dropped: line 30: v2 has no pod scheduling policies; kept as a comment
+dropped: line 41: v2 has no load balancer configs; kept as a comment
+dropped: line 42: v2 has no pod scheduling policies; kept as a comment
+dropped: line 87: v2 has no pod scheduling policies; kept as a comment
+dropped: line 90: v2 has no pod scheduling policies; kept as a comment
+dropped: line 91: v2 has no pod scheduling policies; kept as a comment
+dropped: line 100: v2 has no data importers; kept as a comment
+dropped: line 101: v2 has no data import jobs; kept as a comment
+changed: line 11: providers aren't namespaced in v2, so the rule covers them whatever the namespace
+changed: line 12: every action became create, read, update, delete, read-events: on instances, v2's '*' also allows read-connection, which v1 granted on database-cluster-credentials
+changed: line 12: added "p, role:namespaceAadmin, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 12: added "p, role:namespaceAadmin, backup-classes, read, main/*": v2 checks it when an instance's backups name a backup class, which v1 didn't have
+changed: line 16: added "p, role:namespaceAadmin, backup-storage-classes, read, main/*": v2 checks it when a backup storage names its class, which v1 didn't have
+changed: line 16: added "p, role:namespaceAadmin, secrets, read, main/namespace-a/*", "p, role:namespaceAadmin, secrets, use, main/namespace-a/*": v2 keeps a backup storage's credentials in a Secret the client writes and the backup storage references, where v1 took them inline; on a wildcard object only read and use, which cover every labelled Secret it matches
+changed: line 17: added "p, role:namespaceAadmin, monitoring-classes, read, main/*": v2 checks it when a monitoring destination names its class, which v1 didn't have
+changed: line 47: every action became create, read, update, delete, read-events: on instances, v2's '*' also allows read-connection, which v1 granted on database-cluster-credentials
+changed: line 47: added "p, role:dbadmin, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 47: added "p, role:dbadmin, backup-classes, read, main/*": v2 checks it when an instance's backups name a backup class, which v1 didn't have
+changed: line 56: providers aren't namespaced in v2, so the rule covers them whatever the namespace
+changed: line 57: every action became create, read, update, delete, read-events: on instances, v2's '*' also allows read-connection, which v1 granted on database-cluster-credentials
+changed: line 57: added "p, role:dbadminDatabaseA, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 57: added "p, role:dbadminDatabaseA, backup-classes, read, main/*": v2 checks it when an instance's backups name a backup class, which v1 didn't have
+changed: line 67: providers aren't namespaced in v2, so the rule covers them whatever the namespace
+changed: line 73: added "p, role:exampleA, backup-classes, read, main/*": v2 checks it when a backup names a backup class, which v1 didn't have
+changed: line 74: added "p, role:exampleA, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 81: providers aren't namespaced in v2, so the rule covers them whatever the namespace
+changed: line 83: added "p, role:team-dev, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 83: added "p, role:team-dev, backup-classes, read, main/*": v2 checks it when an instance's backups name a backup class, which v1 didn't have
+changed: line 95: providers aren't namespaced in v2, so the rule covers them whatever the namespace
+changed: line 96: every action became create, read, update, delete, read-events: on instances, v2's '*' also allows read-connection, which v1 granted on database-cluster-credentials
+changed: line 96: added "p, role:importer, storage-classes, read, main/*": v2 checks it when an instance names a storage class, which v1 didn't check
+changed: line 96: added "p, role:importer, backup-classes, read, main/*": v2 checks it when an instance's backups name a backup class, which v1 didn't have

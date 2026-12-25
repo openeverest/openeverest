@@ -47,7 +47,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { Instance } from 'shared-types/api.types';
 import { removeUnusedStorages } from '../backups.utils';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useCanRestore } from 'hooks/api/restores/useCanRestore';
 import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateClusterFromBackup';
 
@@ -63,11 +63,6 @@ export const BackupsList = () => {
 
   const { instance, setOpenOnDemandModal, setOpenScheduleModal, setMode } =
     useContext(ScheduleModalContext);
-
-  const { canDelete } = useRBACPermissions(
-    'backups',
-    `${namespace}/${instanceName}`
-  );
 
   const hasSchedules = !!instance.spec?.backup?.storages?.some(
     (storage) => !!storage.schedules?.length
@@ -89,6 +84,25 @@ export const BackupsList = () => {
     {
       refetchInterval: 10 * 1000,
     }
+  );
+  const deleteReviews = useOperationReviews(
+    backups.map((backup) => ({
+      operation: 'deleteBackup',
+      params: {
+        cluster: clusterName,
+        namespace,
+        backup: backup.metadata?.name,
+        instance: instanceName,
+        storage: backup.spec?.storageRef?.name,
+      },
+    }))
+  );
+  const canDelete = new Set(
+    backups.flatMap((backup, index) =>
+      deleteReviews[index]?.isAllowed && backup.metadata?.name
+        ? [backup.metadata.name]
+        : []
+    )
   );
 
   const { mutate: deleteBackupMutate, isPending: deletingBackup } =
@@ -158,25 +172,23 @@ export const BackupsList = () => {
           const remainingBackups = backups.filter(
             (b) => b.metadata?.name !== selectedBackup
           );
-          const existingStorages = instance.spec?.backup?.storages ?? [];
+          const backupSpec = instance.spec?.backup;
+          const existingStorages = backupSpec?.storages ?? [];
           const remainingStorages = removeUnusedStorages(
             existingStorages,
             remainingBackups
           );
-          if (remainingStorages.length < existingStorages.length) {
+          if (
+            backupSpec &&
+            remainingStorages.length < existingStorages.length
+          ) {
             const updatedInstance: Instance = {
               ...instance,
               spec: {
                 ...instance.spec,
                 backup:
-                  remainingStorages.length > 0
-                    ? {
-                        classRef: instance.spec?.backup?.classRef ?? {
-                          name: '',
-                        },
-                        enabled: instance.spec?.backup?.enabled ?? true,
-                        storages: remainingStorages,
-                      }
+                  remainingStorages.length > 0 || backupSpec.volumeSnapshot
+                    ? { ...backupSpec, storages: remainingStorages }
                     : undefined,
               },
             };
@@ -298,7 +310,7 @@ export const BackupsList = () => {
               permissions: {
                 canRestore,
                 canCreateNewDb: canCreateClusterFromBackup,
-                canDelete,
+                canDelete: canDelete.has(row.original.metadata?.name ?? ''),
               },
               isDeleting:
                 deletingBackup &&

@@ -153,7 +153,8 @@ components:
             parameters:
               description: |-
                 Parameters is the backup-time structured configuration validated
-                against the BackupClass's .spec.parametersSchema.
+                against the BackupClass's .spec.parametersSchema. It is not used for
+                volume snapshot backups.
               type: object
               x-kubernetes-preserve-unknown-fields: true
             scheduleName:
@@ -169,7 +170,9 @@ components:
                 StorageRef references a BackupStorage in the same namespace that
                 defines where the backup data is written. For ProviderManaged classes
                 the referenced storage must already be registered on the Instance via
-                .spec.backup.storages so the engine can write to it.
+                .spec.backup.storages so the engine can write to it. Exactly one of
+                storageRef and volumeSnapshot is set; External backups always set
+                storageRef.
               properties:
                 name:
                   description: Name of the referenced object.
@@ -181,15 +184,28 @@ components:
               - name
               type: object
               x-kubernetes-map-type: atomic
+            volumeSnapshot:
+              description: |-
+                VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                VolumeSnapshots of the Instance's volumes rather than written to a
+                BackupStorage. The BackupClass must support volume snapshots
+                (spec.volumeSnapshot), and the snapshots are taken as configured in
+                the Instance's spec.backup.volumeSnapshot.
+              type: object
           required:
           - classRef
           - origin
-          - storageRef
           type: object
           x-kubernetes-validations:
           - message: deletionPolicy Delete is not allowed when origin.type is External;
               use Retain
             rule: self.origin.type != 'External' || self.deletionPolicy != 'Delete'
+          - message: exactly one of storageRef or volumeSnapshot is required
+            rule: has(self.storageRef) != has(self.volumeSnapshot)
+          - message: storageRef is required when origin.type is External
+            rule: self.origin.type != 'External' || has(self.storageRef)
+          - message: parameters are not allowed with volumeSnapshot
+            rule: '!has(self.volumeSnapshot) || !has(self.parameters)'
         status:
           description: BackupStatus defines the observed state of Backup.
           properties:
@@ -390,7 +406,8 @@ components:
                 BackupStorageClasses lists the BackupStorageClasses the class's executor
                 can write to, each with the authentication modes it supports. A
                 BackupStorage is usable with the class only when both its class and
-                its authentication mode are listed.
+                its authentication mode are listed. Optional for a class that takes
+                only volume snapshots; a class needs this, volumeSnapshot, or both.
               items:
                 description: |-
                   BackupStorageClassSupport is a BackupStorageClass a BackupClass can write
@@ -457,7 +474,6 @@ components:
                 - name
                 type: object
               maxItems: 16
-              minItems: 1
               type: array
               x-kubernetes-list-map-keys:
               - name
@@ -610,8 +626,27 @@ components:
                 (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
               type: object
               x-kubernetes-preserve-unknown-fields: true
+            volumeSnapshot:
+              description: |-
+                VolumeSnapshot, when set, means the class's executor can back up an
+                Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+                copied anywhere: the storage system keeps them next to the volumes. An
+                Instance enables them under spec.backup.volumeSnapshot, and a Backup
+                asks for one with spec.volumeSnapshot instead of spec.storageRef.
+              properties:
+                className:
+                  default: None
+                  description: |-
+                    ClassName is whether an Instance can choose the VolumeSnapshotClass
+                    with spec.backup.volumeSnapshot.className. None means the executor
+                    always uses the default VolumeSnapshotClass of each volume's CSI
+                    driver.
+                  enum:
+                  - Supported
+                  - None
+                  type: string
+              type: object
           required:
-          - backupStorageClasses
           - executionMode
           type: object
           x-kubernetes-validations:
@@ -619,6 +654,20 @@ components:
             rule: self.executionMode != 'ProviderManaged' || has(self.providerManaged)
           - message: spec.providerManaged is only allowed when executionMode is ProviderManaged
             rule: '!has(self.providerManaged) || self.executionMode == ''ProviderManaged'''
+          - message: 'spec.backupStorageClasses or spec.volumeSnapshot is required:
+              a class keeps its backups in a BackupStorage, as volume snapshots, or
+              both'
+            rule: (has(self.backupStorageClasses) && size(self.backupStorageClasses)
+              > 0) || has(self.volumeSnapshot)
+          - message: 'spec.supportsImport requires spec.backupStorageClasses: backups
+              are imported from a BackupStorage'
+            rule: '!has(self.supportsImport) || !self.supportsImport || (has(self.backupStorageClasses)
+              && size(self.backupStorageClasses) > 0)'
+          - message: 'spec.providerManaged.supportsPITR requires spec.backupStorageClasses:
+              PITR is configured on spec.backup.storages[] of an Instance'
+            rule: '!has(self.providerManaged) || !has(self.providerManaged.supportsPITR)
+              || !self.providerManaged.supportsPITR || (has(self.backupStorageClasses)
+              && size(self.backupStorageClasses) > 0)'
         status:
           default:
             conditions:
@@ -1661,8 +1710,8 @@ components:
                               description: |-
                                 Name uniquely identifies the schedule. The provider uses it as the
                                 schedule key on the engine and as the value of Backup.spec.scheduleName
-                                on mirrored Backup CRs. Names must be unique across all storages on
-                                the Instance.
+                                on mirrored Backup CRs. Names must be unique across all storages and
+                                the volume snapshot schedules of the Instance.
                               maxLength: 63
                               minLength: 1
                               type: string
@@ -1751,6 +1800,104 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot enables volume snapshot backups, which keep the backup
+                    as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                    to a BackupStorage. The BackupClass must support them
+                    (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                    snapshot configuration as it was and reports why on BackupConfigured
+                    and status.backup.volumeSnapshot.
+                  properties:
+                    className:
+                      description: |-
+                        ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                        Empty means the default VolumeSnapshotClass of each volume's CSI
+                        driver. Setting it requires a BackupClass whose
+                        spec.volumeSnapshot.className is Supported.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    schedules:
+                      description: |-
+                        Schedules registers recurring volume snapshot backups. Schedule names
+                        must be unique across these and the schedules of all storages.
+                      items:
+                        description: |-
+                          InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+                          backup task on the engine.
+                        properties:
+                          cron:
+                            description: |-
+                              Cron is a standard 5-field cron expression. The provider may reject
+                              expressions the engine does not support.
+                            minLength: 1
+                            type: string
+                          enabled:
+                            description: |-
+                              Enabled toggles the schedule. A disabled schedule is removed from
+                              the engine without losing its definition on the Instance.
+                            type: boolean
+                          name:
+                            description: |-
+                              Name uniquely identifies the schedule. Names must be unique across all
+                              storages and the volume snapshot schedules of the Instance.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          retention:
+                            description: |-
+                              Retention configures count-based or time-based backup retention for
+                              this schedule. Unset keeps all backups.
+                            properties:
+                              count:
+                                description: |-
+                                  Count is the number of recent backups to keep when Type is count.
+                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Omit Retention on the schedule to keep all backups.
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              duration:
+                                description: |-
+                                  Duration is the recovery window when Type is time, in the form
+                                  <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                pattern: ^[1-9][0-9]*[dwm]$
+                                type: string
+                              type:
+                                default: count
+                                description: Type selects count-based or time-based
+                                  retention.
+                                enum:
+                                - count
+                                - time
+                                type: string
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: count is required when retention type is count
+                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: duration is only allowed when retention type
+                                is time
+                              rule: 'self.type == ''count'' ? !has(self.duration)
+                                : true'
+                            - message: count is only allowed when retention type is
+                                count
+                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                            - message: duration is required when retention type is
+                                time
+                              rule: 'self.type == ''time'' ? has(self.duration) :
+                                true'
+                        required:
+                        - cron
+                        - enabled
+                        - name
+                        type: object
+                      maxItems: 10
+                      type: array
+                  type: object
               required:
               - classRef
               - enabled
@@ -1765,6 +1912,12 @@ components:
                   && s2.schedules.exists(sch2, sch2.name == sch1.name)).size() <=
                   1 && s1.schedules.filter(sch2, sch2.name == sch1.name).size() ==
                   1))'
+              - message: schedule names must be unique across volumeSnapshot.schedules
+                  and all storages
+                rule: '!has(self.volumeSnapshot) || !has(self.volumeSnapshot.schedules)
+                  || self.volumeSnapshot.schedules.all(sch1, self.volumeSnapshot.schedules.filter(sch2,
+                  sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s,
+                  has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
                 properties:
@@ -3087,7 +3240,8 @@ components:
                 must be in the same namespace, in Succeeded state, and its BackupClass
                 must be executed by the Instance's provider. Instance must
                 also have backup enabled and include a storage entry that matches the
-                storage used by the source Backup so the provider can access the data.
+                storage used by the source Backup so the provider can access the data,
+                unless the source Backup is a volume snapshot.
               properties:
                 backup:
                   description: Backup identifies the backup to restore. Required when
@@ -3220,6 +3374,29 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data. An Instance cannot be created with runPolicy Stopped.
+
+                    While the Instance is stopped, and on the update that stops it, no
+                    other spec field may change except deletionPolicy. A single update may
+                    start the Instance and change its spec. Disruptive maintenance is held
+                    until the start converges, scheduled backups do not run, and operations
+                    that need a running Instance wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -3319,6 +3496,26 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -3377,7 +3574,7 @@ components:
                   description: |-
                     Type is the topology name (e.g., "sharded", "replicaset").
                     The available topologies are defined by the provider.
-                    If omitted, the provider's default topology is used.
+                    If omitted, the Provider's spec.defaultTopology is used.
                   type: string
               type: object
             userSecretRef:
@@ -3427,6 +3624,12 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - fieldPath: .topology.type
+            message: spec.topology.type is immutable once set
+            reason: FieldValueForbidden
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
+              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
+              == oldSelf.topology.type)'
         status:
           description: status defines the observed state of ClusterInstancePreset
           properties:
@@ -3877,8 +4080,8 @@ components:
                               description: |-
                                 Name uniquely identifies the schedule. The provider uses it as the
                                 schedule key on the engine and as the value of Backup.spec.scheduleName
-                                on mirrored Backup CRs. Names must be unique across all storages on
-                                the Instance.
+                                on mirrored Backup CRs. Names must be unique across all storages and
+                                the volume snapshot schedules of the Instance.
                               maxLength: 63
                               minLength: 1
                               type: string
@@ -3967,6 +4170,104 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot enables volume snapshot backups, which keep the backup
+                    as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                    to a BackupStorage. The BackupClass must support them
+                    (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                    snapshot configuration as it was and reports why on BackupConfigured
+                    and status.backup.volumeSnapshot.
+                  properties:
+                    className:
+                      description: |-
+                        ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                        Empty means the default VolumeSnapshotClass of each volume's CSI
+                        driver. Setting it requires a BackupClass whose
+                        spec.volumeSnapshot.className is Supported.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    schedules:
+                      description: |-
+                        Schedules registers recurring volume snapshot backups. Schedule names
+                        must be unique across these and the schedules of all storages.
+                      items:
+                        description: |-
+                          InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+                          backup task on the engine.
+                        properties:
+                          cron:
+                            description: |-
+                              Cron is a standard 5-field cron expression. The provider may reject
+                              expressions the engine does not support.
+                            minLength: 1
+                            type: string
+                          enabled:
+                            description: |-
+                              Enabled toggles the schedule. A disabled schedule is removed from
+                              the engine without losing its definition on the Instance.
+                            type: boolean
+                          name:
+                            description: |-
+                              Name uniquely identifies the schedule. Names must be unique across all
+                              storages and the volume snapshot schedules of the Instance.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          retention:
+                            description: |-
+                              Retention configures count-based or time-based backup retention for
+                              this schedule. Unset keeps all backups.
+                            properties:
+                              count:
+                                description: |-
+                                  Count is the number of recent backups to keep when Type is count.
+                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Omit Retention on the schedule to keep all backups.
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              duration:
+                                description: |-
+                                  Duration is the recovery window when Type is time, in the form
+                                  <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                pattern: ^[1-9][0-9]*[dwm]$
+                                type: string
+                              type:
+                                default: count
+                                description: Type selects count-based or time-based
+                                  retention.
+                                enum:
+                                - count
+                                - time
+                                type: string
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: count is required when retention type is count
+                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: duration is only allowed when retention type
+                                is time
+                              rule: 'self.type == ''count'' ? !has(self.duration)
+                                : true'
+                            - message: count is only allowed when retention type is
+                                count
+                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                            - message: duration is required when retention type is
+                                time
+                              rule: 'self.type == ''time'' ? has(self.duration) :
+                                true'
+                        required:
+                        - cron
+                        - enabled
+                        - name
+                        type: object
+                      maxItems: 10
+                      type: array
+                  type: object
               required:
               - classRef
               - enabled
@@ -3981,6 +4282,12 @@ components:
                   && s2.schedules.exists(sch2, sch2.name == sch1.name)).size() <=
                   1 && s1.schedules.filter(sch2, sch2.name == sch1.name).size() ==
                   1))'
+              - message: schedule names must be unique across volumeSnapshot.schedules
+                  and all storages
+                rule: '!has(self.volumeSnapshot) || !has(self.volumeSnapshot.schedules)
+                  || self.volumeSnapshot.schedules.all(sch1, self.volumeSnapshot.schedules.filter(sch2,
+                  sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s,
+                  has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
                 properties:
@@ -5303,7 +5610,8 @@ components:
                 must be in the same namespace, in Succeeded state, and its BackupClass
                 must be executed by the Instance's provider. Instance must
                 also have backup enabled and include a storage entry that matches the
-                storage used by the source Backup so the provider can access the data.
+                storage used by the source Backup so the provider can access the data,
+                unless the source Backup is a volume snapshot.
               properties:
                 backup:
                   description: Backup identifies the backup to restore. Required when
@@ -5436,6 +5744,29 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data. An Instance cannot be created with runPolicy Stopped.
+
+                    While the Instance is stopped, and on the update that stops it, no
+                    other spec field may change except deletionPolicy. A single update may
+                    start the Instance and change its spec. Disruptive maintenance is held
+                    until the start converges, scheduled backups do not run, and operations
+                    that need a running Instance wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -5535,6 +5866,26 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -5593,7 +5944,7 @@ components:
                   description: |-
                     Type is the topology name (e.g., "sharded", "replicaset").
                     The available topologies are defined by the provider.
-                    If omitted, the provider's default topology is used.
+                    If omitted, the Provider's spec.defaultTopology is used.
                   type: string
               type: object
             userSecretRef:
@@ -5646,6 +5997,12 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - fieldPath: .topology.type
+            message: spec.topology.type is immutable once set
+            reason: FieldValueForbidden
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
+              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
+              == oldSelf.topology.type)'
         status:
           default: {}
           description: InstanceStatus defines the observed state of Instance.
@@ -5724,6 +6081,21 @@ components:
                   x-kubernetes-list-map-keys:
                   - name
                   x-kubernetes-list-type: map
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot reports the volume snapshot configuration of
+                    spec.backup.volumeSnapshot.
+                  properties:
+                    message:
+                      description: Message explains Reason.
+                      type: string
+                    reason:
+                      description: |-
+                        Reason is why the volume snapshot configuration is not applied to the
+                        engine as specified, empty when it is. The engine keeps its last
+                        configuration meanwhile.
+                      type: string
+                  type: object
               type: object
             components:
               description: Components reports how many pods each component has and
@@ -6124,6 +6496,83 @@ components:
                             openeverest_namespace, openeverest_provider, k8s_cluster_id).
                           type: object
                       type: object
+                    logs:
+                      description: Logs lists the log streams that are currently being
+                        written.
+                      items:
+                        description: |-
+                          LogStream describes one log stream: the stdout and stderr of one container
+                          of the selected pods. It never names a file, so collectors read only the
+                          node's pod logs and need no access to data volumes; a provider streams a
+                          file-based log through a container (e.g. a tailer sidecar) to publish it.
+                        properties:
+                          component:
+                            description: Component is the Instance component name
+                              (e.g. "engine", "proxy").
+                            type: string
+                          container:
+                            description: |-
+                              Container is the name of the container whose stdout and stderr carry
+                              the stream.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          format:
+                            description: 'Format is how each record is encoded: JSON
+                              or Text.'
+                            enum:
+                            - JSON
+                            - Text
+                            type: string
+                          kind:
+                            description: |-
+                              Kind is the kind of the component's type
+                              (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+                              A provider may leave it empty; a stream it computes with another kind
+                              is not published.
+                            pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                            type: string
+                          multilineStart:
+                            description: |-
+                              MultilineStart is a regular expression (RE2) matching the first line
+                              of a record, for Text records that span several lines. Empty means
+                              one record per line. Only allowed with format Text.
+                            maxLength: 256
+                            type: string
+                          podSelector:
+                            additionalProperties:
+                              type: string
+                            description: PodSelector selects the pods writing the
+                              stream.
+                            minProperties: 1
+                            type: object
+                          types:
+                            description: |-
+                              Types lists what the stream carries. Until records can split a
+                              container, destinations receive the entire stream and therefore need to
+                              accept every sensitive type it lists.
+                            items:
+                              maxLength: 63
+                              pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                              type: string
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-type: set
+                        required:
+                        - component
+                        - container
+                        - format
+                        - kind
+                        - podSelector
+                        - types
+                        type: object
+                        x-kubernetes-validations:
+                        - message: multilineStart is only allowed with format Text
+                          rule: '!has(self.multilineStart) || self.format == ''Text'''
+                      maxItems: 32
+                      type: array
+                      x-kubernetes-list-type: atomic
                     metrics:
                       description: Metrics lists the OpenMetrics endpoints that are
                         currently serving.
@@ -6528,8 +6977,8 @@ components:
                               description: |-
                                 Name uniquely identifies the schedule. The provider uses it as the
                                 schedule key on the engine and as the value of Backup.spec.scheduleName
-                                on mirrored Backup CRs. Names must be unique across all storages on
-                                the Instance.
+                                on mirrored Backup CRs. Names must be unique across all storages and
+                                the volume snapshot schedules of the Instance.
                               maxLength: 63
                               minLength: 1
                               type: string
@@ -6618,6 +7067,104 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                volumeSnapshot:
+                  description: |-
+                    VolumeSnapshot enables volume snapshot backups, which keep the backup
+                    as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                    to a BackupStorage. The BackupClass must support them
+                    (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                    snapshot configuration as it was and reports why on BackupConfigured
+                    and status.backup.volumeSnapshot.
+                  properties:
+                    className:
+                      description: |-
+                        ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                        Empty means the default VolumeSnapshotClass of each volume's CSI
+                        driver. Setting it requires a BackupClass whose
+                        spec.volumeSnapshot.className is Supported.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    schedules:
+                      description: |-
+                        Schedules registers recurring volume snapshot backups. Schedule names
+                        must be unique across these and the schedules of all storages.
+                      items:
+                        description: |-
+                          InstanceVolumeSnapshotSchedule configures a recurring volume snapshot
+                          backup task on the engine.
+                        properties:
+                          cron:
+                            description: |-
+                              Cron is a standard 5-field cron expression. The provider may reject
+                              expressions the engine does not support.
+                            minLength: 1
+                            type: string
+                          enabled:
+                            description: |-
+                              Enabled toggles the schedule. A disabled schedule is removed from
+                              the engine without losing its definition on the Instance.
+                            type: boolean
+                          name:
+                            description: |-
+                              Name uniquely identifies the schedule. Names must be unique across all
+                              storages and the volume snapshot schedules of the Instance.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          retention:
+                            description: |-
+                              Retention configures count-based or time-based backup retention for
+                              this schedule. Unset keeps all backups.
+                            properties:
+                              count:
+                                description: |-
+                                  Count is the number of recent backups to keep when Type is count.
+                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Omit Retention on the schedule to keep all backups.
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              duration:
+                                description: |-
+                                  Duration is the recovery window when Type is time, in the form
+                                  <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                pattern: ^[1-9][0-9]*[dwm]$
+                                type: string
+                              type:
+                                default: count
+                                description: Type selects count-based or time-based
+                                  retention.
+                                enum:
+                                - count
+                                - time
+                                type: string
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: count is required when retention type is count
+                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: duration is only allowed when retention type
+                                is time
+                              rule: 'self.type == ''count'' ? !has(self.duration)
+                                : true'
+                            - message: count is only allowed when retention type is
+                                count
+                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                            - message: duration is required when retention type is
+                                time
+                              rule: 'self.type == ''time'' ? has(self.duration) :
+                                true'
+                        required:
+                        - cron
+                        - enabled
+                        - name
+                        type: object
+                      maxItems: 10
+                      type: array
+                  type: object
               required:
               - classRef
               - enabled
@@ -6632,6 +7179,12 @@ components:
                   && s2.schedules.exists(sch2, sch2.name == sch1.name)).size() <=
                   1 && s1.schedules.filter(sch2, sch2.name == sch1.name).size() ==
                   1))'
+              - message: schedule names must be unique across volumeSnapshot.schedules
+                  and all storages
+                rule: '!has(self.volumeSnapshot) || !has(self.volumeSnapshot.schedules)
+                  || self.volumeSnapshot.schedules.all(sch1, self.volumeSnapshot.schedules.filter(sch2,
+                  sch2.name == sch1.name).size() == 1 && (!has(self.storages) || !self.storages.exists(s,
+                  has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
                 properties:
@@ -7954,7 +8507,8 @@ components:
                 must be in the same namespace, in Succeeded state, and its BackupClass
                 must be executed by the Instance's provider. Instance must
                 also have backup enabled and include a storage entry that matches the
-                storage used by the source Backup so the provider can access the data.
+                storage used by the source Backup so the provider can access the data,
+                unless the source Backup is a volume snapshot.
               properties:
                 backup:
                   description: Backup identifies the backup to restore. Required when
@@ -8087,6 +8641,29 @@ components:
               - Cascade
               - Orphan
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle controls whether the Instance runs. Stopping it keeps its
+                data. It is accepted only when the referenced Provider declares
+                .spec.lifecycle.stop.
+              properties:
+                runPolicy:
+                  description: |-
+                    RunPolicy controls whether the Instance is running. Omitted means
+                    Running. Stopped asks the provider to stop the Instance through the
+                    operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                    volumes and data. An Instance cannot be created with runPolicy Stopped.
+
+                    While the Instance is stopped, and on the update that stops it, no
+                    other spec field may change except deletionPolicy. A single update may
+                    start the Instance and change its spec. Disruptive maintenance is held
+                    until the start converges, scheduled backups do not run, and operations
+                    that need a running Instance wait until it starts.
+                  enum:
+                  - Running
+                  - Stopped
+                  type: string
+              type: object
             maintenance:
               description: |-
                 Maintenance governs how disruptive actions raised against this
@@ -8186,6 +8763,26 @@ components:
                     Sources configures the monitoring sources the Instance runs whether or
                     not a destination needs them.
                   properties:
+                    logs:
+                      description: Logs configures the Instance's log streams.
+                      properties:
+                        policy:
+                          default: OnDemand
+                          description: |-
+                            Policy says when the provider runs the tailers that stream the
+                            file-based logs (logs.source: Sidecar) of the Instance's components.
+                            OnDemand runs them while a destination's class consumes logs. Always
+                            runs them without a destination, for log collectors that OpenEverest
+                            does not configure. Logs a component already writes to its containers'
+                            stdout (logs.source: Native) are published whatever the policy. Which
+                            logs the engine writes (e.g. the slow log) stays with the engine
+                            configuration. The streams being written are listed in
+                            status.monitoring.sources.logs.
+                          enum:
+                          - OnDemand
+                          - Always
+                          type: string
+                      type: object
                     metrics:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
@@ -8244,7 +8841,7 @@ components:
                   description: |-
                     Type is the topology name (e.g., "sharded", "replicaset").
                     The available topologies are defined by the provider.
-                    If omitted, the provider's default topology is used.
+                    If omitted, the Provider's spec.defaultTopology is used.
                   type: string
               type: object
             userSecretRef:
@@ -8294,6 +8891,12 @@ components:
           - message: spec.userSecretRef is immutable once set
             rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
               == oldSelf.userSecretRef)'
+          - fieldPath: .topology.type
+            message: spec.topology.type is immutable once set
+            reason: FieldValueForbidden
+            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
+              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
+              == oldSelf.topology.type)'
         status:
           description: status defines the observed state of InstancePreset
           properties:
@@ -8808,11 +9411,32 @@ components:
                       maxItems: 32
                       type: array
                       x-kubernetes-list-type: set
+                    logs:
+                      description: |-
+                        Logs requires the component to publish log streams
+                        (logs.source: Native or Sidecar).
+                      type: boolean
                     metrics:
                       description: |-
                         Metrics requires the component to expose OpenMetrics
                         (metrics: Native or Exporter).
                       type: boolean
+                  type: object
+                signals:
+                  description: |-
+                    Signals lists the source signals this class consumes when a provider
+                    publishes them, in addition to those Requires names. When omitted,
+                    the signals are those Requires names. Put a signal in Requires
+                    instead only when the class cannot work without every eligible
+                    provider publishing it: a class that merely can use logs lists them
+                    here, or it drops every provider without logs.
+                  properties:
+                    logs:
+                      description: Logs consumes container log streams.
+                      type: object
+                    metrics:
+                      description: Metrics consumes OpenMetrics endpoints.
+                      type: object
                   type: object
               type: object
             instanceParametersSchema:
@@ -9865,11 +10489,30 @@ components:
                 type: object
               description: ConfigMaps defines ConfigMap types this provider supports.
               type: object
+            defaultTopology:
+              description: |-
+                DefaultTopology names the entry in Topologies that the provider runs
+                for an Instance that sets no spec.topology.type, and that clients such
+                as everestctl and the UI pre-select. It is not written into the
+                Instance, so the provider's own fallback must name the same topology.
+              type: string
             defaultVersion:
               description: |-
                 DefaultVersion names the bundle in Versions used when an Instance
                 omits Spec.Version.
               type: string
+            lifecycle:
+              description: |-
+                Lifecycle declares the lifecycle operations supported by the provider.
+                Unset means the provider cannot stop Instances, and Instances asking
+                to stop are rejected.
+              properties:
+                stop:
+                  description: |-
+                    Stop declares that the provider can stop and start Instances through
+                    Instance.spec.lifecycle.runPolicy.
+                  type: object
+              type: object
             monitoring:
               description: |-
                 Monitoring is the provider's monitoring contract: the operator-native
@@ -9890,6 +10533,50 @@ components:
                         - Supported
                         - None
                         type: string
+                      logs:
+                        description: |-
+                          Logs describes the container log streams the component provides.
+                          Omitted when the component has none.
+                        properties:
+                          source:
+                            description: Source states how the component's logs reach
+                              a container stream.
+                            enum:
+                            - Native
+                            - Sidecar
+                            type: string
+                          types:
+                            description: |-
+                              Types lists every kind of log that can appear in the component's
+                              streams. Consumers must explicitly select sensitive types.
+                            items:
+                              description: MonitoringLogType describes one type of
+                                log a component can publish.
+                              properties:
+                                sensitive:
+                                  description: Sensitive excludes this type from an
+                                    unfiltered destination.
+                                  type: boolean
+                                type:
+                                  description: |-
+                                    Type identifies the log using a shared name such as "audit", or an
+                                    engine-specific name such as "postgresql/pgbackrest".
+                                  maxLength: 63
+                                  pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
+                                  type: string
+                              required:
+                              - type
+                              type: object
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - type
+                            x-kubernetes-list-type: map
+                        required:
+                        - source
+                        - types
+                        type: object
                       metrics:
                         default: None
                         description: Metrics states how the component exposes OpenMetrics.
@@ -10103,6 +10790,10 @@ components:
                 type: object
               type: array
           type: object
+          x-kubernetes-validations:
+          - message: spec.defaultTopology must name one of spec.topologies
+            rule: '!has(self.defaultTopology) || (has(self.topologies) && self.defaultTopology
+              in self.topologies)'
         status:
           description: ProviderStatus defines the observed state of Provider.
           properties:

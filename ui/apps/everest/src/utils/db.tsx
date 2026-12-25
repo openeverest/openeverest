@@ -726,7 +726,7 @@ export const getAffinityComponentLabel = (
     case AffinityComponent.ConfigServer:
       return 'Config Server';
     case AffinityComponent.DbNode:
-      return 'DB Node';
+      return 'Instance Node';
     default:
       return '';
   }

@@ -12,5 +12,5 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export { formatQuantity } from './quantity';
+export { formatFormQuantity, formatQuantity } from './quantity';
 export { getQuantityFieldCodec } from './quantity-codec';

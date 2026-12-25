@@ -15,39 +15,69 @@
 import { MenuItem } from '@mui/material';
 import { Delete, Edit } from '@mui/icons-material';
 import { MonitoringDestinationPermissions } from 'components/monitoring-destination-modal';
+import TableActionsMenu from 'components/table-actions-menu';
+import { useOperationReviews } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { MonitoringDestinationState } from 'shared-types/monitoring-destinations.types';
 import { Messages } from './monitoring-destinations.messages';
 import { MonitoringDestinationRow } from './monitoring-destinations.types';
 
-export const getMonitoringDestinationMenuItems = ({
-  row,
-  permissions,
-  onEdit,
-  onDelete,
-}: {
+interface MonitoringDestinationRowActionsProps {
   row: MonitoringDestinationRow;
   permissions: MonitoringDestinationPermissions;
   onEdit: (row: MonitoringDestinationRow) => void;
   onDelete: (row: MonitoringDestinationRow) => void;
-}) => {
+}
+
+export const MonitoringDestinationRowActions = ({
+  row,
+  permissions,
+  onEdit,
+  onDelete,
+}: MonitoringDestinationRowActionsProps) => {
+  const cluster = useClusterName();
+  const [updateReview, deleteReview] = useOperationReviews([
+    {
+      operation: 'updateMonitoringDestination',
+      params: {
+        cluster,
+        namespace: row.namespace,
+        name: row.name,
+      },
+    },
+    {
+      operation: 'deleteMonitoringDestination',
+      params: {
+        cluster,
+        namespace: row.namespace,
+        name: row.name,
+      },
+    },
+  ]);
   // Core is already deleting it; nothing left to change.
   if (row.status.state === MonitoringDestinationState.Deleting) {
-    return [];
+    return <TableActionsMenu menuItems={[]} />;
   }
-  return [
-    ...(permissions.updateNamespaces.includes(row.namespace)
-      ? [
-          <MenuItem key="edit" onClick={() => onEdit(row)}>
-            <Edit /> {Messages.edit}
-          </MenuItem>,
-        ]
-      : []),
-    ...(permissions.deleteNamespaces.includes(row.namespace)
-      ? [
-          <MenuItem key="delete" onClick={() => onDelete(row)}>
-            <Delete /> {Messages.delete}
-          </MenuItem>,
-        ]
-      : []),
-  ];
+  return (
+    <TableActionsMenu
+      menuItems={[
+        ...(permissions.updateNamespaces.includes(row.namespace) &&
+        updateReview.canOpenForm
+          ? [
+              <MenuItem key="edit" onClick={() => onEdit(row)}>
+                <Edit /> {Messages.edit}
+              </MenuItem>,
+            ]
+          : []),
+        ...(permissions.deleteNamespaces.includes(row.namespace) &&
+        deleteReview.isAllowed
+          ? [
+              <MenuItem key="delete" onClick={() => onDelete(row)}>
+                <Delete /> {Messages.delete}
+              </MenuItem>,
+            ]
+          : []),
+      ]}
+    />
+  );
 };

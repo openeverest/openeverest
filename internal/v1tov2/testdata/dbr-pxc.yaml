@@ -1,0 +1,23 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DatabaseClusterRestore
+metadata:
+  creationTimestamp: "2026-12-01T11:40:03Z"
+  generation: 1
+  name: mig-pxc-restore
+  namespace: everest
+  ownerReferences:
+  - apiVersion: everest.percona.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: DatabaseCluster
+    name: mig-pxc
+    uid: ad73ed35-efad-4337-9cb8-e5e31ccb4ead
+  resourceVersion: "4388"
+  uid: 6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e
+spec:
+  dataSource:
+    dbClusterBackupName: mig-pxc-backup
+  dbClusterName: mig-pxc
+status:
+  completed: "2026-12-01T11:44:19Z"
+  state: Succeeded

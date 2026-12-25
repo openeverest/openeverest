@@ -26,6 +26,7 @@ import { Messages } from './database-import.messages';
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   location: { state: undefined as unknown },
+  isNamespacesError: false,
 }));
 
 const PROVIDERS: Provider[] = [{ metadata: { name: 'psmdb' }, spec: {} }];
@@ -113,14 +114,6 @@ vi.mock('react-router-dom', async (importOriginal) => ({
   useLocation: () => mocks.location,
 }));
 vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
-vi.mock('hooks/rbac', () => {
-  const permissions = { canCreate: true };
-  const namespacePermissions = { canCreate: [] };
-  return {
-    useRBACPermissions: () => permissions,
-    useNamespacePermissionsForResource: () => namespacePermissions,
-  };
-});
 vi.mock('hooks/api/providers/useProviders', () => ({
   useProviders: () => ({ data: PROVIDERS }),
 }));
@@ -153,6 +146,7 @@ vi.mock('hooks/api/backup-imports', () => ({
   useImportNamespaces: () => ({
     namespaces: importNamespaces,
     isLoading: false,
+    isError: mocks.isNamespacesError,
   }),
   useBackupImports: () => ({ data: NO_IMPORTS }),
   useCreateBackupImport: () => ({ mutate: vi.fn(), isPending: false }),
@@ -181,6 +175,7 @@ describe('DatabaseImportPage', () => {
     namespaceBackups = BACKUPS;
     STORAGES_BY_NAMESPACE['ns-a'] = [storage('s3-old')];
     mocks.location = { state: undefined };
+    mocks.isNamespacesError = false;
     mocks.navigate.mockReset();
   });
 
@@ -192,7 +187,7 @@ describe('DatabaseImportPage', () => {
     fireEvent.click(getContinueButton());
 
     await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith('/databases/new', {
+      expect(mocks.navigate).toHaveBeenCalledWith('/instances/new', {
         state: {
           selectedDbProvider: PROVIDERS[0],
           importSource: {
@@ -218,6 +213,18 @@ describe('DatabaseImportPage', () => {
     rerender(page());
 
     await waitFor(() => expect(getContinueButton()).toBeDisabled());
+  });
+
+  it('distinguishes review failure from no import permission', async () => {
+    mocks.isNamespacesError = true;
+    importNamespaces = [];
+
+    render(page());
+
+    expect(
+      await screen.findByText(Messages.authorizationUnavailable)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(Messages.noNamespaces)).not.toBeInTheDocument();
   });
 
   it("switches to the new namespace's storage", async () => {
@@ -288,7 +295,7 @@ describe('DatabaseImportPage', () => {
 
     fireEvent.click(getContinueButton());
     await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith('/databases/new', {
+      expect(mocks.navigate).toHaveBeenCalledWith('/instances/new', {
         state: buildImportNavigationRouteState(PROVIDERS[0], {
           ...importSource,
           sourceMetadata: SOURCE_METADATA,

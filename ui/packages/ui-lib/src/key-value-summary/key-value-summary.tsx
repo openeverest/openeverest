@@ -32,15 +32,16 @@ import { Messages } from './key-value-summary.messages';
 import type { KeyValueSummaryProps } from './key-value-summary.types';
 import { toYamlLines } from './key-value-summary.utils';
 
-// An entry count that opens the full key/value list in a dialog: read-only
-// views stay compact however many entries a map holds or however long its
-// keys are.
+// An entry count that opens the full list of entries in a dialog: read-only
+// views stay compact however many entries a map or a list holds, or however
+// long they are. Entries without a key, a list's, get no key column.
 export const KeyValueSummary = ({
   entries,
   label,
   dataTestId = 'key-value-summary',
 }: KeyValueSummaryProps) => {
   const [open, setOpen] = useState(false);
+  const hasKeys = entries.some(({ key }) => key !== undefined);
   // A copy of a masked row would hand over the mask, not the entry. Without
   // clipboard access (plain HTTP) the button would be dead, so there is none.
   const canCopy =
@@ -97,16 +98,17 @@ export const KeyValueSummary = ({
           >
             <TableHead>
               <TableRow>
-                <TableCell>{Messages.key}</TableCell>
+                {hasKeys && <TableCell>{Messages.key}</TableCell>}
                 <TableCell>{Messages.value}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {entries.map(({ key, value }, index) => (
-                // Masking can collapse keys into one string; the index keeps
-                // the row key unique. The list is static, so it is safe.
-                <TableRow key={`${index}:${key}`}>
-                  <TableCell>{key}</TableCell>
+                // Masking can collapse keys into one string, and a list may
+                // hold a value twice; the index keeps the row key unique. The
+                // list is static, so it is safe.
+                <TableRow key={`${index}:${key ?? value}`}>
+                  {hasKeys && <TableCell>{key}</TableCell>}
                   <TableCell>{value}</TableCell>
                 </TableRow>
               ))}

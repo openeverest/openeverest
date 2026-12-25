@@ -357,6 +357,9 @@ type RestoreWatcher interface {
 // Returning an empty slice (or nil) clears instance.status.backup. Errors are
 // logged by the runtime but never fail the reconcile: this is observability
 // data and the engine itself is healthy.
+//
+// Core also enforces the point-in-time recovery window reported here: it
+// refuses to create a Restore outside it, or while it is Unavailable.
 type InstanceBackupStatusReporter interface {
 	// BackupStorageStatuses returns the per-storage backup status entries to
 	// publish on instance.status.backup.storages.
@@ -462,8 +465,8 @@ type UpgradeProvider interface {
 
 // MonitoringSourcesProvider is an optional interface a provider implements to
 // publish what an Instance exposes to monitoring (credentials, OpenMetrics
-// endpoints and native-protocol connection endpoints), which ExtensionManaged
-// MonitoringClasses consume.
+// endpoints, native-protocol connection endpoints and log streams), which
+// ExtensionManaged MonitoringClasses consume.
 //
 // A provider whose component types declare connection: Supported publishes,
 // while RequiredSources().Connections asks for it, one connection endpoint
@@ -472,6 +475,16 @@ type UpgradeProvider interface {
 // Context.MonitoringPodAnnotations(component) into each component's pod
 // template on every Sync, for classes whose agents discover databases
 // through pod annotations.
+//
+// A provider whose component types declare logs publishes one log stream per
+// container stream being written, whatever RequiredSources().Logs says: a
+// logs.source: Native stream is the container's stdout, which is there
+// anyway. The stream's types must be a subset of the types declared on that
+// component. For logs.source: Sidecar the provider runs, while
+// RequiredSources().Logs asks for it, a tailer container that streams the
+// file-based logs to its stdout and publishes that container. Whether the
+// engine writes a log at all (e.g. the slow log) stays with the engine
+// configuration.
 //
 // When a provider implements MonitoringSourcesProvider or
 // MonitoringIntegrationsProvider the runtime:
@@ -489,19 +502,26 @@ type UpgradeProvider interface {
 //	// +kubebuilder:rbac:groups=monitoring.openeverest.io,resources=monitoringbindings/status,verbs=patch
 //	// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get
 type MonitoringSourcesProvider interface {
-	// MonitoringSources returns the endpoints that are currently serving.
+	// MonitoringSources returns the endpoints that are currently serving
+	// and the log streams that are currently being written.
 	// The runtime drops duplicate credential profiles and credentials whose
-	// Secret is not controlled by the Instance; it drops endpoints of
-	// component types the Provider does not declare or declares with
-	// metrics None (connection None for connection endpoints), endpoints
-	// whose pod selector lacks the Instance label, metrics endpoints with a
-	// scheme other than http or https and endpoints naming a credential
-	// profile missing from credentials, and keeps at most 32 of each.
-	// Endpoints of a component type without a kind, or whose kind differs
-	// from the type's declared kind (Provider.spec.componentTypes.<type>.kind),
-	// are dropped too; an empty kind is set to the declared one. The runtime
-	// overwrites identity. Returning nil clears the published sources; an
-	// error keeps the previous ones.
+	// Secret is not controlled by the Instance; it drops endpoints and log
+	// streams of component types the Provider does not declare or declares
+	// with metrics None (connection None for connection endpoints, no logs
+	// for log streams), endpoints and log streams whose pod selector lacks
+	// the Instance label, metrics endpoints with a scheme other than http or
+	// https, endpoints naming a credential profile missing from credentials,
+	// and log streams without a container or with one longer than 63
+	// characters, without types, with a repeated or undeclared type, with a
+	// format other than JSON or Text, with a multilineStart on a JSON
+	// stream, longer than 256 characters or that does not compile, and a
+	// second stream of the same component and container; it keeps at most
+	// 32 of each. Endpoints and log streams of a component type without a
+	// kind, or whose kind differs from the type's declared kind
+	// (Provider.spec.componentTypes.<type>.kind), are dropped too; an empty
+	// kind is set to the declared one. The runtime overwrites identity.
+	// Returning nil clears the published sources; an error keeps the
+	// previous ones.
 	MonitoringSources(c *Context) (*corev1alpha1.MonitoringSources, error)
 }
 

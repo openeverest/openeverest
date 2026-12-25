@@ -1,0 +1,7 @@
+Migration 7c1d…  state: switching  (switch failed at install-core, 14:04 UTC)
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 1: 1 v1
+Rollback to v1: available
+Failed          switch/install-core: install openeverest 2.0.0: boom
+Safe to re-run  NO: a person must look first
+Next:     keep the cluster as it is, collect the work directory, and open an issue

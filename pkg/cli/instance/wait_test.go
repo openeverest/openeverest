@@ -66,7 +66,7 @@ func statusJSON(phase string, conditions ...string) string {
 func creatingStatus() string {
 	return statusJSON(
 		"Pending",
-		conditionJSON("Available", "False", "NotCreated", "The database has not been available yet"),
+		conditionJSON("Available", "False", "NotCreated", "The instance has not been available yet"),
 		conditionJSON("Ready", "False", "Creating", "Waiting for the replica set to initialise"),
 		conditionJSON("Reconciling", "True", "Creating", "Waiting for the replica set to initialise"),
 		conditionJSON("Stalled", "False", "Reconciling", ""),
@@ -90,7 +90,7 @@ func readyStatus() string {
 func stalledStatus() string {
 	return statusJSON(
 		"Pending",
-		conditionJSON("Available", "False", "NotCreated", "The database has not been available yet"),
+		conditionJSON("Available", "False", "NotCreated", "The instance has not been available yet"),
 		conditionJSON("Ready", "False", "ValidationFailed", "replicas must be odd"),
 		conditionJSON("Reconciling", "False", "Stalled", ""),
 		conditionJSON("Stalled", "True", "ValidationFailed", "replicas must be odd"),
@@ -115,9 +115,9 @@ func missingSecretStatus() string {
 func stoppedStatus() string {
 	return statusJSON(
 		"Provisioned",
-		conditionJSON("Available", "False", "Suspended", "Compute is scaled to zero"),
-		conditionJSON("Ready", "True", "Suspended", "The instance is stopped"),
-		conditionJSON("Suspended", "True", "Suspended", "Compute is scaled to zero"),
+		conditionJSON("Available", "False", "Stopped", "Compute is scaled to zero"),
+		conditionJSON("Ready", "True", "Stopped", "The instance is stopped"),
+		conditionJSON("Stopped", "True", "Stopped", "Compute is scaled to zero"),
 	)
 }
 

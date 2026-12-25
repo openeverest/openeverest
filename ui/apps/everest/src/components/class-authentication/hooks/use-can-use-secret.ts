@@ -13,15 +13,23 @@
 // limitations under the License.
 
 import { useCallback } from 'react';
-import { useRBACCheck } from 'hooks/rbac';
+import { useClusterName } from 'hooks/api/useClusterName';
+import { useFreshSelfAccessReview } from 'hooks/api/self-access-reviews';
 
 // Whether the user may use the Secret: what the server asks of every Secret
-// an object names, when the object is created or its spec changes.
+// an object names, when the object is created or its spec changes. Checked
+// right before a save, so it asks the server again.
 export const useCanUseSecret = () => {
-  const check = useRBACCheck();
+  const cluster = useClusterName();
+  const fresh = useFreshSelfAccessReview();
   return useCallback(
-    (namespace: string, name: string) =>
-      check('use', 'secrets', `${namespace}/${name}`),
-    [check]
+    async (namespace: string, name: string) => {
+      const answer = await fresh({
+        operation: 'useSecret',
+        params: { cluster, namespace, name },
+      });
+      return answer.decision === 'allowed';
+    },
+    [cluster, fresh]
   );
 };

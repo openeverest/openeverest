@@ -27,6 +27,7 @@ import type {
 import type { Provider } from 'shared-types/api.types';
 import { collectSectionFields } from '../utils/cluster-overview.helpers';
 import type { SectionField } from '../utils/cluster-overview.helpers';
+import { getPossibleTopologies } from '../utils/possible-topologies';
 import { widgetSummaryRegistry } from 'pages/database-form/widget-registry';
 import {
   flattenObject,
@@ -92,6 +93,8 @@ export const useClusterOverviewData = () => {
       provider
     );
     const topologyType = instance?.spec?.topology?.type;
+    // Without a type this is the only topology, or a stand-in to show values
+    // with: possibleTopologies keeps the latter from being edited.
     const topology = topologyType
       ? schema[topologyType]
       : Object.values(schema)[0];
@@ -157,6 +160,7 @@ export const useClusterOverviewData = () => {
     otherFields,
     provider,
     sections,
+    possibleTopologies: getPossibleTopologies(instance, provider),
     backupsSupported,
     selectedTopology: instance?.spec?.topology?.type,
   };

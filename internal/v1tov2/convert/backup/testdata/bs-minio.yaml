@@ -1,0 +1,23 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: BackupStorage
+metadata:
+  creationTimestamp: "2026-12-01T11:12:41Z"
+  finalizers:
+  - everest.percona.com/in-use-protection
+  generation: 1
+  name: minio
+  namespace: everest
+  resourceVersion: "2604"
+  uid: 5c7e9a2b-1d3f-4b6a-8e0c-2f4a6b8d0e1f
+spec:
+  bucket: backups
+  credentialsSecretName: minio
+  description: MinIO in the minio namespace
+  endpointURL: https://minio.minio.svc.cluster.local:9000
+  forcePathStyle: true
+  region: us-east-1
+  type: s3
+  verifyTLS: true
+status:
+  inUse: true
+  lastObservedGeneration: 1
