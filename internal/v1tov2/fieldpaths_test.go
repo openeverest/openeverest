@@ -127,6 +127,8 @@ var scopes = map[string][]string{
 	"adopt.storagePITRStatus":          {instanceCRD},
 	"adopt.v1BackupsOf":                {dcbCRD},
 	"adopt.v1FieldOps":                 engineCRDs,
+	"assess.checkBufferPool":           {pxcCRD},
+	"assess.pxcMemory":                 {pxcCRD},
 	"cli.instanceReady":                {instanceCRD},
 
 	"convert/backup.ConvertInstanceBackup": {dcCRD},

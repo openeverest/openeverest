@@ -179,9 +179,18 @@ const (
 	// the newest.
 	ResourcesBelowProviderMinimum Code = "ResourcesBelowProviderMinimum"
 	// NotAdmittedByProvider (blocker): the provider release refuses the
-	// database as it is, for its name, its number of members or its number
-	// of config servers, as for ResourcesBelowProviderMinimum.
+	// database as it is, for its name, its number of members, its number
+	// of config servers, or a buffer pool that doesn't fit its memory (as
+	// for BufferPoolExceedsMemory), as for ResourcesBelowProviderMinimum.
 	NotAdmittedByProvider Code = "NotAdmittedByProvider"
+	// BufferPoolExceedsMemory (warning): the innodb_buffer_pool_size of a
+	// PXC database's MySQL configuration is larger than its memory limit,
+	// as with the configuration v1 gives every PXC cluster below 8G on one
+	// below 1.4G. It runs, but a restore of it in v2 would be OOMKilled
+	// (provider-percona-xtradb-cluster#97). A NotAdmittedByProvider blocker
+	// instead, when the provider release refuses it at admission
+	// (providers.DefaultBufferPoolRules).
+	BufferPoolExceedsMemory Code = "BufferPoolExceedsMemory"
 	// NoMonitoringRelease (blocker): the database is monitored, and no
 	// release of monitoring-pmm can take its monitoring over.
 	NoMonitoringRelease Code = "NoMonitoringRelease"
