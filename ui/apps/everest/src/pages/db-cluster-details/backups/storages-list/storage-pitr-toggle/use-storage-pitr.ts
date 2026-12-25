@@ -22,12 +22,11 @@ import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
-import { PitrParameters } from 'components/pitr-config-modal/pitr-config-modal.types';
 import {
   buildPitrPayload,
   countPitrEnabledStorages,
   getPitrBlockReason,
-  setStoragePitr,
+  withStoragePitr,
 } from '../../pitr.utils';
 import { Messages } from './storage-pitr-toggle.messages';
 
@@ -74,29 +73,14 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
   const { mutate: updateInstance, isPending } =
     useUpdateDbInstanceWithConflictRetry(instance);
 
-  const patchPitr = (pitr: InstanceBackupStorage['pitr']) => {
-    const backup = instance.spec?.backup;
-    if (!backup) {
-      return;
-    }
-
-    updateInstance({
-      ...instance,
-      spec: {
-        ...instance.spec,
-        backup: {
-          ...backup,
-          storages: setStoragePitr(storages, storage.storageRef.name, pitr),
-        },
-      },
-    });
-  };
-
   const setEnabled = (next: boolean) =>
-    patchPitr(buildPitrPayload(storage.pitr, { enabled: next }));
-
-  const setParameters = (parameters: PitrParameters | undefined) =>
-    patchPitr(buildPitrPayload(storage.pitr, { enabled: true, parameters }));
+    updateInstance(
+      withStoragePitr(
+        instance,
+        storage.storageRef.name,
+        buildPitrPayload(storage.pitr, { enabled: next })
+      )
+    );
 
   return {
     visible: supported,
@@ -106,10 +90,6 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
     showConfig: hasSchema,
     configDisabled: !enabled || !canUpdate,
     activeClass,
-    currentParameters: storage.pitr?.parameters,
-    namespace: instance.metadata?.namespace,
-    isPending,
     setEnabled,
-    setParameters,
   };
 };

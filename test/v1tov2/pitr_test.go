@@ -101,6 +101,10 @@ func checkPITR(ctx context.Context, t *testing.T, d *framework.Database, rep ado
 
 	t.Run("b: a target in the gap never hangs", func(t *testing.T) {
 		target := handover.Add(first.Sub(handover) / 2)
+		// Admission refuses a target after the latest restorable time
+		// too, and that refusal says nothing about the gap: wait for the
+		// window to reach the target, so that only the gap can refuse it.
+		waitWindow(ctx, t, d, target)
 		check := func() error { return restoreInGap(ctx, d, target) }
 		switch d.Engine {
 		case framework.PSMDB:
@@ -357,8 +361,9 @@ func recoverTo(ctx context.Context, d *framework.Database, target time.Time) err
 	})
 }
 
-// checkNoV2Imports checks no imported Backup lies under the v2 path of an
-// Instance of dbs: those are v2's own backups, listed twice (P1 e).
+// checkNoV2Imports checks no External Backup lies under the v2 path of an
+// Instance of dbs: those are v2's own backups, which adopt never converts
+// (P1 e).
 func checkNoV2Imports(ctx context.Context, t *testing.T, dbs []*framework.Database) {
 	t.Helper()
 	l := &unstructured.UnstructuredList{}
@@ -377,7 +382,7 @@ func checkNoV2Imports(ctx context.Context, t *testing.T, dbs []*framework.Databa
 			}
 			for _, b := range l.Items {
 				path, _, _ := unstructured.NestedString(b.Object, "spec", "origin", "external", "path")
-				assert.NotContains(t, "/"+strings.Trim(path, "/")+"/", dir, "%s: the imported Backup %s is v2's own backup", d.Key(), b.GetName())
+				assert.NotContains(t, "/"+strings.Trim(path, "/")+"/", dir, "%s: the External Backup %s is v2's own backup", d.Key(), b.GetName())
 			}
 		}
 	}

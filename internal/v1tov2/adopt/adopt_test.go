@@ -906,32 +906,21 @@ func replacePod(t *testing.T, c client.Client) {
 	require.NoError(t, c.Create(t.Context(), pod))
 }
 
-func TestBackupAndImport(t *testing.T) {
+func TestBackup(t *testing.T) {
 	t.Parallel()
 
 	d := newDatabase("orders")
 	c := adoptionCluster(t, d)
-	v1Backup := &unstructured.Unstructured{Object: map[string]any{
-		"spec":   map[string]any{"dbClusterName": "orders", "backupStorageName": "s3-main"},
-		"status": map[string]any{"state": "Succeeded"},
-	}}
-	v1Backup.SetGroupVersionKind(v1BackupGVK)
-	v1Backup.SetNamespace(testNS)
-	v1Backup.SetName("orders-b1")
-	require.NoError(t, c.Create(t.Context(), v1Backup))
-	sc, out := newContext(t, c)
+	sc, _ := newContext(t, c)
 
-	// A provider that completes each backup and import at once.
+	// A provider that completes each backup at once.
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
 	go complete(t, c, done)
 
 	res := &Result{}
-	require.NoError(t, runSteps(t, sc, d, res, StepBackup, StepImport))
+	require.NoError(t, runSteps(t, sc, d, res, StepBackup))
 	assert.Equal(t, []string{"orders-post-adoption-s3-main"}, res.Backups)
-	assert.Equal(t, []ImportResult{{Name: "v1-orders-s3-main", Storage: "s3-main", Discovered: 0, V1Backups: 1}}, res.Imports)
-	assert.Contains(t, res.Notes[0], "found 0 backups in s3-main, fewer than the 1 of db-a/orders under v1")
-	assert.Contains(t, out.String(), "warning:")
 
 	b, err := kube.Get(t.Context(), c, backupGVK, testNS, "orders-post-adoption-s3-main")
 	require.NoError(t, err)
@@ -944,14 +933,13 @@ func TestBackupAndImport(t *testing.T) {
 	assert.Equal(t, want, spec)
 }
 
-// complete marks every Backup and BackupImport of c Succeeded, until done.
+// complete marks every Backup of c Succeeded, until done.
 func complete(t *testing.T, c client.Client, done chan struct{}) {
 	t.Helper()
 	settle(t, c, done, "Succeeded")
 }
 
-// settle sets the state of every new Backup and BackupImport of c to s,
-// until done.
+// settle sets the state of every new Backup of c to s, until done.
 func settle(t *testing.T, c client.Client, done chan struct{}, s string) {
 	t.Helper()
 	ctx := context.Background()
@@ -961,16 +949,14 @@ func settle(t *testing.T, c client.Client, done chan struct{}, s string) {
 			return
 		case <-time.After(5 * time.Millisecond):
 		}
-		for _, gvk := range []schema.GroupVersionKind{backupGVK, backupImportGVK} {
-			l, err := kube.List(ctx, c, gvk, testNS)
-			if err != nil {
-				continue
-			}
-			for i := range l {
-				if have, _, _ := unstructured.NestedString(l[i].Object, "status", "state"); have == "" {
-					l[i].Object["status"] = map[string]any{"state": s}
-					_ = c.Update(ctx, &l[i])
-				}
+		l, err := kube.List(ctx, c, backupGVK, testNS)
+		if err != nil {
+			continue
+		}
+		for i := range l {
+			if have, _, _ := unstructured.NestedString(l[i].Object, "status", "state"); have == "" {
+				l[i].Object["status"] = map[string]any{"state": s}
+				_ = c.Update(ctx, &l[i])
 			}
 		}
 	}

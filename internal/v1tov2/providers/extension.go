@@ -119,8 +119,8 @@ func (e Extension) info() (extensionInfo, bool) {
 			stamping:   "https://github.com/openeverest/provider-percona-postgresql/pull/118",
 		}, true
 	case PMM:
-		// monitoring-pmm 0.1.0 predates the stamp; its next release is
-		// the first to declare a contract version
+		// monitoring-pmm 0.1.0 predates the stamp; 0.1.2 is the first
+		// release to declare a contract version
 		// (openeverest/monitoring-pmm#27).
 		return extensionInfo{
 			name:      "monitoring-pmm",

@@ -217,7 +217,6 @@ describe.each(KINDS)(
           formData: deepMerge(formData, { spec: { owner: 'team-b' } }),
           sections,
           sectionKey: 'advanced',
-          topology: 'replicaSet',
         })
       ).toEqual({ owner: 'team-b' });
     });

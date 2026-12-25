@@ -396,8 +396,9 @@ func escapePointer(s string) string {
 }
 
 // restoreOwnership puts back the owner references and the finalizers
-// switch removed from v1's objects, and removes the labels and the v2
-// annotations it added to the credentials Secrets.
+// switch removed from v1's objects, removes the labels and the v2
+// annotations it added to the credentials Secrets, and puts back the
+// marks adopt removed from the Percona operators' backups.
 func (r *rollback) restoreOwnership(ctx context.Context, sc *steps.Context) error {
 	l, err := ledger(ctx, sc)
 	if err != nil {
@@ -415,6 +416,11 @@ func (r *rollback) restoreOwnership(ctx context.Context, sc *steps.Context) erro
 	}
 	for _, rec := range l.AddedLabels {
 		if err := update(ctx, sc, rec.Object, addedMutation(rec)); err != nil {
+			return err
+		}
+	}
+	for _, rec := range l.RemovedMarks {
+		if err := update(ctx, sc, rec.Object, marksMutation(rec)); err != nil {
 			return err
 		}
 	}
@@ -473,6 +479,41 @@ func addedMutation(rec state.LabelRecord) mutation {
 		u.SetLabels(labels)
 		u.SetAnnotations(annotations)
 		return "remove what v2 added: " + strings.Join(removed, ", "), nil
+	}
+}
+
+// marksMutation puts back the marks adopt removed from a backup of a
+// Percona operator, for v1 to find it as it was: the labels that are
+// gone, and generateName and schedulerName when unset.
+func marksMutation(rec state.MarkRecord) mutation {
+	return func(u *unstructured.Unstructured) (string, error) {
+		labels := u.GetLabels()
+		var added []string
+		for _, k := range slices.Sorted(maps.Keys(rec.Labels)) {
+			if _, ok := labels[k]; ok {
+				continue
+			}
+			if labels == nil {
+				labels = make(map[string]string)
+			}
+			labels[k] = rec.Labels[k]
+			added = append(added, "the label "+k)
+		}
+		if rec.GenerateName != "" && u.GetGenerateName() == "" {
+			u.SetGenerateName(rec.GenerateName)
+			added = append(added, "generateName")
+		}
+		if have, _, _ := unstructured.NestedString(u.Object, "schedulerName"); rec.SchedulerName != "" && have == "" {
+			if err := unstructured.SetNestedField(u.Object, rec.SchedulerName, "schedulerName"); err != nil {
+				return "", err
+			}
+			added = append(added, "schedulerName")
+		}
+		if len(added) == 0 {
+			return "", nil
+		}
+		u.SetLabels(labels)
+		return "put back " + strings.Join(added, ", "), nil
 	}
 }
 
@@ -659,6 +700,11 @@ func (r *rollback) notRestored(ctx context.Context, sc *steps.Context, l *state.
 	}
 	for _, rec := range l.AddedLabels {
 		if err := pending(rec.Object, addedMutation(rec)); err != nil {
+			return err
+		}
+	}
+	for _, rec := range l.RemovedMarks {
+		if err := pending(rec.Object, marksMutation(rec)); err != nil {
 			return err
 		}
 	}

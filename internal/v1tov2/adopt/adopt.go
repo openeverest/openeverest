@@ -16,7 +16,8 @@
 // database's Instance, makes the Instance the controller of the Percona
 // custom resource v1 rendered, waits for the provider to take the cluster
 // over, and checks that the cluster, its volumes and its credentials were
-// kept. Then it backs the database up under v2, and imports v1's backups.
+// kept. Then it backs the database up under v2. Before all that, it
+// converts each v1 backup of the database that succeeded to a v2 Backup.
 //
 // Creating the Instance is the point of no return: once a database's
 // Instance exists, rollback to v1 is no longer available.
@@ -47,7 +48,8 @@ const (
 	StepWaitReady      = "wait-ready"
 	StepVerify         = "verify"
 	StepBackup         = "backup"
-	StepImport         = "import"
+	StepConvertBackups = "convert-backups"
+	StepUnmarkBackups  = "unmark-operator-backups"
 	// StepAdmission is the step of the scope adopt that checks every
 	// database's Instance before any is adopted.
 	StepAdmission = "admission-dry-run"
@@ -73,8 +75,8 @@ type Options struct {
 	// Timeout bounds the wait for the provider to take a database over,
 	// --adopt-timeout.
 	Timeout time.Duration
-	// BackupTimeout bounds the wait for each backup and import,
-	// --backup-timeout.
+	// BackupTimeout bounds the wait for each backup, and for the backups
+	// converted to each storage, --backup-timeout.
 	BackupTimeout time.Duration
 	// Poll is the interval of the waits.
 	Poll time.Duration
@@ -158,20 +160,20 @@ type Result struct {
 	// recovers to no point in time between the two, nor before.
 	HandoverAt      *metav1.Time `json:"handoverAt,omitempty"`
 	FirstV2BackupAt *metav1.Time `json:"firstV2BackupAt,omitempty"`
-	// Imports are the imports of v1's backups.
-	Imports []ImportResult `json:"imports,omitempty"`
-	Notes   []string       `json:"notes,omitempty"`
-	Error   string         `json:"error,omitempty"`
+	// V1Backups are the conversions of v1's backups, by storage.
+	V1Backups []ConvertResult `json:"v1Backups,omitempty"`
+	Notes     []string        `json:"notes,omitempty"`
+	Error     string          `json:"error,omitempty"`
 }
 
-// ImportResult is an import of v1's backups from a storage.
-type ImportResult struct {
-	Name    string `json:"name"`
+// ConvertResult is the conversion of the v1 backups of a database in a
+// storage.
+type ConvertResult struct {
 	Storage string `json:"storage"`
-	// Discovered is how many backups the import found in the storage, and
-	// V1Backups how many the database had in it under v1.
-	Discovered int64 `json:"discovered"`
-	V1Backups  int   `json:"v1Backups"`
+	// Succeeded is how many v1 backups of the database in the storage
+	// succeeded, and Converted the Backups adopt converted them to.
+	Succeeded int      `json:"succeeded"`
+	Converted []string `json:"converted,omitempty"`
 }
 
 func (r *Result) notef(format string, args ...any) {
@@ -193,14 +195,23 @@ func Steps(d *Database, o Options, res *Result) []steps.Step {
 			Impact: "The database runs as before: nothing of it changed.",
 			Run:    a.snapshot,
 		},
-		// The import comes before the Instance: once the Instance exists,
-		// its provider takes the cluster over as soon as it reconciles it
-		// (#3903), so the handover must follow at once.
+		// The conversion comes before the Instance, while rollback is
+		// available and before the provider changes the cluster's
+		// backups: once the Instance exists, its provider takes the
+		// cluster over as soon as it reconciles it (#3903), so the
+		// handover must follow at once.
 		{
-			ID: StepImport, Title: "Import v1's backups",
-			Timeout: o.BackupTimeout*time.Duration(max(1, len(importStorages(d)))) + time.Minute,
+			ID: StepConvertBackups, Title: "Convert v1's backups",
+			Timeout: o.BackupTimeout*time.Duration(max(1, len(convertStorages(d)))) + time.Minute,
 			Impact:  "The database runs as before; v1's backups are listed under v2.",
-			Run:     a.importBackups,
+			Run:     a.convertBackups,
+		},
+		// Before the Instance, whose provider mirrors the operator's
+		// backups it finds marked to Backups that delete their data.
+		{
+			ID: StepUnmarkBackups, Title: "Hide v1's backups of the operator from v2",
+			Impact: "The database runs as before; v2's provider won't list v1's backups a second time, nor delete them.",
+			Run:    a.unmarkOperatorBackups,
 		},
 		{
 			ID: StepCreateInstance, Title: "Create the Instance",

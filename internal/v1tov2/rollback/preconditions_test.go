@@ -68,13 +68,12 @@ func TestCheckNoUserV2Objects(t *testing.T) {
 	instance.SetAnnotations(map[string]string{state.CreatedByAnnotation: "adopt"})
 	binding := obj("monitoring.openeverest.io/v1alpha1", "MonitoringBinding", "db", "adopted-pmm", "mb-1")
 	binding.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "adopted", UID: "i-ours"}})
-	imp := obj("backup.openeverest.io/v1alpha1", "BackupImport", "db", "v1-adopted-s3", "bi-1")
-	imp.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy})
-	imported := obj("backup.openeverest.io/v1alpha1", "Backup", "db", "import-1", "b-1")
-	imported.SetLabels(map[string]string{pkgcommon.BackupImportNameLabel: "v1-adopted-s3"})
+	converted := obj("backup.openeverest.io/v1alpha1", "Backup", "db", "adopted-b1", "b-1")
+	converted.SetLabels(map[string]string{state.ManagedByLabel: state.ManagedBy, state.V1BackupLabel: "adopted-b1"})
+	converted.SetAnnotations(map[string]string{state.CreatedByAnnotation: "adopt"})
 	provider := obj("core.openeverest.io/v1alpha1", "Provider", "", "percona-server-mongodb", "p-1")
 	provider.SetAnnotations(map[string]string{helmReleaseNameAnnotation: "provider-psmdb", helmReleaseNamespaceAnnotation: sysNS})
-	ours := []client.Object{storage, instance, binding, provider, imp, imported}
+	ours := []client.Object{storage, instance, binding, provider, converted}
 	f := newFixture(t, l, append(slices.Clone(crds), ours...)...)
 	require.NoError(t, CheckNoUserV2Objects(t.Context(), f.c, l), "the migration's own objects, and those of its releases")
 
@@ -97,7 +96,7 @@ func TestCheckNoUserV2Objects(t *testing.T) {
 	} {
 		assert.Contains(t, err.Error(), want)
 	}
-	for _, notWant := range []string{"s3", "adopted", "percona-server-mongodb", "import-1"} {
+	for _, notWant := range []string{"s3", "adopted", "percona-server-mongodb"} {
 		assert.NotContains(t, err.Error(), notWant)
 	}
 	assert.Empty(t, f.writes.n)

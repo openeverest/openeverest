@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { ReactNode } from 'react';
 import { BackupClass } from 'shared-types/backups.types';
 
 // PITR parameters as stored on Instance.spec.backup.storages[].pitr.parameters
@@ -25,6 +26,7 @@ export interface PitrConfigModalProps {
   currentParameters?: PitrParameters;
   submitting?: boolean;
   namespace?: string;
+  alert?: ReactNode;
   onClose: () => void;
   onSubmit: (parameters: PitrParameters | undefined) => void;
 }

@@ -125,8 +125,8 @@ func assessApp(t *testing.T, objs []client.Object, funcs interceptor.Funcs) *app
 	a.pmmVersion = func(context.Context, pmm.Server) (string, error) {
 		return "", errors.New("no PMM server in this test")
 	}
-	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (string, func(), error) {
-		return "", nil, errors.New("no port-forward in this test")
+	a.portForward = func(context.Context, *rest.Config, client.Reader, service) (*tunnel, error) {
+		return nil, errors.New("no port-forward in this test")
 	}
 	a.resolves = func(context.Context, string) bool { return false }
 	a.restConfig = func(kube.Options) (*rest.Config, error) { return &rest.Config{}, nil }
@@ -161,7 +161,8 @@ func set(t *testing.T, objs []client.Object, name string, value any, path ...str
 // PSMDB release can take a MongoDB database over yet, as the only release
 // built for OpenEverest 2.0.0-alpha.2 bundles an operator a minor ahead of
 // v1's, and no PostgreSQL release can until one fixes
-// provider-percona-postgresql#152 (withPostgreSQL).
+// provider-percona-postgresql#152 (withPostgreSQL). Its PXC database has a
+// 1G memory limit and v1's buffer pool, which warns BufferPoolExceedsMemory.
 func ready(t *testing.T) []client.Object {
 	t.Helper()
 	return slices.DeleteFunc(v1test.Installation(t), func(o client.Object) bool {
@@ -240,7 +241,7 @@ func TestAssess(t *testing.T) {
 			name:          "nothing blocks",
 			objects:       ready,
 			wantResult:    report.Succeeded,
-			wantStdout:    "Result: nothing blocks the upgrade.\n",
+			wantStdout:    "Result: nothing blocks the upgrade (0 blockers, 1 warning).\n",
 			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
 			wantDatabases: 1,
 		},
@@ -250,7 +251,7 @@ func TestAssess(t *testing.T) {
 			args:          []string{"--provider", "pxc=0.5.1"},
 			index:         func(t *testing.T) string { t.Helper(); return stampedIndex(t, "percona-xtradb-cluster", "0.5.1") },
 			wantResult:    report.Succeeded,
-			wantStdout:    "Result: nothing blocks the upgrade (0 blockers, 1 warning).\n",
+			wantStdout:    "Result: nothing blocks the upgrade (0 blockers, 2 warnings).\n",
 			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.5.1"},
 			wantDatabases: 1,
 		},
@@ -258,10 +259,10 @@ func TestAssess(t *testing.T) {
 			name:          "PostgreSQL, held back by provider-percona-postgresql#152",
 			objects:       withPostgreSQL,
 			wantResult:    report.Blocked,
-			wantError:     "the upgrade is blocked (1 blocker, 0 warnings)",
+			wantError:     "the upgrade is blocked (1 blocker, 1 warning)",
 			wantStatus:    ExitBlocked,
 			wantBlocked:   true,
-			wantStdout:    "Result: the upgrade is blocked (1 blocker, 0 warnings).\n",
+			wantStdout:    "Result: the upgrade is blocked (1 blocker, 1 warning).\n",
 			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
 			wantDatabases: 2,
 		},
@@ -270,7 +271,7 @@ func TestAssess(t *testing.T) {
 			objects:    withPostgreSQL,
 			args:       []string{"--provider", "postgresql=0.8.0"},
 			wantResult: report.Succeeded,
-			wantStdout: "Result: nothing blocks the upgrade (0 blockers, 1 warning).\n",
+			wantStdout: "Result: nothing blocks the upgrade (0 blockers, 2 warnings).\n",
 			wantProviders: map[inventory.Engine]string{
 				inventory.EnginePXC: "0.6.0", inventory.EnginePostgreSQL: "0.8.0",
 			},
@@ -280,10 +281,10 @@ func TestAssess(t *testing.T) {
 			name:          "no provider release",
 			objects:       v1test.Installation,
 			wantResult:    report.Blocked,
-			wantError:     "the upgrade is blocked (3 blockers, 0 warnings)",
+			wantError:     "the upgrade is blocked (3 blockers, 1 warning)",
 			wantStatus:    ExitBlocked,
 			wantBlocked:   true,
-			wantStdout:    "Result: the upgrade is blocked (3 blockers, 0 warnings).\n",
+			wantStdout:    "Result: the upgrade is blocked (3 blockers, 1 warning).\n",
 			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
 			wantDatabases: 3,
 		},
@@ -291,10 +292,10 @@ func TestAssess(t *testing.T) {
 			name:          "blocked",
 			objects:       paused,
 			wantResult:    report.Blocked,
-			wantError:     "the upgrade is blocked (1 blocker, 0 warnings)",
+			wantError:     "the upgrade is blocked (1 blocker, 1 warning)",
 			wantStatus:    ExitBlocked,
 			wantBlocked:   true,
-			wantStdout:    "Result: the upgrade is blocked (1 blocker, 0 warnings).\n",
+			wantStdout:    "Result: the upgrade is blocked (1 blocker, 1 warning).\n",
 			wantProviders: map[inventory.Engine]string{inventory.EnginePXC: "0.6.0"},
 			wantDatabases: 1,
 		},
@@ -303,7 +304,7 @@ func TestAssess(t *testing.T) {
 			objects:       paused,
 			args:          []string{"--json"},
 			wantResult:    report.Blocked,
-			wantError:     "the upgrade is blocked (1 blocker, 0 warnings)",
+			wantError:     "the upgrade is blocked (1 blocker, 1 warning)",
 			wantStatus:    ExitBlocked,
 			wantBlocked:   true,
 			wantStdout:    "}\n",

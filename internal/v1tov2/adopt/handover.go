@@ -370,7 +370,7 @@ type patchOp struct {
 // value such as false.
 func (o patchOp) MarshalJSON() ([]byte, error) {
 	m := map[string]any{"op": o.Op, "path": o.Path}
-	if o.Op != "remove" {
+	if o.Op != opRemove {
 		m["value"] = o.Value
 	}
 	return json.Marshal(m)
@@ -411,7 +411,7 @@ func v1FieldOps(cr *unstructured.Unstructured, stripPaths []string, pmmOff bool)
 	var removed []string
 	for _, p := range sortForRemoval(stripPaths) {
 		if pointerExists(cr.Object, p) {
-			ops = append(ops, patchOp{Op: "remove", Path: p})
+			ops = append(ops, patchOp{Op: opRemove, Path: p})
 			removed = append(removed, p)
 		}
 	}
@@ -428,8 +428,12 @@ func v1FieldOps(cr *unstructured.Unstructured, stripPaths []string, pmmOff bool)
 	return ops, removed
 }
 
-// opReplace is the JSON patch operation that sets a field that exists.
-const opReplace = "replace"
+// opReplace is the JSON patch operation that sets a field that exists,
+// and opRemove the one that removes one.
+const (
+	opReplace = "replace"
+	opRemove  = "remove"
+)
 
 // pitrStoragePath is the storage PXC writes its binlogs to.
 const pitrStoragePath = "/spec/backup/pitr/storageName"

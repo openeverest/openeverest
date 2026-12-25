@@ -242,14 +242,8 @@ func TestPlanPrepare(t *testing.T) {
 	coreArgs, coreDigest := coreChartArgs(ctx, t, t.TempDir())
 	require.NoError(t, installation.WaitReady(ctx, cluster, 10*time.Minute))
 
-	var ignore []string
-	if installation.PMM {
-		// No release of monitoring-pmm is stamped for a contract yet
-		// (openeverest/monitoring-pmm#27).
-		ignore = []string{"--ignore-blocker", string(assess.NoMonitoringRelease)}
-	}
 	pins, pinned := planPins(ctx, t, tool)
-	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned, ignore)
+	planArgs := slices.Concat([]string{"plan", "--json"}, coreArgs, pinned)
 
 	if engines := unplannable(pins); len(engines) > 0 {
 		t.Run("plan blocked", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
@@ -287,6 +281,13 @@ func TestPlanPrepare(t *testing.T) {
 				"plan warns of the pin of %s %s below the floor", e, pins[e],
 			)
 		}
+		for _, d := range installation.Databases {
+			if inventory.Engine(d.Engine) == inventory.EnginePXC {
+				assert.Contains(t, res.Stderr, fmt.Sprintf("Warning, %s (%s): ", d.Key(), assess.BufferPoolExceedsMemory),
+					"plan warns that v1's buffer pool of %s doesn't fit its memory limit", d.Key(),
+				)
+			}
+		}
 		for _, n := range s.Notes {
 			t.Logf("note: %s %s: %s", n.Object, n.Field, n.Message)
 		}
@@ -309,14 +310,15 @@ func TestPlanPrepare(t *testing.T) {
 		}
 		for _, d := range p.Databases {
 			if assert.NotNil(t, d.Backup, "%s: every database of the installation is backed up", d.Key()) {
-				assert.NotEmpty(t, d.Backup.Imports, "%s: adopt imports the backups of a storage", d.Key())
+				assert.NotEmpty(t, d.Backup.Converts, "%s: adopt converts the backups of a storage", d.Key())
 			}
 		}
 		checkActions(ctx, t, p.Actions)
+		checkMonitoringPlanned(t, lock, p)
 	})
 
 	t.Run("prepare interrupted", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
-		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:prepare/export")}, append([]string{"prepare"}, ignore...)...)
+		res, err := tool.RunEnv(ctx, []string{framework.FaultEnv("crash-after:prepare/export")}, "prepare")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		assert.Equal(t, 137, res.ExitCode, res.String())
@@ -328,7 +330,7 @@ func TestPlanPrepare(t *testing.T) {
 
 	var prepared *state.Progress
 	t.Run("prepare resumed", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
-		res, err := tool.Run(ctx, append([]string{"prepare", "--break-lock", "--take-backups", "--backup-timeout", "20m"}, ignore...)...)
+		res, err := tool.Run(ctx, "prepare", "--break-lock", "--take-backups", "--backup-timeout", "20m")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())
@@ -344,7 +346,7 @@ func TestPlanPrepare(t *testing.T) {
 
 	t.Run("prepare again", func(t *testing.T) { //nolint:paralleltest // steps of one migration.
 		require.NotNil(t, prepared)
-		res, err := tool.Run(ctx, append([]string{"prepare"}, ignore...)...)
+		res, err := tool.Run(ctx, "prepare")
 		require.NoError(t, err)
 		writeArtifact(t, "prepare.txt", res.Stdout+res.Stderr)
 		require.Equal(t, 0, res.ExitCode, res.String())

@@ -383,8 +383,8 @@ an entry count that opens a table in a dialog, with a key column only when the e
 
 ```mermaid
 flowchart TD
-  OVERVIEW["Overview page"] --> EDITABLE["isSectionEditable(section, Edit)"]
-  EDITABLE --> MODAL["SectionEditModal"]
+  OVERVIEW["Overview page<br/>(polls the instance)"] --> EDITABLE["isSectionEditable(section, Edit)"]
+  EDITABLE --> MODAL["SectionEditModal<br/>keeps the instance it opened with"]
   MODAL --> MODE["applyModeOverrides(sections, Edit)"]
   MODE --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
   VALUES --> ORIGINAL["originalDataForCel =<br/>stripBadges(deepMerge(instance, defaultValues))"]
@@ -394,7 +394,13 @@ flowchart TD
   VALUES --> FORM
   FORM --> SUBMIT["submit"]
   SUBMIT --> MERGE["mergeSectionEdit(editSections):<br/>postprocessSchemaData → deepMerge into spec<br/>→ delete switched-off toggleable paths<br/>(and parents left empty)<br/>→ replace widget, map and list values whole"]
-  MERGE --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
+  MERGE --> CHANGED["rebaseEdits(form as opened → form as submitted,<br/>onto the opened instance):<br/>only what the user changed"]
+  CHANGED --> UPDATE["useUpdateDbInstanceWithConflictRetry"]
+  UPDATE -->|"409"| LATEST["read the latest instance,<br/>rebaseEdits the change onto it"]
+  LATEST -->|"no conflicts"| UPDATE
+  LATEST -->|"the same value changed"| REFUSED["InstanceConflictAlert names the fields,<br/>the form stays open"]
+  REFUSED -->|"Load latest values"| MODAL
+  UPDATE -->|"saved"| CLOSED["the form closes"]
 ```
 
 The edit modal reuses the same `UIGenerator` but validates only the target section via
@@ -415,6 +421,36 @@ left empty. Widget, map and list values are written whole for the same reason: a
 in the form would otherwise survive the merge. The merge gets the same mode-applied sections the
 form was read and rendered with: a field the edit mode hides isn't in the form, so it is neither
 replaced nor deleted.
+
+The page keeps polling while the form is open, but the fields keep the values they opened with. So
+the modal holds on to the instance it opened with and saves against that one: against the polled
+one, a value somebody else changed in the meantime would look like the user's own edit and be
+reverted.
+
+The form writes every field of the section, some not as they are stored (a quantity in another
+unit, one field that writes two paths). `rebaseEdits` therefore compares the form as submitted with
+the form as opened, both merged into the same instance, and keeps only the difference.
+
+The API server answers 409 to an update made from an older `resourceVersion`, also when only the
+status moved on. `useUpdateDbInstanceWithConflictRetry` then reads the latest instance, puts the
+user's change on it with the same `rebaseEdits` and sends it again, for up to 5 seconds. It gives up
+at once when a path the user changed has another new value in the latest instance. A list is one
+value here, so changes to different entries of the same list conflict. Nothing is saved then: the
+hook fails with an `InstanceConflictError`, and the form stays open with what the user typed.
+
+Saving again from the same instance would be refused again, so the form shows an
+`InstanceConflictAlert` with the labels of the changed fields. Its "Load latest values" makes the
+latest instance the one the form starts from, and the form is built anew with its values. When the
+5 seconds run out without such a path, the form shows only a toast: the same edit can go through on
+the next try.
+
+How a value converts for the API (a quantity's unit, a badge, a number) depends on those sections
+alone, so an instance that leaves out the optional `spec.topology.type` converts like any other.
+
+Which sections those are does depend on the topology. When the instance names none and its provider
+has one, that one is used. When the provider has several, nothing says which one the instance runs,
+so the overview shows its values with the first topology's sections, offers no edit and says why
+(`getPossibleTopologies`).
 
 ## Section forms
 
@@ -580,4 +616,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-25

@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,9 @@ type Tool struct {
 	// Index is --index of the phases that take it; empty reads the live
 	// Plugin Hub index.
 	Index string
+	// Charts is --charts of the phases that take it, the directory of the
+	// provider charts to read; empty pulls them from their registry.
+	Charts string
 	// Timeout bounds a run; 0 means DefaultToolTimeout.
 	Timeout time.Duration
 
@@ -74,10 +78,11 @@ type Tool struct {
 // its test well before the job's timeout.
 const DefaultToolTimeout = 20 * time.Minute
 
-// indexPhases are the phases that take --index.
+// indexPhases are the phases that choose the provider releases, and take
+// --index and --charts: run, as it plans when prepare hasn't run.
 //
 //nolint:gochecknoglobals // a constant, which Go can't declare of a map.
-var indexPhases = map[string]bool{"assess": true, "plan": true}
+var indexPhases = map[string]bool{"assess": true, "plan": true, "run": true}
 
 // FaultEnv returns the environment variable that injects a fault into the
 // tool's step engine: crash-after:<phase>/<step>, fail-before:<phase>/<step>
@@ -144,10 +149,7 @@ func (t *Tool) RunEnv(ctx context.Context, env []string, args ...string) (*Resul
 	if len(args) > 0 {
 		phase = args[0]
 	}
-	if t.Index != "" && indexPhases[phase] {
-		args = append(args, "--index", t.Index)
-	}
-	args = append(append(args, t.Args...), "--context", t.Cluster.Context, "--workdir", t.Workdir)
+	args = t.commandArgs(args)
 	env = append(append(os.Environ(), t.Env...), env...)
 	timeout := t.Timeout
 	if timeout == 0 {
@@ -177,6 +179,22 @@ func (t *Tool) RunEnv(ctx context.Context, env []string, args ...string) (*Resul
 		return r, fmt.Errorf("run everest-v1-to-v2: %w", err)
 	}
 	return r, nil
+}
+
+// commandArgs returns the arguments of a run of the tool with args, whose
+// first is the phase: args, then --index and --charts when the phase takes
+// them, the arguments of every run, and the cluster and work directory.
+func (t *Tool) commandArgs(args []string) []string {
+	out := slices.Clone(args)
+	if len(args) > 0 && indexPhases[args[0]] {
+		if t.Index != "" {
+			out = append(out, "--index", t.Index)
+		}
+		if t.Charts != "" {
+			out = append(out, "--charts", t.Charts)
+		}
+	}
+	return append(append(out, t.Args...), "--context", t.Cluster.Context, "--workdir", t.Workdir)
 }
 
 // DecodeJSON decodes the tool's stdout into out.
