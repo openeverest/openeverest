@@ -1,6 +1,6 @@
 # UI Generator
 
-Last updated: 2026-12-03
+Last updated: 2026-12-25
 
 ## Table of Contents
 
@@ -90,6 +90,11 @@ Only the selected topology's fields are submitted. When the user switches topolo
 by the previous topology's paths (for example `spec.components.configServer` after switching from
 `sharded` to `replica`) are dropped, so each topology must declare every path it needs — including
 ones it shares with another topology.
+
+The create wizard pre-selects the provider's `spec.defaultTopology`, or the first topology of the
+schema when the provider declares none or gives it no form. The overview uses the form of
+`spec.defaultTopology` for an instance that sets no `spec.topology.type`. Without a declared default,
+such an instance can't be edited there if the provider has several topologies.
 
 example for psmdb operator:
 
@@ -626,4 +631,4 @@ uiSchema:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-17
+- Last updated: 2026-12-25

@@ -215,9 +215,13 @@ export const DatabasePage = () => {
   const importNavigation = useImportNavigationState();
 
   // ── Schema & topology
-  const { uiSchema, topologies, hasMultipleTopologies, resolvedProvider } =
-    useSchema();
-  const defaultTopology = topologies[0] || '';
+  const {
+    uiSchema,
+    topologies,
+    hasMultipleTopologies,
+    defaultTopology,
+    resolvedProvider,
+  } = useSchema();
   const providerObject = location.state?.selectedDbProvider ?? resolvedProvider;
 
   // ── Backup classes (determines if backup step is shown)
