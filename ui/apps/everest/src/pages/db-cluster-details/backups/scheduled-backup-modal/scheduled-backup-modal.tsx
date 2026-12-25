@@ -39,8 +39,10 @@ export const ScheduledBackupModal = () => {
     setSelectedScheduleName,
     openScheduleModal,
     setOpenScheduleModal,
-    instance,
+    instance: currentInstance,
   } = useContext(ScheduleModalContext);
+  // The page keeps polling, while the form keeps the schedule it opened with.
+  const [instance] = useState(currentInstance);
 
   const clusterName = useClusterName();
   const { instanceName = '' } = useParams();
