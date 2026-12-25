@@ -133,6 +133,7 @@ describe('map field rows validation', () => {
       itemTemplate:
         uiType: group
         groupType: line
+        modes: { edit: { hidden: true } }
         components:
           secretValue:
             uiType: text
@@ -167,8 +168,10 @@ describe('map field rows validation', () => {
     });
 
     it('names the inputs Key and Value, and drops what a row cannot act on yet', () => {
-      const { secretName, secretValue } = getRow(component).components;
+      const row = getRow(component);
+      const { secretName, secretValue } = row.components;
 
+      expect(row).not.toHaveProperty('modes');
       expect(secretName).toMatchObject({ fieldParams: { placeholder: 'Key' } });
       expect(secretValue).toEqual({
         uiType: 'text',

@@ -18,6 +18,7 @@ import {
   ComponentGroup,
   FieldType,
   FormMode,
+  classifyComponent,
   RowsValidation,
   isRowsComponent,
   isWidgetComponent,
@@ -63,15 +64,22 @@ export const buildShapeFromComponents = (
   Object.entries(components).forEach(([key, item]) => {
     const generatedName = basePath ? `${basePath}.${key}` : key;
     const fieldId = generateFieldId(item, generatedName);
+    const classified = classifyComponent(item);
 
-    // Handle groups recursively
-    if (item.uiType === 'group' && 'components' in item) {
-      const toggleable = getToggleableMeta(item);
+    // A hidden group drops its subtree from validation; values still
+    // passthrough via form defaults + zod `.passthrough()`.
+    if (classified.kind === 'hidden-group') {
+      return;
+    }
+
+    if (classified.kind === 'group') {
+      const group = classified.item;
+      const toggleable = getToggleableMeta(group);
       if (toggleable) {
         schemaShape[TOGGLEABLE_SWITCHES_KEY] = toggleableSwitchesSchema;
       }
       const groupResult = buildShapeFromComponents(
-        (item as ComponentGroup).components,
+        group.components,
         generatedName,
         formMode,
         toggleable?.switchName ?? activeSwitch
@@ -86,7 +94,7 @@ export const buildShapeFromComponents = (
     }
 
     // Get base Zod schema for this UI type
-    const component = item as Component;
+    const component = classified.item;
 
     // Disabled fields bypass all validation — they can't be changed by the user
     if (component.fieldParams?.disabled) {
@@ -185,17 +193,6 @@ export const buildShapeFromComponents = (
     } else {
       // No validation means not required, same as a validated non-required field.
       fieldSchema = baseSchema.optional();
-    }
-
-    if (activeSwitch) {
-      toggleableFieldRules.push({
-        switchName: activeSwitch,
-        fieldId,
-        schema: fieldSchema,
-      });
-      // Still transforms valid values, but never fails on its own.
-      schemaShape[fieldId] = fieldSchema.or(z.any());
-      return;
     }
 
     if (activeSwitch) {

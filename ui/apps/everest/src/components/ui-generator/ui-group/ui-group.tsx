@@ -19,6 +19,7 @@ import {
 } from 'components/ui-generator/ui-generator.types';
 import React from 'react';
 import { componentGroupMap } from '../constants';
+import { GroupDescription } from '../ui-group-wrappers/group-description';
 import { getToggleableMeta } from '../utils/toggleable/toggleable';
 
 export type UIGroupProps = {
@@ -34,12 +35,16 @@ const UIGroup = ({ groupType, children, item }: UIGroupProps) => {
     <Component
       label={item?.label}
       description={item?.description}
+      disabled={item?._disabled}
       toggleable={item && getToggleableMeta(item)}
     >
       {children}
     </Component>
   ) : (
-    <Stack spacing={2}>{children}</Stack>
+    <Stack spacing={2}>
+      {item?.description && <GroupDescription description={item.description} />}
+      {children}
+    </Stack>
   );
 };
 

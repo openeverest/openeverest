@@ -152,6 +152,7 @@ func readBackup(u *unstructured.Unstructured) v1Backup {
 	b.state, _, _ = unstructured.NestedString(u.Object, "status", "state")
 	if s, _, _ := unstructured.NestedString(u.Object, "status", "completed"); s != "" {
 		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			t = t.UTC()
 			b.completed = &t
 		}
 	}

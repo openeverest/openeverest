@@ -88,9 +88,11 @@ const withRowFields = (
   ),
 });
 
-// The row a schema declares, as the form draws it.
+// The row a schema declares, as the form draws it. Group `modes` on a map's
+// template are dropped: the field is not drawn as a group, so hiding or
+// locking it belongs on the map or list field itself.
 export const prepareRow = (declaredRow: ComponentGroup): ComponentGroup =>
-  withRowFields(declaredRow, toRowField);
+  withRowFields(without(declaredRow, ['modes']), toRowField);
 
 // A row field's `disabled` or `readOnly` fixes what the form opened with, e.g.
 // a saved key. A row the user adds has nothing to fix yet: what it holds is

@@ -194,10 +194,12 @@ func backups(ctx context.Context, c client.Reader, namespace string) ([]Database
 			BackupStorageName: v1.Spec.BackupStorageName,
 		}
 		if c := v1.Status.Created; c != nil {
-			b.Started = &c.Time
+			started := c.UTC()
+			b.Started = &started
 		}
 		if c := v1.Status.Completed; c != nil {
-			b.Completed = &c.Time
+			completed := c.UTC()
+			b.Completed = &completed
 		}
 		return b
 	})

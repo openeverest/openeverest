@@ -28,7 +28,8 @@ export interface StrippedEngineKey {
 }
 
 // Keys starting with `_` are the engine's: preprocess derives `_normalized`,
-// `_row`, `_toggleable`, `_widgetTargets`, and the later stages trust them.
+// `_row`, `_toggleable`, `_widgetTargets`, `_disabled`, and the later stages
+// trust them.
 const isEngineKey = (key: string): boolean => key.startsWith('_');
 
 const withoutEngineKeys = <T extends object>(

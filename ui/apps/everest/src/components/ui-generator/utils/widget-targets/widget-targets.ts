@@ -18,6 +18,7 @@ import {
   Section,
   WidgetComponent,
   WidgetTarget,
+  classifyComponent,
   isWidgetComponent,
 } from '../../ui-generator.types';
 import { getByPath } from '../object-path';
@@ -25,7 +26,7 @@ import { getByPath } from '../object-path';
 export const getWidgetTargets = (
   item: Component | ComponentGroup
 ): WidgetTarget[] =>
-  !('components' in item) && isWidgetComponent(item)
+  classifyComponent(item).kind === 'leaf' && isWidgetComponent(item)
     ? (item._widgetTargets ?? [])
     : [];
 
@@ -53,17 +54,20 @@ const withTargetsInComponents = (
 ): Record<string, Component | ComponentGroup> =>
   Object.fromEntries(
     Object.entries(components).map(([key, item]) => {
-      if ('components' in item) {
+      const classified = classifyComponent(item);
+      if (classified.kind !== 'leaf') {
+        const group = classified.item;
         return [
           key,
           {
-            ...item,
-            components: withTargetsInComponents(item.components, resolve),
+            ...group,
+            components: withTargetsInComponents(group.components, resolve),
           },
         ];
       }
-      const targets = isWidgetComponent(item) ? resolve(item) : undefined;
-      return [key, targets ? { ...item, _widgetTargets: targets } : item];
+      const leaf = classified.item;
+      const targets = isWidgetComponent(leaf) ? resolve(leaf) : undefined;
+      return [key, targets ? { ...leaf, _widgetTargets: targets } : leaf];
     })
   );
 

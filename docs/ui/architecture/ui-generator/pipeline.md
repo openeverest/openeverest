@@ -6,6 +6,19 @@ The schema goes through 5 stages: **Preprocess → (Build-Zod ‖ Defaults ‖ R
 Key principle — **path metadata is computed once** in preprocess and reused by all stages
 (no repeated tree traversal).
 
+**Container classification.** `classifyComponent` (`ui-generator.types.ts`) returns
+`group` | `hidden-group` | `leaf`. A mode-hidden group keeps its children and carries
+`uiType: hidden`; a hidden leaf is classified as a leaf. Each walker then names its
+hidden-group policy:
+
+- **Skip** the subtree: render, wizard preview, zod validation, create defaults,
+  `isSectionEditable`. Values still passthrough via form defaults and zod `.passthrough()`.
+- **Traverse** the subtree: preprocess, mode overrides, `extractInstanceValues`,
+  `walkLeafComponents` (path collection, codecs, merge), field overrides, widget targets.
+
+A new stage that classifies must pick one of those two policies. `walkLeafComponents`
+always traverses hidden groups: its callers collect paths that still exist on the instance.
+
 ```mermaid
 flowchart TD
   PRE["1. Preprocess"] --> ZOD["2. Build-Zod"]
@@ -26,7 +39,7 @@ flowchart TD
   - **`stripEngineKeys`** (`strip-engine-keys.ts`) — runs before anything reads the schema and
     drops (dev warning) every key starting with `_` from a component, the `itemTemplate` of a map
     or a list and the fields in it included: those are the engine's own
-    (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_renderOverrides`), and a later stage
+    (`_normalized`, `_row`, `_toggleable`, `_widgetTargets`, `_disabled`, `_renderOverrides`), and a later stage
     would take a schema-set one for the engine's, e.g. a widget's `_widgetTargets`, which no
     resolver overwrites when the widget has none.
   - **`withNormalizedPathMeta`** → `_normalized.sourcePath` / `targetPaths` (parses `path` — a string
@@ -49,21 +62,29 @@ flowchart TD
     [Rows fields](#rows-fields-map-and-list).
   - **`lintRowsFields`** (`utils/rows-field/lint-rows-fields.ts`) — warns (dev-time) about what a
     rendered map or list ignores or can't use: `regex` on the field, CEL, a `dataSource` or a
-    default / badge on a row's field, the rules that have nothing to check on its kind (`unique`
-    on a map, `required` on a list's item), a `defaultValue` that isn't in the shape the field
-    writes (`getSchemaDefault` ignores it), limits no value meets, and limits no form can meet: in
-    a mode whose form starts from the default (`new`, `import`; a preset picked in `new` isn't
-    taken into account), `disableAdd` with fewer default entries than `required` / `min` need, or
-    `disableRemove` with more than `max` allows.
+    default / badge on a row's field, `modes` on a map's `itemTemplate`, the rules that have
+    nothing to check on its kind (`unique` on a map, `required` on a list's item), a `defaultValue`
+    that isn't in the shape the field writes (`getSchemaDefault` ignores it), limits no value
+    meets, and limits no form can meet: in a mode whose form starts from the default (`new`,
+    `import`; a preset picked in `new` isn't taken into account), `disableAdd` with fewer default
+    entries than `required` / `min` need, or `disableRemove` with more than `max` allows.
+  - **`lintGroupModes`** (`utils/group-modes/lint-group-modes.ts`) — warns (dev-time) about a
+    group's `modes` that `applyModeOverrides` passes over silently: a mode that isn't a form mode
+    (`restor`), a flag other than `hidden` / `disabled` / `description` (`readOnly`), a boolean
+    flag that isn't a boolean (`hidden: "false"` is truthy and hides the group), a `description`
+    that isn't a string, and a `modes` or mode entry that isn't an object (`restore: true`).
+    A map's `itemTemplate` is not linted as a group; `modes` there are a map option
+    `lintRowsFields` reports.
   - **`withRow`** (`utils/rows-field/rows-field-kinds.ts`) — prepares the row from the field's
     `itemTemplate` into `_row`, and gives the field the `fieldParams` a schema may leave out. A
     map's row is the group as the schema writes it. A list's is a
     `line` group of the one item field, given `path: value` (`toListRow`). `prepareRow` then names
     each field `Key` or `Value` until the schema says otherwise, and takes away what a row can't
     act on yet (`defaultValue`, `badge`, `badgeToApi`, `celExpressions`, `dataSource`,
-    component-level `modes`). A row field is the key or the value by its `path`
-    (`getRowFieldRole`), not by its name. `applyModeOverrides` reaches into `_row` too. A form that
-    skips preprocess gets the same row from `getRow`.
+    component-level `modes` on a field, and group `modes` on a map's template). A row field is
+    the key or the value by its `path` (`getRowFieldRole`), not by its name.
+    `applyModeOverrides` applies field modes into `_row` and ignores group modes on it. A form
+    that skips preprocess gets the same row from `getRow`.
   - **`resolveToggleable`** (`utils/toggleable/toggleable.ts`) — sets
     `_toggleable: { switchName, childPaths }` on a `toggleable` group. The switch is
     named after the group's key path (`toggleable-switches.advanced~monitoring`), so form modes
@@ -73,14 +94,26 @@ flowchart TD
   - **`findUnguardedCelReferences`** (`utils/toggleable/find-unguarded-cel-references.ts`) —
     warns (dev-time) when a CEL rule outside a working toggleable reads one of its paths without
     `has()` on that exact path: while the group is off the path is absent and the rule fails.
-  - The Go validator `provider-runtime/uischema` applies the same map, list, toggleable, lint and
-    reserved-key rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
+  - The Go validator `provider-runtime/uischema` applies the same map, list, toggleable, lint,
+    group modes and reserved-key rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
     `provider-runtime/uischema/testdata/` is a case set both are tested against
     (`utils/preprocess/preprocess-shared-cases.test.ts` here), so a rule changes on both sides.
 - **`applyModeOverrides(sections, formMode)`** (`apply-mode-overrides.ts`) — applies `modes` overrides
-  for the current `FormMode`. `preprocessSchema` runs it last when given a `formMode`: the create
-  wizard (`useSchema`) passes its mode, so defaults, validation, render and postprocess all see the
-  same fields. The section edit modal calls it directly.
+  for the current `FormMode` (component / fieldParams / **group**). Group `hidden` sets
+  `uiType: hidden` (subtree not rendered and not validated; instance data stays passthrough — a
+  FormMode visibility switch, not a value-driven absent branch). Group `disabled` sets
+  `_disabled` on the group and cascades `fieldParams.disabled` to every descendant field
+  (including fields that omitted `fieldParams`) and `_disabled` on nested widgets (children cannot
+  re-enable; a toggleable group's switch is disabled too; a map field's rows are disabled with the
+  map). Group `modes` on a map's `itemTemplate` are ignored. A mode may also set `description`,
+  which replaces the group's static description for that mode; every group wrapper (and the
+  stacked fallback when `groupType` is omitted) renders it. `preprocessSchema` runs it last
+  when given a `formMode`: the create wizard (`useSchema`)
+  passes its mode, so defaults, validation, render and postprocess all see the same fields. The
+  section edit modal calls it directly. `isSectionEditable` also calls it: overview sections are
+  preprocessed without a `formMode`, so editability applies the edit-mode overrides first and then
+  inspects only the resulting engine state (`uiType: hidden`, group `_disabled`,
+  `fieldParams.disabled` / `readOnly`).
 
 **Principle:** after this stage the tree is ready — nothing parses paths again.
 
@@ -99,7 +132,9 @@ flowchart TD
     (scalars replace, `celExpressions` append, `inheritShared: false` ignores the base).
   - **`buildShapeFromComponents`** — `ZOD_SCHEMA_MAP[uiType]` (base zod type) +
     `applyValidationFromSchema` (min/max/regex/required/…) + CEL expression collection. A field
-    without `validation` is optional, like a validated field without `required: true`.
+    without `validation` is optional, like a validated field without `required: true`. A
+    `uiType: hidden` **group** (from group `modes`) is skipped entirely — children are not
+    validated; values still passthrough via form defaults and zod `.passthrough()`.
     A `map` or a `list` field gets `buildRowsFieldSchema` (`utils/rows-field/`) even without
     `validation`: it validates the rows the form keeps against the row's own fields (their shape
     built by this same `buildShapeFromComponents`), plus what the field's kind asks of the part of
@@ -201,9 +236,11 @@ flowchart TD
 - **`extractInstanceValues`** — reads values from the instance (by `sourcePath`). In edit it uses
   **only** the instance, so edit doesn't inject defaults and what it returns can be laid over
   defaults (a section form does). In restore and for a preset it
-  falls back to schema defaults. A field hidden in the mode has no `sourcePath`, so restore doesn't copy its
-  value from the source. A field with a codec is read through its `toForm`: a `quantity` into a
-  number in `unit` (or cores / bytes when `unit` is omitted), a `map` or a `list` into rows.
+  falls back to schema defaults. It **traverses hidden groups**, so their saved values stay in
+  form data. Create defaults (`buildDefaultsFromComponents`) **skip** hidden groups. A field
+  hidden in the mode has no `sourcePath`, so restore doesn't copy its value from the source. A
+  field with a codec is read through its `toForm`: a `quantity` into a number in `unit` (or cores
+  / bytes when `unit` is omitted), a `map` or a `list` into rows.
 - **Toggleable switches** — `false` on create; when values come from an instance or preset, on
   if any of the group's `childPaths` has a value.
 
@@ -222,7 +259,8 @@ flowchart TD
   circular dependency).
 - **`orderComponents(components, componentsOrder)`** — field order.
 - **`renderComponent({ item, name, root })`** — recursive traversal:
-  - `group` / `hidden` → recurse into nested `components`;
+  - `group` → recurse into nested `components`;
+  - `hidden-group` → skip the subtree (authored or from group `modes`);
   - leaf → `generateFieldId(item, name)` joined with `root` (form field name) →
     - `secret` → `SecretField`; `map` and `list` → `RowsField` (`rows-field/`): `useFieldArray`
       rows, each rendered by
@@ -254,8 +292,10 @@ flowchart TD
   targets) to the field name registered in react-hook-form, while `fieldToStep` maps paths to
   wizard steps for error routing. Consumers that need to attach a runtime error use the
   registered field view; consumers that only navigate to a step use the step view.
-- **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
-  while the switch is on; turning it on focuses the first field without validating untouched ones.
+- **`UIGroup`** — picks the wrapper by `groupType`. Every wrapper, and the stacked fallback when
+  `groupType` is omitted, renders the group's `description`. `ToggleableWrapper` mounts the body
+  only while the switch is on; turning it on focuses the first field without validating untouched
+  ones.
 - **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
   SwitchInput …). `quantity` reuses the number TextInput; the adornment is `unitLabel ?? unit`,
   and omitting `step` applies HTML `step="any"`.
@@ -383,7 +423,7 @@ an entry count that opens a table in a dialog, with a key column only when the e
 
 ```mermaid
 flowchart TD
-  OVERVIEW["Overview page"] --> EDITABLE["isSectionEditable(section, Edit)"]
+  OVERVIEW["Overview page"] --> EDITABLE["isSectionEditable(section, Edit)<br/>applyModeOverrides, then engine state"]
   EDITABLE --> MODAL["SectionEditModal"]
   MODAL --> MODE["applyModeOverrides(sections, Edit)"]
   MODE --> VALUES["withEmptyFormValues(<br/>extractInstanceValues(editSections, instance))"]
@@ -503,6 +543,12 @@ fields' `fieldParams` of the preprocessed sections. Render internals never check
 themselves. The section edit modal (`applyRuntimeOverrides`) and section forms (`overrides`) both
 use it.
 
+**Precedence.** An override wins over a field's own `modes` (`fieldParams.modes`), but not over a
+group-level `disabled` cascade (see `applyModeOverrides`): a field inside a `_disabled` group stays
+disabled, an override's `disabled: false` is ignored there, and its `tooltip` still applies. The
+cascade's invariant, "children cannot re-enable", therefore holds after overrides too. Widgets take
+no field params, so an override never changes them; a disabled group still locks them.
+
 ## Cross-cutting principles
 
 1. **Single path pass** — `_normalized` is computed in preprocess and reused by validation / render /
@@ -518,12 +564,12 @@ use it.
 
 Each `modes` object overrides only the properties of the object it belongs to.
 
-| `modes` in…         | Overrides                                                                  | Status          |
-| ------------------- | -------------------------------------------------------------------------- | --------------- |
-| `component.modes`   | `uiType` (e.g. `edit → hidden`)                                            | implemented     |
-| `fieldParams.modes` | `disabled`, `readOnly`, `label`, `helperText`, `defaultValue`, `autoFocus` | implemented     |
-| `validation.modes`  | any validation field + `inheritShared`                                     | implemented     |
-| `group.modes`       | `hidden` / `disabled` at the group level                                   | planned (#3080) |
+| `modes` in…         | Overrides                                                                  | Status      |
+| ------------------- | -------------------------------------------------------------------------- | ----------- |
+| `component.modes`   | `uiType` (e.g. `edit → hidden`)                                            | implemented |
+| `fieldParams.modes` | `disabled`, `readOnly`, `label`, `helperText`, `defaultValue`, `autoFocus` | implemented |
+| `validation.modes`  | any validation field + `inheritShared`                                     | implemented |
+| `group.modes`       | `hidden` / `disabled` / `description` at the group level (`disabled` cascades to descendants) | implemented |
 
 The `fieldParams.modes` of a `map` or a `list` field also take `disableAdd` and `disableRemove`
 (`RowsFieldParams`), which no other field type has.
@@ -588,4 +634,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-23
+- Last updated: 2026-12-24

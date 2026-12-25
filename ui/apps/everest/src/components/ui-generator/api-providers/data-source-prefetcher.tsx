@@ -14,7 +14,12 @@
 
 import { useEffect, useMemo } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import type { Component, ComponentGroup, Section } from '../ui-generator.types';
+import {
+  classifyComponent,
+  type Component,
+  type ComponentGroup,
+  type Section,
+} from '../ui-generator.types';
 import { hasDataSource } from './data-source-field';
 import { useProviderOptions } from './registry';
 import { ComponentErrorBoundary } from '../component-error-boundary';
@@ -49,23 +54,27 @@ const collectDataSources = (
     switchName?: string
   ) => {
     for (const comp of Object.values(components)) {
-      if ('components' in comp) {
+      const classified = classifyComponent(comp);
+      if (classified.kind !== 'leaf') {
         walk(
-          comp.components,
-          getToggleableMeta(comp)?.switchName ?? switchName
+          classified.item.components,
+          getToggleableMeta(classified.item)?.switchName ?? switchName
         );
         continue;
       }
-      if (!hasDataSource(comp)) continue;
+      if (!hasDataSource(classified.item)) continue;
 
-      const provider = comp.dataSource.provider;
+      const provider = classified.item.dataSource.provider;
       let decl = byKey.get(provider);
       if (!decl) {
         decl = { provider, fields: [] };
         byKey.set(provider, decl);
         results.push(decl);
       }
-      decl.fields.push({ path: getComponentSourcePath(comp), switchName });
+      decl.fields.push({
+        path: getComponentSourcePath(classified.item),
+        switchName,
+      });
     }
   };
 

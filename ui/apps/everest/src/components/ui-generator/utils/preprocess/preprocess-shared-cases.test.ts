@@ -24,6 +24,7 @@ import {
 import { walkLeafComponents } from '../schema-walker';
 import { getToggleableMeta } from '../toggleable/toggleable';
 import { findUnguardedCelReferences } from '../toggleable/find-unguarded-cel-references';
+import { lintGroupModes } from '../group-modes';
 import { findRowsFieldKind, lintRowsFields } from '../rows-field';
 import { preprocessSchema } from './preprocess-schema';
 import { stripEngineKeys } from './strip-engine-keys';
@@ -62,7 +63,7 @@ const CEL_RULE = 'toggleable-cel-unguarded';
 // Rules the UI renders past, ignoring part of the schema; it reports them by
 // name as dev-time warnings.
 const LINT_RULE =
-  /^((map|list)-(ignored-option|invalid-default|invalid-limits|unsatisfiable-limits)|reserved-key)$/;
+  /^((map|list)-(ignored-option|invalid-default|invalid-limits|unsatisfiable-limits)|reserved-key|group-modes-(not-a-map|unknown-mode|unknown-flag|invalid-flag))$/;
 // The other rules of a map or a list drop it.
 const DROP_RULE = /^(map|list)-/;
 
@@ -141,6 +142,9 @@ describe('uiSchema rules shared with the Go validator', () => {
         outcomes.push(`lint reserved-key ${topology}:${keyPath}`)
       );
       lintRowsFields(processedSections).forEach(({ rule, keyPath }) =>
+        outcomes.push(`lint ${rule} ${topology}:${keyPath}`)
+      );
+      lintGroupModes(sections).forEach(({ rule, keyPath }) =>
         outcomes.push(`lint ${rule} ${topology}:${keyPath}`)
       );
       const rendered = new Set(collectFieldKeys(processedSections));

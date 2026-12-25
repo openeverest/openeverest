@@ -14,6 +14,7 @@
 
 import { Box, Stack, Typography } from '@mui/material';
 import RoundedBox from 'components/rounded-box';
+import { GroupDescription } from '../group-description';
 import { BorderedWrapperProps } from './bordered-wrapper.types';
 
 // A static bordered card grouping distinct fields. The heading region renders
@@ -40,11 +41,7 @@ export const BorderedWrapper = ({
       >
         <Stack sx={{ gap: 0.5 }}>
           {label && <Typography variant="sectionHeading">{label}</Typography>}
-          {description && (
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {description}
-            </Typography>
-          )}
+          {description && <GroupDescription description={description} />}
         </Stack>
         {action && <Box sx={{ flexShrink: 0 }}>{action}</Box>}
       </Stack>

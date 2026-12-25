@@ -18,6 +18,7 @@ import {
   FieldType,
   type Component,
   type ComponentGroup,
+  classifyComponent,
   isRowsComponent,
 } from 'components/ui-generator/ui-generator.types';
 import UIComponent from 'components/ui-generator/ui-component/ui-component';
@@ -27,7 +28,6 @@ import { orderComponents } from './order-components';
 import {
   DataSourceField,
   hasDataSource,
-  type ComponentWithDataSource,
 } from 'components/ui-generator/api-providers';
 import { ComponentErrorBoundary } from 'components/ui-generator/component-error-boundary';
 import { SecretField } from 'components/ui-generator/secret-field';
@@ -48,12 +48,19 @@ export const renderComponent = ({
 }: RenderComponentProps): ReactNode => {
   const fieldId = generateFieldId(item, name);
   const fieldName = joinPath(root, fieldId);
-  const isGroup = item?.uiType === 'group' && 'components' in item;
+  const classified = classifyComponent(item);
 
-  const children = isGroup ? (
-    orderComponents(
-      (item as ComponentGroup).components,
-      (item as ComponentGroup).componentsOrder
+  // A hidden container (authored or from group.modes) drops the whole subtree;
+  // instance values stay in form defaults and pass through on submit.
+  if (classified.kind === 'hidden-group') {
+    return null;
+  }
+
+  if (classified.kind === 'group') {
+    const group = classified.item;
+    const children = orderComponents(
+      group.components,
+      group.componentsOrder
     ).map(([childKey, childItem]) => {
       const childName = `${fieldId}.${childKey}`;
       return (
@@ -65,49 +72,47 @@ export const renderComponent = ({
           })}
         </React.Fragment>
       );
-    })
-  ) : item.uiType === FieldType.Secret ? (
-    <ComponentErrorBoundary key={fieldName} componentName={name}>
-      <SecretField item={item} name={fieldName} />
-    </ComponentErrorBoundary>
-  ) : item.uiType === FieldType.Map || item.uiType === FieldType.List ? (
-    // A map or a list in a shape this version doesn't implement renders
-    // nothing, like an unknown uiType (preprocess drops it; this covers forms
-    // that skip preprocess).
-    isRowsComponent(item) && (
-      <ComponentErrorBoundary key={fieldName} componentName={name}>
-        <RowsField item={item} name={fieldName}>
-          {(row, rowRoot) =>
-            renderComponent({ item: row, name: `${name}.row`, root: rowRoot })
-          }
-        </RowsField>
-      </ComponentErrorBoundary>
-    )
-  ) : hasDataSource(item as Component) ? (
-    <ComponentErrorBoundary key={fieldName} componentName={name}>
-      <DataSourceField item={item as ComponentWithDataSource} name={fieldName}>
-        {(patchedItem: Component) => (
-          <UIComponent key={fieldName} item={patchedItem} name={fieldName} />
-        )}
-      </DataSourceField>
-    </ComponentErrorBoundary>
-  ) : (
-    <UIComponent key={fieldName} item={item as Component} name={fieldName} />
-  );
+    });
 
-  if (isGroup) {
     return (
       <ComponentErrorBoundary key={fieldName} componentName={name}>
-        <UIGroup
-          key={fieldName}
-          item={item}
-          groupType={(item as ComponentGroup).groupType}
-        >
+        <UIGroup key={fieldName} item={group} groupType={group.groupType}>
           {children}
         </UIGroup>
       </ComponentErrorBoundary>
     );
   }
+
+  const leaf = classified.item;
+  const children =
+    leaf.uiType === FieldType.Secret ? (
+      <ComponentErrorBoundary key={fieldName} componentName={name}>
+        <SecretField item={leaf} name={fieldName} />
+      </ComponentErrorBoundary>
+    ) : leaf.uiType === FieldType.Map || leaf.uiType === FieldType.List ? (
+      // A map or a list in a shape this version doesn't implement renders
+      // nothing, like an unknown uiType (preprocess drops it; this covers forms
+      // that skip preprocess).
+      isRowsComponent(leaf) && (
+        <ComponentErrorBoundary key={fieldName} componentName={name}>
+          <RowsField item={leaf} name={fieldName}>
+            {(row, rowRoot) =>
+              renderComponent({ item: row, name: `${name}.row`, root: rowRoot })
+            }
+          </RowsField>
+        </ComponentErrorBoundary>
+      )
+    ) : hasDataSource(leaf) ? (
+      <ComponentErrorBoundary key={fieldName} componentName={name}>
+        <DataSourceField item={leaf} name={fieldName}>
+          {(patchedItem: Component) => (
+            <UIComponent key={fieldName} item={patchedItem} name={fieldName} />
+          )}
+        </DataSourceField>
+      </ComponentErrorBoundary>
+    ) : (
+      <UIComponent key={fieldName} item={leaf} name={fieldName} />
+    );
 
   return (
     <ComponentErrorBoundary key={fieldName} componentName={name}>

@@ -19,7 +19,9 @@ import {
   type FormMode,
   type ModeAwareValidation,
   type Section,
+  classifyComponent,
   isRowsComponent,
+  isWidgetComponent,
 } from '../../ui-generator.types';
 
 const stripCelFromValidation = (
@@ -46,7 +48,28 @@ const stripCelFromValidation = (
   return result;
 };
 
-const applyModeToField = (component: Component, mode: FormMode): Component => {
+const withFieldParamsDisabled = <T extends { fieldParams?: object }>(
+  component: T
+): T => ({
+  ...component,
+  fieldParams: { ...component.fieldParams, disabled: true },
+});
+
+const forceFieldDisabled = (component: Component): Component => {
+  if (isWidgetComponent(component)) {
+    return { ...component, _disabled: true };
+  }
+
+  // Always set fieldParams.disabled — a YAML field may omit fieldParams, and
+  // skipping that case would leave the control editable inside a locked group.
+  return withFieldParamsDisabled(component);
+};
+
+const applyModeToField = (
+  component: Component,
+  mode: FormMode,
+  forceDisabled: boolean
+): Component => {
   // 1. Apply component-level mode overrides (uiType)
   const componentOverrides = component.modes?.[mode];
   if (componentOverrides?.uiType === 'hidden') {
@@ -62,55 +85,88 @@ const applyModeToField = (component: Component, mode: FormMode): Component => {
     } as Component;
   }
 
-  // 2. Apply fieldParams-level mode overrides (disabled, readOnly)
+  // 2. Apply fieldParams-level mode overrides (disabled, readOnly, …)
   const fieldParamsOverrides = component.fieldParams?.modes?.[mode];
+  let next: Component = component;
   if (fieldParamsOverrides) {
     const { modes: _fpModes, ...restFieldParams } =
       component.fieldParams as Record<string, unknown>;
     void _fpModes;
-    return {
+    next = {
       ...component,
       fieldParams: { ...restFieldParams, ...fieldParamsOverrides },
     } as Component;
   }
 
-  return component;
+  // 3. Parent (or own) group `disabled` wins — children cannot re-enable.
+  return forceDisabled ? forceFieldDisabled(next) : next;
 };
 
 const applyModeToGroup = (
   group: ComponentGroup,
-  mode: FormMode
-): ComponentGroup => ({
-  ...group,
-  components: applyModeToComponents(group.components, mode),
-});
+  mode: FormMode,
+  forceDisabled = false
+): ComponentGroup => {
+  const groupOverrides = group.modes?.[mode];
+
+  // `hidden` wins over `disabled` when both are set for the same mode.
+  if (groupOverrides?.hidden) {
+    return {
+      ...group,
+      uiType: 'hidden',
+      components: applyModeToComponents(group.components, mode),
+    };
+  }
+
+  const disabled = !!groupOverrides?.disabled || forceDisabled;
+  return {
+    ...group,
+    ...(disabled ? { _disabled: true } : {}),
+    // Mode-aware description (e.g. why the group is locked) replaces the
+    // group's static description when the active mode sets one.
+    ...(groupOverrides?.description !== undefined
+      ? { description: groupOverrides.description }
+      : {}),
+    components: applyModeToComponents(group.components, mode, disabled),
+  };
+};
 
 const applyModeToComponent = (
   item: Component | ComponentGroup,
-  mode: FormMode
+  mode: FormMode,
+  forceDisabled = false
 ): Component | ComponentGroup => {
-  if (
-    (item.uiType === 'group' || item.uiType === 'hidden') &&
-    'components' in item
-  ) {
-    return applyModeToGroup(item as ComponentGroup, mode);
+  const classified = classifyComponent(item);
+  // A hidden group still applies modes to its children: the subtree stays in
+  // the schema so later stages can passthrough saved values.
+  if (classified.kind !== 'leaf') {
+    return applyModeToGroup(classified.item, mode, forceDisabled);
   }
 
-  const component = applyModeToField(item as Component, mode);
-  // The row fields of a map or a list take their own fieldParams modes.
+  const component = applyModeToField(classified.item, mode, forceDisabled);
+  // A map's or a list's row is not a group the form draws, so group `modes` on
+  // it are ignored; its fields still take their own fieldParams modes. A
+  // disabled map or list already disables every row.
   return isRowsComponent(component) && component._row
-    ? { ...component, _row: applyModeToGroup(component._row, mode) }
+    ? {
+        ...component,
+        _row: {
+          ...component._row,
+          components: applyModeToComponents(component._row.components, mode),
+        },
+      }
     : component;
 };
 
 const applyModeToComponents = (
   components: Record<string, Component | ComponentGroup>,
-  mode: FormMode
+  mode: FormMode,
+  forceDisabled = false
 ): Record<string, Component | ComponentGroup> =>
   Object.fromEntries(
     Object.entries(components).map(([key, item]) => [
       key,
-      applyModeToComponent(item, mode),
+      applyModeToComponent(item, mode, forceDisabled),
     ])
   );
 

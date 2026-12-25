@@ -15,6 +15,7 @@
 import {
   Component,
   ComponentGroup,
+  classifyComponent,
   isWidgetComponent,
   Section,
 } from '../../ui-generator.types';
@@ -23,47 +24,59 @@ import { FieldOverride, FieldOverrides } from './field-overrides.types';
 
 const withOverride = <T extends { fieldParams?: FieldOverride }>(
   component: T,
-  { disabled, tooltip }: FieldOverride
+  { disabled, tooltip }: FieldOverride,
+  lockedByGroup: boolean
 ): T => ({
   ...component,
   fieldParams: {
     ...component.fieldParams,
-    ...(disabled !== undefined && { disabled }),
+    // The group-level `disabled` cascade has already locked the field; an
+    // override must not re-enable it.
+    ...(disabled !== undefined && !lockedByGroup && { disabled }),
     ...(tooltip !== undefined && { tooltip }),
   },
 });
 
 const overrideItem = (
   item: Component | ComponentGroup,
-  overrides: FieldOverrides
+  overrides: FieldOverrides,
+  lockedByGroup: boolean
 ): Component | ComponentGroup => {
-  if ('components' in item) {
+  const classified = classifyComponent(item);
+  if (classified.kind !== 'leaf') {
+    const group = classified.item;
     return {
-      ...item,
-      components: overrideComponents(item.components, overrides),
+      ...group,
+      components: overrideComponents(
+        group.components,
+        overrides,
+        lockedByGroup || !!group._disabled
+      ),
     };
   }
-  const path = getComponentSourcePath(item);
+  const path = getComponentSourcePath(classified.item);
   const override = path ? overrides[path] : undefined;
-  return override && !isWidgetComponent(item)
-    ? withOverride(item, override)
-    : item;
+  return override && !isWidgetComponent(classified.item)
+    ? withOverride(classified.item, override, lockedByGroup)
+    : classified.item;
 };
 
 const overrideComponents = (
   components: Record<string, Component | ComponentGroup>,
-  overrides: FieldOverrides
+  overrides: FieldOverrides,
+  lockedByGroup: boolean
 ): Record<string, Component | ComponentGroup> =>
   Object.fromEntries(
     Object.entries(components).map(([key, item]) => [
       key,
-      overrideItem(item, overrides),
+      overrideItem(item, overrides, lockedByGroup),
     ])
   );
 
 // Runtime field behaviour the consumer computes, such as a field disabled by
 // the cluster's state. Applied to preprocessed sections, it wins over the
-// schema's modes.
+// schema's field-level modes, but not over a group-level `disabled` cascade:
+// a field inside a disabled group stays disabled.
 export const applyFieldOverrides = (
   sections: Record<string, Section>,
   overrides: FieldOverrides
@@ -76,7 +89,7 @@ export const applyFieldOverrides = (
       sectionKey,
       {
         ...section,
-        components: overrideComponents(section.components, overrides),
+        components: overrideComponents(section.components, overrides, false),
       },
     ])
   );

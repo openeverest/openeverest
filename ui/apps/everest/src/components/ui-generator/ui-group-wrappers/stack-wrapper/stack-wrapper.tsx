@@ -13,10 +13,11 @@
 // limitations under the License.
 
 import { Stack } from '@mui/material';
+import { GroupDescription } from '../group-description';
 import { StackWrapperProps } from './stack-wrapper.types';
 
-const StackWrapper = ({ children }: StackWrapperProps) => {
-  return (
+const StackWrapper = ({ children, description }: StackWrapperProps) => {
+  const row = (
     <Stack
       direction="row"
       spacing={2}
@@ -28,6 +29,17 @@ const StackWrapper = ({ children }: StackWrapperProps) => {
       }}
     >
       {children}
+    </Stack>
+  );
+
+  if (!description) {
+    return row;
+  }
+
+  return (
+    <Stack spacing={1} sx={{ width: '100%' }}>
+      <GroupDescription description={description} />
+      {row}
     </Stack>
   );
 };

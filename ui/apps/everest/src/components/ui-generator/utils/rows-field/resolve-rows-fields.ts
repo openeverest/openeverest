@@ -16,6 +16,7 @@ import {
   type Component,
   type ComponentGroup,
   type Section,
+  classifyComponent,
   isRowsComponent,
 } from '../../ui-generator.types';
 import { isSameOrNestedPath } from '../object-path';
@@ -75,19 +76,23 @@ const withoutFields = (
   Object.fromEntries(
     Object.entries(components)
       .filter(([key]) => !ignoredKeyPaths.has(`${parentKeyPath}.${key}`))
-      .map(([key, item]) => [
-        key,
-        'components' in item && item.components
-          ? {
-              ...item,
-              components: withoutFields(
-                item.components,
-                `${parentKeyPath}.${key}`,
-                ignoredKeyPaths
-              ),
-            }
-          : item,
-      ])
+      .map(([key, item]) => {
+        const classified = classifyComponent(item);
+        if (classified.kind === 'leaf' || !classified.item.components) {
+          return [key, item];
+        }
+        return [
+          key,
+          {
+            ...classified.item,
+            components: withoutFields(
+              classified.item.components,
+              `${parentKeyPath}.${key}`,
+              ignoredKeyPaths
+            ),
+          },
+        ];
+      })
   );
 
 // A field edited as rows, a map or a list, owns the whole value at its path.

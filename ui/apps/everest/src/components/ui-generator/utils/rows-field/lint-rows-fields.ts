@@ -16,6 +16,7 @@ import {
   type RowsComponent,
   type RowsFieldType,
   type Section,
+  FieldType,
   FormMode,
   isRowsComponent,
 } from '../../ui-generator.types';
@@ -138,6 +139,14 @@ const findIgnoredOptions = (
     'regex',
     ...kind.ignoredRules,
   ]),
+  // The map is drawn as rows with Add/Remove, so group modes on the template
+  // would hide or lock the inputs without locking the map itself. A list's
+  // itemTemplate is the item field, whose `modes` a row already ignores.
+  ...(component.uiType === FieldType.Map &&
+  isPlainObject(component.itemTemplate) &&
+  'modes' in component.itemTemplate
+    ? ['itemTemplate.modes']
+    : []),
   ...getDeclaredRowFields(component).flatMap(([at, field]) =>
     findIgnoredRowOptions(at, field, kind)
   ),

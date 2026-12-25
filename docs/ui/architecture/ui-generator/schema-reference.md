@@ -36,6 +36,7 @@ flowchart TD
   G --> LD["label? / description?"]
   G --> GT["groupType?<br/>(accordion, line, bordered, toggleable, collapsible🛠️)"]
   G --> GP["groupParams?<br/>(Record&lt;string, unknown&gt;, GroupParams🛠️)"]
+  G --> MOD["modes?<br/>(hidden / disabled / description per FormMode)"]
   G --> CH["components / componentsOrder?"]
   CH --> GATE["child toggle: gate? 🛠️"]
 
@@ -43,7 +44,13 @@ flowchart TD
   class GATE planned;
 ```
 
-`gate` 🛠️ is a flag on a child `toggle` (part of the group-kernel proposal, tracked separately).
+- **`modes?`** — `{ [FormMode]: { hidden?, disabled?, description? } }`. `hidden` drops the group
+  from render and validation (instance values stay passthrough in form data / submit — intentional;
+  not a value-driven absent branch). `disabled` makes the group read-only and cascades `disabled`
+  to every descendant field (and the toggleable switch), marking the group `_disabled`.
+  `description` replaces the group's static description in that mode and is rendered by every
+  group wrapper. Orthogonal to `groupType`.
+- `gate` 🛠️ is a flag on a child `toggle` (part of the group-kernel proposal, tracked separately).
 
 ## Level 2 — Component (leaf field)
 
@@ -93,12 +100,15 @@ flowchart TD
   in a `line` group or stacked; a typed value, more fields and nested groups are planned (🛠️). The
   fields are told apart by `path`, so their names are the schema's own. Preprocess prepares the row
   into `_row`, and it renders through the UI Generator, so a text field's params and rules apply,
-  transforms included, but for `defaultValue`, badges, CEL and `dataSource`, which the row drops.
+  transforms included, but for `defaultValue`, badges, CEL, `dataSource` and component-level
+  `modes`, which the row drops. Group `modes` on `itemTemplate` are dropped too: the map is drawn
+  as rows with Add/Remove, so hiding or locking it belongs on the map field.
 - **Ignored options are reported**: what a rendered map can't use (`regex` and `unique` on the
-  map, CEL, a `dataSource` or a default / badge on a row's field, a `defaultValue` that isn't a
-  map of strings, limits no map meets, limits no form can meet) is ignored at runtime with a dev
-  warning (`lintRowsFields`), and the Go validator reports `map-ignored-option` /
-  `map-invalid-default` / `map-invalid-limits` / `map-unsatisfiable-limits`.
+  map, `modes` on `itemTemplate`, CEL, a `dataSource`, component-level `modes` or a default /
+  badge on a row's field, a `defaultValue` that isn't a map of strings, limits no map meets,
+  limits no form can meet) is ignored at runtime with a dev warning (`lintRowsFields`), and the
+  Go validator reports `map-ignored-option` / `map-invalid-default` / `map-invalid-limits` /
+  `map-unsatisfiable-limits`.
 - **Unique keys** are implied by the map and can't be switched off.
 - **Always a row** — a map with no entries is one empty row in the form, given by its codec
   with the form's values and marked as added (see
@@ -164,6 +174,10 @@ flowchart TD
 ```
 
 - **Supported props:** `uiType: widget` and `widgetType`.
+- **`_disabled?`** — engine key set by the group-level `modes` cascade (widgets have no
+  `fieldParams`). `UIComponent` passes `WidgetRendererProps.disabled` when this is set, or when
+  the host is loading defaults for edition; the renderer treats that as read-only because the
+  host/section is disabled. A schema can't set `_disabled`.
 - **`widgetType`** selects the renderer from the consumer's `WidgetRegistry` (edit) and
   `WidgetSummaryRegistry` (`label` + `View` + `digest` for the overview and wizard preview).
   Unknown types render nothing.
@@ -367,7 +381,8 @@ classDiagram
 ## Reserved Keys
 
 A key starting with `_` on a component is the engine's: preprocess derives `_normalized`, `_row`,
-`_toggleable` and `_widgetTargets`, and `RowsField` sets `_renderOverrides` on the row fields it
+`_toggleable`, `_widgetTargets` and `_disabled` (the group-level `modes` cascade's mark on a group
+or widget), and `RowsField` sets `_renderOverrides` on the row fields it
 renders, a map's or a list's. `stripEngineKeys` drops any such key a schema sets before anything reads it, and the Go
 validator reports it (`reserved-key`).
 
@@ -375,7 +390,7 @@ validator reports it (`reserved-key`).
 
 | Concept                        | Meaning                                                                                                                                                                                                                          | Status      |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| **FormMode**                   | `new · edit · restore · import` controls `modes` at three levels: component `uiType`, `fieldParams`, and `validation`                                                                                                            | implemented |
+| **FormMode**                   | `new · edit · restore · import` controls `modes` at four levels: component `uiType`, `fieldParams`, `validation`, and group `hidden` / `disabled` / `description`                                                                | implemented |
 | **multi-path**                 | `path: [a, b]` writes the same value to all targets                                                                                                                                                                              | implemented |
 | **dataSource / API providers** | `dataSource: { provider }` names an API-backed option source; preprocess dev-validates the provider key, and at runtime `DataSourceField` loads the options through the registry (`DataSourcePrefetcher` sets defaults on mount) | implemented |
 | **CEL validation**             | Cross-field validation rules declared via `celExpressions` (with an `original` namespace available in edit mode)                                                                                                                 | implemented |
@@ -384,7 +399,7 @@ validator reports it (`reserved-key`).
 
 ## To Consider
 
-- **Disabling a group (including a toggleable switch)** — covered by group-level `modes` (`hidden` / `disabled` per form mode) in [#3080](https://github.com/openeverest/openeverest/issues/3080). Conditional disabling via CEL depends on [#1837](https://github.com/openeverest/openeverest/issues/1837).
+- **Disabling a group (including a toggleable switch)** — covered by group-level `modes` (`hidden` / `disabled` / `description` per form mode) in [#3080](https://github.com/openeverest/openeverest/issues/3080). Conditional disabling via CEL depends on [#1837](https://github.com/openeverest/openeverest/issues/1837).
 - **`fieldParams.badge` / `badgeToApi`** — inherited by most field types through `CommonFieldParams`; visual badge rendering is supported for `number` and `select`, while `text` / `toggle` / `hidden` have asymmetric behavior. **`quantity` forbids both** (`never`) and skips them in `extractBadgeMappings` — use `unit` / `unitLabel` instead.
 
   When `badgeToApi` is set on a `number` (or other non-quantity) field, the badge also acts as the value's **unit**: applied on write and converted back on read by `stripBadgeFromValue` (`badge-to-api`), which the overview cards reuse for display. The unit semantics, conversion rules and supported-unit list are documented for users in [number-field](../../ui-generator/components/number-field.md#unit-badge). For resource quantities prefer [quantity-field](../../ui-generator/components/quantity-field.md).
@@ -393,4 +408,4 @@ validator reports it (`reserved-key`).
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-18
+- Last updated: 2026-12-24

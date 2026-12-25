@@ -94,6 +94,37 @@ describe('applyFieldOverrides', () => {
     );
   });
 
+  it('does not re-enable a field inside a group the modes disabled', () => {
+    const disabledGroupSections: Record<string, Section> = {
+      location: {
+        components: {
+          advanced: {
+            uiType: 'group',
+            _disabled: true,
+            components: {
+              prefix: {
+                uiType: FieldType.Text,
+                path: 'location.prefix',
+                fieldParams: { label: 'Prefix', disabled: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const result = applyFieldOverrides(disabledGroupSections, {
+      'location.prefix': { disabled: false, tooltip: 'Editable' },
+    });
+
+    const group = result.location.components.advanced;
+    expect('components' in group && paramsOf(group.components.prefix)).toEqual({
+      label: 'Prefix',
+      disabled: true,
+      tooltip: 'Editable',
+    });
+  });
+
   it('returns the same sections when there is nothing to override', () => {
     expect(applyFieldOverrides(sections, {})).toBe(sections);
   });

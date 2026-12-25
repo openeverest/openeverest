@@ -40,6 +40,38 @@ export type FieldParamsModeOverrides = Partial<
   Record<FormMode, FieldParamsModeOverride>
 >;
 
+type GroupModeFlagKind = 'boolean' | 'string';
+
+// Keeps each flag's kind as a literal so GroupModeOverride can be derived.
+const defineGroupModeFlags = <Flags extends Record<string, GroupModeFlagKind>>(
+  flags: Flags
+): Flags => flags;
+
+// Flags a group's `modes.<formMode>` may set, and whether each is a boolean or
+// a string. This table is the TS source of truth: GroupModeOverride and the
+// lint flag lists are derived from it.
+export const GROUP_MODE_FLAG_TYPES = defineGroupModeFlags({
+  hidden: 'boolean',
+  disabled: 'boolean',
+  description: 'string',
+});
+
+type GroupModeFlagValue<Kind extends GroupModeFlagKind> = Kind extends 'boolean'
+  ? boolean
+  : string;
+
+// One form mode's entry in a group's `modes`. Unlike field `modes` (which hide
+// via `uiType: hidden`), groups use explicit `hidden` / `disabled` flags.
+// `description` replaces the group's static description in that mode (e.g. to
+// explain why a disabled group is locked).
+export type GroupModeOverride = {
+  [Flag in keyof typeof GROUP_MODE_FLAG_TYPES]?: GroupModeFlagValue<
+    (typeof GROUP_MODE_FLAG_TYPES)[Flag]
+  >;
+};
+
+export type GroupModeOverrides = Partial<Record<FormMode, GroupModeOverride>>;
+
 export type OpenAPIObjectProperties = {
   label?: string;
 };
@@ -392,6 +424,8 @@ export type WidgetComponent = ComponentCommonFields & {
   validation?: CommonValidation;
   // No widget type reads schema params yet; add per-widget params here when one does.
   fieldParams?: never;
+  // Set by the group-level modes cascade (widgets have no fieldParams.disabled).
+  _disabled?: boolean;
   // API paths a marker widget writes, resolved by preprocess from the provider.
   _widgetTargets?: WidgetTarget[];
   // A pure marker widget (e.g. podSchedulingPolicy) binds no value.
@@ -403,8 +437,36 @@ export type Component =
   | ListComponent
   | WidgetComponent;
 
-export const isWidgetComponent = (item: Component): item is WidgetComponent =>
-  item.uiType === WIDGET_UI_TYPE;
+export const isWidgetComponent = (
+  item: Component | ComponentGroup
+): item is WidgetComponent => item.uiType === WIDGET_UI_TYPE;
+
+// A mode-hidden group keeps its children but carries `uiType: 'hidden'`, so a
+// container check on `'group'` alone would mistake it for a leaf field.
+export const isComponentGroup = (
+  item: Component | ComponentGroup
+): item is ComponentGroup =>
+  (item.uiType === 'group' || item.uiType === 'hidden') && 'components' in item;
+
+// Every walker classifies an item once, then names its hidden-group policy:
+// skip the subtree (render, validation, create defaults) or traverse it
+// (passthrough values, path collection, preprocess). A hidden leaf is a leaf.
+export type ClassifiedComponent =
+  | { kind: 'group'; item: ComponentGroup }
+  | { kind: 'hidden-group'; item: ComponentGroup }
+  | { kind: 'leaf'; item: Component };
+
+export const classifyComponent = (
+  item: Component | ComponentGroup
+): ClassifiedComponent => {
+  if (!isComponentGroup(item)) {
+    return { kind: 'leaf', item };
+  }
+  if (item.uiType === 'hidden') {
+    return { kind: 'hidden-group', item };
+  }
+  return { kind: 'group', item };
+};
 
 const isMapRowField = (item: unknown, role: RowRole): boolean =>
   typeof item === 'object' &&
@@ -537,6 +599,8 @@ export type WidgetRendererProps = {
   // later migrate to plain schema fields without reworking name/path handling.
   name: string;
   item: WidgetComponent;
+  // True when the widget is read-only because the host/section is disabled.
+  disabled?: boolean;
 };
 export type WidgetRenderer = ComponentType<WidgetRendererProps>;
 export type WidgetRegistry = Partial<Record<WidgetType, WidgetRenderer>>;
@@ -550,6 +614,9 @@ export type ComponentGroup = {
   groupParams?: Record<string, unknown>;
   components: { [key: string]: Component | ComponentGroup };
   componentsOrder?: string[];
+  modes?: GroupModeOverrides;
+  // Set by the group-level modes cascade.
+  _disabled?: boolean;
   _toggleable?: ToggleableMeta;
 };
 
@@ -565,6 +632,8 @@ export interface GroupWrapperProps {
   children: ReactNode;
   label?: string;
   description?: string;
+  // True when group-level modes (or a parent group) disabled this group.
+  disabled?: boolean;
   // Set only for an active toggleable group.
   toggleable?: ToggleableMeta;
 }

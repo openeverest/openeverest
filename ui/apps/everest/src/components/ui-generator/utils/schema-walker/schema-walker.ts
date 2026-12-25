@@ -12,11 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type {
-  Component,
-  ComponentGroup,
-  Section,
-  TopologyUISchemas,
+import {
+  FieldType,
+  classifyComponent,
+  type Component,
+  type ComponentGroup,
+  type Section,
+  type TopologyUISchemas,
 } from '../../ui-generator.types';
 import { getComponentTargetPaths } from '../preprocess/normalized-component';
 import { getWidgetTargetPaths } from '../widget-targets';
@@ -35,16 +37,23 @@ export const walkLeafComponents = (
   for (const [key, item] of Object.entries(components)) {
     const generatedName = basePath ? `${basePath}.${key}` : key;
 
-    if (item.uiType === 'group' || item.uiType === 'hidden') {
-      const group = item as ComponentGroup;
-      if (group.components) {
-        walkLeafComponents(group.components, visitor, generatedName);
+    const classified = classifyComponent(item);
+    // Path collection and codecs walk hidden groups: their leaves still bind
+    // API paths that passthrough and merge must keep.
+    if (classified.kind !== 'leaf') {
+      if (classified.item.components) {
+        walkLeafComponents(classified.item.components, visitor, generatedName);
       }
       continue;
     }
 
+    // A hidden leaf has no subtree; this walker has always skipped it.
+    if (classified.item.uiType === FieldType.Hidden) {
+      continue;
+    }
+
     const stop = visitor({
-      component: item as Component,
+      component: classified.item,
       key,
       generatedName,
     });

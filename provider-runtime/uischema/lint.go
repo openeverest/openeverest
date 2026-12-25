@@ -112,6 +112,7 @@ func lintField(f field, dropped map[string]bool) []finding {
 //	  regex: {pattern: "^a"}                   # -> validation.regex
 //	itemTemplate:                              # of a map; a list declares the field itself
 //	  uiType: group
+//	  modes: {edit: {hidden: true}}            # -> itemTemplate.modes
 //	  components:
 //	    value:
 //	      uiType: text
@@ -121,7 +122,16 @@ func lintField(f field, dropped map[string]bool) []finding {
 //	        celExpressions: [{celExpr: "..."}] # -> itemTemplate.components.value.validation.celExpressions
 func ignoredRowsOptions(item map[string]any, kind rowsKind) []string {
 	ignored := ignoredRules(item["validation"], "validation", append([]string{"regex"}, kind.ignoredRules...))
-	for _, f := range kind.rowFields(item["itemTemplate"]) {
+	// A list's itemTemplate is the item field, whose `modes` a row already
+	// ignores. A map's is a group: group modes there would hide or lock the
+	// inputs without locking the map itself.
+	if kind.uiType == uiTypeMap {
+		itemTemplate, _ := item[keyItemTemplate].(map[string]any)
+		if _, ok := itemTemplate["modes"]; ok {
+			ignored = append(ignored, "itemTemplate.modes")
+		}
+	}
+	for _, f := range kind.rowFields(item[keyItemTemplate]) {
 		ignored = append(ignored, ignoredRowFieldSettings(f.at, f.item, kind)...)
 	}
 	return ignored

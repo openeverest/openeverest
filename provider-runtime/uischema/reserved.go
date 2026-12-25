@@ -72,8 +72,8 @@ func findReservedKeys(topology string, components map[string]any, parent []strin
 		}
 		// A map declares its row in `itemTemplate`, a list its entry: both are
 		// written like any component.
-		if _, ok := item["itemTemplate"].(map[string]any); ok {
-			issues = append(issues, findReservedKeys(topology, map[string]any{"itemTemplate": item["itemTemplate"]}, keyPath)...)
+		if _, ok := item[keyItemTemplate].(map[string]any); ok {
+			issues = append(issues, findReservedKeys(topology, map[string]any{keyItemTemplate: item[keyItemTemplate]}, keyPath)...)
 		}
 	}
 	return issues

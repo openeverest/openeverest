@@ -19,6 +19,7 @@ import type {
 } from 'components/ui-generator/ui-generator.types';
 import {
   FieldType,
+  classifyComponent,
   isRowsComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
@@ -115,8 +116,10 @@ export const collectSectionFields = (
     const comp = components[key];
     if (!comp) continue;
 
-    if (comp.uiType === 'group' || comp.uiType === 'hidden') {
-      const group = comp as ComponentGroup;
+    const classified = classifyComponent(comp);
+    // Saved values stay listed: a hidden group is walked like a visible one.
+    if (classified.kind !== 'leaf') {
+      const group = classified.item;
       const toggleable = getToggleableMeta(group);
       if (toggleable && !isToggleableOnInInstance(toggleable, instance)) {
         fields.push({
@@ -139,7 +142,7 @@ export const collectSectionFields = (
       continue;
     }
 
-    const component = comp as Component;
+    const component = classified.item;
 
     // Widget components (e.g. affinity) hold structured values that don't
     // flatten to a scalar row; delegate to their registered read-only summary.

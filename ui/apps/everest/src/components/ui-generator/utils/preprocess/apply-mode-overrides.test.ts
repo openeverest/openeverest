@@ -20,7 +20,13 @@ import {
   Component,
   ComponentGroup,
   FormMode,
+  WIDGET_UI_TYPE,
+  WidgetType,
+  isComponentGroup,
+  isMapComponent,
+  isWidgetComponent,
 } from '../../ui-generator.types';
+import { keyValueRow } from '../../test-fixtures/key-value-row.fixture';
 
 const makeComponent = (overrides: Partial<Component> = {}): Component =>
   ({
@@ -252,5 +258,333 @@ describe('applyModeOverrides', () => {
     const result = applyModeOverrides(sections, FormMode.Edit);
     const comp = result.basic.components.name as Component;
     expect(comp.fieldParams?.autoFocus).toBe(true);
+  });
+
+  it('hides a group via group.modes and drops the subtree from rendering type', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      groupType: undefined,
+      modes: { [FormMode.Restore]: { hidden: true } },
+      components: {
+        endpoint: makeComponent({ path: 'spec.monitoring.endpoint' }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { monitoring: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Restore);
+    const hidden = result.advanced.components.monitoring as ComponentGroup;
+    expect(hidden.uiType).toBe('hidden');
+    expect(hidden._disabled).toBeUndefined();
+  });
+
+  it('does not hide a group when a different mode is active', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Restore]: { hidden: true } },
+      components: {
+        endpoint: makeComponent({ path: 'spec.monitoring.endpoint' }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { monitoring: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const visible = result.advanced.components.monitoring as ComponentGroup;
+    expect(visible.uiType).toBe('group');
+  });
+
+  it('disables a group via group.modes and cascades disabled to children', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: {
+        endpoint: makeComponent({ path: 'spec.monitoring.endpoint' }),
+        interval: makeComponent({
+          path: 'spec.monitoring.interval',
+          fieldParams: { label: 'Interval' },
+        }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { monitoring: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const disabledGroup = result.advanced.components
+      .monitoring as ComponentGroup;
+    expect(disabledGroup.uiType).toBe('group');
+    expect(disabledGroup._disabled).toBe(true);
+    expect(
+      (disabledGroup.components.endpoint as Component).fieldParams?.disabled
+    ).toBe(true);
+    expect(
+      (disabledGroup.components.interval as Component).fieldParams?.disabled
+    ).toBe(true);
+  });
+
+  it('cascades disabled onto a field that omits fieldParams', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: {
+        endpoint: makeComponent({
+          path: 'spec.monitoring.endpoint',
+          fieldParams: undefined,
+        }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { monitoring: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const field = (result.advanced.components.monitoring as ComponentGroup)
+      .components.endpoint as Component;
+    expect(field.fieldParams?.disabled).toBe(true);
+  });
+
+  it('applies a mode-aware description onto a disabled group', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      description: 'Monitoring settings',
+      modes: {
+        [FormMode.Edit]: {
+          disabled: true,
+          description: "Can't be changed after creation",
+        },
+      },
+      components: {
+        endpoint: makeComponent({ path: 'spec.monitoring.endpoint' }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { monitoring: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const disabledGroup = result.advanced.components
+      .monitoring as ComponentGroup;
+    expect(disabledGroup.description).toBe("Can't be changed after creation");
+    expect(disabledGroup._disabled).toBe(true);
+  });
+
+  it('cascades disabled through nested groups', () => {
+    const inner: ComponentGroup = {
+      uiType: 'group',
+      components: {
+        cpu: makeComponent({ path: 'spec.resources.cpu' }),
+      },
+    };
+    const outer: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: { resources: inner },
+    };
+    const sections: Record<string, Section> = {
+      basic: { components: { outer } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const outerResult = result.basic.components.outer as ComponentGroup;
+    const innerResult = outerResult.components.resources as ComponentGroup;
+    expect(outerResult._disabled).toBe(true);
+    expect(innerResult._disabled).toBe(true);
+    expect(
+      (innerResult.components.cpu as Component).fieldParams?.disabled
+    ).toBe(true);
+  });
+
+  it('group disabled wins over a child fieldParams.modes disabled: false', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: {
+        name: makeComponent({
+          fieldParams: {
+            label: 'Name',
+            modes: { [FormMode.Edit]: { disabled: false } },
+          },
+        }),
+      },
+    };
+    const sections: Record<string, Section> = {
+      basic: { components: { group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const g = result.basic.components.group as ComponentGroup;
+    expect((g.components.name as Component).fieldParams?.disabled).toBe(true);
+  });
+
+  it('group hidden takes precedence over group disabled in the same mode', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { hidden: true, disabled: true } },
+      components: {
+        name: makeComponent(),
+      },
+    };
+    const sections: Record<string, Section> = {
+      basic: { components: { group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const g = result.basic.components.group as ComponentGroup;
+    expect(g.uiType).toBe('hidden');
+    expect(g._disabled).toBeUndefined();
+    expect(
+      (g.components.name as Component).fieldParams?.disabled
+    ).toBeUndefined();
+  });
+
+  it('cascades disabled onto nested widgets', () => {
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: {
+        policy: {
+          uiType: WIDGET_UI_TYPE,
+          widgetType: WidgetType.PodSchedulingPolicy,
+        },
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { scheduling: group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const widget = (result.advanced.components.scheduling as ComponentGroup)
+      .components.policy;
+    expect(isWidgetComponent(widget) && widget._disabled).toBe(true);
+  });
+
+  it('nested group hidden overrides a parent disabled cascade for that subtree', () => {
+    const inner: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { hidden: true } },
+      components: {
+        secret: makeComponent({ path: 'spec.secret' }),
+      },
+    };
+    const outer: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: {
+        visible: makeComponent({ path: 'spec.visible' }),
+        nested: inner,
+      },
+    };
+    const sections: Record<string, Section> = {
+      basic: { components: { outer } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const outerResult = result.basic.components.outer as ComponentGroup;
+    const nested = outerResult.components.nested as ComponentGroup;
+    expect(outerResult._disabled).toBe(true);
+    expect(
+      (outerResult.components.visible as Component).fieldParams?.disabled
+    ).toBe(true);
+    expect(nested.uiType).toBe('hidden');
+    expect(nested._disabled).toBeUndefined();
+  });
+
+  it('disables a map in a disabled group and still applies modes to its own row', () => {
+    const labels: Component = {
+      uiType: FieldType.Map,
+      path: 'spec.labels',
+      fieldParams: { label: 'Labels' },
+      itemTemplate: keyValueRow(),
+      _row: keyValueRow({
+        key: {
+          fieldParams: { modes: { [FormMode.Edit]: { disabled: true } } },
+        },
+      }),
+    };
+    const group: ComponentGroup = {
+      uiType: 'group',
+      modes: { [FormMode.Edit]: { disabled: true } },
+      components: { labels },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { group } },
+    };
+
+    const result = applyModeOverrides(sections, FormMode.Edit);
+    const { labels: mapItem } = (
+      result.advanced.components.group as ComponentGroup
+    ).components;
+    if (
+      isComponentGroup(mapItem) ||
+      !isMapComponent(mapItem) ||
+      !mapItem._row
+    ) {
+      throw new Error('expected a map with a prepared row');
+    }
+
+    expect(mapItem.fieldParams.disabled).toBe(true);
+    expect(mapItem._row._disabled).toBeUndefined();
+    const { key, value } = mapItem._row.components;
+    expect(isComponentGroup(key) ? undefined : key.fieldParams?.disabled).toBe(
+      true
+    );
+    expect(
+      isComponentGroup(value) ? undefined : value.fieldParams?.disabled
+    ).toBeUndefined();
+  });
+
+  it('ignores group modes on a map itemTemplate, so the row stays a group', () => {
+    const labels: Component = {
+      uiType: FieldType.Map,
+      path: 'spec.labels',
+      fieldParams: { label: 'Labels' },
+      itemTemplate: {
+        ...keyValueRow(),
+        modes: {
+          [FormMode.Edit]: { hidden: true },
+          [FormMode.Restore]: { disabled: true },
+        },
+      },
+      _row: {
+        ...keyValueRow(),
+        modes: {
+          [FormMode.Edit]: { hidden: true },
+          [FormMode.Restore]: { disabled: true },
+        },
+      },
+    };
+    const sections: Record<string, Section> = {
+      advanced: { components: { labels } },
+    };
+
+    const hidden = applyModeOverrides(sections, FormMode.Edit).advanced
+      .components.labels;
+    const disabled = applyModeOverrides(sections, FormMode.Restore).advanced
+      .components.labels;
+    if (
+      isComponentGroup(hidden) ||
+      !isMapComponent(hidden) ||
+      !hidden._row ||
+      isComponentGroup(disabled) ||
+      !isMapComponent(disabled) ||
+      !disabled._row
+    ) {
+      throw new Error('expected a map with a prepared row');
+    }
+
+    expect(hidden.uiType).toBe(FieldType.Map);
+    expect(hidden._row.uiType).toBe('group');
+    expect(disabled.fieldParams?.disabled).toBeUndefined();
+    expect(disabled._row._disabled).toBeUndefined();
+    const { key, value } = disabled._row.components;
+    expect(
+      isComponentGroup(key) ? undefined : key.fieldParams?.disabled
+    ).toBeUndefined();
+    expect(
+      isComponentGroup(value) ? undefined : value.fieldParams?.disabled
+    ).toBeUndefined();
   });
 });

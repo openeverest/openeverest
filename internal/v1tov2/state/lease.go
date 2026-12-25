@@ -443,10 +443,10 @@ func ReadLease(ctx context.Context, c client.Reader, namespace string, now time.
 		return LeaseInfo{}, nil
 	}
 	if lease.Spec.AcquireTime != nil {
-		info.Since = lease.Spec.AcquireTime.Time
+		info.Since = lease.Spec.AcquireTime.UTC()
 	}
 	if lease.Spec.RenewTime != nil {
-		info.Renewed = lease.Spec.RenewTime.Time
+		info.Renewed = lease.Spec.RenewTime.UTC()
 	}
 	info.Live = live(lease, now)
 	return info, nil

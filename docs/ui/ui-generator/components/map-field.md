@@ -56,7 +56,9 @@ For a list of strings, edited as the same rows with one input each, see the
 ## The Row
 
 `itemTemplate` describes one row, and the field repeats it for every entry. A row is a
-[group](../groups.md) of two [text fields](text-field.md), written like any other group:
+[group](../groups.md) of two [text fields](text-field.md) for layout. Group-level `modes`
+on the template are ignored: the map is drawn as rows with Add and Remove, not as a
+group. Hide or disable the map itself, or lock a row field with `fieldParams.modes`.
 
 ```yaml
 itemTemplate:
@@ -109,6 +111,8 @@ shown, not sent, and an edit keeps its saved value.
 - `dataSource` on a row's field: the input stays a plain text input.
 - `modes` on a row's field, e.g. `modes: { edit: { uiType: hidden } }`: a row has the same two
   fields in every form mode. `fieldParams.modes` and `validation.modes` do work.
+- `modes` on `itemTemplate`, e.g. `modes: { edit: { hidden: true } }` or `{ disabled: true }`:
+  hide or disable the map field itself (its `modes.uiType` or `fieldParams.modes.disabled`).
 - `badge` / `badgeToApi` on a row's field.
 
 ## Validation
