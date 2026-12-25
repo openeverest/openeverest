@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blang/semver/v4"
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -55,9 +56,10 @@ var initContainers = map[inventory.Engine]struct{ suffix, container string }{
 }
 
 // databasePlan returns what the migration does with db, whose Instance is
-// inst.
+// inst and which provider, the chosen release of its engine's provider,
+// adopts.
 func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, inst *corev1alpha1.Instance,
-	inv *inventory.Inventory, converted []string,
+	provider string, inv *inventory.Inventory, converted []string,
 ) (planfile.DatabasePlan, error) {
 	p := planfile.DatabasePlan{
 		Namespace: db.Namespace, Name: db.Name, Engine: string(db.Engine),
@@ -75,7 +77,7 @@ func databasePlan(ctx context.Context, c client.Reader, db *inventory.Database, 
 		}
 		p.InitImagePin = &planfile.PinPlan{Field: field, Image: image}
 	}
-	p.Restarts = restarts(db)
+	p.Restarts = restarts(db, provider)
 	p.Backup = backupPlan(db, inst, inv.Backups, inv.BackupStoragesOf(db.Namespace), converted)
 	p.PITR = pitrPlan(db, inv.Backups)
 	return p, nil
@@ -232,9 +234,58 @@ func initImage(ctx context.Context, c client.Reader, db *inventory.Database) (st
 	return "", nil
 }
 
-// restarts returns what adopting db restarts: every pod of the cluster,
-// once, as the provider relabels them.
-func restarts(db *inventory.Database) planfile.RestartImpact {
+// restartReason is a change adoption makes to the pod templates of an
+// engine's clusters, which restarts their pods, until a release of the
+// provider fixes it.
+type restartReason struct {
+	// Reason says what changes.
+	Reason string
+	// Issue is the provider's issue about it.
+	Issue string
+	// FixedIn is the first release of the provider that no longer makes
+	// the change. It is empty while no release has the fix: set it when
+	// one ships, and the plan of a database adopted by that release or a
+	// later one leaves the reason out.
+	FixedIn string
+}
+
+// restartReasons are the changes adoption makes to the pod templates of each
+// engine's clusters, besides the provider's labels, which every release
+// sets.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var restartReasons = map[inventory.Engine][]restartReason{
+	inventory.EnginePostgreSQL: {
+		{
+			Reason: "the provider sets the requests from the limits",
+			Issue:  "https://github.com/openeverest/provider-percona-postgresql/issues/150",
+		},
+		{
+			Reason: "the pgBackRest image changes",
+			Issue:  "https://github.com/openeverest/provider-percona-postgresql/issues/151",
+		},
+	},
+}
+
+// appliesTo reports whether provider, a release of the engine's provider,
+// makes the change: it is older than FixedIn, or FixedIn is empty. A
+// release that isn't a SemVer version makes it, to be safe.
+func (r restartReason) appliesTo(provider string) bool {
+	if r.FixedIn == "" {
+		return true
+	}
+	fixed, err := semver.Parse(r.FixedIn)
+	if err != nil {
+		return true
+	}
+	v, err := semver.ParseTolerant(provider)
+	return err != nil || v.LT(fixed)
+}
+
+// restarts returns what adopting db restarts, with provider the chosen
+// release of its engine's provider: every pod of the cluster, once, as
+// the provider relabels them.
+func restarts(db *inventory.Database, provider string) planfile.RestartImpact {
 	r := planfile.RestartImpact{Replicas: int(db.Replicas), Reasons: []string{"the provider sets its own labels on the pods"}}
 	pods := int(db.Replicas)
 	if db.Sharding != nil {
@@ -244,14 +295,13 @@ func restarts(db *inventory.Database) planfile.RestartImpact {
 		pods += int(*db.Proxy.Replicas)
 	}
 	r.Pods = pods
-	switch db.Engine {
-	case inventory.EnginePostgreSQL:
-		r.Reasons = append(r.Reasons, "the provider sets the requests from the limits", "the pgBackRest image changes")
-	case inventory.EnginePSMDB:
-		if db.Sharding != nil {
-			r.Reasons = append(r.Reasons, "the config servers get a mongod.conf ConfigMap", "mongos loses v1's required pod anti-affinity")
+	for _, reason := range restartReasons[db.Engine] {
+		if reason.appliesTo(provider) {
+			r.Reasons = append(r.Reasons, reason.Reason)
 		}
-	case inventory.EnginePXC:
+	}
+	if db.Engine == inventory.EnginePSMDB && db.Sharding != nil {
+		r.Reasons = append(r.Reasons, "the config servers get a mongod.conf ConfigMap", "mongos loses v1's required pod anti-affinity")
 	}
 	r.SingleReplica = db.Replicas == 1
 	return r
