@@ -177,7 +177,9 @@ func TestPortForward(t *testing.T) {
 }
 
 // TestPortForwardReportsThePodsRefusal reports why the Pod refused the
-// connection, as the kubelet tells it, rather than a bare EOF.
+// connection, as the kubelet tells it, rather than a bare EOF. The local
+// end of the tunnel either closes or resets the request's connection when
+// the forwarder gives up, depending on timing, so both are accepted.
 func TestPortForwardReportsThePodsRefusal(t *testing.T) {
 	t.Parallel()
 
@@ -198,7 +200,7 @@ func TestPortForwardReportsThePodsRefusal(t *testing.T) {
 	_, err = reach.version(t.Context(), pmm.Server{URL: "http://monitoring-service.pmm.svc.cluster.local", APIKey: "placeholder"})
 	require.Error(t, err)
 	assert.Regexp(t, `^through a port-forward to Pod pmm/pmm-0 port 8080, behind Service pmm/monitoring-service:80: `+
-		`GET http://monitoring-service\.pmm\.svc\.cluster\.local/v1/version: EOF; `+
+		`GET http://monitoring-service\.pmm\.svc\.cluster\.local/v1/version: (EOF|read tcp [^;]+: read: connection reset by peer); `+
 		`the port-forward reported: an error occurred forwarding: error forwarding port 8080 to pod pmm-0, uid : `+
 		`dial tcp 127\.0\.0\.1:\d+: connect: connection refused; lost connection to pod$`, err.Error(),
 	)
