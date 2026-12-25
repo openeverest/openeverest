@@ -1,0 +1,206 @@
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  creationTimestamp: "2026-12-01T11:12:34Z"
+  finalizers:
+  - percona.com/delete-pxc-pods-in-order
+  - percona.com/delete-pxc-pvc
+  - percona.com/delete-ssl
+  generation: 2
+  name: mig-pxc
+  namespace: everest
+  resourceVersion: "2569"
+  uid: b40c550e-b266-4e1c-8c6d-418919b55182
+spec:
+  backup:
+    image: percona/percona-xtrabackup:8.4.0-5.1
+    pitr:
+      enabled: false
+      resources: {}
+      storageName: ""
+    runningDeadlineSeconds: 1200
+  crVersion: 1.20.0
+  enableVolumeExpansion: true
+  haproxy:
+    configuration: |2
+
+          global
+            log stdout format raw local0
+            maxconn 4048
+            external-check
+            insecure-fork-wanted
+            hard-stop-after 10s
+            stats socket /etc/haproxy/pxc/haproxy.sock mode 600 expose-fd listeners level admin
+
+          defaults
+            no option dontlognull
+            log-format '{"time":"%t", "client_ip": "%ci", "client_port":"%cp", "backend_source_ip": "%bi", "backend_source_port": "%bp",  "frontend_name": "%ft", "backend_name": "%b", "server_name":"%s", "tw": "%Tw", "tc": "%Tc", "Tt": "%Tt", "bytes_read": "%B", "termination_state": "%ts", "actconn": "%ac", "feconn" :"%fc", "beconn": "%bc", "srv_conn": "%sc", "retries": "%rc", "srv_queue": "%sq", "backend_queue": "%bq" }'
+            default-server init-addr last,libc,none
+            log global
+            mode tcp
+            retries 10
+            timeout client 28800s
+            timeout connect 100500
+            timeout server 28800s
+
+          resolvers kubernetes
+            parse-resolv-conf
+
+          frontend galera-in
+            bind *:3309 accept-proxy
+            bind *:3306
+            mode tcp
+            option clitcpka
+            default_backend galera-nodes
+
+          frontend galera-admin-in
+            bind *:33062
+            mode tcp
+            option clitcpka
+            default_backend galera-admin-nodes
+
+          frontend galera-replica-in
+            bind *:3307
+            mode tcp
+            option clitcpka
+            default_backend galera-replica-nodes
+
+          frontend galera-mysqlx-in
+            bind *:33060
+            mode tcp
+            option clitcpka
+            default_backend galera-mysqlx-nodes
+
+          frontend stats
+            bind *:8404
+            mode http
+            http-request use-service prometheus-exporter if { path /metrics }
+    enabled: true
+    envVarsSecret: haproxy-env-secret
+    exposePrimary:
+      enabled: true
+      type: ClusterIP
+    exposeReplicas:
+      enabled: true
+      type: ClusterIP
+    image: percona/haproxy:2.8.18-1
+    imagePullPolicy: IfNotPresent
+    lifecycle: {}
+    livenessProbes:
+      timeoutSeconds: 30
+    readinessProbes:
+      timeoutSeconds: 30
+    resources:
+      limits:
+        cpu: 200m
+        memory: 200M
+      requests:
+        cpu: 200m
+        memory: 200M
+    sidecarResources: {}
+    size: 1
+  initContainer: {}
+  pmm:
+    resources: {}
+  proxysql:
+    expose: {}
+    lifecycle: {}
+    livenessProbes: {}
+    readinessProbes: {}
+    resources:
+      limits:
+        cpu: 600m
+        memory: 1G
+    scheduler:
+      checkTimeoutMilliseconds: 2000
+      failureThreshold: 3
+      maxConnections: 1000
+      nodeCheckIntervalMilliseconds: 2000
+      pingTimeoutMilliseconds: 1000
+      successThreshold: 1
+      writerIsAlsoReader: true
+    sidecarResources: {}
+  pxc:
+    configuration: "[mysqld]\nbinlog_cache_size = 131072\nbinlog_expire_logs_seconds
+      = 604800\nbinlog_format = ROW\nbinlog_stmt_cache_size = 131072\nglobal-connection-memory-limit
+      = 18446744073709551615\nglobal-connection-memory-tracking = false\ninnodb_adaptive_hash_index
+      = True\ninnodb_buffer_pool_chunk_size = 2097152\ninnodb_buffer_pool_instances
+      = 1\ninnodb_buffer_pool_size = 1398838681\ninnodb_ddl_threads = 2\ninnodb_flush_log_at_trx_commit
+      = 2\ninnodb_flush_method = O_DIRECT\ninnodb_io_capacity_max = 1800\ninnodb_monitor_enable
+      = ALL\ninnodb_page_cleaners = 1\ninnodb_parallel_read_threads = 1\ninnodb_purge_threads
+      = 4\ninnodb_redo_log_capacity = 415269664\njoin_buffer_size = 524288\nmax_connections
+      = 152\nmax_heap_table_size = 16777216\nread_rnd_buffer_size = 393216\nreplica_compressed_protocol
+      = 1\nreplica_exec_mode = STRICT\nreplica_parallel_type = LOGICAL_CLOCK\nreplica_parallel_workers
+      = 4\nreplica_preserve_commit_order = ON\nsort_buffer_size = 524288\nsql_mode
+      = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION,TRADITIONAL,STRICT_ALL_TABLES'\nsync_binlog
+      = 1\ntable_definition_cache = 4096\ntable_open_cache = 4096\ntable_open_cache_instances
+      = 4\ntablespace_definition_cache = 512\nthread_cache_size = 11\nthread_pool_size
+      = 4\nthread_stack = 1048576\ntmp_table_size = 16777216\nwsrep_slave_threads
+      = 1\nwsrep_sync_wait = 3\nwsrep_trx_fragment_size = 1048576\nwsrep_trx_fragment_unit
+      = bytes\nwsrep-provider-options = evs.delayed_keep_period=PT545S;evs.inactive_timeout=PT90S;gmcast.peer_timeout=PT11S;gmcast.time_wait=PT13S;pc.linger=PT45S;evs.delay_margin=PT22S;evs.suspect_timeout=PT45S;gcs.fc_limit=96;gcs.max_packet_size=98304;evs.send_window=768;evs.user_send_window=768;evs.join_retrans_period=PT3S;evs.inactive_check_period=PT3S;evs.stats_report_period=PT1M;evs.max_install_timeouts=3;pc.announce_timeout=PT45S;pc.recovery=true;gcache.size=477560113;gcache.recover=yes;\n
+      \   "
+    expose:
+      type: ClusterIP
+    image: percona/percona-xtradb-cluster:8.4.8-8.1
+    imagePullPolicy: IfNotPresent
+    lifecycle: {}
+    livenessProbes:
+      timeoutSeconds: 450
+    podDisruptionBudget:
+      maxUnavailable: 1
+    readinessProbes:
+      timeoutSeconds: 450
+    resources:
+      limits:
+        cpu: 600m
+        memory: 1G
+      requests:
+        cpu: 600m
+        memory: 1G
+    sidecarResources: {}
+    size: 1
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 2Gi
+  secretsName: everest-secrets-mig-pxc
+  unsafeFlags:
+    proxySize: true
+    pxcSize: true
+  updateStrategy: SmartUpdate
+  upgradeOptions:
+    apply: never
+    schedule: 0 4 * * *
+status:
+  backup: {}
+  conditions:
+  - lastTransitionTime: "2026-12-01T11:12:35Z"
+    status: enabled
+    type: tls
+  - lastTransitionTime: "2026-12-01T11:12:38Z"
+    status: "True"
+    type: initializing
+  - lastTransitionTime: "2026-12-01T11:14:33Z"
+    status: "True"
+    type: ready
+  haproxy:
+    labelSelectorPath: app.kubernetes.io/component=haproxy,app.kubernetes.io/instance=mig-pxc,app.kubernetes.io/managed-by=percona-xtradb-cluster-operator,app.kubernetes.io/name=percona-xtradb-cluster,app.kubernetes.io/part-of=percona-xtradb-cluster
+    ready: 1
+    size: 1
+    status: ready
+  host: mig-pxc-haproxy.everest
+  logcollector: {}
+  observedGeneration: 2
+  pmm: {}
+  proxysql: {}
+  pxc:
+    image: percona/percona-xtradb-cluster:8.4.8-8.1
+    labelSelectorPath: app.kubernetes.io/component=pxc,app.kubernetes.io/instance=mig-pxc,app.kubernetes.io/managed-by=percona-xtradb-cluster-operator,app.kubernetes.io/name=percona-xtradb-cluster,app.kubernetes.io/part-of=percona-xtradb-cluster
+    ready: 1
+    size: 1
+    status: ready
+    version: 8.4.8-8.1
+  ready: 2
+  size: 2
+  state: ready

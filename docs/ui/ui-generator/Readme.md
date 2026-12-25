@@ -91,6 +91,12 @@ by the previous topology's paths (for example `spec.components.configServer` aft
 `sharded` to `replica`) are dropped, so each topology must declare every path it needs — including
 ones it shares with another topology.
 
+Declare `spec.defaultTopology` on the provider and give that topology a form. The create wizard
+pre-selects it, or the first topology of the schema when the provider declares none. The overview
+uses its form for an instance that sets no `spec.topology.type`. Without a declared default, such an
+instance can't be edited there if the provider has several topologies. A declared default without a
+form blocks the wizard until the user picks another topology.
+
 example for psmdb operator:
 
 ```yaml

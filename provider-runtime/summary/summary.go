@@ -47,10 +47,10 @@ const (
 
 const (
 	messageReady       = "The instance is ready"
-	messageCreating    = "The database is being created"
+	messageCreating    = "The instance is being created"
 	messageApplying    = "Changes are being applied"
 	messageDeleting    = "The instance is being deleted"
-	messageNotCreated  = "The database has not been available yet"
+	messageNotCreated  = "The instance has not been available yet"
 	messageNotReported = "The provider does not report availability while converging"
 	messageLoadingData = "Data is being loaded from the data source"
 )

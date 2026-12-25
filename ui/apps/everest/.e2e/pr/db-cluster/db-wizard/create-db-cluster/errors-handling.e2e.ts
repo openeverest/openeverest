@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -36,7 +37,7 @@ test.describe.parallel('DB cluster wizard errors handling', () => {
   test.describe.configure({ timeout: TIMEOUTS.FiveMinutes });
 
   test.beforeEach(async ({ page }) => {
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
   });
 
   test('Wizard form errors', async ({ page }) => {
@@ -208,7 +209,7 @@ test.describe.parallel('DB cluster wizard errors handling', () => {
           timeout: TIMEOUTS.TenSeconds,
         });
 
-        await goToUrl(page, '/databases');
+        await goToUrl(page, '/instances');
         await expect(page.getByText(dbClusterName)).toBeVisible({
           timeout: TIMEOUTS.TenSeconds,
         });

@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -521,6 +522,58 @@ func TestReconcile_InvalidReference(t *testing.T) {
 	requireCondition(t, got, v1alpha1.ConditionReferencesResolved, metav1.ConditionFalse, v1alpha1.ReasonInvalidReference)
 	assert.Equal(t, referenceRecheck, res.RequeueAfter)
 	assert.Zero(t, p.syncCalls)
+}
+
+// An Instance named like an object created outside it, such as a cluster of
+// the same name, must not take that object over: Sync stops at it, and the
+// Instance names it until it is handed over.
+func TestReconcile_ResourceNotControlled(t *testing.T) {
+	t.Parallel()
+	p := &readyTestProvider{status: controller.Ready()}
+	p.sync = func(c *controller.Context) {
+		p.syncErr = c.Apply(&corev1.ConfigMap{ObjectMeta: c.ObjectMeta(c.Name()), Data: map[string]string{"owner": "instance"}})
+	}
+	in := readyTestInstance(func(in *v1alpha1.Instance) { in.UID = "orders-uid" })
+	cluster := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "team-a"},
+		Data:       map[string]string{"owner": "someone else"},
+	}
+	st := newStatusTest(t, p, readyTestProviderObject(), in, cluster)
+	refused := wantStatus{
+		phase: testPending, available: metav1.ConditionFalse,
+		ready: metav1.ConditionFalse, reason: v1alpha1.ReasonResourceNotControlled,
+		message:     "ConfigMap team-a/orders exists and this Instance does not control it; to hand it over, make the Instance its controller owner",
+		reconciling: true, attention: true,
+	}
+
+	got, res := st.pass()
+	requireStatus(t, got, refused)
+	synced := requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonResourceNotControlled)
+	assert.Equal(t, refused.message, synced.Message)
+	assert.Equal(t, referenceRecheck, res.RequeueAfter, "a handover may not enqueue the Instance")
+	assert.Empty(t, st.requeued, "it is not retried with backoff")
+	stored := &corev1.ConfigMap{}
+	require.NoError(t, st.r.Get(t.Context(), client.ObjectKeyFromObject(cluster), stored))
+	assert.Equal(t, cluster.Data, stored.Data, "the object is not taken over")
+	assert.Empty(t, stored.OwnerReferences)
+
+	st.advance(summary.DefaultProblemDeadline)
+	got, _ = st.pass()
+	stalled := refused
+	stalled.reconciling, stalled.stalled = false, true
+	requireStatus(t, got, stalled)
+
+	// The handover: whoever holds the object makes the Instance its
+	// controller.
+	require.NoError(t, controllerutil.SetControllerReference(got, stored, st.r.Scheme()))
+	require.NoError(t, st.r.Update(t.Context(), stored))
+	got, _ = st.pass()
+	requireStatus(t, got, wantStatus{
+		phase: testProvisioned, available: metav1.ConditionTrue, ready: metav1.ConditionTrue, reason: v1alpha1.ReasonReady,
+	})
+	requireCondition(t, got, v1alpha1.ConditionSynced, metav1.ConditionTrue, v1alpha1.ReasonSynced)
+	require.NoError(t, st.r.Get(t.Context(), client.ObjectKeyFromObject(cluster), stored))
+	assert.Equal(t, map[string]string{"owner": "instance"}, stored.Data)
 }
 
 //nolint:tparallel // the subtests continue one story, in order

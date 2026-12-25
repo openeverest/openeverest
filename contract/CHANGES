@@ -15,4 +15,5 @@
 # MAINTAINING.md.
 
 - #3798: core refuses a point-in-time Restore whose date is outside the window an Instance publishes, or whose window is Unavailable, so providers must publish only a window they can stand behind.
+- #3928: provider-runtime's Context.Apply no longer takes over an existing object the Instance does not control: it writes nothing and returns ResourceNotControlledError, and the Instance reports Synced=False with reason ResourceNotControlled, so providers must write into objects someone else created, such as a Secret the engine operator generates, with Context.ApplyShared, and need get permission on every kind they apply.
 - #3657: uiSchema groupType: line was removed before the uiSchema 1.0 contract; providers must move horizontal groups to groupParams.direction: row.

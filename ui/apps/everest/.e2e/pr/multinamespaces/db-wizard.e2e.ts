@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -23,7 +24,7 @@ test.describe('Namespaces DB Wizard', () => {
   test('First step contains only namespaces related to the selected db ', async ({
     page,
   }) => {
-    await page.goto('/databases');
+    await page.goto('/instances');
     for (let i = 0; i < 3; i++) {
       const dbEnginesButtons = await checkAmountOfDbEngines(page);
       expect(await dbEnginesButtons.count()).toBe(3);

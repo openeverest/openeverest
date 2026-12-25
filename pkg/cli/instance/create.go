@@ -152,16 +152,24 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 		resolvedVersion = defaultVersion(prov)
 	}
 
-	resolvedTopology := opts.Topology
-	if resolvedTopology == "" {
-		resolvedTopology = firstTopology(prov)
-	} else if err := validateTopology(resolvedTopology, prov); err != nil {
-		return err
-	}
-
 	// Merge order: preset < -f file < --set flags.
 	specOverrides, err := buildSpecOverrides(opts.ValuesFile, opts.Set)
 	if err != nil {
+		return err
+	}
+
+	resolvedTopology := opts.Topology
+	if resolvedTopology == "" {
+		if t, ok := specOverrides["topology"].(map[string]any); ok {
+			resolvedTopology, _ = t["type"].(string)
+		}
+	}
+	if resolvedTopology == "" && prov.Spec.DefaultTopology != nil {
+		resolvedTopology = *prov.Spec.DefaultTopology
+	}
+	if resolvedTopology == "" {
+		resolvedTopology = firstTopology(prov)
+	} else if err := validateTopology(resolvedTopology, prov); err != nil {
 		return err
 	}
 	// Checked before the preset merge, so this only validates names the user
@@ -176,6 +184,12 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 			deepMerge(presetSpecBase, specOverrides)
 		}
 		specOverrides = presetSpecBase
+	}
+
+	if pr == nil {
+		if missing := missingComponents(prov, resolvedTopology, specOverrides); len(missing) > 0 {
+			return ic.missingComponentsError(ctx, c, opts, resolvedTopology, missing)
+		}
 	}
 
 	payload := buildPayload(opts.Name, opts.Provider, resolvedVersion, resolvedTopology, specOverrides, annotations)
@@ -451,6 +465,85 @@ func defaultVersion(prov *client.Provider) string {
 		return ""
 	}
 	return (*prov.Spec.Versions)[0].Name
+}
+
+// missingComponents lists the components that topology requires and spec
+// does not set. Nothing fills them in on the server, so the create would be
+// rejected.
+func missingComponents(prov *client.Provider, topology string, spec map[string]any) []string {
+	if prov.Spec.Topologies == nil {
+		return nil
+	}
+	t, ok := (*prov.Spec.Topologies)[topology]
+	if !ok || t.Components == nil {
+		return nil
+	}
+	set := make(map[string]struct{})
+	for _, name := range patchedComponents(spec) {
+		set[name] = struct{}{}
+	}
+	var missing []string
+	for name, comp := range *t.Components {
+		if _, ok := set[name]; !ok && (comp.Optional == nil || !*comp.Optional) {
+			missing = append(missing, name)
+		}
+	}
+	sort.Strings(missing)
+	return missing
+}
+
+// missingComponentsError names the --set paths and the presets for topology
+// that would fill in the missing components.
+func (ic *InstanceCreator) missingComponentsError(ctx context.Context, c *client.ClientWithResponses, opts CreateOptions, topology string, missing []string) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "topology %q of provider %q requires component(s) %s; set them with --set or -f, for example:",
+		topology, opts.Provider, strings.Join(missing, ", "),
+	)
+	for _, name := range missing {
+		fmt.Fprintf(&b, "\n  --set components.%s.<field>=<value>", name)
+	}
+	if presets := ic.presetFlags(ctx, c, opts, topology); len(presets) > 0 {
+		b.WriteString("\nor start from a preset:")
+		for _, p := range presets {
+			b.WriteString("\n  " + p)
+		}
+	}
+	return errors.New(b.String())
+}
+
+// presetFlags returns the --clusterpreset and --preset flags for the presets
+// of opts.Provider with topology. Listing is only a hint, so a failed lookup
+// leaves presets out instead of hiding the error it explains.
+func (ic *InstanceCreator) presetFlags(ctx context.Context, c *client.ClientWithResponses, opts CreateOptions, topology string) []string {
+	return append(clusterPresetFlags(ctx, c, opts, topology), namespacePresetFlags(ctx, c, opts, topology)...)
+}
+
+func clusterPresetFlags(ctx context.Context, c *client.ClientWithResponses, opts CreateOptions, topology string) []string {
+	resp, err := c.ListClusterInstancePresetsWithResponse(ctx, opts.Cluster, &client.ListClusterInstancePresetsParams{Provider: &opts.Provider})
+	if err != nil || resp.JSON200 == nil || resp.JSON200.Items == nil {
+		return nil
+	}
+	var flags []string
+	for _, p := range *resp.JSON200.Items {
+		if p.Metadata != nil && p.Spec.Topology != nil && p.Spec.Topology.Type != nil && *p.Spec.Topology.Type == topology {
+			flags = append(flags, "--clusterpreset "+p.Metadata.Name)
+		}
+	}
+	return flags
+}
+
+func namespacePresetFlags(ctx context.Context, c *client.ClientWithResponses, opts CreateOptions, topology string) []string {
+	resp, err := c.ListInstancePresetsWithResponse(ctx, opts.Cluster, opts.Namespace, &client.ListInstancePresetsParams{Provider: &opts.Provider})
+	if err != nil || resp.JSON200 == nil || resp.JSON200.Items == nil {
+		return nil
+	}
+	var flags []string
+	for _, p := range *resp.JSON200.Items {
+		if p.Metadata != nil && p.Spec.Topology != nil && p.Spec.Topology.Type != nil && *p.Spec.Topology.Type == topology {
+			flags = append(flags, "--preset "+p.Metadata.Name)
+		}
+	}
+	return flags
 }
 
 func firstTopology(prov *client.Provider) string {

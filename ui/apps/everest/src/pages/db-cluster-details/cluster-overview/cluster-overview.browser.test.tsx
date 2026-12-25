@@ -77,6 +77,8 @@ const mockOverview = (cards: SchemaSectionCard[]) =>
     sections: {},
     backupsSupported: false,
     selectedTopology: undefined,
+    possibleTopologies: [],
+    topologyWithoutForm: undefined,
   });
 
 // One client, so a rerender keeps the monitoring card's query state.

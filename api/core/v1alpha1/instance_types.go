@@ -31,6 +31,7 @@ import (
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.dataSource) || (has(self.dataSource) && self.dataSource == oldSelf.dataSource)",message="spec.dataSource is immutable once set"
 // +kubebuilder:validation:XValidation:rule="!has(self.dataSource) || self.dataSource.type != 'PointInTime' || has(self.dataSource.pointInTime.source.instanceRef)",message="spec.dataSource.pointInTime.source.instanceRef is required when seeding an Instance: a new Instance has no stream of its own, so there is no target Instance to default to"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef == oldSelf.userSecretRef)",message="spec.userSecretRef is immutable once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type) == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type == oldSelf.topology.type)",message="spec.topology.type is immutable once set",fieldPath=".topology.type",reason=FieldValueForbidden
 type InstanceSpec struct {
 	// ProviderRef references the cluster-scoped Provider that manages this
 	// Instance (e.g., "percona-server-mongodb", "postgresql"). An Instance's
@@ -465,7 +466,7 @@ type InstanceBackupStoragePITR struct {
 type TopologySpec struct {
 	// Type is the topology name (e.g., "sharded", "replicaset").
 	// The available topologies are defined by the provider.
-	// If omitted, the provider's default topology is used.
+	// If omitted, the Provider's spec.defaultTopology is used.
 	// +optional
 	Type string `json:"type,omitempty"`
 
@@ -867,7 +868,8 @@ const (
 
 	// ConditionSynced is a check: False once the provider's Sync or Status
 	// call has failed continuously for a minute, True again on the first
-	// success.
+	// success. It is False at once with reason ResourceNotControlled when an
+	// object the provider applies exists and the Instance does not control it.
 	ConditionSynced = "Synced"
 
 	// ConditionEngineHealthy is a check: False while the provider reports a
@@ -1006,6 +1008,13 @@ const (
 	// ReasonReconcileError indicates the provider's Sync or Status call keeps
 	// failing.
 	ReasonReconcileError = "ReconcileError"
+
+	// ReasonResourceNotControlled indicates the provider's Sync stopped
+	// because an object it applies exists and the Instance is not its
+	// controller owner, such as a cluster of the same name created outside
+	// the Instance. The provider does not take it over; the message names the
+	// object. Synced is False with this reason at once.
+	ReasonResourceNotControlled = "ResourceNotControlled"
 
 	// ReasonProgressDeadlineExceeded indicates the Instance has been
 	// converging for longer than the progress deadline with no named

@@ -82,7 +82,7 @@ test.describe(
     });
 
     test.beforeEach(async ({ page }) => {
-      await page.goto('/databases');
+      await page.goto('/instances');
     });
 
     [
@@ -247,7 +247,7 @@ test.describe(
       });
 
       await test.step(`User cannot view, edit or delete scheduled backups or schedules of ${psmdbDb} database in ${namespace2} namespace`, async () => {
-        await page.goto('databases');
+        await page.goto('instances');
         await expect(
           page.getByRole('row').filter({ hasText: psmdbDb })
         ).not.toBeVisible();
@@ -380,7 +380,7 @@ test.describe(
         ).not.toBeVisible();
       });
       await test.step(`User cannot view, create manual/scheduled backups or edit, delete backup schedules of ${pxcDb} database in ${namespace1} namespace`, async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await expect(page.getByText(pxcDb)).not.toBeVisible({
           timeout: 6000,
         });
@@ -468,12 +468,12 @@ test.describe(
           .getByTestId('MoreHorizIcon')
           .click({ timeout: 10000 });
 
-        const restoreOption = page.getByText('Create new DB');
+        const restoreOption = page.getByText('Create new instance');
         await expect(restoreOption).toBeVisible();
         await restoreOption.click();
         await page.getByTestId('form-dialog-create').click();
 
-        await page.waitForURL('**/databases/new');
+        await page.waitForURL('**/instances/new');
 
         await test.step('Complete wizard for new DB', async () => {
           await test.step('Populate basic information', async () => {
@@ -502,7 +502,7 @@ test.describe(
         });
 
         await test.step('Check for restored database', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, restoredDbName, 'Up', 700000);
           await expect(
             page
@@ -543,7 +543,7 @@ test.describe(
           .getByTestId('MoreHorizIcon')
           .click({ timeout: 10000 });
 
-        const restoreOption = page.getByText('Create new DB');
+        const restoreOption = page.getByText('Create new instance');
         await expect(restoreOption).toBeVisible();
         await restoreOption.click();
         await page.getByTestId('form-dialog-create').click();
@@ -575,7 +575,7 @@ test.describe(
         });
 
         await test.step('Check for restored database', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           await expect(page.getByText(restoredDbName)).toBeVisible();
           await expect(
             page

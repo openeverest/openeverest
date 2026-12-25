@@ -215,9 +215,13 @@ export const DatabasePage = () => {
   const importNavigation = useImportNavigationState();
 
   // ── Schema & topology
-  const { uiSchema, topologies, hasMultipleTopologies, resolvedProvider } =
-    useSchema();
-  const defaultTopology = topologies[0] || '';
+  const {
+    uiSchema,
+    topologies,
+    hasMultipleTopologies,
+    defaultTopology,
+    resolvedProvider,
+  } = useSchema();
   const providerObject = location.state?.selectedDbProvider ?? resolvedProvider;
 
   // ── Backup classes (determines if backup step is shown)
@@ -480,7 +484,8 @@ export const DatabasePage = () => {
   const validationSchema = useDbValidationSchema(
     dbInstancesList,
     engine.zodSchema,
-    monitoringStep.parametersSchema
+    monitoringStep.parametersSchema,
+    topologies
   ) as unknown as ZodType<DbWizardType>;
 
   useEffect(() => {
@@ -519,7 +524,7 @@ export const DatabasePage = () => {
   }, []);
 
   useEffect(() => {
-    if (formSubmitted) navigate('/databases');
+    if (formSubmitted) navigate('/instances');
   }, [formSubmitted, navigate]);
 
   const blocker = useBlocker(
@@ -706,7 +711,7 @@ export const DatabasePage = () => {
                 presetSelected && presetSelection.status !== 'ready'
               }
               onSubmit={handleSubmit(onSubmit)}
-              onCancel={() => navigate('/databases')}
+              onCancel={() => navigate('/instances')}
               handleNextStep={handleNext}
               handlePreviousStep={handleBack}
             />

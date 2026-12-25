@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,8 +17,8 @@
 export const Messages = {
   advanced: 'Advanced Configurations',
   caption: `
-    Exposing your database to the internet poses severe risks, including unauthorized access, data breaches,
+    Exposing your instance to the internet poses severe risks, including unauthorized access, data breaches,
     theft of sensitive information, data manipulation, compliance violations, legal consequences, and reputational damage.
-    Secure your database with strong controls, encryption, and firewalls. Use secure remote access, regularly back up data, and conduct security audits.
+    Secure your instance with strong controls, encryption, and firewalls. Use secure remote access, regularly back up data, and conduct security audits.
   `,
 };

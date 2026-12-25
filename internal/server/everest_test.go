@@ -284,7 +284,7 @@ func TestEverestErrorHandler_AdmissionDenial(t *testing.T) {
 	t.Parallel()
 
 	destinations := schema.GroupResource{Group: "monitoring.openeverest.io", Resource: "monitoringdestinations"}
-	inUse := "in use by 1 database; remove the destination from them first " +
+	inUse := "in use by 1 instance; remove the destination from them first " +
 		"(kubectl get monitoringbindings -n team-a -l monitoring.openeverest.io/destination=pmm-prod)"
 	secrets := schema.GroupResource{Resource: "secrets"}
 	secretInUse := "in use by 2 monitoring destination(s) and 0 backup storage(s); replace its values instead, " +

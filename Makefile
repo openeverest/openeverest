@@ -225,6 +225,31 @@ build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
 build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
 
+# everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
+# v2 in place. It is removed when v1 reaches end of life (#3923).
+V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everest-v1-to-v2'
+# Where build-v1-to-v2 writes the binary; release-v1-to-v2 sets it per platform.
+V1_TO_V2_BIN = $(LOCALBIN)/everest-v1-to-v2
+# The GOOS/GOARCH pairs release-v1-to-v2 builds, which the Release workflow
+# attaches to the GitHub release of every core release.
+V1_TO_V2_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+
+.PHONY: build-v1-to-v2
+build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
+build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
+	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
+	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/everest-v1-to-v2
+
+.PHONY: release-v1-to-v2
+release-v1-to-v2: ## Build everest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/everest-v1-to-v2-<os>-<arch>. (Use for building release only!)
+	@set -e; for platform in $(V1_TO_V2_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; \
+		$(MAKE) --no-print-directory build-v1-to-v2 GOOS=$$os GOARCH=$$arch \
+			V1_TO_V2_BIN="$(CWD)/dist/everest-v1-to-v2-$$os-$$arch"; \
+	done
+
 UI_DIR = $(CWD)/ui
 .PHONY: build-ui
 build-ui:
@@ -334,6 +359,21 @@ test-integration-backup: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image depl
 .PHONY: test-integration-monitoring
 test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
 	chainsaw test --config test/integration/.monitoring.yaml test/integration/monitoring
+
+# The everest-v1-to-v2 e2e suite: installs OpenEverest v1 on a kind or k3d
+# cluster and upgrades it. Environment variables in test/v1tov2/README.md;
+# E2E_RUN selects tests, as go test -run; E2E_TIMEOUT bounds the run (CI sets
+# it below the job's timeout); E2E_GOFLAGS adds go test flags, such as -json.
+E2E_TIMEOUT ?= 110m
+.PHONY: test-v1-to-v2-e2e
+test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
+	go test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v $(E2E_GOFLAGS) $(if $(E2E_RUN),-run "$$E2E_RUN") ./test/v1tov2
+
+# Checks, against the live v1 releases and Plugin Hub index, that the newest
+# v1 release can be upgraded by the provider releases the tool would choose.
+.PHONY: test-v1-to-v2-drift
+test-v1-to-v2-drift: ## Check the newest v1 release against the live Hub index.
+	go test -tags drift -count=1 -v ./test/v1tov2/drift
 
 ##@ Deployment management
 

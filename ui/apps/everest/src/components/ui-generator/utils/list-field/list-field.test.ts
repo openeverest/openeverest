@@ -222,7 +222,6 @@ describe('list field through the pipeline', () => {
         spec,
         sections,
         sectionKey: 'advanced',
-        topology: 'replicaSet',
         formData: {
           spec: {
             proxy: {
@@ -321,7 +320,6 @@ describe('list field through the pipeline', () => {
         formData: { spec: { proxy: { sourceRanges: rows } } },
         sections: sectionsWith(sourceRanges()),
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       });
 
     expect(edit(rowsOf('192.168.0.0/16'))).toEqual({
@@ -344,7 +342,6 @@ describe('list field through the pipeline', () => {
         ),
         sections,
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       })
     ).toEqual(saved);
   });
@@ -370,7 +367,6 @@ describe('list field through the pipeline', () => {
         formData: extractInstanceValues(sections, { spec }, FormMode.Edit),
         sections,
         sectionKey: 'advanced',
-        topology: 'replicaSet',
       })
     ).toEqual({
       proxy: { ...(sent !== undefined && { sourceRanges: sent }), replicas: 2 },
@@ -559,7 +555,6 @@ describe('list field in a shape this version does not support', () => {
           formData: deepMerge(formData, { spec: { replicas: 5 } }),
           sections,
           sectionKey: 'advanced',
-          topology: 'replicaSet',
         })
       ).toEqual({ users: [{ name: 'alice' }], replicas: 5 });
       // A new form sends nothing in its place.
