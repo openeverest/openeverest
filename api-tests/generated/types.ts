@@ -82,7 +82,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/permissions": {
+    "/self-access-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review what the caller may do
+         * @description Answers, for each item, whether the caller may perform an API operation, so a client decides what to render without evaluating policy itself (spec 013 §4.10).
+         *     Any authenticated caller may ask about itself; no grant is needed.
+         *     The answers are advisory: every request is still authorized when it is made.
+         *
+         *     An item names an `operation`, an `operationId` of this API or one of the pseudo-operations for actions with no endpoint of their own (`useSecret`, `usePlugin`, `createPlugin`, `readEvents`), and its `params`:
+         *     - the operation's path parameters;
+         *     - `name`, for a create;
+         *     - the role-named body fields the operation declares: `instance`, or `storage` for an External backup, as the owner; `sourceInstance`, and `sourceBackup` when the source is a backup, as the source of a clone or restore; `instancePreset` or `clusterInstancePreset` for a preset.
+         *
+         *     The answer depends on which params the item binds:
+         *     - An item that binds every param its check is keyed on gets a `decision`: `allowed`; `denied`, with `reasons`; `conditional`, allowed except that parts of the body need more, listed in `conditions`; or `error`, with `error`.
+         *     - An item that leaves one of them out asks about every object in that position and gets a `scope`: `all`, every object is allowed, each check the operation makes for the item's params being covered for the whole scope by a grant; `none`, no object can be allowed; or `some`, anything else, so ask per object. Only `all` and `none` are guarantees. An `all` or `some` answer lists in `conditions` the parts of the body not every object of the scope may set, each with its own `scope`: `none` when no object may, and `some` when it depends on the params left out, which a bound item then answers.
+         *
+         *     Every answer has exactly one of `decision` and `scope`: an item that can't be answered, whether or not it binds every param, is `decision: error`.
+         *
+         *     A `createInstance` scope that binds the namespace and names no preset also says, in `create`, whether the caller may create instances it builds (`full`), only exact copies of presets it can read (`presetOnly`), or neither. Which names it may use is answered by a bound item with a `name`.
+         *
+         *     The server answers from the params alone and reads nothing, except the presets an item names and, for a `create` mode, the presets of the cluster: a wrong owner in an item only misleads the client that sent it, and an answer never tells whether an object exists.
+         *     An item that names a preset asks whether the caller may create an exact copy of it, with everything it pins. The server reads a request's presets after checking read on each, with one list per preset kind and cluster however many items name them, so a preset the caller can't read is `denied` like one that does not exist. A copy the caller may create only from the preset is `conditional`: editing any part of it needs `instances:create`, listed as a condition with no `field`.
+         *     `instances:create` opens the preset path too. A caller holding it has the copy checked as a create of it, so whatever the preset pins counts: a secret it seeds from, the destinations it sends to. When the create checks deny the copy, it is `conditional` if the preset path allows it, with what an edit needs from the caller's own grants as conditions, and `denied` as the create checks deny it if the preset path denies it too. On every path a preset is read, and one the caller can't read is `denied`.
+         *     An item that seeds from a backup, a clone or a restore naming `sourceBackup`, or a copy of a preset that does, is answered only given the instance the backup was taken from, as `sourceInstance`: the request reads the backup to check it, and a review reads none. Without one, such as for a backup of an External storage, it is answered `decision: error` with reason `NotImplemented` at `params.sourceInstance`, and a client dry-runs the request instead.
+         *     An item that names a preset and leaves a keyed param out, such as before a name is typed, is answered from grants alone: the preset is not read. It is `none` when no copy can be allowed, and `some` otherwise, never `all`, because what a copy needs depends on the preset's spec. It lists no `conditions`: the bound item, with a `name`, answers the copy's decision and conditions.
+         *     An item about a list asks whether the list may show anything, never whether one row is visible, which the list response decides: an item binding a row's params, such as `listInstances` with `name`, is answered `decision: error` with reason `InvalidRequest`.
+         *     An operation refused to a plugin's delegated token whatever the user holds, such as `getWhoAmI`, is `denied` with `PluginTokenDenied` and no `required`.
+         *     An item the server can't answer is answered in place with `decision: error`; the others are answered as usual. One naming an operation, param or `expand` this server does not know has reason `NotImplemented`, so a client newer than the server can tell it apart from a mistake of its own.
+         *     Only a malformed request is rejected with 400: more than 256 items, more than 4 items setting `expand`, or an `id` used twice.
+         *
+         *     *Example:* a caller with `instances:create` on `prod/dev/*`, `backups:create` on `prod/dev/team-*` and no `restores:create`:
+         *     ```
+         *     POST /v1/self-access-reviews
+         *     {"items": [
+         *       {"id": "create", "operation": "createInstance", "params": {"cluster": "prod", "namespace": "dev"}},
+         *       {"id": "row", "operation": "deleteBackup", "params": {"cluster": "prod", "namespace": "dev", "backup": "nightly-1", "instance": "db1"}}
+         *     ]}
+         *     ```
+         *     ```
+         *     {"items": [
+         *       {"id": "create", "scope": "all", "create": {"mode": "full"}, "conditions": [
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.storages", "scope": "some",
+         *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.backup.volumeSnapshot", "scope": "some",
+         *           "required": [{"resource": "backups", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]},
+         *         {"reason": "MissingPermission", "message": "...", "field": "spec.dataSource", "scope": "none",
+         *           "required": [{"resource": "restores", "action": "create", "cluster": "prod", "namespace": "dev", "name": "*"}]}
+         *       ]},
+         *       {"id": "row", "decision": "denied", "reasons": [{"reason": "MissingPermission", "message": "...",
+         *         "required": [{"resource": "backups", "action": "delete", "cluster": "prod", "namespace": "dev", "name": "db1"}]}]}
+         *     ]}
+         *     ```
+         *     A create form shows Create, never offers a data source, and offers backup schedules once a name is chosen that a bound item, such as `{"name": "team-a"}`, answers they need no more for.
+         */
+        post: operations["createSelfAccessReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/whoami": {
         parameters: {
             query?: never;
             header?: never;
@@ -90,58 +159,41 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get user permissions
-         * @description This API returns a list of permissions for the user that is currently logged in.
+         * Who the caller is
+         * @description Shows the caller who the server takes it to be: its subject, how it signed in, its groups, the roles the policy binds to it and the number of rules that apply to it.
+         *     It is the caller's own view, for diagnosing access, and it is never answered to a plugin acting for the user with a delegated token, which gets 403.
          *
-         *     *Example:*
-         *     Assume the following RBAC policy, and users `alice` and `bob`:
-         *     ```
-         *     p, role:dev, namespaces, read, *
-         *     p, role:dev, database-engines, *, *\/*
-         *     p, role:dev, database-clusters, *, *\/*
-         *     p, bob, database-clusters, *, *\/*
-         *     g, alice, role:dev
-         *     ```
-         *     The API will return the following permissions for `alice`:
-         *     ```
-         *     {
-         *       "permissions": [
-         *         [
-         *             "alice",
-         *             "namespaces",
-         *             "read",
-         *             "*"
-         *         ],
-         *         [
-         *             "alice",
-         *             "database-engines",
-         *             "*",
-         *             "*\/*"
-         *         ],
-         *         [
-         *             "alice",
-         *             "database-clusters",
-         *             "*",
-         *             "*\/*"
-         *         ]
-         *       ]
-         *     }
-         *     ```
-         *     And the following permissions for `bob`:
-         *     ```
-         *     {
-         *       "permissions": [
-         *         [
-         *             "bob",
-         *             "database-clusters",
-         *             "*",
-         *             "*\/*"
-         *         ]
-         *       ]
-         *     }
-         *     ```
+         *     `effectiveRules` counts the rules that apply to the caller, its own and those of its groups and roles, so zero means the caller holds nothing.
+         *     It is `null` when the server can't count them, such as when RBAC is disabled and every request is allowed; a client then tells what the caller may do from `POST /self-access-reviews`.
          */
-        get: operations["getUserPermissions"];
+        get: operations["getWhoAmI"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/authorization/revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's authorization revision
+         * @description Returns the caller's authorization revision, the `Everest-Authz-Revision` the response carries too, so a client learns it on first load, after reconnecting, or in a tab that has made no request for a while (spec 013 §4.10).
+         *     Any authenticated caller may read its own; no grant is needed, and a plugin acting for the user with a delegated token gets the revision of that token.
+         *     The server answers from the policy it has loaded and never contacts a cluster, so the answer covers access on every cluster and does not depend on any being reachable.
+         *
+         *     The body is `{"revision": "<revision>"}`, or `{}` when the server computes no revision, such as when no revision key is configured; `{}` says nothing about the revision and is never a change.
+         *     The response is a conditional one: it carries the revision as a strong `ETag`, `"<revision>"`, and is answered `304` with no body when `If-None-Match` names it, so a client asks with the `ETag` it last got and most answers are a `304`.
+         *     `If-None-Match` takes a list of entity tags, compared weakly, so `W/"<revision>"` matches too, or `*`, which always matches.
+         *     Every `200` and `304` carries `Cache-Control: private, no-cache` and `Vary: Authorization`: a shared cache never stores it, and a private one revalidates it every time.
+         */
+        get: operations["getAuthorizationRevision"];
         put?: never;
         post?: never;
         delete?: never;
@@ -507,10 +559,20 @@ export interface paths {
          *     too old for the cluster to resume from, the stream sends an `error` event with
          *     code 410: relist all pages and stream from the new `resourceVersion`.
          *
+         *     A caller may hold only a few streams open at once on each API server replica,
+         *     set by `EVENT_STREAMS_PER_USER` (5 by default); a plugin acting with a delegated
+         *     token has a limit of its own. Above it, a stream is refused with `429` and
+         *     `Retry-After` before it opens: close another stream, or retry later. Listing is
+         *     not limited.
+         *
          *     A stream lasts no longer than the access token that opened it. When the token
          *     expires or is revoked, the stream sends an `error` event with code 401 and
          *     ends: stream again with a valid token and `since` set to the last cursor
          *     received.
+         *
+         *     Like every response, a stream carries the caller's `Everest-Authz-Revision`
+         *     header when it opens. The stream does not report later changes to it: read
+         *     `GET /v1/authorization/revision` for the current revision.
          *
          *     **Access.** The events about an object require `read-events` on the object's own
          *     resource and RBAC object, e.g. `instances` for `{cluster}/{namespace}/{name}` or
@@ -545,6 +607,7 @@ export interface paths {
          * Create instance
          * @description This API creates a new database instance in the specified namespace and cluster.
          *     Every monitoring destination listed in `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403.
+         *     Every storage class named in `spec.components.*.storage.storageClass` requires `read` on it; otherwise the request fails with 403. A component without a class gets the cluster's default and needs no `read`.
          *
          *     `instances:create` allows any instance. Without it, `instances:create-from-preset` allows an instance only as an exact copy of the preset named by its `openeverest.io/instance-preset` or `openeverest.io/cluster-instance-preset` annotation, which also requires `read` on the preset: the preset's `spec`, and no metadata besides `name`, `generateName`, `namespace` and that annotation.
          *     Any other difference fails with 403, with a `PresetMismatch` cause naming every field that differs, provided the caller may read the preset.
@@ -575,6 +638,7 @@ export interface paths {
          * @description This API updates the database instance specified by the `instance` name in the specified `namespace` and `cluster`, replacing the entire resource with the new one.
          *     To change only specific fields, use PATCH instead.
          *     Every monitoring destination added to `spec.monitoring.destinations` requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
+         *     A storage class a component names in `spec.components.*.storage.storageClass` requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
          */
         put: operations["updateInstance"];
         post?: never;
@@ -591,6 +655,7 @@ export interface paths {
          *     Members absent from the patch keep their current value, and a member set to `null` is removed. A path that does not exist on the Instance is
          *     rejected rather than ignored. Include `metadata.resourceVersion` to make the patch conditional, which fails with 409 if the instance has changed.
          *     A patch setting `spec.monitoring.destinations` replaces the whole list, and every monitoring destination it adds requires `read` on it; otherwise the request fails with 403. Destinations the instance already lists need no `read`.
+         *     A storage class a component names in `spec.components.*.storage.storageClass` after the patch requires `read` on it unless the component already uses that class; otherwise the request fails with 403. A component without a class needs no `read`.
          */
         patch: operations["patchInstance"];
         trace?: never;
@@ -1254,6 +1319,191 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The items to review, at most 256, of which at most 4 may set `expand`. */
+        SelfAccessReviewRequest: {
+            items: components["schemas"]["SelfAccessReviewItem"][];
+        };
+        /** @description One question about the caller, asked as an API operation and its params. */
+        SelfAccessReviewItem: {
+            /**
+             * @description Chosen by the client to match the answer, unique within the request.
+             * @example row-3-delete
+             */
+            id: string;
+            /**
+             * @description An `operationId` of this API, or a pseudo-operation for an action with no endpoint of its own: `useSecret`, `usePlugin`, `createPlugin` or `readEvents`.
+             *     An operation the server does not know is answered in place with `decision: error`.
+             * @example deleteBackup
+             */
+            operation: string;
+            /**
+             * @description The operation's path parameters, `name` for a create, and the role-named body fields the operation declares:
+             *     - owner: `instance`, or `storage` for an External backup;
+             *     - source: `sourceInstance`, and `sourceBackup` when the source is a backup;
+             *     - preset: `instancePreset` or `clusterInstancePreset`.
+             *
+             *     A param the check is keyed on that is left out asks about every object in that position, and gets a `scope`.
+             *     A param the operation does not take is answered in place with `decision: error`.
+             * @example {
+             *       "cluster": "prod",
+             *       "namespace": "dev",
+             *       "backup": "nightly-1",
+             *       "instance": "db1"
+             *     }
+             */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description Reserved: every value is answered in place with `decision: error` and reason `NotImplemented`. A client that needs an answer for each namespace lists the namespaces the caller may read (`listNamespaces`, filtered by `namespaces:read`) and asks one item per namespace.
+             *     At most 4 items of a request may set it.
+             * @example namespace
+             */
+            expand?: string;
+        };
+        /** @description The answer to every item of a review request. */
+        SelfAccessReview: {
+            /** @description The `Everest-Authz-Revision` of the policy that answered, for a client to know when to ask again. Absent while the server computes no revision. */
+            revision?: string;
+            items: components["schemas"]["SelfAccessReviewAnswer"][];
+        };
+        /** @description The answer to one item. It has exactly one of `decision`, for an item that binds every param its check is keyed on, and `scope`, for one that leaves one out. An item of either kind that can't be answered is `decision: error`. */
+        SelfAccessReviewAnswer: {
+            /** @description The `id` of the item. */
+            id: string;
+            /**
+             * @description - `allowed`: the caller may perform the operation.
+             *     - `denied`: it may not; `reasons` says what it lacks.
+             *     - `conditional`: it may, except that the parts of the body `conditions` names need more, such as backup schedules needing `backups:create`.
+             *     - `error`: the item could not be answered, whether or not it binds every param; `error` says why.
+             * @enum {string}
+             */
+            decision?: "allowed" | "denied" | "conditional" | "error";
+            /**
+             * @description - `all`: every object in the scope is allowed: each check the operation makes for the item's params is covered, for the whole scope, by a grant. It says nothing of the body, so a bound item of an `all` scope may still be `conditional`.
+             *     - `none`: no object in the scope can be allowed.
+             *     - `some`: anything else; ask per object. It does not mean that any object is allowed.
+             *
+             *     The parts of the body a `conditional` decision lists are not part of the scope: under `all`, an object may still be `conditional`.
+             *     An owner left out also stands for an object without one, such as an External backup: such an object is allowed only on `all`.
+             *     An item that names a preset is never `all` and lists no `conditions`: a scope reads no preset, so it can't tell what a copy needs. `none` still holds.
+             * @enum {string}
+             */
+            scope?: "all" | "some" | "none";
+            /** @description On `denied`, what the caller lacks, as the causes of the 403 the request would get. */
+            reasons?: components["schemas"]["APIErrorCause"][];
+            /**
+             * @description On `conditional`, and on an `all` or `some` scope, the parts of the body that need more, each as the cause of the 403 a body setting it would get: `field` names the part and `required` the grants it needs.
+             *     A condition with no `field` is on the body as a whole, such as editing a preset copy at all.
+             *     `field` is a path of the core API at the granularity the server decides on, such as `spec.backup.storages` for every storage entry, and never holds an index: a client resolves it against the form of the provider it renders, such as its `uiSchema`.
+             *     A condition already met for the whole scope is not listed.
+             */
+            conditions?: components["schemas"]["SelfAccessReviewCondition"][];
+            create?: components["schemas"]["SelfAccessReviewCreate"];
+            error?: components["schemas"]["SelfAccessReviewError"];
+        };
+        /**
+         * @description On a `scope` answer of `createInstance` that binds `cluster` and `namespace` and names no preset, how the caller may create there, for a client to choose the create flow it offers:
+         *     - `full`: it may create instances it builds (`instances:create`); `scope` says for which;
+         *     - `presetOnly`: it may create only exact copies of presets (`instances:create-from-preset`), and may read at least one preset that applies to the namespace: an instance preset in it, or a cluster instance preset;
+         *     - `none`: neither.
+         *     A `presetOnly` caller's `scope` is `none`, since it may create no instance of its own; the bound item for a preset answers whether it may copy that one.
+         *     It is left out when the presets could not be read; the `scope` still stands.
+         *     Which names the caller may choose is not part of it: a bound item with a `name` answers whether one may be used.
+         */
+        SelfAccessReviewCreate: {
+            /** @enum {string} */
+            mode: "full" | "presetOnly" | "none";
+        };
+        /** @description A part of the body that needs more than the item is allowed. */
+        SelfAccessReviewCondition: components["schemas"]["APIErrorCause"] & {
+            /**
+             * @description Set when the condition is on an object the item leaves unbound, so it can differ between the objects of the scope:
+             *     - `none`: no object of the scope meets it, so no body may set the part;
+             *     - `some`: some objects may meet it; a bound item says for one.
+             *     A condition that every object meets is not listed.
+             * @enum {string}
+             */
+            scope?: "some" | "none";
+        };
+        /** @description Why an item could not be answered. */
+        SelfAccessReviewError: {
+            /**
+             * @description `InvalidRequest` for an item no version of the server answers, such as a list item binding a row's params: the client is wrong, and asking again unchanged gets the same answer.
+             *     `NotImplemented` for an item this version of the server does not answer, such as one naming an operation, param or `expand` it does not know: a newer server may answer it, and asking this one again gets the same answer.
+             *     Any other reason is a failure to answer, which may succeed if asked again: `Unavailable` when an object the answer depends on, such as a preset, could not be read, or `InternalError` when the policy could not be evaluated.
+             *     No reason is a denial: a client renders what the item asks about as unknown.
+             * @example NotImplemented
+             */
+            reason: string;
+            /** @example unknown operation "deleteBackups" */
+            message: string;
+            /**
+             * @description The part of the item at fault, such as `operation` or `params.instance`.
+             * @example operation
+             */
+            field?: string;
+        };
+        /** @description The caller's authorization revision. */
+        AuthorizationRevision: {
+            /**
+             * @description The caller's `Everest-Authz-Revision`, from the policy that answered. It is opaque: compare values only for equality.
+             *     Absent when the server computes no revision, which says nothing about the revision and is never a change.
+             * @example Z0n2Vt1xq8Q6sJm4bW3kTw
+             */
+            revision?: string;
+        };
+        /** @description Who the server takes the caller to be. */
+        WhoAmI: {
+            /**
+             * @description The caller's subject, as the policy names it.
+             * @example alice
+             */
+            subject: string;
+            /**
+             * @description How the caller signed in:
+             *     - `local`: with an OpenEverest account;
+             *     - `sso`: through the configured identity provider, whose groups are fixed for the lifetime of the access token.
+             * @enum {string}
+             */
+            kind: "local" | "sso";
+            /**
+             * @description Who vouches for the caller's identity, the identity provider's issuer URL for `sso`.
+             * @example https://idp.example.com
+             */
+            issuer: string;
+            /** @description The caller's groups, from its token. */
+            groups: string[];
+            /** @description The roles the policy binds to the caller, once for each subject they are bound through. */
+            roles: components["schemas"]["WhoAmIRole"][];
+            /**
+             * @description The number of rules that apply to the caller, its own and those of its groups and roles.
+             *     `null` when the server can't count them, such as when RBAC is disabled.
+             * @example 12
+             */
+            effectiveRules: number | null;
+            /**
+             * @description Where the administrator says to ask for access. Absent when none is configured.
+             * @example https://wiki.example.com/everest-access
+             */
+            accessHelp?: string;
+        };
+        /** @description A role the caller holds. */
+        WhoAmIRole: {
+            /** @example role:dev */
+            name: string;
+            /**
+             * @description How the caller holds the role: `user` when it is bound to the caller's subject, `group` when it is bound to one of its groups, named by `group`.
+             *     A role bound to a role the caller holds is held the same way as that role.
+             * @enum {string}
+             */
+            via: "user" | "group";
+            /**
+             * @description The group the role is bound to, when `via` is `group`.
+             * @example dev-team
+             */
+            group?: string;
+        };
         LifecycleEventList: {
             items: components["schemas"]["LifecycleEvent"][];
             /** @description Pass it as `since` with `watch=true` to stream the events recorded after the list. */
@@ -1347,7 +1597,7 @@ export interface components {
          *     - `ReferenceNotPermitted`: the reference at `field` names an object the caller may not use. `required` names the grant, unless the object was read from another object rather than named by the request.
          *     - `PresetMismatch`: the instance, created with `instances:create-from-preset`, differs from its preset at `field`.
          *     - `NotFoundOrDenied`: the object, or the one the reference at `field` names, does not exist or the caller may not see it. The two are answered alike, and `required` is never set.
-         *     - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds.
+         *     - `PluginTokenDenied`: the plugin calling with a delegated user token did not declare the grant `required` names, whatever the user holds, or asked for what no plugin may have, such as who the user is (`required` is not set).
          */
         APIErrorCause: {
             /**
@@ -1412,10 +1662,6 @@ export interface components {
             items: components["schemas"]["Secret"][];
         };
         NamespaceList: string[];
-        UserPermissions: {
-            enabled: boolean;
-            permissions?: string[][];
-        };
         /** @description OAuth 2.0-style token request (RFC 6749, JSON-encoded) */
         AuthTokenRequest: {
             /** @enum {string} */
@@ -2045,8 +2291,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -2093,6 +2339,69 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -3015,7 +3324,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -3101,6 +3411,27 @@ export interface components {
                  */
                 deletionPolicy: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -3167,6 +3498,23 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider runs the tailers that stream the
+                             *     file-based logs (logs.source: Sidecar) of the Instance's components.
+                             *     OnDemand runs them while a destination's class consumes logs. Always
+                             *     runs them without a destination, for log collectors that OpenEverest
+                             *     does not configure. Logs a component already writes to its containers'
+                             *     stdout (logs.source: Native) are published whatever the policy. Which
+                             *     logs the engine writes (e.g. the slow log) stays with the engine
+                             *     configuration. The streams being written are listed in
+                             *     status.monitoring.sources.logs.
+                             * @default OnDemand
+                             * @enum {string}
+                             */
+                            policy: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -3211,7 +3559,7 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the Provider's spec.defaultTopology is used.
                      */
                     type?: string;
                 };
@@ -3391,8 +3739,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -3439,6 +3787,69 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -4361,7 +4772,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -4447,6 +4859,27 @@ export interface components {
                  */
                 deletionPolicy: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -4513,6 +4946,23 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider runs the tailers that stream the
+                             *     file-based logs (logs.source: Sidecar) of the Instance's components.
+                             *     OnDemand runs them while a destination's class consumes logs. Always
+                             *     runs them without a destination, for log collectors that OpenEverest
+                             *     does not configure. Logs a component already writes to its containers'
+                             *     stdout (logs.source: Native) are published whatever the policy. Which
+                             *     logs the engine writes (e.g. the slow log) stays with the engine
+                             *     configuration. The streams being written are listed in
+                             *     status.monitoring.sources.logs.
+                             * @default OnDemand
+                             * @enum {string}
+                             */
+                            policy: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -4557,7 +5007,7 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the Provider's spec.defaultTopology is used.
                      */
                     type?: string;
                 };
@@ -4722,10 +5172,29 @@ export interface components {
                     };
                 };
                 /**
+                 * @description DefaultTopology names the entry in Topologies that the provider runs
+                 *     for an Instance that sets no spec.topology.type, and that clients such
+                 *     as everestctl and the UI pre-select. It is not written into the
+                 *     Instance, so the provider's own fallback must name the same topology.
+                 */
+                defaultTopology?: string;
+                /**
                  * @description DefaultVersion names the bundle in Versions used when an Instance
                  *     omits Spec.Version.
                  */
                 defaultVersion?: string;
+                /**
+                 * @description Lifecycle declares the lifecycle operations supported by the provider.
+                 *     Unset means the provider cannot stop Instances, and Instances asking
+                 *     to stop are rejected.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description Stop declares that the provider can stop and start Instances through
+                     *     Instance.spec.lifecycle.runPolicy.
+                     */
+                    stop?: Record<string, never>;
+                };
                 /**
                  * @description Monitoring is the provider's monitoring contract: the operator-native
                  *     integrations it renders itself and what each component type exposes.
@@ -4744,6 +5213,30 @@ export interface components {
                              * @enum {string}
                              */
                             connection: "Supported" | "None";
+                            /**
+                             * @description Logs describes the container log streams the component provides.
+                             *     Omitted when the component has none.
+                             */
+                            logs?: {
+                                /**
+                                 * @description Source states how the component's logs reach a container stream.
+                                 * @enum {string}
+                                 */
+                                source: "Native" | "Sidecar";
+                                /**
+                                 * @description Types lists every kind of log that can appear in the component's
+                                 *     streams. Consumers must explicitly select sensitive types.
+                                 */
+                                types: {
+                                    /** @description Sensitive excludes this type from an unfiltered destination. */
+                                    sensitive?: boolean;
+                                    /**
+                                     * @description Type identifies the log using a shared name such as "audit", or an
+                                     *     engine-specific name such as "postgresql/pgbackrest".
+                                     */
+                                    type: string;
+                                }[];
+                            };
                             /**
                              * @description Metrics states how the component exposes OpenMetrics.
                              * @default None
@@ -5078,8 +5571,8 @@ export interface components {
                             /**
                              * @description Name uniquely identifies the schedule. The provider uses it as the
                              *     schedule key on the engine and as the value of Backup.spec.scheduleName
-                             *     on mirrored Backup CRs. Names must be unique across all storages on
-                             *     the Instance.
+                             *     on mirrored Backup CRs. Names must be unique across all storages and
+                             *     the volume snapshot schedules of the Instance.
                              */
                             name: string;
                             /**
@@ -5126,6 +5619,69 @@ export interface components {
                             name: string;
                         };
                     }[];
+                    /**
+                     * @description VolumeSnapshot enables volume snapshot backups, which keep the backup
+                     *     as CSI VolumeSnapshots of the Instance's volumes instead of writing it
+                     *     to a BackupStorage. The BackupClass must support them
+                     *     (spec.volumeSnapshot); otherwise the runtime leaves the engine's
+                     *     snapshot configuration as it was and reports why on BackupConfigured
+                     *     and status.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /**
+                         * @description ClassName is the VolumeSnapshotClass the snapshots are taken with.
+                         *     Empty means the default VolumeSnapshotClass of each volume's CSI
+                         *     driver. Setting it requires a BackupClass whose
+                         *     spec.volumeSnapshot.className is Supported.
+                         */
+                        className?: string;
+                        /**
+                         * @description Schedules registers recurring volume snapshot backups. Schedule names
+                         *     must be unique across these and the schedules of all storages.
+                         */
+                        schedules?: {
+                            /**
+                             * @description Cron is a standard 5-field cron expression. The provider may reject
+                             *     expressions the engine does not support.
+                             */
+                            cron: string;
+                            /**
+                             * @description Enabled toggles the schedule. A disabled schedule is removed from
+                             *     the engine without losing its definition on the Instance.
+                             */
+                            enabled: boolean;
+                            /**
+                             * @description Name uniquely identifies the schedule. Names must be unique across all
+                             *     storages and the volume snapshot schedules of the Instance.
+                             */
+                            name: string;
+                            /**
+                             * @description Retention configures count-based or time-based backup retention for
+                             *     this schedule. Unset keeps all backups.
+                             */
+                            retention?: {
+                                /**
+                                 * Format: int32
+                                 * @description Count is the number of recent backups to keep when Type is count.
+                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 *     Omit Retention on the schedule to keep all backups.
+                                 */
+                                count?: number;
+                                /**
+                                 * @description Duration is the recovery window when Type is time, in the form
+                                 *     <positive-integer><unit> where unit is d (days), w (weeks), or m
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 */
+                                duration?: string;
+                                /**
+                                 * @description Type selects count-based or time-based retention.
+                                 * @default count
+                                 * @enum {string}
+                                 */
+                                type: "count" | "time";
+                            };
+                        }[];
+                    };
                 };
                 /**
                  * @description Components defines the component instances for this cluster.
@@ -6048,7 +6604,8 @@ export interface components {
                  *     must be in the same namespace, in Succeeded state, and its BackupClass
                  *     must be executed by the Instance's provider. Instance must
                  *     also have backup enabled and include a storage entry that matches the
-                 *     storage used by the source Backup so the provider can access the data.
+                 *     storage used by the source Backup so the provider can access the data,
+                 *     unless the source Backup is a volume snapshot.
                  */
                 dataSource?: {
                     /** @description Backup identifies the backup to restore. Required when type=Backup. */
@@ -6134,6 +6691,27 @@ export interface components {
                  */
                 deletionPolicy: "Cascade" | "Orphan";
                 /**
+                 * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
+                 *     data. It is accepted only when the referenced Provider declares
+                 *     .spec.lifecycle.stop.
+                 */
+                lifecycle?: {
+                    /**
+                     * @description RunPolicy controls whether the Instance is running. Omitted means
+                     *     Running. Stopped asks the provider to stop the Instance through the
+                     *     operator's own mechanism (e.g. spec.pause, hibernation), keeping
+                     *     volumes and data. An Instance cannot be created with runPolicy Stopped.
+                     *
+                     *     While the Instance is stopped, and on the update that stops it, no
+                     *     other spec field may change except deletionPolicy. A single update may
+                     *     start the Instance and change its spec. Disruptive maintenance is held
+                     *     until the start converges, scheduled backups do not run, and operations
+                     *     that need a running Instance wait until it starts.
+                     * @enum {string}
+                     */
+                    runPolicy?: "Running" | "Stopped";
+                };
+                /**
                  * @description Maintenance governs how disruptive actions raised against this
                  *     Instance (e.g. the convergence step after a provider upgrade) are
                  *     authorized. It does NOT govern the deliberate engine-version upgrade
@@ -6200,6 +6778,23 @@ export interface components {
                      *     not a destination needs them.
                      */
                     sources?: {
+                        /** @description Logs configures the Instance's log streams. */
+                        logs?: {
+                            /**
+                             * @description Policy says when the provider runs the tailers that stream the
+                             *     file-based logs (logs.source: Sidecar) of the Instance's components.
+                             *     OnDemand runs them while a destination's class consumes logs. Always
+                             *     runs them without a destination, for log collectors that OpenEverest
+                             *     does not configure. Logs a component already writes to its containers'
+                             *     stdout (logs.source: Native) are published whatever the policy. Which
+                             *     logs the engine writes (e.g. the slow log) stays with the engine
+                             *     configuration. The streams being written are listed in
+                             *     status.monitoring.sources.logs.
+                             * @default OnDemand
+                             * @enum {string}
+                             */
+                            policy: "OnDemand" | "Always";
+                        };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
                             /**
@@ -6244,7 +6839,7 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the provider's default topology is used.
+                     *     If omitted, the Provider's spec.defaultTopology is used.
                      */
                     type?: string;
                 };
@@ -6333,6 +6928,20 @@ export interface components {
                          */
                         reason?: string;
                     }[];
+                    /**
+                     * @description VolumeSnapshot reports the volume snapshot configuration of
+                     *     spec.backup.volumeSnapshot.
+                     */
+                    volumeSnapshot?: {
+                        /** @description Message explains Reason. */
+                        message?: string;
+                        /**
+                         * @description Reason is why the volume snapshot configuration is not applied to the
+                         *     engine as specified, empty when it is. The engine keeps its last
+                         *     configuration meanwhile.
+                         */
+                        reason?: string;
+                    };
                 };
                 /** @description Components reports how many pods each component has and how many are Ready. */
                 components?: {
@@ -6577,6 +7186,44 @@ export interface components {
                                 [key: string]: string;
                             };
                         };
+                        /** @description Logs lists the log streams that are currently being written. */
+                        logs?: {
+                            /** @description Component is the Instance component name (e.g. "engine", "proxy"). */
+                            component: string;
+                            /**
+                             * @description Container is the name of the container whose stdout and stderr carry
+                             *     the stream.
+                             */
+                            container: string;
+                            /**
+                             * @description Format is how each record is encoded: JSON or Text.
+                             * @enum {string}
+                             */
+                            format: "JSON" | "Text";
+                            /**
+                             * @description Kind is the kind of the component's type
+                             *     (Provider.spec.componentTypes.<type>.kind), set by provider-runtime.
+                             *     A provider may leave it empty; a stream it computes with another kind
+                             *     is not published.
+                             */
+                            kind: string;
+                            /**
+                             * @description MultilineStart is a regular expression (RE2) matching the first line
+                             *     of a record, for Text records that span several lines. Empty means
+                             *     one record per line. Only allowed with format Text.
+                             */
+                            multilineStart?: string;
+                            /** @description PodSelector selects the pods writing the stream. */
+                            podSelector: {
+                                [key: string]: string;
+                            };
+                            /**
+                             * @description Types lists what the stream carries. Until records can split a
+                             *     container, destinations receive the entire stream and therefore need to
+                             *     accept every sensitive type it lists.
+                             */
+                            types: string[];
+                        }[];
                         /** @description Metrics lists the OpenMetrics endpoints that are currently serving. */
                         metrics?: {
                             /** @description Auth names the credential profile the scraper must authenticate with. */
@@ -6852,7 +7499,8 @@ export interface components {
                 };
                 /**
                  * @description Parameters is the backup-time structured configuration validated
-                 *     against the BackupClass's .spec.parametersSchema.
+                 *     against the BackupClass's .spec.parametersSchema. It is not used for
+                 *     volume snapshot backups.
                  */
                 parameters?: Record<string, never>;
                 /**
@@ -6867,12 +7515,22 @@ export interface components {
                  * @description StorageRef references a BackupStorage in the same namespace that
                  *     defines where the backup data is written. For ProviderManaged classes
                  *     the referenced storage must already be registered on the Instance via
-                 *     .spec.backup.storages so the engine can write to it.
+                 *     .spec.backup.storages so the engine can write to it. Exactly one of
+                 *     storageRef and volumeSnapshot is set; External backups always set
+                 *     storageRef.
                  */
-                storageRef: {
+                storageRef?: {
                     /** @description Name of the referenced object. */
                     name: string;
                 };
+                /**
+                 * @description VolumeSnapshot, when set, asks for the backup to be taken as CSI
+                 *     VolumeSnapshots of the Instance's volumes rather than written to a
+                 *     BackupStorage. The BackupClass must support volume snapshots
+                 *     (spec.volumeSnapshot), and the snapshots are taken as configured in
+                 *     the Instance's spec.backup.volumeSnapshot.
+                 */
+                volumeSnapshot?: Record<string, never>;
             };
             /** @description BackupStatus defines the observed state of Backup. */
             status?: {
@@ -7236,9 +7894,10 @@ export interface components {
                  * @description BackupStorageClasses lists the BackupStorageClasses the class's executor
                  *     can write to, each with the authentication modes it supports. A
                  *     BackupStorage is usable with the class only when both its class and
-                 *     its authentication mode are listed.
+                 *     its authentication mode are listed. Optional for a class that takes
+                 *     only volume snapshots; a class needs this, volumeSnapshot, or both.
                  */
-                backupStorageClasses: {
+                backupStorageClasses?: {
                     /**
                      * @description AuthModes are the authentication modes of that class the executor
                      *     supports.
@@ -7409,6 +8068,24 @@ export interface components {
                  *     (e.g. "backup", "pitr", "restore"), mirroring Provider.spec.uiSchema.
                  */
                 uiSchema?: Record<string, never>;
+                /**
+                 * @description VolumeSnapshot, when set, means the class's executor can back up an
+                 *     Instance as CSI VolumeSnapshots of its volumes. Such backups are not
+                 *     copied anywhere: the storage system keeps them next to the volumes. An
+                 *     Instance enables them under spec.backup.volumeSnapshot, and a Backup
+                 *     asks for one with spec.volumeSnapshot instead of spec.storageRef.
+                 */
+                volumeSnapshot?: {
+                    /**
+                     * @description ClassName is whether an Instance can choose the VolumeSnapshotClass
+                     *     with spec.backup.volumeSnapshot.className. None means the executor
+                     *     always uses the default VolumeSnapshotClass of each volume's CSI
+                     *     driver.
+                     * @default None
+                     * @enum {string}
+                     */
+                    className: "Supported" | "None";
+                };
             };
             /**
              * @description BackupClassStatus defines the observed state of BackupClass. It has two
@@ -8024,10 +8701,29 @@ export interface components {
                          */
                         kinds?: string[];
                         /**
+                         * @description Logs requires the component to publish log streams
+                         *     (logs.source: Native or Sidecar).
+                         */
+                        logs?: boolean;
+                        /**
                          * @description Metrics requires the component to expose OpenMetrics
                          *     (metrics: Native or Exporter).
                          */
                         metrics?: boolean;
+                    };
+                    /**
+                     * @description Signals lists the source signals this class consumes when a provider
+                     *     publishes them, in addition to those Requires names. When omitted,
+                     *     the signals are those Requires names. Put a signal in Requires
+                     *     instead only when the class cannot work without every eligible
+                     *     provider publishing it: a class that merely can use logs lists them
+                     *     here, or it drops every provider without logs.
+                     */
+                    signals?: {
+                        /** @description Logs consumes container log streams. */
+                        logs?: Record<string, never>;
+                        /** @description Metrics consumes OpenMetrics endpoints. */
+                        metrics?: Record<string, never>;
                     };
                 };
                 /**
@@ -8477,10 +9173,41 @@ export interface components {
             };
         };
     };
-    responses: never;
+    responses: {
+        /** @description With `dryRun=Authorization`, the write would be authorized. Nothing was written. */
+        AuthorizedDryRun: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /** @description With `dryRun=Authorization`, too many of the caller's self-access reviews and authorization dry runs are in flight on the API server replica that received it */
+        TooManyInFlight: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+    };
     parameters: {
-        /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
-        DryRun: "All";
+        /**
+         * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+         *
+         *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+         *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+         *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+         *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+         *     Reads the checks need, such as the stored object an update changes, are made as usual.
+         *     A write that would be authorized is answered `204` with no body.
+         *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+         *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+         *
+         *     The two values can't be combined.
+         */
+        DryRun: "All" | "Authorization";
     };
     requestBodies: never;
     headers: {
@@ -8490,6 +9217,31 @@ export interface components {
          * @example 299 - "secret \"db-credentials\" named by spec.userSecretRef not found"
          */
         Warning: string;
+        /**
+         * @description The number of seconds to wait before asking again.
+         * @example 1
+         */
+        RetryAfter: number;
+        /**
+         * @description The caller's authorization revision, the `revision` of the body. Absent when the server computes none.
+         * @example Z0n2Vt1xq8Q6sJm4bW3kTw
+         */
+        EverestAuthzRevision: string;
+        /**
+         * @description The caller's authorization revision as a strong entity tag, `"<revision>"`. Absent when the server computes none.
+         * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
+         */
+        AuthorizationRevisionETag: string;
+        /**
+         * @description `private, no-cache`: a shared cache never stores the response, and a private one revalidates it before every use.
+         * @example private, no-cache
+         */
+        PrivateNoCache: string;
+        /**
+         * @description Includes `Authorization`, as the answer depends on the token presented.
+         * @example Authorization
+         */
+        VaryAuthorization: string;
     };
     pathItems: never;
 }
@@ -8606,7 +9358,86 @@ export interface operations {
             };
         };
     };
-    getUserPermissions: {
+    createSelfAccessReview: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The items to review */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfAccessReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Every item, answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfAccessReview"];
+                };
+            };
+            204: components["responses"]["AuthorizedDryRun"];
+            /** @description Malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many of the caller's review requests and authorization dry runs are in flight on the API server replica that received it */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getWhoAmI: {
         parameters: {
             query?: never;
             header?: never;
@@ -8621,11 +9452,88 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserPermissions"];
+                    "application/json": components["schemas"]["WhoAmI"];
                 };
             };
-            /** @description Unsuccessful operation */
-            400: {
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A plugin acting for the user asked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForbiddenError"];
+                };
+            };
+            /** @description Internal server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAuthorizationRevision: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The entity tags the client holds, such as the `ETag` it last got, or `*`.
+                 * @example "Z0n2Vt1xq8Q6sJm4bW3kTw"
+                 */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's revision */
+            200: {
+                headers: {
+                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    ETag: components["headers"]["AuthorizationRevisionETag"];
+                    "Cache-Control": components["headers"]["PrivateNoCache"];
+                    Vary: components["headers"]["VaryAuthorization"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRevision"];
+                };
+            };
+            /** @description The revision is the one `If-None-Match` names. No body. */
+            304: {
+                headers: {
+                    "Everest-Authz-Revision": components["headers"]["EverestAuthzRevision"];
+                    ETag: components["headers"]["AuthorizationRevisionETag"];
+                    "Cache-Control": components["headers"]["PrivateNoCache"];
+                    Vary: components["headers"]["VaryAuthorization"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The token is missing, invalid, expired or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8996,7 +9904,23 @@ export interface operations {
     };
     createInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9022,6 +9946,7 @@ export interface operations {
                     "application/json": components["schemas"]["InstancePreset"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -9067,6 +9992,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9134,7 +10060,23 @@ export interface operations {
     };
     updateInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9162,6 +10104,7 @@ export interface operations {
                     "application/json": components["schemas"]["InstancePreset"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -9207,6 +10150,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9220,7 +10164,23 @@ export interface operations {
     };
     deleteInstancePreset: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -9268,6 +10228,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9476,6 +10437,16 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description With `watch=true`, the caller already holds as many event streams open on this API server replica as it may */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Error */
             default: {
                 headers: {
@@ -9524,7 +10495,20 @@ export interface operations {
     createInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9563,6 +10547,7 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description A permission is missing, or the instance is not an exact copy of its preset (causes with reason `PresetMismatch`) */
             403: {
                 headers: {
@@ -9600,6 +10585,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9668,7 +10654,20 @@ export interface operations {
     updateInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9699,6 +10698,7 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -9736,6 +10736,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9757,6 +10758,21 @@ export interface operations {
                  *     When omitted, the existing value on the Instance CR is used.
                  */
                 deletionPolicy?: "Cascade" | "Orphan";
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
             path: {
@@ -9814,6 +10830,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -9828,7 +10845,20 @@ export interface operations {
     patchInstance: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -9861,6 +10891,7 @@ export interface operations {
                     "application/json": components["schemas"]["Instance"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -9907,6 +10938,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10201,7 +11233,23 @@ export interface operations {
     };
     createBackup: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10227,6 +11275,7 @@ export interface operations {
                     "application/json": components["schemas"]["Backup"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -10263,6 +11312,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10338,6 +11388,21 @@ export interface operations {
                  *     When omitted, the existing value on the Backup CR is used.
                  */
                 deletionPolicy?: "Delete" | "Retain";
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
             path: {
@@ -10395,6 +11460,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10442,7 +11508,23 @@ export interface operations {
     };
     createBackupImport: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10468,6 +11550,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupImport"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -10513,6 +11596,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10580,7 +11664,23 @@ export interface operations {
     };
     deleteBackupImport: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10619,6 +11719,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10632,7 +11733,23 @@ export interface operations {
     };
     createRestore: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10658,6 +11775,7 @@ export interface operations {
                     "application/json": components["schemas"]["Restore"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Forbidden */
             403: {
                 headers: {
@@ -10694,6 +11812,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10761,7 +11880,23 @@ export interface operations {
     };
     deleteRestore: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -10818,6 +11953,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -10969,7 +12105,20 @@ export interface operations {
     createBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -10997,6 +12146,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11042,6 +12192,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -11119,7 +12270,20 @@ export interface operations {
     updateBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11149,6 +12313,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11194,6 +12359,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11208,7 +12374,20 @@ export interface operations {
     deleteBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11258,6 +12437,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11272,7 +12452,20 @@ export interface operations {
     patchBackupStorage: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11304,6 +12497,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackupStorage"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11358,6 +12552,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11501,7 +12696,20 @@ export interface operations {
     createMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11529,6 +12737,7 @@ export interface operations {
                     "application/json": components["schemas"]["MonitoringDestination"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11574,6 +12783,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11642,7 +12852,20 @@ export interface operations {
     updateMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11672,6 +12895,7 @@ export interface operations {
                     "application/json": components["schemas"]["MonitoringDestination"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11717,6 +12941,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11731,7 +12956,20 @@ export interface operations {
     deleteMonitoringDestination: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -11781,6 +13019,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Error */
             default: {
                 headers: {
@@ -11924,7 +13163,23 @@ export interface operations {
     };
     createConfigMap: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -11950,6 +13205,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConfigMap"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -11995,6 +13251,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12062,7 +13319,23 @@ export interface operations {
     };
     deleteConfigMap: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
+                dryRun?: components["parameters"]["DryRun"];
+            };
             header?: never;
             path: {
                 /** @description The name of the cluster */
@@ -12110,6 +13383,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12167,7 +13441,20 @@ export interface operations {
     createSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12195,6 +13482,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12240,6 +13528,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12308,7 +13597,20 @@ export interface operations {
     deleteSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12358,6 +13660,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {
@@ -12372,7 +13675,20 @@ export interface operations {
     patchSecret: {
         parameters: {
             query?: {
-                /** @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything. */
+                /**
+                 * @description `All` runs the write through every check, admission webhooks included, and returns its result without persisting anything, as Kubernetes' `dryRun=All` does.
+                 *
+                 *     `Authorization` is an OpenEverest extension that Kubernetes does not have, closer to the `DryRun` of the AWS EC2 API. It answers whether the write would be authorized, without the rest of the write, so a form can ask before it is complete.
+                 *     The request is validated against this document with `required` relaxed (types, formats and enums are still checked), so the body may be partial.
+                 *     Then every authorization check runs: the check on the object the request acts on first, and, once it passes, every check the body implies, a 403 naming each grant missing.
+                 *     Nothing else runs: no other validation, no admission webhooks, no outbound calls and no Kubernetes writes.
+                 *     Reads the checks need, such as the stored object an update changes, are made as usual.
+                 *     A write that would be authorized is answered `204` with no body.
+                 *     These requests count against the caller's limit of requests in flight, shared with self-access reviews, and are answered `429` above it. The limit is kept by each API server replica.
+                 *     To ask about a write without sending its body, or about many objects at once, use `POST /self-access-reviews`, the counterpart of Kubernetes' SelfSubjectAccessReview.
+                 *
+                 *     The two values can't be combined.
+                 */
                 dryRun?: components["parameters"]["DryRun"];
             };
             header?: never;
@@ -12404,6 +13720,7 @@ export interface operations {
                     "application/json": components["schemas"]["Secret"];
                 };
             };
+            204: components["responses"]["AuthorizedDryRun"];
             /** @description Unsuccessful operation */
             400: {
                 headers: {
@@ -12458,6 +13775,7 @@ export interface operations {
                     "application/json": components["schemas"]["APIError"];
                 };
             };
+            429: components["responses"]["TooManyInFlight"];
             /** @description Internal server error */
             500: {
                 headers: {

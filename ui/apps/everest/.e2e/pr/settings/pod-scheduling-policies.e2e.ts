@@ -34,7 +34,12 @@ const PSMDB_DEFAULT_PSP_NAME = 'everest-default-mongodb';
 const PXC_DEFAULT_PSP_NAME = 'everest-default-mysql';
 
 type AffinityRuleFormArgs = {
-  component?: 'DB Node' | 'Proxy' | 'Router' | 'PG Bouncer' | 'Config Server';
+  component?:
+    | 'Instance Node'
+    | 'Proxy'
+    | 'Router'
+    | 'PG Bouncer'
+    | 'Config Server';
   type?: 'Node affinity' | 'Pod affinity' | 'Pod anti-affinity';
   preference?: 'preferred' | 'required';
   weight?: string;
@@ -103,7 +108,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
 
   test.describe.parallel('Default Policies', () => {
     test('Show default PG policy in DB creation wizard', async ({ page }) => {
-      await goToUrl(page, '/databases');
+      await goToUrl(page, '/instances');
 
       await selectDbEngine(page, 'postgresql');
 
@@ -162,7 +167,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
     test('Show default PSMDB policy in DB creation wizard', async ({
       page,
     }) => {
-      await goToUrl(page, '/databases');
+      await goToUrl(page, '/instances');
 
       await selectDbEngine(page, 'psmdb');
 
@@ -220,7 +225,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
     });
 
     test('Show default PXC policy in DB creation wizard', async ({ page }) => {
-      await goToUrl(page, '/databases');
+      await goToUrl(page, '/instances');
 
       await selectDbEngine(page, 'pxc');
 
@@ -331,12 +336,12 @@ test.describe.parallel('Policies Scheduling Policies', () => {
       });
 
       await test.step('Create rules', async () => {
-        await test.step('Add rule for DB Node', async () => {
+        await test.step('Add rule for Instance Node', async () => {
           await page.getByTestId('AddIcon').click();
 
           await page.getByTestId('select-component-button').click();
           await page
-            .getByRole('option', { name: 'DB Node', exact: true })
+            .getByRole('option', { name: 'Instance Node', exact: true })
             .click();
           await page.getByTestId('toggle-button-preferred').click();
 
@@ -369,7 +374,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
 
           const row = page
             .locator('.MuiTableRow-root')
-            .filter({ hasText: 'DB Node' });
+            .filter({ hasText: 'Instance Node' });
           await expect(row).toBeVisible({ timeout: TIMEOUTS.TenSeconds });
           await expect(row.getByText('Pod Anti-Affinity')).toBeVisible();
           await expect(row.getByText('Preferred: 1')).toBeVisible();
@@ -468,7 +473,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
         });
 
         await test.step(`Open DB cluster ${dbClusterName} overview page`, async () => {
-          await goToUrl(page, '/databases');
+          await goToUrl(page, '/instances');
           await expect(page.getByText(dbClusterName)).toBeVisible({
             timeout: TIMEOUTS.TenSeconds,
           });
@@ -593,12 +598,12 @@ test.describe.parallel('Policies Scheduling Policies', () => {
       });
 
       await test.step('Create rules', async () => {
-        await test.step('Add rule for DB Node', async () => {
+        await test.step('Add rule for Instance Node', async () => {
           await page.getByTestId('AddIcon').click();
 
           await page.getByTestId('select-component-button').click();
           await page
-            .getByRole('option', { name: 'DB Node', exact: true })
+            .getByRole('option', { name: 'Instance Node', exact: true })
             .click();
           await page.getByTestId('toggle-button-preferred').click();
 
@@ -631,7 +636,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
 
           const row = page
             .locator('.MuiTableRow-root')
-            .filter({ hasText: 'DB Node' });
+            .filter({ hasText: 'Instance Node' });
           await expect(row).toBeVisible({ timeout: TIMEOUTS.TenSeconds });
           await expect(row.getByText('Pod Anti-Affinity')).toBeVisible();
           await expect(row.getByText('Preferred: 1')).toBeVisible();
@@ -780,7 +785,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
         });
 
         await test.step(`Open DB cluster ${dbClusterName} overview page`, async () => {
-          await goToUrl(page, '/databases');
+          await goToUrl(page, '/instances');
           await expect(page.getByText(dbClusterName)).toBeVisible({
             timeout: TIMEOUTS.TenSeconds,
           });
@@ -905,12 +910,12 @@ test.describe.parallel('Policies Scheduling Policies', () => {
       });
 
       await test.step('Create rules', async () => {
-        await test.step('Add rule for DB Node', async () => {
+        await test.step('Add rule for Instance Node', async () => {
           await page.getByTestId('AddIcon').click();
 
           await page.getByTestId('select-component-button').click();
           await page
-            .getByRole('option', { name: 'DB Node', exact: true })
+            .getByRole('option', { name: 'Instance Node', exact: true })
             .click();
           await page.getByTestId('toggle-button-preferred').click();
 
@@ -943,7 +948,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
 
           const row = page
             .locator('.MuiTableRow-root')
-            .filter({ hasText: 'DB Node' });
+            .filter({ hasText: 'Instance Node' });
           await expect(row).toBeVisible({ timeout: TIMEOUTS.TenSeconds });
           await expect(row.getByText('Pod Anti-Affinity')).toBeVisible();
           await expect(row.getByText('Preferred: 1')).toBeVisible();
@@ -1042,7 +1047,7 @@ test.describe.parallel('Policies Scheduling Policies', () => {
         });
 
         await test.step(`Open DB cluster ${dbClusterName} overview page`, async () => {
-          await goToUrl(page, '/databases');
+          await goToUrl(page, '/instances');
           await expect(page.getByText(dbClusterName)).toBeVisible({
             timeout: TIMEOUTS.TenSeconds,
           });

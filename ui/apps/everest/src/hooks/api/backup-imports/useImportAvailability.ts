@@ -12,50 +12,108 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo } from 'react';
+import {
+  isOperationReviewAvailable,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews';
+import type { OperationReview } from 'hooks/api/self-access-reviews';
 import { useImportBackupClasses } from 'hooks/api/backup-classes/useBackupClasses';
+import { useNamespaces } from 'hooks/api/namespaces';
 import { useClusterName } from 'hooks/api/useClusterName';
-import { useNamespacePermissionsForResource } from 'hooks/rbac';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
 
-// Namespaces where the user can scan, see the found backups and create an instance from one.
+interface ImportNamespacePolicy {
+  canCreateImport: boolean;
+  canReadImports: boolean;
+  canReadBackups: boolean;
+  canCreateInstance: boolean;
+  canCreateRestore: boolean;
+}
+
+const IMPORT_OPERATIONS_PER_NAMESPACE = 5;
+
+const isAvailable = (review: OperationReview | undefined) =>
+  !!review && isOperationReviewAvailable(review);
+
+// Namespaces where the user may run the complete scan-to-instance flow.
 export const useImportNamespaces = () => {
-  const imports = useNamespacePermissionsForResource('backup-imports');
-  const backups = useNamespacePermissionsForResource('backups');
-  const instances = useNamespacePermissionsForResource('instances');
-  const restores = useNamespacePermissionsForResource('restores');
-
-  const namespaces = useMemo(
-    () =>
-      imports.canCreate.filter(
-        (namespace) =>
-          imports.canRead.includes(namespace) &&
-          backups.canRead.includes(namespace) &&
-          instances.canCreate.includes(namespace) &&
-          restores.canCreate.includes(namespace)
-      ),
-    [
-      imports.canCreate,
-      imports.canRead,
-      backups.canRead,
-      instances.canCreate,
-      restores.canCreate,
+  const cluster = useClusterName();
+  const namespaceQuery = useNamespaces();
+  const namespaceNames = namespaceQuery.data ?? [];
+  const requests = namespaceNames.flatMap<OperationReviewRequest>(
+    (namespace) => [
+      {
+        operation: 'createBackupImport',
+        params: { cluster, namespace },
+      },
+      {
+        operation: 'listBackupImports',
+        params: { cluster, namespace },
+      },
+      {
+        operation: 'listBackups',
+        params: { cluster, namespace },
+      },
+      {
+        operation: 'createInstance',
+        params: { cluster, namespace },
+      },
+      {
+        operation: 'createRestore',
+        params: { cluster, namespace },
+      },
     ]
   );
+  const reviews = useOperationReviews(requests, {
+    enabled: namespaceNames.length > 0,
+  });
+  const policies = namespaceNames.map((namespace, namespaceIndex) => {
+    const reviewOffset = namespaceIndex * IMPORT_OPERATIONS_PER_NAMESPACE;
+    const [
+      createImport,
+      listImports,
+      listBackups,
+      createInstance,
+      createRestore,
+    ] = reviews.slice(
+      reviewOffset,
+      reviewOffset + IMPORT_OPERATIONS_PER_NAMESPACE
+    );
+
+    return {
+      namespace,
+      // The lists and the creates leave a name unbound, so they are answered
+      // with a scope.
+      policy: {
+        canCreateImport: isAvailable(createImport),
+        canReadImports: isAvailable(listImports),
+        canReadBackups: isAvailable(listBackups),
+        canCreateInstance: isAvailable(createInstance),
+        canCreateRestore: isAvailable(createRestore),
+      } satisfies ImportNamespacePolicy,
+    };
+  });
+
+  const namespaces = policies
+    .filter(({ policy }) => Object.values(policy).every(Boolean))
+    .map(({ namespace }) => namespace);
 
   return {
     namespaces,
+    // A revalidated answer stays in effect, so revalidation is not loading.
     isLoading:
-      imports.isLoading ||
-      imports.isPermissionsLoading ||
-      backups.isPermissionsLoading ||
-      instances.isPermissionsLoading ||
-      restores.isPermissionsLoading,
+      namespaceQuery.isLoading || reviews.some((review) => review.isLoading),
+    isError: namespaceQuery.isError || reviews.some((review) => review.isError),
   };
 };
 
 export const useImportAvailability = () => {
   const clusterName = useClusterName();
-  const { namespaces, isLoading: isNamespacesLoading } = useImportNamespaces();
+  const {
+    namespaces,
+    isLoading: isNamespacesLoading,
+    isError: isNamespacesError,
+  } = useImportNamespaces();
   const { data: importClasses, isLoading: isClassesLoading } =
     useImportBackupClasses(clusterName);
   const hasNamespaces = namespaces.length > 0;
@@ -64,5 +122,6 @@ export const useImportAvailability = () => {
     canImport: hasNamespaces && importClasses.length > 0,
     // Without a namespace to import into, the classes don't matter.
     isLoading: isNamespacesLoading || (hasNamespaces && isClassesLoading),
+    isError: isNamespacesError,
   };
 };

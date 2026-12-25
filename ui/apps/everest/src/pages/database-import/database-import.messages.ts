@@ -13,28 +13,29 @@
 // limitations under the License.
 
 export const Messages = {
-  pageTitle: 'Import database',
+  pageTitle: 'Import instance',
   pageDescription:
-    'Choose a backup to create a new database from. You will configure the database in the next step.',
+    'Choose a backup to create a new instance from. You will configure the instance in the next step.',
   labels: {
     namespace: 'Namespace',
     backupClass: 'Backup class',
-    provider: 'Database provider',
+    provider: 'Provider',
   },
   validation: {
     namespace: 'Select a namespace.',
     storage: 'Select a backup storage.',
     backupClass: 'Select a backup class.',
-    provider: 'Select a database provider.',
+    provider: 'Select a provider.',
     backup: 'Select a backup.',
   },
   noNamespaces: "You don't have permission to import backups in any namespace.",
+  authorizationUnavailable:
+    "Couldn't verify import permissions. Please try again.",
   noImportClasses: 'No backup class supports importing backups.',
   noStorages:
-    'To import a database, add the backup storage that holds its backups.',
+    'To import an instance, add the backup storage that holds its backups.',
   addStorage: 'Add storage',
-  providerNotInstalled:
-    'The database provider of this backup class is not installed.',
+  providerNotInstalled: 'The provider of this backup class is not installed.',
   backups: {
     scan: 'Scan storage',
     scanAgain: 'Scan again',

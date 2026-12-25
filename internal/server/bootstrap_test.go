@@ -1,0 +1,111 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package server
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/pkg/session"
+)
+
+func TestEnsureBootstrapSecrets(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const namespace = "everest-system"
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	kube := kubernetes.NewEmpty(zap.NewNop().Sugar(), namespace).WithKubernetesClient(c)
+
+	key, err := ensureBootstrapSecrets(ctx, kube, namespace)
+	require.NoError(t, err)
+
+	jwt := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestJWTSecretName}, jwt))
+	persistedKey, err := session.ParsePrivateKeyPEM(jwt.Data[jwtPrivateKeyDataKey])
+	require.NoError(t, err)
+	assert.True(t, key.Equal(persistedKey))
+
+	accounts := kube.Accounts()
+	admin, err := accounts.Get(ctx, common.EverestAdminUser)
+	require.NoError(t, err)
+	assert.True(t, admin.Enabled)
+	require.NoError(t, accounts.Verify(ctx, common.EverestAdminUser, admin.PasswordHash))
+	secure, err := accounts.IsSecure(ctx, common.EverestAdminUser)
+	require.NoError(t, err)
+	assert.False(t, secure)
+
+	_, err = ensureBootstrapSecrets(ctx, kube, namespace)
+	require.NoError(t, err)
+	after := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(jwt), after))
+	assert.Equal(t, jwt.Data, after.Data, "an existing Secret is not regenerated")
+}
+
+func TestGetOrCreateSecretUsesConcurrentWinner(t *testing.T) {
+	t.Parallel()
+	const namespace = "everest-system"
+	winner := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: namespace,
+			Name:      common.EverestJWTSecretName,
+		},
+		Data: map[string][]byte{jwtPrivateKeyDataKey: []byte("persisted")},
+	}
+	client := &racingSecretClient{winner: winner}
+	key := types.NamespacedName{Namespace: namespace, Name: common.EverestJWTSecretName}
+
+	got, err := getOrCreateSecret(t.Context(), client, key, func() (*corev1.Secret, error) {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: common.EverestJWTSecretName},
+			Data:       map[string][]byte{jwtPrivateKeyDataKey: []byte("candidate")},
+		}, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, winner.Data, got.Data)
+}
+
+type racingSecretClient struct {
+	winner *corev1.Secret
+	gets   int
+}
+
+func (c *racingSecretClient) GetSecret(context.Context, types.NamespacedName) (*corev1.Secret, error) {
+	c.gets++
+	if c.gets == 1 {
+		return nil, k8serrors.NewNotFound(schema.GroupResource{Resource: "secrets"}, c.winner.Name)
+	}
+	return c.winner.DeepCopy(), nil
+}
+
+func (c *racingSecretClient) CreateSecret(_ context.Context, secret *corev1.Secret) (*corev1.Secret, error) {
+	return nil, k8serrors.NewAlreadyExists(schema.GroupResource{Resource: "secrets"}, secret.Name)
+}

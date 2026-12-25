@@ -1,0 +1,134 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Stack,
+  Typography,
+} from '@mui/material';
+import { CodeCopyBlock, LabeledContent } from '@percona/ui-lib';
+import { FormDialog } from 'components/form-dialog';
+import { Messages } from '../../instance-maintenance.messages';
+import { requiresOutageAcknowledgement } from '../../instance-maintenance.utils';
+import { MaintenanceImpact } from '../../maintenance-impact/maintenance-impact';
+import { ActionChangedAlert } from './action-changed-alert/action-changed-alert';
+import { OutageAcknowledgement } from './outage-acknowledgement/outage-acknowledgement';
+import {
+  MaintenanceActionFields,
+  MaintenanceActionFormValues,
+  maintenanceActionSchema,
+} from './maintenance-action-dialog-schema';
+import {
+  MaintenanceActionDialogProps,
+  MaintenanceActionMode,
+} from './maintenance-action-dialog.types';
+
+const TITLE: Record<MaintenanceActionMode, string> = {
+  approve: Messages.dialog.approveTitle,
+  retry: Messages.dialog.retryTitle,
+};
+
+// Approval is apply-now, so the button says so.
+const SUBMIT: Record<MaintenanceActionMode, string> = {
+  approve: Messages.dialog.approveAndStart,
+  retry: Messages.dialog.retry,
+};
+
+const WHEN: Record<MaintenanceActionMode, string> = {
+  approve: Messages.dialog.whenNow,
+  retry: Messages.dialog.whenRetry,
+};
+
+// The dialog's stack spaces the fields already.
+const STACKED_FIELD_SX = { mt: 0 };
+
+const DEFAULT_VALUES: MaintenanceActionFormValues = {
+  [MaintenanceActionFields.acknowledged]: false,
+};
+
+export const MaintenanceActionDialog = ({
+  closeModal,
+  instanceName,
+  namespace,
+  action,
+  mode,
+  changedFrom,
+  blockedMessage,
+  submitting,
+  onConfirm,
+}: MaintenanceActionDialogProps) => {
+  const requiresAcknowledgement = requiresOutageAcknowledgement(action);
+  const token = action.approvalToken ?? '';
+
+  return (
+    <FormDialog<MaintenanceActionFormValues>
+      isOpen
+      closeModal={closeModal}
+      headerMessage={TITLE[mode]}
+      description={Messages.dialog.subtitle(instanceName, namespace)}
+      schema={maintenanceActionSchema(requiresAcknowledgement)}
+      defaultValues={DEFAULT_VALUES}
+      onSubmit={onConfirm}
+      submitMessage={SUBMIT[mode]}
+      cancelMessage={Messages.dialog.cancel}
+      submitting={submitting}
+      disableSubmit={!!blockedMessage}
+      size="XL"
+      dataTestId="maintenance-action"
+    >
+      <Stack sx={{ gap: 2 }}>
+        {blockedMessage && <Alert severity="info">{blockedMessage}</Alert>}
+        {changedFrom && (
+          <ActionChangedAlert before={changedFrom} after={action} />
+        )}
+        <LabeledContent
+          label={Messages.dialog.whatHappens}
+          verticalStackSx={STACKED_FIELD_SX}
+        >
+          <Typography variant="body1">{action.description}</Typography>
+        </LabeledContent>
+        <MaintenanceImpact severity={action.severity} />
+        <LabeledContent
+          label={Messages.dialog.when}
+          verticalStackSx={STACKED_FIELD_SX}
+        >
+          <Typography variant="body1">{WHEN[mode]}</Typography>
+        </LabeledContent>
+        <Accordion disableGutters>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+            <Typography variant="sectionHeading">
+              {Messages.dialog.details}
+            </Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Typography variant="body2">{Messages.dialog.actionId}</Typography>
+            <CodeCopyBlock message={token} />
+            <Typography variant="body2" sx={{ mt: 2 }}>
+              {Messages.dialog.gitOps}
+            </Typography>
+            <CodeCopyBlock message={Messages.dialog.gitOpsSnippet(token)} />
+          </AccordionDetails>
+        </Accordion>
+        <OutageAcknowledgement
+          required={requiresAcknowledgement}
+          instanceName={instanceName}
+        />
+      </Stack>
+    </FormDialog>
+  );
+};

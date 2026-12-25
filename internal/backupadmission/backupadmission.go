@@ -26,6 +26,7 @@ import (
 	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -77,7 +78,8 @@ func (d Decision) Warnings() []string {
 // Backup decides whether b may be created. Its class's verdict for the
 // Provider of its Instance, or for an External backup the Provider that
 // executes the class, and its storage's verdict for the class must not be
-// Incompatible.
+// Incompatible, and its class must support where it is kept: a BackupStorage
+// or volume snapshots.
 func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, error) {
 	j := newJudge(r, "Backup", b.GetNamespace())
 
@@ -89,11 +91,17 @@ func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, 
 		}
 		if in != nil {
 			provider = in.Spec.ProviderRef.Name
+			if err := referents.ValidateInstanceNotStopped(in); err != nil {
+				j.deny(err)
+			}
 		}
 	}
-	storage, err := j.storage(ctx, b.Spec.StorageRef.Name)
-	if err != nil {
-		return Decision{}, err
+	var storage *backupv1alpha1.BackupStorage
+	if name := b.Spec.StorageRef.Name; name != "" {
+		var err error
+		if storage, err = j.storage(ctx, name); err != nil {
+			return Decision{}, err
+		}
 	}
 	class, err := j.class(ctx, b.Spec.ClassRef.Name)
 	if err != nil {
@@ -101,6 +109,9 @@ func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, 
 	}
 	if class == nil {
 		return j.d, nil
+	}
+	if err := referents.ValidateBackupTarget(b, class); err != nil {
+		j.deny(err)
 	}
 
 	if b.Spec.Origin.InstanceRef == nil {
@@ -123,7 +134,8 @@ func Backup(ctx context.Context, r Reader, b *backupv1alpha1.Backup) (Decision, 
 // the target Instance and, for a point-in-time restore, the source storage's
 // verdict for the class must not be Incompatible. The source must be
 // restorable: a Succeeded Backup, or a stream the Instance archives to the
-// named storage with a class that supports point-in-time recovery.
+// named storage with a class that supports point-in-time recovery, and a
+// recovery point inside the window that Instance publishes.
 func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decision, error) {
 	j := newJudge(r, "Restore", rs.GetNamespace())
 
@@ -151,11 +163,29 @@ func Restore(ctx context.Context, r Reader, rs *backupv1alpha1.Restore) (Decisio
 	if err := referents.ValidateRestorePITR(rs, class); err != nil {
 		j.deny(err)
 	}
+	// The provider runtime creates the Restore that seeds a new Instance, and
+	// that Instance controls it. Denying it would only make the runtime retry
+	// the create, and the Instance would show a failed sync instead of the
+	// state of its seeding. A client can set the controller reference itself,
+	// so the target must also have a dataSource.
+	seeding := target != nil && target.Spec.DataSource != nil && metav1.IsControlledBy(rs, target)
+	if rs.Spec.DataSource.PointInTime != nil && !seeding {
+		stream, err := j.instance(ctx, referents.RestoreStreamInstanceName(rs))
+		if err != nil {
+			return Decision{}, err
+		}
+		if err := referents.ValidatePITRWindow(rs.Spec.DataSource.PointInTime, stream); err != nil {
+			j.deny(err)
+		}
+	}
 	if class == nil {
 		return j.d, nil
 	}
 	if target != nil {
 		j.classFor(class, target.Spec.ProviderRef.Name)
+		if err := referents.ValidateInstanceNotStopped(target); err != nil {
+			j.deny(err)
+		}
 	}
 	if storage != nil {
 		if err := j.storageFor(ctx, storage, class); err != nil {

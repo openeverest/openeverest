@@ -17,7 +17,6 @@ package rbac
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -209,68 +208,63 @@ func workloadOwnCluster(w *Workload, resource, object string) bool {
 }
 
 // decideWorkload decides req for a plugin workload.
-func (s *policySnapshot) decideWorkload(user User, req Request) (Decision, error) {
+func (s *policySnapshot) decideWorkload(user User, req Request) Decision {
 	w := user.Workload
 	ceiling := workloadCeilingFor(req.Resource, req.Action)
 	switch {
 	case w == nil:
-		return Decision{Reason: ReasonNotDeclaredByWorkload}, nil
+		return Decision{Reason: ReasonNotDeclaredByWorkload}
 	case ceiling == ceilingNever:
-		return Decision{Reason: ReasonOutsideWorkloadCeiling}, nil
+		return Decision{Reason: ReasonOutsideWorkloadCeiling}
 	case !workloadDeclares(w, req.Resource, req.Action) || !workloadOwnCluster(w, req.Resource, req.Object):
-		return Decision{Reason: ReasonNotDeclaredByWorkload}, nil
+		return Decision{Reason: ReasonNotDeclaredByWorkload}
 	case ceiling == ceilingDeclared:
-		return Decision{Allowed: true, Reason: ReasonDeclaredByWorkload}, nil
+		return Decision{Allowed: true, Reason: ReasonDeclaredByWorkload}
 	}
-	rules, err := s.directGrants(user, req.Resource, req.Action)
-	if err != nil {
-		return Decision{}, err
-	}
-	for _, r := range rules {
+	for _, r := range s.directGrants(user, req.Resource, req.Action) {
 		if globMatch(req.Object, r.Object) {
-			return Decision{Allowed: true, Reason: ReasonGranted}, nil
+			return Decision{Allowed: true, Reason: ReasonGranted}
 		}
 	}
-	return Decision{Reason: ReasonNoGrant}, nil
+	return Decision{Reason: ReasonNoGrant}
 }
 
 // directGrants returns the rules the policy writes for the user's own
 // subject on exactly resource and action: not through a role or a group,
 // and not with a pattern in place of either.
-func (s *policySnapshot) directGrants(user User, resource, action string) ([]Grant, error) {
-	perms, err := s.enforcer.GetPermissionsForUser(user.Subject)
-	if err != nil {
-		return nil, fmt.Errorf("resolve the rules of %s: %w", user.Subject, err)
-	}
+func (s *policySnapshot) directGrants(user User, resource, action string) []Grant {
 	var out []Grant
-	for _, perm := range perms {
-		if len(perm) != policyLineTerms {
-			return nil, fmt.Errorf("rule %v has %d values, want %d", perm, len(perm), policyLineTerms)
+	for _, pos := range s.policy.byHolder[user.Subject] {
+		g := s.policy.rules[pos]
+		if g.Resource == resource && g.Action == action {
+			out = append(out, g)
 		}
-		if perm[termSubject] != user.Subject || perm[termResource] != resource || perm[termAction] != action {
-			continue
-		}
-		out = append(out, Grant{
-			Holder:   perm[termSubject],
-			Resource: perm[termResource],
-			Action:   perm[termAction],
-			Object:   perm[termObject],
-		})
 	}
-	return out, nil
+	return out
 }
 
 // scopeWorkload answers a ScopeRequest for a plugin workload. It is exact
 // for none; otherwise it asks per object.
-func (s *policySnapshot) scopeWorkload(user User, req ScopeRequest) (ScopeResult, error) {
-	d, err := s.decideWorkload(user, Request{Resource: req.Resource, Action: req.Action, Object: workloadScopeObject(user, req)})
-	if err != nil {
-		return "", err
-	}
+func (s *policySnapshot) scopeWorkload(user User, req ScopeRequest) ScopeResult {
+	d := s.decideWorkload(user, Request{Resource: req.Resource, Action: req.Action, Object: workloadScopeObject(user, req)})
 	if !d.Allowed {
-		return ScopeNone, nil
+		return ScopeNone
 	}
-	return ScopeSome, nil
+	return ScopeSome
+}
+
+// scopeWorkloadOperation answers for none if any requirement is denied.
+func (s *policySnapshot) scopeWorkloadOperation(user User, reqs []boundRequirement) ScopeResult {
+	for _, r := range reqs {
+		object := make([]string, len(r.object))
+		for i, seg := range r.object {
+			object[i] = seg.value
+		}
+		if s.scopeWorkload(user, ScopeRequest{Resource: r.resource, Action: r.action, Object: object}) == ScopeNone {
+			return ScopeNone
+		}
+	}
+	return ScopeSome
 }
 
 // workloadScopeObject returns an object of the scope that stands for all of
@@ -295,10 +289,10 @@ func workloadScopeObject(user User, req ScopeRequest) string {
 // grantsWorkload lists what a plugin workload may do: each declared pair
 // the ceiling allows, on every object of its cluster, and for a pair that
 // also needs a direct grant, on the objects that grant names.
-func (s *policySnapshot) grantsWorkload(user User) ([]Grant, error) {
+func (s *policySnapshot) grantsWorkload(user User) []Grant {
 	w := user.Workload
 	if w == nil {
-		return nil, nil
+		return nil
 	}
 	var out []Grant
 	seen := make(map[Grant]struct{})
@@ -313,17 +307,13 @@ func (s *policySnapshot) grantsWorkload(user User) ([]Grant, error) {
 		case ceilingDeclared:
 			add(Grant{Holder: user.Subject, Resource: p.Resource, Action: p.Verb, Object: workloadClusterObjects(w, p.Resource)})
 		case ceilingDirectGrant:
-			rules, err := s.directGrants(user, p.Resource, p.Verb)
-			if err != nil {
-				return nil, err
-			}
-			for _, r := range rules {
+			for _, r := range s.directGrants(user, p.Resource, p.Verb) {
 				add(r)
 			}
 		case ceilingNever:
 		}
 	}
-	return out, nil
+	return out
 }
 
 // workloadClusterObjects returns the object pattern of every object of
@@ -340,25 +330,17 @@ func workloadClusterObjects(w *Workload, resource string) string {
 
 // explainWorkload explains a decision for a plugin workload. A request
 // allowed by its declaration alone is matched by no rule.
-func (s *policySnapshot) explainWorkload(user User, req Request) (Explanation, error) {
-	d, err := s.decideWorkload(user, req)
-	if err != nil {
-		return Explanation{}, err
+func (s *policySnapshot) explainWorkload(user User, req Request) Explanation {
+	exp := Explanation{Decision: s.decideWorkload(user, req)}
+	if exp.Reason != ReasonGranted {
+		return exp
 	}
-	exp := Explanation{Decision: d}
-	if d.Reason != ReasonGranted {
-		return exp, nil
-	}
-	rules, err := s.directGrants(user, req.Resource, req.Action)
-	if err != nil {
-		return Explanation{}, err
-	}
-	for _, r := range rules {
+	for _, r := range s.directGrants(user, req.Resource, req.Action) {
 		if globMatch(req.Object, r.Object) {
 			exp.MatchedBy = append(exp.MatchedBy, r)
 		}
 	}
-	return exp, nil
+	return exp
 }
 
 // workloadUser returns the principal of a plugin workload token, whose

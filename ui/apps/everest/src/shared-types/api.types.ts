@@ -28,6 +28,12 @@ export type SecretListFilter = NonNullable<
 >;
 export type GetInstances = CrdsGen.components['schemas']['InstanceList'];
 export type Instance = CrdsGen.components['schemas']['Instance'];
+// A JSON merge patch of an Instance: the fields the UI patches, nothing else.
+export type InstanceMergePatch = {
+  spec: {
+    maintenance: Pick<NonNullable<Instance['spec']['maintenance']>, 'approved'>;
+  };
+};
 export type InstanceConnectionDetails =
   CrdsGen.components['schemas']['InstanceConnectionDetails'];
 export type PhaseType = NonNullable<Instance['status']>['phase'];

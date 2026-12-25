@@ -116,6 +116,25 @@ const typeIntoInput = async (input: HTMLElement, value: string) => {
 };
 
 describe('UIGenerator - Text Field Basic Rendering', () => {
+  it('should autofocus a text input from field params', async () => {
+    const schema = createTestSchema({ autoFocus: true });
+
+    render(
+      <TestWrapper>
+        <FormWrapper schema={schema} onSubmit={vi.fn()}>
+          <UIGenerator
+            sections={schema.testTopology!.sections}
+            sectionKey="basicInfo"
+          />
+        </FormWrapper>
+      </TestWrapper>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Test Text Field')).toHaveFocus()
+    );
+  });
+
   it('should render a text input with correct label', async () => {
     const schema = createTestSchema({});
 

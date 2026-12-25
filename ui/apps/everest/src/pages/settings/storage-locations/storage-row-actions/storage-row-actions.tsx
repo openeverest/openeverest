@@ -15,7 +15,8 @@
 import { MenuItem } from '@mui/material';
 import { Delete, Edit } from '@mui/icons-material';
 import TableActionsMenu from 'components/table-actions-menu';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
+import { useClusterName } from 'hooks/api/useClusterName';
 import { BackupStorageState } from 'shared-types/backupStorages.types';
 import { Messages } from '../storage-locations.messages';
 import { BackupStorageRow } from '../storage-locations.types';
@@ -33,14 +34,30 @@ export const StorageRowActions = ({
   onEdit,
   onDelete,
 }: StorageRowActionsProps) => {
-  const { canUpdate, canDelete } = useRBACPermissions(
-    'backup-storages',
-    `${row.namespace}/${row.name}`
-  );
-  // The edit form is built from the storage's class.
-  const { canRead: canReadClasses } = useRBACPermissions(
-    'backup-storage-classes'
-  );
+  const cluster = useClusterName();
+  const { canOpenForm: canUpdate } = useOperationReview({
+    operation: 'updateBackupStorage',
+    params: {
+      cluster,
+      namespace: row.namespace,
+      name: row.name,
+    },
+  });
+  const { isAllowed: canDelete } = useOperationReview({
+    operation: 'deleteBackupStorage',
+    params: {
+      cluster,
+      namespace: row.namespace,
+      name: row.name,
+    },
+  });
+  const { isAllowed: canReadClasses } = useOperationReview({
+    operation: 'getBackupStorageClass',
+    params: {
+      cluster,
+      name: row.raw.spec.backupStorageClassRef.name,
+    },
+  });
   // Core is already deleting it; nothing left to change.
   if (row.status.state === BackupStorageState.Deleting) {
     return <TableActionsMenu menuItems={[]} />;

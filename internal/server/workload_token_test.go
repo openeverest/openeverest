@@ -764,9 +764,8 @@ func TestWorkloadTokenAdmission_Rejections(t *testing.T) {
 	})
 }
 
-// Plugin tokens call only the resource API, /permissions, /version and
-// /settings: never account, credential or policy management, whatever
-// route serves it.
+// Plugin tokens call only the resource API, /version and /settings: never
+// account, credential or policy management, whatever route serves it.
 func TestPluginTokenEligibility(t *testing.T) {
 	t.Parallel()
 	f := newWorkloadFixture(t, workloadPlugin("audit", "audit-uid", true, testWorkloadSA), testPlugin("sql-explorer", true, "http://backend.invalid"))
@@ -780,7 +779,6 @@ func TestPluginTokenEligibility(t *testing.T) {
 		{route: testInstancesRoute, path: testInstancesPath, want: http.StatusOK},
 		{route: "/v1/clusters/:cluster/plugin-context", path: "/v1/clusters/main/plugin-context", want: http.StatusOK},
 		{route: "/v1/clusters/:cluster/events", path: "/v1/clusters/main/events", want: http.StatusOK},
-		{route: "/v1/permissions", path: "/v1/permissions", want: http.StatusOK},
 		{route: "/v1/version", path: "/v1/version", want: http.StatusOK},
 		{route: "/v1/accounts/:name", path: "/v1/accounts/admin", want: http.StatusForbidden},
 		{route: "/v1/profile/tokens", path: "/v1/profile/tokens", want: http.StatusForbidden},

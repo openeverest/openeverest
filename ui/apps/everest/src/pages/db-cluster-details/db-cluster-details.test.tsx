@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { DbClusterDetails } from './db-cluster-details';
 import { DbInstanceContext } from './dbCluster.context';
@@ -23,6 +23,7 @@ import {
 } from './status-alert/status-alert.messages';
 import type { Instance } from 'shared-types/api.types';
 import type { InstanceCondition } from 'shared-types/instance.types';
+import { Messages } from './db-cluster-details.messages';
 
 vi.mock('components/db-actions/db-actions', () => ({
   default: () => <div data-testid="db-actions" />,
@@ -30,6 +31,13 @@ vi.mock('components/db-actions/db-actions', () => ({
 
 vi.mock('contexts/plugins', () => ({
   usePlugins: () => ({ plugins: [] }),
+}));
+
+vi.mock('hooks/api/db-instances', () => ({
+  useCanApproveMaintenance: () => true,
+  useApproveMaintenance: () => ({ mutate: vi.fn(), isPending: false }),
+  useRetryMaintenance: () => ({ mutate: vi.fn(), isPending: false }),
+  MaintenanceRetryTimeoutError: class extends Error {},
 }));
 
 const condition = (
@@ -75,20 +83,24 @@ const crashLoop = (stalled: boolean) => [
   condition('NeedsAttention', 'True', 'CrashLoopBackOff', CRASH_LOOP_MESSAGE),
 ];
 
-const renderDetails = (instance: Instance) => {
+const detailsOf = (
+  instance: Instance,
+  context: Partial<DbInstanceContextProps> = {}
+) => {
   const value: DbInstanceContextProps = {
     instance,
     isLoading: false,
     instanceDeleted: false,
     canReadCredentials: true,
     isCredentialsPermissionLoading: false,
+    ...context,
   };
 
-  return render(
-    <MemoryRouter initialEntries={['/databases/test-ns/my-test-db/overview']}>
+  return (
+    <MemoryRouter initialEntries={['/instances/test-ns/my-test-db/overview']}>
       <Routes>
         <Route
-          path="/databases/:namespace/:instanceName/:tabs"
+          path="/instances/:namespace/:instanceName/:tabs"
           element={
             <DbInstanceContext.Provider value={value}>
               <DbClusterDetails />
@@ -102,7 +114,30 @@ const renderDetails = (instance: Instance) => {
   );
 };
 
+const renderDetails = (...args: Parameters<typeof detailsOf>) =>
+  render(detailsOf(...args));
+
 describe('DbClusterDetails', () => {
+  it('does not render details when the getInstance review denies access', () => {
+    renderDetails(instanceWith([]), { authorizationDenied: true });
+
+    expect(screen.queryByTestId('db-actions')).not.toBeInTheDocument();
+    expect(screen.queryByText('Overview content')).not.toBeInTheDocument();
+  });
+
+  it('offers retry instead of NoMatch for a resource load failure', () => {
+    const reloadInstance = vi.fn();
+    renderDetails(instanceWith([]), {
+      instance: undefined,
+      resourceUnavailable: true,
+      reloadInstance,
+    });
+
+    expect(screen.getByText(Messages.instanceUnavailable)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: Messages.retry }));
+    expect(reloadInstance).toHaveBeenCalledTimes(1);
+  });
+
   it('says in the header that an Instance being upgraded is still available', () => {
     renderDetails(
       instanceWith([
@@ -225,5 +260,42 @@ describe('DbClusterDetails', () => {
     expect(
       screen.queryByTestId('instance-status-alert')
     ).not.toBeInTheDocument();
+  });
+
+  // A retry clears the approval first, which ends the failure its button and
+  // alert report. How it goes on is told in the dialog.
+  it('keeps the retry dialog open when the failure it retries goes away', () => {
+    const TOKEN = 'rotate-certs-2026H2';
+    const withApproval = (reason: string, approved: string): Instance => {
+      const instance = instanceWith([
+        condition('Ready', 'False', reason),
+        condition('Stalled', 'True', reason),
+        condition('MaintenancePending', 'True', reason),
+      ]);
+      return {
+        ...instance,
+        spec: { ...instance.spec, maintenance: { approved } },
+        status: {
+          ...instance.status,
+          pendingMaintenance: [
+            {
+              description: 'Rotate TLS certificates',
+              severity: 'RollingRestart',
+              approvalToken: TOKEN,
+            },
+          ],
+        },
+      };
+    };
+    const { rerender } = renderDetails(withApproval('RetriesExhausted', TOKEN));
+    fireEvent.click(
+      screen.getByRole('button', { name: Messages.retryMaintenance })
+    );
+
+    rerender(detailsOf(withApproval('AwaitingApproval', '')));
+
+    expect(
+      within(screen.getByRole('dialog')).getByText('Retry maintenance')
+    ).toBeInTheDocument();
   });
 });

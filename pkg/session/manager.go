@@ -19,7 +19,9 @@ package session
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -119,11 +121,13 @@ func New(ctx context.Context, l *zap.SugaredLogger, namespace string, options ..
 		opt(m)
 	}
 
-	privKey, err := getPrivateKey()
-	if err != nil {
-		return nil, errors.Join(err, errors.New("failed to get private key"))
+	if m.signingKey == nil {
+		privKey, err := getPrivateKey()
+		if err != nil {
+			return nil, errors.Join(err, errors.New("failed to get private key"))
+		}
+		m.signingKey = privKey
 	}
-	m.signingKey = privKey
 	m.l = l
 
 	blockList, err := NewBlocklist(ctx, l, m.namespace)
@@ -139,6 +143,13 @@ func New(ctx context.Context, l *zap.SugaredLogger, namespace string, options ..
 func WithAccountManager(i accounts.Interface) Option {
 	return func(m *Manager) {
 		m.accountManager = i
+	}
+}
+
+// WithSigningKey sets the private key used to sign and verify session tokens.
+func WithSigningKey(key *rsa.PrivateKey) Option {
+	return func(m *Manager) {
+		m.signingKey = key
 	}
 }
 
@@ -254,19 +265,19 @@ func getPrivateKey() (*rsa.PrivateKey, error) {
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to read JWT private key"))
 	}
-	key, err := parsePrivateKeyPEM(pemString)
+	key, err := ParsePrivateKeyPEM(pemString)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", common.EverestJWTPrivateKeyFile, err)
 	}
 	return key, nil
 }
 
-// parsePrivateKeyPEM decodes a PEM-encoded PKCS1 RSA private key.
+// ParsePrivateKeyPEM decodes a PEM-encoded PKCS1 RSA private key.
 //
 // pem.Decode returns a nil block (without an error) when the input does not
 // contain a valid PEM block, so that case must be checked explicitly before
 // the block is dereferenced.
-func parsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
+func ParsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(pemString)
 	if block == nil {
 		return nil, errors.New("failed to decode JWT private key: no PEM data found")
@@ -274,6 +285,30 @@ func parsePrivateKeyPEM(pemString []byte) (*rsa.PrivateKey, error) {
 	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed to parse JWT private key"))
+	}
+	return key, nil
+}
+
+// derivedKeyLength is the length of a key DeriveKey derives: 256 bits.
+const derivedKeyLength = 32
+
+// DeriveKey derives a 32-byte key for info from the signing key, with
+// HKDF-SHA256 over the key's PKCS #8 DER encoding, without a salt. The
+// same signing key and info always derive the same key, so replicas that
+// share the signing key derive the same keys; different infos derive
+// independent keys, and none reveals the signing key.
+//
+// The signing key is read once, when the Manager is created, so a key
+// derived from it changes only when the server restarts with a rotated
+// signing key.
+func (mgr *Manager) DeriveKey(info string) ([]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(mgr.signingKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode the signing key: %w", err)
+	}
+	key, err := hkdf.Key(sha256.New, der, nil, info, derivedKeyLength)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive a key: %w", err)
 	}
 	return key, nil
 }

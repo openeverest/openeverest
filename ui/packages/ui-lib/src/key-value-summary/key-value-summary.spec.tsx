@@ -80,3 +80,51 @@ it('offers no copy when a row shows a mask', () => {
   expect(screen.getByText('eu-west-1')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Copy all' })).toBeNull();
 });
+
+describe('with entries that have no key, as a list has', () => {
+  const values = [{ value: '10.0.0.0/8' }, { value: '192.168.0.0/16' }];
+
+  it('shows the values alone, with no key column', () => {
+    render(<KeyValueSummary entries={values} label="Source ranges" />);
+
+    const toggle = screen.getByTestId('key-value-summary-toggle');
+    expect(toggle).toHaveTextContent('2 entries');
+
+    fireEvent.click(toggle);
+    expect(
+      screen.getAllByRole('columnheader').map((header) => header.textContent)
+    ).toEqual(['Value']);
+    expect(screen.getAllByRole('row')[1].querySelectorAll('td')).toHaveLength(
+      1
+    );
+    expect(screen.getByText('192.168.0.0/16')).toBeInTheDocument();
+  });
+
+  it('copies the values as the items of a YAML list', () => {
+    const writeText = vi.fn();
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    render(<KeyValueSummary entries={values} label="Source ranges" />);
+    fireEvent.click(screen.getByTestId('key-value-summary-toggle'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy all' }));
+
+    expect(writeText).toHaveBeenCalledWith(
+      '- "10.0.0.0/8"\n- "192.168.0.0/16"'
+    );
+  });
+
+  it('offers no copy when a value shows a mask', () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+
+    render(
+      <KeyValueSummary
+        entries={[{ value: '***************', masked: true }]}
+        label="Tokens"
+      />
+    );
+    fireEvent.click(screen.getByTestId('key-value-summary-toggle'));
+
+    expect(screen.getByText('***************')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy all' })).toBeNull();
+  });
+});

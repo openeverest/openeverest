@@ -251,6 +251,16 @@ func denialOf(user rbac.User, d rbac.Decision, g grant, required handlers.Requir
 	return NewDeniedError(cause)
 }
 
+// refusedToDelegated is the denial, to a plugin calling with a delegated
+// token, of what no plugin may do whatever the user holds
+// (rbac.Operation.RefusesDelegated): it names no grant, as none lifts it.
+func refusedToDelegated(what string) error {
+	return NewDeniedError(handlers.Cause{
+		Reason:  handlers.ReasonPluginTokenDenied,
+		Message: "a plugin acting for the user may not " + what,
+	})
+}
+
 // pluginTokenDenied returns the denial of required to a plugin calling with a
 // delegated or workload token, for reason: its Plugin did not declare it, or
 // the workload ceiling never allows it. A delegated token is told this

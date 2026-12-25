@@ -72,21 +72,60 @@ const rbacMocks = vi.hoisted(() => {
     permissions: granted,
   };
 });
-vi.mock('hooks/rbac', async (importOriginal) => {
-  const namespacePermissions = {
-    canCreate: ['team-a'],
-    canRead: ['team-a'],
-    canUpdate: ['team-a'],
-    canDelete: ['team-a'],
-    isPermissionsLoading: false,
-  };
-  return {
-    ...(await importOriginal<typeof import('hooks/rbac')>()),
-    useNamespacePermissionsForResource: () => namespacePermissions,
-    useRBACPermissions: () => rbacMocks.permissions,
-    useRBACCheck: () => rbacMocks.check,
-  };
-});
+vi.mock('hooks/api/self-access-reviews/useOperationReview', () => ({
+  isOperationReviewAvailable: (review: { isAllowed: boolean }) =>
+    review.isAllowed,
+  useOperationReview: () => ({
+    isAllowed: rbacMocks.permissions.canRead,
+    scope: rbacMocks.permissions.canRead ? 'all' : 'none',
+    isLoading: rbacMocks.permissions.isPermissionsLoading,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
+vi.mock('hooks/api/self-access-reviews/useNamespaceOperationReviews', () => ({
+  useNamespaceOperationReviews: (
+    buildRequest: (
+      cluster: string,
+      namespace: string
+    ) => {
+      operation: string;
+    }
+  ) => {
+    const operation = buildRequest('main', 'team-a').operation;
+    const allowed =
+      operation === 'listSecrets'
+        ? rbacMocks.permissions.canRead
+        : operation === 'patchSecret'
+          ? rbacMocks.permissions.canUpdate
+          : rbacMocks.permissions.canCreate;
+    return {
+      allNamespaces: ['team-a'],
+      authorizedNamespaces: allowed ? ['team-a'] : [],
+      isLoading: rbacMocks.permissions.isPermissionsLoading,
+      isError: false,
+    };
+  },
+}));
+vi.mock('hooks/api/self-access-reviews/useSelfAccessReview', () => ({
+  // useCanUseSecret asks again right before a save.
+  useFreshSelfAccessReview:
+    () =>
+    async (request: {
+      operation: string;
+      params?: { namespace?: string; name?: string };
+    }) => {
+      const allowed = await rbacMocks.check(
+        'use',
+        'secrets',
+        `${request.params?.namespace}/${request.params?.name}`
+      );
+      return {
+        id: request.operation,
+        decision: allowed ? 'allowed' : 'denied',
+      };
+    },
+}));
 
 // The reference S3 class, its storage form trimmed to region and endpoint
 // so that forcePathStyle is a parameter the form doesn't show.

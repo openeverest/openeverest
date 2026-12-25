@@ -368,12 +368,16 @@ func (s *swappableAuthorizer) Scope(ctx context.Context, user rbac.User, req rba
 	return s.current.Load().Scope(ctx, user, req)
 }
 
+func (s *swappableAuthorizer) ScopeOperation(ctx context.Context, user rbac.User, req rbac.OperationRequest) (rbac.ScopeResult, error) {
+	return s.current.Load().ScopeOperation(ctx, user, req)
+}
+
 func (s *swappableAuthorizer) Explain(ctx context.Context, user rbac.User, req rbac.Request) (rbac.Explanation, error) {
 	return s.current.Load().Explain(ctx, user, req)
 }
 
-func (s *swappableAuthorizer) Grants(ctx context.Context, user rbac.User) ([]rbac.Grant, error) {
-	return s.current.Load().Grants(ctx, user)
+func (s *swappableAuthorizer) Bindings(ctx context.Context, user rbac.User) (rbac.UserBindings, error) {
+	return s.current.Load().Bindings(ctx, user)
 }
 
 func (s *swappableAuthorizer) Revision(ctx context.Context, user rbac.User) (rbac.Revision, error) {
@@ -430,30 +434,6 @@ func TestWorkload_WatchEventsFollowsGrantRemoval(t *testing.T) {
 		source.Action(watch.Bookmark, &eventsv1.Event{ObjectMeta: metav1.ObjectMeta{ResourceVersion: "100"}})
 	}()
 	assert.Empty(t, receive(), "the user event after the grant was removed is filtered out")
-}
-
-func TestWorkload_GetUserPermissions(t *testing.T) {
-	t.Parallel()
-
-	user := auditWorkload(
-		declare(rbac.ActionRead, rbac.ResourceInstances),
-		declare(rbac.ActionCreate, rbac.ResourceInstances),
-		declare(rbac.ActionRead, rbac.ResourceSecrets),
-	)
-	for _, enabled := range rbacModes {
-		t.Run(modeName(enabled), func(t *testing.T) {
-			t.Parallel()
-			next := &handlers.MockHandler{}
-			next.On("GetUserPermissions", mock.Anything).Return(&api.UserPermissions{Enabled: enabled}, nil)
-			h := newWorkloadHandler(t, adminLikeWorkloadPolicy, enabled, next)
-
-			perms, err := h.GetUserPermissions(testUserContext(user))
-			require.NoError(t, err)
-			assert.True(t, perms.Enabled, "the ceiling is enforced whatever the RBAC switch says")
-			require.NotNil(t, perms.Permissions)
-			assert.Equal(t, [][]string{{"plugin:main/audit", "instances", "read", "main/*/*"}}, *perms.Permissions)
-		})
-	}
 }
 
 func TestWorkload_GetPluginContext(t *testing.T) {

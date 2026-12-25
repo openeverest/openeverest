@@ -127,12 +127,12 @@ func TestRBAC_Cluster(t *testing.T) {
 				require.NoError(t, err)
 				next := mockClusters()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListClusters(ctx)
 				require.NoError(t, err)
@@ -197,12 +197,12 @@ func TestRBAC_Cluster(t *testing.T) {
 				require.NoError(t, err)
 				next := mockClusters()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetCluster(ctx, "prod-us")
 				if tc.wantErr != nil {

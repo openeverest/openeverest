@@ -136,12 +136,12 @@ func TestRBAC_InstanceBackup(t *testing.T) {
 				require.NoError(t, err)
 				next := mockInstanceBackups()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListInstanceBackups(ctx, tc.cluster, tc.ns, "db1")
 				if tc.wantErr != nil {

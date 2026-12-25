@@ -171,7 +171,7 @@ func owningInstanceGrants(cluster, resource string, ev *eventsv1.Event) []eventG
 	return []eventGrant{{resource, rbac.ActionReadEvents, rbac.ClusterNamespacedObjectName(cluster, namespace, instance)}}
 }
 
-// backupGrants authorizes Backup events as enforceReadBackup authorizes the
+// backupGrants authorizes Backup events as the getBackup gate authorizes the
 // Backup: on its Instance, or, for an external backup, which has none,
 // namespace-wide plus read on its BackupStorage. An external backup event that
 // doesn't name its storage needs read on every storage of the namespace.

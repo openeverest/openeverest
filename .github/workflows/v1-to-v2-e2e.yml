@@ -1,0 +1,254 @@
+---
+# The everest-v1-to-v2 e2e lanes (test/v1tov2/README.md):
+#
+#   * PR smoke  — smoke profile (PXC, PSMDB, PG in one namespace), v1 1.17.1
+#                 installed with everestctl, a job per lane of
+#                 framework.Lanes. Runs on pull requests that touch
+#                 the tool, the suite or what they build on, or that carry
+#                 `v1-to-v2-e2e`.
+#   * Tier 1    — full profile, over how v1 is installed (everestctl, helm),
+#                 the v1 versions the tool supports and the lanes of
+#                 framework.Lanes. Runs on pull requests labelled
+#                 `v1-to-v2-e2e-full`, nightly, and on demand.
+#   * Drift     — daily: the newest v1 release against the provider releases
+#                 the tool would choose from the live Plugin Hub index.
+#
+# Pull requests read the Plugin Hub index pinned below, so that a Hub
+# publication or outage can't turn an unrelated pull request red; the
+# nightly and drift read the live one, which is what they watch. Bump the
+# pin deliberately, with the expectations of the tests.
+#
+# A failed nightly opens, or comments on, an issue titled NIGHTLY_ISSUE.
+#
+# The release gate, which tests the published binary, lives in
+# release-e2e.yml. Every lane runs v1-to-v2-e2e-run.yml, on ubuntu-latest
+# (see there why).
+#
+# Scheduled runs and the dispatch form only exist on the default branch.
+# Lanes test the ref of the run: dispatch from the branch to test.
+name: everest-v1-to-v2 e2e
+
+on:
+  pull_request:
+    types: [labeled, opened, ready_for_review, reopened, synchronize]
+  schedule:
+    # 03:30 UTC, after the 02:00 release e2e.
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      lanes:
+        description: "Lanes to run"
+        type: choice
+        options: [smoke, tier1, drift, all]
+        default: all
+
+permissions:
+  contents: read
+
+env:
+  # openeverest/hub at 2026-12-24: monitoring-pmm 0.1.2, the first release
+  # that takes v1's PMM 3 monitoring over.
+  PINNED_HUB_INDEX: https://raw.githubusercontent.com/openeverest/hub/1e6fb74218d347673e78566e8c808707e1eca8b9/index/index.json
+  NIGHTLY_ISSUE: "everest-v1-to-v2 nightly e2e is failing"
+
+concurrency:
+  # Adding another label to a pull request starts a run with nothing to do;
+  # give it a group of its own so it doesn't cancel the lanes in progress.
+  # A dispatch and the nightly on the same branch don't cancel each other.
+  group: >-
+    v1-to-v2-e2e-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}${{
+    github.event.action == 'labeled' && !startsWith(github.event.label.name, 'v1-to-v2-e2e')
+    && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  # Decides which lanes run, and the index they read. Smoke runs on the
+  # label or on the paths, which are checked here: the labeler, which applies
+  # `v1-to-v2-e2e` to pull requests touching the tool, fails to start
+  # (#4003), and a label it adds with the workflow token would trigger no run
+  # anyway. Not a `paths` filter on the trigger, which would also stop the
+  # label and tier-1 runs on pull requests outside these paths.
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      smoke: ${{ steps.lanes.outputs.smoke }}
+      tier1: ${{ steps.lanes.outputs.tier1 }}
+      drift: ${{ steps.lanes.outputs.drift }}
+      index: ${{ steps.lanes.outputs.index }}
+    steps:
+      - name: Choose the lanes
+        id: lanes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          LANES: ${{ inputs.lanes }}
+          PR: ${{ github.event.pull_request.number }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          SMOKE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'v1-to-v2-e2e') }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'v1-to-v2-e2e-full') }}
+        run: |
+          smoke=false; tier1=false; drift=false; index=""
+          case "$EVENT" in
+            schedule)
+              tier1=true; drift=true ;;
+            workflow_dispatch)
+              case "$LANES" in
+                all) smoke=true; tier1=true; drift=true ;;
+                smoke) smoke=true ;;
+                tier1) tier1=true ;;
+                drift) drift=true ;;
+              esac ;;
+            pull_request)
+              index=$PINNED_HUB_INDEX
+              # Drift doesn't run here: it reports on the releases out
+              # there, not on the pull request.
+              if [ "$ACTION" = labeled ] && [[ "$LABEL" != v1-to-v2-e2e* ]]; then
+                echo "Labelled $LABEL: nothing to run"
+              elif [ "$FULL_LABEL" = true ]; then
+                # Tier 1 covers what smoke does.
+                tier1=true
+              elif [ "$SMOKE_LABEL" = true ]; then
+                smoke=true
+              elif [ "$DRAFT" != true ]; then
+                files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+                # The tool, the suite, and what they build with: the packages
+                # they import (go list -deps), the module, the make targets
+                # and the dev manifests the suite applies.
+                if grep -qE '^(cmd/everest-v1-to-v2/|internal/v1tov2/|test/v1tov2/|contract/|pkg/|dev/|go\.mod$|go\.sum$|Makefile$|\.github/workflows/v1-to-v2-e2e)' <<< "$files"; then
+                  smoke=true
+                fi
+              fi ;;
+          esac
+          echo "smoke=$smoke tier1=$tier1 drift=$drift index=${index:-live}"
+          {
+            echo "smoke=$smoke"
+            echo "tier1=$tier1"
+            echo "drift=$drift"
+            echo "index=$index"
+          } >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: PR smoke
+    needs: prepare
+    if: needs.prepare.outputs.smoke == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every lane of framework.Lanes, each on a cluster of its own.
+        lane: [default, plan-prepare, switch, switch-interrupted, rollback, full-smoke, engines, adopt-faults, adopt-partial]
+        include:
+          # Eight switches and rollbacks, and a v1 upgrade.
+          - lane: rollback
+            timeout: 120
+    uses: ./.github/workflows/v1-to-v2-e2e-run.yml
+    with:
+      name: smoke-${{ matrix.lane }}
+      profile: smoke
+      lane: ${{ matrix.lane }}
+      source: everestctl
+      v1-version: "1.17.1"
+      pmm: false
+      index: ${{ needs.prepare.outputs.index }}
+      timeout-minutes: ${{ matrix.timeout || 60 }}
+
+  tier1:
+    name: Tier 1
+    needs: prepare
+    if: needs.prepare.outputs.tier1 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [everestctl, helm]
+        v1-version: ["1.17.1", "1.18.0"]
+        # A phase PR adds its lane here, to smoke's (and to framework.Lanes).
+        # The whole migration runs on every source and version; the lanes
+        # that only vary adopt run on one, to keep the cluster count down.
+        lane: [default, plan-prepare, switch, switch-interrupted, rollback, full-smoke]
+        include:
+          # Eleven switches and rollbacks, and a v1 upgrade.
+          - lane: rollback
+            timeout: 180
+          - {source: everestctl, v1-version: "1.17.1", lane: engines}
+          - {source: everestctl, v1-version: "1.17.1", lane: adopt-faults}
+          - {source: helm, v1-version: "1.18.0", lane: adopt-partial}
+    uses: ./.github/workflows/v1-to-v2-e2e-run.yml
+    with:
+      name: tier1-${{ matrix.lane }}-${{ matrix.source }}-${{ matrix.v1-version }}
+      profile: full
+      source: ${{ matrix.source }}
+      v1-version: ${{ matrix.v1-version }}
+      lane: ${{ matrix.lane }}
+      index: ${{ needs.prepare.outputs.index }}
+      timeout-minutes: ${{ matrix.timeout || 120 }}
+
+  drift:
+    name: Drift
+    needs: prepare
+    if: needs.prepare.outputs.drift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out openeverest
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      - name: Compare the newest v1 release with the Hub
+        id: drift
+        env:
+          # Raises GitHub's rate limit for the list of v1 releases.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          go test -tags drift -count=1 -json ./test/v1tov2/drift \
+            | tee "$RUNNER_TEMP/drift.json" \
+            | jq --unbuffered -Rrj '(fromjson? // {Action: "output", Output: (. + "\n")}) | select(.Action == "output") | .Output'
+
+      - name: Write the job summary
+        if: always() && steps.drift.outcome != 'skipped'
+        run: |
+          go run ./test/v1tov2/cmd/e2e-summary -title "Drift: newest v1 release against the Plugin Hub" \
+            < "$RUNNER_TEMP/drift.json" >> "$GITHUB_STEP_SUMMARY"
+
+  # A failed nightly opens an issue, or comments on the open one, so that it
+  # doesn't go unseen.
+  notify:
+    name: Report a failed nightly
+    needs: [tier1, drift]
+    if: >-
+      always() && github.event_name == 'schedule' &&
+      (needs.tier1.result == 'failure' || needs.drift.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TIER1: ${{ needs.tier1.result }}
+          DRIFT: ${{ needs.drift.result }}
+        run: |
+          body="The everest-v1-to-v2 nightly failed: tier 1 $TIER1, drift $DRIFT. $RUN_URL (job summaries per lane, artifacts with the diagnostics)."
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$NIGHTLY_ISSUE\" in:title" \
+            --json number,title --jq "map(select(.title == env.NIGHTLY_ISSUE)) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$NIGHTLY_ISSUE" \
+              --body "$body Close this issue once the nightly is green again; the next failure opens a new one. Part of #3922."
+          fi
