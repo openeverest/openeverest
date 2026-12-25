@@ -488,6 +488,57 @@ func TestWorkloadCeilingExplain(t *testing.T) {
 	assert.Equal(t, Explanation{Decision: Decision{Allowed: true, Reason: ReasonDeclaredByWorkload}}, got)
 }
 
+// TestRevisionFollowsWorkloadAccess checks that a workload's revision
+// changes with what the ceiling allows it, and with nothing else.
+func TestRevisionFollowsWorkloadAccess(t *testing.T) {
+	t.Parallel()
+
+	const eventsGrant = "p, plugin:main/audit, platform-events, read, *"
+	readInstances := perm(ActionRead, ResourceInstances)
+	readBackups := perm(ActionRead, ResourceBackups)
+	readEvents := perm(ActionRead, ResourcePlatformEvents)
+	a := revisionAuthorizer(t, "", testRevisionKey)
+
+	base := revisionOf(t, a, workload(readInstances))
+	assert.NotEqual(t, base, revisionOf(t, a, workload(readInstances, readBackups)), "declaring another permission")
+	assert.NotEqual(t, base, revisionOf(t, a, workload()), "declaring nothing")
+	assert.Equal(t, base, revisionOf(t, a, workload(readInstances, perm(ActionRead, ResourceSecrets))),
+		"declaring what the ceiling never allows")
+	assert.Equal(t, base, revisionOf(t, a, workload(readInstances, readEvents)),
+		"declaring what the policy does not grant")
+	assert.Equal(t, revisionOf(t, a, workload(readInstances, readBackups)),
+		revisionOf(t, a, workload(readBackups, readInstances, readBackups)), "the order of the permissions")
+
+	elsewhere := workload(readInstances)
+	elsewhere.Workload.Plugin.Cluster = "other"
+	assert.NotEqual(t, base, revisionOf(t, a, elsewhere), "another cluster")
+
+	a.reload(cmWithPolicy("p, plugin:main/audit, instances, *, */*/*\ng, plugin:main/audit, role:admin"))
+	assert.Equal(t, base, revisionOf(t, a, workload(readInstances)), "rules the ceiling ignores")
+
+	a.reload(cmWithPolicy(eventsGrant))
+	assert.Equal(t, base, revisionOf(t, a, workload(readInstances)), "a grant that is not declared")
+	granted := revisionOf(t, a, workload(readInstances, readEvents))
+	assert.NotEqual(t, base, granted, "a declared grant")
+
+	a.reload(disabled(eventsGrant))
+	assert.Equal(t, granted, revisionOf(t, a, workload(readInstances, readEvents)), "disabling enforcement")
+}
+
+// TestWorkloadBindings checks that a workload's bindings are what the
+// ceiling allows, whether enforcement is enabled or not.
+func TestWorkloadBindings(t *testing.T) {
+	t.Parallel()
+
+	policy := "p, plugin:main/audit, backups, read, */*/*\ng, plugin:main/audit, role:admin"
+	for _, enabled := range []bool{true, false} {
+		a := newWorkloadTestAuthorizer(t, policy, enabled)
+		got, err := a.Bindings(t.Context(), workload(perm(ActionRead, ResourceInstances), perm(ActionRead, ResourceSecrets)))
+		require.NoError(t, err)
+		assert.Equal(t, UserBindings{Rules: new(1)}, got, "enforcement enabled: %t", enabled)
+	}
+}
+
 func TestIsPluginDeclarationDenial(t *testing.T) {
 	t.Parallel()
 

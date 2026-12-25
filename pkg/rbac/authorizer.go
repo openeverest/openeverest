@@ -236,8 +236,10 @@ type UserBindings struct {
 	Roles []RoleBinding
 	// Rules is the number of rules that apply to the user, resolved
 	// through its groups and roles, each once; for a delegated user
-	// token, narrowed to what its acting plugin declared. It is nil when they do not decide what the user may do:
-	// while enforcement is disabled, every request is allowed.
+	// token, narrowed to what its acting plugin declared. It is nil when
+	// they do not decide what the user may do: while enforcement is
+	// disabled, every request is allowed. A plugin workload holds no roles,
+	// and its rules are what the workload ceiling allows it, always.
 	Rules *int
 }
 

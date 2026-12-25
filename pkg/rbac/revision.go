@@ -44,7 +44,10 @@ import (
 //     holders and without the rules another one covers (effectiveRules);
 //   - with enforcement disabled, which allows every request a rule could,
 //     no rules, and for a delegated token the resource and action pairs
-//     its acting plugin declared, which still limit it.
+//     its acting plugin declared, which still limit it;
+//   - for a plugin workload, whether enforcement is enabled or not, what
+//     the workload ceiling allows it (grantsWorkload) in place of the
+//     rules its subject holds, as neither changes what it may do.
 //
 // Strings are prefixed with their length and lists with their count, both
 // as uvarints, so no two inputs share an encoding. The first
@@ -98,8 +101,8 @@ const (
 	vocabularyEpoch = 1
 
 	// maxCachedRevisions bounds how many principals a rule set caches a
-	// revision for. Only delegated tokens of plugins that declare
-	// different permissions need more than one.
+	// revision for. Only tokens of plugins that declare different
+	// permissions need more than one.
 	maxCachedRevisions = 64
 )
 
@@ -142,6 +145,9 @@ func digestVocabulary(resources, actions []string, paths map[string]string) []by
 // key once per rule set and principal.
 func (s *policySnapshot) revision(key []byte, user User) Revision {
 	rs := s.ruleSet(user)
+	if user.Kind == PrincipalWorkload {
+		return s.workloadRevision(key, rs, user)
+	}
 	kind := user.Kind
 	if kind == "" {
 		// Decide treats a user without a kind as a user.
@@ -155,6 +161,21 @@ func (s *policySnapshot) revision(key []byte, user User) Revision {
 	}
 	return rs.revisions.get(cacheKey, func() Revision {
 		return computeRevision(key, s.enabled, kind, declared, rs.Rules())
+	})
+}
+
+// workloadRevision returns the revision of a plugin workload, which holds
+// what the ceiling allows it rather than the rules of rs, its subject's. rs
+// caches it: those rules are all that grantsWorkload reads of the policy.
+func (s *policySnapshot) workloadRevision(key []byte, rs *ruleSet, user User) Revision {
+	cacheKey := appendString(nil, string(PrincipalWorkload))
+	if w := user.Workload; w != nil {
+		cacheKey = appendString(cacheKey, w.Plugin.Cluster)
+		cacheKey = appendPermissions(cacheKey, canonicalPermissions(w.Permissions))
+	}
+	return rs.revisions.get(string(cacheKey), func() Revision {
+		// The ceiling is enforced even when the policy is not.
+		return computeRevision(key, true, PrincipalWorkload, nil, s.grantsWorkload(user))
 	})
 }
 

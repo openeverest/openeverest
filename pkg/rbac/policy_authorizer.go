@@ -305,6 +305,12 @@ func (s *policySnapshot) grants(user User) ([]Grant, error) {
 
 func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	var b UserBindings
+	if user.Kind == PrincipalWorkload {
+		// The ceiling ignores roles, and applies with enforcement
+		// disabled too.
+		b.Rules = new(len(s.grantsWorkload(user)))
+		return b, nil
+	}
 	seen := make(map[RoleBinding]struct{})
 	for i, sub := range user.subjects() {
 		roles := s.policy.heldRoles(sub)
