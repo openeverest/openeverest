@@ -35,6 +35,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/yaml"
 
+	"github.com/openeverest/openeverest/v2/backupstorageclasses/gcs"
 	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
 )
 
@@ -133,6 +134,36 @@ func builtinClasses() []class {
 						s3.KeyAWSAccessKeyID: textField(s3.KeyAWSAccessKeyID, "Access key ID", nil, true),
 						s3.KeyAWSSecretAccessKey: textField(s3.KeyAWSSecretAccessKey, "Secret access key",
 							map[string]any{"type": "password"}, true,
+						),
+					},
+				},
+			},
+		},
+	}, {
+		name:        gcs.ClassName,
+		contractDir: "backupstorageclasses/gcs",
+		schemaKind:  "GCS",
+		viewKind:    "GCSStorage",
+		displayName: "Google Cloud Storage",
+		description: "Google Cloud Storage via its native API, authenticated with a service account JSON key.",
+		authModes: []map[string]any{{
+			"name":        gcs.AuthModeServiceAccount,
+			"credentials": map[string]any{"required": []string{gcs.KeyGCSServiceAccountJSON}},
+		}},
+		uiSchema: map[string]any{
+			"location": map[string]any{
+				keyComponentsOrder: []string{"bucket", "prefix"},
+				keyComponents: map[string]any{
+					"bucket": textField("location.objectStore.bucket", "Bucket", map[string]any{keyPlaceholder: "my-backups"}, true),
+					"prefix": textField("location.objectStore.prefix", "Prefix", map[string]any{"helperText": "Optional path within the bucket"}, false),
+				},
+			},
+			"credentials": map[string]any{
+				gcs.AuthModeServiceAccount: map[string]any{
+					keyComponentsOrder: []string{gcs.KeyGCSServiceAccountJSON},
+					keyComponents: map[string]any{
+						gcs.KeyGCSServiceAccountJSON: textField(gcs.KeyGCSServiceAccountJSON, "Service account JSON",
+							map[string]any{"type": "password", "helperText": "The Google Cloud service account key JSON"}, true,
 						),
 					},
 				},
@@ -288,24 +319,37 @@ func reasonFor(view *apiextensionsv1.JSONSchemaProps, path string) (string, erro
 
 // wrappedSpec returns the spec schema of the wrapper CRD for kind.
 func wrappedSpec(crdDir, kind string) (*apiextensionsv1.JSONSchemaProps, error) {
-	file := filepath.Join(crdDir, "schema.backupstorageclasses.openeverest.io_"+strings.ToLower(kind)+"s.yaml")
-	data, err := os.ReadFile(file) //nolint:gosec // a file controller-gen wrote for this generator
+	entries, err := os.ReadDir(crdDir)
 	if err != nil {
 		return nil, err
 	}
-	crd := &apiextensionsv1.CustomResourceDefinition{}
-	if err := yaml.UnmarshalStrict(data, crd); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
+			continue
+		}
+		file := filepath.Join(crdDir, e.Name())
+		data, err := os.ReadFile(file) //nolint:gosec // a file controller-gen wrote for this generator
+		if err != nil {
+			return nil, err
+		}
+		crd := &apiextensionsv1.CustomResourceDefinition{}
+		if err := yaml.UnmarshalStrict(data, crd); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		if crd.Spec.Names.Kind != kind {
+			continue
+		}
+		if len(crd.Spec.Versions) != 1 || crd.Spec.Versions[0].Schema == nil {
+			return nil, fmt.Errorf("%s: expected one version with a schema", file)
+		}
+		spec, ok := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"]
+		if !ok {
+			return nil, fmt.Errorf("%s: no spec schema", file)
+		}
+		spec.Description = ""
+		return &spec, nil
 	}
-	if len(crd.Spec.Versions) != 1 || crd.Spec.Versions[0].Schema == nil {
-		return nil, fmt.Errorf("%s: expected one version with a schema", file)
-	}
-	spec, ok := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"]
-	if !ok {
-		return nil, fmt.Errorf("%s: no spec schema", file)
-	}
-	spec.Description = ""
-	return &spec, nil
+	return nil, fmt.Errorf("no CRD for kind %q in %s", kind, crdDir)
 }
 
 // rejectCEL fails on x-kubernetes-validations: parameters are validated by

@@ -29,6 +29,7 @@ rules:
 - apiGroups:
   - backup.openeverest.io
   resourceNames:
+  - gcs
   - s3
   resources:
   - backupstorageclasses

@@ -42,6 +42,7 @@ import (
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	gcsclass "github.com/openeverest/openeverest/v2/backupstorageclasses/gcs"
 	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
 	"github.com/openeverest/openeverest/v2/contract"
 	"github.com/openeverest/openeverest/v2/contract/referents"
@@ -1230,6 +1231,43 @@ func decodeS3Storage(bs *backupv1alpha1.BackupStorage, mode string, data map[str
 	creds, err := s3class.DecodeCredentials(mode, data)
 	if err != nil {
 		return s3class.Parameters{}, s3class.Credentials{}, err
+	}
+	return params, creds, nil
+}
+
+// BackupStorageGCS decodes a BackupStorage of the gcs class: its connection
+// parameters and the credentials of its authentication mode. Parameters the
+// runtime does not know are backupstorageclasses.ErrUnsupportedParameter.
+func (c *Context) BackupStorageGCS(bs *backupv1alpha1.BackupStorage) (gcsclass.Parameters, gcsclass.Credentials, error) {
+	if class := bs.Spec.BackupStorageClassRef.Name; class != gcsclass.ClassName {
+		return gcsclass.Parameters{}, gcsclass.Credentials{},
+			fmt.Errorf("BackupStorage %q is of BackupStorageClass %q, not %q", bs.Name, class, gcsclass.ClassName)
+	}
+	mode, data, err := c.BackupStorageCredentials(bs)
+	if err != nil {
+		return gcsclass.Parameters{}, gcsclass.Credentials{}, err
+	}
+	return decodeGCSStorage(bs, mode, data)
+}
+
+// decodeGCSStorage decodes a gcs BackupStorage with the gcs contract, together
+// with the data of its credentials Secret for mode.
+func decodeGCSStorage(bs *backupv1alpha1.BackupStorage, mode string, data map[string][]byte) (gcsclass.Parameters, gcsclass.Credentials, error) {
+	var location gcsclass.Location
+	if store := bs.Spec.Location.ObjectStore; store != nil {
+		location = gcsclass.Location{Bucket: store.Bucket, Prefix: store.Prefix}
+	}
+	var raw []byte
+	if bs.Spec.Parameters != nil {
+		raw = bs.Spec.Parameters.Raw
+	}
+	params, err := gcsclass.Decode(location, raw)
+	if err != nil {
+		return gcsclass.Parameters{}, gcsclass.Credentials{}, err
+	}
+	creds, err := gcsclass.DecodeCredentials(mode, data)
+	if err != nil {
+		return gcsclass.Parameters{}, gcsclass.Credentials{}, err
 	}
 	return params, creds, nil
 }

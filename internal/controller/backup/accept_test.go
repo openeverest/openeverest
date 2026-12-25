@@ -35,6 +35,7 @@ import (
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	"github.com/openeverest/openeverest/v2/backupstorageclasses/gcs"
 	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
 	"github.com/openeverest/openeverest/v2/internal/controller/backup"
 )
@@ -74,6 +75,7 @@ func TestAccept(t *testing.T) {
 	t.Parallel()
 
 	s3Class := builtinClass(t, s3.ClassName)
+	gcsClass := builtinClass(t, gcs.ClassName)
 	ca := selfSignedPEM(t)
 
 	thirdParty := &backupv1alpha1.BackupStorageClass{
@@ -106,6 +108,22 @@ func TestAccept(t *testing.T) {
 	}
 	with := func(f func(*backup.AcceptInput)) backup.AcceptInput {
 		in := valid
+		f(&in)
+		return in
+	}
+
+	gcsAuth := common.Authentication{Mode: gcs.AuthModeServiceAccount, CredentialsSecretRef: &common.SecretRef{Name: "creds"}}
+	gcsKeys := backup.SecretContent{Found: true, Data: map[string][]byte{
+		gcs.KeyGCSServiceAccountJSON: []byte(`{"type":"service_account"}`),
+	}}
+	validGCS := backup.AcceptInput{
+		Location:       backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "team-a-backups", Prefix: "everest"}},
+		Parameters:     raw(`{}`),
+		Authentication: gcsAuth,
+		Credentials:    gcsKeys,
+	}
+	withGCS := func(f func(*backup.AcceptInput)) backup.AcceptInput {
+		in := validGCS
 		f(&in)
 		return in
 	}
@@ -155,6 +173,26 @@ func TestAccept(t *testing.T) {
 		{name: "CA key not PEM", class: s3Class, in: with(func(in *backup.AcceptInput) {
 			in.CA = backup.SecretContent{Found: true, Data: map[string][]byte{"ca.crt": []byte("not pem")}}
 		}), wantReason: backupv1alpha1.ReasonInvalidCABundle},
+		{name: "valid gcs storage", class: gcsClass, in: validGCS, wantReason: backupv1alpha1.ReasonAccepted},
+		{name: "valid gcs storage, no parameters", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) { in.Parameters = nil }), wantReason: backupv1alpha1.ReasonAccepted},
+		{name: "unknown gcs parameter", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) {
+			in.Parameters = raw(`{"region":"us-central1"}`)
+		}), wantReason: backupv1alpha1.ReasonInvalidParameters},
+		{name: "bucket breaks the GCS naming rules", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) {
+			in.Location = backupv1alpha1.BackupStorageLocation{ObjectStore: &backupv1alpha1.ObjectStoreLocation{Bucket: "Backups"}}
+		}), wantReason: backupv1alpha1.ReasonInvalidLocation},
+		{name: "gcs storage has no object store location", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) {
+			in.Location = backupv1alpha1.BackupStorageLocation{}
+		}), wantReason: backupv1alpha1.ReasonInvalidLocation},
+		{name: "gcs mode the class does not define", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) {
+			in.Authentication.Mode = s3.AuthModeAccessKey
+		}), wantReason: backupv1alpha1.ReasonAuthModeUnsupported},
+		{name: "gcs credentials Secret missing", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) {
+			in.Credentials = backup.SecretContent{}
+		}), wantReason: backupv1alpha1.ReasonCredentialsNotFound},
+		{name: "gcs credentials key missing", class: gcsClass, in: withGCS(func(in *backup.AcceptInput) {
+			in.Credentials = backup.SecretContent{Found: true, Data: make(map[string][]byte)}
+		}), wantReason: backupv1alpha1.ReasonCredentialsNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
