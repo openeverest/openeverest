@@ -29,7 +29,8 @@ const (
 )
 
 // validateGroups mirrors lintGroups in the UI: it reports the group settings
-// the UI doesn't know and renders as a plain column instead.
+// the UI doesn't know. It renders such a group without chrome (groupType) or as
+// a column (direction).
 //
 //	resources:                             # group-unknown-type
 //	  uiType: group
@@ -38,7 +39,7 @@ const (
 //	  uiType: group
 //	  groupParams: {direction: horizontal}
 func validateGroups(topology string, sections map[string]any) []Issue {
-	var issues []Issue
+	issues := make([]Issue, 0, len(sections))
 	for _, key := range sortedKeys(sections) {
 		section, _ := sections[key].(map[string]any)
 		components, _ := section["components"].(map[string]any)
@@ -66,8 +67,8 @@ func findUnknownGroupSettings(topology string, components map[string]any, parent
 			issues = append(issues, findUnknownGroupSettings(topology, children, keyPath)...)
 		}
 		// A map declares its row in `itemTemplate`, written like any group.
-		if row, ok := item["itemTemplate"].(map[string]any); ok {
-			issues = append(issues, findUnknownGroupSettings(topology, map[string]any{"itemTemplate": row}, keyPath)...)
+		if row, ok := item[itemTemplateKey].(map[string]any); ok {
+			issues = append(issues, findUnknownGroupSettings(topology, map[string]any{itemTemplateKey: row}, keyPath)...)
 		}
 	}
 	return issues

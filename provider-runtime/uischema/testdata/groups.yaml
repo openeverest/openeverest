@@ -1,22 +1,32 @@
 # Shared cases for the group rules; see ../README.md.
 cases:
-  - name: known group types and directions are fine
+  - name: every known group type and direction is fine
     uiSchema:
       replicaSet:
         sections:
           resources:
             components:
-              card:
-                uiType: group
-                groupType: bordered
-                groupParams: { direction: row }
-                components:
-                  cpu: { uiType: number, path: spec.cpu }
               plain:
                 uiType: group
                 groupParams: { direction: column }
                 components:
+                  replicas: { uiType: number, path: spec.replicas }
+              accordion:
+                uiType: group
+                groupType: accordion
+                components:
+                  cpu: { uiType: number, path: spec.cpu }
+              bordered:
+                uiType: group
+                groupType: bordered
+                groupParams: { direction: row }
+                components:
                   memory: { uiType: number, path: spec.memory }
+              toggleable:
+                uiType: group
+                groupType: toggleable
+                components:
+                  disk: { uiType: number, path: spec.disk }
     issues: []
 
   - name: the removed groupType line is reported, nested groups too

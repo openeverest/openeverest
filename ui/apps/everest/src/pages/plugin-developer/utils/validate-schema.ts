@@ -15,6 +15,7 @@
 import { parseDocument, LineCounter, isMap, isSeq, isScalar, Node } from 'yaml';
 import { ZodIssue } from 'zod';
 import { TopologyUISchemas } from 'components/ui-generator/ui-generator.types';
+import { lintGroups } from 'components/ui-generator/utils/group-params/lint-groups';
 import {
   topologyUISchemasSchema,
   FIELD_UI_TYPES,
@@ -103,32 +104,37 @@ export const validateSchema = (yamlText: string): ValidateResult => {
     };
   }
 
+  const errorAt = (path: (string | number)[], message: string): Diagnostic => {
+    const node = nearestExistingNode(doc.contents, path);
+    const position = node?.range
+      ? offsetToLineCol(counter, node.range[0])
+      : { line: 1, column: 1 };
+    return { ...position, message, severity: 'error' };
+  };
+
   // Layer 2: structural (Zod) validation.
   const result = topologyUISchemasSchema.safeParse(json);
-  if (result.success) {
-    return { diagnostics: [], parsed: json as TopologyUISchemas };
+  if (!result.success) {
+    return {
+      diagnostics: result.error.issues.map((issue) =>
+        errorAt(issue.path, messageForIssue(issue))
+      ),
+      parsed: null,
+    };
   }
 
-  const diagnostics: Diagnostic[] = result.error.issues.map(
-    (issue: ZodIssue) => {
-      const node = nearestExistingNode(doc.contents, issue.path);
-      let line = 1;
-      let column = 1;
-      if (node && node.range) {
-        const start = offsetToLineCol(counter, node.range[0]);
-        line = start.line;
-        column = start.column;
-      }
-      return {
-        line,
-        column,
-        message: messageForIssue(issue),
-        severity: 'error' as const,
-      };
-    }
+  // Layer 3: the group rules `provider-sdk generate` rejects a schema by.
+  const schema = json as TopologyUISchemas;
+  const diagnostics = Object.entries(schema).flatMap(
+    ([topology, { sections }]) =>
+      lintGroups(sections).map(({ keyPath, path, message }) =>
+        errorAt(
+          [topology, 'sections', ...path],
+          `Group "${keyPath}" ${message}.`
+        )
+      )
   );
-
-  return { diagnostics, parsed: null };
+  return { diagnostics, parsed: diagnostics.length > 0 ? null : schema };
 };
 
 // Turn a Zod issue into a human message, naming the missing/invalid key.

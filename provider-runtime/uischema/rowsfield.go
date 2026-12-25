@@ -16,6 +16,9 @@ package uischema
 
 import "math"
 
+// itemTemplateKey is where a map declares its row and a list its entry.
+const itemTemplateKey = "itemTemplate"
+
 const (
 	uiTypeMap    = "map"
 	uiTypeList   = "list"
@@ -97,7 +100,7 @@ func rowsKindOf(field map[string]any) (rowsKind, bool) {
 			countEntries:   countMapEntries,
 		}, true
 	case uiTypeList:
-		template, _ := field["itemTemplate"].(map[string]any)
+		template, _ := field[itemTemplateKey].(map[string]any)
 		numeric := template["uiType"] == uiTypeNumber
 		shape := "list of strings"
 		if numeric {
@@ -245,7 +248,7 @@ func isStaticSelectParams(params map[string]any) bool {
 // listRowFields returns the one field a list declares, which is its row.
 func listRowFields(itemTemplate any) []rowField {
 	item, _ := itemTemplate.(map[string]any)
-	return []rowField{{at: "itemTemplate", item: item}}
+	return []rowField{{at: itemTemplateKey, item: item}}
 }
 
 func isStringMap(value any) bool {

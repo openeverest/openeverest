@@ -226,7 +226,7 @@ func rowsDropRule(f field) (Rule, string) {
 	if !ok {
 		return "", ""
 	}
-	if !kind.isSupported(f.item["itemTemplate"]) {
+	if !kind.isSupported(f.item[itemTemplateKey]) {
 		return kind.rules.unsupported, "has an itemTemplate other than " + kind.supportedItemTemplate
 	}
 	if len(f.paths) == 0 {

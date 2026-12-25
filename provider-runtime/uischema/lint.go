@@ -121,7 +121,7 @@ func lintField(f field, dropped map[string]bool) []finding {
 //	        celExpressions: [{celExpr: "..."}] # -> itemTemplate.components.value.validation.celExpressions
 func ignoredRowsOptions(item map[string]any, kind rowsKind) []string {
 	ignored := ignoredRules(item["validation"], "validation", append([]string{"regex"}, kind.ignoredRules...))
-	for _, f := range kind.rowFields(item["itemTemplate"]) {
+	for _, f := range kind.rowFields(item[itemTemplateKey]) {
 		ignored = append(ignored, ignoredRowFieldSettings(f.at, f.item, kind)...)
 	}
 	return ignored

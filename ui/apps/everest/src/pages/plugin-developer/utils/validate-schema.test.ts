@@ -118,6 +118,38 @@ describe('validateSchema', () => {
     expect(r.diagnostics.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('points an unknown group setting at its value and says what to use', () => {
+    const lines = [
+      'standalone:',
+      '  sections:',
+      '    basics:',
+      '      components:',
+      '        limits:',
+      '          uiType: group',
+      '          groupType: line', // line 7
+      '          components:',
+      '            nested:',
+      '              uiType: group',
+      '              groupParams:',
+      '                direction: horizontal', // line 12
+      '              components:',
+      '                cpu: { uiType: number, path: x }',
+      '',
+    ];
+    const r = validateSchema(lines.join('\n'));
+    expect(r.parsed).toBeNull();
+    expect(r.diagnostics).toEqual([
+      expect.objectContaining({
+        line: 7,
+        message: expect.stringContaining('use groupParams: {direction: row}'),
+      }),
+      expect.objectContaining({
+        line: 12,
+        message: expect.stringContaining('instead of row or column'),
+      }),
+    ]);
+  });
+
   it('returns a top-level diagnostic for empty input', () => {
     const r = validateSchema('');
     expect(r.parsed).toBeNull();

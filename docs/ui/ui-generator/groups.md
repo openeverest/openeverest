@@ -61,7 +61,10 @@ resources: { uiType: group, groupType: line, components: { … } }
 resources: { uiType: group, groupParams: { direction: row }, components: { … } }
 ```
 
-`groupType: line` is removed before the uiSchema `1.0` contract. `provider-sdk generate` rejects it. On an existing alpha installation, a regular group that still sets it is stacked as a plain column, while a [map](components/map-field.md) whose row sets it is not rendered. Migrate providers before upgrading to a core release that contains this change.
+`groupType: line` was removed before the uiSchema `1.0` contract. A group that still sets it is stacked as a plain column, and a [map](components/map-field.md) whose row sets it is not rendered.
+
+- `provider-sdk generate` rejects `line` in topologies. It doesn't check the forms of secrets, config maps, `BackupClass` and `MonitoringClass` yet, so search those for `groupType: line` yourself.
+- A core without this change ignores `direction` and stacks the group, so release the migrated provider together with the core upgrade.
 
 ## Accordion Group
 

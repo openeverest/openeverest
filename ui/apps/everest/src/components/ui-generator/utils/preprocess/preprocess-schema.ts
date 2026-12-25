@@ -43,8 +43,8 @@ import {
   resolveRowsFields,
   withRow,
 } from '../rows-field';
-import { stripEngineKeys } from './strip-engine-keys';
 import { lintGroups } from '../group-params/lint-groups';
+import { stripEngineKeys } from './strip-engine-keys';
 
 const describeIgnoredRowsField = ({
   kind,
