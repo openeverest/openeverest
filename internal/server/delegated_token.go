@@ -45,8 +45,8 @@ const delegatedUserHeader = "X-Everest-User"
 // must be issued for the API and name an existing, enabled Plugin with the
 // same UID whose workload still runs as the token's ServiceAccount; that
 // Plugin's current workload permissions are stored in the request context.
-// Either plugin token may call only the resource API, /version and /settings,
-// never account, credential or policy management. User tokens may not use
+// Either plugin token may call only the routes of pluginTokenRoutes, never
+// account, credential or policy management. User tokens may not use
 // reserved non-human subjects or groups.
 func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service, kc kubernetes.KubernetesConnector, basePath string) echo.MiddlewareFunc {
 	pluginRoutes := pluginTokenRoutes(basePath)
@@ -105,16 +105,17 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 }
 
 // pluginTokenRoutes returns the routes a plugin token may call: those of the
-// resource API, which the RBAC handler authorizes per resource, and
-// /version and /settings. Any other route, such as a future
-// account, credential or policy management endpoint, refuses plugin tokens
-// until it is added here.
+// resource API, which the RBAC handler authorizes per resource, /version and
+// /settings, and those that tell a plugin what its own token may do. /whoami
+// is not one of them: it shows a user's groups and roles, which plugins never
+// learn. Any other route, such as a future account, credential or policy
+// management endpoint, refuses plugin tokens until it is added here.
 func pluginTokenRoutes(basePath string) map[string]bool {
 	routes := make(map[string]bool)
 	for path := range rbac.GetResourcePathMap(basePath) {
 		routes[path] = true
 	}
-	for _, path := range []string{"/version", "/settings"} {
+	for _, path := range []string{"/version", "/settings", "/self-access-reviews", "/authorization/revision"} {
 		routes[basePath+path] = true
 	}
 	return routes
