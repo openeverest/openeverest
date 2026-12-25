@@ -503,11 +503,14 @@ func TestRevisionFollowsWorkloadAccess(t *testing.T) {
 	assert.NotEqual(t, base, revisionOf(t, a, workload(readInstances, readBackups)), "declaring another permission")
 	assert.NotEqual(t, base, revisionOf(t, a, workload()), "declaring nothing")
 	assert.Equal(t, base, revisionOf(t, a, workload(readInstances, perm(ActionRead, ResourceSecrets))),
-		"declaring what the ceiling never allows")
+		"declaring what the ceiling never allows",
+	)
 	assert.Equal(t, base, revisionOf(t, a, workload(readInstances, readEvents)),
-		"declaring what the policy does not grant")
+		"declaring what the policy does not grant",
+	)
 	assert.Equal(t, revisionOf(t, a, workload(readInstances, readBackups)),
-		revisionOf(t, a, workload(readBackups, readInstances, readBackups)), "the order of the permissions")
+		revisionOf(t, a, workload(readBackups, readInstances, readBackups)), "the order of the permissions",
+	)
 
 	elsewhere := workload(readInstances)
 	elsewhere.Workload.Plugin.Cluster = "other"
