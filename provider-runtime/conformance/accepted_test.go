@@ -20,6 +20,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/yaml"
@@ -103,12 +104,29 @@ func TestCheckAccepted(t *testing.T) {
 		fields       string
 		rules        func(*corev1alpha1.Instance) field.ErrorList
 		unverifiable map[string]string
+		pluginsEnum  []string
 		want         []string
 	}{
 		"only the option outside the declared type enum is rejected": {
 			supported: "properties:\n  type: {enum: [db, db-alt]}",
 			fields:    typeSelect,
 			want:      []string{`spec.components.engine.type = "db-other"`},
+		},
+		"an option outside a list item's declared enum is rejected": {
+			pluginsEnum: []string{"apoc", "gds"},
+			fields: `
+plugins:
+  uiType: list
+  path: spec.components.engine.parameters.plugins
+  itemTemplate:
+    uiType: select
+    fieldParams:
+      options:
+        - {label: APOC, value: apoc}
+        - {label: Graph Data Science, value: gds}
+        - {label: Bloom, value: bloom}
+`,
+			want: []string{`spec.components.engine.parameters.plugins = ["bloom"]`},
 		},
 		"a field supportedFields does not declare": {
 			supported: "properties:\n  replicas: {}",
@@ -237,7 +255,27 @@ disk:
 			t.Parallel()
 
 			cfg := Config{Provider: &rulesProvider{rules: tt.rules}, Unverifiable: tt.unverifiable}
-			got := checkOffering(t, cfg, specOffering(t, tt.supported, tt.fields))
+			spec := specOffering(t, tt.supported, tt.fields)
+			if tt.pluginsEnum != nil {
+				enum := make([]apiextensionsv1.JSON, 0, len(tt.pluginsEnum))
+				for _, value := range tt.pluginsEnum {
+					raw, err := json.Marshal(value)
+					require.NoError(t, err)
+					enum = append(enum, apiextensionsv1.JSON{Raw: raw})
+				}
+				component := spec.Components["engine"]
+				component.ParametersSchema.OpenAPIV3Schema.Properties["plugins"] = apiextensionsv1.JSONSchemaProps{
+					Type: "array",
+					Items: &apiextensionsv1.JSONSchemaPropsOrArray{
+						Schema: &apiextensionsv1.JSONSchemaProps{
+							Type: "string",
+							Enum: enum,
+						},
+					},
+				}
+				spec.Components["engine"] = component
+			}
+			got := checkOffering(t, cfg, spec)
 			require.Empty(t, got.base)
 
 			rejected := make([]string, 0, len(got.rejected))

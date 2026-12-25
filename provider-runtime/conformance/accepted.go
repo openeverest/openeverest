@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +35,8 @@ import (
 
 const uiTypeNumber = "number"
 
+const uiTypeList = "list"
+
 // UISchemaIsAccepted asserts that every value the UI schema lets a user submit
 // passes the validation the runtime runs before Sync. The API may accept more
 // than the UI offers, but a form that offers a value the API rejects fails
@@ -44,11 +47,13 @@ const uiTypeNumber = "number"
 // and fails when validation reports an error on that field, beneath it, or on
 // a field containing it. The values tried for a field bound to a spec path
 // are its fieldParams.options values, its fieldParams.defaultValue and, for a
-// number field without options, its validation.min and validation.max. They
-// are submitted as the form submits them: a number field turns numeric
-// strings into numbers, and with fieldParams.badgeToApi the badge is
-// appended, so 25 with badge Gi becomes "25Gi". Empty and non-scalar values,
-// multiple selects and options loaded at runtime are not tried.
+// number field without options, its validation.min and validation.max. A
+// static select inside a list is checked by submitting each option as a
+// one-element array. Values are submitted as the form sends them: a number
+// field turns numeric strings into numbers, and with fieldParams.badgeToApi
+// the badge is appended, so 25 with badge Gi becomes "25Gi". Empty and
+// non-scalar values, multiple selects and options loaded at runtime are not
+// tried.
 func UISchemaIsAccepted(t *testing.T, cfg Config) {
 	t.Helper()
 
@@ -96,10 +101,28 @@ type uiField struct {
 		Min *float64 `json:"min"`
 		Max *float64 `json:"max"`
 	} `json:"validation"`
+	ItemTemplate *uiField `json:"itemTemplate"`
 }
 
 // values returns what the form can submit for the field, each once.
 func (f uiField) values() []any {
+	if f.UIType == uiTypeList {
+		if f.ItemTemplate == nil {
+			return nil
+		}
+		var out []any
+		for _, value := range f.ItemTemplate.values() {
+			list := []any{value}
+			if !containsValue(out, list) {
+				out = append(out, list)
+			}
+		}
+		if value, ok := f.defaultValue(); ok && !containsValue(out, value) {
+			out = append(out, value)
+		}
+		return out
+	}
+
 	// A multiple select submits a list of options, not one of them.
 	if f.FieldParams.Multiple {
 		return nil
@@ -120,7 +143,7 @@ func (f uiField) values() []any {
 
 	var out []any
 	for _, candidate := range candidates {
-		if value, ok := f.submitted(candidate); ok && !slices.Contains(out, value) {
+		if value, ok := f.submitted(candidate); ok && !containsValue(out, value) {
 			out = append(out, value)
 		}
 	}
@@ -129,6 +152,21 @@ func (f uiField) values() []any {
 
 // defaultValue returns what the form submits for the field untouched.
 func (f uiField) defaultValue() (any, bool) {
+	if f.UIType == uiTypeList {
+		values, ok := f.FieldParams.DefaultValue.([]any)
+		if !ok || len(values) == 0 || f.ItemTemplate == nil {
+			return nil, false
+		}
+		out := make([]any, 0, len(values))
+		for _, value := range values {
+			submitted, ok := f.ItemTemplate.submitted(value)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, submitted)
+		}
+		return out, true
+	}
 	if f.FieldParams.Multiple {
 		return nil, false
 	}
@@ -163,6 +201,12 @@ func (f uiField) submitted(value any) (any, bool) {
 		return text + f.FieldParams.Badge, true
 	}
 	return value, true
+}
+
+func containsValue(values []any, candidate any) bool {
+	return slices.ContainsFunc(values, func(value any) bool {
+		return reflect.DeepEqual(value, candidate)
+	})
 }
 
 // uiFields returns the form controls the topology's UI schema binds to a
@@ -280,7 +324,7 @@ func submittedValues(fields []uiField, unverifiable map[string]string) (map[stri
 			continue
 		}
 		for _, value := range f.values() {
-			if !slices.Contains(values[f.Path], value) {
+			if !containsValue(values[f.Path], value) {
 				values[f.Path] = append(values[f.Path], value)
 			}
 		}
