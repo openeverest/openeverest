@@ -22,6 +22,8 @@ export const Messages = {
     title: 'Disable PITR?',
     body: (storageName: string) =>
       `Point-in-time recovery for “${storageName}” will stop. Saved settings are kept.`,
+    bodyStorageRemoved: (storageName: string) =>
+      `Point-in-time recovery for “${storageName}” will stop. This instance has no backups or schedules on this storage, so it will also be removed from the instance along with its PITR settings. The storage itself is not deleted.`,
     confirm: 'Disable',
     cancel: 'Cancel',
   },

@@ -68,8 +68,7 @@ const backupSpec: BackupSpec = {
   storages: [{ storageRef: { name: 's1' } }],
 };
 
-// Returns spec.backup as written to the Instance.
-const deleteLastBackup = async (backup: BackupSpec) => {
+const openDeleteDialog = async (backup: BackupSpec) => {
   render(
     <TestWrapper>
       <QueryClientProvider client={new QueryClient()}>
@@ -103,7 +102,12 @@ const deleteLastBackup = async (backup: BackupSpec) => {
     selector: '[role=dialog] button',
   });
   await waitFor(() => expect(confirm).toBeEnabled());
-  fireEvent.click(confirm);
+  return confirm;
+};
+
+// Returns spec.backup as written to the Instance.
+const deleteLastBackup = async (backup: BackupSpec) => {
+  fireEvent.click(await openDeleteDialog(backup));
   await waitFor(() => expect(updateInstance).toHaveBeenCalled());
   return updateInstance.mock.lastCall?.[0].spec.backup;
 };
@@ -125,5 +129,29 @@ describe('BackupsList: deleting the last backup of a storage', () => {
 
   it('drops the backup settings when nothing else is configured', async () => {
     expect(await deleteLastBackup(backupSpec)).toBeUndefined();
+  });
+
+  it('keeps a storage with PITR on and warns that PITR stops being usable', async () => {
+    const confirm = await openDeleteDialog({
+      ...backupSpec,
+      storages: [{ storageRef: { name: 's1' }, pitr: { enabled: true } }],
+    });
+    expect(
+      screen.getByText(Messages.deleteDialog.pitrUnavailable)
+    ).toBeInTheDocument();
+
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(updateInstance).not.toHaveBeenCalled();
+  });
+
+  it('does not mention PITR when the storage has it off', async () => {
+    await openDeleteDialog(backupSpec);
+
+    expect(
+      screen.queryByText(Messages.deleteDialog.pitrUnavailable)
+    ).not.toBeInTheDocument();
   });
 });
