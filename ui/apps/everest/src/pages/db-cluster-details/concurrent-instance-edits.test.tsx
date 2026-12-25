@@ -50,6 +50,7 @@ import { TestWrapper } from 'utils/test';
 import { ScheduleModalContext } from './backups/backups.context';
 import { ScheduledBackupModal } from './backups/scheduled-backup-modal';
 import { StoragePitrToggle } from './backups/storages-list/storage-pitr-toggle';
+import { MonitoringEditModal } from './cluster-overview/sections/monitoring-edit-modal/monitoring-edit-modal';
 import { SectionEditModal } from './cluster-overview/sections/section-edit-modal';
 
 const { enqueueSnackbar } = vi.hoisted(() => ({ enqueueSnackbar: vi.fn() }));
@@ -58,7 +59,44 @@ vi.mock('notistack', () => ({ enqueueSnackbar }));
 vi.mock('hooks/api/self-access-reviews', () => ({
   isOperationReviewAvailable: () => true,
   useOperationReview: () => ({ isAllowed: true, isLoading: false }),
+  useNamespaceOperationReviews: () => ({
+    allNamespaces: ['dev'],
+    authorizedNamespaces: ['dev'],
+    isLoading: false,
+    isError: false,
+  }),
 }));
+vi.mock('utils/self-access-reviews/self-access-reviews', () => ({
+  reviewOperation: async () => ({ id: 'use-secret', decision: 'allowed' }),
+}));
+vi.mock('hooks/api/monitoring-classes', () => {
+  const classes = {
+    data: [
+      {
+        metadata: { name: 'pmm' },
+        spec: { displayName: 'PMM', authModes: [{ name: 'Token' }] },
+        status: {
+          providers: [
+            { name: 'percona-server-mongodb', mode: 'ExtensionManaged' },
+          ],
+        },
+      },
+    ],
+    isLoading: false,
+  };
+  return { useMonitoringClassesForProvider: () => classes };
+});
+vi.mock('hooks/api/monitoring-destinations', () => {
+  const destinations = {
+    data: ['pmm-a', 'pmm-b'].map((name) => ({
+      metadata: { name },
+      spec: { classRef: { name: 'pmm' } },
+    })),
+    isLoading: false,
+    isSuccess: true,
+  };
+  return { useMonitoringDestinations: () => destinations };
+});
 vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => ({ data: undefined }),
 }));
@@ -329,6 +367,31 @@ describe('editing an instance somebody else changes', () => {
       cron: '0 2 * * *',
       retention,
     });
+  });
+
+  it('does not drop a monitoring destination the open form never showed', async () => {
+    const onClose = vi.fn();
+    const { poll } = await renderPage((instance) => (
+      <MonitoringEditModal
+        instance={instance}
+        namespace="dev"
+        onClose={onClose}
+      />
+    ));
+    const destinations = [{ name: 'pmm-b', destinationRef: { name: 'pmm-b' } }];
+    changeOnServer((instance) => {
+      instance.spec!.monitoring = { destinations };
+    });
+    await poll();
+
+    fireEvent.click(screen.getByRole('button', { name: /^pmm-a/ }));
+    const save = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+
+    await expectRefused();
+    expect(stored.spec?.monitoring?.destinations).toEqual(destinations);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   describe('section form', () => {

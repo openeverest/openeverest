@@ -176,6 +176,7 @@ export const OnDemandBackupModal = () => {
       spec: {
         ...instance.spec,
         backup: {
+          ...instance.spec?.backup,
           classRef: instance.spec?.backup?.classRef ?? {
             name: data.backupClassName,
           },

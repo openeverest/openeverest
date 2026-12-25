@@ -240,31 +240,6 @@ describe('MonitoringEditModal', () => {
     });
   });
 
-  it('saves against the version it was opened with, not a destination added since', async () => {
-    const modal = (current: Instance) => (
-      <TestWrapper>
-        <MonitoringEditModal
-          instance={current}
-          namespace="team-a"
-          onClose={vi.fn()}
-        />
-      </TestWrapper>
-    );
-    const { rerender } = render(modal(orphaned));
-    rerender(
-      modal({
-        ...instance,
-        metadata: { ...instance.metadata, resourceVersion: '4' },
-      })
-    );
-
-    fireEvent.click(getUnavailableCard('gone'));
-    await save();
-
-    // The server refuses the older version, so the added one isn't dropped.
-    expect(mocks.mutate.mock.lastCall?.[0].metadata.resourceVersion).toBe('3');
-  });
-
   it('removes an entry whose destination is gone', async () => {
     renderModal(orphaned);
 

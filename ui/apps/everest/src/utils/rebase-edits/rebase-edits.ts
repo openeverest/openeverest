@@ -56,7 +56,8 @@ interface RebaseEditsParams<T> {
 // Puts only what changed between `base` and `edited` onto `latest`. A path that
 // also changed in `latest`, to another value, is a conflict: the edit is still
 // applied there, and the caller decides whether that is acceptable. A list is
-// one value, the way the API server treats the Instance's lists.
+// one value, so changes to two different entries of it conflict too: entries
+// aren't matched up, not even by name where the CRD declares a list as a map.
 export const rebaseEdits = <T extends Record<string, unknown>>({
   base,
   edited,
