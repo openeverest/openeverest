@@ -7657,20 +7657,6 @@ type Plugin struct {
 			} `json:"serviceRef,omitempty"`
 		} `json:"backend,omitempty"`
 
-		// Cli CLI defines an optional CLI contribution. When set, `everestctl extension run`
-		// can exec a container from the specified image.
-		Cli *struct {
-			// Description Description is a short human-readable description for the CLI help text.
-			Description *string `json:"description,omitempty"`
-
-			// Image Image is the OCI image reference for the CLI container.
-			Image string `json:"image"`
-
-			// Subcommand Subcommand is the name used under `everestctl extension run <subcommand>`.
-			// Defaults to the plugin name if not set.
-			Subcommand *string `json:"subcommand,omitempty"`
-		} `json:"cli,omitempty"`
-
 		// CompatibleHostVersions CompatibleHostVersions is a SemVer range expression specifying which
 		// OpenEverest host versions this plugin supports (e.g. ">=2.0.0 <3.0.0").
 		// This is the API-compatibility gate: it guards the host application version,

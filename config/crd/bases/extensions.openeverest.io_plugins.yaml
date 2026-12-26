@@ -228,26 +228,6 @@ spec:
                     - port
                     type: object
                 type: object
-              cli:
-                description: |-
-                  CLI defines an optional CLI contribution. When set, `everestctl extension run`
-                  can exec a container from the specified image.
-                properties:
-                  description:
-                    description: Description is a short human-readable description
-                      for the CLI help text.
-                    type: string
-                  image:
-                    description: Image is the OCI image reference for the CLI container.
-                    type: string
-                  subcommand:
-                    description: |-
-                      Subcommand is the name used under `everestctl extension run <subcommand>`.
-                      Defaults to the plugin name if not set.
-                    type: string
-                required:
-                - image
-                type: object
               compatibleHostVersions:
                 description: |-
                   CompatibleHostVersions is a SemVer range expression specifying which
