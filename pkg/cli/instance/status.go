@@ -50,6 +50,17 @@ type StatusOptions struct {
 	Interval  time.Duration
 }
 
+// ValidateStatusWatchFlags rejects --interval without --watch and non-positive intervals.
+func ValidateStatusWatchFlags(watchSet, intervalChanged bool, interval time.Duration) error {
+	if intervalChanged && !watchSet {
+		return errors.New("--interval is only valid together with --watch")
+	}
+	if watchSet && interval <= 0 {
+		return errors.New("--interval must be a positive duration (use e.g. --interval 2s)")
+	}
+	return nil
+}
+
 // InstanceStatusRunner fetches and prints the status of an instance.
 type InstanceStatusRunner struct {
 	config Config
@@ -69,6 +80,10 @@ func NewInstanceStatusRunner(cfg Config, l *zap.SugaredLogger) *InstanceStatusRu
 // With opts.Watch set, it polls continuously until the context is cancelled,
 // the instance is deleted, or token refresh fails.
 func (is *InstanceStatusRunner) Run(ctx context.Context, opts StatusOptions, cfgPath string) error {
+	if err := ValidateStatusWatchFlags(opts.Watch, false, opts.Interval); err != nil {
+		return err
+	}
+
 	c, err := authcli.NewAPIClient(authcli.Config{Pretty: is.config.Pretty}, is.l.Desugar().Sugar(), cfgPath, opts.Context)
 	if err != nil {
 		return err
@@ -102,10 +117,10 @@ func (is *InstanceStatusRunner) watch(
 	opts StatusOptions,
 	lastKey string,
 ) error {
-	interval := opts.Interval
-	if interval <= 0 {
-		interval = 2 * time.Second
+	if err := ValidateStatusWatchFlags(true, false, opts.Interval); err != nil {
+		return err
 	}
+	interval := opts.Interval
 
 	poll := newInstancePoll(c, opts.Cluster, opts.Namespace, opts.Name)
 
