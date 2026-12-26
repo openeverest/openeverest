@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,9 +26,8 @@ test.describe('Everest CLI "--help" validation', async () => {
       'Available Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
-      'install',
       'Flags:',
-      '-h, --help help for everest',
+      '-h, --help[=true|false] help for everest',
       'Use "everestctl [command] --help" for more information about a command.',
     ]);
   });
@@ -42,9 +42,8 @@ test.describe('Everest CLI "--help" validation', async () => {
       'Available Commands:',
       'completion Generate the autocompletion script for the specified shell',
       'help Help about any command',
-      'install',
       'Flags:',
-      '-h, --help help for everest',
+      '-h, --help[=true|false] help for everest',
       'Use "everestctl [command] --help" for more information about a command.',
     ]);
   });
@@ -64,7 +63,7 @@ test.describe('Everest CLI "--help" validation', async () => {
       'powershell Generate the autocompletion script for powershell',
       'zsh Generate the autocompletion script for zsh',
       'Flags:',
-      '-h, --help help for completion',
+      '-h, --help[=true|false] help for completion',
       'Use "everestctl completion [command] --help" for more information about a command.',
     ]);
   });
@@ -76,21 +75,8 @@ test.describe('Everest CLI "--help" validation', async () => {
     await out.outContainsNormalizedMany([
       'Generate the autocompletion script for the bash shell.',
       "This script depends on the 'bash-completion' package.",
-      '-h, --help help for bash',
-      '--no-descriptions disable completion descriptions',
-    ]);
-  });
-
-  test('install --help', async ({ cli }) => {
-    const out = await cli.everestExecSilent('install --help');
-
-    await out.assertSuccess();
-    await out.outContainsNormalizedMany([
-      'Usage:',
-      'Flags:',
-      '-h, --help',
-      '-k, --kubeconfig',
-      '--skip-wizard',
+      '-h, --help[=true|false] help for bash',
+      '--no-descriptions[=true|false] disable completion descriptions',
     ]);
   });
 });

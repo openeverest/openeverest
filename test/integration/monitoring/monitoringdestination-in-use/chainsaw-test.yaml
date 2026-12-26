@@ -71,12 +71,12 @@ spec:
         content: kubectl delete monitoringdestination in-use -n $NAMESPACE --dry-run=server
         check:
           ($error != null): true
-          (contains($stderr, 'in use by 1 database; remove the destination from them first')): true
+          (contains($stderr, 'in use by 1 instance; remove the destination from them first')): true
     - script:
         content: kubectl delete monitoringdestination in-use -n $NAMESPACE --wait=false
         check:
           ($error != null): true
-          (contains($stderr, 'in use by 1 database; remove the destination from them first')): true
+          (contains($stderr, 'in use by 1 instance; remove the destination from them first')): true
     - script:
         content: kubectl delete monitoringdestinations --all -n $NAMESPACE --wait=false
         check:

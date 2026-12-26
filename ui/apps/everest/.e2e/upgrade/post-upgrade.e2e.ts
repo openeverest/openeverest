@@ -1,3 +1,17 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 import { expect, test } from '@playwright/test';
 import fs from 'fs';
 import { EVEREST_CI_NAMESPACES, TIMEOUTS } from '@e2e/constants';
@@ -72,7 +86,7 @@ test.describe('Post upgrade tests', { tag: '@post-upgrade' }, async () => {
   });
 
   test('Verify DB clusters are running', async ({ page }) => {
-    await page.goto('/databases');
+    await page.goto('/instances');
 
     await test.step('Verify clusters are up', async () => {
       await waitForStatus(
@@ -205,7 +219,7 @@ test.describe('Post upgrade tests', { tag: '@post-upgrade' }, async () => {
   });
 
   test('Verify databases upgrade', async ({ page, request }) => {
-    await page.goto('/databases');
+    await page.goto('/instances');
 
     const dbClusters = (
       await getDbClustersListAPI(
@@ -242,7 +256,7 @@ test.describe('Post upgrade tests', { tag: '@post-upgrade' }, async () => {
       (item) => item.upgradeVersion !== null
     )) {
       await test.step(`Upgrade ${c.name} database`, async () => {
-        await page.goto(`/databases/${c.namespace}/${c.name}/overview`);
+        await page.goto(`/instances/${c.namespace}/${c.name}/overview`);
         await page.getByTestId('upgrade-db-btn').click();
         const upgradeDbVersionModal = page.getByRole('dialog');
 
@@ -258,7 +272,7 @@ test.describe('Post upgrade tests', { tag: '@post-upgrade' }, async () => {
       });
 
       await test.step(`Wait for database [${c.name}] status after upgrade`, async () => {
-        await page.goto('/databases');
+        await page.goto('/instances');
         await waitForStatus(
           page,
           `${c.name}`,
@@ -270,7 +284,7 @@ test.describe('Post upgrade tests', { tag: '@post-upgrade' }, async () => {
     }
 
     await test.step(`Check databases were upgraded`, async () => {
-      await page.goto('/databases');
+      await page.goto('/instances');
 
       for (const c of upgradeClustersInfo) {
         let tech: string = '';

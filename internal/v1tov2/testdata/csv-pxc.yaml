@@ -1,0 +1,19 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  annotations:
+    olm.operatorGroup: everest-databases
+    olm.operatorNamespace: everest
+    olm.targetNamespaces: everest
+  labels:
+    operators.coreos.com/percona-xtradb-cluster-operator.everest: ""
+  name: percona-xtradb-cluster-operator.v1.20.0
+  namespace: everest
+spec:
+  displayName: Percona Operator for MySQL based on Percona XtraDB Cluster
+  provider:
+    name: Percona
+  version: 1.20.0
+status:
+  phase: Succeeded
+  reason: InstallSucceeded

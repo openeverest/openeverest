@@ -12,6 +12,12 @@
 #                           While the label is present, new pushes re-run the
 #                           suite.
 #
+# Release gate of everest-v1-to-v2: dispatch with `v1_to_v2_release` set to a
+# release tag to also run the tool's e2e suite (test/v1tov2) against the
+# binary published with it, over how v1 is installed and the v1 versions the
+# tool supports. The suite is the one of the ref dispatched: pick the release
+# tag (or its release branch) under "Use workflow from".
+#
 # NOTE: for `schedule` / `workflow_dispatch` to be offered and for the label
 # trigger to fire, this file must exist on the repository's DEFAULT branch.
 name: Release e2e
@@ -37,6 +43,11 @@ on:
         type: string
         required: false
         default: "release"
+      v1_to_v2_release:
+        description: "Release tag (e.g. v2.0.0-alpha.3) whose published everest-v1-to-v2 to test; empty skips that gate"
+        type: string
+        required: false
+        default: ""
   pull_request:
     types: [labeled, opened, ready_for_review, reopened, synchronize]
 
@@ -200,3 +211,40 @@ jobs:
                 -H 'Content-Type: application/json' \
                 --data-binary @- \
                 "$RELEASE_E2E_SLACK_WEBHOOK_URL"
+
+  # The everest-v1-to-v2 release gate: the suite of the ref dispatched,
+  # against the binary users download from the release.
+  # The gate tests the suite of the ref dispatched, which `ref` doesn't
+  # change: refuse a `ref` that differs, rather than test another suite than
+  # the one asked for.
+  v1-to-v2-check:
+    name: everest-v1-to-v2 release gate (check the ref)
+    if: github.event_name == 'workflow_dispatch' && inputs.v1_to_v2_release != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that ref is the ref dispatched
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          if [ -n "$REF" ] && [ "$REF" != "$GITHUB_REF_NAME" ] && [ "$REF" != "$GITHUB_SHA" ]; then
+            echo "::error::The everest-v1-to-v2 gate runs the suite of the ref dispatched ($GITHUB_REF_NAME), not ref=$REF. Dispatch from $REF under \"Use workflow from\" instead."
+            exit 1
+          fi
+
+  v1-to-v2:
+    name: everest-v1-to-v2 release gate
+    needs: v1-to-v2-check
+    if: github.event_name == 'workflow_dispatch' && inputs.v1_to_v2_release != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [everestctl, helm]
+        v1-version: ["1.17.1", "1.18.0"]
+    uses: ./.github/workflows/v1-to-v2-e2e-run.yml
+    with:
+      name: release-${{ matrix.source }}-${{ matrix.v1-version }}
+      profile: full
+      source: ${{ matrix.source }}
+      v1-version: ${{ matrix.v1-version }}
+      tool-release: ${{ inputs.v1_to_v2_release }}

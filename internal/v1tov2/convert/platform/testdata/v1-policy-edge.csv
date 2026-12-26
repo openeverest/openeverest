@@ -1,0 +1,68 @@
+# Hand-written: rules a v1 policy may hold that the documentation's
+# examples don't show. Every one of them passes v1's validation.
+
+# A team, its IdP group, and wildcards on one side of an object.
+p, role:team-a, namespaces, read, team-a
+p, role:team-a, database-engines, read, team-a/*
+p, role:team-a, database-clusters, *, team-a/*
+p, role:team-a, database-cluster-backups, *, team-a/*
+p, role:team-a, database-cluster-restores, *, team-a/*
+p, role:team-a, backup-storages, *, team-a/*
+p, role:team-a, monitoring-instances, read, team-a/*
+p, role:team-a, database-clusters, read, */shared
+g, team-a-developers, role:team-a
+g, alice, role:team-a
+
+# The '*' resource, at both arities, with actions some of whose v1 checks
+# a pattern matches.
+p, role:auditor, *, read, */*
+p, role:auditor, *, read, *
+p, role:writer, *, c*, prod/*
+p, role:writer, *, *e, prod/orders
+g, bob, role:auditor
+g, carol, role:writer
+
+# Engines by name.
+p, role:mysql, database-engines, read, */percona-xtradb-cluster-operator
+p, role:mysql, database-engines, read, dev/percona-server-*
+p, role:mysql, database-clusters, create, dev/*
+g, dave, role:mysql
+
+# A backup operator who manages storages and their credentials.
+p, role:backup-operator, backup-storages, create, prod/s3-*
+p, role:backup-operator, backup-storages, update, prod/s3-*
+p, role:backup-operator, backup-storages, delete, prod/s3-*
+p, role:backup-operator, monitoring-instances, *, prod/pmm
+g, erin, role:backup-operator
+
+# Users named directly, including one only an IdP knows.
+p, frank, database-clusters, read, prod/orders
+p, frank, database-cluster-credentials, read, prod/orders
+p, frank, database-cluster-credentials, update, prod/orders
+p, frank@example.com, namespaces, read, prod
+
+# Rules v2 has no equivalent for.
+p, role:importer, data-importers, read, *
+p, role:importer, data-import-jobs, *, dev/*
+p, role:importer, enginefeatures/split-horizon-dns-configs, *, */*
+g, grace, role:importer
+
+# Rules that matched nothing in v1.
+p, heidi, database-clusters, read, *
+p, heidi, namespaces, read, */*
+p, heidi, database-clusters, read, Prod/*
+p, heidi, database-clusters, list, prod/*
+p, heidi, database-clusters, read, prod/-orders
+
+# Rules v2's grammar can't express.
+p, ivan, database-clusters, read, **
+p, ivan, database-clusters, read, prod/*-db-*
+
+# role:admin is built in.
+p, role:admin, database-clusters, *, */*
+g, admin, role:admin
+
+# A rule written twice, and one that becomes a rule already written.
+p, role:team-a, namespaces, read, team-a
+  p, judy, database-clusters, read, team-a/*
+p, judy, database-clusters, read, team-a/*

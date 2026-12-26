@@ -27,7 +27,9 @@ import (
 	"unicode"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -109,18 +111,27 @@ type tracked struct {
 	// and the problem only a person can resolve. They stand in on a pass
 	// that does not get to ask.
 	lastConverged bool
+	reason        string
 	message       string
 	terminal      *summary.Cause
 	// desired is how many pods the provider last said each component will
 	// have once this generation has converged, and nil until it says so.
 	// It holds components of the Instance only.
 	desired map[string]int32
+	// storage is the size the provider last said each component's volumes
+	// have. Unlike desired it describes the volumes, not a generation, so a
+	// new generation starts from the sizes the stored status lists. It holds
+	// components of the Instance only.
+	storage map[string]resource.Quantity
 	// labelled are the components whose pods the provider labelled the
 	// last time it was asked, and nil until it is asked in this generation.
 	labelled sets.Set[string]
 	// ignored are the names the provider reported desired replicas for that
 	// the Instance cannot take, each logged once.
 	ignored sets.Set[string]
+	// ignoredStorage are the names the provider reported a storage size for
+	// that the Instance cannot take, each logged once.
+	ignoredStorage sets.Set[string]
 	// failingSince is when the provider's calls started to fail, and zero
 	// when the last one succeeded.
 	failingSince time.Time
@@ -129,7 +140,8 @@ type tracked struct {
 // track returns what is remembered about the Instance's current generation,
 // starting afresh when the generation is new to this process. A generation
 // stored as Ready had converged before the process started, and the desired
-// replicas stored for it are what the provider last reported.
+// replicas stored for it are what the provider last reported. The storage
+// sizes stored are what the provider last reported whatever the generation.
 func (t *tracker) track(in *v1alpha1.Instance, now time.Time) *tracked {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -141,9 +153,13 @@ func (t *tracker) track(in *v1alpha1.Instance, now time.Time) *tracked {
 	ready := meta.FindStatusCondition(in.Status.Conditions, v1alpha1.ConditionReady)
 	converged := ready != nil && ready.Status == metav1.ConditionTrue && ready.ObservedGeneration == in.Generation
 	st := &tracked{uid: in.UID, generation: in.Generation, start: now, converged: converged, lastConverged: converged}
+	if converged {
+		st.reason = ready.Reason
+	}
 	if in.Status.ObservedGeneration == in.Generation {
 		st.desired = storedDesired(in)
 	}
+	st.storage = storedStorage(in)
 	if t.instances == nil {
 		t.instances = make(map[types.NamespacedName]*tracked)
 	}
@@ -167,6 +183,23 @@ func storedDesired(in *v1alpha1.Instance) map[string]int32 {
 	}
 
 	return desired
+}
+
+// storedStorage returns the storage sizes the stored status lists for
+// components of the Instance.
+func storedStorage(in *v1alpha1.Instance) map[string]resource.Quantity {
+	var storage map[string]resource.Quantity
+	for _, c := range in.Status.Components {
+		if _, ok := in.Spec.Components[c.Name]; !ok || c.Storage == nil || c.Storage.Size == nil {
+			continue
+		}
+		if storage == nil {
+			storage = make(map[string]resource.Quantity)
+		}
+		storage[c.Name] = c.Storage.Size.DeepCopy()
+	}
+
+	return storage
 }
 
 func (t *tracker) forget(key types.NamespacedName) {
@@ -203,9 +236,15 @@ type pass struct {
 	// backupStorages are the Instance's backup storage entries with the
 	// verdicts that decide whether each can be configured.
 	backupStorages []controller.ResolvedBackupStorage
+	// volumeSnapshot is the Instance's volume snapshot configuration with
+	// its verdict, nil when it sets none.
+	volumeSnapshot *controller.ResolvedVolumeSnapshot
 	podsObserved   bool
 	// version is the version bundle the provider was handed.
 	version string
+	// topology is the topology the Instance resolves to, empty when none
+	// does.
+	topology string
 	// restoring is true while a Restore of the Instance is in progress.
 	restoring bool
 	// recheck is how soon the Instance must be looked at again because
@@ -263,6 +302,24 @@ func (p *pass) wait(err error) {
 	p.lookAgainIn(controller.GetWaitDuration(err))
 }
 
+func (p *pass) stoppingFor(message string) {
+	p.transitioningFor(v1alpha1.ReasonStopping, message)
+}
+
+func (p *pass) transitioningFor(reason, message string) {
+	p.message = message
+	p.state.lastConverged = false
+	p.state.reason = reason
+	p.state.message = message
+	p.waiting = &summary.Cause{Reason: reason, Message: message}
+	p.check(
+		v1alpha1.ConditionStopped,
+		metav1.ConditionFalse,
+		reason,
+		message,
+	)
+}
+
 // referentsExist records that the Provider and the user Secret exist.
 // Whether their contents fit is checked later in the pass, so a verdict
 // about contents stands until then.
@@ -293,16 +350,19 @@ func (p *pass) flushDataSource(syncCtx *controller.Context) {
 }
 
 // reported records what the provider observes about the engine.
-func (p *pass) reported(ctx context.Context, status controller.Status) {
+func (p *pass) reported(ctx context.Context, status controller.Status, reason string) {
 	p.report = &status
 	p.message = status.Message
 	p.providerRan = true
 
 	st := p.state
 	st.lastConverged = status.Converged
+	st.reason = reason
 	st.message = status.Message
 	st.terminal = nil
-	st.desired = p.desiredReplicas(ctx, status.DesiredReplicas)
+	st.desired = p.desiredReplicas(ctx, status)
+	st.storage = p.storageSizes(ctx, status)
+	p.setStoppedCondition(status, reason)
 
 	for _, op := range status.Operations {
 		if !slices.Contains(summary.Operations(), op.Type) {
@@ -321,7 +381,7 @@ func (p *pass) reported(ctx context.Context, status controller.Status) {
 		return cmp.Compare(boolRank(b.Terminal), boolRank(a.Terminal))
 	})
 	lead := problems[0]
-	reason := reasonOr(lead.Reason, v1alpha1.ReasonEngineError)
+	problemReason := reasonOr(lead.Reason, v1alpha1.ReasonEngineError)
 	messages := make([]string, 0, len(problems))
 	for _, problem := range problems {
 		if problem.Message != "" {
@@ -329,24 +389,51 @@ func (p *pass) reported(ctx context.Context, status controller.Status) {
 		}
 	}
 	message := strings.Join(messages, "\n")
-	p.check(v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, reason, message)
+	p.check(v1alpha1.ConditionEngineHealthy, metav1.ConditionFalse, problemReason, message)
 	if lead.Terminal {
-		st.terminal = &summary.Cause{Reason: reason, Message: message}
+		st.terminal = &summary.Cause{Reason: problemReason, Message: message}
 	}
+}
+
+func (p *pass) setStoppedCondition(status controller.Status, reason string) {
+	if !p.in.StopRequested() && p.find(v1alpha1.ConditionStopped) == nil {
+		return
+	}
+
+	conditionReason := v1alpha1.ReasonRunning
+	conditionMessage := ""
+	conditionStatus := metav1.ConditionFalse
+	switch {
+	case status.Stopped:
+		conditionStatus = metav1.ConditionTrue
+		conditionReason = v1alpha1.ReasonRequested
+		conditionMessage = status.Message
+	case reason != "":
+		conditionReason = reason
+		conditionMessage = status.Message
+	}
+	p.check(v1alpha1.ConditionStopped, conditionStatus, conditionReason, conditionMessage)
 }
 
 // desiredReplicas returns the desired replicas the provider reported, by
 // component. A name that is not a key of spec.components, or a negative
 // count, which the API would reject with the whole status, is logged once
 // per generation and ignored.
-func (p *pass) desiredReplicas(ctx context.Context, reported []controller.ComponentReplicas) map[string]int32 {
+func (p *pass) desiredReplicas(ctx context.Context, status controller.Status) map[string]int32 {
 	st := p.state
+	if status.Stopped {
+		desired := make(map[string]int32, len(p.in.Spec.Components))
+		for component := range p.in.Spec.Components {
+			desired[component] = 0
+		}
+		return desired
+	}
 	var desired map[string]int32
-	for _, r := range reported {
+	for _, r := range status.DesiredReplicas {
 		_, known := p.in.Spec.Components[r.Component]
 		if known && r.Desired >= 0 {
 			if desired == nil {
-				desired = make(map[string]int32, len(reported))
+				desired = make(map[string]int32, len(status.DesiredReplicas))
 			}
 			desired[r.Component] = r.Desired
 
@@ -367,6 +454,39 @@ func (p *pass) desiredReplicas(ctx context.Context, reported []controller.Compon
 	}
 
 	return desired
+}
+
+// storageSizes returns the storage sizes the provider reported, by
+// component. A name that is not a key of spec.components, or a size that is
+// not positive, is logged once per generation and ignored.
+func (p *pass) storageSizes(ctx context.Context, status controller.Status) map[string]resource.Quantity {
+	st := p.state
+	var storage map[string]resource.Quantity
+	for _, r := range status.StorageSizes {
+		_, known := p.in.Spec.Components[r.Component]
+		if known && r.Size.Sign() > 0 {
+			if storage == nil {
+				storage = make(map[string]resource.Quantity, len(status.StorageSizes))
+			}
+			storage[r.Component] = r.Size.DeepCopy()
+
+			continue
+		}
+		if st.ignoredStorage.Has(r.Component) {
+			continue
+		}
+		if st.ignoredStorage == nil {
+			st.ignoredStorage = sets.New[string]()
+		}
+		st.ignoredStorage.Insert(r.Component)
+		if known {
+			log.FromContext(ctx).Info("Ignoring a storage size that is not positive", "component", r.Component, "size", r.Size.String())
+		} else {
+			log.FromContext(ctx).Info("Ignoring the storage size of a component the Instance does not have", "component", r.Component)
+		}
+	}
+
+	return storage
 }
 
 func boolRank(b bool) int {
@@ -555,22 +675,34 @@ func (r *ProviderReconciler) requeueAfter(key client.ObjectKey, after time.Durat
 // lists on a pass that did not get to ask the provider which components
 // there are. A crash loop starts and ends whether or not the provider can be
 // called. The desired replicas are what the provider last reported in this
-// generation.
+// generation, the storage sizes what it last reported, and the storage types
+// what the runtime recorded.
 func (r *ProviderReconciler) observeStoredPods(ctx context.Context, p *pass) {
 	if p.podsObserved || len(p.stored.Components) == 0 {
 		return
 	}
+	p.lookAgainIn(r.setPodStatus(
+		ctx, p.in, p.storedLabelledComponents(), p.state.desired, p.state.storage, p.recordedStorage(), p.now,
+	))
+	p.podsObserved = true
+}
+
+func (p *pass) storedLabelledComponents() []string {
 	labelled := make([]string, 0, len(p.stored.Components))
 	for _, c := range p.stored.Components {
 		// Until the provider is asked in this generation, which of the
 		// stored components it labelled is not known, so all are judged. One
-		// it did not label has no pods to judge, as a rule.
+		// it did not label has no pods to judge, as a rule. A component the
+		// status lists only for its recorded storage type never had its
+		// pods counted.
+		if c.Replicas == nil {
+			continue
+		}
 		if p.state.labelled == nil || p.state.labelled.Has(c.Name) {
 			labelled = append(labelled, c.Name)
 		}
 	}
-	p.lookAgainIn(r.setPodStatus(ctx, p.in, labelled, p.state.desired, p.now))
-	p.podsObserved = true
+	return labelled
 }
 
 // restoreInProgress reports whether a Restore of the Instance is running.
@@ -615,6 +747,7 @@ func (r *ProviderReconciler) summarize(p *pass) {
 		GenerationStart:   st.start,
 		HadConverged:      st.converged,
 		Converged:         st.lastConverged,
+		Reason:            st.reason,
 		Message:           cmp.Or(p.message, st.message),
 		Rejected:          p.rejected,
 		TerminalProblem:   st.terminal,
@@ -656,7 +789,12 @@ func (r *ProviderReconciler) writeStatus(ctx context.Context, p *pass) error {
 		return nil
 	}
 	if err := r.applyStatus(ctx, in); err != nil {
-		return err
+		if !apierrors.IsInvalid(err) {
+			return err
+		}
+		if err := r.applyStatusWithoutRejectedSources(ctx, p, err); err != nil {
+			return err
+		}
 	}
 	p.stored = *in.Status.DeepCopy()
 
@@ -685,6 +823,7 @@ func settleConditions(stored, conditions []metav1.Condition) {
 		summary.GatingChecks(),
 		[]string{
 			v1alpha1.ConditionConnectionDetailsReady,
+			v1alpha1.ConditionStopped,
 			v1alpha1.ConditionMonitoringConfigured,
 			v1alpha1.ConditionMonitoringReady,
 		},
@@ -714,6 +853,7 @@ func runtimeCondition(t string) bool {
 		v1alpha1.ConditionNeedsAttention,
 		v1alpha1.ConditionReferencesResolved,
 		v1alpha1.ConditionSynced,
+		v1alpha1.ConditionStopped,
 		v1alpha1.ConditionEngineHealthy,
 		v1alpha1.ConditionRestoring,
 		v1alpha1.ConditionUpgrading,
@@ -723,6 +863,7 @@ func runtimeCondition(t string) bool {
 		v1alpha1.ConditionConnectionDetailsReady,
 		v1alpha1.ConditionComponentVersionDeprecated,
 		v1alpha1.ConditionMaintenancePending,
+		v1alpha1.ConditionSpecOutdated,
 		v1alpha1.ConditionMonitoringConfigured,
 		v1alpha1.ConditionMonitoringReady,
 		v1alpha1.ConditionPodsScheduled,
@@ -738,12 +879,25 @@ func runtimeCondition(t string) bool {
 // precondition. A field the runtime stops setting is removed, while the
 // fields other writers apply, and the fields this binary's types do not
 // know, are left alone. in's resourceVersion is advanced to the written
-// one.
+// one. in's status.topology, and the storage types its status.components
+// record, are cleared when the written object does not have them: an
+// Instance CRD older than the fields drops them.
 func (r *ProviderReconciler) applyStatus(ctx context.Context, in *v1alpha1.Instance) error {
 	owner := contract.ProviderStatusFieldOwner(r.provider.Name())
 	if err := r.adoptLegacyStatusFields(ctx, in, owner); err != nil {
 		return err
 	}
+	return r.applyStatusAs(ctx, in, owner, false)
+}
+
+// probeStatus applies in's status as applyStatus does, as a dry run: nothing
+// is written, and in's status loses the fields the Instance CRD would drop.
+// in's resourceVersion is left as it is.
+func (r *ProviderReconciler) probeStatus(ctx context.Context, in *v1alpha1.Instance) error {
+	return r.applyStatusAs(ctx, in, contract.ProviderStatusFieldOwner(r.provider.Name()), true)
+}
+
+func (r *ProviderReconciler) applyStatusAs(ctx context.Context, in *v1alpha1.Instance, owner string, dryRun bool) error {
 	st := in.Status.DeepCopy()
 	st.Conditions = slices.DeleteFunc(st.Conditions, func(c metav1.Condition) bool { return !runtimeCondition(c.Type) })
 	status, err := runtime.DefaultUnstructuredConverter.ToUnstructured(st)
@@ -760,14 +914,22 @@ func (r *ProviderReconciler) applyStatus(ctx context.Context, in *v1alpha1.Insta
 		"metadata":   metadata,
 		"status":     status,
 	}}
-	if err := r.Status().Apply(ctx, client.ApplyConfigurationFromUnstructured(u),
-		client.FieldOwner(owner), client.ForceOwnership,
-	); err != nil {
+	opts := []client.SubResourceApplyOption{client.FieldOwner(owner), client.ForceOwnership}
+	if dryRun {
+		opts = append(opts, client.DryRunAll)
+	}
+	if err := r.Status().Apply(ctx, client.ApplyConfigurationFromUnstructured(u), opts...); err != nil {
 		return err
 	}
-	if rv := u.GetResourceVersion(); rv != "" {
+	if rv := u.GetResourceVersion(); rv != "" && !dryRun {
 		in.ResourceVersion = rv
 	}
+	if in.Status.Topology != nil {
+		if _, kept, _ := unstructured.NestedFieldNoCopy(u.Object, "status", "topology"); !kept {
+			in.Status.Topology = nil
+		}
+	}
+	dropUnkeptStorageRecords(in, u)
 	return nil
 }
 

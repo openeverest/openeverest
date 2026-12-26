@@ -123,12 +123,12 @@ func TestRBAC_BackupClass(t *testing.T) {
 				require.NoError(t, err)
 				next := mockBackupClasses()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListBackupClasses(ctx, tc.cluster, "")
 				require.NoError(t, err)
@@ -196,12 +196,12 @@ func TestRBAC_BackupClass(t *testing.T) {
 				require.NoError(t, err)
 				next := mockBackupClasses()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetBackupClass(ctx, tc.cluster, tc.name)
 				if tc.wantErr != nil {

@@ -55,8 +55,6 @@ var (
 )
 
 func init() {
-	rootCmd.AddCommand(installCmd)
-
 	// local command flags
 	installCmd.Flags().StringVar(&installCfg.Namespace, cli.FlagInstallSystemNamespace, "everest-system", "Namespace where OpenEverest system components will be installed")
 	_ = installCmd.Flags().MarkHidden(cli.FlagInstallSystemNamespace)

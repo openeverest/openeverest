@@ -36,12 +36,12 @@ export interface SidebarExtension {
   icon?: string;
 }
 
-/** An extra tab on the database instance detail page. */
+/** An extra tab on the instance detail page. */
 export interface ClusterDetailTabExtension {
   type: "clusterDetailTab";
   /** Tab label text. */
   label: string;
-  /** URL-safe slug used as the tab route segment (e.g. "query" → /databases/:ns/:name/query). */
+  /** URL-safe slug used as the tab route segment (e.g. "query" → /instances/:ns/:name/query). */
   path: string;
   /** The component rendered when the tab is active. Receives ClusterDetailTabProps. */
   component: ComponentType<ClusterDetailTabProps>;

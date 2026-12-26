@@ -40,6 +40,7 @@ type CreateOptions struct {
 	Namespace      string
 	Class          string
 	Storage        string
+	VolumeSnapshot bool
 	Name           string
 	DeletionPolicy string
 	Cluster        string
@@ -84,13 +85,21 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 		Name string `json:"name"`
 	}{Name: opts.Instance}
 	backup.Spec.ClassRef.Name = opts.Class
-	backup.Spec.StorageRef.Name = opts.Storage
+	if opts.Storage != "" {
+		backup.Spec.StorageRef = &struct {
+			Name string `json:"name"`
+		}{Name: opts.Storage}
+	}
+	if opts.VolumeSnapshot {
+		volumeSnapshot := make(map[string]any)
+		backup.Spec.VolumeSnapshot = &volumeSnapshot
+	}
 	if opts.DeletionPolicy != "" {
 		policy := client.BackupSpecDeletionPolicy(opts.DeletionPolicy)
 		backup.Spec.DeletionPolicy = &policy
 	}
 
-	resp, err := c.CreateBackupWithResponse(ctx, opts.Cluster, opts.Namespace, backup)
+	resp, err := c.CreateBackupWithResponse(ctx, opts.Cluster, opts.Namespace, nil, backup)
 	if err != nil {
 		return fmt.Errorf("create backup request failed: %w", err)
 	}

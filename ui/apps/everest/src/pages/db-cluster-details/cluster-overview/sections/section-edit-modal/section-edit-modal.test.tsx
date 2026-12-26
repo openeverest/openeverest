@@ -12,7 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { TestWrapper } from 'utils/test';
 import type {
   Component,
@@ -30,19 +37,46 @@ import { Messages } from 'components/ui-generator/api-providers/data-source-fiel
 import { Messages as ProvidersMessages } from 'components/ui-generator/api-providers/providers.messages';
 import SectionEditModal from './section-edit-modal';
 
-const { mutate, storageClasses } = vi.hoisted(() => {
+const { mutate, mutationOptions, storageClasses } = vi.hoisted(() => {
   const storageClassesResult: {
     data?: { metadata: { name: string }; provisioner: string }[];
   } = {};
-  return { mutate: vi.fn(), storageClasses: storageClassesResult };
+  return {
+    mutate: vi.fn(),
+    mutationOptions: {
+      current: undefined as
+        | {
+            onError?: (error: unknown) => void;
+            suppressForbiddenNotifications?: boolean;
+          }
+        | undefined,
+    },
+    storageClasses: storageClassesResult,
+  };
 });
 
 vi.mock('hooks/api/storage-classes/useStorageClasses', () => ({
   useStorageClassesList: () => storageClasses,
 }));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  isOperationReviewAvailable: () => true,
+  useOperationReview: () => ({
+    answerKind: 'scope',
+    scope: 'all',
+    isLoading: false,
+    isRevalidating: false,
+    isError: false,
+  }),
+}));
 
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
-  useUpdateDbInstanceWithConflictRetry: () => ({ mutate }),
+  useUpdateDbInstanceWithConflictRetry: (
+    _instance: unknown,
+    options: typeof mutationOptions.current
+  ) => {
+    mutationOptions.current = options;
+    return { mutate };
+  },
 }));
 
 const makeNumber = (
@@ -58,6 +92,56 @@ const makeNumber = (
   }) as Component;
 
 describe('SectionEditModal CEL validation', () => {
+  it('shows the structured 403 returned by the update mutation', async () => {
+    const sections: Record<string, Section> = {
+      resources: {
+        label: 'Resources',
+        components: {
+          replicas: makeNumber('spec.components.engine.replicas', 'Replicas'),
+        },
+      },
+    };
+    const instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: { components: { engine: { replicas: 3 } } },
+    } as unknown as Instance;
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="resources"
+          sections={sections}
+          instance={instance}
+          provider={{ spec: {} } as Provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    const error = new AxiosError('Forbidden', '403', undefined, undefined, {
+      data: {
+        reason: 'Forbidden',
+        causes: [
+          {
+            reason: 'MissingPermission',
+            field: 'spec.components.engine.replicas',
+            message: 'You cannot save replicas.',
+          },
+        ],
+      },
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    });
+    act(() => mutationOptions.current?.onError?.(error));
+
+    expect(await screen.findByText('You cannot save replicas.')).toBeVisible();
+    expect(mutationOptions.current?.suppressForbiddenNotifications).toBe(true);
+  });
+
   it('revalidates config servers CEL when number of nodes changes', async () => {
     const sections: Record<string, Section> = {
       resources: {
@@ -95,7 +179,7 @@ describe('SectionEditModal CEL validation', () => {
                   celExpr:
                     '!(spec.components.engine.replicas > 1 && spec.components.configServer.replicas == 1)',
                   message:
-                    'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1',
+                    'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1',
                 },
               ],
             }
@@ -142,7 +226,7 @@ describe('SectionEditModal CEL validation', () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1'
+          'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1'
         )
       ).toBeInTheDocument();
     });
@@ -153,7 +237,7 @@ describe('SectionEditModal CEL validation', () => {
     await waitFor(() => {
       expect(
         screen.queryByText(
-          'The number of configuration servers cannot be 1 if the number of database nodes is greater than 1'
+          'The number of configuration servers cannot be 1 if the number of data nodes is greater than 1'
         )
       ).not.toBeInTheDocument();
     });
@@ -253,6 +337,72 @@ describe('SectionEditModal CEL validation', () => {
           storage: { size: '10240Mi' },
         },
       },
+    });
+  });
+});
+
+describe('SectionEditModal of an instance that names no topology', () => {
+  it('writes quantities and badges the way the API takes them', async () => {
+    mutate.mockClear();
+    const { sections } = preprocessSchema({
+      replicaSet: {
+        sections: {
+          resources: {
+            label: 'Resources',
+            components: {
+              memory: {
+                uiType: FieldType.Quantity,
+                path: 'spec.components.engine.resources.limits.memory',
+                fieldParams: { label: 'Memory', unit: 'Gi' },
+              },
+              disk: {
+                uiType: FieldType.Number,
+                path: 'spec.components.engine.storage.size',
+                fieldParams: { label: 'Disk', badge: 'Gi', badgeToApi: true },
+              },
+            },
+          },
+        },
+      },
+    }).replicaSet;
+    const engine = (memory: string) => ({
+      resources: { limits: { memory } },
+      storage: { size: '10Gi' },
+    });
+    const instance: Instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        providerRef: { name: 'cnpg' },
+        components: { engine: engine('768Mi') },
+      },
+    };
+    const provider: Provider = { metadata: { name: 'cnpg' }, spec: {} };
+
+    render(
+      <TestWrapper>
+        <SectionEditModal
+          sectionKey="resources"
+          sections={sections}
+          instance={instance}
+          provider={provider}
+          namespace="ns"
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      </TestWrapper>
+    );
+
+    fireEvent.change(screen.getByLabelText('Memory'), {
+      target: { value: '1' },
+    });
+    const saveButton = screen.getByTestId('form-dialog-save');
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    fireEvent.click(saveButton);
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].spec).toEqual({
+      providerRef: { name: 'cnpg' },
+      components: { engine: engine('1Gi') },
     });
   });
 });
@@ -371,6 +521,102 @@ describe('SectionEditModal map field', () => {
     });
   });
 });
+
+describe.each<[string, Component, string]>([
+  [
+    'map',
+    {
+      uiType: FieldType.Map,
+      path: 'spec.labels',
+      fieldParams: { label: 'Labels' },
+      itemTemplate: keyValueRow(),
+    },
+    'Key 1',
+  ],
+  [
+    'list',
+    {
+      uiType: FieldType.List,
+      path: 'spec.args',
+      fieldParams: { label: 'Arguments' },
+      itemTemplate: { uiType: FieldType.Text },
+    },
+    'Value 1',
+  ],
+])(
+  'SectionEditModal with a %s the instance holds no value for',
+  (_, field, input) => {
+    const { sections } = preprocessSchema({
+      replicaSet: {
+        sections: { advanced: { label: 'Advanced', components: { field } } },
+      },
+    }).replicaSet;
+    const instance: Instance = {
+      metadata: { name: 'test-db', namespace: 'ns' },
+      spec: {
+        providerRef: { name: 'psmdb' },
+        topology: { type: 'replicaSet' },
+      },
+    };
+    const provider: Provider = { metadata: { name: 'psmdb' }, spec: {} };
+
+    const renderModal = () => {
+      const onClose = vi.fn();
+      render(
+        <TestWrapper>
+          <SectionEditModal
+            sectionKey="advanced"
+            sections={sections}
+            instance={instance}
+            provider={provider}
+            namespace="ns"
+            onClose={onClose}
+            onSuccess={vi.fn()}
+          />
+        </TestWrapper>
+      );
+      return onClose;
+    };
+
+    // A click outside closes the dialog only while the form is unchanged.
+    const clickOutside = () => {
+      const outside = document.querySelector('.MuiDialog-container');
+      if (!outside) throw new Error('The dialog is not open');
+      fireEvent.mouseDown(outside);
+      fireEvent.click(outside);
+    };
+
+    it('opens unchanged with its empty row, and saves the instance as it is', async () => {
+      mutate.mockClear();
+      const onClose = renderModal();
+
+      expect(screen.getByRole('textbox', { name: input })).toHaveValue('');
+
+      const saveButton = screen.getByTestId('form-dialog-save');
+      await waitFor(() => expect(saveButton).toBeEnabled());
+      fireEvent.click(saveButton);
+      await waitFor(() => expect(mutate).toHaveBeenCalled());
+      expect(mutate.mock.calls[0][0].spec).toEqual(instance.spec);
+
+      clickOutside();
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it('counts as changed once the user types in the row', async () => {
+      const onClose = renderModal();
+
+      fireEvent.change(screen.getByRole('textbox', { name: input }), {
+        target: { value: 'team' },
+      });
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: input })).toHaveValue('team')
+      );
+
+      clickOutside();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  }
+);
 
 describe('SectionEditModal dataSource field disabled on edit', () => {
   const { sections } = preprocessSchema({

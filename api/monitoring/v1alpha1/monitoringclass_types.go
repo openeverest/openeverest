@@ -120,6 +120,14 @@ type ExtensionManagedFulfilment struct {
 	// be eligible for this class.
 	// +optional
 	Requires SourceRequirements `json:"requires,omitzero"`
+	// Signals lists the source signals this class consumes when a provider
+	// publishes them, in addition to those Requires names. When omitted,
+	// the signals are those Requires names. Put a signal in Requires
+	// instead only when the class cannot work without every eligible
+	// provider publishing it: a class that merely can use logs lists them
+	// here, or it drops every provider without logs.
+	// +optional
+	Signals *SourceSignals `json:"signals,omitempty"`
 	// PodMetadata lets the class controller request annotations on the
 	// pods of bound Instances (status.podMetadata of its bindings), for
 	// backends whose agents discover databases through pod annotations. The
@@ -128,6 +136,44 @@ type ExtensionManagedFulfilment struct {
 	// eligible.
 	// +optional
 	PodMetadata *PodMetadataPolicy `json:"podMetadata,omitempty"`
+}
+
+// SourceSignals lists monitoring data an ExtensionManaged class consumes.
+type SourceSignals struct {
+	// Metrics consumes OpenMetrics endpoints.
+	// +optional
+	Metrics *MetricsSignal `json:"metrics,omitempty"`
+	// Logs consumes container log streams.
+	// +optional
+	Logs *LogsSignal `json:"logs,omitempty"`
+}
+
+// MetricsSignal configures how a class consumes OpenMetrics endpoints. It
+// has no options yet.
+type MetricsSignal struct{}
+
+// LogsSignal configures how a class consumes log streams. It has no options
+// yet.
+type LogsSignal struct{}
+
+// EffectiveSignals returns the signals the class consumes: those it declares
+// plus those Requires names, so a class without Signals consumes what it
+// requires and one that requires a signal never leaves it out.
+func (f *ExtensionManagedFulfilment) EffectiveSignals() SourceSignals {
+	if f == nil {
+		return SourceSignals{}
+	}
+	signals := SourceSignals{}
+	if f.Signals != nil {
+		signals = *f.Signals
+	}
+	if f.Requires.Metrics && signals.Metrics == nil {
+		signals.Metrics = &MetricsSignal{}
+	}
+	if f.Requires.Logs && signals.Logs == nil {
+		signals.Logs = &LogsSignal{}
+	}
+	return signals
 }
 
 // PodMetadataPolicy bounds what a class controller may put on database pods.
@@ -169,6 +215,10 @@ type SourceRequirements struct {
 	// connections from monitoring agents (connection: Supported).
 	// +optional
 	Connection bool `json:"connection,omitempty"`
+	// Logs requires the component to publish log streams
+	// (logs.source: Native or Sidecar).
+	// +optional
+	Logs bool `json:"logs,omitempty"`
 	// Kinds, when set, makes only the components whose type's kind
 	// (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
 	// means any kind.

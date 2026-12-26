@@ -14,14 +14,27 @@
 
 import { renderHook } from '@testing-library/react';
 import { BackupClass } from 'shared-types/backups.types';
-import { RBACResource } from 'utils/rbac';
-import { useImportAvailability } from './useImportAvailability';
+import type { OperationReviewRequest } from 'api/self-access-reviews';
+import type { OperationReview } from 'hooks/api/self-access-reviews';
+import {
+  decisionReview,
+  failedReview,
+  loadingReview,
+  scopeReview,
+} from 'hooks/api/self-access-reviews/__mocks__/operation-review.fixtures';
+import {
+  useImportAvailability,
+  useImportNamespaces,
+} from './useImportAvailability';
 
-interface NamespacePermissions {
-  canCreate: string[];
-  canRead: string[];
-  isLoading: boolean;
-  isPermissionsLoading: boolean;
+interface NamespacePolicy {
+  canCreateImport: boolean;
+  canReadImports: boolean;
+  canReadBackups: boolean;
+  canCreateInstance: boolean;
+  canCreateRestore: boolean;
+  isLoading?: boolean;
+  isRevalidating?: boolean;
 }
 
 const IMPORT_CLASS: BackupClass = {
@@ -33,119 +46,252 @@ const IMPORT_CLASS: BackupClass = {
   },
 };
 
+const fullPolicy = (): NamespacePolicy => ({
+  canCreateImport: true,
+  canReadImports: true,
+  canReadBackups: true,
+  canCreateInstance: true,
+  canCreateRestore: true,
+});
+
 const mocks = vi.hoisted(() => {
-  const state: {
-    permissions: Partial<Record<string, unknown>>;
-    classes: { data: unknown[]; isLoading: boolean };
-  } = { permissions: {}, classes: { data: [], isLoading: false } };
-  return state;
+  const namespaces: {
+    data: string[];
+    isLoading: boolean;
+    isError: boolean;
+  } = { data: [], isLoading: false, isError: false };
+  const policies: Record<string, NamespacePolicy> = {};
+  const classes: { data: BackupClass[]; isLoading: boolean } = {
+    data: [],
+    isLoading: false,
+  };
+  return {
+    namespaces,
+    policies,
+    requests: vi.fn<(requests: OperationReviewRequest[]) => void>(),
+    classes,
+  };
 });
 
 vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
+vi.mock('hooks/api/namespaces', () => ({
+  useNamespaces: () => mocks.namespaces,
+}));
 vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
   useImportBackupClasses: () => mocks.classes,
 }));
-vi.mock('hooks/rbac', () => ({
-  useNamespacePermissionsForResource: (resource: RBACResource) =>
-    mocks.permissions[resource],
-}));
+// The lists and the creates leave a name unbound, so the server answers them
+// with a scope; createBackupImport binds its whole object, so with a decision.
+const reviewFor = (request: OperationReviewRequest): OperationReview => {
+  const namespace =
+    request.params && 'namespace' in request.params
+      ? (request.params.namespace ?? '')
+      : '';
+  const policy = mocks.policies[namespace];
+  if (!policy) {
+    return failedReview();
+  }
+  if (policy.isLoading) {
+    return loadingReview();
+  }
+  const scope = (granted: boolean) => scopeReview(granted ? 'some' : 'none');
+  const review = (() => {
+    switch (request.operation) {
+      case 'createBackupImport':
+        return decisionReview(policy.canCreateImport ? 'allowed' : 'denied');
+      case 'listBackupImports':
+        return scope(policy.canReadImports);
+      case 'listBackups':
+        return scope(policy.canReadBackups);
+      case 'createInstance':
+        return scope(policy.canCreateInstance);
+      case 'createRestore':
+        return scope(policy.canCreateRestore);
+      default:
+        throw new Error(`Unexpected operation review: ${request.operation}`);
+    }
+  })();
+  return policy.isRevalidating ? { ...review, isRevalidating: true } : review;
+};
 
-const resolved = (
-  canCreate: string[],
-  canRead: string[] = []
-): NamespacePermissions => ({
-  canCreate,
-  canRead,
-  isLoading: false,
-  isPermissionsLoading: false,
-});
+vi.mock(
+  'hooks/api/self-access-reviews/useOperationReview',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('hooks/api/self-access-reviews/useOperationReview')
+    >()),
+    useOperationReviews: (requests: OperationReviewRequest[]) => {
+      mocks.requests(requests);
+      return requests.map(reviewFor);
+    },
+  })
+);
 
-const setUp = ({
-  imports,
-  instances,
-  backups = resolved([], ['ns-a', 'ns-b']),
-  restores = resolved(['ns-a', 'ns-b']),
-  classes = { data: [IMPORT_CLASS], isLoading: false },
+const configure = ({
+  policies,
+  classes = [IMPORT_CLASS],
+  classesLoading = false,
+  namespacesLoading = false,
+  namespacesError = false,
 }: {
-  imports: NamespacePermissions;
-  instances: NamespacePermissions;
-  backups?: NamespacePermissions;
-  restores?: NamespacePermissions;
-  classes?: { data: BackupClass[]; isLoading: boolean };
+  policies: Record<string, NamespacePolicy>;
+  classes?: BackupClass[];
+  classesLoading?: boolean;
+  namespacesLoading?: boolean;
+  namespacesError?: boolean;
 }) => {
-  mocks.permissions = {
-    'backup-imports': imports,
-    instances,
-    backups,
-    restores,
+  mocks.namespaces = {
+    data: Object.keys(policies),
+    isLoading: namespacesLoading,
+    isError: namespacesError,
   };
-  mocks.classes = classes;
-  return renderHook(useImportAvailability).result.current;
+  mocks.policies = policies;
+  mocks.classes = { data: classes, isLoading: classesLoading };
+  mocks.requests.mockReset();
 };
 
 describe('useImportAvailability', () => {
-  it('allows import only where the user can scan, follow the scan and create the instance', () => {
-    const forbidden = setUp({
-      imports: resolved(['ns-a', 'ns-b'], ['ns-a']),
-      instances: resolved(['ns-b']),
+  it('offers only namespaces with the complete scan-to-instance flow', () => {
+    configure({
+      policies: {
+        'ns-a': fullPolicy(),
+        'ns-b': { ...fullPolicy(), canReadBackups: false },
+      },
     });
-    const allowed = setUp({
-      imports: resolved(['ns-a', 'ns-b'], ['ns-a', 'ns-b']),
-      instances: resolved(['ns-b']),
-    });
+    const namespaceResult = renderHook(useImportNamespaces).result.current;
+    const availabilityResult = renderHook(useImportAvailability).result.current;
 
-    expect(forbidden).toEqual({ canImport: false, isLoading: false });
-    expect(allowed).toEqual({ canImport: true, isLoading: false });
+    expect(availabilityResult).toEqual({
+      canImport: true,
+      isLoading: false,
+      isError: false,
+    });
+    expect(namespaceResult).toEqual({
+      namespaces: ['ns-a'],
+      isLoading: false,
+      isError: false,
+    });
+    expect(mocks.requests.mock.calls[0][0]).toEqual(
+      expect.arrayContaining([
+        {
+          operation: 'createBackupImport',
+          params: { cluster: 'main', namespace: 'ns-a' },
+        },
+        {
+          operation: 'createRestore',
+          params: { cluster: 'main', namespace: 'ns-b' },
+        },
+      ])
+    );
   });
 
-  it('needs to read the found backups and create a restore in the namespace', () => {
-    const scanAndCreate = {
-      imports: resolved(['ns-a'], ['ns-a']),
-      instances: resolved(['ns-a']),
-    };
+  const requiredPolicies: Array<
+    [
+      string,
+      (
+        | 'canCreateImport'
+        | 'canReadImports'
+        | 'canReadBackups'
+        | 'canCreateInstance'
+        | 'canCreateRestore'
+      ),
+    ]
+  > = [
+    ['create an import', 'canCreateImport'],
+    ['read an import', 'canReadImports'],
+    ['read found backups', 'canReadBackups'],
+    ['create an instance', 'canCreateInstance'],
+    ['create a restore', 'canCreateRestore'],
+  ];
 
-    expect(
-      setUp({ ...scanAndCreate, backups: resolved([], ['ns-b']) })
-    ).toEqual({ canImport: false, isLoading: false });
-    expect(setUp({ ...scanAndCreate, restores: resolved(['ns-b']) })).toEqual({
+  it.each(requiredPolicies)('requires permission to %s', (_, field) => {
+    const policy = fullPolicy();
+    policy[field] = false;
+    configure({ policies: { 'ns-a': policy } });
+
+    expect(renderHook(useImportAvailability).result.current).toEqual({
       canImport: false,
       isLoading: false,
+      isError: false,
     });
   });
 
-  it('needs a backup class that supports import', () => {
-    expect(
-      setUp({
-        imports: resolved(['ns-a'], ['ns-a']),
-        instances: resolved(['ns-a']),
-        classes: { data: [], isLoading: false },
-      })
-    ).toEqual({ canImport: false, isLoading: false });
+  it('needs an import-capable backup class', () => {
+    configure({
+      policies: { 'ns-a': fullPolicy() },
+      classes: [],
+    });
+
+    expect(renderHook(useImportAvailability).result.current).toEqual({
+      canImport: false,
+      isLoading: false,
+      isError: false,
+    });
   });
 
-  it('is loading until permissions and classes are known', () => {
-    expect(
-      setUp({
-        imports: { ...resolved([]), isPermissionsLoading: true },
-        instances: resolved([]),
-      }).isLoading
-    ).toBe(true);
-    expect(
-      setUp({
-        imports: resolved(['ns-a'], ['ns-a']),
-        instances: resolved(['ns-a']),
-        classes: { data: [], isLoading: true },
-      }).isLoading
-    ).toBe(true);
+  it('is loading while namespaces, reviews or needed classes load', () => {
+    configure({
+      policies: { 'ns-a': fullPolicy() },
+      namespacesLoading: true,
+    });
+    expect(renderHook(useImportAvailability).result.current.isLoading).toBe(
+      true
+    );
+
+    configure({
+      policies: { 'ns-a': { ...fullPolicy(), isLoading: true } },
+    });
+    expect(renderHook(useImportAvailability).result.current.isLoading).toBe(
+      true
+    );
+
+    configure({
+      policies: { 'ns-a': fullPolicy() },
+      classes: [],
+      classesLoading: true,
+    });
+    expect(renderHook(useImportAvailability).result.current.isLoading).toBe(
+      true
+    );
   });
 
-  it("doesn't wait for classes when there is no namespace to import into", () => {
-    expect(
-      setUp({
-        imports: resolved([]),
-        instances: resolved(['ns-a']),
-        classes: { data: [], isLoading: true },
-      })
-    ).toEqual({ canImport: false, isLoading: false });
+  it('keeps offering import while its reviews revalidate', () => {
+    configure({
+      policies: { 'ns-a': { ...fullPolicy(), isRevalidating: true } },
+    });
+
+    expect(renderHook(useImportAvailability).result.current).toEqual({
+      canImport: true,
+      isLoading: false,
+      isError: false,
+    });
+  });
+
+  it("doesn't wait for classes when no namespace is available", () => {
+    configure({
+      policies: {
+        'ns-a': { ...fullPolicy(), canCreateImport: false },
+      },
+      classes: [],
+      classesLoading: true,
+    });
+
+    expect(renderHook(useImportAvailability).result.current).toEqual({
+      canImport: false,
+      isLoading: false,
+      isError: false,
+    });
+  });
+
+  it('reports review failures without turning them into denial', () => {
+    mocks.namespaces = { data: ['ns-a'], isLoading: false, isError: false };
+    mocks.policies = {};
+    mocks.classes = { data: [IMPORT_CLASS], isLoading: false };
+
+    expect(renderHook(useImportNamespaces).result.current).toEqual({
+      namespaces: [],
+      isLoading: false,
+      isError: true,
+    });
   });
 });

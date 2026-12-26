@@ -24,9 +24,9 @@ const (
 	// of the latest release while the contract is the one it was cut with,
 	// or the development value that follows that release once the
 	// contract has changed since.
-	Version = "2.0.0-alpha.1.next"
+	Version = "2.0.0-alpha.2.next"
 
 	// MinVersion is the oldest contract version this core serves.
 	// Extensions stamped with an older one are ExtensionTooOld.
-	MinVersion = "2.0.0-alpha.1"
+	MinVersion = "2.0.0-alpha.2"
 )

@@ -41,8 +41,6 @@ var (
 )
 
 func init() {
-	rootCmd.AddCommand(uninstallCmd)
-
 	// local command flags
 	uninstallCmd.Flags().BoolVarP(&uninstallCfg.AssumeYes, cli.FlagYes, "y", false, "Assume yes to all questions")
 	uninstallCmd.Flags().BoolVar(&uninstallCfg.AssumeYes, "assume-yes", false, "Deprecated: use --yes instead")

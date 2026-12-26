@@ -1,0 +1,20 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: BackupStorage
+metadata:
+  creationTimestamp: "2026-12-01T11:15:09Z"
+  generation: 1
+  name: ceph
+  namespace: everest
+  resourceVersion: "2733"
+  uid: 9a1b3c5d-7e9f-4a2b-8c4d-6e8f0a2b4c6d
+spec:
+  bucket: everest
+  credentialsSecretName: ceph-credentials
+  endpointURL: https://rgw.storage.example.com
+  forcePathStyle: true
+  region: default
+  type: s3
+  verifyTLS: false
+status:
+  inUse: false
+  lastObservedGeneration: 1

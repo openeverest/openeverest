@@ -241,7 +241,7 @@ func preflightInstance(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance) []U
 				Namespace:    in.Namespace,
 				Reason:       UpgradeReasonVersionRemoved,
 				Message: fmt.Sprintf(
-					"version %q used by this Instance is not present in the target provider; upgrade this database to a supported version before upgrading the provider",
+					"version %q used by this Instance is not present in the target provider; upgrade this instance to a supported version before upgrading the provider",
 					bundleName),
 			})
 		}
@@ -299,7 +299,7 @@ func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, co
 		issue.Severity = UpgradeError
 		issue.Reason = UpgradeReasonVersionRemoved
 		issue.Message = fmt.Sprintf(
-			"%s %s is not present in the target provider catalog; upgrade this database to a supported version before upgrading the provider",
+			"%s %s is not present in the target provider catalog; upgrade this instance to a supported version before upgrading the provider",
 			comp.Type, effective)
 		return issue
 	}
@@ -308,7 +308,7 @@ func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, co
 		issue.Severity = UpgradeError
 		issue.Reason = UpgradeReasonVersionRemoved
 		issue.Message = fmt.Sprintf(
-			"%s %s is removed in provider %s; upgrade this database to a supported version before upgrading the provider",
+			"%s %s is removed in provider %s; upgrade this instance to a supported version before upgrading the provider",
 			comp.Type, effective, entry.RemovedInVersion)
 		return issue
 	}
@@ -318,7 +318,7 @@ func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, co
 		issue.Reason = UpgradeReasonVersionDeprecated
 		if entry.RemovedInVersion != "" {
 			issue.Message = fmt.Sprintf(
-				"%s %s is deprecated and is removed in provider %s; upgrade this database to a supported version before that provider upgrade",
+				"%s %s is deprecated and is removed in provider %s; upgrade this instance to a supported version before that provider upgrade",
 				comp.Type, effective, entry.RemovedInVersion)
 		} else {
 			issue.Message = fmt.Sprintf(

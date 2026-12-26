@@ -27,16 +27,20 @@ p, role:dev, plugins, use, */sql-explorer
 
 # Fine-grained: one instance, credentials included
 p, alice, clusters, read, prod
+p, alice, namespaces, read, prod/default
 p, alice, instances, read, prod/default/my-db
 p, alice, instances, read-connection, prod/default/my-db
 
 # Preset-only deployer: may materialize vetted presets
 p, role:deployer, clusters, read, *
+p, role:deployer, namespaces, read, */*
 p, role:deployer, instance-presets, read, */*/*
 p, role:deployer, instances, read, */*/*
 p, role:deployer, instances, create-from-preset, */*/*
 
 # Prefix and suffix globs within one segment
+p, role:teams, namespaces, read, prod/team-*
+p, role:teams, namespaces, read, *-staging/*
 p, role:teams, instances, read, prod/team-*/*
 p, role:teams, instances, read, *-staging/*/*-db
 

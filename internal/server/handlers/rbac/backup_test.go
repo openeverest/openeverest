@@ -237,12 +237,12 @@ func TestRBAC_Backup(t *testing.T) {
 					backupList.DeepCopy(), nil,
 				)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.ListBackups(ctx, tc.cluster, "ns1", nil)
 				require.NoError(t, err)
@@ -363,12 +363,12 @@ func TestRBAC_Backup(t *testing.T) {
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetBackup(ctx, tc.cluster, "ns1", tc.backup.Name)
 				if tc.wantErr != nil {
@@ -475,6 +475,21 @@ func TestRBAC_Backup(t *testing.T) {
 				),
 			},
 			{
+				// A volume snapshot writes to no storage.
+				desc:    "a backup without a storage needs no storage read",
+				cluster: "prod",
+				backup: func() *backupv1alpha1.Backup {
+					b := instanceBackupFixture()
+					b.Spec.StorageRef.Name = ""
+					return b
+				}(),
+				policy: newPolicy(
+					"p, role:test, backups, create, prod/ns1/instance-1",
+					"p, role:test, backup-classes, read, prod/pbm",
+					"g, bob, role:test",
+				),
+			},
+			{
 				desc:    "cannot read the target storage",
 				cluster: "prod",
 				backup:  instanceBackupFixture(),
@@ -526,12 +541,12 @@ func TestRBAC_Backup(t *testing.T) {
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.CreateBackup(ctx, tc.cluster, tc.backup)
 				if tc.wantErr != nil {
@@ -620,12 +635,12 @@ func TestRBAC_Backup(t *testing.T) {
 				require.NoError(t, err)
 				next := mockBackups(tc.backup)
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				err = h.DeleteBackup(ctx, tc.cluster, "ns1", tc.backup.Name, nil)
 				if tc.wantErr != nil {
@@ -652,7 +667,7 @@ func TestRBAC_Backup(t *testing.T) {
 		ctx := context.WithValue(context.Background(), common.UserCtxKey, rbac.User{Subject: "bob"}) //nolint:staticcheck
 		enf, err := rbac.NewAuthorizer(ctx, newConfigMapMock(newPolicy("g, bob, role:admin")), zap.NewNop().Sugar())
 		require.NoError(t, err)
-		h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+		h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 
 		_, err = h.GetBackup(ctx, "prod", "ns1", "backup-1")
 		require.ErrorIs(t, err, ErrInsufficientPermissions)

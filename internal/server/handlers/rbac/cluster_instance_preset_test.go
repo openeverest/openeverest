@@ -135,12 +135,12 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 				require.NoError(t, err)
 				next := mockClusterInstancePresets()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				list, err := h.ListClusterInstancePresets(ctx, tc.cluster, "")
 				require.NoError(t, err)
@@ -227,12 +227,12 @@ func TestRBAC_ClusterInstancePreset(t *testing.T) {
 				require.NoError(t, err)
 				next := mockClusterInstancePresets()
 
-				h := &rbacHandler{
+				h := replay(t, &rbacHandler{
 					next:       next,
 					log:        zap.NewNop().Sugar(),
 					authorizer: enf,
 					userGetter: testUserGetter,
-				}
+				})
 
 				result, err := h.GetClusterInstancePreset(ctx, tc.cluster, tc.name)
 				if tc.wantErr != nil {

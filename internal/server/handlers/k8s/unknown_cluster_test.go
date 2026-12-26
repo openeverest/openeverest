@@ -38,11 +38,15 @@ import (
 //
 //nolint:gochecknoglobals // immutable lookup table
 var withoutCluster = map[string]bool{
-	"SetNext":            true,
-	"ListClusters":       true,
-	"GetCluster":         true,
-	"GetUserPermissions": true,
-	"GetSettings":        true,
+	"SetNext":      true,
+	"ListClusters": true,
+	"GetCluster":   true,
+	"GetSettings":  true,
+	"GetWhoAmI":    true,
+	// The revision is answered from the policy, never from a cluster.
+	"GetAuthorizationRevision": true,
+	// Reviews name clusters in their items, answered in place.
+	"CreateSelfAccessReview": true,
 }
 
 // TestUnknownClusterIsNotFound calls every method of the handler that takes a

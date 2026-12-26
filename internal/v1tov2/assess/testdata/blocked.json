@@ -1,0 +1,669 @@
+{
+  "blocked": true,
+  "findings": [
+    {
+      "code": "DatabaseOutsideDBNamespaces",
+      "severity": "blocker",
+      "message": "Namespace b-team has DatabaseClusters but isn't a DB namespace: it doesn't have the label app.kubernetes.io/managed-by=everest. The tool upgrades only the databases of the DB namespaces, and removing v1 would remove these: orders (pxc).",
+      "remedy": "v1 manages these databases if its operator's DB_NAMESPACES lists b-team. Make b-team a DB namespace, so that the tool upgrades them with the others: kubectl label namespace b-team app.kubernetes.io/managed-by=everest, then run assess again."
+    },
+    {
+      "code": "UnusedAzureBackupStorage",
+      "severity": "warning",
+      "message": "BackupStorage everest/old-azure is Azure Blob Storage, which v2 doesn't support. No database uses it, so it isn't carried over to v2.",
+      "remedy": "Nothing to do. To keep backups in v2, use S3 storage there."
+    }
+  ],
+  "engines": [
+    {
+      "engine": "postgresql",
+      "operatorVersions": [
+        "3.1.0"
+      ],
+      "provider": {
+        "name": "provider-percona-postgresql",
+        "version": "0.8.0"
+      },
+      "findings": [],
+      "blocked": false
+    },
+    {
+      "engine": "psmdb",
+      "operatorVersions": [
+        "1.23.1"
+      ],
+      "provider": {
+        "name": "provider-percona-server-mongodb",
+        "version": "0.7.0"
+      },
+      "findings": [],
+      "blocked": false
+    },
+    {
+      "engine": "pxc",
+      "operatorVersions": [
+        "1.19.0",
+        "1.20.0"
+      ],
+      "findings": [
+        {
+          "code": "OperatorVersionsDiffer",
+          "severity": "blocker",
+          "message": "percona-xtradb-cluster-operator runs different minor versions in the DB namespaces: 1.19.0 in a-team, 1.20.0 in everest. v2 runs one operator per engine for the whole cluster.",
+          "remedy": "In v1, upgrade the operator in the namespaces that are behind, so that each DB namespace with databases of the engine runs the same minor version, then run assess again."
+        },
+        {
+          "code": "NoProviderRelease",
+          "severity": "blocker",
+          "message": "No release of provider-percona-xtradb-cluster can take over the pxc databases. 0.6.0: bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team. 0.5.1 to 0.1.0 (8 releases): does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79); older than 0.6.0, the first release adoption works with.",
+          "remedy": "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0. Then run assess again."
+        }
+      ],
+      "blocked": true
+    }
+  ],
+  "databases": [
+    {
+      "namespace": "a-team",
+      "name": "mig-pxc",
+      "engine": "pxc",
+      "engineVersion": "8.4.8-8.1",
+      "crVersion": "1.20.0",
+      "status": "ready",
+      "findings": [],
+      "blocked": true
+    },
+    {
+      "namespace": "everest",
+      "name": "mig-pg",
+      "engine": "postgresql",
+      "engineVersion": "17.11.1-3",
+      "crVersion": "3.1.0",
+      "status": "ready",
+      "provider": {
+        "name": "provider-percona-postgresql",
+        "version": "0.8.0"
+      },
+      "findings": [
+        {
+          "code": "DataImportInProgress",
+          "severity": "blocker",
+          "message": "DataImportJob mig-pg-import-2 is in progress (Running).",
+          "remedy": "Wait until v1 is done with it, then run assess again. If it seems stuck, look into it in v1, from its status and the operator's logs."
+        }
+      ],
+      "blocked": true
+    },
+    {
+      "namespace": "everest",
+      "name": "mig-psmdb",
+      "engine": "psmdb",
+      "engineVersion": "7.0.43-23",
+      "crVersion": "1.23.1",
+      "status": "paused",
+      "provider": {
+        "name": "provider-percona-server-mongodb",
+        "version": "0.7.0"
+      },
+      "findings": [
+        {
+          "code": "Paused",
+          "severity": "blocker",
+          "message": "The database is paused.",
+          "remedy": "Resume it in v1 and wait until it is ready, then run assess again."
+        },
+        {
+          "code": "ResourcesBelowProviderMinimum",
+          "severity": "blocker",
+          "message": "provider-percona-server-mongodb 0.7.0 admits an engine with a CPU limit of at least 600m, a memory limit of at least 512M and a storage size of at least 1G; the database has a CPU limit of 500m.",
+          "remedy": "In v1, raise its CPU limit to at least 600m. Then run assess again."
+        }
+      ],
+      "blocked": true
+    },
+    {
+      "namespace": "everest",
+      "name": "mig-pxc",
+      "engine": "pxc",
+      "engineVersion": "8.4.8-8.1",
+      "crVersion": "1.20.0",
+      "status": "ready",
+      "findings": [
+        {
+          "code": "AzureBackupStorage",
+          "severity": "blocker",
+          "message": "The database writes to BackupStorage mig-azure, which is Azure Blob Storage, with its backup schedule daily. v2 doesn't support Azure Blob Storage.",
+          "remedy": "In v1, point the backup schedules and point-in-time recovery that write to it at S3 storage, or remove those schedules and turn point-in-time recovery off, then run assess again."
+        },
+        {
+          "code": "AzureBackups",
+          "severity": "warning",
+          "message": "1 backup of the database (mig-pxc-backup) is kept in BackupStorage mig-azure, which is Azure Blob Storage. v2 won't list it or restore from it. Its data stays in the Azure container mig-backups: the upgrade doesn't touch it.",
+          "remedy": "To have a backup that v2 can restore, take a new backup of the database to S3 storage in v1 before upgrading."
+        },
+        {
+          "code": "PMMVersionUnknown",
+          "severity": "warning",
+          "message": "The database is monitored with MonitoringConfig mig-pmm, of PMM server https://pmm.example.com, but v1 didn't record the version of the PMM server, and the database's PMM client doesn't tell whether it is PMM 3: Secret everest-secrets-mig-pxc, of the client's credentials, doesn't exist.",
+          "remedy": "Make sure that the PMM server is PMM 3, which v2 requires, and that v1 can reach it."
+        }
+      ],
+      "blocked": true
+    }
+  ],
+  "providers": {
+    "index": {
+      "source": "../providers/testdata/index.json",
+      "generatedAt": "2026-12-19T05:44:50Z"
+    },
+    "contract": {
+      "min": "2.0.0-alpha.2",
+      "current": "2.0.0-alpha.2"
+    },
+    "selections": [
+      {
+        "extension": "pxc",
+        "name": "provider-percona-xtradb-cluster",
+        "entry": "percona-xtradb-cluster",
+        "floor": {
+          "version": "0.6.0",
+          "note": "the first release that keeps an existing cluster's crVersion, proxy resources and ProxySQL storage"
+        },
+        "reason": "no release meets every rule",
+        "candidates": [
+          {
+            "version": "0.6.0",
+            "contractVersion": "2.0.0-alpha.2",
+            "operatorVersion": "1.20.0",
+            "rejections": [
+              {
+                "rule": "OperatorVersion",
+                "reason": "bundles the PXC operator 1.20.0, but v1 runs 1.19.0 in namespace a-team"
+              }
+            ]
+          },
+          {
+            "version": "0.5.1",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.5.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.4.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.3.2",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.3.1",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.3.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.2.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          },
+          {
+            "version": "0.1.0",
+            "rejections": [
+              {
+                "rule": "ContractWindow",
+                "reason": "does not declare the OpenEverest it was built for: it predates contract stamping (https://github.com/openeverest/provider-percona-xtradb-cluster/pull/79)"
+              },
+              {
+                "rule": "AdoptionFloor",
+                "reason": "older than 0.6.0, the first release adoption works with"
+              }
+            ]
+          }
+        ],
+        "basis": "0.6.0",
+        "advice": [
+          "In OpenEverest v1, upgrade the operators of namespace a-team (Upgrade Operators, in the namespace's settings) until the PXC operator is at 1.20.0; provider-percona-xtradb-cluster 0.6.0 bundles 1.20.0."
+        ]
+      },
+      {
+        "extension": "psmdb",
+        "name": "provider-percona-server-mongodb",
+        "entry": "percona-server-mongodb",
+        "floor": {
+          "version": "0.6.2",
+          "note": "the first release with the engine builds and the resource minimums of v1"
+        },
+        "operatorMinorSkew": 1,
+        "chosen": {
+          "version": "0.7.0",
+          "chart": "oci://ghcr.io/openeverest/charts/provider-percona-server-mongodb",
+          "digest": "sha256:cbeeb2d7ecbff313f3d19cee0706e447fcdb0f84d06a7e8b53f7a8330e56bdb1",
+          "contractVersion": "2.0.0-alpha.2",
+          "operatorVersion": "1.24.0"
+        },
+        "reason": "the newest release, and it meets every rule",
+        "candidates": [
+          {
+            "version": "0.7.0",
+            "contractVersion": "2.0.0-alpha.2",
+            "operatorVersion": "1.24.0"
+          }
+        ]
+      },
+      {
+        "extension": "postgresql",
+        "name": "provider-percona-postgresql",
+        "entry": "percona-postgresql",
+        "floor": {
+          "version": "0.8.0"
+        },
+        "chosen": {
+          "version": "0.8.0",
+          "chart": "oci://ghcr.io/openeverest/charts/provider-percona-postgresql",
+          "digest": "sha256:0affd6271c52f3e85141461c6c581fa723cfa6e9f2bed233cc325274c779522d",
+          "contractVersion": "2.0.0-alpha.2",
+          "operatorVersion": "3.1.1"
+        },
+        "reason": "the newest release, and it meets every rule",
+        "candidates": [
+          {
+            "version": "0.8.0",
+            "contractVersion": "2.0.0-alpha.2",
+            "operatorVersion": "3.1.1"
+          }
+        ]
+      },
+      {
+        "extension": "pmm",
+        "name": "monitoring-pmm",
+        "entry": "monitoring-pmm",
+        "floor": {
+          "version": "0.1.2",
+          "note": "the first release built for OpenEverest v2, checked to take over v1's PMM 3 monitoring"
+        },
+        "chosen": {
+          "version": "0.1.2",
+          "chart": "oci://ghcr.io/openeverest/charts/monitoring-pmm",
+          "digest": "sha256:8bae92e3561b21d44b3fac2faedd4e5f6c642dd3f5b2ebe325e698c5264afc1a",
+          "contractVersion": "2.0.0-alpha.2"
+        },
+        "reason": "the newest release, and it meets every rule",
+        "candidates": [
+          {
+            "version": "0.1.2",
+            "contractVersion": "2.0.0-alpha.2"
+          }
+        ]
+      }
+    ]
+  },
+  "inventory": {
+    "namespace": "everest-system",
+    "release": {
+      "name": "everest",
+      "namespace": "everest-system",
+      "revision": 2,
+      "status": "deployed",
+      "chart": "everest",
+      "chartVersion": "1.17.1",
+      "appVersion": "1.17.1"
+    },
+    "dbNamespaceReleases": [],
+    "dbNamespaces": [
+      "a-team",
+      "everest"
+    ],
+    "operators": [
+      {
+        "namespace": "a-team",
+        "engine": "pxc",
+        "name": "percona-xtradb-cluster-operator",
+        "version": "1.19.0",
+        "csv": "percona-xtradb-cluster-operator.v1.19.0",
+        "phase": "Succeeded"
+      },
+      {
+        "namespace": "everest",
+        "engine": "postgresql",
+        "name": "percona-postgresql-operator",
+        "version": "3.1.0",
+        "csv": "percona-postgresql-operator.v3.1.0",
+        "phase": "Succeeded"
+      },
+      {
+        "namespace": "everest",
+        "engine": "psmdb",
+        "name": "percona-server-mongodb-operator",
+        "version": "1.23.1",
+        "csv": "percona-server-mongodb-operator.v1.23.1",
+        "phase": "Succeeded"
+      },
+      {
+        "namespace": "everest",
+        "engine": "pxc",
+        "name": "percona-xtradb-cluster-operator",
+        "version": "1.20.0",
+        "csv": "percona-xtradb-cluster-operator.v1.20.0",
+        "phase": "Succeeded"
+      }
+    ],
+    "databases": [
+      {
+        "namespace": "a-team",
+        "name": "mig-pxc",
+        "engine": "pxc",
+        "engineVersion": "8.4.8-8.1",
+        "crVersion": "1.20.0",
+        "paused": false,
+        "status": "ready",
+        "replicas": 1,
+        "resources": {
+          "limits": {
+            "cpu": "600m",
+            "memory": "1G"
+          }
+        },
+        "storage": {
+          "size": "2Gi"
+        },
+        "userSecretsName": "everest-secrets-mig-pxc",
+        "proxy": {
+          "type": "haproxy",
+          "replicas": 1,
+          "resources": {
+            "limits": {
+              "cpu": "200m",
+              "memory": "200M"
+            }
+          },
+          "exposeType": "ClusterIP"
+        },
+        "backup": {
+          "pitr": {
+            "enabled": false
+          }
+        },
+        "percona": {
+          "kind": "PerconaXtraDBCluster",
+          "state": "ready"
+        }
+      },
+      {
+        "namespace": "everest",
+        "name": "mig-pg",
+        "engine": "postgresql",
+        "engineVersion": "17.11.1-3",
+        "crVersion": "3.1.0",
+        "paused": false,
+        "status": "ready",
+        "replicas": 1,
+        "resources": {
+          "limits": {
+            "cpu": "500m",
+            "memory": "1G"
+          }
+        },
+        "storage": {
+          "size": "2Gi"
+        },
+        "userSecretsName": "everest-secrets-mig-pg",
+        "proxy": {
+          "type": "pgbouncer",
+          "replicas": 1,
+          "resources": {
+            "limits": {
+              "cpu": "200m",
+              "memory": "128M"
+            }
+          },
+          "exposeType": "ClusterIP"
+        },
+        "backup": {
+          "pitr": {
+            "enabled": false
+          }
+        },
+        "percona": {
+          "kind": "PerconaPGCluster",
+          "state": "ready"
+        }
+      },
+      {
+        "namespace": "everest",
+        "name": "mig-psmdb",
+        "engine": "psmdb",
+        "engineVersion": "7.0.43-23",
+        "crVersion": "1.23.1",
+        "paused": true,
+        "status": "paused",
+        "replicas": 1,
+        "resources": {
+          "limits": {
+            "cpu": "500m",
+            "memory": "1G"
+          }
+        },
+        "storage": {
+          "size": "2Gi"
+        },
+        "userSecretsName": "everest-secrets-mig-psmdb",
+        "proxy": {
+          "type": "mongos",
+          "resources": {
+            "limits": {
+              "cpu": "0",
+              "memory": "0"
+            }
+          },
+          "exposeType": "ClusterIP"
+        },
+        "backup": {
+          "pitr": {
+            "enabled": false
+          }
+        },
+        "percona": {
+          "kind": "PerconaServerMongoDB",
+          "state": "ready"
+        }
+      },
+      {
+        "namespace": "everest",
+        "name": "mig-pxc",
+        "engine": "pxc",
+        "engineVersion": "8.4.8-8.1",
+        "crVersion": "1.20.0",
+        "paused": false,
+        "status": "ready",
+        "replicas": 1,
+        "resources": {
+          "limits": {
+            "cpu": "600m",
+            "memory": "1G"
+          }
+        },
+        "storage": {
+          "size": "2Gi"
+        },
+        "userSecretsName": "everest-secrets-mig-pxc",
+        "proxy": {
+          "type": "haproxy",
+          "replicas": 1,
+          "resources": {
+            "limits": {
+              "cpu": "200m",
+              "memory": "200M"
+            }
+          },
+          "exposeType": "ClusterIP"
+        },
+        "backup": {
+          "schedules": [
+            {
+              "name": "daily",
+              "enabled": true,
+              "schedule": "0 0 * * *",
+              "retentionCopies": 7,
+              "backupStorageName": "mig-azure"
+            }
+          ],
+          "pitr": {
+            "enabled": false
+          }
+        },
+        "monitoringConfigName": "mig-pmm",
+        "pmm": {
+          "secret": "everest-secrets-mig-pxc",
+          "secretFound": false
+        },
+        "percona": {
+          "kind": "PerconaXtraDBCluster",
+          "state": "ready"
+        }
+      }
+    ],
+    "databasesOutsideDbNamespaces": [
+      {
+        "namespace": "b-team",
+        "name": "orders",
+        "engine": "pxc"
+      }
+    ],
+    "backupStorages": [
+      {
+        "namespace": "everest",
+        "name": "mig-azure",
+        "type": "azure",
+        "bucket": "mig-backups",
+        "endpointUrl": "https://s3.us-east-2.amazonaws.com"
+      },
+      {
+        "namespace": "everest",
+        "name": "mig-s3",
+        "type": "s3",
+        "bucket": "mig-backups",
+        "endpointUrl": "https://s3.us-east-2.amazonaws.com"
+      },
+      {
+        "namespace": "everest",
+        "name": "old-azure",
+        "type": "azure",
+        "bucket": "mig-backups",
+        "endpointUrl": "https://s3.us-east-2.amazonaws.com"
+      }
+    ],
+    "monitoringConfigs": [
+      {
+        "namespace": "everest",
+        "name": "mig-pmm",
+        "type": "pmm",
+        "url": "https://pmm.example.com",
+        "credentialsSecretName": "mig-pmm",
+        "verifyTls": true
+      }
+    ],
+    "backups": [
+      {
+        "namespace": "everest",
+        "name": "mig-pxc-backup",
+        "database": "mig-pxc",
+        "state": "Succeeded",
+        "backupStorageName": "mig-azure",
+        "started": "2026-12-01T11:30:12Z",
+        "completed": "2026-12-01T11:32:47Z"
+      }
+    ],
+    "restores": [
+      {
+        "namespace": "everest",
+        "name": "mig-pxc-restore",
+        "database": "mig-pxc",
+        "state": "Succeeded",
+        "backupName": "mig-pxc-backup"
+      }
+    ],
+    "dataImports": [
+      {
+        "namespace": "everest",
+        "name": "mig-pg-import",
+        "database": "mig-pg",
+        "state": "Succeeded",
+        "dataImporterName": "everest-percona-pg-operator"
+      },
+      {
+        "namespace": "everest",
+        "name": "mig-pg-import-2",
+        "database": "mig-pg",
+        "state": "Running",
+        "dataImporterName": "everest-percona-pg-operator"
+      }
+    ]
+  }
+}

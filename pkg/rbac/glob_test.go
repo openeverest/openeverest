@@ -29,9 +29,7 @@ import (
 // can be matched too.
 func newUnvalidatedEnforcer(t *testing.T, resource, action, object string) *casbin.Enforcer {
 	t.Helper()
-	m, err := getModel()
-	require.NoError(t, err)
-	enf, err := casbin.NewEnforcer(m)
+	enf, err := casbin.NewEnforcer(casbinModel(t))
 	require.NoError(t, err)
 	_, err = enf.AddPolicy("alice", resource, action, object)
 	require.NoError(t, err)
@@ -43,7 +41,8 @@ func newUnvalidatedEnforcer(t *testing.T, resource, action, object string) *casb
 // doublestar.Match (spec 013 §4.1). Validation and the scope tiers rely on
 // these semantics, most of all on a single `*` never crossing `/`: a Casbin
 // or doublestar upgrade that changes any of them must fail here instead of
-// silently widening every policy.
+// silently widening every policy. The evaluator must agree on every
+// pattern validation accepts.
 func TestGlobMatchSemantics(t *testing.T) {
 	t.Parallel()
 	testcases := []struct {
@@ -105,6 +104,9 @@ func TestGlobMatchSemantics(t *testing.T) {
 			ok, err := enf.Enforce("alice", "instances", "read", tc.object)
 			require.NoError(t, err)
 			assert.Equal(t, tc.match, ok)
+			if validatePattern(tc.pattern) == nil {
+				assert.Equal(t, tc.match, globMatch(tc.object, tc.pattern), "the evaluator disagrees")
+			}
 		})
 	}
 
@@ -114,7 +116,8 @@ func TestGlobMatchSemantics(t *testing.T) {
 		for _, resource := range AllResources {
 			ok, err := enf.Enforce("alice", resource, "read", "prod")
 			require.NoError(t, err)
-			assert.True(t, ok, "'*' must match resource %q", resource)
+			assert.Equal(t, !strings.Contains(resource, "/"), ok, "'*' must match resource %q unless it is slashed", resource)
+			assert.Equal(t, ok, globMatch(resource, "*"), "the evaluator disagrees on resource %q", resource)
 		}
 		for _, action := range SupportedActions {
 			ok, err := enf.Enforce("alice", "clusters", action, "prod")
@@ -126,11 +129,13 @@ func TestGlobMatchSemantics(t *testing.T) {
 		ok, err := enf.Enforce("alice", "policies/roles", "read", "prod")
 		require.NoError(t, err)
 		assert.False(t, ok)
+		assert.False(t, globMatch("policies/roles", "*"))
 
 		enf = newUnvalidatedEnforcer(t, "instances", "read", "*/*/*")
 		ok, err = enf.Enforce("alice", "instances", "read-connection", "prod/ns/db")
 		require.NoError(t, err)
 		assert.False(t, ok, "read must not match read-connection")
+		assert.False(t, globMatch("read-connection", "read"))
 	})
 
 	t.Run("malformed pattern fails enforce", func(t *testing.T) {
@@ -145,6 +150,7 @@ func TestGlobMatchSemantics(t *testing.T) {
 // alphabet of glob metacharacters: each one validation accepts must be
 // usable by the matcher without error, and must match only objects with as
 // many segments as it has. This is the property arity validation relies on.
+// The evaluator must match exactly the objects Casbin's globMatch does.
 func TestValidatedPatternsKeepArity(t *testing.T) {
 	t.Parallel()
 
@@ -194,6 +200,7 @@ func TestValidatedPatternsKeepArity(t *testing.T) {
 		for _, object := range objects {
 			ok, err := util.GlobMatch(object, pattern)
 			require.NoError(t, err, "pattern %q, object %q", pattern, object)
+			assert.Equal(t, ok, globMatch(object, pattern), "the evaluator disagrees: pattern %q, object %q", pattern, object)
 			if ok {
 				assert.Equal(t, arity, strings.Count(object, "/")+1,
 					"pattern %q matches object %q of another arity", pattern, object,

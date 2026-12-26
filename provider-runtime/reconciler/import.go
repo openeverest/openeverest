@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -28,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 )
@@ -114,7 +116,7 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 		return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to import backups: %w", err))
 	}
 
-	return r.applyImportResult(ctx, imp, result)
+	return r.applyImportResult(ctx, imp, storage, result)
 }
 
 // applyImportResult records a terminal failure or creates the discovered
@@ -122,6 +124,7 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 func (r *backupImportReconciler) applyImportResult(
 	ctx context.Context,
 	imp *backupv1alpha1.BackupImport,
+	storage *backupv1alpha1.BackupStorage,
 	result controller.BackupImportExecutionStatus,
 ) (reconcile.Result, error) {
 	switch result.State {
@@ -141,7 +144,7 @@ func (r *backupImportReconciler) applyImportResult(
 	case backupv1alpha1.BackupImportStateSucceeded:
 		imp.Status.DiscoveredCount = int32(len(result.Backups)) //nolint:gosec // count is bounded by storage listing
 
-		toCreate, err := r.dedupBackups(ctx, imp.Namespace, result.Backups)
+		toCreate, err := r.dedupBackups(ctx, storage, result.Backups)
 		if err != nil {
 			return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to dedup backups: %w", err))
 		}
@@ -182,17 +185,36 @@ func (r *backupImportReconciler) updateErrorStatus(
 	return reconcile.Result{}, cause
 }
 
-// dedupBackups filters out the discovered backups whose data has already been
-// imported, keying on each backup's (storageRef, external.path) pair.
+// dedupBackups filters out the discovered backups whose data the storage's
+// namespace already tracks: an external Backup with the same (storageRef,
+// external.path) pair, or data under a directory an Instance backs up to on
+// the storage.
+//
+// While the Instance exists, everything under its directory is skipped. That
+// includes backups no Backup records, such as those the engine took on its
+// own and those of a Backup deleted with deletionPolicy Retain: in the bucket
+// the two look the same.
+//
+// Once the Instance is gone, its directory is still skipped as a whole as
+// long as one of its Backups is left, because a Backup records only that
+// directory in status.path and not where its own data is. The data is
+// imported when none of them are left.
 func (r *backupImportReconciler) dedupBackups(
 	ctx context.Context,
-	namespace string,
+	storage *backupv1alpha1.BackupStorage,
 	backups []*backupv1alpha1.Backup,
 ) ([]*backupv1alpha1.Backup, error) {
-	seen, err := r.existingExternalBackups(ctx, namespace)
+	style := controller.BackupPathStyleOf(r.importer)
+	seen, instanceDirs, err := r.existingBackups(ctx, storage, style)
 	if err != nil {
 		return nil, err
 	}
+	dirs, err := r.instanceBackupDirs(ctx, storage, style)
+	if err != nil {
+		return nil, err
+	}
+	instanceDirs = append(instanceDirs, dirs...)
+	keyPrefix := backupv1alpha1.BackupKeyPrefix(style, storage.Spec.Location)
 
 	toCreate := make([]*backupv1alpha1.Backup, 0, len(backups))
 	for _, backup := range backups {
@@ -200,7 +222,12 @@ func (r *backupImportReconciler) dedupBackups(
 			continue
 		}
 
-		key := externalBackupKey(backup.Spec.StorageRef.Name, backup.Spec.Origin.External)
+		ext := backup.Spec.Origin.External
+		if ext != nil && backup.Spec.StorageRef.Name == storage.Name && underAny(keyPrefix+ext.Path, instanceDirs) {
+			continue
+		}
+
+		key := externalBackupKey(backup.Spec.StorageRef.Name, ext)
 		if key != "" {
 			if _, ok := seen[key]; ok {
 				continue
@@ -213,23 +240,73 @@ func (r *backupImportReconciler) dedupBackups(
 	return toCreate, nil
 }
 
-// existingExternalBackups lists the external Backups already present in the
-// namespace and indexes them by their (storageRef, external.path) identity so
-// dedupBackups can skip data that has already been imported.
-func (r *backupImportReconciler) existingExternalBackups(ctx context.Context, namespace string) (map[string]struct{}, error) {
+// existingBackups lists the Backups already present in the storage's
+// namespace. It indexes the external ones by their (storageRef,
+// external.path) identity, and returns the directories that the Instances'
+// Backups on the storage write to, laid out in style, so dedupBackups can
+// skip data that is already tracked.
+func (r *backupImportReconciler) existingBackups(
+	ctx context.Context,
+	storage *backupv1alpha1.BackupStorage,
+	style backupv1alpha1.BackupPathStyle,
+) (map[string]struct{}, []string, error) {
 	list := &backupv1alpha1.BackupList{}
-	if err := r.client.List(ctx, list, client.InNamespace(namespace)); err != nil {
-		return nil, fmt.Errorf("list existing Backups: %w", err)
+	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+		return nil, nil, fmt.Errorf("list existing Backups: %w", err)
 	}
 
 	index := make(map[string]struct{}, len(list.Items))
+	var instanceDirs []string
 	for i := range list.Items {
 		b := &list.Items[i]
 		if key := externalBackupKey(b.Spec.StorageRef.Name, b.Spec.Origin.External); key != "" {
 			index[key] = struct{}{}
+		} else if b.Spec.StorageRef.Name == storage.Name && b.Status.Path != "" {
+			instanceDirs = append(instanceDirs, style.Apply(b.Status.Path))
 		}
 	}
-	return index, nil
+	return index, instanceDirs, nil
+}
+
+// instanceBackupDirs returns the directories the Instances in the storage's
+// namespace back up to on the storage: the location each reports in
+// status.backup.storages, and the path core assigns it there, which also
+// covers an Instance that has not reported one yet. Both are laid out in
+// style.
+func (r *backupImportReconciler) instanceBackupDirs(
+	ctx context.Context,
+	storage *backupv1alpha1.BackupStorage,
+	style backupv1alpha1.BackupPathStyle,
+) ([]string, error) {
+	list := &v1alpha1.InstanceList{}
+	if err := r.client.List(ctx, list, client.InNamespace(storage.Namespace)); err != nil {
+		return nil, fmt.Errorf("list Instances: %w", err)
+	}
+
+	dirs := make([]string, 0, len(list.Items))
+	for i := range list.Items {
+		in := &list.Items[i]
+		dirs = append(dirs, backupv1alpha1.BackupPathFor(style, storage.Spec.Location, in.Namespace, in.Name, in.UID, storage.Name))
+		if in.Status.Backup == nil {
+			continue
+		}
+		for _, s := range in.Status.Backup.Storages {
+			if s.Name == storage.Name && s.Location != "" {
+				dirs = append(dirs, style.Apply(s.Location))
+			}
+		}
+	}
+	return dirs, nil
+}
+
+// underAny reports whether p is one of dirs or lies under one of them.
+func underAny(p string, dirs []string) bool {
+	for _, dir := range dirs {
+		if p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // externalBackupKey builds the dedup identity for an external Backup from its

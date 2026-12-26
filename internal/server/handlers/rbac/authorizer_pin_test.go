@@ -58,7 +58,7 @@ func TestRBAC_WatchEventsPinsEachEvent(t *testing.T) {
 	source := watch.NewFake()
 	next := &handlers.MockHandler{}
 	next.On("WatchEvents", mock.Anything, "prod", mock.Anything, "42").Return(source, nil)
-	h := &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: counter, userGetter: testUserGetter}
+	h := replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: counter, userGetter: testUserGetter})
 
 	w, err := h.WatchEvents(ctx, "prod", nil, "42")
 	require.NoError(t, err)

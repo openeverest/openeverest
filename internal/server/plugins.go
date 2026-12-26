@@ -258,7 +258,9 @@ func (pp *pluginProxy) canUsePlugin(c echo.Context) (bool, error) {
 // client address and scheme Everest resolved through its trusted proxies, not
 // ones the caller claims. The backend cannot set cookies either: its
 // responses are served from the Everest origin, where a cookie would reach
-// every Everest endpoint.
+// every Everest endpoint. Nor can it send an Everest-Authz-Revision: a
+// plugin must not make clients revalidate their access decisions, and a
+// proxied response carries none of the server's either (spec 013 §4.10).
 //
 // The backend path is the part of the request path after the plugin's base,
 // exactly as the caller escaped it, joined to the backend URL's own path.
@@ -301,10 +303,12 @@ func (pp *pluginProxy) doProxy(c echo.Context, target *url.URL, delegatedToken s
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
+			resp.Header.Del(authzRevisionHeader)
 			return nil
 		},
 	}
 
+	c.Response().Header().Del(authzRevisionHeader)
 	proxy.ServeHTTP(c.Response(), c.Request())
 	return nil
 }

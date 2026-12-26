@@ -1,0 +1,133 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DatabaseCluster
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"everest.percona.com/v1alpha1","kind":"DatabaseCluster","metadata":{"annotations":{},"name":"mig-pxc","namespace":"everest"},"spec":{"engine":{"replicas":1,"resources":{"cpu":"600m","memory":"1G"},"storage":{"size":"2Gi"},"type":"pxc","version":"8.4.8-8.1"},"proxy":{"expose":{"type":"ClusterIP"},"replicas":1,"resources":{"cpu":"200m","memory":"200M"},"type":"haproxy"}}}
+  creationTimestamp: "2026-12-01T11:12:28Z"
+  finalizers:
+  - everest.percona.com/dbb-cleanup
+  - everest.percona.com/upstream-cluster-cleanup
+  generation: 3
+  name: mig-pxc
+  namespace: everest
+  resourceVersion: "2660"
+  uid: ad73ed35-efad-4337-9cb8-e5e31ccb4ead
+spec:
+  backup:
+    pitr:
+      enabled: false
+  engine:
+    config: "[mysqld]\nbinlog_cache_size = 131072\nbinlog_expire_logs_seconds = 604800\nbinlog_format
+      = ROW\nbinlog_stmt_cache_size = 131072\nglobal-connection-memory-limit = 18446744073709551615\nglobal-connection-memory-tracking
+      = false\ninnodb_adaptive_hash_index = True\ninnodb_buffer_pool_chunk_size =
+      2097152\ninnodb_buffer_pool_instances = 1\ninnodb_buffer_pool_size = 1398838681\ninnodb_ddl_threads
+      = 2\ninnodb_flush_log_at_trx_commit = 2\ninnodb_flush_method = O_DIRECT\ninnodb_io_capacity_max
+      = 1800\ninnodb_monitor_enable = ALL\ninnodb_page_cleaners = 1\ninnodb_parallel_read_threads
+      = 1\ninnodb_purge_threads = 4\ninnodb_redo_log_capacity = 415269664\njoin_buffer_size
+      = 524288\nmax_connections = 152\nmax_heap_table_size = 16777216\nread_rnd_buffer_size
+      = 393216\nreplica_compressed_protocol = 1\nreplica_exec_mode = STRICT\nreplica_parallel_type
+      = LOGICAL_CLOCK\nreplica_parallel_workers = 4\nreplica_preserve_commit_order
+      = ON\nsort_buffer_size = 524288\nsql_mode = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION,TRADITIONAL,STRICT_ALL_TABLES'\nsync_binlog
+      = 1\ntable_definition_cache = 4096\ntable_open_cache = 4096\ntable_open_cache_instances
+      = 4\ntablespace_definition_cache = 512\nthread_cache_size = 11\nthread_pool_size
+      = 4\nthread_stack = 1048576\ntmp_table_size = 16777216\nwsrep_slave_threads
+      = 1\nwsrep_sync_wait = 3\nwsrep_trx_fragment_size = 1048576\nwsrep_trx_fragment_unit
+      = bytes\nwsrep-provider-options = evs.delayed_keep_period=PT545S;evs.inactive_timeout=PT90S;gmcast.peer_timeout=PT11S;gmcast.time_wait=PT13S;pc.linger=PT45S;evs.delay_margin=PT22S;evs.suspect_timeout=PT45S;gcs.fc_limit=96;gcs.max_packet_size=98304;evs.send_window=768;evs.user_send_window=768;evs.join_retrans_period=PT3S;evs.inactive_check_period=PT3S;evs.stats_report_period=PT1M;evs.max_install_timeouts=3;pc.announce_timeout=PT45S;pc.recovery=true;gcache.size=477560113;gcache.recover=yes;\n
+      \   "
+    replicas: 1
+    resources:
+      cpu: 600m
+      memory: 1G
+    storage:
+      size: 2Gi
+    type: pxc
+    userSecretsName: everest-secrets-mig-pxc
+    version: 8.4.8-8.1
+  proxy:
+    expose:
+      type: ClusterIP
+    replicas: 1
+    resources:
+      cpu: 200m
+      memory: 200M
+    type: haproxy
+status:
+  crVersion: 1.20.0
+  details: |
+    pxc:
+        componentstatus:
+            status: ready
+            message: ""
+            version: 8.4.8-8.1
+            image: percona/percona-xtradb-cluster:8.4.8-8.1
+            labelselectorpath: app.kubernetes.io/component=pxc,app.kubernetes.io/instance=mig-pxc,app.kubernetes.io/managed-by=percona-xtradb-cluster-operator,app.kubernetes.io/name=percona-xtradb-cluster,app.kubernetes.io/part-of=percona-xtradb-cluster
+        size: 1
+        ready: 1
+    pxcreplication: null
+    proxysql:
+        componentstatus:
+            status: ""
+            message: ""
+            version: ""
+            image: ""
+            labelselectorpath: ""
+        size: 0
+        ready: 0
+    haproxy:
+        componentstatus:
+            status: ready
+            message: ""
+            version: ""
+            image: ""
+            labelselectorpath: app.kubernetes.io/component=haproxy,app.kubernetes.io/instance=mig-pxc,app.kubernetes.io/managed-by=percona-xtradb-cluster-operator,app.kubernetes.io/name=percona-xtradb-cluster,app.kubernetes.io/part-of=percona-xtradb-cluster
+        size: 1
+        ready: 1
+    backup:
+        status: ""
+        message: ""
+        version: ""
+        image: ""
+        labelselectorpath: ""
+    pmm:
+        status: ""
+        message: ""
+        version: ""
+        image: ""
+        labelselectorpath: ""
+    logcollector:
+        status: ""
+        message: ""
+        version: ""
+        image: ""
+        labelselectorpath: ""
+    recovery: null
+    host: mig-pxc-haproxy.everest
+    messages: []
+    status: ready
+    conditions:
+        - status: enabled
+          type: tls
+          lasttransitiontime: "2026-12-01T11:12:35Z"
+          reason: ""
+          message: ""
+        - status: "True"
+          type: initializing
+          lasttransitiontime: "2026-12-01T11:12:38Z"
+          reason: ""
+          message: ""
+        - status: "True"
+          type: ready
+          lasttransitiontime: "2026-12-01T11:14:33Z"
+          reason: ""
+          message: ""
+    observedgeneration: 2
+    size: 2
+    ready: 2
+    storageautoscaling: {}
+  hostname: mig-pxc-haproxy.everest
+  observedGeneration: 3
+  port: 3306
+  ready: 2
+  size: 2
+  status: ready

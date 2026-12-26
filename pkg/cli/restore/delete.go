@@ -100,7 +100,7 @@ func (rd *Deleter) Run(ctx context.Context, opts DeleteOptions, cfgPath string) 
 		return err
 	}
 
-	resp, err := c.DeleteRestoreWithResponse(ctx, opts.Cluster, opts.Namespace, opts.Name)
+	resp, err := c.DeleteRestoreWithResponse(ctx, opts.Cluster, opts.Namespace, opts.Name, nil)
 	if err != nil {
 		return fmt.Errorf("delete restore request failed: %w", err)
 	}

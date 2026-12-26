@@ -105,7 +105,7 @@ test.describe.configure({ retries: 0 });
       }) => {
         expect(storageClasses.length).toBeGreaterThan(0);
 
-        await page.goto('/databases');
+        await page.goto('/instances');
         await clickAddDbClusterBtn(page, db);
 
         await test.step('Populate basic information', async () => {
@@ -199,7 +199,7 @@ test.describe.configure({ retries: 0 });
 
         // go to db list and check status
         await test.step('Check db list and status', async () => {
-          await page.goto('/databases');
+          await page.goto('/instances');
           await waitForStatus(page, clusterName, 'Initializing', 30000);
           await waitForStatus(page, clusterName, 'Up', 660000);
         });
@@ -298,7 +298,7 @@ test.describe.configure({ retries: 0 });
                 console.log('Upgrading to: ' + nextMajorVersion);
               }
 
-              await page.goto('/databases');
+              await page.goto('/instances');
               await findDbAndClickRow(page, clusterName);
               await page.getByTestId('upgrade-db-btn').click();
               await expect(page.getByText('Upgrade DB version')).toBeVisible();
@@ -313,7 +313,7 @@ test.describe.configure({ retries: 0 });
                 page.getByTestId('form-dialog-cancel')
               ).toBeEnabled();
               await page.getByTestId('form-dialog-upgrade').click();
-              await page.goto('/databases');
+              await page.goto('/instances');
               await waitForStatus(page, clusterName, 'Upgrading', 15000);
               await waitForStatus(page, clusterName, 'Up', 660000);
               const technology = technologyMap[db] || 'Unknown';
@@ -372,7 +372,7 @@ test.describe.configure({ retries: 0 });
                 console.log('Upgrading to: ' + nextDbMinorVersion);
               }
 
-              await page.goto('/databases');
+              await page.goto('/instances');
               await findDbAndClickRow(page, clusterName);
               await page.getByTestId('upgrade-db-btn').click();
               await expect(page.getByText('Upgrade DB version')).toBeVisible();
@@ -387,7 +387,7 @@ test.describe.configure({ retries: 0 });
                 page.getByTestId('form-dialog-cancel')
               ).toBeEnabled();
               await page.getByTestId('form-dialog-upgrade').click();
-              await page.goto('/databases');
+              await page.goto('/instances');
               await waitForStatus(page, clusterName, 'Upgrading', 15000);
               await waitForStatus(page, clusterName, 'Up', 660000);
               const technology = technologyMap[db] || 'Unknown';
@@ -400,7 +400,7 @@ test.describe.configure({ retries: 0 });
         }
 
         // after all major/minor upgrades done Edit/Upgrade button should not be visible
-        await page.goto('/databases');
+        await page.goto('/instances');
         await findDbAndClickRow(page, clusterName);
         await expect(page.getByTestId('upgrade-db-btn')).not.toBeVisible();
       });

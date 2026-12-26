@@ -21,7 +21,7 @@ import { getTimeSelectionPreviewMessage } from 'pages/database-form/database-pre
 import { getFormValuesFromCronExpression } from 'components/time-selection/time-selection.utils';
 import { ScheduleModalContext } from '../../backups.context';
 import { Messages } from './backups-list-table-header.messages';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useClusterName } from 'hooks/api/useClusterName';
@@ -107,10 +107,19 @@ const ScheduledBackupsList = () => {
     setOpenScheduleModal(true);
   };
 
-  const { canUpdate: canUpdateInstance } = useRBACPermissions(
-    'instances',
-    `${instance.metadata?.namespace}/${instance.metadata?.name}`
+  const updateReview = useOperationReview(
+    {
+      operation: 'updateInstance',
+      params: {
+        cluster: clusterName,
+        namespace: instance.metadata?.namespace,
+        instance: instance.metadata?.name,
+      },
+    },
+    { enabled: Boolean(instance.metadata?.name) }
   );
+  const canEditSchedule = updateReview.canOpenForm;
+  const canDeleteSchedule = updateReview.isAllowed;
 
   return (
     <Stack
@@ -175,23 +184,23 @@ const ScheduledBackupsList = () => {
                 ml: 'auto',
               }}
             >
-              {canUpdateInstance && (
-                <>
-                  <IconButton
-                    color="primary"
-                    onClick={() => handleEdit(item.name)}
-                    data-testid="edit-schedule-button"
-                  >
-                    <EditOutlinedIcon />
-                  </IconButton>
-                  <IconButton
-                    color="primary"
-                    onClick={() => handleDelete(item.name)}
-                    data-testid="delete-schedule-button"
-                  >
-                    <DeleteOutlineOutlinedIcon />
-                  </IconButton>
-                </>
+              {canEditSchedule && (
+                <IconButton
+                  color="primary"
+                  onClick={() => handleEdit(item.name)}
+                  data-testid="edit-schedule-button"
+                >
+                  <EditOutlinedIcon />
+                </IconButton>
+              )}
+              {canDeleteSchedule && (
+                <IconButton
+                  color="primary"
+                  onClick={() => handleDelete(item.name)}
+                  data-testid="delete-schedule-button"
+                >
+                  <DeleteOutlineOutlinedIcon />
+                </IconButton>
               )}
             </Box>
           </Box>

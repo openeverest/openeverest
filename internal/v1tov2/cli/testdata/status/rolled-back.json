@@ -1,0 +1,28 @@
+{
+  "migrationId": "7c1d2e3f",
+  "state": "rolled-back",
+  "phase": {
+    "name": "rollback",
+    "state": "done",
+    "startedAt": "2026-12-14T14:20:00Z",
+    "endedAt": "2026-12-14T14:31:00Z"
+  },
+  "lock": {
+    "holder": "host-b/4121/abcd",
+    "since": "2026-12-14T17:59:00Z",
+    "renewed": "2026-12-14T17:59:50Z",
+    "live": true
+  },
+  "databases": [
+    {
+      "namespace": "db-a",
+      "name": "orders",
+      "engine": "pxc",
+      "state": "v1"
+    }
+  ],
+  "rollback": {
+    "available": false
+  },
+  "next": "everest-v1-to-v2 prepare, to start again"
+}

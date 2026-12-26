@@ -50,7 +50,7 @@ test.describe('Restores RBAC', () => {
     ]);
     await mockClusters(page, namespace);
     await mockBackups(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
     await page.getByTestId('actions-menu-button').click();
     await expect(page.getByText('Restore from a backup')).toBeVisible();
@@ -78,10 +78,10 @@ test.describe('Restores RBAC', () => {
     ]);
     await mockClusters(page, namespace);
     await mockBackups(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
     await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
     await page.getByTestId('actions-menu-button').click();
-    await expect(page.getByText('Create DB from a backup')).toBeVisible();
+    await expect(page.getByText('Create instance from a backup')).toBeVisible();
   });
 
   [
@@ -117,7 +117,7 @@ test.describe('Restores RBAC', () => {
       );
       await mockClusters(page, namespace);
       await mockBackups(page, namespace);
-      await page.goto('/databases');
+      await page.goto('/instances');
       await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
       await page.getByTestId('actions-menu-button').click();
       await expect(page.getByText('Restore from a backup')).not.toBeVisible();
@@ -161,10 +161,12 @@ test.describe('Restores RBAC', () => {
       );
       await mockClusters(page, namespace);
       await mockBackups(page, namespace);
-      await page.goto('/databases');
+      await page.goto('/instances');
       await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
       await page.getByTestId('actions-menu-button').click();
-      await expect(page.getByText('Create DB from a backup')).not.toBeVisible();
+      await expect(
+        page.getByText('Create instance from a backup')
+      ).not.toBeVisible();
     });
   });
 
@@ -187,11 +189,13 @@ test.describe('Restores RBAC', () => {
     ]);
     await mockClusters(page, namespace);
     await mockBackups(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
 
     await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
     await page.getByTestId('actions-menu-button').click();
-    await expect(page.getByText('Create DB from a backup')).not.toBeVisible();
+    await expect(
+      page.getByText('Create instance from a backup')
+    ).not.toBeVisible();
   });
 
   test('Show Create DB from backup if DB has no schedules, even if not allowed to create backups', async ({
@@ -218,11 +222,11 @@ test.describe('Restores RBAC', () => {
     ]);
     await mockClusters(page, namespace, { enableSchedules: false });
     await mockBackups(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
 
     await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
     await page.getByTestId('actions-menu-button').click();
-    await expect(page.getByText('Create DB from a backup')).toBeVisible();
+    await expect(page.getByText('Create instance from a backup')).toBeVisible();
   });
 
   test('Hide Create DB from backup if DB has monitoring enabled and not allowed to read monitoring', async ({
@@ -248,11 +252,13 @@ test.describe('Restores RBAC', () => {
     ]);
     await mockClusters(page, namespace);
     await mockBackups(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
 
     await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
     await page.getByTestId('actions-menu-button').click();
-    await expect(page.getByText('Create DB from a backup')).not.toBeVisible();
+    await expect(
+      page.getByText('Create instance from a backup')
+    ).not.toBeVisible();
   });
 
   test('Show Create DB from backup if DB has monitoring disabled, even if not allowed to read monitoring', async ({
@@ -278,10 +284,10 @@ test.describe('Restores RBAC', () => {
     ]);
     await mockClusters(page, namespace, { enableMonitoring: false });
     await mockBackups(page, namespace);
-    await page.goto('/databases');
+    await page.goto('/instances');
 
     await expect(page.getByText(MOCK_CLUSTER_NAME)).toBeVisible();
     await page.getByTestId('actions-menu-button').click();
-    await expect(page.getByText('Create DB from a backup')).toBeVisible();
+    await expect(page.getByText('Create instance from a backup')).toBeVisible();
   });
 });

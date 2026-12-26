@@ -14,15 +14,14 @@
 
 import { useMemo, useState } from 'react';
 import { Add } from '@mui/icons-material';
-import { Button } from '@mui/material';
+import { Alert, Button } from '@mui/material';
 import { Table } from '@percona/ui-lib';
 import { type MRT_ColumnDef } from 'material-react-table';
-import TableActionsMenu from 'components/table-actions-menu';
 import { DeleteDestinationDialog } from './delete-destination-dialog/delete-destination-dialog';
 import { DestinationStatusCell } from './destination-status-cell/destination-status-cell';
 import { useDestinationDeletion } from './hooks/use-destination-deletion';
 import { useMonitoringDestinationRows } from './hooks/use-monitoring-destination-rows';
-import { getMonitoringDestinationMenuItems } from './monitoring-destination-menu-actions';
+import { MonitoringDestinationRowActions } from './monitoring-destination-menu-actions';
 import {
   MonitoringDestinationModal,
   MonitoringDestinationTarget,
@@ -35,7 +34,8 @@ import { UsedByCell } from './used-by-cell/used-by-cell';
 type ModalState = { target?: MonitoringDestinationTarget } | undefined;
 
 export const MonitoringDestinations = () => {
-  const { rows, classes, isLoading } = useMonitoringDestinationRows();
+  const { rows, classes, isDenied, isLoading, isError } =
+    useMonitoringDestinationRows();
   const permissions = useMonitoringDestinationPermissions();
   const { deletion, isDeleting, request, confirm, cancel } =
     useDestinationDeletion();
@@ -87,6 +87,11 @@ export const MonitoringDestinations = () => {
 
   return (
     <>
+      {isError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {Messages.authorizationUnavailable}
+        </Alert>
+      )}
       <Table
         getRowId={(row) => `${row.namespace}/${row.name}`}
         tableName="monitoringDestinations"
@@ -94,7 +99,7 @@ export const MonitoringDestinations = () => {
         data={rows}
         columns={columns}
         state={{ isLoading }}
-        noDataMessage={Messages.noData}
+        noDataMessage={isDenied ? Messages.noAccess : Messages.noData}
         enableRowActions
         renderTopToolbarCustomActions={() =>
           permissions.createNamespaces.length > 0 && (
@@ -110,14 +115,13 @@ export const MonitoringDestinations = () => {
           )
         }
         renderRowActions={({ row }) => (
-          <TableActionsMenu
-            menuItems={getMonitoringDestinationMenuItems({
-              row: row.original,
-              permissions,
-              onEdit: ({ namespace, name }) =>
-                setModal({ target: { namespace, name } }),
-              onDelete: request,
-            })}
+          <MonitoringDestinationRowActions
+            row={row.original}
+            permissions={permissions}
+            onEdit={({ namespace, name }) =>
+              setModal({ target: { namespace, name } })
+            }
+            onDelete={request}
           />
         )}
       />

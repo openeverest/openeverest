@@ -41,7 +41,9 @@ var (
 		Short: "Create an on-demand backup",
 		Long: `Create an on-demand Backup for an instance via the Everest API.
 
-The instance, namespace, class, and storage flags are required. When --name
+The instance, namespace and class flags are required, and so is one of
+--storage, for a backup written to a BackupStorage, or --volume-snapshot,
+for a volume snapshot backup. When --name
 is omitted, the server generates a name from the instance name plus a random
 suffix (metadata.generateName). Use --wait to block until the backup reaches
 a terminal state (Succeeded or Failed); --timeout bounds how long --wait
@@ -50,6 +52,10 @@ server-side.`,
 		Example: `  # Take an on-demand backup
   everestctl backup create --instance my-mongo --namespace everest \
     --class percona-backup-mongodb --storage my-s3
+
+  # Take a volume snapshot backup with a class that supports them
+  everestctl backup create --instance my-docdb --namespace everest \
+    --class documentdb-snapshot --volume-snapshot
 
   # With explicit name and wait for completion
   everestctl backup create --instance my-mongo --namespace everest \
@@ -81,7 +87,8 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.Instance, cli.FlagBackupInstance, "", "Instance to back up (required)")
 	createCmd.Flags().StringVarP(&createOpts.Namespace, cli.FlagBackupNamespace, "n", "", "Namespace the instance is located in (required)")
 	createCmd.Flags().StringVar(&createOpts.Class, cli.FlagBackupClass, "", "BackupClass to execute the backup with (required)")
-	createCmd.Flags().StringVar(&createOpts.Storage, cli.FlagBackupStorage, "", "BackupStorage to write the backup to (required)")
+	createCmd.Flags().StringVar(&createOpts.Storage, cli.FlagBackupStorage, "", "BackupStorage to write the backup to")
+	createCmd.Flags().BoolVar(&createOpts.VolumeSnapshot, cli.FlagBackupVolumeSnapshot, false, "Take a volume snapshot backup instead of writing to a BackupStorage")
 	createCmd.Flags().StringVar(&createOpts.Name, cli.FlagBackupName, "", "Backup name (default: generated from instance name)")
 	createCmd.Flags().StringVar(&createOpts.DeletionPolicy, cli.FlagBackupDeletionPolicy, "", "Delete or Retain the underlying backup data when the Backup CR is deleted (default: Delete)")
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagBackupCluster, "main", "Cluster name")
@@ -92,7 +99,8 @@ func init() {
 	_ = createCmd.MarkFlagRequired(cli.FlagBackupInstance)
 	_ = createCmd.MarkFlagRequired(cli.FlagBackupNamespace)
 	_ = createCmd.MarkFlagRequired(cli.FlagBackupClass)
-	_ = createCmd.MarkFlagRequired(cli.FlagBackupStorage)
+	createCmd.MarkFlagsOneRequired(cli.FlagBackupStorage, cli.FlagBackupVolumeSnapshot)
+	createCmd.MarkFlagsMutuallyExclusive(cli.FlagBackupStorage, cli.FlagBackupVolumeSnapshot)
 }
 
 func createPreRun(cmd *cobra.Command, _ []string) {

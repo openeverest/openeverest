@@ -16,8 +16,10 @@ package session
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -85,7 +87,7 @@ func TestParsePrivateKeyPEM(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			key, err := parsePrivateKeyPEM(tc.in)
+			key, err := ParsePrivateKeyPEM(tc.in)
 			if tc.expectError {
 				require.Error(t, err)
 				assert.Nil(t, key)
@@ -202,6 +204,47 @@ func TestCreateSSO(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, subject, username)
 	assert.False(t, isBuiltInUser)
+}
+
+func TestDeriveKey(t *testing.T) {
+	t.Parallel()
+
+	newManager := func(t *testing.T, pemKey []byte) *Manager {
+		t.Helper()
+		key, err := ParsePrivateKeyPEM(pemKey)
+		require.NoError(t, err)
+		return &Manager{signingKey: key}
+	}
+	newPEM := func(t *testing.T) []byte {
+		t.Helper()
+		key, err := rsa.GenerateKey(rand.Reader, testRSAKeyBits)
+		require.NoError(t, err)
+		return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	}
+	signingKey := newPEM(t)
+	mgr := newManager(t, signingKey)
+
+	key, err := mgr.DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.Len(t, key, derivedKeyLength)
+
+	der, err := x509.MarshalPKCS8PrivateKey(mgr.signingKey)
+	require.NoError(t, err)
+	want, err := hkdf.Key(sha256.New, der, nil, "authz-rev", derivedKeyLength)
+	require.NoError(t, err)
+	assert.Equal(t, want, key, "the key is HKDF-SHA256 over the signing key's PKCS #8 DER")
+
+	replica, err := newManager(t, signingKey).DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.Equal(t, key, replica, "replicas that load the same signing key derive the same key")
+
+	other, err := mgr.DeriveKey("other")
+	require.NoError(t, err)
+	assert.NotEqual(t, key, other, "another info derives another key")
+
+	rotated, err := newManager(t, newPEM(t)).DeriveKey("authz-rev")
+	require.NoError(t, err)
+	assert.NotEqual(t, key, rotated, "a rotated signing key derives another key")
 }
 
 func TestExtractIssueTime(t *testing.T) {
@@ -398,6 +441,46 @@ func TestIsBlocked_DelegatedParent(t *testing.T) {
 				revoked["session-jti"] = true
 			}
 			manager.Blocklist = parentBlocklist{blocked: revoked}
+
+			blocked, err := manager.IsBlocked(ctx, tc.token)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, blocked)
+		})
+	}
+}
+
+// A plugin workload token names a plugin, not an account, so it is not
+// blocked for having no account; the blocklist still applies to it.
+func TestIsBlocked_PluginWorkload(t *testing.T) {
+	t.Parallel()
+
+	workload := func(principalType string) *jwt.Token {
+		return &jwt.Token{Claims: jwt.MapClaims{
+			"iat":              float64(1847058000),
+			"exp":              float64(1847058325),
+			"jti":              "workload-jti",
+			"sub":              "plugin:main/audit",
+			"iss":              SessionManagerClaimsIssuer,
+			PrincipalTypeClaim: principalType,
+		}}
+	}
+	testCases := []struct {
+		name    string
+		token   *jwt.Token
+		revoked bool
+		want    bool
+	}{
+		{name: "workload token", token: workload(PrincipalTypePlugin), want: false},
+		{name: "revoked workload token", token: workload(PrincipalTypePlugin), revoked: true, want: true},
+		{name: "same subject without the type is an unknown account", token: workload(""), want: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			manager, err := mockManager(ctx, "", "")
+			require.NoError(t, err)
+			manager.Blocklist = parentBlocklist{blocked: map[string]bool{"workload-jti": tc.revoked}}
 
 			blocked, err := manager.IsBlocked(ctx, tc.token)
 			require.NoError(t, err)

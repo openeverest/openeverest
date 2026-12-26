@@ -84,16 +84,17 @@ func settingsRBACValidateRun(cmd *cobra.Command, _ []string) {
 		k = client
 	}
 
-	dropped, err := rbac.ValidatePolicy(cmd.Context(), k, rbacValidatePolicyFilePath)
-	if !printValidation(os.Stdout, dropped, err) {
+	validation, err := rbac.ValidatePolicy(cmd.Context(), k, rbacValidatePolicyFilePath)
+	if !printValidation(os.Stdout, validation, err) {
 		os.Exit(1)
 	}
 }
 
 // printValidation prints the outcome of validating a policy and reports
 // whether the policy is valid. A valid policy may still have lines that can
-// never match: Everest ignores them, so they are printed as warnings.
-func printValidation(w io.Writer, dropped []rbac.DroppedRule, err error) bool {
+// never match, which Everest ignores, and lines that likely don't do what
+// their author meant: both are printed as warnings.
+func printValidation(w io.Writer, validation rbac.Validation, err error) bool {
 	if err != nil {
 		_, _ = fmt.Fprint(w, output.Failure("Invalid"))
 		msg := err.Error()
@@ -101,8 +102,11 @@ func printValidation(w io.Writer, dropped []rbac.DroppedRule, err error) bool {
 		_, _ = fmt.Fprintln(w, msg)
 		return false
 	}
-	for _, d := range dropped {
+	for _, d := range validation.Dropped {
 		_, _ = fmt.Fprint(w, output.Warn("Line %s; Everest ignores it", d))
+	}
+	for _, warning := range validation.Warnings {
+		_, _ = fmt.Fprint(w, output.Warn("Line %s", warning))
 	}
 	_, _ = fmt.Fprintln(w, output.Success("Valid"))
 	return true

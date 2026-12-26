@@ -30,9 +30,8 @@ export const switchUser = async (
   await page.goto('/');
   await page.getByTestId('user-appbar-button').click();
   await page.getByRole('menuitem').filter({ hasText: 'Log out' }).click();
-  await expect(
-    page.getByRole('button').filter({ hasText: 'Log in' })
-  ).toBeVisible();
+  // By test id: with SSO enabled, "Log in with SSO" also matches "Log in".
+  await expect(page.getByTestId('login-button')).toBeVisible();
   await page.getByTestId('text-input-username').fill(user);
   await page.getByTestId('text-input-password').fill(password);
   await page.waitForTimeout(1000);

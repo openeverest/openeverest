@@ -49,11 +49,5 @@ export const mockSettings = {
   },
 };
 
-// GET /v1/permissions (RBAC disabled -> all allowed)
-export const mockPermissions = {
-  enabled: false,
-  permissions: null,
-};
-
 // GET /v1/plugins
 export const mockPlugins = [];

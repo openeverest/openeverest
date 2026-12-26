@@ -86,12 +86,12 @@ func TestRBAC_ListNamespaces(t *testing.T) {
 			enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 			require.NoError(t, err)
 
-			h := &rbacHandler{
+			h := replay(t, &rbacHandler{
 				next:       next(),
 				log:        zap.NewNop().Sugar(),
 				authorizer: enf,
 				userGetter: testUserGetter,
-			}
+			})
 
 			result, err := h.ListNamespaces(ctx, "prod")
 			require.NoError(t, err)

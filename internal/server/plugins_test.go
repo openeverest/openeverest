@@ -116,6 +116,26 @@ func fakeJWT(next echo.HandlerFunc) echo.HandlerFunc {
 
 func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func(*pluginv1alpha1.Plugin)) *echo.Echo {
 	t.Helper()
+	return newTestPluginServerWithAuthorizer(t, backendURL, policy, behindFakeJWT, mutate...)
+}
+
+// behindFakeJWT serves the proxy with the policy's Authorizer behind fakeJWT.
+//
+//nolint:ireturn // it hands the Authorizer it was given back to the test server.
+func behindFakeJWT(a rbac.Authorizer) (rbac.Authorizer, []echo.MiddlewareFunc) {
+	return a, []echo.MiddlewareFunc{fakeJWT}
+}
+
+// newTestPluginServerWithAuthorizer is newTestPluginServer with the
+// Authorizer and the authentication middleware setup returns for the
+// policy's Authorizer.
+func newTestPluginServerWithAuthorizer(
+	t *testing.T,
+	backendURL, policy string,
+	setup func(rbac.Authorizer) (rbac.Authorizer, []echo.MiddlewareFunc),
+	mutate ...func(*pluginv1alpha1.Plugin),
+) *echo.Echo {
+	t.Helper()
 
 	plugin := &pluginv1alpha1.Plugin{
 		ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer", UID: "sql-explorer-uid"},
@@ -146,15 +166,16 @@ func newTestPluginServer(t *testing.T, backendURL, policy string, mutate ...func
 		Build()
 	kc := kubernetes.NewEmpty(zap.NewNop().Sugar(), "test-ns").WithKubernetesClient(client)
 
-	authorizer, err := rbac.NewAuthorizer(t.Context(), kc, zap.NewNop().Sugar())
+	policyAuthorizer, err := rbac.NewAuthorizer(t.Context(), kc, zap.NewNop().Sugar())
 	require.NoError(t, err)
+	authorizer, authMW := setup(policyAuthorizer)
 
 	e := echo.New()
 	require.NoError(t, configureProxyTrust(e, nil))
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	tokens := plugintoken.NewServiceWithKey(key)
-	registerPluginProxyRoutes(e, &pluginProxy{kubeConnector: kc, authorizer: authorizer, tokens: tokens}, fakeJWT)
+	registerPluginProxyRoutes(e, &pluginProxy{kubeConnector: kc, authorizer: authorizer, tokens: tokens}, authMW...)
 	return e
 }
 
@@ -544,5 +565,72 @@ g, alice, role:user`
 				}
 			})
 		}
+	}
+}
+
+// fixedRevisionAuthorizer is an Authorizer that answers revision for every
+// user.
+type fixedRevisionAuthorizer struct {
+	rbac.Authorizer
+
+	revision rbac.Revision
+}
+
+func (a fixedRevisionAuthorizer) Revision(context.Context, rbac.User) (rbac.Revision, error) {
+	return a.revision, nil
+}
+
+// A plugin backend must not make clients revalidate their access decisions,
+// and a proxied response carries none of the server's revision either. The
+// proxy's own responses are the server's, and carry it.
+func TestPluginProxy_AuthzRevisionIsNeverProxied(t *testing.T) {
+	t.Parallel()
+
+	const policy = `p, role:user, plugins, use, main/sql-explorer
+g, alice, role:user`
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(authzRevisionHeader, "forged")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+	e := newTestPluginServerWithAuthorizer(t, backend.URL, policy, func(a rbac.Authorizer) (rbac.Authorizer, []echo.MiddlewareFunc) {
+		a = fixedRevisionAuthorizer{Authorizer: a, revision: "server"}
+		return a, []echo.MiddlewareFunc{fakeJWT, pinPolicySnapshot(a, zap.NewNop().Sugar())}
+	})
+
+	for name, tc := range map[string]struct {
+		target, subject string
+		code            int
+		revision        []string
+	}{
+		"proxied request": {
+			target: testPluginBase + "/api/query", subject: "alice", code: http.StatusOK,
+		},
+		"proxied asset with a token": {
+			target: testPluginBase + "/dist/bundle.js", subject: "alice", code: http.StatusOK,
+		},
+		"proxied asset without a token": {
+			target: testPluginBase + "/dist/bundle.js", code: http.StatusOK,
+		},
+		"denied by the proxy": {
+			target: testPluginBase + "/api/query", subject: "bob", code: http.StatusForbidden, revision: []string{"server"},
+		},
+		"unauthenticated": {
+			target: testPluginBase + "/api/query", code: http.StatusUnauthorized,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var header http.Header
+			if tc.subject != "" {
+				header = bearer(tc.subject)
+			}
+
+			rec := serve(t, e, http.MethodGet, tc.target, header)
+
+			require.Equal(t, tc.code, rec.Code, rec.Body.String())
+			assert.Equal(t, tc.revision, rec.Header().Values(authzRevisionHeader))
+		})
 	}
 }

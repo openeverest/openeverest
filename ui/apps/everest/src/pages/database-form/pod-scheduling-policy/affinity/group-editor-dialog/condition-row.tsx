@@ -27,8 +27,8 @@ import {
 import {
   KeyInput,
   OperatorInput,
-} from 'pages/settings/policies/pod-scheduling-policies/affinity/affinity-form-dialog/affinity-form/fields';
-import { AffinityFormFields } from 'pages/settings/policies/pod-scheduling-policies/affinity/affinity-form-dialog/affinity-form/affinity-form.types';
+} from 'pages/database-form/pod-scheduling-policy/affinity/affinity-form/fields';
+import { AffinityFormFields } from 'pages/database-form/pod-scheduling-policy/affinity/affinity-form/affinity-form.types';
 import { ConditionValuesInput } from './condition-values-input';
 import { Messages } from './group-editor-dialog.messages';
 

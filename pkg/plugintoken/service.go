@@ -41,7 +41,7 @@ const (
 	// PrincipalTypeDelegated is a plugin acting for a user.
 	PrincipalTypeDelegated = session.PrincipalTypeDelegated
 	// PrincipalTypePlugin is an autonomous plugin workload.
-	PrincipalTypePlugin = "plugin"
+	PrincipalTypePlugin = session.PrincipalTypePlugin
 )
 
 // Permission describes a single verb+resource pair a plugin may exercise.

@@ -138,6 +138,10 @@ func TestLimitErrors(t *testing.T) {
 			want:   []string{"spec.backup.storages[1].schedules"},
 		},
 		{
+			name: "volume snapshot schedules have a separate limit", in: withSnapshot(instance(), "", 2),
+			limits: &backupv1alpha1.BackupClassLimits{MaxSchedulesPerStorage: one},
+		},
+		{
 			name:   "backups off",
 			in:     &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{}}},
 			limits: &backupv1alpha1.BackupClassLimits{MaxStorages: new(int32(0))},
@@ -147,6 +151,60 @@ func TestLimitErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, fields(LimitErrors(tc.in, class(tc.limits))))
+		})
+	}
+}
+
+func withSnapshot(in *corev1alpha1.Instance, className string, schedules int) *corev1alpha1.Instance {
+	in.Spec.Backup.VolumeSnapshot = &corev1alpha1.InstanceBackupVolumeSnapshot{
+		ClassName: className,
+		Schedules: make([]corev1alpha1.InstanceVolumeSnapshotSchedule, schedules),
+	}
+	return in
+}
+
+func TestVolumeSnapshotIssue(t *testing.T) {
+	t.Parallel()
+	snapshots := func(className backupv1alpha1.VolumeSnapshotOptionSupport) *backupv1alpha1.BackupClass {
+		c := class(nil)
+		c.Spec.VolumeSnapshot = &backupv1alpha1.BackupClassVolumeSnapshot{ClassName: className}
+		return c
+	}
+
+	tests := []struct {
+		name  string
+		in    *corev1alpha1.Instance
+		class *backupv1alpha1.BackupClass
+		want  string
+	}{
+		{name: "no volume snapshot", in: instance(), class: class(nil)},
+		{name: "class takes volume snapshots", in: withSnapshot(instance(), "", 1), class: snapshots("")},
+		{name: "class takes none", in: withSnapshot(instance(), "", 1), class: class(nil), want: corev1alpha1.ReasonVolumeSnapshotUnsupported},
+		{
+			name: "className the class supports", in: withSnapshot(instance(), "csi-snap", 0),
+			class: snapshots(backupv1alpha1.VolumeSnapshotOptionSupported),
+		},
+		{
+			name: "className the class does not support", in: withSnapshot(instance(), "csi-snap", 0),
+			class: snapshots(backupv1alpha1.VolumeSnapshotOptionNone), want: corev1alpha1.ReasonVolumeSnapshotOptionUnsupported,
+		},
+		{
+			name: "className with the support unset", in: withSnapshot(instance(), "csi-snap", 0),
+			class: snapshots(""), want: corev1alpha1.ReasonVolumeSnapshotOptionUnsupported,
+		},
+		{name: "no class", in: withSnapshot(instance(), "", 1)},
+		{
+			name:  "backups off",
+			in:    &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{VolumeSnapshot: &corev1alpha1.InstanceBackupVolumeSnapshot{}}}},
+			class: class(nil),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reason, message := VolumeSnapshotIssue(tc.in, tc.class)
+			assert.Equal(t, tc.want, reason)
+			assert.Equal(t, tc.want == "", message == "")
 		})
 	}
 }

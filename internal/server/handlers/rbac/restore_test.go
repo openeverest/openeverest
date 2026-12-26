@@ -110,12 +110,12 @@ func TestRBAC_Restore(t *testing.T) {
 
 	ctx := context.WithValue(context.Background(), common.UserCtxKey, rbac.User{Subject: "bob"}) //nolint:staticcheck
 
-	newHandler := func(t *testing.T, policy string, next *handlers.MockHandler) *rbacHandler {
+	newHandler := func(t *testing.T, policy string, next *handlers.MockHandler) *replayHandler {
 		t.Helper()
 		k8sMock := newConfigMapMock(policy)
 		enf, err := rbac.NewAuthorizer(ctx, k8sMock, zap.NewNop().Sugar())
 		require.NoError(t, err)
-		return &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter}
+		return replay(t, &rbacHandler{next: next, log: zap.NewNop().Sugar(), authorizer: enf, userGetter: testUserGetter})
 	}
 
 	t.Run("GetRestore", func(t *testing.T) {
