@@ -35,11 +35,12 @@ type Validator interface {
 }
 
 // Run checks in.Instance against the parameter schemas, the supportedFields,
-// the catalog and the stop support that in.Provider declares, and against
-// in.Old for the changes a stopped Instance forbids. It does not reject
-// stopped creation because existing objects can be revalidated while they
-// reconcile. Run calls v.Validate only if those checks found no errors, so
-// Validate can rely on them.
+// the catalog, the storage types and the stop support that in.Provider
+// declares, and against in.Old for the changes a stopped Instance forbids
+// and for a change of storage type. It does not reject stopped creation
+// because existing objects can be revalidated while they reconcile. Run
+// calls v.Validate only if those checks found no errors, so Validate can
+// rely on them.
 func Run(ctx context.Context, v Validator, in controller.ValidationInput) controller.ValidationResult {
 	return run(ctx, v, in, false)
 }
@@ -62,6 +63,11 @@ func run(
 	catalogErrs, warnings := checkCatalog(in.Instance, spec)
 	errs = append(errs, catalogErrs...)
 	errs = append(errs, checkLifecycle(in.Instance, in.Old, spec, admission)...)
+	errs = append(errs, checkStorage(in.Instance, spec)...)
+	if in.Old != nil {
+		componentsPath := field.NewPath("spec", "components")
+		errs = append(errs, CheckStorageTypes(componentsPath, in.Instance, storageTypesBefore(in.Instance, in.Old))...)
+	}
 	warnings = append(warnings, checkMonitoring(in.Instance, spec)...)
 	if len(errs) > 0 {
 		return controller.ValidationResult{Errors: errs, Warnings: warnings}

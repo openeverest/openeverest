@@ -60,6 +60,11 @@ func TestDeclaredPaths(t *testing.T) {
 				"spec.components.engine.storage.storageClass",
 			},
 		},
+		// A storage type has no token to trace, declared or not.
+		"a storage type is not probed": {
+			schema: "properties:\n  storage:\n    properties:\n      type: {enum: [Persistent, Ephemeral]}\n      size: {}",
+			want:   []string{"spec.components.engine.storage.size"},
+		},
 		// The case that makes an over-broad declaration observable: promising
 		// the whole policy has to hold for schedulerName, not only for the
 		// affinity a provider happens to read.

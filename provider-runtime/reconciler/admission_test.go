@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -256,6 +257,130 @@ func TestInstanceAdmission(t *testing.T) {
 			assert.Equal(t, tc.wantCauses, causeFields(resp))
 		})
 	}
+}
+
+// TestInstanceAdmissionStorage checks the storage rules provider-runtime
+// adds to the CRD's at admission: an Instance stored before storage.size
+// was required stays editable while its storage is unchanged, and a change
+// of storage type is refused.
+func TestInstanceAdmissionStorage(t *testing.T) {
+	t.Parallel()
+	withStorage := func(storage *v1alpha1.Storage, replicas int32) func(*v1alpha1.Instance) {
+		return func(in *v1alpha1.Instance) {
+			in.Spec.Components["engine"] = v1alpha1.ComponentSpec{Replicas: &replicas, Storage: storage}
+		}
+	}
+	unsized := &v1alpha1.Storage{}
+	sized := &v1alpha1.Storage{Size: resource.MustParse("10Gi")}
+	ephemeral := &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral}
+
+	tests := []struct {
+		name        string
+		in          *v1alpha1.Instance
+		old         *v1alpha1.Instance
+		wantAllowed bool
+		wantCauses  []string
+	}{
+		{
+			name:       "create without a size",
+			in:         admissionInstance(withStorage(unsized, 3)),
+			wantCauses: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:        "update of an Instance stored without a size",
+			in:          admissionInstance(withStorage(unsized, 5)),
+			old:         admissionInstance(withStorage(unsized, 3)),
+			wantAllowed: true,
+		},
+		{
+			name:       "update that drops the size",
+			in:         admissionInstance(withStorage(unsized, 3)),
+			old:        admissionInstance(withStorage(sized, 3)),
+			wantCauses: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name:        "update that sets the size",
+			in:          admissionInstance(withStorage(sized, 3)),
+			old:         admissionInstance(withStorage(unsized, 3)),
+			wantAllowed: true,
+		},
+		{
+			name:       "update from Persistent to Ephemeral",
+			in:         admissionInstance(withStorage(ephemeral, 3)),
+			old:        admissionInstance(withStorage(sized, 3)),
+			wantCauses: []string{"spec.components[engine].storage.type"},
+		},
+		{
+			name:       "update from Ephemeral to Persistent",
+			in:         admissionInstance(withStorage(sized, 3)),
+			old:        admissionInstance(withStorage(ephemeral, 3)),
+			wantCauses: []string{"spec.components[engine].storage.type"},
+		},
+		{
+			name:        "update from a storage stored without a size to Ephemeral",
+			in:          admissionInstance(withStorage(ephemeral, 3)),
+			old:         admissionInstance(withStorage(unsized, 3)),
+			wantAllowed: true,
+		},
+	}
+	provider := testProviderCR()
+	provider.Spec.DefaultTopology = "standalone"
+	provider.Spec.Topologies = map[string]v1alpha1.Topology{"standalone": {Components: map[string]v1alpha1.TopologyComponent{
+		"engine": {SupportedFields: &common.ParametersSchema{OpenAPIV3Schema: &apiextensionsv1.JSONSchemaProps{
+			Properties: map[string]apiextensionsv1.JSONSchemaProps{
+				"replicas": {},
+				"storage": {Properties: map[string]apiextensionsv1.JSONSchemaProps{
+					"size": {},
+					"type": {Enum: []apiextensionsv1.JSON{{Raw: []byte(`"Persistent"`)}, {Raw: []byte(`"Ephemeral"`)}}},
+				}},
+			},
+		}}},
+	}}}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := newInstanceAdmission(&admissionTestProvider{}, provider.DeepCopy())
+
+			resp := a.Handle(t.Context(), admissionRequest(t, tc.in, tc.old))
+
+			assert.Equal(t, tc.wantAllowed, resp.Allowed)
+			assert.Equal(t, tc.wantCauses, causeFields(resp))
+		})
+	}
+}
+
+// TestInstanceAdmissionRatchetsUndeclaredEphemeral checks that an
+// Instance stored with Ephemeral storage stays editable when its provider
+// no longer declares it, while the change away from it is still refused.
+func TestInstanceAdmissionRatchetsUndeclaredEphemeral(t *testing.T) {
+	t.Parallel()
+	ephemeral := func(replicas int32) func(*v1alpha1.Instance) {
+		return func(in *v1alpha1.Instance) {
+			in.Spec.Components["engine"] = v1alpha1.ComponentSpec{
+				Replicas: &replicas, Storage: &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral},
+			}
+		}
+	}
+	sized := func(in *v1alpha1.Instance) {
+		in.Spec.Components["engine"] = v1alpha1.ComponentSpec{
+			Replicas: new(int32(3)), Storage: &v1alpha1.Storage{Size: resource.MustParse("10Gi")},
+		}
+	}
+	a := newInstanceAdmission(&admissionTestProvider{}, testProviderCR())
+
+	resp := a.Handle(t.Context(), admissionRequest(t, admissionInstance(ephemeral(5)), admissionInstance(ephemeral(3))))
+	assert.True(t, resp.Allowed)
+
+	resp = a.Handle(t.Context(), admissionRequest(t, admissionInstance(ephemeral(3)), nil))
+	assert.False(t, resp.Allowed)
+	assert.Equal(t, []string{"spec.components[engine].storage.type"}, causeFields(resp))
+
+	// The stored Instance's error is on storage.type too, but not the same
+	// kind of error, so the ratchet keeps the refused change.
+	resp = a.Handle(t.Context(), admissionRequest(t, admissionInstance(sized), admissionInstance(ephemeral(3))))
+	assert.False(t, resp.Allowed)
+	require.NotNil(t, resp.Result)
+	assert.Contains(t, resp.Result.Message, "storage.type cannot change from Ephemeral to Persistent")
 }
 
 func TestInstanceAdmissionWarnings(t *testing.T) {

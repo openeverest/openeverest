@@ -190,3 +190,32 @@ func TestReconcile_ProviderUpgradeAddsARule(t *testing.T) {
 		assert.Equal(t, 3, p.syncs)
 	})
 }
+
+// TestReconcile_StoredWithoutStorageSize follows an Instance stored before
+// storage.size was required. The generation the provider synced keeps being
+// applied, with a SpecOutdated notice, and a change to it needs the size.
+func TestReconcile_StoredWithoutStorageSize(t *testing.T) {
+	t.Parallel()
+	p := &readyTestProvider{status: controller.Ready()}
+	provider := readyTestProviderObject()
+	provider.Spec.Components = map[string]v1alpha1.Component{"engine": {Type: "db"}}
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Storage: &v1alpha1.Storage{}}}
+		in.Status.Conditions = []metav1.Condition{{
+			Type: v1alpha1.ConditionSynced, Status: metav1.ConditionTrue, Reason: v1alpha1.ReasonSynced,
+			ObservedGeneration: in.Generation, LastTransitionTime: metav1.Now(),
+		}}
+	})
+	st := newStatusTest(t, p, provider, in)
+
+	got, _ := st.pass()
+	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	c := requireCondition(t, got, v1alpha1.ConditionSpecOutdated, metav1.ConditionTrue, v1alpha1.ReasonNoLongerValid)
+	assert.Contains(t, c.Message, `spec.components[engine].storage.size: Invalid value: "0": must be greater than 0`)
+	assert.Equal(t, 1, p.syncs)
+
+	st.editSpec()
+	got, _ = st.pass()
+	requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
+	assert.Equal(t, 1, p.syncs)
+}

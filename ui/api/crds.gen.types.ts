@@ -1262,7 +1262,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -1307,15 +1310,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -1959,8 +1965,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -2141,8 +2147,28 @@ export interface components {
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type?: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -2849,7 +2875,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -2894,15 +2923,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -3546,8 +3578,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -3728,8 +3760,28 @@ export interface components {
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type?: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -4762,7 +4814,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -4807,15 +4862,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -5459,8 +5517,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -5641,8 +5699,28 @@ export interface components {
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type?: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -7127,6 +7205,14 @@ export interface components {
                                 };
                             };
                         };
+                        /**
+                         * @description DefaultPreset names the ClusterInstancePreset that clients such as
+                         *     everestctl and the UI start from when they create an Instance of this
+                         *     topology. They copy its values into the Instance; the server never
+                         *     applies it. A name that matches no ClusterInstancePreset means the
+                         *     topology has no default preset.
+                         */
+                        defaultPreset?: string;
                         /**
                          * @description ParametersSchema declares the OpenAPI v3 schema for topology-specific
                          *     parameters (Instance.spec.topology.parameters).

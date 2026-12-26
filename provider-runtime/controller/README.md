@@ -131,6 +131,14 @@ block the write. Objects the Instance names that are missing, or whose
 contents `ValidateReferences` rejects, come back as warnings and never block a
 write: they may be created after the Instance.
 
+A component's `storage.type` is `Persistent` unless the Instance says
+otherwise, and the runtime refuses a Persistent storage whose size is not
+greater than 0. `Ephemeral` is refused unless the component's
+`supportedFields` in the topology list it, as an `enum` value of
+`storage.properties.type`; declaring `storage` as a whole does not accept it.
+On an update, a change of `storage.type` is refused: no provider can move a
+component's data between a volume and the pod yet.
+
 Test `Validate` with `controller/validationtest`, which runs the same checks
 against the `provider-spec.yaml` your chart publishes, with Instance fixtures
 and no cluster.

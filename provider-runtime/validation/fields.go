@@ -35,7 +35,9 @@ import (
 // supportedFields its topology declares. No declaration accepts every field.
 // A declared property without properties of its own accepts everything
 // beneath it. The type is checked against the catalog and the parameters
-// against their own schema instead.
+// against their own schema instead. checkStorage checks the storage type,
+// so only one the declaration lists is checked here: Persistent, which CRD
+// defaulting sets, needs no declaration.
 func checkComponentFields(
 	ctx context.Context,
 	path *field.Path,
@@ -48,6 +50,13 @@ func checkComponentFields(
 	}
 	component.Type = ""
 	component.Parameters = nil
+	if s := component.Storage; s != nil {
+		if t := effectiveStorageType(s); t == v1alpha1.StorageTypePersistent || !DeclaresStorageType(declared, t) {
+			storage := *s
+			storage.Type = ""
+			component.Storage = &storage
+		}
+	}
 	value, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&component)
 	if err != nil {
 		return field.ErrorList{field.InternalError(path, err)}
