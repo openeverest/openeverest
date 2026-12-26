@@ -2655,7 +2655,8 @@ type ClusterInstancePreset struct {
 			// Replicas Replicas specifies the number of replicas for this component.
 			Replicas *int32 `json:"replicas,omitempty"`
 
-			// Resources Resources requirements for this component.
+			// Resources Resources requirements for this component. The group is replaced as
+			// a whole. Unset or {}, the component runs without requests or limits.
 			Resources *struct {
 				// Claims Claims lists the names of resources, defined in spec.resourceClaims,
 				// that are used by this container.
@@ -2689,13 +2690,16 @@ type ClusterInstancePreset struct {
 
 			// SchedulingPolicy SchedulingPolicy controls where this component's pods run: node
 			// selection, pod co-location, anti-affinity, tolerations and topology
-			// spread.
+			// spread. A set policy replaces the provider's default placement as a
+			// whole: setting only a nodeSelector drops the default anti-affinity.
+			// Unset, the provider's documented default placement applies; {} sets
+			// no constraints.
 			SchedulingPolicy *struct {
 				// Affinity Affinity constrains node selection, pod co-location and pod
 				// anti-affinity (spreading pods across nodes, zones or other topology
 				// domains for high availability).
-				// When omitted, the provider applies its default, which may require each
-				// replica on its own node; an empty affinity ({}) sets no constraints.
+				// When omitted from a set policy, no affinity applies: the provider's
+				// default anti-affinity applies only while the whole policy is absent.
 				Affinity *struct {
 					// NodeAffinity Describes node affinity scheduling rules for the pod.
 					NodeAffinity *struct {
@@ -3239,8 +3243,8 @@ type ClusterInstancePreset struct {
 
 				// TopologySpreadConstraints TopologySpreadConstraints describe how the pods spread across topology
 				// domains. A constraint with neither labelSelector nor matchLabelKeys counts
-				// this component's pods. When omitted, the provider applies its default; an
-				// empty list sets no constraints.
+				// this component's pods. When omitted from a set policy, no constraints
+				// apply.
 				TopologySpreadConstraints *[]struct {
 					// LabelSelector LabelSelector is used to find matching pods.
 					// Pods that match this label selector are counted to determine the number of pods
@@ -3395,8 +3399,10 @@ type ClusterInstancePreset struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				Size         *ClusterInstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
-				StorageClass *string                                             `json:"storageClass,omitempty"`
+				// Size Size is the size of the volume. It is required: no default suits
+				// every workload.
+				Size         ClusterInstancePreset_Spec_Components_Storage_Size `json:"size"`
+				StorageClass *string                                            `json:"storageClass,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -3694,7 +3700,8 @@ type ClusterInstancePresetSpecComponentsStorageSize0 = int
 // ClusterInstancePresetSpecComponentsStorageSize1 defines model for ClusterInstancePreset.Spec.Components.Storage.Size.1.
 type ClusterInstancePresetSpecComponentsStorageSize1 = string
 
-// ClusterInstancePreset_Spec_Components_Storage_Size defines model for ClusterInstancePreset.Spec.Components.Storage.Size.
+// ClusterInstancePreset_Spec_Components_Storage_Size Size is the size of the volume. It is required: no default suits
+// every workload.
 type ClusterInstancePreset_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
@@ -4111,7 +4118,8 @@ type Instance struct {
 			// Replicas Replicas specifies the number of replicas for this component.
 			Replicas *int32 `json:"replicas,omitempty"`
 
-			// Resources Resources requirements for this component.
+			// Resources Resources requirements for this component. The group is replaced as
+			// a whole. Unset or {}, the component runs without requests or limits.
 			Resources *struct {
 				// Claims Claims lists the names of resources, defined in spec.resourceClaims,
 				// that are used by this container.
@@ -4145,13 +4153,16 @@ type Instance struct {
 
 			// SchedulingPolicy SchedulingPolicy controls where this component's pods run: node
 			// selection, pod co-location, anti-affinity, tolerations and topology
-			// spread.
+			// spread. A set policy replaces the provider's default placement as a
+			// whole: setting only a nodeSelector drops the default anti-affinity.
+			// Unset, the provider's documented default placement applies; {} sets
+			// no constraints.
 			SchedulingPolicy *struct {
 				// Affinity Affinity constrains node selection, pod co-location and pod
 				// anti-affinity (spreading pods across nodes, zones or other topology
 				// domains for high availability).
-				// When omitted, the provider applies its default, which may require each
-				// replica on its own node; an empty affinity ({}) sets no constraints.
+				// When omitted from a set policy, no affinity applies: the provider's
+				// default anti-affinity applies only while the whole policy is absent.
 				Affinity *struct {
 					// NodeAffinity Describes node affinity scheduling rules for the pod.
 					NodeAffinity *struct {
@@ -4695,8 +4706,8 @@ type Instance struct {
 
 				// TopologySpreadConstraints TopologySpreadConstraints describe how the pods spread across topology
 				// domains. A constraint with neither labelSelector nor matchLabelKeys counts
-				// this component's pods. When omitted, the provider applies its default; an
-				// empty list sets no constraints.
+				// this component's pods. When omitted from a set policy, no constraints
+				// apply.
 				TopologySpreadConstraints *[]struct {
 					// LabelSelector LabelSelector is used to find matching pods.
 					// Pods that match this label selector are counted to determine the number of pods
@@ -4851,8 +4862,10 @@ type Instance struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				Size         *Instance_Spec_Components_Storage_Size `json:"size,omitempty"`
-				StorageClass *string                                `json:"storageClass,omitempty"`
+				// Size Size is the size of the volume. It is required: no default suits
+				// every workload.
+				Size         Instance_Spec_Components_Storage_Size `json:"size"`
+				StorageClass *string                               `json:"storageClass,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -5522,7 +5535,8 @@ type InstanceSpecComponentsStorageSize0 = int
 // InstanceSpecComponentsStorageSize1 defines model for Instance.Spec.Components.Storage.Size.1.
 type InstanceSpecComponentsStorageSize1 = string
 
-// Instance_Spec_Components_Storage_Size defines model for Instance.Spec.Components.Storage.Size.
+// Instance_Spec_Components_Storage_Size Size is the size of the volume. It is required: no default suits
+// every workload.
 type Instance_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
@@ -5879,7 +5893,8 @@ type InstancePreset struct {
 			// Replicas Replicas specifies the number of replicas for this component.
 			Replicas *int32 `json:"replicas,omitempty"`
 
-			// Resources Resources requirements for this component.
+			// Resources Resources requirements for this component. The group is replaced as
+			// a whole. Unset or {}, the component runs without requests or limits.
 			Resources *struct {
 				// Claims Claims lists the names of resources, defined in spec.resourceClaims,
 				// that are used by this container.
@@ -5913,13 +5928,16 @@ type InstancePreset struct {
 
 			// SchedulingPolicy SchedulingPolicy controls where this component's pods run: node
 			// selection, pod co-location, anti-affinity, tolerations and topology
-			// spread.
+			// spread. A set policy replaces the provider's default placement as a
+			// whole: setting only a nodeSelector drops the default anti-affinity.
+			// Unset, the provider's documented default placement applies; {} sets
+			// no constraints.
 			SchedulingPolicy *struct {
 				// Affinity Affinity constrains node selection, pod co-location and pod
 				// anti-affinity (spreading pods across nodes, zones or other topology
 				// domains for high availability).
-				// When omitted, the provider applies its default, which may require each
-				// replica on its own node; an empty affinity ({}) sets no constraints.
+				// When omitted from a set policy, no affinity applies: the provider's
+				// default anti-affinity applies only while the whole policy is absent.
 				Affinity *struct {
 					// NodeAffinity Describes node affinity scheduling rules for the pod.
 					NodeAffinity *struct {
@@ -6463,8 +6481,8 @@ type InstancePreset struct {
 
 				// TopologySpreadConstraints TopologySpreadConstraints describe how the pods spread across topology
 				// domains. A constraint with neither labelSelector nor matchLabelKeys counts
-				// this component's pods. When omitted, the provider applies its default; an
-				// empty list sets no constraints.
+				// this component's pods. When omitted from a set policy, no constraints
+				// apply.
 				TopologySpreadConstraints *[]struct {
 					// LabelSelector LabelSelector is used to find matching pods.
 					// Pods that match this label selector are counted to determine the number of pods
@@ -6619,8 +6637,10 @@ type InstancePreset struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				Size         *InstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
-				StorageClass *string                                      `json:"storageClass,omitempty"`
+				// Size Size is the size of the volume. It is required: no default suits
+				// every workload.
+				Size         InstancePreset_Spec_Components_Storage_Size `json:"size"`
+				StorageClass *string                                     `json:"storageClass,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -6918,7 +6938,8 @@ type InstancePresetSpecComponentsStorageSize0 = int
 // InstancePresetSpecComponentsStorageSize1 defines model for InstancePreset.Spec.Components.Storage.Size.1.
 type InstancePresetSpecComponentsStorageSize1 = string
 
-// InstancePreset_Spec_Components_Storage_Size defines model for InstancePreset.Spec.Components.Storage.Size.
+// InstancePreset_Spec_Components_Storage_Size Size is the size of the volume. It is required: no default suits
+// every workload.
 type InstancePreset_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
@@ -7972,6 +7993,13 @@ type Provider struct {
 					OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"`
 				} `json:"supportedFields,omitempty"`
 			} `json:"components,omitempty"`
+
+			// DefaultPreset DefaultPreset names the ClusterInstancePreset that clients such as
+			// everestctl and the UI start from when they create an Instance of this
+			// topology. They copy its values into the Instance; the server never
+			// applies it. A name that matches no ClusterInstancePreset means the
+			// topology has no default preset.
+			DefaultPreset *string `json:"defaultPreset,omitempty"`
 
 			// ParametersSchema ParametersSchema declares the OpenAPI v3 schema for topology-specific
 			// parameters (Instance.spec.topology.parameters).

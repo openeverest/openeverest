@@ -1920,6 +1920,11 @@ components:
                   has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
+                description: |-
+                  ComponentSpec is one component of an Instance. On an Instance, once
+                  set, type, replicas and storage may not be removed, and
+                  storage.storageClass may not be changed or removed; a write that
+                  changes type may change or remove storage.
                 properties:
                   image:
                     description: |-
@@ -1941,7 +1946,9 @@ components:
                     format: int32
                     type: integer
                   resources:
-                    description: Resources requirements for this component.
+                    description: |-
+                      Resources requirements for this component. The group is replaced as
+                      a whole. Unset or {}, the component runs without requests or limits.
                     properties:
                       claims:
                         description: |-
@@ -1999,19 +2006,23 @@ components:
                           More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                         type: object
                     type: object
+                    x-kubernetes-map-type: atomic
                   schedulingPolicy:
                     description: |-
                       SchedulingPolicy controls where this component's pods run: node
                       selection, pod co-location, anti-affinity, tolerations and topology
-                      spread.
+                      spread. A set policy replaces the provider's default placement as a
+                      whole: setting only a nodeSelector drops the default anti-affinity.
+                      Unset, the provider's documented default placement applies; {} sets
+                      no constraints.
                     properties:
                       affinity:
                         description: |-
                           Affinity constrains node selection, pod co-location and pod
                           anti-affinity (spreading pods across nodes, zones or other topology
                           domains for high availability).
-                          When omitted, the provider applies its default, which may require each
-                          replica on its own node; an empty affinity ({}) sets no constraints.
+                          When omitted from a set policy, no affinity applies: the provider's
+                          default anti-affinity applies only while the whole policy is absent.
                         properties:
                           nodeAffinity:
                             description: Describes node affinity scheduling rules
@@ -2997,8 +3008,8 @@ components:
                         description: |-
                           TopologySpreadConstraints describe how the pods spread across topology
                           domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                          this component's pods. When omitted, the provider applies its default; an
-                          empty list sets no constraints.
+                          this component's pods. When omitted from a set policy, no constraints
+                          apply.
                         items:
                           description: TopologySpreadConstraint specifies how to spread
                             matching pods among the given topology.
@@ -3173,6 +3184,7 @@ components:
                         maxItems: 16
                         type: array
                     type: object
+                    x-kubernetes-map-type: atomic
                   service:
                     description: Service defines how this component is exposed.
                     properties:
@@ -3214,13 +3226,28 @@ components:
                         anyOf:
                         - type: integer
                         - type: string
+                        description: |-
+                          Size is the size of the volume. It is required: no default suits
+                          every workload.
                         pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                         x-kubernetes-int-or-string: true
                       storageClass:
+                        maxLength: 253
                         type: string
+                    required:
+                    - size
                     type: object
+                    x-kubernetes-validations:
+                    - fieldPath: .size
+                      message: must be greater than 0
+                      rule: '!has(self.size) || (type(self.size) == int ? self.size
+                        > 0 : !self.size.startsWith(''-'') && !(self.size in [''0'',
+                        ''+0'', ''0Gi'', ''0Mi'', ''0G'', ''0M'', ''0Ki'', ''0k'',
+                        ''0Ti'', ''0T'']))'
                   type:
                     description: Type of the component from the Provider.
+                    maxLength: 63
+                    minLength: 1
                     type: string
                   version:
                     description: Version of the component from ComponentVersions.
@@ -3230,6 +3257,7 @@ components:
                 Components defines the component instances for this cluster.
                 The keys are component names (e.g., "engine", "proxy", "backupAgent").
                 Which components are valid depends on the selected topology.
+              maxProperties: 32
               type: object
             dataSource:
               description: |-
@@ -3613,23 +3641,11 @@ components:
           - message: spec.dataSource requires spec.backup.enabled=true with at least
               one storage so the provider can read the source backup
             rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
-          - message: spec.dataSource is immutable once set
-            rule: '!has(oldSelf.dataSource) || (has(self.dataSource) && self.dataSource
-              == oldSelf.dataSource)'
           - message: 'spec.dataSource.pointInTime.source.instanceRef is required when
               seeding an Instance: a new Instance has no stream of its own, so there
               is no target Instance to default to'
             rule: '!has(self.dataSource) || self.dataSource.type != ''PointInTime''
               || has(self.dataSource.pointInTime.source.instanceRef)'
-          - message: spec.userSecretRef is immutable once set
-            rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
-              == oldSelf.userSecretRef)'
-          - fieldPath: .topology.type
-            message: spec.topology.type is immutable once set
-            reason: FieldValueForbidden
-            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
-              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
-              == oldSelf.topology.type)'
         status:
           description: status defines the observed state of ClusterInstancePreset
           properties:
@@ -4290,6 +4306,11 @@ components:
                   has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
+                description: |-
+                  ComponentSpec is one component of an Instance. On an Instance, once
+                  set, type, replicas and storage may not be removed, and
+                  storage.storageClass may not be changed or removed; a write that
+                  changes type may change or remove storage.
                 properties:
                   image:
                     description: |-
@@ -4311,7 +4332,9 @@ components:
                     format: int32
                     type: integer
                   resources:
-                    description: Resources requirements for this component.
+                    description: |-
+                      Resources requirements for this component. The group is replaced as
+                      a whole. Unset or {}, the component runs without requests or limits.
                     properties:
                       claims:
                         description: |-
@@ -4369,19 +4392,23 @@ components:
                           More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                         type: object
                     type: object
+                    x-kubernetes-map-type: atomic
                   schedulingPolicy:
                     description: |-
                       SchedulingPolicy controls where this component's pods run: node
                       selection, pod co-location, anti-affinity, tolerations and topology
-                      spread.
+                      spread. A set policy replaces the provider's default placement as a
+                      whole: setting only a nodeSelector drops the default anti-affinity.
+                      Unset, the provider's documented default placement applies; {} sets
+                      no constraints.
                     properties:
                       affinity:
                         description: |-
                           Affinity constrains node selection, pod co-location and pod
                           anti-affinity (spreading pods across nodes, zones or other topology
                           domains for high availability).
-                          When omitted, the provider applies its default, which may require each
-                          replica on its own node; an empty affinity ({}) sets no constraints.
+                          When omitted from a set policy, no affinity applies: the provider's
+                          default anti-affinity applies only while the whole policy is absent.
                         properties:
                           nodeAffinity:
                             description: Describes node affinity scheduling rules
@@ -5367,8 +5394,8 @@ components:
                         description: |-
                           TopologySpreadConstraints describe how the pods spread across topology
                           domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                          this component's pods. When omitted, the provider applies its default; an
-                          empty list sets no constraints.
+                          this component's pods. When omitted from a set policy, no constraints
+                          apply.
                         items:
                           description: TopologySpreadConstraint specifies how to spread
                             matching pods among the given topology.
@@ -5543,6 +5570,7 @@ components:
                         maxItems: 16
                         type: array
                     type: object
+                    x-kubernetes-map-type: atomic
                   service:
                     description: Service defines how this component is exposed.
                     properties:
@@ -5584,22 +5612,59 @@ components:
                         anyOf:
                         - type: integer
                         - type: string
+                        description: |-
+                          Size is the size of the volume. It is required: no default suits
+                          every workload.
                         pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                         x-kubernetes-int-or-string: true
                       storageClass:
+                        maxLength: 253
                         type: string
+                    required:
+                    - size
                     type: object
+                    x-kubernetes-validations:
+                    - fieldPath: .size
+                      message: must be greater than 0
+                      rule: '!has(self.size) || (type(self.size) == int ? self.size
+                        > 0 : !self.size.startsWith(''-'') && !(self.size in [''0'',
+                        ''+0'', ''0Gi'', ''0Mi'', ''0G'', ''0M'', ''0Ki'', ''0k'',
+                        ''0Ti'', ''0T'']))'
                   type:
                     description: Type of the component from the Provider.
+                    maxLength: 63
+                    minLength: 1
                     type: string
                   version:
                     description: Version of the component from ComponentVersions.
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - fieldPath: .type
+                  message: may not be removed once set
+                  reason: FieldValueForbidden
+                  rule: '!has(oldSelf.type) || size(oldSelf.type) == 0 || has(self.type)'
+                - fieldPath: .replicas
+                  message: may not be removed once set
+                  reason: FieldValueForbidden
+                  rule: '!has(oldSelf.replicas) || has(self.replicas)'
+                - fieldPath: .storage
+                  message: may not be removed once set
+                  reason: FieldValueForbidden
+                  rule: '!has(oldSelf.storage) || has(self.storage) || (has(oldSelf.type)
+                    && has(self.type) && self.type != oldSelf.type)'
+                - fieldPath: .storage.storageClass
+                  message: may not be changed or removed once set
+                  reason: FieldValueForbidden
+                  rule: '!has(oldSelf.storage) || !has(oldSelf.storage.storageClass)
+                    || !has(self.storage) || (has(self.storage.storageClass) && self.storage.storageClass
+                    == oldSelf.storage.storageClass) || (has(oldSelf.type) && has(self.type)
+                    && self.type != oldSelf.type)'
               description: |-
                 Components defines the component instances for this cluster.
                 The keys are component names (e.g., "engine", "proxy", "backupAgent").
                 Which components are valid depends on the selected topology.
+              maxProperties: 32
               type: object
             dataSource:
               description: |-
@@ -7187,6 +7252,11 @@ components:
                   has(s.schedules) && s.schedules.exists(sch2, sch2.name == sch1.name))))'
             components:
               additionalProperties:
+                description: |-
+                  ComponentSpec is one component of an Instance. On an Instance, once
+                  set, type, replicas and storage may not be removed, and
+                  storage.storageClass may not be changed or removed; a write that
+                  changes type may change or remove storage.
                 properties:
                   image:
                     description: |-
@@ -7208,7 +7278,9 @@ components:
                     format: int32
                     type: integer
                   resources:
-                    description: Resources requirements for this component.
+                    description: |-
+                      Resources requirements for this component. The group is replaced as
+                      a whole. Unset or {}, the component runs without requests or limits.
                     properties:
                       claims:
                         description: |-
@@ -7266,19 +7338,23 @@ components:
                           More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                         type: object
                     type: object
+                    x-kubernetes-map-type: atomic
                   schedulingPolicy:
                     description: |-
                       SchedulingPolicy controls where this component's pods run: node
                       selection, pod co-location, anti-affinity, tolerations and topology
-                      spread.
+                      spread. A set policy replaces the provider's default placement as a
+                      whole: setting only a nodeSelector drops the default anti-affinity.
+                      Unset, the provider's documented default placement applies; {} sets
+                      no constraints.
                     properties:
                       affinity:
                         description: |-
                           Affinity constrains node selection, pod co-location and pod
                           anti-affinity (spreading pods across nodes, zones or other topology
                           domains for high availability).
-                          When omitted, the provider applies its default, which may require each
-                          replica on its own node; an empty affinity ({}) sets no constraints.
+                          When omitted from a set policy, no affinity applies: the provider's
+                          default anti-affinity applies only while the whole policy is absent.
                         properties:
                           nodeAffinity:
                             description: Describes node affinity scheduling rules
@@ -8264,8 +8340,8 @@ components:
                         description: |-
                           TopologySpreadConstraints describe how the pods spread across topology
                           domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                          this component's pods. When omitted, the provider applies its default; an
-                          empty list sets no constraints.
+                          this component's pods. When omitted from a set policy, no constraints
+                          apply.
                         items:
                           description: TopologySpreadConstraint specifies how to spread
                             matching pods among the given topology.
@@ -8440,6 +8516,7 @@ components:
                         maxItems: 16
                         type: array
                     type: object
+                    x-kubernetes-map-type: atomic
                   service:
                     description: Service defines how this component is exposed.
                     properties:
@@ -8481,13 +8558,28 @@ components:
                         anyOf:
                         - type: integer
                         - type: string
+                        description: |-
+                          Size is the size of the volume. It is required: no default suits
+                          every workload.
                         pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                         x-kubernetes-int-or-string: true
                       storageClass:
+                        maxLength: 253
                         type: string
+                    required:
+                    - size
                     type: object
+                    x-kubernetes-validations:
+                    - fieldPath: .size
+                      message: must be greater than 0
+                      rule: '!has(self.size) || (type(self.size) == int ? self.size
+                        > 0 : !self.size.startsWith(''-'') && !(self.size in [''0'',
+                        ''+0'', ''0Gi'', ''0Mi'', ''0G'', ''0M'', ''0Ki'', ''0k'',
+                        ''0Ti'', ''0T'']))'
                   type:
                     description: Type of the component from the Provider.
+                    maxLength: 63
+                    minLength: 1
                     type: string
                   version:
                     description: Version of the component from ComponentVersions.
@@ -8497,6 +8589,7 @@ components:
                 Components defines the component instances for this cluster.
                 The keys are component names (e.g., "engine", "proxy", "backupAgent").
                 Which components are valid depends on the selected topology.
+              maxProperties: 32
               type: object
             dataSource:
               description: |-
@@ -8880,23 +8973,11 @@ components:
           - message: spec.dataSource requires spec.backup.enabled=true with at least
               one storage so the provider can read the source backup
             rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
-          - message: spec.dataSource is immutable once set
-            rule: '!has(oldSelf.dataSource) || (has(self.dataSource) && self.dataSource
-              == oldSelf.dataSource)'
           - message: 'spec.dataSource.pointInTime.source.instanceRef is required when
               seeding an Instance: a new Instance has no stream of its own, so there
               is no target Instance to default to'
             rule: '!has(self.dataSource) || self.dataSource.type != ''PointInTime''
               || has(self.dataSource.pointInTime.source.instanceRef)'
-          - message: spec.userSecretRef is immutable once set
-            rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
-              == oldSelf.userSecretRef)'
-          - fieldPath: .topology.type
-            message: spec.topology.type is immutable once set
-            reason: FieldValueForbidden
-            rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
-              == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
-              == oldSelf.topology.type)'
         status:
           description: status defines the observed state of InstancePreset
           properties:
@@ -10745,6 +10826,16 @@ components:
                           type: object
                       type: object
                     type: object
+                  defaultPreset:
+                    description: |-
+                      DefaultPreset names the ClusterInstancePreset that clients such as
+                      everestctl and the UI start from when they create an Instance of this
+                      topology. They copy its values into the Instance; the server never
+                      applies it. A name that matches no ClusterInstancePreset means the
+                      topology has no default preset.
+                    maxLength: 253
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                    type: string
                   parametersSchema:
                     description: |-
                       ParametersSchema declares the OpenAPI v3 schema for topology-specific

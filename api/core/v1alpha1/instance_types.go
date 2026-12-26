@@ -62,6 +62,7 @@ type InstanceSpec struct {
 	// Components defines the component instances for this cluster.
 	// The keys are component names (e.g., "engine", "proxy", "backupAgent").
 	// Which components are valid depends on the selected topology.
+	// +kubebuilder:validation:MaxProperties=32
 	Components map[string]ComponentSpec `json:"components,omitempty"`
 
 	// Backup configures the backup feature for this Instance. When enabled,
@@ -478,8 +479,30 @@ type TopologySpec struct {
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 }
 
+// The rules below keep a component's identity and shape from being
+// removed once set: removing replicas: 5 from a manifest in Git would hand
+// the value back to the provider's code, which can pick another one and
+// scale the component down, and removing storage would drop the volume.
+// storage.size needs no rule of its own: it is required inside storage.
+// A write that changes the component's type may drop or change its
+// storage, which can be dead config for the new type (a PXC proxy moving
+// from ProxySQL to HAProxy). resources and schedulingPolicy are not
+// covered. A stored type "", which typed Go clients drop, may be dropped.
+// The preset CRDs, which embed this type, have the transition rules
+// stripped by make gen: nothing reconciles from a preset.
+
+// ComponentSpec is one component of an Instance. On an Instance, once
+// set, type, replicas and storage may not be removed, and
+// storage.storageClass may not be changed or removed; a write that
+// changes type may change or remove storage.
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.type) || size(oldSelf.type) == 0 || has(self.type)",fieldPath=".type",reason=FieldValueForbidden,message="may not be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.replicas) || has(self.replicas)",fieldPath=".replicas",reason=FieldValueForbidden,message="may not be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.storage) || has(self.storage) || (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type)",fieldPath=".storage",reason=FieldValueForbidden,message="may not be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.storage) || !has(oldSelf.storage.storageClass) || !has(self.storage) || (has(self.storage.storageClass) && self.storage.storageClass == oldSelf.storage.storageClass) || (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type)",fieldPath=".storage.storageClass",reason=FieldValueForbidden,message="may not be changed or removed once set"
 type ComponentSpec struct {
 	// Type of the component from the Provider.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type,omitempty"`
 	// Version of the component from ComponentVersions.
 	Version string `json:"version,omitempty"`
@@ -493,16 +516,22 @@ type ComponentSpec struct {
 	// +optional
 	// TODO: Should we change to corev1.PersistentVolumeClaimSpec?
 	Storage *Storage `json:"storage,omitempty"`
-	// Resources requirements for this component.
+	// Resources requirements for this component. The group is replaced as
+	// a whole. Unset or {}, the component runs without requests or limits.
 	// +optional
+	// +structType=atomic
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 	// Replicas specifies the number of replicas for this component.
 	// +optional
 	Replicas *int32 `json:"replicas,omitempty"`
 	// SchedulingPolicy controls where this component's pods run: node
 	// selection, pod co-location, anti-affinity, tolerations and topology
-	// spread.
+	// spread. A set policy replaces the provider's default placement as a
+	// whole: setting only a nodeSelector drops the default anti-affinity.
+	// Unset, the provider's documented default placement applies; {} sets
+	// no constraints.
 	// +optional
+	// +structType=atomic
 	SchedulingPolicy *common.SchedulingPolicy `json:"schedulingPolicy,omitempty"`
 	// Service defines how this component is exposed.
 	// +optional
@@ -541,9 +570,16 @@ type LoadBalancerService struct {
 	SourceRanges SourceRanges `json:"sourceRanges,omitempty"`
 }
 
+// Storage describes a component's persistent volume.
+// +kubebuilder:validation:XValidation:rule="!has(self.size) || (type(self.size) == int ? self.size > 0 : !self.size.startsWith('-') && !(self.size in ['0', '+0', '0Gi', '0Mi', '0G', '0M', '0Ki', '0k', '0Ti', '0T']))",fieldPath=".size",message="must be greater than 0"
 type Storage struct {
-	Size         resource.Quantity `json:"size,omitempty"`
-	StorageClass *string           `json:"storageClass,omitempty"`
+	// Size is the size of the volume. It is required: no default suits
+	// every workload.
+	// +kubebuilder:validation:Required
+	Size resource.Quantity `json:"size"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	StorageClass *string `json:"storageClass,omitempty"`
 }
 
 // GetComponentsOfType returns the components of the given type, keyed by name.

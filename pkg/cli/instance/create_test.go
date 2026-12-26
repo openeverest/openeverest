@@ -52,6 +52,7 @@ type (
 	}
 	topologySpec = struct {
 		Components       *map[string]topologyComponent `json:"components,omitempty"`
+		DefaultPreset    *string                       `json:"defaultPreset,omitempty"`
 		ParametersSchema *schemaEnvelope               `json:"parametersSchema,omitempty"`
 	}
 )

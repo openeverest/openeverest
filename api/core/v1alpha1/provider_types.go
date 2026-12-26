@@ -179,6 +179,16 @@ type Topology struct {
 	// parameters (Instance.spec.topology.parameters).
 	// +optional
 	ParametersSchema *common.ParametersSchema `json:"parametersSchema,omitempty"`
+
+	// DefaultPreset names the ClusterInstancePreset that clients such as
+	// everestctl and the UI start from when they create an Instance of this
+	// topology. They copy its values into the Instance; the server never
+	// applies it. A name that matches no ClusterInstancePreset means the
+	// topology has no default preset.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	DefaultPreset string `json:"defaultPreset,omitempty"`
 }
 
 type TopologyComponent struct {
