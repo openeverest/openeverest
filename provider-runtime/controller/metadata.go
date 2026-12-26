@@ -186,6 +186,38 @@ func EffectiveVersionBundleName(spec *v1alpha1.ProviderSpec, in *v1alpha1.Instan
 	}
 }
 
+// EffectiveTopologyType returns the topology in force for an Instance:
+//
+//  1. spec.topology.type, when the user chose one.
+//  2. status.topology.type, recorded before the provider is first called,
+//     so that upgrading a Provider does not silently move existing
+//     Instances to a new default topology.
+//  3. the Provider's defaultTopology.
+//
+// Returns empty string when none is set. The runtime hands the provider an
+// Instance whose spec.topology.type holds this value, so a provider reads it
+// with GetTopologyType and needs no fallback of its own.
+func EffectiveTopologyType(spec *v1alpha1.ProviderSpec, in *v1alpha1.Instance) string {
+	switch {
+	case in.GetTopologyType() != "":
+		return in.GetTopologyType()
+	case RecordedTopologyType(in) != "":
+		return RecordedTopologyType(in)
+	default:
+		return spec.DefaultTopology
+	}
+}
+
+// RecordedTopologyType returns status.topology.type, the topology the
+// runtime recorded for the Instance before the provider was first called,
+// or empty string when none is recorded.
+func RecordedTopologyType(in *v1alpha1.Instance) string {
+	if in.Status.Topology == nil {
+		return ""
+	}
+	return in.Status.Topology.Type
+}
+
 // =============================================================================
 // VALIDATION HELPERS
 // =============================================================================

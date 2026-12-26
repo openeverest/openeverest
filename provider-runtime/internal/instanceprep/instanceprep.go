@@ -25,6 +25,7 @@ import (
 
 	v1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/v2/provider-runtime/internal/topologyrule"
 )
 
 // PrepareForSync returns the Instance a provider is actually handed: a copy of
@@ -32,7 +33,10 @@ import (
 // applied. The stored object is never mutated.
 //
 // Every transformation the runtime performs between admission and Sync belongs
-// here, so that what a provider receives has a single definition.
+// here, so that what a provider receives has a single definition. It fills in
+// spec.topology.type with controller.EffectiveTopologyType, so a provider that
+// reads GetTopologyType sees the topology the Instance runs even when the spec
+// sets none.
 func PrepareForSync(
 	spec *v1alpha1.ProviderSpec,
 	in *v1alpha1.Instance,
@@ -43,7 +47,7 @@ func PrepareForSync(
 	if err != nil {
 		return nil, "", err
 	}
-	return withSchedulesDisabledWhileStopped(prepared), bundleName, nil
+	return withSchedulesDisabledWhileStopped(topologyrule.Resolved(spec, prepared)), bundleName, nil
 }
 
 // withSchedulesDisabledWhileStopped disables the backup schedules of a
