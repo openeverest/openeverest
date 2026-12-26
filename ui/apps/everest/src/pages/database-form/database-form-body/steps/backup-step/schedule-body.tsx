@@ -16,8 +16,7 @@
 
 import { Stack, Typography } from '@mui/material';
 import { FlattenedSchedule } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog-context.types';
-import { getTimeSelectionPreviewMessage } from 'pages/database-form/database-preview/database.preview.messages';
-import { getFormValuesFromCronExpression } from 'components/time-selection/time-selection.utils';
+import { getScheduleDescription } from 'pages/database-form/database-preview/database.preview.messages';
 
 export const ScheduleContent = ({
   schedule,
@@ -41,9 +40,7 @@ export const ScheduleContent = ({
       >
         <Typography variant="body1">{schedule.name}</Typography>
         <Typography variant="body2">
-          {getTimeSelectionPreviewMessage(
-            getFormValuesFromCronExpression(schedule.cron)
-          )}
+          {getScheduleDescription(schedule.cron)}
         </Typography>
       </Stack>
       <Typography

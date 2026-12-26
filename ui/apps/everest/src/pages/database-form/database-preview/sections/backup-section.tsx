@@ -14,11 +14,7 @@
 
 import { PreviewContentText } from '../preview-section';
 import { SectionProps } from './section.types';
-import {
-  Messages,
-  getTimeSelectionPreviewMessage,
-} from '../database.preview.messages';
-import { getFormValuesFromCronExpression } from 'components/time-selection/time-selection.utils';
+import { Messages, getScheduleDescription } from '../database.preview.messages';
 import { FlattenedSchedule } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog-context.types';
 
 export const PreviewBackupSection = (props: SectionProps) => {
@@ -50,7 +46,7 @@ export const PreviewBackupSection = (props: SectionProps) => {
       {schedules.map((schedule) => (
         <PreviewContentText
           key={schedule.name}
-          text={`${getTimeSelectionPreviewMessage(getFormValuesFromCronExpression(schedule.cron))} → ${schedule.storageName}`}
+          text={`${getScheduleDescription(schedule.cron)} → ${schedule.storageName}`}
         />
       ))}
       <PreviewContentText

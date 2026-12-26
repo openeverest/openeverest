@@ -19,13 +19,18 @@ import {
   TimeValue,
   timeValueHumanized,
 } from 'components/time-selection/time-selection.types';
-import { addZeroToSingleDigit } from 'components/time-selection/time-selection.utils';
+import {
+  addZeroToSingleDigit,
+  canFormRepresentCron,
+  getFormValuesFromCronExpression,
+} from 'components/time-selection/time-selection.utils';
 
 export const Messages = {
   title: 'Summary',
   monitoring: 'Monitoring',
   noMonitoring: 'Not configured',
   noBackupSchedules: 'No backup schedules',
+  customSchedule: (cron: string) => `Custom schedule: ${cron}`,
 };
 
 export const getTimeSelectionPreviewMessage = ({
@@ -51,3 +56,8 @@ export const getTimeSelectionPreviewMessage = ({
       return CronTime.everyHourAt(5);
   }
 };
+
+export const getScheduleDescription = (cron: string): string =>
+  canFormRepresentCron(cron)
+    ? getTimeSelectionPreviewMessage(getFormValuesFromCronExpression(cron))
+    : Messages.customSchedule(cron);

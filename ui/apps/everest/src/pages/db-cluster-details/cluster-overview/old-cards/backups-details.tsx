@@ -31,11 +31,10 @@ import {
   Table,
 } from '@percona/ui-lib';
 import StatusField from 'components/status-field';
-import { getFormValuesFromCronExpression } from 'components/time-selection/time-selection.utils';
 import { DBClusterDetailsTabs } from 'pages/db-cluster-details/db-cluster-details.types';
 import { flattenSchedules } from 'utils/backup-schedules';
 import { BACKUP_STATUS_TO_BASE_STATUS } from 'pages/db-cluster-details/backups/backups-list/backups-list.constants';
-import { getTimeSelectionPreviewMessage } from 'pages/database-form/database-preview/database.preview.messages';
+import { getScheduleDescription } from 'pages/database-form/database-preview/database.preview.messages';
 import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { Backup, getBackupState } from 'shared-types/backups.types';
@@ -188,9 +187,7 @@ export const BackupsDetails = ({
           {schedules.length > 0 ? (
             schedules.map((schedule) => (
               <OverviewSectionText key={schedule.name}>
-                {getTimeSelectionPreviewMessage(
-                  getFormValuesFromCronExpression(schedule.cron)
-                )}
+                {getScheduleDescription(schedule.cron)}
               </OverviewSectionText>
             ))
           ) : (

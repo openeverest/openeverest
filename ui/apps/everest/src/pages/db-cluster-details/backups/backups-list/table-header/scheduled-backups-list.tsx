@@ -17,8 +17,7 @@ import { Box, IconButton, Paper, Stack, Typography } from '@mui/material';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import { ConfirmDialog } from 'components/confirm-dialog/confirm-dialog';
-import { getTimeSelectionPreviewMessage } from 'pages/database-form/database-preview/database.preview.messages';
-import { getFormValuesFromCronExpression } from 'components/time-selection/time-selection.utils';
+import { getScheduleDescription } from 'pages/database-form/database-preview/database.preview.messages';
 import { ScheduleModalContext } from '../../backups.context';
 import { Messages } from './backups-list-table-header.messages';
 import { useOperationReview } from 'hooks/api/self-access-reviews';
@@ -158,9 +157,7 @@ const ScheduledBackupsList = () => {
                   data-testid={`schedule-${item.cron}-text`}
                   variant="body2"
                 >
-                  {getTimeSelectionPreviewMessage(
-                    getFormValuesFromCronExpression(item.cron)
-                  )}
+                  {getScheduleDescription(item.cron)}
                 </Typography>
               </Stack>
             </Box>
