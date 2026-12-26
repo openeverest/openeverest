@@ -35,7 +35,7 @@ func PrintError(err error, l *zap.SugaredLogger, prettyPrint bool) {
 	}
 
 	if prettyPrint {
-		_, _ = fmt.Fprintln(os.Stderr, Failure("%s", err))
+		_, _ = fmt.Fprint(os.Stderr, Failure("%s", err))
 	} else {
 		l.Error(err)
 	}
