@@ -18,25 +18,32 @@ package status
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"go.uber.org/zap"
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	cliutils "github.com/openeverest/openeverest/v2/pkg/cli/utils"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 	"github.com/openeverest/openeverest/v2/pkg/output"
 	"github.com/openeverest/openeverest/v2/pkg/version"
+)
+
+const (
+	controllerDeploymentName = "everest-controller"
+	pluginHubDeploymentName  = "everest-plugin-hub"
 )
 
 // Config holds the configuration for the `status` command.
@@ -66,13 +73,12 @@ type ComponentStatus struct {
 	Message   string `json:"message,omitempty"`
 }
 
-// OperatorStatus represents the health status of a database operator.
-type OperatorStatus struct {
-	Name      string `json:"name"`
-	Namespace string `json:"namespace"`
-	Version   string `json:"version,omitempty"`
-	Ready     bool   `json:"ready"`
-	Message   string `json:"message,omitempty"`
+// ProviderStatus represents the health status of an installed provider.
+type ProviderStatus struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Ready   bool   `json:"ready"`
+	Message string `json:"message,omitempty"`
 }
 
 // OverallStatus represents the overall health status of Everest.
@@ -80,7 +86,7 @@ type OverallStatus struct {
 	EverestVersion string            `json:"everestVersion"`
 	Healthy        bool              `json:"healthy"`
 	Components     []ComponentStatus `json:"components"`
-	Operators      []OperatorStatus  `json:"operators"`
+	Providers      []ProviderStatus  `json:"providers"`
 	Namespaces     []string          `json:"namespaces"`
 }
 
@@ -104,34 +110,10 @@ func NewStatus(cfg Config, l *zap.SugaredLogger) (*Status, error) {
 
 // Run executes the status check.
 func (s *Status) Run(ctx context.Context) error {
-	result := &OverallStatus{
-		Healthy: true,
-	}
-
-	// Get Everest version.
-	ev, err := version.EverestVersionFromDeployment(ctx, s.kubeClient, s.kubeClient.Namespace())
+	result, err := s.collect(ctx)
 	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			result.EverestVersion = "[NOT INSTALLED]"
-			result.Healthy = false
-		} else {
-			return fmt.Errorf("failed to get Everest version: %w", err)
-		}
-	} else {
-		result.EverestVersion = fmt.Sprintf("v%s", ev.String())
+		return err
 	}
-
-	// Check core components.
-	s.checkCoreComponents(ctx, result)
-
-	// Check OLM components.
-	s.checkOLMComponents(ctx, result)
-
-	// Check database operators.
-	s.checkDatabaseOperators(ctx, result)
-
-	// Get managed namespaces.
-	s.getManagedNamespaces(ctx, result)
 
 	// Print results.
 	if s.cfg.JSON {
@@ -147,89 +129,113 @@ func (s *Status) Run(ctx context.Context) error {
 	return nil
 }
 
-func (s *Status) checkCoreComponents(ctx context.Context, result *OverallStatus) {
-	coreDeployments := []struct {
-		name      string
-		namespace string
-	}{
-		{common.PerconaEverestDeploymentName, s.kubeClient.Namespace()},
-		{common.PerconaEverestOperatorDeploymentName, s.kubeClient.Namespace()},
+func (s *Status) collect(ctx context.Context) (*OverallStatus, error) {
+	result := &OverallStatus{
+		Healthy: true,
 	}
 
-	for _, d := range coreDeployments {
-		cs := s.checkDeployment(ctx, d.name, d.namespace)
+	// Get Everest version.
+	ev, err := version.EverestVersionFromDeployment(ctx, s.kubeClient, s.kubeClient.Namespace())
+	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			result.EverestVersion = "[NOT INSTALLED]"
+			result.Healthy = false
+		} else {
+			return nil, fmt.Errorf("failed to get Everest version: %w", err)
+		}
+	} else {
+		result.EverestVersion = fmt.Sprintf("v%s", ev.String())
+	}
+
+	// Check core v2 components.
+	s.checkCoreComponents(ctx, result)
+
+	// Check installed providers.
+	s.checkProviders(ctx, result)
+
+	// Get managed namespaces.
+	s.getManagedNamespaces(ctx, result)
+
+	return result, nil
+}
+
+func (s *Status) checkCoreComponents(ctx context.Context, result *OverallStatus) {
+	ns := s.kubeClient.Namespace()
+	coreDeployments := []string{
+		common.PerconaEverestDeploymentName,
+		controllerDeploymentName,
+	}
+
+	for _, name := range coreDeployments {
+		cs := s.checkDeployment(ctx, name, ns)
 		result.Components = append(result.Components, cs)
 		if !cs.Ready {
 			result.Healthy = false
 		}
 	}
-}
 
-func (s *Status) checkOLMComponents(ctx context.Context, result *OverallStatus) {
-	depls, err := s.kubeClient.ListDeployments(ctx, ctrlclient.InNamespace(kubernetes.OLMNamespace))
+	// Plugin Hub is optional (omitted when plugins.hub.enabled=false).
+	depl, err := s.kubeClient.GetDeployment(ctx, types.NamespacedName{
+		Name:      pluginHubDeploymentName,
+		Namespace: ns,
+	})
 	if err != nil {
-		s.l.Debugf("Failed to list OLM deployments: %v", err)
+		if k8serrors.IsNotFound(err) {
+			return
+		}
 		result.Components = append(result.Components, ComponentStatus{
-			Name:      "OLM",
-			Namespace: kubernetes.OLMNamespace,
-			Ready:     false,
-			Message:   fmt.Sprintf("failed to list deployments: %v", err),
+			Name:      pluginHubDeploymentName,
+			Namespace: ns,
+			Message:   fmt.Sprintf("error: %v", err),
 		})
 		result.Healthy = false
 		return
 	}
 
-	for _, depl := range depls.Items {
-		cs := s.checkDeployment(ctx, depl.GetName(), depl.GetNamespace())
-		result.Components = append(result.Components, cs)
-		if !cs.Ready {
-			result.Healthy = false
-		}
+	cs := deploymentComponentStatus(depl, pluginHubDeploymentName, ns)
+	result.Components = append(result.Components, cs)
+	if !cs.Ready {
+		result.Healthy = false
 	}
 }
 
-func (s *Status) checkDatabaseOperators(ctx context.Context, result *OverallStatus) {
-	operators := []struct {
-		product string
-		name    string
-	}{
-		{common.MySQLProductName, common.MySQLOperatorName},
-		{common.MongoDBProductName, common.MongoDBOperatorName},
-		{common.PostgreSQLProductName, common.PostgreSQLOperatorName},
-	}
-
-	// Get all DB namespaces to check for operators.
-	dbNamespaces, err := s.kubeClient.GetDBNamespaces(ctx)
+func (s *Status) checkProviders(ctx context.Context, result *OverallStatus) {
+	providers, err := s.kubeClient.ListProviders(ctx)
 	if err != nil {
-		s.l.Debugf("Failed to get DB namespaces: %v", err)
+		s.l.Debugf("Failed to list providers: %v", err)
+		result.Providers = append(result.Providers, ProviderStatus{
+			Name:    "providers",
+			Ready:   false,
+			Message: fmt.Sprintf("error: %v", err),
+		})
+		result.Healthy = false
 		return
 	}
 
-	for _, ns := range dbNamespaces.Items {
-		for _, op := range operators {
-			os := OperatorStatus{
-				Name:      fmt.Sprintf("%s (%s)", op.name, op.product),
-				Namespace: ns.GetName(),
-				Ready:     true,
-			}
+	slices.SortFunc(providers.Items, func(a, b corev1alpha1.Provider) int {
+		return strings.Compare(a.Name, b.Name)
+	})
 
-			v, err := s.kubeClient.GetInstalledOperatorVersion(ctx, types.NamespacedName{
-				Name:      op.name,
-				Namespace: ns.GetName(),
-			})
-			if err != nil {
-				if errors.Is(err, kubernetes.ErrOperatorNotInstalled) {
-					continue // Not installed in this namespace, skip.
-				}
-				os.Ready = false
-				os.Message = fmt.Sprintf("error: %v", err)
-				result.Healthy = false
-			} else {
-				os.Version = fmt.Sprintf("v%s", v.String())
-			}
-
-			result.Operators = append(result.Operators, os)
+	for _, p := range providers.Items {
+		ps := ProviderStatus{
+			Name:  p.Name,
+			Ready: true,
 		}
+		if p.Spec.Release != nil && p.Spec.Release.Version != "" {
+			ps.Version = p.Spec.Release.Version
+		}
+		if ready := meta.FindStatusCondition(p.Status.Conditions, "Ready"); ready != nil {
+			ps.Ready = ready.Status == metav1.ConditionTrue
+			if !ps.Ready {
+				if ready.Message != "" {
+					ps.Message = ready.Message
+				} else {
+					ps.Message = ready.Reason
+				}
+				result.Healthy = false
+			}
+		}
+		result.Providers = append(result.Providers, ps)
 	}
 }
 
@@ -246,16 +252,15 @@ func (s *Status) getManagedNamespaces(ctx context.Context, result *OverallStatus
 }
 
 func (s *Status) checkDeployment(ctx context.Context, name, namespace string) ComponentStatus {
-	cs := ComponentStatus{
-		Name:      name,
-		Namespace: namespace,
-	}
-
 	depl, err := s.kubeClient.GetDeployment(ctx, types.NamespacedName{
 		Name:      name,
 		Namespace: namespace,
 	})
 	if err != nil {
+		cs := ComponentStatus{
+			Name:      name,
+			Namespace: namespace,
+		}
 		if k8serrors.IsNotFound(err) {
 			cs.Message = "not found"
 		} else {
@@ -264,7 +269,15 @@ func (s *Status) checkDeployment(ctx context.Context, name, namespace string) Co
 		return cs
 	}
 
-	cs.Ready = isDeploymentReady(depl)
+	return deploymentComponentStatus(depl, name, namespace)
+}
+
+func deploymentComponentStatus(depl *appsv1.Deployment, name, namespace string) ComponentStatus {
+	cs := ComponentStatus{
+		Name:      name,
+		Namespace: namespace,
+		Ready:     isDeploymentReady(depl),
+	}
 	if !cs.Ready {
 		cs.Message = fmt.Sprintf(
 			"%d/%d ready",
@@ -319,17 +332,17 @@ func (s *Status) printPretty(result *OverallStatus) {
 		_, _ = fmt.Fprintf(out, "\nManaged Namespaces: %s\n", strings.Join(result.Namespaces, ", "))
 	}
 
-	// Operators
-	if len(result.Operators) > 0 {
-		_, _ = fmt.Fprintln(out, "\nDatabase Operators:")
+	// Providers
+	if len(result.Providers) > 0 {
+		_, _ = fmt.Fprintln(out, "\nProviders:")
 		w = tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-		_, _ = fmt.Fprintln(w, "  NAME\tNAMESPACE\tVERSION\tSTATUS\tMESSAGE")
-		for _, op := range result.Operators {
+		_, _ = fmt.Fprintln(w, "  NAME\tVERSION\tSTATUS\tMESSAGE")
+		for _, p := range result.Providers {
 			status := "✅ Ready"
-			if !op.Ready {
+			if !p.Ready {
 				status = "❌ Not Ready"
 			}
-			_, _ = fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\n", op.Name, op.Namespace, op.Version, status, op.Message)
+			_, _ = fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", p.Name, p.Version, status, p.Message)
 		}
 		_ = w.Flush()
 	}
