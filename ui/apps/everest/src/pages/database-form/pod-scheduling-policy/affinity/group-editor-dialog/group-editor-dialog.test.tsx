@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import {
   AffinityOperator,
   AffinityPriority,
@@ -214,6 +214,36 @@ describe('GroupEditorDialog', () => {
     expect(
       await screen.findByText(/Values may use letters/i)
     ).toBeInTheDocument();
+  });
+
+  it('allows saving after switching an invalid In condition to Exists', async () => {
+    render(
+      <GroupEditorDialog
+        isOpen
+        group={{
+          type: AffinityType.NodeAffinity,
+          priority: AffinityPriority.Required,
+          conditions: [{ key: 'zone', operator: AffinityOperator.In }],
+        }}
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    const values = screen.getByRole('textbox', { name: 'Values' });
+    fireEvent.change(values, { target: { value: 'bad value!' } });
+    fireEvent.blur(values);
+    expect(
+      await screen.findByText(/Values may use letters/i)
+    ).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Operator' }));
+    fireEvent.click(screen.getByRole('option', { name: 'exists' }));
+
+    expect(values).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    );
   });
 
   describe('notes on what the term selects beyond the conditions', () => {

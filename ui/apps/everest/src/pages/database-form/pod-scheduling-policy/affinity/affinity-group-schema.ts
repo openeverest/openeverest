@@ -102,25 +102,24 @@ export const affinityGroupSchema = groupBaseSchema.superRefine((group, ctx) => {
 
     if (!operator) {
       ctx.addIssue(conditionRequiredIssue(AffinityFormFields.operator, index));
+      return;
     }
 
-    if (
-      operator &&
-      doesAffinityOperatorRequireValues(operator) &&
-      (!values || values.length === 0)
-    ) {
+    if (!doesAffinityOperatorRequireValues(operator)) return;
+
+    if (!values || values.length === 0) {
       ctx.addIssue(conditionRequiredIssue(AffinityFormFields.values, index));
       return;
     }
 
-    if (operator && NUMERIC_AFFINITY_OPERATORS.includes(operator)) {
+    if (NUMERIC_AFFINITY_OPERATORS.includes(operator)) {
       if (type !== AffinityType.NodeAffinity) {
         ctx.addIssue({
           ...conditionRequiredIssue(AffinityFormFields.operator, index),
           message: Messages.numericOperatorNodeOnly,
         });
       }
-      if (values?.length !== 1 || !INTEGER_PATTERN.test(values[0])) {
+      if (values.length !== 1 || !INTEGER_PATTERN.test(values[0])) {
         ctx.addIssue({
           ...conditionRequiredIssue(AffinityFormFields.values, index),
           message: Messages.numericValueInvalid,
@@ -132,7 +131,7 @@ export const affinityGroupSchema = groupBaseSchema.superRefine((group, ctx) => {
     // Values map to k8s label values: <=63 chars, alphanumerics plus - _ .,
     // starting and ending alphanumeric. Flag the field with a clear message
     // when any entry breaks those rules.
-    if (values && values.some((value) => !LABEL_VALUE_PATTERN.test(value))) {
+    if (values.some((value) => !LABEL_VALUE_PATTERN.test(value))) {
       ctx.addIssue({
         ...conditionRequiredIssue(AffinityFormFields.values, index),
         message: Messages.invalidLabelValues,
