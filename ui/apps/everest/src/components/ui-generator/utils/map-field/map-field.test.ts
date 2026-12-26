@@ -132,7 +132,7 @@ describe('map field rows validation', () => {
       fieldParams: { label: Annotations }
       itemTemplate:
         uiType: group
-        groupType: line
+        groupParams: { direction: row }
         components:
           secretValue:
             uiType: text

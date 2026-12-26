@@ -73,7 +73,9 @@ flowchart TD
   - **`findUnguardedCelReferences`** (`utils/toggleable/find-unguarded-cel-references.ts`) —
     warns (dev-time) when a CEL rule outside a working toggleable reads one of its paths without
     `has()` on that exact path: while the group is off the path is absent and the rule fails.
-  - The Go validator `provider-runtime/uischema` applies the same map, list, toggleable, lint and
+  - **`lintGroups`** (`utils/group-params/lint-groups.ts`) — warns (dev-time) about a `groupType` or a
+    `groupParams.direction` the UI doesn't know: the group renders as a plain one, or as a column.
+  - The Go validator `provider-runtime/uischema` applies the same map, list, toggleable, group, lint and
     reserved-key rules to provider schemas, and `provider-sdk generate` rejects a schema that breaks one. Every file in
     `provider-runtime/uischema/testdata/` is a case set both are tested against
     (`utils/preprocess/preprocess-shared-cases.test.ts` here), so a rule changes on both sides.
@@ -254,7 +256,9 @@ flowchart TD
   targets) to the field name registered in react-hook-form, while `fieldToStep` maps paths to
   wizard steps for error routing. Consumers that need to attach a runtime error use the
   registered field view; consumers that only navigate to a step use the step view.
-- **`UIGroup`** — picks the wrapper by `groupType`. `ToggleableWrapper` mounts the body only
+- **`UIGroup`** — lays out the group's children by `groupParams.direction` (`row` | `column`, default
+  `column`) and hands that body to the wrapper picked by `groupType`. A wrapper draws only its own
+  chrome, so `direction` works in every group type. `ToggleableWrapper` mounts the body only
   while the switch is on; turning it on focuses the first field without validating untouched ones.
 - **`UIComponent`** — maps `uiType` to a concrete input (`@percona/ui-lib`: SelectInput / TextInput /
   SwitchInput …). `quantity` reuses the number TextInput; the adornment is `unitLabel ?? unit`,
@@ -624,4 +628,4 @@ components:
 
 - Owner: UI
 - Status: current
-- Last updated: 2026-12-25
+- Last updated: 2026-12-26

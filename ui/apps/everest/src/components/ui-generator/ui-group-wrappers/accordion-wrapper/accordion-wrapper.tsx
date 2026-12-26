@@ -19,8 +19,8 @@ import {
   Box,
   Typography,
 } from '@mui/material';
-import { AccordionWrapperProps } from './accordion-wrapper.types';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { AccordionWrapperProps } from './accordion-wrapper.types';
 
 // TODO can be customizable with props
 const AccordionWrapper = ({ children, label }: AccordionWrapperProps) => {
@@ -51,9 +51,7 @@ const AccordionWrapper = ({ children, label }: AccordionWrapperProps) => {
           </Box>
         </AccordionSummary>
       )}
-      <AccordionDetails style={{ display: 'flex', flexDirection: 'column' }}>
-        {children}
-      </AccordionDetails>
+      <AccordionDetails>{children}</AccordionDetails>
     </Accordion>
   );
 };

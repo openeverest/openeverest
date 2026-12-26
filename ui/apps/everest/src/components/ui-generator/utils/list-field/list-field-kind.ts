@@ -16,7 +16,7 @@ import {
   type ComponentGroup,
   type ListItemTemplate,
   FieldType,
-  GroupType,
+  GroupDirection,
 } from '../../ui-generator.types';
 import { toDisplayText } from '../rows-field/rows';
 import type { RowsFieldKind } from '../rows-field/rows-field.types';
@@ -44,7 +44,7 @@ const listEntries = (value: unknown, numeric = false) => {
 // alone, writing the entry in the row.
 export const toListRow = (itemTemplate: ListItemTemplate): ComponentGroup => ({
   uiType: 'group',
-  groupType: GroupType.Line,
+  groupParams: { direction: GroupDirection.Row },
   components: {
     [ENTRY]: {
       ...itemTemplate,

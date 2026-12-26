@@ -1,0 +1,62 @@
+# Shared cases for the group rules; see ../README.md.
+cases:
+  - name: every known group type and direction is fine
+    uiSchema:
+      replicaSet:
+        sections:
+          resources:
+            components:
+              plain:
+                uiType: group
+                groupParams: { direction: column }
+                components:
+                  replicas: { uiType: number, path: spec.replicas }
+              accordion:
+                uiType: group
+                groupType: accordion
+                components:
+                  cpu: { uiType: number, path: spec.cpu }
+              bordered:
+                uiType: group
+                groupType: bordered
+                groupParams: { direction: row }
+                components:
+                  memory: { uiType: number, path: spec.memory }
+              toggleable:
+                uiType: group
+                groupType: toggleable
+                components:
+                  disk: { uiType: number, path: spec.disk }
+    issues: []
+
+  - name: the removed groupType line is reported, nested groups too
+    uiSchema:
+      replicaSet:
+        sections:
+          resources:
+            components:
+              card:
+                uiType: group
+                groupType: bordered
+                components:
+                  limits:
+                    uiType: group
+                    groupType: line
+                    components:
+                      cpu: { uiType: number, path: spec.cpu }
+    issues:
+      - { rule: group-unknown-type, topology: replicaSet, group: resources.card.limits }
+
+  - name: an unknown direction is reported
+    uiSchema:
+      replicaSet:
+        sections:
+          resources:
+            components:
+              limits:
+                uiType: group
+                groupParams: { direction: horizontal }
+                components:
+                  cpu: { uiType: number, path: spec.cpu }
+    issues:
+      - { rule: group-unknown-direction, topology: replicaSet, group: resources.limits }

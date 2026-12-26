@@ -447,7 +447,7 @@ describe('the row a list draws', () => {
   it('is the item field alone, named Value, without what a row cannot act on yet', () => {
     expect(getRow(component)).toEqual({
       uiType: 'group',
-      groupType: 'line',
+      groupParams: { direction: 'row' },
       components: {
         value: {
           uiType: 'text',

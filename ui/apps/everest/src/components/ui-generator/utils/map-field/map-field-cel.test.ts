@@ -45,7 +45,7 @@ const schemaWith = (celExpr: string, keyRules = '{}'): TopologyUISchemas =>
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key, validation: ${keyRules} }
                     value: { uiType: text, path: value }

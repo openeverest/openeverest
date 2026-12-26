@@ -52,11 +52,7 @@ export const BorderedWrapper = ({
 
   return (
     <RoundedBox title={heading}>
-      {children && (
-        <Stack ref={bodyRef} spacing={2}>
-          {children}
-        </Stack>
-      )}
+      {children && <Box ref={bodyRef}>{children}</Box>}
     </RoundedBox>
   );
 };

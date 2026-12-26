@@ -261,7 +261,7 @@ cases:
                     - celExpr: "!has(spec.backup.labels) || spec.monitoring.interval > 0"
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value }

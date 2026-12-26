@@ -1,8 +1,8 @@
 # uischema
 
-`Validate(Input{UISchema: ...})` checks a provider UI schema (`Provider.spec.uiSchema`: topology name → `{sections: {<key>: {components: ...}}}`) and returns the map and list fields and the toggleable groups the UI will not render as the author declared them, the CEL rules that fail while such a group is switched off, and the parts of a schema the UI ignores. `provider-sdk generate` rejects a schema with any issue.
+`Validate(Input{UISchema: ...})` checks a provider UI schema (`Provider.spec.uiSchema`: topology name → `{sections: {<key>: {components: ...}}}`) and returns invalid group settings, the map and list fields and the toggleable groups the UI will not render as the author declared them, the CEL rules that fail while such a group is switched off, and the parts of a schema the UI ignores. `provider-sdk generate` rejects a schema with any issue.
 
-The UI applies the same rules at runtime, in `preprocessSchema` (`ui/apps/everest/src/components/ui-generator/utils/preprocess/`): first `stripEngineKeys` (`utils/preprocess/strip-engine-keys.ts`), then `resolveRowsFields` (`utils/rows-field/`), then `resolveToggleable` (`utils/toggleable/toggleable.ts`), with `lintRowsFields` (`utils/rows-field/lint-rows-fields.ts`) and `findUnguardedCelReferences` as dev-time warnings. A map and a list are the two fields the UI edits as rows, so both sides check them with the same code: here `rowsKind` (`rowsfield.go`) holds what differs. Every file in [testdata/](testdata) is a shared set of cases both implementations are tested against: `validate_test.go` here and `utils/preprocess/preprocess-shared-cases.test.ts` in the UI. CI runs both suites when a file there changes.
+The UI applies the same rules at runtime, in `preprocessSchema` (`ui/apps/everest/src/components/ui-generator/utils/preprocess/`): first `stripEngineKeys` (`utils/preprocess/strip-engine-keys.ts`), then `resolveRowsFields` (`utils/rows-field/`), then `resolveToggleable` (`utils/toggleable/toggleable.ts`), with `lintGroups` (`utils/group-params/lint-groups.ts`), `lintRowsFields` (`utils/rows-field/lint-rows-fields.ts`) and `findUnguardedCelReferences` as dev-time warnings. A map and a list are the two fields the UI edits as rows, so both sides check them with the same code: here `rowsKind` (`rowsfield.go`) holds what differs. Every file in [testdata/](testdata) is a shared set of cases both implementations are tested against: `validate_test.go` here and `utils/preprocess/preprocess-shared-cases.test.ts` in the UI. CI runs both suites when a file there changes.
 
 ## Definitions
 
@@ -30,7 +30,7 @@ They run first, together with the [list rules](#list-rules), on every field `m` 
 
 | # | Rule | Condition |
 |---|------|-----------|
-| 1 | `map-unsupported` | `m.itemTemplate` is not a key/value row: an item with `uiType = group`, with `groupType = line` or no `groupType` key, whose `components` hold exactly two items, one with `uiType = text` and `path = key` and one with `uiType = text` and `path = value`, neither having a `components` key |
+| 1 | `map-unsupported` | `m.itemTemplate` is not a key/value row: an item with `uiType = group`, with no `groupType` key (`groupParams.direction` is `row` for a line, or `column`, the default, for stacked fields), whose `components` hold exactly two items, one with `uiType = text` and `path = key` and one with `uiType = text` and `path = value`, neither having a `components` key |
 | 2 | `map-missing-path` | `paths(m)` has no path |
 | 3 | `map-multi-path` | `paths(m)` has more than one path |
 | 4 | `map-overlap` | another field `f` (any field but `m` that the unsupported/missing/multi-path map and list rules didn't match, in any section of `T`) has a path in `paths(f)` that overlaps a path in `paths(m)` |
@@ -147,6 +147,17 @@ They run on every list field `l` the UI renders (no [list rule](#list-rules) mat
 **Effect.** The UI renders the field and ignores the option (`list-ignored-option`), starts the field empty (`list-invalid-default`), applies limits no list meets (`list-invalid-limits`), or shows a form that can never be submitted (`list-unsatisfiable-limits`).
 
 **Why.** The same as for a map: a row starts empty and writes only its entry, takes no options from an API, is the same field in every form mode, and a rule set on the item has no row to read yet (a rule on the list or on another field can read the list). `required` on the item has nothing to check: a row is an entry only once it holds a value. List defaults are not coerced across types. Limits that clash block every save. The item's own `min` and `max` constrain text length or numeric value rather than the entry count.
+
+## Group rules
+
+They run on every item with `uiType = group`, a map's `itemTemplate` included. The UI applies them in `lintGroups` (`utils/group-params/lint-groups.ts`) as dev-time warnings.
+
+| Rule | Condition |
+|------|-----------|
+| `group-unknown-type` | `groupType` is present and is not `accordion`, `bordered` or `toggleable`. The removed `line` is reported with its replacement, `groupParams: {direction: row}`. |
+| `group-unknown-direction` | `groupParams.direction` is present and is not `row` or `column` |
+
+**Effect.** The UI renders the group without chrome (`group-unknown-type`) or as a column (`group-unknown-direction`).
 
 ## Reserved key rule: `reserved-key`
 

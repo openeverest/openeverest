@@ -54,6 +54,8 @@ const (
 	RuleListInvalidLimits       Rule = "list-invalid-limits"
 	RuleListUnsatisfiableLimits Rule = "list-unsatisfiable-limits"
 	RuleReservedKey             Rule = "reserved-key"
+	RuleGroupUnknownType        Rule = "group-unknown-type"
+	RuleGroupUnknownDirection   Rule = "group-unknown-direction"
 	RuleToggleableUnsafeKey     Rule = "toggleable-unsafe-key"
 	RuleToggleableNoFields      Rule = "toggleable-no-fields"
 	RuleToggleableNested        Rule = "toggleable-nested"
@@ -65,7 +67,7 @@ const (
 type Issue struct {
 	Rule     Rule
 	Topology string
-	// Group is the dotted key path of the toggleable group: section key followed
+	// Group is the dotted key path of the group: section key followed
 	// by group keys, e.g. "advanced.monitoring". Empty for map and list rules.
 	Group string
 	// Field is the dotted key path of the field a map or list rule is about, of the
@@ -116,6 +118,7 @@ func Validate(in Input) []Issue {
 		issues = append(issues, lintFields(topology, sections, dropped)...)
 		issues = append(issues, validateToggleables(topology, sections, dropped)...)
 		issues = append(issues, validateReservedKeys(topology, sections)...)
+		issues = append(issues, validateGroups(topology, sections)...)
 	}
 	slices.SortStableFunc(issues, func(a, b Issue) int {
 		return cmp.Or(
@@ -161,7 +164,7 @@ type field struct {
 //	      path: spec.labels
 //	      itemTemplate:
 //	        uiType: group
-//	        groupType: line
+//	        groupParams: {direction: row}
 //	        components:
 //	          key: {uiType: text, path: key}
 //	          value: {uiType: text, path: value}
@@ -223,7 +226,7 @@ func rowsDropRule(f field) (Rule, string) {
 	if !ok {
 		return "", ""
 	}
-	if !kind.isSupported(f.item["itemTemplate"]) {
+	if !kind.isSupported(f.item[itemTemplateKey]) {
 		return kind.rules.unsupported, "has an itemTemplate other than " + kind.supportedItemTemplate
 	}
 	if len(f.paths) == 0 {

@@ -16,13 +16,15 @@ package uischema
 
 import "math"
 
+// itemTemplateKey is where a map declares its row and a list its entry.
+const itemTemplateKey = "itemTemplate"
+
 const (
-	uiTypeMap     = "map"
-	uiTypeList    = "list"
-	uiTypeText    = "text"
-	uiTypeNumber  = "number"
-	uiTypeSelect  = "select"
-	groupTypeLine = "line"
+	uiTypeMap    = "map"
+	uiTypeList   = "list"
+	uiTypeText   = "text"
+	uiTypeNumber = "number"
+	uiTypeSelect = "select"
 )
 
 // rowsKind is what tells a map from a list, the two fields the UI edits as
@@ -89,7 +91,7 @@ func rowsKindOf(field map[string]any) (rowsKind, bool) {
 				unsatisfiableLimits: RuleMapUnsatisfiableLimits,
 			},
 			isSupported:           isKeyValueRow,
-			supportedItemTemplate: `a group, with groupType "line" or none, of exactly a text field with path "key" and a text field with path "value", which is the only row supported yet`,
+			supportedItemTemplate: `a group, with no groupType, of exactly a text field with path "key" and a text field with path "value", which is the only row supported yet`,
 			rowFields:             mapRowFields,
 			// A map holds a key once whatever `unique` says.
 			ignoredRules:   []string{"unique"},
@@ -98,7 +100,7 @@ func rowsKindOf(field map[string]any) (rowsKind, bool) {
 			countEntries:   countMapEntries,
 		}, true
 	case uiTypeList:
-		template, _ := field["itemTemplate"].(map[string]any)
+		template, _ := field[itemTemplateKey].(map[string]any)
 		numeric := template["uiType"] == uiTypeNumber
 		shape := "list of strings"
 		if numeric {
@@ -138,13 +140,13 @@ func mapRowRoles() []string {
 }
 
 // isKeyValueRow reports whether an item template is the one row of a map the
-// UI implements: a group, in a line or stacked, of exactly a text field at
-// `key` and a text field at `value`. The fields are told apart by path, so
+// UI implements: a group with no groupType, in a line or stacked, of exactly a
+// text field at `key` and a text field at `value`. The fields are told apart by path, so
 // their names are the schema's own:
 //
 //	itemTemplate:
 //	  uiType: group
-//	  groupType: line          # or none: the fields are stacked
+//	  groupParams: {direction: row}   # or none: the fields are stacked
 //	  components:
 //	    name: {uiType: text, path: key}
 //	    setting: {uiType: text, path: value}
@@ -153,7 +155,7 @@ func isKeyValueRow(itemTemplate any) bool {
 	if row["uiType"] != uiTypeGroup {
 		return false
 	}
-	if groupType, ok := row["groupType"]; ok && groupType != groupTypeLine {
+	if _, ok := row["groupType"]; ok {
 		return false
 	}
 	components, _ := row["components"].(map[string]any)
@@ -246,7 +248,7 @@ func isStaticSelectParams(params map[string]any) bool {
 // listRowFields returns the one field a list declares, which is its row.
 func listRowFields(itemTemplate any) []rowField {
 	item, _ := itemTemplate.(map[string]any)
-	return []rowField{{at: "itemTemplate", item: item}}
+	return []rowField{{at: itemTemplateKey, item: item}}
 }
 
 func isStringMap(value any) bool {

@@ -134,7 +134,7 @@ const ROWS_FIELDS_WITH_RULES: [
   [
     'map',
     (rules = '') =>
-      `{ uiType: group, groupType: line, components: { key: { uiType: text, path: key, ${rules} }, value: { uiType: text, path: value } } }`,
+      `{ uiType: group, groupParams: { direction: row }, components: { key: { uiType: text, path: key, ${rules} }, value: { uiType: text, path: value } } }`,
     'Key',
     '{ team: db }',
   ],

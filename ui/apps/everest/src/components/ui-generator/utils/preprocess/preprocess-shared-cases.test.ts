@@ -27,6 +27,7 @@ import { findUnguardedCelReferences } from '../toggleable/find-unguarded-cel-ref
 import { findRowsFieldKind, lintRowsFields } from '../rows-field';
 import { preprocessSchema } from './preprocess-schema';
 import { stripEngineKeys } from './strip-engine-keys';
+import { lintGroups } from '../group-params/lint-groups';
 
 // The Go validator (provider-runtime/uischema) runs every file too, so both
 // apply the same rules.
@@ -62,13 +63,13 @@ const CEL_RULE = 'toggleable-cel-unguarded';
 // Rules the UI renders past, ignoring part of the schema; it reports them by
 // name as dev-time warnings.
 const LINT_RULE =
-  /^((map|list)-(ignored-option|invalid-default|invalid-limits|unsatisfiable-limits)|reserved-key)$/;
+  /^((map|list)-(ignored-option|invalid-default|invalid-limits|unsatisfiable-limits)|reserved-key|group-unknown-(type|direction))$/;
 // The other rules of a map or a list drop it.
 const DROP_RULE = /^(map|list)-/;
 
 // The UI only shows the outcome of a rule, not which rule it was.
 const toUiOutcome = ({ rule, topology, group, field }: SharedIssue): string => {
-  if (LINT_RULE.test(rule)) return `lint ${rule} ${topology}:${field}`;
+  if (LINT_RULE.test(rule)) return `lint ${rule} ${topology}:${group || field}`;
   if (rule === CEL_RULE) return `cel ${topology}:${group}:${field}`;
   if (rule.startsWith('toggleable-')) return `bordered ${topology}:${group}`;
   if (DROP_RULE.test(rule)) return `dropped ${topology}:${field}`;
@@ -139,6 +140,9 @@ describe('uiSchema rules shared with the Go validator', () => {
         stripEngineKeys(sections).stripped.map(({ keyPath }) => keyPath)
       ).forEach((keyPath) =>
         outcomes.push(`lint reserved-key ${topology}:${keyPath}`)
+      );
+      lintGroups(sections).forEach(({ rule, keyPath }) =>
+        outcomes.push(`lint ${rule} ${topology}:${keyPath}`)
       );
       lintRowsFields(processedSections).forEach(({ rule, keyPath }) =>
         outcomes.push(`lint ${rule} ${topology}:${keyPath}`)

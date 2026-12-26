@@ -16,7 +16,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value }
@@ -37,7 +37,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   _toggleable: { switchName: on, childPaths: [] }
                   components:
                     key: { uiType: text, path: key, _normalized: { sourcePath: value } }

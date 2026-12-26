@@ -17,7 +17,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate: &keyValueRow
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value }
@@ -36,7 +36,7 @@ cases:
                 fieldParams: { label: Annotations }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     setting: { uiType: text, path: value, fieldParams: { label: Setting } }
                     name: { uiType: text, path: key, fieldParams: { label: Name } }
@@ -78,7 +78,7 @@ cases:
     issues:
       - { rule: map-unsupported, topology: replicaSet, field: advanced.labels }
 
-  - name: a row's fields are declared by name, so a list of them is not a row
+  - name: groupType line was removed, so a row that still sets it is not supported
     uiSchema:
       replicaSet:
         sections:
@@ -91,6 +91,44 @@ cases:
                 itemTemplate:
                   uiType: group
                   groupType: line
+                  components:
+                    key: { uiType: text, path: key }
+                    value: { uiType: text, path: value }
+    issues:
+      - { rule: map-unsupported, topology: replicaSet, field: advanced.labels }
+      - { rule: group-unknown-type, topology: replicaSet, group: advanced.labels.itemTemplate }
+
+  - name: a row may set the column direction explicitly
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              labels:
+                uiType: map
+                path: spec.labels
+                fieldParams: { label: Labels }
+                itemTemplate:
+                  uiType: group
+                  groupParams: { direction: column }
+                  components:
+                    key: { uiType: text, path: key }
+                    value: { uiType: text, path: value }
+    issues: []
+
+  - name: a row's fields are declared by name, so a list of them is not a row
+    uiSchema:
+      replicaSet:
+        sections:
+          advanced:
+            components:
+              labels:
+                uiType: map
+                path: spec.labels
+                fieldParams: { label: Labels }
+                itemTemplate:
+                  uiType: group
+                  groupParams: { direction: row }
                   components:
                     - { uiType: text, path: key }
                     - { uiType: text, path: value }
@@ -109,7 +147,7 @@ cases:
                 fieldParams: { label: Tags }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
     issues:
@@ -127,7 +165,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: text, path: value }
@@ -147,7 +185,7 @@ cases:
                 fieldParams: { label: Weights }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     value: { uiType: number, path: value }
@@ -166,7 +204,7 @@ cases:
                 fieldParams: { label: Labels }
                 itemTemplate:
                   uiType: group
-                  groupType: line
+                  groupParams: { direction: row }
                   components:
                     key: { uiType: text, path: key }
                     more:
