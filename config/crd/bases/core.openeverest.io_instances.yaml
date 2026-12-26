@@ -385,6 +385,11 @@ spec:
                     sch2.name == sch1.name))))'
               components:
                 additionalProperties:
+                  description: |-
+                    ComponentSpec is one component of an Instance. On an Instance, once
+                    set, type, replicas and storage may not be removed, and
+                    storage.storageClass may not be changed or removed; a write that
+                    changes type may change or remove storage.
                   properties:
                     image:
                       description: |-
@@ -406,7 +411,9 @@ spec:
                       format: int32
                       type: integer
                     resources:
-                      description: Resources requirements for this component.
+                      description: |-
+                        Resources requirements for this component. The group is replaced as
+                        a whole. Unset or {}, the component runs without requests or limits.
                       properties:
                         claims:
                           description: |-
@@ -464,19 +471,23 @@ spec:
                             More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                           type: object
                       type: object
+                      x-kubernetes-map-type: atomic
                     schedulingPolicy:
                       description: |-
                         SchedulingPolicy controls where this component's pods run: node
                         selection, pod co-location, anti-affinity, tolerations and topology
-                        spread.
+                        spread. A set policy replaces the provider's default placement as a
+                        whole: setting only a nodeSelector drops the default anti-affinity.
+                        Unset, the provider's documented default placement applies; {} sets
+                        no constraints.
                       properties:
                         affinity:
                           description: |-
                             Affinity constrains node selection, pod co-location and pod
                             anti-affinity (spreading pods across nodes, zones or other topology
                             domains for high availability).
-                            When omitted, the provider applies its default, which may require each
-                            replica on its own node; an empty affinity ({}) sets no constraints.
+                            When omitted from a set policy, no affinity applies: the provider's
+                            default anti-affinity applies only while the whole policy is absent.
                           properties:
                             nodeAffinity:
                               description: Describes node affinity scheduling rules
@@ -1462,8 +1473,8 @@ spec:
                           description: |-
                             TopologySpreadConstraints describe how the pods spread across topology
                             domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                            this component's pods. When omitted, the provider applies its default; an
-                            empty list sets no constraints.
+                            this component's pods. When omitted from a set policy, no constraints
+                            apply.
                           items:
                             description: TopologySpreadConstraint specifies how to
                               spread matching pods among the given topology.
@@ -1639,6 +1650,7 @@ spec:
                           maxItems: 16
                           type: array
                       type: object
+                      x-kubernetes-map-type: atomic
                     service:
                       description: Service defines how this component is exposed.
                       properties:
@@ -1680,22 +1692,89 @@ spec:
                           anyOf:
                           - type: integer
                           - type: string
+                          description: |-
+                            Size is the capacity the volume is guaranteed, never a cap. It is
+                            required and greater than 0 when type is Persistent, as no default
+                            suits every workload, and refused when type is Ephemeral.
                           pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                           x-kubernetes-int-or-string: true
                         storageClass:
+                          description: |-
+                            StorageClass names the StorageClass of the volume. It is refused when
+                            type is Ephemeral.
+                          maxLength: 253
+                          type: string
+                        type:
+                          default: Persistent
+                          description: |-
+                            Type says how long the component's data lives. Persistent data
+                            outlives its pods, on a volume of size. Ephemeral data lives only as
+                            long as the pod, for example in an emptyDir or in memory, and is lost
+                            when a pod is rescheduled. Ephemeral is accepted only where the
+                            provider declares it for the component and topology. A change of
+                            type is refused unless the provider supports it.
+                          enum:
+                          - Persistent
+                          - Ephemeral
                           type: string
                       type: object
+                      x-kubernetes-validations:
+                      - fieldPath: .size
+                        message: must be greater than 0
+                        rule: '!has(self.size) || (type(self.size) == int ? self.size
+                          > 0 : !self.size.startsWith(''-'') && !(self.size in [''0'',
+                          ''+0'', ''0Gi'', ''0Mi'', ''0G'', ''0M'', ''0Ki'', ''0k'',
+                          ''0Ti'', ''0T'']))'
+                      - fieldPath: .size
+                        message: is required when type is Persistent
+                        reason: FieldValueRequired
+                        rule: has(self.size) || (has(self.type) && self.type == 'Ephemeral')
+                      - fieldPath: .size
+                        message: may not be set when type is Ephemeral
+                        reason: FieldValueForbidden
+                        rule: '!has(self.size) || !has(self.type) || self.type !=
+                          ''Ephemeral'''
+                      - fieldPath: .storageClass
+                        message: may not be set when type is Ephemeral
+                        reason: FieldValueForbidden
+                        rule: '!has(self.storageClass) || !has(self.type) || self.type
+                          != ''Ephemeral'''
                     type:
                       description: Type of the component from the Provider.
+                      maxLength: 63
+                      minLength: 1
                       type: string
                     version:
                       description: Version of the component from ComponentVersions.
                       type: string
                   type: object
+                  x-kubernetes-validations:
+                  - fieldPath: .type
+                    message: may not be removed once set
+                    reason: FieldValueForbidden
+                    rule: '!has(oldSelf.type) || size(oldSelf.type) == 0 || has(self.type)'
+                  - fieldPath: .replicas
+                    message: may not be removed once set
+                    reason: FieldValueForbidden
+                    rule: '!has(oldSelf.replicas) || has(self.replicas)'
+                  - fieldPath: .storage
+                    message: may not be removed once set
+                    reason: FieldValueForbidden
+                    rule: '!has(oldSelf.storage) || has(self.storage) || (has(oldSelf.type)
+                      && has(self.type) && self.type != oldSelf.type) || (!has(oldSelf.storage.size)
+                      && (!has(oldSelf.storage.type) || oldSelf.storage.type != ''Ephemeral''))'
+                  - fieldPath: .storage.storageClass
+                    message: may not be changed or removed once set
+                    reason: FieldValueForbidden
+                    rule: '!has(oldSelf.storage) || !has(oldSelf.storage.storageClass)
+                      || !has(self.storage) || (has(self.storage.storageClass) &&
+                      self.storage.storageClass == oldSelf.storage.storageClass) ||
+                      (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type)'
                 description: |-
                   Components defines the component instances for this cluster.
                   The keys are component names (e.g., "engine", "proxy", "backupAgent").
                   Which components are valid depends on the selected topology.
+                maxProperties: 32
                 type: object
               dataSource:
                 description: |-

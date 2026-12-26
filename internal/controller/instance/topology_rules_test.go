@@ -15,6 +15,7 @@
 package instance
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,6 +51,31 @@ func TestAPIServer_DefaultTopologyNamesATopology(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "spec.defaultTopology must name one of spec.topologies")
 		assert.NotContains(t, err.Error(), "no such key", "the rule must reject, not fail to evaluate")
+	}
+}
+
+// TestAPIServer_DefaultPresetIsAName checks that the CRD accepts, as a
+// topology's defaultPreset, only a name a ClusterInstancePreset can have.
+// The preset need not exist.
+func TestAPIServer_DefaultPresetIsAName(t *testing.T) {
+	t.Parallel()
+	c, _ := apiServerClient(t)
+
+	provider := func(defaultPreset string) *corev1alpha1.Provider {
+		return &corev1alpha1.Provider{
+			ObjectMeta: metav1.ObjectMeta{GenerateName: "p-"},
+			Spec: corev1alpha1.ProviderSpec{
+				Topologies: map[string]corev1alpha1.Topology{"replicaSet": {DefaultPreset: defaultPreset}},
+			},
+		}
+	}
+	for _, name := range []string{"", "psmdb-replicaset-small", "psmdb.small", strings.Repeat("a", 253)} {
+		require.NoError(t, c.Create(t.Context(), provider(name)), "defaultPreset %q", name)
+	}
+	for _, name := range []string{"Small", "small_preset", "-small", "small.", strings.Repeat("a", 254)} {
+		err := c.Create(t.Context(), provider(name))
+		require.Error(t, err, "defaultPreset %q", name)
+		assert.Contains(t, err.Error(), "spec.topologies.replicaSet.defaultPreset", "defaultPreset %q", name)
 	}
 }
 
