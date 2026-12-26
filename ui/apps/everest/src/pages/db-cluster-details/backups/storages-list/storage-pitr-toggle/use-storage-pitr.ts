@@ -17,11 +17,16 @@ import {
   useActiveBackupClass,
   useBackupClassUiSchema,
 } from 'hooks/api/backup-classes/useBackupClasses';
+import { useBackupsList } from 'hooks/api/backups/useBackups';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
 import { useOperationReview } from 'hooks/api/self-access-reviews';
 import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
+import {
+  isStorageUnusedWithoutPitr,
+  withBackupStorages,
+} from '../../backups.utils';
 import {
   buildPitrPayload,
   countPitrEnabledStorages,
@@ -73,13 +78,40 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
   const { mutate: updateInstance, isPending } =
     useUpdateDbInstanceWithConflictRetry(instance);
 
-  const setEnabled = (next: boolean) =>
+  const { data: backups } = useBackupsList(
+    cluster,
+    instance.metadata?.namespace ?? '',
+    instance.metadata?.name ?? ''
+  );
+  const disablingRemovesStorage = isStorageUnusedWithoutPitr(
+    instance,
+    storage,
+    backups
+  );
+
+  const enable = () =>
     updateInstance(
       withStoragePitr(
         instance,
         storage.storageRef.name,
-        buildPitrPayload(storage.pitr, { enabled: next })
+        buildPitrPayload(storage.pitr, { enabled: true })
       )
+    );
+
+  const disable = () =>
+    updateInstance(
+      disablingRemovesStorage
+        ? withBackupStorages(
+            instance,
+            storages.filter(
+              ({ storageRef }) => storageRef.name !== storage.storageRef.name
+            )
+          )
+        : withStoragePitr(
+            instance,
+            storage.storageRef.name,
+            buildPitrPayload(storage.pitr, { enabled: false })
+          )
     );
 
   return {
@@ -90,6 +122,8 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
     showConfig: hasSchema,
     configDisabled: !enabled || !canUpdate,
     activeClass,
-    setEnabled,
+    disablingRemovesStorage,
+    enable,
+    disable,
   };
 };

@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Typography } from '@mui/material';
 import { Table } from '@percona/ui-lib';
 import StatusField from 'components/status-field';
 import { CustomConfirmDialog } from 'components/custom-confirm-dialog/custom-confirm-dialog';
@@ -45,8 +46,11 @@ import { getBackupActionButtons } from './backups-list-menu-actions';
 import { useClusterName } from 'hooks/api/useClusterName.ts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateDbInstanceWithConflictRetry } from 'hooks/api/db-instances/useUpdateDbInstance';
-import { Instance } from 'shared-types/api.types';
-import { removeUnusedStorages } from '../backups.utils';
+import {
+  isLastPitrBaseBackup,
+  removeUnusedStorages,
+  withBackupStorages,
+} from '../backups.utils';
 import { useOperationReviews } from 'hooks/api/self-access-reviews';
 import { useCanRestore } from 'hooks/api/restores/useCanRestore';
 import { useCanCreateClusterFromBackup } from 'hooks/api/restores/useCanCreateClusterFromBackup';
@@ -172,27 +176,13 @@ export const BackupsList = () => {
           const remainingBackups = backups.filter(
             (b) => b.metadata?.name !== selectedBackup
           );
-          const backupSpec = instance.spec?.backup;
-          const existingStorages = backupSpec?.storages ?? [];
+          const existingStorages = instance.spec?.backup?.storages ?? [];
           const remainingStorages = removeUnusedStorages(
             existingStorages,
             remainingBackups
           );
-          if (
-            backupSpec &&
-            remainingStorages.length < existingStorages.length
-          ) {
-            const updatedInstance: Instance = {
-              ...instance,
-              spec: {
-                ...instance.spec,
-                backup:
-                  remainingStorages.length > 0 || backupSpec.volumeSnapshot
-                    ? { ...backupSpec, storages: remainingStorages }
-                    : undefined,
-              },
-            };
-            updateInstance(updatedInstance);
+          if (remainingStorages.length < existingStorages.length) {
+            updateInstance(withBackupStorages(instance, remainingStorages));
           }
         },
       }
@@ -327,7 +317,16 @@ export const BackupsList = () => {
           handleConfirm={handleConfirmDelete}
           selectedId={selectedBackup}
           alertMessage={Messages.deleteDialog.alertMessage}
-          dialogContent={Messages.deleteDialog.content(selectedBackup)}
+          dialogContent={
+            <>
+              {Messages.deleteDialog.content(selectedBackup)}
+              {isLastPitrBaseBackup(instance, backups, selectedBackup) && (
+                <Typography sx={{ mt: 2 }}>
+                  {Messages.deleteDialog.pitrUnavailable}
+                </Typography>
+              )}
+            </>
+          }
           submitMessage={Messages.deleteDialog.confirmButton}
           checkboxMessage={Messages.deleteDialog.checkboxMessage}
           confirmationInput={false}

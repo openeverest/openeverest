@@ -54,10 +54,6 @@ const ScheduledBackupsList = () => {
 
   const schedules = flattenSchedules(instance);
 
-  // TODO: PITR delete logic — when PITR support is added, disable PITR if
-  // the last schedule is deleted and there are no remaining backups.
-  const willDisablePITR = false;
-
   const handleDelete = (scheduleName: string) => {
     setSelectedSchedule(scheduleName);
     setOpenDeleteDialog(true);
@@ -79,7 +75,6 @@ const ScheduledBackupsList = () => {
       })
     );
 
-    // Remove storage entries that no longer have schedules or active backups.
     const updatedStorages = removeUnusedStorages(
       storagesWithoutSchedule,
       backups
@@ -216,7 +211,7 @@ const ScheduledBackupsList = () => {
           handleConfirm={handleConfirmDelete}
           disabledButtons={updatingInstance}
         >
-          {Messages.deleteModal.content(selectedSchedule, willDisablePITR)}
+          {Messages.deleteModal.content(selectedSchedule)}
         </ConfirmDialog>
       )}
     </Stack>

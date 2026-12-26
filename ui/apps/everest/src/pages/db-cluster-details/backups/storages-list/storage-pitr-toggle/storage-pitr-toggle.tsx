@@ -38,7 +38,9 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
     showConfig,
     configDisabled,
     activeClass,
-    setEnabled,
+    disablingRemovesStorage,
+    enable,
+    disable,
   } = useStoragePitr(storage);
   const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [configuring, setConfiguring] = useState(false);
@@ -65,7 +67,7 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
   // Enabling is a direct action; disabling always asks for confirmation.
   const handleToggle = (checked: boolean) => {
     if (checked) {
-      setEnabled(true);
+      enable();
     } else {
       setConfirmingDisable(true);
     }
@@ -93,11 +95,13 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
         cancelMessage={Messages.disable.cancel}
         submitMessage={Messages.disable.confirm}
         handleConfirm={() => {
-          setEnabled(false);
+          disable();
           setConfirmingDisable(false);
         }}
       >
-        {Messages.disable.body(storageName)}
+        {disablingRemovesStorage
+          ? Messages.disable.bodyStorageRemoved(storageName)
+          : Messages.disable.body(storageName)}
       </ConfirmDialog>
 
       {configuring && (
