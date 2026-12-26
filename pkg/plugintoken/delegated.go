@@ -173,10 +173,8 @@ func (s *Service) UnsealGroups(claims jwt.MapClaims) ([]string, error) {
 func PrincipalType(claims jwt.MapClaims) (string, error) {
 	raw, ok := claims[PrincipalTypeClaim]
 	if !ok {
-		for _, name := range []string{ActClaim, SealedGroupsClaim, ParentJTIClaim, ParentExpClaim, PluginUIDClaim, "permissions"} {
-			if _, has := claims[name]; has {
-				return "", ErrInvalidPrincipal
-			}
+		if hasAnyClaim(claims, ActClaim, SealedGroupsClaim, ParentJTIClaim, ParentExpClaim, PluginUIDClaim, WorkloadClaim, "permissions") {
+			return "", ErrInvalidPrincipal
 		}
 		return "", nil
 	}
@@ -186,15 +184,30 @@ func PrincipalType(claims jwt.MapClaims) (string, error) {
 	}
 	switch kind {
 	case PrincipalTypeDelegated:
-		if _, ok := DelegatedActor(claims); !ok {
+		if _, ok := DelegatedActor(claims); !ok || hasAnyClaim(claims, PluginUIDClaim, WorkloadClaim) {
 			return "", ErrInvalidPrincipal
 		}
 		return kind, nil
 	case PrincipalTypePlugin:
+		// A workload token is the plugin's own: it carries no user, so
+		// none of a user's or a delegation's claims.
+		if _, _, ok := WorkloadPrincipal(claims); !ok ||
+			hasAnyClaim(claims, ActClaim, SealedGroupsClaim, ParentJTIClaim, ParentExpClaim, GroupsClaim, session.OIDCIssuerClaim, "permissions") {
+			return "", ErrInvalidPrincipal
+		}
 		return kind, nil
 	default:
 		return "", ErrInvalidPrincipal
 	}
+}
+
+func hasAnyClaim(claims jwt.MapClaims, names ...string) bool {
+	for _, name := range names {
+		if _, ok := claims[name]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // DelegatedActor returns the Plugin a delegated user token was issued to.

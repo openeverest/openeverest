@@ -131,6 +131,20 @@ block the write. Objects the Instance names that are missing, or whose
 contents `ValidateReferences` rejects, come back as warnings and never block a
 write: they may be created after the Instance.
 
+A component's `storage.type` is `Persistent` unless the Instance says
+otherwise, and the runtime refuses a Persistent storage whose size is not
+greater than 0. `Ephemeral` is refused unless the component's
+`supportedFields` in the topology list it, as an `enum` value of
+`storage.properties.type`; declaring `storage` as a whole does not accept it.
+A change of `storage.type` is refused: no provider can move a component's
+data between a volume and the pod yet. Before your provider is first handed a
+component's storage, the runtime records its type in
+`status.components[].storage.type`, and it rejects a generation that changes
+it without calling the provider, since the webhook fails open. A write that
+changes the component's `type` may change the storage type, which the runtime
+then records again. The record is the runtime's own: what `Status` reports
+never changes it.
+
 Test `Validate` with `controller/validationtest`, which runs the same checks
 against the `provider-spec.yaml` your chart publishes, with Instance fixtures
 and no cluster.

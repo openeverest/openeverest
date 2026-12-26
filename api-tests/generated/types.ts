@@ -32,6 +32,19 @@ export interface paths {
          *       disabled in the IdP loses access at the latest 5 minutes plus one access JWT lifetime
          *       later.
          *
+         *       The same grant with `subject_token_type` `urn:ietf:params:oauth:token-type:jwt`
+         *       exchanges the projected, pod-bound Kubernetes ServiceAccount token of an in-cluster
+         *       plugin daemon for the plugin's own access JWT (spec 005 §4.12). It works whether or not
+         *       OIDC is configured, and has its own rate limit. The server verifies the token with a
+         *       Kubernetes TokenReview for the installation's workload-token audience, requires it to
+         *       be bound to a pod, and resolves its ServiceAccount to the one enabled Plugin whose
+         *       `spec.access.workload.serviceAccountRef` names it; the pod and ServiceAccount must
+         *       still exist with the UIDs the token was issued for. The access JWT identifies
+         *       `plugin:<cluster>/<name>`, is bound to the Plugin's UID, lasts at most 15 minutes and
+         *       never outlives the exchanged token. No refresh token is issued: the daemon exchanges
+         *       its current projected token again. `subject_token_type` selects how `subject_token`
+         *       is verified; a token that fails verification is never tried as the other type.
+         *
          *     When `refresh_token_delivery` is set to `cookie`, the refresh token is returned in an
          *     `HttpOnly` cookie instead of the response body. For the `refresh_token` grant the
          *     refresh token may then be omitted from the request body; it is read from the cookie.
@@ -555,7 +568,9 @@ export interface paths {
          *     A stream lasts no longer than the access token that opened it. When the token
          *     expires or is revoked, the stream sends an `error` event with code 401 and
          *     ends: stream again with a valid token and `since` set to the last cursor
-         *     received.
+         *     received. A stream opened with a plugin's token ends the same way within 30
+         *     seconds of its Plugin being disabled or removed, or declaring other
+         *     permissions.
          *
          *     Like every response, a stream carries the caller's `Everest-Authz-Revision`
          *     header when it opens. The stream does not report later changes to it: read
@@ -1663,16 +1678,20 @@ export interface components {
              */
             refresh_token?: string;
             /**
-             * @description The OIDC ID token to exchange.
+             * @description The token to exchange: an OIDC ID token, or a plugin daemon's projected
+             *     Kubernetes ServiceAccount token.
              *     Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
              */
             subject_token?: string;
             /**
-             * @description The type of `subject_token`. Only OIDC ID tokens are supported.
+             * @description The type of `subject_token`, which selects how it is verified:
+             *     `urn:ietf:params:oauth:token-type:id_token` for an OIDC ID token, or
+             *     `urn:ietf:params:oauth:token-type:jwt` for a plugin daemon's projected
+             *     Kubernetes ServiceAccount token.
              *     Required for the `urn:ietf:params:oauth:grant-type:token-exchange` grant.
              * @enum {string}
              */
-            subject_token_type?: "urn:ietf:params:oauth:token-type:id_token";
+            subject_token_type?: "urn:ietf:params:oauth:token-type:id_token" | "urn:ietf:params:oauth:token-type:jwt";
             /**
              * @description How the refresh token is returned to the client.
              *     `body` returns it in the response body; `cookie` sets an HttpOnly cookie
@@ -2411,7 +2430,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -2456,15 +2478,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -3108,8 +3133,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -3290,8 +3315,29 @@ export interface components {
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -3542,7 +3588,11 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the Provider's spec.defaultTopology is used.
+                     *     If omitted, the topology recorded in status.topology.type is used, and
+                     *     before one is recorded the Provider's spec.defaultTopology.
+                     *
+                     *     provider-runtime refuses a change to another topology unless the
+                     *     provider supports it, and no provider supports one yet.
                      */
                     type?: string;
                 };
@@ -3859,7 +3909,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -3904,15 +3957,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -4556,8 +4612,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -4738,8 +4794,29 @@ export interface components {
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -4990,7 +5067,11 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the Provider's spec.defaultTopology is used.
+                     *     If omitted, the topology recorded in status.topology.type is used, and
+                     *     before one is recorded the Provider's spec.defaultTopology.
+                     *
+                     *     provider-runtime refuses a change to another topology unless the
+                     *     provider supports it, and no provider supports one yet.
                      */
                     type?: string;
                 };
@@ -5158,7 +5239,11 @@ export interface components {
                  * @description DefaultTopology names the entry in Topologies that the provider runs
                  *     for an Instance that sets no spec.topology.type, and that clients such
                  *     as everestctl and the UI pre-select. It is not written into the
-                 *     Instance, so the provider's own fallback must name the same topology.
+                 *     Instance's spec: the provider-runtime records the topology an Instance
+                 *     resolves to in its status.topology before the provider is first
+                 *     called, and hands the provider an Instance whose spec.topology.type is
+                 *     filled in, so the provider needs no fallback of its own. Changing it
+                 *     moves no Instance whose topology is recorded.
                  */
                 defaultTopology?: string;
                 /**
@@ -5363,6 +5448,14 @@ export interface components {
                                 };
                             };
                         };
+                        /**
+                         * @description DefaultPreset names the ClusterInstancePreset that clients such as
+                         *     everestctl and the UI start from when they create an Instance of this
+                         *     topology. They copy its values into the Instance; the server never
+                         *     applies it. A name that matches no ClusterInstancePreset means the
+                         *     topology has no default preset.
+                         */
+                        defaultPreset?: string;
                         /**
                          * @description ParametersSchema declares the OpenAPI v3 schema for topology-specific
                          *     parameters (Instance.spec.topology.parameters).
@@ -5691,7 +5784,10 @@ export interface components {
                          * @description Replicas specifies the number of replicas for this component.
                          */
                         replicas?: number;
-                        /** @description Resources requirements for this component. */
+                        /**
+                         * @description Resources requirements for this component. The group is replaced as
+                         *     a whole. Unset or {}, the component runs without requests or limits.
+                         */
                         resources?: {
                             /**
                              * @description Claims lists the names of resources, defined in spec.resourceClaims,
@@ -5736,15 +5832,18 @@ export interface components {
                         /**
                          * @description SchedulingPolicy controls where this component's pods run: node
                          *     selection, pod co-location, anti-affinity, tolerations and topology
-                         *     spread.
+                         *     spread. A set policy replaces the provider's default placement as a
+                         *     whole: setting only a nodeSelector drops the default anti-affinity.
+                         *     Unset, the provider's documented default placement applies; {} sets
+                         *     no constraints.
                          */
                         schedulingPolicy?: {
                             /**
                              * @description Affinity constrains node selection, pod co-location and pod
                              *     anti-affinity (spreading pods across nodes, zones or other topology
                              *     domains for high availability).
-                             *     When omitted, the provider applies its default, which may require each
-                             *     replica on its own node; an empty affinity ({}) sets no constraints.
+                             *     When omitted from a set policy, no affinity applies: the provider's
+                             *     default anti-affinity applies only while the whole policy is absent.
                              */
                             affinity?: {
                                 /** @description Describes node affinity scheduling rules for the pod. */
@@ -6388,8 +6487,8 @@ export interface components {
                             /**
                              * @description TopologySpreadConstraints describe how the pods spread across topology
                              *     domains. A constraint with neither labelSelector nor matchLabelKeys counts
-                             *     this component's pods. When omitted, the provider applies its default; an
-                             *     empty list sets no constraints.
+                             *     this component's pods. When omitted from a set policy, no constraints
+                             *     apply.
                              */
                             topologySpreadConstraints?: {
                                 /**
@@ -6570,8 +6669,29 @@ export interface components {
                          *     For stateless components, this is an optional field.
                          */
                         storage?: {
+                            /**
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
+                             */
                             size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -6822,7 +6942,11 @@ export interface components {
                     /**
                      * @description Type is the topology name (e.g., "sharded", "replicaset").
                      *     The available topologies are defined by the provider.
-                     *     If omitted, the Provider's spec.defaultTopology is used.
+                     *     If omitted, the topology recorded in status.topology.type is used, and
+                     *     before one is recorded the Provider's spec.defaultTopology.
+                     *
+                     *     provider-runtime refuses a change to another topology unless the
+                     *     provider supports it, and no provider supports one yet.
                      */
                     type?: string;
                 };
@@ -6926,7 +7050,10 @@ export interface components {
                         reason?: string;
                     };
                 };
-                /** @description Components reports how many pods each component has and how many are Ready. */
+                /**
+                 * @description Components reports how many pods each component has and how many are
+                 *     Ready, and the storage type each component runs.
+                 */
                 components?: {
                     /**
                      * Format: int32
@@ -6961,6 +7088,45 @@ export interface components {
                      *     the form kubectl get pods -l accepts.
                      */
                     selector?: string;
+                    /**
+                     * @description Storage describes the component's storage as it is provisioned. It is
+                     *     absent for components without storage.
+                     */
+                    storage?: {
+                        /**
+                         * @description Size is the size the component's volumes have, as the provider reports
+                         *     it: the smallest across its pods, since a resize can be partly done.
+                         *     It differs from spec.components[].storage.size while a resize is under
+                         *     way, when the volumes cannot grow to the size asked for, and when the
+                         *     spec has no size. Clients pre-fill a missing size from it and check
+                         *     that a new size does not shrink the volumes against it, not against
+                         *     the spec. It is absent for providers that don't report it.
+                         */
+                        size?: number | string;
+                        /**
+                         * @description Type is the storage type the component runs. Before the provider is
+                         *     first handed the component's storage, the provider-runtime writes
+                         *     spec.components[].storage.type here, and it refuses a spec whose
+                         *     storage type differs from it, as no provider supports changing it
+                         *     yet. The record does not bind a write that gives the component
+                         *     another type, which the runtime records again.
+                         *
+                         *     It is absent for a Persistent storage without a size, which only an
+                         *     Instance stored before the size was required has: such a storage may
+                         *     still take any type, and the runtime records the type once the
+                         *     storage has a size or is Ephemeral.
+                         * @enum {string}
+                         */
+                        type?: "Persistent" | "Ephemeral";
+                    };
+                    /**
+                     * @description Type is spec.components[].type as it was when the provider-runtime
+                     *     recorded storage.type. A write that gives the component another type
+                     *     may also change its storage type, so the runtime records both again
+                     *     before it calls the provider. It is absent when no storage type is
+                     *     recorded and when the spec set no type.
+                     */
+                    type?: string;
                 }[];
                 conditions?: {
                     /**
@@ -7318,6 +7484,30 @@ export interface components {
                  * @enum {string}
                  */
                 phase: "Pending" | "Provisioned" | "Terminating";
+                /**
+                 * @description Topology is the topology this Instance runs. Before the provider is
+                 *     first called, the provider-runtime writes the topology the Instance
+                 *     resolves to here: spec.topology.type, or the Provider's
+                 *     spec.defaultTopology when it is unset. On every later reconciliation
+                 *     it uses this value when spec.topology.type is empty, so a Provider
+                 *     upgrade that changes the default topology never silently changes the
+                 *     topology of an existing Instance. It refuses a spec.topology.type that
+                 *     differs from it, as no provider supports changing the topology of an
+                 *     Instance yet.
+                 *
+                 *     It is absent when no topology resolves: the Instance sets none and the
+                 *     Provider declares no default.
+                 *
+                 *     GitOps tools (ArgoCD, Flux) exclude status from diff calculations by
+                 *     default, so this field does not cause spurious out-of-sync alerts.
+                 */
+                topology?: {
+                    /**
+                     * @description Type is the name of the topology, one of the Provider's
+                     *     spec.topologies.
+                     */
+                    type?: string;
+                };
                 /**
                  * @description Version is the effective version bundle that is currently applied to this
                  *     Instance. On the first reconciliation the provider-runtime writes the

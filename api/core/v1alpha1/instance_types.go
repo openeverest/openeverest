@@ -31,7 +31,6 @@ import (
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.dataSource) || (has(self.dataSource) && self.dataSource == oldSelf.dataSource)",message="spec.dataSource is immutable once set"
 // +kubebuilder:validation:XValidation:rule="!has(self.dataSource) || self.dataSource.type != 'PointInTime' || has(self.dataSource.pointInTime.source.instanceRef)",message="spec.dataSource.pointInTime.source.instanceRef is required when seeding an Instance: a new Instance has no stream of its own, so there is no target Instance to default to"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef == oldSelf.userSecretRef)",message="spec.userSecretRef is immutable once set"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type) == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type == oldSelf.topology.type)",message="spec.topology.type is immutable once set",fieldPath=".topology.type",reason=FieldValueForbidden
 type InstanceSpec struct {
 	// ProviderRef references the cluster-scoped Provider that manages this
 	// Instance (e.g., "percona-server-mongodb", "postgresql"). An Instance's
@@ -62,6 +61,7 @@ type InstanceSpec struct {
 	// Components defines the component instances for this cluster.
 	// The keys are component names (e.g., "engine", "proxy", "backupAgent").
 	// Which components are valid depends on the selected topology.
+	// +kubebuilder:validation:MaxProperties=32
 	Components map[string]ComponentSpec `json:"components,omitempty"`
 
 	// Backup configures the backup feature for this Instance. When enabled,
@@ -466,7 +466,11 @@ type InstanceBackupStoragePITR struct {
 type TopologySpec struct {
 	// Type is the topology name (e.g., "sharded", "replicaset").
 	// The available topologies are defined by the provider.
-	// If omitted, the Provider's spec.defaultTopology is used.
+	// If omitted, the topology recorded in status.topology.type is used, and
+	// before one is recorded the Provider's spec.defaultTopology.
+	//
+	// provider-runtime refuses a change to another topology unless the
+	// provider supports it, and no provider supports one yet.
 	// +optional
 	Type string `json:"type,omitempty"`
 
@@ -478,8 +482,35 @@ type TopologySpec struct {
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 }
 
+// The rules below keep a component's identity and shape from being
+// removed once set: removing replicas: 5 from a manifest in Git would hand
+// the value back to the provider's code, which can pick another one and
+// scale the component down, and removing storage would drop the volume.
+// storage.size needs no rule of its own: it is required inside a
+// Persistent storage. A write that changes the component's type may drop
+// or change its storage, which can be dead config for the new type (a PXC
+// proxy moving from ProxySQL to HAProxy). A storage stored without a size
+// and not Ephemeral may be removed: defaults also apply on read, so an
+// alpha.2 storage: {} reads back as {type: Persistent}, and could
+// otherwise never be fixed. resources and schedulingPolicy are not
+// covered. A stored type "", which typed Go clients drop, may be dropped.
+// storage.type has no rule here: the provider decides whether it may
+// change, and provider-runtime refuses a change by default.
+// The preset CRDs, which embed this type, have the transition rules
+// stripped by make gen: nothing reconciles from a preset.
+
+// ComponentSpec is one component of an Instance. On an Instance, once
+// set, type, replicas and storage may not be removed, and
+// storage.storageClass may not be changed or removed; a write that
+// changes type may change or remove storage.
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.type) || size(oldSelf.type) == 0 || has(self.type)",fieldPath=".type",reason=FieldValueForbidden,message="may not be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.replicas) || has(self.replicas)",fieldPath=".replicas",reason=FieldValueForbidden,message="may not be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.storage) || has(self.storage) || (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type) || (!has(oldSelf.storage.size) && (!has(oldSelf.storage.type) || oldSelf.storage.type != 'Ephemeral'))",fieldPath=".storage",reason=FieldValueForbidden,message="may not be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.storage) || !has(oldSelf.storage.storageClass) || !has(self.storage) || (has(self.storage.storageClass) && self.storage.storageClass == oldSelf.storage.storageClass) || (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type)",fieldPath=".storage.storageClass",reason=FieldValueForbidden,message="may not be changed or removed once set"
 type ComponentSpec struct {
 	// Type of the component from the Provider.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
 	Type string `json:"type,omitempty"`
 	// Version of the component from ComponentVersions.
 	Version string `json:"version,omitempty"`
@@ -488,21 +519,33 @@ type ComponentSpec struct {
 	// based on the Version specified.
 	// +optional
 	Image string `json:"image,omitempty"`
+
+	// Storage is not a corev1.PersistentVolumeClaimSpec: OpenEverest
+	// translates it into each operator's API, and those take a size and a
+	// class. Embedding the claim spec would expose fields, such as
+	// accessModes, selector, dataSource and volumeMode, that nearly every
+	// provider would have to refuse, forever.
+
 	// Storage requirements for this component.
 	// For stateless components, this is an optional field.
 	// +optional
-	// TODO: Should we change to corev1.PersistentVolumeClaimSpec?
 	Storage *Storage `json:"storage,omitempty"`
-	// Resources requirements for this component.
+	// Resources requirements for this component. The group is replaced as
+	// a whole. Unset or {}, the component runs without requests or limits.
 	// +optional
+	// +structType=atomic
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 	// Replicas specifies the number of replicas for this component.
 	// +optional
 	Replicas *int32 `json:"replicas,omitempty"`
 	// SchedulingPolicy controls where this component's pods run: node
 	// selection, pod co-location, anti-affinity, tolerations and topology
-	// spread.
+	// spread. A set policy replaces the provider's default placement as a
+	// whole: setting only a nodeSelector drops the default anti-affinity.
+	// Unset, the provider's documented default placement applies; {} sets
+	// no constraints.
 	// +optional
+	// +structType=atomic
 	SchedulingPolicy *common.SchedulingPolicy `json:"schedulingPolicy,omitempty"`
 	// Service defines how this component is exposed.
 	// +optional
@@ -541,9 +584,52 @@ type LoadBalancerService struct {
 	SourceRanges SourceRanges `json:"sourceRanges,omitempty"`
 }
 
+// StorageType says how long a component's data lives.
+// +kubebuilder:validation:Enum=Persistent;Ephemeral
+type StorageType string
+
+const (
+	// StorageTypePersistent data outlives the component's pods, on a volume
+	// of storage.size.
+	StorageTypePersistent StorageType = "Persistent"
+	// StorageTypeEphemeral data lives only as long as the pod, for example
+	// in an emptyDir or in memory, and is lost when a pod is rescheduled.
+	StorageTypeEphemeral StorageType = "Ephemeral"
+)
+
+// Storage describes where a component keeps its data. A missing type is
+// Persistent, so the size is required unless the type is Ephemeral.
+// +kubebuilder:validation:XValidation:rule="!has(self.size) || (type(self.size) == int ? self.size > 0 : !self.size.startsWith('-') && !(self.size in ['0', '+0', '0Gi', '0Mi', '0G', '0M', '0Ki', '0k', '0Ti', '0T']))",fieldPath=".size",message="must be greater than 0"
+// +kubebuilder:validation:XValidation:rule="has(self.size) || (has(self.type) && self.type == 'Ephemeral')",fieldPath=".size",reason=FieldValueRequired,message="is required when type is Persistent"
+// +kubebuilder:validation:XValidation:rule="!has(self.size) || !has(self.type) || self.type != 'Ephemeral'",fieldPath=".size",reason=FieldValueForbidden,message="may not be set when type is Ephemeral"
+// +kubebuilder:validation:XValidation:rule="!has(self.storageClass) || !has(self.type) || self.type != 'Ephemeral'",fieldPath=".storageClass",reason=FieldValueForbidden,message="may not be set when type is Ephemeral"
 type Storage struct {
-	Size         resource.Quantity `json:"size,omitempty"`
-	StorageClass *string           `json:"storageClass,omitempty"`
+	// Type says how long the component's data lives. Persistent data
+	// outlives its pods, on a volume of size. Ephemeral data lives only as
+	// long as the pod, for example in an emptyDir or in memory, and is lost
+	// when a pod is rescheduled. Ephemeral is accepted only where the
+	// provider declares it for the component and topology. A change of
+	// type is refused unless the provider supports it: the type the
+	// component runs is recorded in status.components[].storage.type.
+	// +optional
+	// +kubebuilder:default=Persistent
+	Type StorageType `json:"type,omitempty"`
+	// Size is the capacity the volume is guaranteed, never a cap. It is
+	// required and greater than 0 when type is Persistent, as no default
+	// suits every workload, and refused when type is Ephemeral.
+	// +optional
+	Size resource.Quantity `json:"size,omitzero"`
+	// StorageClass names the StorageClass of the volume. It is refused when
+	// type is Ephemeral.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	StorageClass *string `json:"storageClass,omitempty"`
+}
+
+// IsEphemeral reports whether the storage is Ephemeral. A missing type,
+// which a typed object that skipped CRD defaulting has, is Persistent.
+func (s *Storage) IsEphemeral() bool {
+	return s != nil && s.Type == StorageTypeEphemeral
 }
 
 // GetComponentsOfType returns the components of the given type, keyed by name.
@@ -642,6 +728,26 @@ type InstanceStatus struct {
 	//
 	// +optional
 	Version string `json:"version,omitempty"`
+
+	// Topology is the topology this Instance runs. Before the provider is
+	// first called, the provider-runtime writes the topology the Instance
+	// resolves to here: spec.topology.type, or the Provider's
+	// spec.defaultTopology when it is unset. On every later reconciliation
+	// it uses this value when spec.topology.type is empty, so a Provider
+	// upgrade that changes the default topology never silently changes the
+	// topology of an existing Instance. It refuses a spec.topology.type that
+	// differs from it, as no provider supports changing the topology of an
+	// Instance yet.
+	//
+	// It is absent when no topology resolves: the Instance sets none and the
+	// Provider declares no default.
+	//
+	// GitOps tools (ArgoCD, Flux) exclude status from diff calculations by
+	// default, so this field does not cause spurious out-of-sync alerts.
+	//
+	// +optional
+	Topology *TopologyStatus `json:"topology,omitempty"`
+
 	// ConnectionSecretRef is a reference to the Secret containing connection details.
 	// The Secret is auto-generated by the provider-runtime reconciler with the name
 	// "{instance-name}-conn" and owned by the Instance (auto-deleted on cleanup).
@@ -657,7 +763,8 @@ type InstanceStatus struct {
 	//
 	// +optional
 	ConnectionSecretRef *common.SecretRef `json:"connectionSecretRef,omitempty"`
-	// Components reports how many pods each component has and how many are Ready.
+	// Components reports how many pods each component has and how many are
+	// Ready, and the storage type each component runs.
 	//
 	// +optional
 	// +listType=map
@@ -684,6 +791,15 @@ type InstanceStatus struct {
 	// +listMapKey=type
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// TopologyStatus is the topology an Instance runs, mirroring the shape of
+// spec.topology.
+type TopologyStatus struct {
+	// Type is the name of the topology, one of the Provider's
+	// spec.topologies.
+	// +optional
+	Type string `json:"type,omitempty"`
 }
 
 // InstanceBackupStatus surfaces backup-related observability data for the
@@ -944,6 +1060,16 @@ const (
 	// is attempted. It never blocks or mutates anything.
 	ConditionComponentVersionDeprecated = "ComponentVersionDeprecated"
 
+	// ConditionSpecOutdated is a notice: True while the provider's current
+	// validation rejects a generation that an earlier provider release
+	// accepted. A provider release must not reject a stored Instance the
+	// previous release accepted, so that generation is still applied and the
+	// Instance is not stalled. The message names the errors. A new
+	// generation is applied only once it passes validation. The condition
+	// is flipped to False once the spec passes, and removed when a new
+	// generation is rejected, which Ready then reports.
+	ConditionSpecOutdated = "SpecOutdated"
+
 	// ConditionMaintenancePending is True while at least one disruptive
 	// action is held awaiting approval (listed in status.pendingMaintenance),
 	// and False once nothing is held. The database keeps running while the
@@ -1046,6 +1172,20 @@ const (
 	// its contents don't fit the Instance, such as a user Secret missing a key
 	// the provider needs. The provider is not called.
 	ReasonInvalidReference = "InvalidReference"
+
+	// ReasonTopologyNotRecorded indicates the provider-runtime could not
+	// record status.topology because the Instance CRD dropped the field: the
+	// CRD is older than the provider's provider-runtime. The provider is not
+	// called until the topology is recorded, which takes an OpenEverest
+	// upgrade.
+	ReasonTopologyNotRecorded = "TopologyNotRecorded"
+
+	// ReasonStorageTypeNotRecorded indicates the provider-runtime could not
+	// record status.components[].storage.type because the Instance CRD
+	// dropped the field: the CRD is older than the provider's
+	// provider-runtime. The provider is not called until the storage types
+	// are recorded, which takes an OpenEverest upgrade.
+	ReasonStorageTypeNotRecorded = "StorageTypeNotRecorded"
 )
 
 // Reasons for the Available condition.
@@ -1347,6 +1487,17 @@ const (
 	ReasonVersionsSupported = "VersionsSupported"
 )
 
+// Reasons for the SpecOutdated condition.
+const (
+	// ReasonNoLongerValid indicates the provider's current validation
+	// rejects the applied generation, which an earlier release accepted.
+	ReasonNoLongerValid = "NoLongerValid"
+
+	// ReasonPassesValidation indicates the spec passes the provider's
+	// current validation.
+	ReasonPassesValidation = "PassesValidation"
+)
+
 // Reasons for the StorageResizing condition.
 const (
 	// ReasonStorageExpansionTriggered indicates the operator has updated the
@@ -1395,7 +1546,8 @@ const (
 	ReasonUpgradeFailed = "UpgradeFailed"
 )
 
-// ComponentStatus counts the pods of one component.
+// ComponentStatus counts the pods of one component and records the storage
+// type it runs.
 type ComponentStatus struct {
 	// Name is a key of spec.components.
 	Name string `json:"name"`
@@ -1424,6 +1576,44 @@ type ComponentStatus struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	DesiredReplicas *int32 `json:"desiredReplicas,omitempty"`
+	// Type is spec.components[].type as it was when the provider-runtime
+	// recorded storage.type. A write that gives the component another type
+	// may also change its storage type, so the runtime records both again
+	// before it calls the provider. It is absent when no storage type is
+	// recorded and when the spec set no type.
+	// +optional
+	Type string `json:"type,omitempty"`
+	// Storage describes the component's storage as it is provisioned. It is
+	// absent for components without storage.
+	// +optional
+	Storage *ComponentStorageStatus `json:"storage,omitempty"`
+}
+
+// ComponentStorageStatus describes a component's storage as it is
+// provisioned.
+type ComponentStorageStatus struct {
+	// Type is the storage type the component runs. Before the provider is
+	// first handed the component's storage, the provider-runtime writes
+	// spec.components[].storage.type here, and it refuses a spec whose
+	// storage type differs from it, as no provider supports changing it
+	// yet. The record does not bind a write that gives the component
+	// another type, which the runtime records again.
+	//
+	// It is absent for a Persistent storage without a size, which only an
+	// Instance stored before the size was required has: such a storage may
+	// still take any type, and the runtime records the type once the
+	// storage has a size or is Ephemeral.
+	// +optional
+	Type StorageType `json:"type,omitempty"`
+	// Size is the size the component's volumes have, as the provider reports
+	// it: the smallest across its pods, since a resize can be partly done.
+	// It differs from spec.components[].storage.size while a resize is under
+	// way, when the volumes cannot grow to the size asked for, and when the
+	// spec has no size. Clients pre-fill a missing size from it and check
+	// that a new size does not shrink the volumes against it, not against
+	// the spec. It is absent for providers that don't report it.
+	// +optional
+	Size *resource.Quantity `json:"size,omitempty"`
 }
 
 // +kubebuilder:object:root=true

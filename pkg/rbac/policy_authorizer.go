@@ -237,6 +237,9 @@ func (a *PolicyAuthorizer) snapshot(ctx context.Context) *policySnapshot {
 }
 
 func (s *policySnapshot) decide(user User, req Request) (Decision, error) {
+	if user.Kind == PrincipalWorkload {
+		return s.decideWorkload(user, req), nil
+	}
 	// A plugin acting for the user with a delegated token may do only
 	// what it declared, on top of what the user's own policy allows.
 	if user.Kind == PrincipalDelegated && !ActorAllows(user.ActorPermissions, req.Resource, req.Action) {
@@ -288,6 +291,9 @@ func (s *policySnapshot) ruleSet(user User) *ruleSet {
 // a delegated user token, a rule is narrowed to the resource and action
 // pairs its acting plugin declared that the rule's patterns match.
 func (s *policySnapshot) grants(user User) ([]Grant, error) {
+	if user.Kind == PrincipalWorkload {
+		return s.grantsWorkload(user), nil
+	}
 	rules := s.ruleSet(user).Rules()
 	if user.Kind != PrincipalDelegated {
 		return slices.Clone(rules), nil
@@ -299,6 +305,12 @@ func (s *policySnapshot) grants(user User) ([]Grant, error) {
 
 func (s *policySnapshot) bindings(user User) (UserBindings, error) {
 	var b UserBindings
+	if user.Kind == PrincipalWorkload {
+		// The ceiling ignores roles, and applies with enforcement
+		// disabled too.
+		b.Rules = new(len(s.grantsWorkload(user)))
+		return b, nil
+	}
 	seen := make(map[RoleBinding]struct{})
 	for i, sub := range user.subjects() {
 		roles := s.policy.heldRoles(sub)
@@ -353,6 +365,9 @@ func (p *policy) heldRoles(member string) []string {
 }
 
 func (s *policySnapshot) explain(user User, req Request) (Explanation, error) {
+	if user.Kind == PrincipalWorkload {
+		return s.explainWorkload(user, req), nil
+	}
 	d, err := s.decide(user, req)
 	if err != nil {
 		return Explanation{}, err
@@ -379,6 +394,9 @@ func (s *policySnapshot) scopeOperation(user User, req OperationRequest) (ScopeR
 	reqs, err := bindOperation(req)
 	if err != nil {
 		return "", err
+	}
+	if user.Kind == PrincipalWorkload {
+		return s.scopeWorkloadOperation(user, reqs), nil
 	}
 	if user.Kind == PrincipalDelegated {
 		for _, r := range reqs {

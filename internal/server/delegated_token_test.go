@@ -44,7 +44,13 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/session"
 )
 
-const testPluginPath = "/v1/clusters/main/plugins/sql-explorer"
+const (
+	testPluginPath = "/v1/clusters/main/plugins/sql-explorer"
+	// testInstancesRoute is a resource API route, which plugin tokens may
+	// call, and testInstancesPath a request for it.
+	testInstancesRoute = "/v1/clusters/:cluster/namespaces/:namespace/instances"
+	testInstancesPath  = "/v1/clusters/main/namespaces/ns/instances"
+)
 
 type delegationFixture struct {
 	key    *rsa.PrivateKey
@@ -265,17 +271,17 @@ func TestDelegatedTokenMiddleware(t *testing.T) {
 			t.Parallel()
 			var got rbac.User
 			e := echo.New()
-			e.GET("/v1/instances", func(c echo.Context) error {
+			e.GET(testInstancesRoute, func(c echo.Context) error {
 				user, err := rbac.GetUser(c.Request().Context())
 				require.NoError(t, err)
 				got = user
 				return c.NoContent(http.StatusOK)
 			},
 				f.withVerifiedToken,
-				delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc),
+				delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc, "/v1"),
 			)
 
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/instances", nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testInstancesPath, nil)
 			req.Header.Set("Authorization", "Bearer "+tc.token(t))
 			rec := httptest.NewRecorder()
 			e.ServeHTTP(rec, req)
@@ -295,7 +301,7 @@ func TestDelegatedTokenMiddleware_NoTokenPassesThrough(t *testing.T) {
 	t.Parallel()
 	f := newDelegationFixture(t, "")
 	e := echo.New()
-	e.GET("/v1/version", func(c echo.Context) error { return c.NoContent(http.StatusOK) }, delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc))
+	e.GET("/v1/version", func(c echo.Context) error { return c.NoContent(http.StatusOK) }, delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc, "/v1"))
 
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/version", nil))
@@ -409,10 +415,12 @@ g, alice, role:user`
 	t.Run("workload token cannot use the proxy", func(t *testing.T) {
 		t.Parallel()
 		f, backend, e := setup(t)
-		workload := f.sign(t, jwt.MapClaims{
-			"sub":                          "plugin:main/audit",
-			plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypePlugin,
-		})
+		workload, _, err := f.tokens.MintWorkload(
+			plugintoken.PluginRef{Cluster: common.LocalClusterName, Name: "audit", UID: "audit-uid"},
+			testWorkloadBinding(),
+			time.Now().Add(time.Hour),
+		)
+		require.NoError(t, err)
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPluginPath+"/api/query", nil)
 		req.Header.Set("Authorization", "Bearer "+workload)
@@ -435,17 +443,17 @@ func TestDelegatedTokenMiddleware_UsesCurrentDeclaration(t *testing.T) {
 
 	var got rbac.User
 	e := echo.New()
-	e.GET("/v1/instances", func(c echo.Context) error {
+	e.GET(testInstancesRoute, func(c echo.Context) error {
 		user, err := rbac.GetUser(c.Request().Context())
 		require.NoError(t, err)
 		got = user
 		return c.NoContent(http.StatusOK)
 	},
 		f.withVerifiedToken,
-		delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc),
+		delegatedTokenMiddleware(zap.NewNop().Sugar(), f.tokens, f.kc, "/v1"),
 	)
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/instances", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testInstancesPath, nil)
 	req.Header.Set("Authorization", "Bearer "+stale)
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)

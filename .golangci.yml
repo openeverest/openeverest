@@ -41,6 +41,9 @@ linters:
           files:
             - $all
             - '!**/provider-runtime/**'
+            # The compat e2e suite's test provider is an extension: it links
+            # this checkout's provider-runtime to test it against core.
+            - '!**/test/compat/provider/**'
           deny:
             - pkg: github.com/openeverest/openeverest/v2/provider-runtime
               desc: core must not import provider-runtime; move what both sides run to github.com/openeverest/openeverest/v2/contract/...

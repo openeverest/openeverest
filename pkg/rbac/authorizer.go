@@ -41,7 +41,9 @@ type Authorizer interface {
 	// Decide answers whether user may perform req: whether a rule held
 	// by the user's subject, one of its groups, or a role either holds
 	// allows it. A delegated user token is also limited to what its
-	// acting plugin declared (spec 005 §4.12).
+	// acting plugin declared (spec 005 §4.12). A plugin workload is
+	// decided by the workload ceiling instead (spec 003 §10.4), with
+	// enforcement enabled or not.
 	Decide(ctx context.Context, user User, req Request) (Decision, error)
 
 	// Scope answers, from the policy alone, whether user may perform an
@@ -234,8 +236,10 @@ type UserBindings struct {
 	Roles []RoleBinding
 	// Rules is the number of rules that apply to the user, resolved
 	// through its groups and roles, each once; for a delegated user
-	// token, narrowed to what its acting plugin declared. It is nil when they do not decide what the user may do:
-	// while enforcement is disabled, every request is allowed.
+	// token, narrowed to what its acting plugin declared. It is nil when
+	// they do not decide what the user may do: while enforcement is
+	// disabled, every request is allowed. A plugin workload holds no roles,
+	// and its rules are what the workload ceiling allows it, always.
 	Rules *int
 }
 

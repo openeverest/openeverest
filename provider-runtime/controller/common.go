@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -812,6 +813,9 @@ type Status struct {
 	// DesiredReplicas lists, per component, how many pods it will have once
 	// the current spec has converged. Set it with WithDesiredReplicas.
 	DesiredReplicas []ComponentReplicas
+	// StorageSizes lists, per component, the size its volumes have. Set it
+	// with WithStorageSize.
+	StorageSizes []ComponentStorageSize
 }
 
 // ComponentReplicas is the number of pods a component will have once the
@@ -821,6 +825,14 @@ type ComponentReplicas struct {
 	Component string
 	// Desired is the number of pods.
 	Desired int32
+}
+
+// ComponentStorageSize is the size a component's volumes have.
+type ComponentStorageSize struct {
+	// Component is a key of the Instance's spec.components.
+	Component string
+	// Size is the smallest size across the component's volumes.
+	Size resource.Quantity
 }
 
 // WithAvailable reports whether clients can connect.
@@ -869,6 +881,22 @@ func (s Status) WithDesiredReplicas(component string, desired int32) Status {
 	s.DesiredReplicas = append(
 		slices.DeleteFunc(slices.Clone(s.DesiredReplicas), func(r ComponentReplicas) bool { return r.Component == component }),
 		ComponentReplicas{Component: component, Desired: desired},
+	)
+	return s
+}
+
+// WithStorageSize reports the size a component's volumes have: the smallest
+// across its pods, since a resize can be partly done. ProvisionedStorageSize
+// computes it from the component's PersistentVolumeClaims. A later call for
+// the same component replaces the earlier one. The runtime publishes it as
+// status.components[].storage.size, which clients pre-fill a missing spec
+// size from and check shrinks against. Report it from every Status call: a
+// component it is missing from has no size in status once the provider has
+// been asked, and a size that is not positive is ignored.
+func (s Status) WithStorageSize(component string, size resource.Quantity) Status {
+	s.StorageSizes = append(
+		slices.DeleteFunc(slices.Clone(s.StorageSizes), func(c ComponentStorageSize) bool { return c.Component == component }),
+		ComponentStorageSize{Component: component, Size: size},
 	)
 	return s
 }

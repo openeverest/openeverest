@@ -87,26 +87,32 @@ func (b *component) replicas(m map[string]any, path, key string, def int32) *com
 	return b
 }
 
-// resources copies path.resources.
+// resources copies path.resources. Where the cluster sets none, the
+// component runs without limits or requests, which unlimited writes down.
 func (b *component) resources(m map[string]any, path string) *component {
 	if b.err != nil {
 		return b
 	}
-	raw := object(m, "resources")
-	if len(raw) == 0 {
-		return b
-	}
 	rr := &corev1.ResourceRequirements{}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, rr); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object(m, "resources"), rr); err != nil {
 		b.err = fmt.Errorf("%s.resources: %w", path, err)
 		return b
 	}
+	b.c.source(b.name, "resources", path+".resources")
 	if len(rr.Limits) == 0 && len(rr.Requests) == 0 {
+		b.unlimited()
 		return b
 	}
 	b.spec.Resources = rr
-	b.c.source(b.name, "resources", path+".resources")
 	return b
+}
+
+// unlimited sets the resources of a component that runs without limits or
+// requests to {}. The providers read {} as they read unset resources, as no
+// limits (spec 015, D-7), but {} says so in the Instance, as every value the
+// conversion writes does.
+func (b *component) unlimited() {
+	b.spec.Resources = &corev1.ResourceRequirements{}
 }
 
 // storage copies the size and class of the persistent volume claim pvc at

@@ -10,6 +10,7 @@ import (
 	enginefeaturesv1alpha1 "github.com/percona/everest-operator/api/enginefeatures.everest/v1alpha1"
 	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
 	appsv1 "k8s.io/api/apps/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	storagev1 "k8s.io/api/storage/v1"
@@ -402,4 +403,11 @@ type KubernetesConnector interface {
 	//
 	//nolint:ireturn // watch.Interface is the client-go streaming contract
 	WatchLifecycleEvents(ctx context.Context, namespace, resourceVersion string) (watch.Interface, error)
+	// ReviewToken asks the API server whether token authenticates for one of
+	// audiences (a TokenReview) and returns its answer.
+	ReviewToken(ctx context.Context, token string, audiences []string) (*authenticationv1.TokenReviewStatus, error)
+	// GetServiceAccount returns a ServiceAccount, read from the API server.
+	GetServiceAccount(ctx context.Context, key ctrlclient.ObjectKey) (*corev1.ServiceAccount, error)
+	// GetPod returns a pod, read from the API server.
+	GetPod(ctx context.Context, key ctrlclient.ObjectKey) (*corev1.Pod, error)
 }
