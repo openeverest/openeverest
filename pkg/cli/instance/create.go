@@ -198,7 +198,7 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 	// preset sizes the instance: the server defaults no capacity.
 	var appliedPreset string
 	if pr == nil && !specifiesSizing(specOverrides) {
-		dp, err := ic.getDefaultClusterInstancePreset(ctx, c, opts.Cluster, opts.Provider, resolvedTopology)
+		dp, err := ic.getDefaultClusterInstancePreset(ctx, c, opts, prov, resolvedTopology)
 		if err != nil {
 			return err
 		}
