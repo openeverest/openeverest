@@ -63,7 +63,7 @@ func checkStorage(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) field.Erro
 			// The catalog reports a component the provider does not declare.
 			continue
 		}
-		if !declaresStorageType(topology.Components[name].SupportedFields, storageType) {
+		if !DeclaresStorageType(topology.Components[name].SupportedFields, storageType) {
 			errs = append(errs, unsupportedStorageType(path.Child("type"), in.Spec.ProviderRef.Name, name, topologyName, storageType))
 		}
 	}
@@ -84,12 +84,14 @@ func unsupportedStorageType(
 	return &field.Error{Type: field.ErrorTypeNotSupported, Field: path.String(), BadValue: string(storageType), Detail: detail}
 }
 
-// declaresStorageType reports whether supportedFields accept storageType.
-// Persistent, the default, is always accepted. Any other type must be listed
-// in the enum of storage.properties.type: unlike the other fields, a missing
-// declaration, or a declaration of storage as a whole, does not accept it,
-// so a type added to the API later is refused until a provider lists it.
-func declaresStorageType(supported *common.ParametersSchema, storageType v1alpha1.StorageType) bool {
+// DeclaresStorageType reports whether supportedFields, a component's
+// declaration for a topology, accept storageType. Persistent, the default,
+// is always accepted. Any other type must be listed in the enum of
+// storage.properties.type: unlike the other fields, a missing declaration,
+// or a declaration of storage as a whole, does not accept it, so a type
+// added to the API later is refused until a provider lists it. Run applies
+// it to every component.
+func DeclaresStorageType(supported *common.ParametersSchema, storageType v1alpha1.StorageType) bool {
 	if storageType == v1alpha1.StorageTypePersistent {
 		return true
 	}

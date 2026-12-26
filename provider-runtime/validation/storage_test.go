@@ -305,3 +305,46 @@ func TestCheckStorageTypes(t *testing.T) {
 	assert.Equal(t, want, errorStrings(errs))
 	assert.Empty(t, CheckStorageTypes(path, in, nil))
 }
+
+func TestDeclaresStorageType(t *testing.T) {
+	t.Parallel()
+	declared := func(schema string) *common.ParametersSchema {
+		if schema == "" {
+			return nil
+		}
+		s := &common.ParametersSchema{}
+		require.NoError(t, yaml.Unmarshal([]byte("openAPIV3Schema:\n  "+strings.ReplaceAll(schema, "\n", "\n  ")), s))
+		return s
+	}
+
+	tests := []struct {
+		name     string
+		schema   string
+		accepted []v1alpha1.StorageType
+	}{
+		{name: "nothing declared", accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent}},
+		{name: "storage declared whole", schema: "properties:\n  storage: {}", accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent}},
+		{
+			name:     "type declared without an enum",
+			schema:   "properties:\n  storage:\n    properties:\n      type: {}",
+			accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent},
+		},
+		{
+			name:     "Ephemeral listed",
+			schema:   ephemeralDeclared,
+			accepted: []v1alpha1.StorageType{v1alpha1.StorageTypePersistent, v1alpha1.StorageTypeEphemeral},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var accepted []v1alpha1.StorageType
+			for _, storageType := range []v1alpha1.StorageType{v1alpha1.StorageTypePersistent, v1alpha1.StorageTypeEphemeral, "Tiered"} {
+				if DeclaresStorageType(declared(tc.schema), storageType) {
+					accepted = append(accepted, storageType)
+				}
+			}
+			assert.Equal(t, tc.accepted, accepted)
+		})
+	}
+}

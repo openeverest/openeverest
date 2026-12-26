@@ -51,7 +51,7 @@ func checkComponentFields(
 	component.Type = ""
 	component.Parameters = nil
 	if s := component.Storage; s != nil {
-		if t := effectiveStorageType(s); t == v1alpha1.StorageTypePersistent || !declaresStorageType(declared, t) {
+		if t := effectiveStorageType(s); t == v1alpha1.StorageTypePersistent || !DeclaresStorageType(declared, t) {
 			storage := *s
 			storage.Type = ""
 			component.Storage = &storage
