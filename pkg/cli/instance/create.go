@@ -753,6 +753,9 @@ func coerceValue(s string) any {
 
 func deepSet(m map[string]any, path []string, value any) error {
 	if len(path) == 1 {
+		if _, hasChildren := m[path[0]].(map[string]any); hasChildren {
+			return fmt.Errorf("cannot overwrite sub-fields already set at %q", path[0])
+		}
 		m[path[0]] = value
 		return nil
 	}
