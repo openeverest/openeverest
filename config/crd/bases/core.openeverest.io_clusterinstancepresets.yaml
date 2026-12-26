@@ -1687,7 +1687,8 @@ spec:
                             long as the pod, for example in an emptyDir or in memory, and is lost
                             when a pod is rescheduled. Ephemeral is accepted only where the
                             provider declares it for the component and topology. A change of
-                            type is refused unless the provider supports it.
+                            type is refused unless the provider supports it: the type the
+                            component runs is recorded in status.components[].storage.type.
                           enum:
                           - Persistent
                           - Ephemeral

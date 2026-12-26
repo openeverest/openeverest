@@ -118,8 +118,9 @@ func DeclaresStorageType(supported *common.ParametersSchema, storageType v1alpha
 // every component that may take any type. A type "" is Persistent, in
 // previous as in the Instance.
 //
-// At admission, Run builds previous from the stored Instance. The
-// reconciler can build it from the type the Instance's status records.
+// At admission, Run builds previous from the stored Instance: the types its
+// status records, then its spec. The reconciler builds it with
+// RecordedStorageTypes from the types the Instance's status records.
 func CheckStorageTypes(path *field.Path, in *v1alpha1.Instance, previous map[string]v1alpha1.StorageType) field.ErrorList {
 	var errs field.ErrorList
 	for _, name := range slices.Sorted(maps.Keys(in.Spec.Components)) {
@@ -140,25 +141,64 @@ func CheckStorageTypes(path *field.Path, in *v1alpha1.Instance, previous map[str
 	return errs
 }
 
-// storageTypesBefore returns the storage type of every component of old
-// whose type in may not change. A component takes any type when it had no
-// storage, when the write also changes its type, which may change or drop
-// its storage, and when its storage was Persistent without a size. Only an
-// Instance stored before the size was required has one, and alpha.2 had no
-// storage.type, so its storage: {} may be what Ephemeral now says.
+// RecordedStorageTypes returns the storage type each component of in must
+// keep by recorded, status.components of the stored Instance: the storage
+// type the reconciler recorded for the component before the provider was
+// handed its storage. A component that has no storage in in, or no type
+// recorded, is left out, and so is a component that in gives another type
+// than the one recorded with its storage type: a write that changes a
+// component's type may change or drop its storage.
+//
+// The reconciler passes the result to CheckStorageTypes. Admission uses it
+// too, before it falls back to the stored spec.
+func RecordedStorageTypes(in *v1alpha1.Instance, recorded []v1alpha1.ComponentStatus) map[string]v1alpha1.StorageType {
+	previous := make(map[string]v1alpha1.StorageType, len(recorded))
+	for _, record := range recorded {
+		now, ok := in.Spec.Components[record.Name]
+		switch {
+		case !ok || now.Storage == nil:
+		case record.Storage == nil || record.Storage.Type == "":
+		case componentTypeChanged(record.Type, now.Type):
+		default:
+			previous[record.Name] = record.Storage.Type
+		}
+	}
+	return previous
+}
+
+// storageTypesBefore returns the storage type of every component whose type
+// in may not change, by old, the stored Instance. A type its status records
+// comes first: comparing with the stored spec alone would refuse setting
+// back a type that got in while the webhook was down. A component without a
+// recorded type falls back to old's spec, where it takes any type when it
+// had no storage, when the write also changes its type, which may change or
+// drop its storage, and when its storage was Persistent without a size.
+// Only an Instance stored before the size was required has one, and alpha.2
+// had no storage.type, so its storage: {} may be what Ephemeral now says.
 func storageTypesBefore(in, old *v1alpha1.Instance) map[string]v1alpha1.StorageType {
-	previous := make(map[string]v1alpha1.StorageType, len(old.Spec.Components))
+	previous := RecordedStorageTypes(in, old.Status.Components)
+	recorded := make(map[string]bool, len(old.Status.Components))
+	for _, c := range old.Status.Components {
+		recorded[c.Name] = c.Storage != nil && c.Storage.Type != ""
+	}
 	for name, was := range old.Spec.Components {
 		now, ok := in.Spec.Components[name]
 		switch {
+		case recorded[name]:
 		case !ok || was.Storage == nil:
-		case was.Type != "" && now.Type != "" && was.Type != now.Type:
+		case componentTypeChanged(was.Type, now.Type):
 		case !was.Storage.IsEphemeral() && was.Storage.Size.IsZero():
 		default:
 			previous[name] = effectiveStorageType(was.Storage)
 		}
 	}
 	return previous
+}
+
+// componentTypeChanged reports whether a component's type changed from was
+// to now. Setting a type where none was set is not a change.
+func componentTypeChanged(was, now string) bool {
+	return was != "" && now != "" && was != now
 }
 
 // effectiveStorageType is the type of storage, Persistent when it is unset.

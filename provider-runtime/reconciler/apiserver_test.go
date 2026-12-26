@@ -497,3 +497,70 @@ func TestAPIServer_RecordsTheTopology(t *testing.T) {
 	assert.Equal(t, "replicaSet", got.Status.Topology.Type)
 	assert.Nil(t, got.Spec.Topology, "the spec is not filled in")
 }
+
+// TestAPIServer_StorageTypeGuard checks, on a real API server, that the
+// first pass records the storage type the CRD defaults, without calling
+// Sync; that a later change of it, which the webhook did not refuse, stalls
+// the Instance without calling the provider, naming the recorded type; and
+// that setting it back lets the provider be called again.
+func TestAPIServer_StorageTypeGuard(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := storageTypeProviderObject()
+	provider.Name = "envtest-storage-type-provider"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: provider.Name}
+
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		// The CRD defaults the storage type to Persistent.
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {
+			Type: "valkey", Storage: &v1alpha1.Storage{Size: resource.MustParse("10Gi")},
+		}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{provider: p, Client: c}
+	pass := func() (*v1alpha1.Instance, reconcile.Result) {
+		t.Helper()
+		res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+		require.NoError(t, err)
+		got := &v1alpha1.Instance{}
+		require.NoError(t, c.Get(t.Context(), key, got))
+		return got, res
+	}
+
+	got, res := pass()
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got))
+	require.NotNil(t, got.Status.Topology, "recorded in the same pass")
+	assert.Equal(t, "replication", got.Status.Topology.Type)
+	assert.Zero(t, p.syncs, "Sync must not run before the storage type is recorded")
+	assert.Positive(t, res.RequeueAfter)
+
+	got, _ = pass()
+	assert.Equal(t, 1, p.syncs)
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got))
+
+	// The webhook fails open, so a change of type can be stored.
+	got.Spec.Components["engine"] = v1alpha1.ComponentSpec{Type: "valkey", Storage: &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral}}
+	require.NoError(t, c.Update(t.Context(), got))
+	got, _ = pass()
+	assert.Equal(t, 1, p.syncs, "Sync must not run")
+	ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
+	const refused = "spec.components[engine].storage.type: Forbidden: " +
+		"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent"
+	assert.Equal(t, refused, ready.Message)
+	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
+	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got), "the record stays")
+
+	got.Spec.Components["engine"] = v1alpha1.ComponentSpec{Type: "valkey", Storage: &v1alpha1.Storage{Size: resource.MustParse("10Gi")}}
+	require.NoError(t, c.Update(t.Context(), got))
+	got, _ = pass()
+	assert.Equal(t, 2, p.syncs, "set back, the spec is handed to the provider")
+	requireReady(t, got, metav1.ConditionTrue, v1alpha1.ReasonReady)
+}

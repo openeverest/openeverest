@@ -590,10 +590,13 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 	if ok, err := r.checkTopology(ctx, p); !ok {
 		return err
 	}
+	if !checkStorageTypes(ctx, p) {
+		return nil
+	}
 	if ok, err := r.checkSpec(ctx, p, inCtx); !ok {
 		return err
 	}
-	if ok, err := r.recordTopology(ctx, p); !ok {
+	if ok, err := r.recordShape(ctx, p); !ok {
 		return err
 	}
 	blocked, err := r.stopBlockedByOperation(ctx, p.in)
@@ -899,7 +902,7 @@ func (r *ProviderReconciler) observe(
 	status, lifecycleReason := stopAwareStatus(in, status)
 	p.reported(ctx, status, lifecycleReason)
 	p.state.labelled = sets.New(labelled...)
-	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.state.storage, p.now))
+	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.state.storage, p.recordedStorage(), p.now))
 	p.podsObserved = true
 
 	// Collect per-storage backup observability data (e.g. the latest

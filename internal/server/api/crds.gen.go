@@ -814,6 +814,24 @@ func (e InstanceStatusBackupStoragesPitrState) Valid() bool {
 	}
 }
 
+// Defines values for InstanceStatusComponentsStorageType.
+const (
+	InstanceStatusComponentsStorageTypeEphemeral  InstanceStatusComponentsStorageType = "Ephemeral"
+	InstanceStatusComponentsStorageTypePersistent InstanceStatusComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStatusComponentsStorageType enum.
+func (e InstanceStatusComponentsStorageType) Valid() bool {
+	switch e {
+	case InstanceStatusComponentsStorageTypeEphemeral:
+		return true
+	case InstanceStatusComponentsStorageTypePersistent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceStatusConditionsStatus.
 const (
 	InstanceStatusConditionsStatusFalse   InstanceStatusConditionsStatus = "False"
@@ -3467,7 +3485,8 @@ type ClusterInstancePreset struct {
 				// long as the pod, for example in an emptyDir or in memory, and is lost
 				// when a pod is rescheduled. Ephemeral is accepted only where the
 				// provider declares it for the component and topology. A change of
-				// type is refused unless the provider supports it.
+				// type is refused unless the provider supports it: the type the
+				// component runs is recorded in status.components[].storage.type.
 				Type *ClusterInstancePresetSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
@@ -3782,7 +3801,8 @@ type ClusterInstancePreset_Spec_Components_Storage_Size struct {
 // long as the pod, for example in an emptyDir or in memory, and is lost
 // when a pod is rescheduled. Ephemeral is accepted only where the
 // provider declares it for the component and topology. A change of
-// type is refused unless the provider supports it.
+// type is refused unless the provider supports it: the type the
+// component runs is recorded in status.components[].storage.type.
 type ClusterInstancePresetSpecComponentsStorageType string
 
 // ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
@@ -4955,7 +4975,8 @@ type Instance struct {
 				// long as the pod, for example in an emptyDir or in memory, and is lost
 				// when a pod is rescheduled. Ephemeral is accepted only where the
 				// provider declares it for the component and topology. A change of
-				// type is refused unless the provider supports it.
+				// type is refused unless the provider supports it: the type the
+				// component runs is recorded in status.components[].storage.type.
 				Type *InstanceSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
@@ -5252,7 +5273,8 @@ type Instance struct {
 			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
-		// Components Components reports how many pods each component has and how many are Ready.
+		// Components Components reports how many pods each component has and how many are
+		// Ready, and the storage type each component runs.
 		Components *[]struct {
 			// DesiredReplicas DesiredReplicas is how many pods the component will have once the
 			// current generation has converged, as the provider reports it. It
@@ -5281,9 +5303,8 @@ type Instance struct {
 			// the form kubectl get pods -l accepts.
 			Selector *string `json:"selector,omitempty"`
 
-			// Storage Storage describes the component's volumes as they are provisioned. It
-			// is absent for components without volumes and for providers that don't
-			// report it.
+			// Storage Storage describes the component's storage as it is provisioned. It is
+			// absent for components without storage.
 			Storage *struct {
 				// Size Size is the size the component's volumes have, as the provider reports
 				// it: the smallest across its pods, since a resize can be partly done.
@@ -5291,9 +5312,29 @@ type Instance struct {
 				// way, when the volumes cannot grow to the size asked for, and when the
 				// spec has no size. Clients pre-fill a missing size from it and check
 				// that a new size does not shrink the volumes against it, not against
-				// the spec.
+				// the spec. It is absent for providers that don't report it.
 				Size *Instance_Status_Components_Storage_Size `json:"size,omitempty"`
+
+				// Type Type is the storage type the component runs. Before the provider is
+				// first handed the component's storage, the provider-runtime writes
+				// spec.components[].storage.type here, and it refuses a spec whose
+				// storage type differs from it, as no provider supports changing it
+				// yet. The record does not bind a write that gives the component
+				// another type, which the runtime records again.
+				//
+				// It is absent for a Persistent storage without a size, which only an
+				// Instance stored before the size was required has: such a storage may
+				// still take any type, and the runtime records the type once the
+				// storage has a size or is Ephemeral.
+				Type *InstanceStatusComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
+
+			// Type Type is spec.components[].type as it was when the provider-runtime
+			// recorded storage.type. A write that gives the component another type
+			// may also change its storage type, so the runtime records both again
+			// before it calls the provider. It is absent when no storage type is
+			// recorded and when the spec set no type.
+			Type *string `json:"type,omitempty"`
 		} `json:"components,omitempty"`
 		Conditions *[]struct {
 			// LastTransitionTime lastTransitionTime is the last time the condition transitioned from one status to another.
@@ -5677,7 +5718,8 @@ type Instance_Spec_Components_Storage_Size struct {
 // long as the pod, for example in an emptyDir or in memory, and is lost
 // when a pod is rescheduled. Ephemeral is accepted only where the
 // provider declares it for the component and topology. A change of
-// type is refused unless the provider supports it.
+// type is refused unless the provider supports it: the type the
+// component runs is recorded in status.components[].storage.type.
 type InstanceSpecComponentsStorageType string
 
 // InstanceSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
@@ -5765,10 +5807,23 @@ type InstanceStatusComponentsStorageSize1 = string
 // way, when the volumes cannot grow to the size asked for, and when the
 // spec has no size. Clients pre-fill a missing size from it and check
 // that a new size does not shrink the volumes against it, not against
-// the spec.
+// the spec. It is absent for providers that don't report it.
 type Instance_Status_Components_Storage_Size struct {
 	union json.RawMessage
 }
+
+// InstanceStatusComponentsStorageType Type is the storage type the component runs. Before the provider is
+// first handed the component's storage, the provider-runtime writes
+// spec.components[].storage.type here, and it refuses a spec whose
+// storage type differs from it, as no provider supports changing it
+// yet. The record does not bind a write that gives the component
+// another type, which the runtime records again.
+//
+// It is absent for a Persistent storage without a size, which only an
+// Instance stored before the size was required has: such a storage may
+// still take any type, and the runtime records the type once the
+// storage has a size or is Ephemeral.
+type InstanceStatusComponentsStorageType string
 
 // InstanceStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type InstanceStatusConditionsStatus string
@@ -6807,7 +6862,8 @@ type InstancePreset struct {
 				// long as the pod, for example in an emptyDir or in memory, and is lost
 				// when a pod is rescheduled. Ephemeral is accepted only where the
 				// provider declares it for the component and topology. A change of
-				// type is refused unless the provider supports it.
+				// type is refused unless the provider supports it: the type the
+				// component runs is recorded in status.components[].storage.type.
 				Type *InstancePresetSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
@@ -7122,7 +7178,8 @@ type InstancePreset_Spec_Components_Storage_Size struct {
 // long as the pod, for example in an emptyDir or in memory, and is lost
 // when a pod is rescheduled. Ephemeral is accepted only where the
 // provider declares it for the component and topology. A change of
-// type is refused unless the provider supports it.
+// type is refused unless the provider supports it: the type the
+// component runs is recorded in status.components[].storage.type.
 type InstancePresetSpecComponentsStorageType string
 
 // InstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is

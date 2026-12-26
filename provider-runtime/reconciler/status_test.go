@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,7 +144,35 @@ func readyTestClient(objs ...client.Object) *fake.ClientBuilder {
 }
 
 func newReadyTestReconciler(p providerAdapter, objs ...client.Object) *ProviderReconciler {
-	return &ProviderReconciler{provider: p, Client: readyTestClient(objs...).Build()}
+	c := readyTestClient(objs...).WithInterceptorFuncs(interceptor.Funcs{SubResourceApply: dryRunApplies(nil)}).Build()
+	return &ProviderReconciler{provider: p, Client: c}
+}
+
+// dryRunApplies returns a SubResourceApply interceptor under which the fake
+// client honours DryRunAll on a status apply, as the API server does: the
+// fake client writes it. seen, if not nil, is handed every apply first, dry
+// run or not, and may change it, as an Instance CRD that prunes fields does.
+func dryRunApplies(seen func(obj runtime.ApplyConfiguration)) func(
+	context.Context, client.Client, string, runtime.ApplyConfiguration, ...client.SubResourceApplyOption,
+) error {
+	return func(ctx context.Context, c client.Client, subResource string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+		if seen != nil {
+			seen(obj)
+		}
+		applyOpts := &client.SubResourceApplyOptions{}
+		applyOpts.ApplyOpts(opts)
+		if slices.Contains(applyOpts.DryRun, metav1.DryRunAll) {
+			return nil
+		}
+		return c.SubResource(subResource).Apply(ctx, obj, opts...)
+	}
+}
+
+// isDryRun reports whether an apply is a dry run.
+func isDryRun(opts []client.SubResourceApplyOption) bool {
+	applyOpts := &client.SubResourceApplyOptions{}
+	applyOpts.ApplyOpts(opts)
+	return slices.Contains(applyOpts.DryRun, metav1.DryRunAll)
 }
 
 func reconcileAndGet(t *testing.T, r *ProviderReconciler) (*v1alpha1.Instance, error) {

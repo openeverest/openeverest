@@ -197,12 +197,12 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 	// With no preset named and no sizing given, the provider's default
 	// preset sizes the instance: the server defaults no capacity.
 	var appliedPreset string
+	var dp *defaultPreset
 	if pr == nil && !specifiesSizing(specOverrides) {
-		dp, err := ic.getDefaultClusterInstancePreset(ctx, c, opts, prov, resolvedTopology)
+		dp, err = ic.getDefaultClusterInstancePreset(ctx, c, opts, prov, resolvedTopology)
 		if err != nil {
 			return err
 		}
-		ic.reportDefaultPreset(dp, opts.Provider, resolvedTopology)
 		annotations = map[string]string{common.ClusterInstancePresetAnnotation: dp.name}
 		appliedPreset = dp.name
 		if opts.Version == "" {
@@ -214,7 +214,12 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 		if specOverrides != nil {
 			deepMerge(presetSpecBase, specOverrides)
 		}
+		dropPresetVolume(presetSpecBase, specOverrides)
 		specOverrides = presetSpecBase
+	}
+	if dp != nil {
+		// Reported once merged, so the sizing it lists is the sizing sent.
+		ic.reportDefaultPreset(dp, opts.Provider, resolvedTopology)
 	}
 
 	if pr == nil {

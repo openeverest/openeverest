@@ -79,6 +79,15 @@ func clusterPresetJSON(name string) (string, bool) {
 				"components": {"engine": {"storage": {"size": "15Gi"}}}
 			}
 		}`, true
+	case "psmdb-standalone-classed":
+		return `{
+			"metadata": {"name": "psmdb-standalone-classed"},
+			"spec": {
+				"providerRef": {"name": "psmdb"},
+				"topology": {"type": "standalone"},
+				"components": {"engine": {"replicas": 1, "storage": {"size": "10Gi", "storageClass": "fast"}}}
+			}
+		}`, true
 	case "mysql-small":
 		return `{
 			"metadata": {"name": "mysql-small"},
@@ -316,6 +325,66 @@ func TestRun_DefaultPreset_Payloads(t *testing.T) {
 					"providerRef": {"name": "psmdb"},
 					"topology": {"type": "standalone"},
 					"components": {"engine": {"replicas": 2, "storage": {"size": "10Gi"}}}
+				}
+			}`,
+		},
+		{
+			desc:     "--set storage.type=Ephemeral drops the size and storageClass of the default preset",
+			defaults: map[string]string{"standalone": "psmdb-standalone-classed"},
+			opts: CreateOptions{
+				Provider: "psmdb", Topology: "standalone", Set: []string{"components.engine.storage.type=Ephemeral"},
+			},
+			wantGets: []string{"psmdb-standalone-classed"},
+			wantLog:  `Using default preset "psmdb-standalone-classed" for provider "psmdb" and topology "standalone": engine: replicas=1`,
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-standalone-classed"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"topology": {"type": "standalone"},
+					"components": {"engine": {"replicas": 1, "storage": {"type": "Ephemeral"}}}
+				}
+			}`,
+		},
+		{
+			desc:     "storage.type=Ephemeral from -f drops the size of the default preset",
+			opts:     CreateOptions{Provider: "psmdb", Topology: "standalone"},
+			file:     "components:\n  engine:\n    storage:\n      type: Ephemeral\n",
+			wantGets: []string{"psmdb-standalone-small"},
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-standalone-small"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"topology": {"type": "standalone"},
+					"components": {"engine": {"replicas": 1, "storage": {"type": "Ephemeral"}}}
+				}
+			}`,
+		},
+		{
+			desc:     "a storageClass given with Ephemeral is sent, for the server to refuse",
+			defaults: map[string]string{"standalone": "psmdb-standalone-classed"},
+			opts: CreateOptions{Provider: "psmdb", Topology: "standalone", Set: []string{
+				"components.engine.storage.type=Ephemeral", "components.engine.storage.storageClass=slow",
+			}},
+			wantGets: []string{"psmdb-standalone-classed"},
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-standalone-classed"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"topology": {"type": "standalone"},
+					"components": {"engine": {"replicas": 1, "storage": {"type": "Ephemeral", "storageClass": "slow"}}}
+				}
+			}`,
+		},
+		{
+			desc:     "--set storage.type=Ephemeral drops the size of a --clusterpreset",
+			opts:     CreateOptions{ClusterPreset: "psmdb-large", Set: []string{"components.engine.storage.type=Ephemeral"}},
+			wantGets: []string{"psmdb-large"},
+			wantPayload: `{
+				"metadata": {"name": "my-db", "annotations": {"openeverest.io/cluster-instance-preset": "psmdb-large"}},
+				"spec": {
+					"providerRef": {"name": "psmdb"},
+					"topology": {"type": "replicaset"},
+					"components": {"engine": {"replicas": 5, "storage": {"type": "Ephemeral"}}}
 				}
 			}`,
 		},
@@ -600,6 +669,64 @@ func TestRun_DefaultPreset_Errors(t *testing.T) {
 			}
 			assert.Nil(t, srv.body, "nothing is created")
 			assert.Equal(t, tc.wantGets, srv.gets, "cluster instance presets fetched")
+		})
+	}
+}
+
+func TestDropPresetVolume(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		desc      string
+		spec      string
+		overrides string
+		want      string
+	}{
+		{
+			desc:      "Ephemeral from the overrides drops the preset's size and storageClass",
+			spec:      `{"components": {"engine": {"replicas": 3, "storage": {"type": "Ephemeral", "size": "10Gi", "storageClass": "fast"}}}}`,
+			overrides: `{"components": {"engine": {"storage": {"type": "Ephemeral"}}}}`,
+			want:      `{"components": {"engine": {"replicas": 3, "storage": {"type": "Ephemeral"}}}}`,
+		},
+		{
+			desc:      "a size and storageClass the overrides set are kept",
+			spec:      `{"components": {"engine": {"storage": {"type": "Ephemeral", "size": "5Gi", "storageClass": "slow"}}}}`,
+			overrides: `{"components": {"engine": {"storage": {"type": "Ephemeral", "size": "5Gi", "storageClass": "slow"}}}}`,
+			want:      `{"components": {"engine": {"storage": {"type": "Ephemeral", "size": "5Gi", "storageClass": "slow"}}}}`,
+		},
+		{
+			desc:      "only the Ephemeral component is changed",
+			spec:      `{"components": {"engine": {"storage": {"type": "Ephemeral", "size": "10Gi"}}, "proxy": {"storage": {"size": "1Gi"}}}}`,
+			overrides: `{"components": {"engine": {"storage": {"type": "Ephemeral"}}}}`,
+			want:      `{"components": {"engine": {"storage": {"type": "Ephemeral"}}, "proxy": {"storage": {"size": "1Gi"}}}}`,
+		},
+		{
+			desc:      "Persistent keeps the preset's size",
+			spec:      `{"components": {"engine": {"storage": {"type": "Persistent", "size": "10Gi"}}}}`,
+			overrides: `{"components": {"engine": {"storage": {"type": "Persistent"}}}}`,
+			want:      `{"components": {"engine": {"storage": {"type": "Persistent", "size": "10Gi"}}}}`,
+		},
+		{
+			desc: "no overrides and no type",
+			spec: `{"components": {"engine": {"storage": {"size": "10Gi"}}}}`,
+			want: `{"components": {"engine": {"storage": {"size": "10Gi"}}}}`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			var spec, overrides map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tc.spec), &spec))
+			if tc.overrides != "" {
+				require.NoError(t, json.Unmarshal([]byte(tc.overrides), &overrides))
+			}
+
+			dropPresetVolume(spec, overrides)
+
+			got, err := json.Marshal(spec)
+			require.NoError(t, err)
+			assert.JSONEq(t, tc.want, string(got))
 		})
 	}
 }
