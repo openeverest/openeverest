@@ -2090,7 +2090,11 @@ spec:
                     description: |-
                       Type is the topology name (e.g., "sharded", "replicaset").
                       The available topologies are defined by the provider.
-                      If omitted, the Provider's spec.defaultTopology is used.
+                      If omitted, the topology recorded in status.topology.type is used, and
+                      before one is recorded the Provider's spec.defaultTopology.
+
+                      provider-runtime refuses a change to another topology unless the
+                      provider supports it, and no provider supports one yet.
                     type: string
                 type: object
               userSecretRef:
@@ -2934,6 +2938,30 @@ spec:
                 - Provisioned
                 - Terminating
                 type: string
+              topology:
+                description: |-
+                  Topology is the topology this Instance runs. Before the provider is
+                  first called, the provider-runtime writes the topology the Instance
+                  resolves to here: spec.topology.type, or the Provider's
+                  spec.defaultTopology when it is unset. On every later reconciliation
+                  it uses this value when spec.topology.type is empty, so a Provider
+                  upgrade that changes the default topology never silently changes the
+                  topology of an existing Instance. It refuses a spec.topology.type that
+                  differs from it, as no provider supports changing the topology of an
+                  Instance yet.
+
+                  It is absent when no topology resolves: the Instance sets none and the
+                  Provider declares no default.
+
+                  GitOps tools (ArgoCD, Flux) exclude status from diff calculations by
+                  default, so this field does not cause spurious out-of-sync alerts.
+                properties:
+                  type:
+                    description: |-
+                      Type is the name of the topology, one of the Provider's
+                      spec.topologies.
+                    type: string
+                type: object
               version:
                 description: |-
                   Version is the effective version bundle that is currently applied to this

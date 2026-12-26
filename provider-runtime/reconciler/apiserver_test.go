@@ -451,3 +451,49 @@ type namedTestProvider struct {
 }
 
 func (p *namedTestProvider) Name() string { return p.name }
+
+// TestAPIServer_RecordsTheTopology checks, on a real API server, that the
+// first pass records the topology an Instance that sets none resolves to,
+// without calling Sync, and that the next pass calls Sync and keeps it.
+func TestAPIServer_RecordsTheTopology(t *testing.T) {
+	t.Parallel()
+	c, ns := apiServerClient(t)
+
+	provider := testProviderCR()
+	provider.Name = "envtest-topology-provider"
+	provider.Spec.Topologies = map[string]v1alpha1.Topology{
+		"replicaSet": {Components: map[string]v1alpha1.TopologyComponent{"engine": {}}},
+		"sharded":    {Components: map[string]v1alpha1.TopologyComponent{"engine": {}}},
+	}
+	provider.Spec.DefaultTopology = "replicaSet"
+	require.NoError(t, c.Create(t.Context(), provider))
+	t.Cleanup(func() { _ = c.Delete(t.Context(), provider) })
+	p := &namedTestProvider{readyTestProvider: readyTestProvider{status: controller.Ready()}, name: provider.Name}
+
+	in := readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Namespace = ns
+		in.Generation = 0
+		in.Spec.ProviderRef.Name = provider.Name
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
+		in.Labels[contract.ProviderLabel] = provider.Name
+	})
+	require.NoError(t, c.Create(t.Context(), in))
+	key := client.ObjectKeyFromObject(in)
+	r := &ProviderReconciler{provider: p, Client: c}
+
+	res, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+	got := &v1alpha1.Instance{}
+	require.NoError(t, c.Get(t.Context(), key, got))
+	require.NotNil(t, got.Status.Topology)
+	assert.Equal(t, "replicaSet", got.Status.Topology.Type)
+	assert.Zero(t, p.syncs, "Sync must not run before the topology is recorded")
+	assert.Positive(t, res.RequeueAfter)
+
+	_, err = r.Reconcile(t.Context(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+	require.NoError(t, c.Get(t.Context(), key, got))
+	assert.Equal(t, 1, p.syncs)
+	assert.Equal(t, "replicaSet", got.Status.Topology.Type)
+	assert.Nil(t, got.Spec.Topology, "the spec is not filled in")
+}

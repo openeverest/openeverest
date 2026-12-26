@@ -33,6 +33,7 @@ import (
 	"github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	"github.com/openeverest/openeverest/v2/provider-runtime/internal/backupclass"
+	"github.com/openeverest/openeverest/v2/provider-runtime/internal/topologyrule"
 )
 
 // isBackupProvider reports whether the provider handles backups, which is
@@ -122,9 +123,12 @@ func instanceBackupPath(
 
 // newContext returns the Context the runtime hands provider for in, with
 // the provider's backup path style. Apply reads owner references through
-// reader, which must not be a cache; nil means c.
+// reader, which must not be a cache; nil means c. When in sets no topology
+// type, the Context holds a copy with the one recorded in status.topology,
+// so a provider reads the topology the Instance runs with GetTopologyType.
+// The Instance Sync is handed has it already, the default included.
 func newContext(ctx context.Context, c client.Client, reader client.Reader, in *v1alpha1.Instance, provider any, providerName string) *controller.Context {
-	cc := controller.NewContext(ctx, c, in, providerName)
+	cc := controller.NewContext(ctx, c, topologyrule.Resolved(&v1alpha1.ProviderSpec{}, in), providerName)
 	cc.SetBackupPathStyle(controller.BackupPathStyleOf(provider))
 	if reader != nil {
 		cc.SetAPIReader(reader)

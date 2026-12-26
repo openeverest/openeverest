@@ -17,6 +17,7 @@ package reconciler
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -255,6 +256,99 @@ func TestInstanceAdmission(t *testing.T) {
 			assert.Equal(t, metav1.StatusReasonInvalid, resp.Result.Reason)
 			assert.Equal(t, tc.wantCauses, causeFields(resp))
 		})
+	}
+}
+
+// TestInstanceAdmissionTopology checks that the webhook refuses an update that
+// changes the topology an Instance runs, its status.topology.type or, before
+// one is recorded, its own type or the Provider's defaultTopology, the same
+// way under dry run.
+func TestInstanceAdmissionTopology(t *testing.T) {
+	t.Parallel()
+
+	provider := testProviderCR()
+	topology := v1alpha1.Topology{Components: map[string]v1alpha1.TopologyComponent{"engine": {}}}
+	provider.Spec.Topologies = map[string]v1alpha1.Topology{"replicaSet": topology, "sharded": topology}
+	provider.Spec.DefaultTopology = "replicaSet"
+	// instance returns an Instance whose spec sets specType and whose status
+	// records recorded; empty means unset.
+	instance := func(specType, recorded string) *v1alpha1.Instance {
+		return admissionInstance(func(in *v1alpha1.Instance) {
+			if specType != "" {
+				in.Spec.Topology = &v1alpha1.TopologySpec{Type: specType}
+			}
+			if recorded != "" {
+				in.Status.Topology = &v1alpha1.TopologyStatus{Type: recorded}
+			}
+		})
+	}
+
+	tests := []struct {
+		name        string
+		in, old     *v1alpha1.Instance
+		wantAllowed bool
+	}{
+		{
+			name: "a change of the recorded topology",
+			in:   instance("replicaSet", "sharded"),
+			old:  instance("sharded", "sharded"),
+		},
+		{
+			name:        "removing the type, which keeps the recorded topology",
+			in:          instance("", "sharded"),
+			old:         instance("sharded", "sharded"),
+			wantAllowed: true,
+		},
+		{
+			name:        "setting back a type that got in while the webhook was down",
+			in:          instance("sharded", "sharded"),
+			old:         instance("replicaSet", "sharded"),
+			wantAllowed: true,
+		},
+		{
+			name:        "first set to the default",
+			in:          instance("replicaSet", ""),
+			old:         instance("", ""),
+			wantAllowed: true,
+		},
+		{
+			name: "first set to another topology than the default",
+			in:   instance("sharded", ""),
+			old:  instance("", ""),
+		},
+		{
+			name: "never reconciled: an update that keeps a type other than the default",
+			in: admissionInstance(func(in *v1alpha1.Instance) {
+				in.Spec.Topology = &v1alpha1.TopologySpec{Type: "sharded"}
+				withReplicas(5)(in)
+			}),
+			old:         instance("sharded", ""),
+			wantAllowed: true,
+		},
+		{
+			name: "never reconciled: removing a type other than the default",
+			in:   instance("", ""),
+			old:  instance("sharded", ""),
+		},
+	}
+
+	for _, tc := range tests {
+		for _, dryRun := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, dry run %t", tc.name, dryRun), func(t *testing.T) {
+				t.Parallel()
+				p := &admissionTestProvider{}
+				a := newInstanceAdmission(p, provider.DeepCopy())
+				req := admissionRequest(t, tc.in, tc.old)
+				req.DryRun = &dryRun
+
+				resp := a.Handle(t.Context(), req)
+
+				assert.Equal(t, tc.wantAllowed, resp.Allowed, "%v", resp.Result)
+				if !tc.wantAllowed {
+					assert.Equal(t, []string{"spec.topology.type"}, causeFields(resp))
+				}
+			})
+		}
 	}
 }
 

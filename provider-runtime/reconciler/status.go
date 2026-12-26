@@ -242,6 +242,9 @@ type pass struct {
 	podsObserved   bool
 	// version is the version bundle the provider was handed.
 	version string
+	// topology is the topology the Instance resolves to, empty when none
+	// does.
+	topology string
 	// restoring is true while a Restore of the Instance is in progress.
 	restoring bool
 	// recheck is how soon the Instance must be looked at again because
@@ -868,7 +871,8 @@ func runtimeCondition(t string) bool {
 // precondition. A field the runtime stops setting is removed, while the
 // fields other writers apply, and the fields this binary's types do not
 // know, are left alone. in's resourceVersion is advanced to the written
-// one.
+// one, and in's status.topology is cleared when the written object has none:
+// an Instance CRD older than the field drops it.
 func (r *ProviderReconciler) applyStatus(ctx context.Context, in *v1alpha1.Instance) error {
 	owner := contract.ProviderStatusFieldOwner(r.provider.Name())
 	if err := r.adoptLegacyStatusFields(ctx, in, owner); err != nil {
@@ -897,6 +901,11 @@ func (r *ProviderReconciler) applyStatus(ctx context.Context, in *v1alpha1.Insta
 	}
 	if rv := u.GetResourceVersion(); rv != "" {
 		in.ResourceVersion = rv
+	}
+	if in.Status.Topology != nil {
+		if _, kept, _ := unstructured.NestedFieldNoCopy(u.Object, "status", "topology"); !kept {
+			in.Status.Topology = nil
+		}
 	}
 	return nil
 }

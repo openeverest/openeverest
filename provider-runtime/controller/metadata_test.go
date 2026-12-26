@@ -81,6 +81,60 @@ func TestEffectiveVersionBundleName(t *testing.T) {
 	}
 }
 
+func TestEffectiveTopologyType(t *testing.T) {
+	t.Parallel()
+
+	withDefault := &v1alpha1.ProviderSpec{DefaultTopology: "replicaSet"}
+
+	tests := []struct {
+		name     string
+		spec     *v1alpha1.ProviderSpec
+		topology *v1alpha1.TopologySpec
+		status   *v1alpha1.TopologyStatus
+		want     string
+	}{
+		{
+			name:     "spec.topology.type outranks both status.topology.type and the default",
+			spec:     withDefault,
+			topology: &v1alpha1.TopologySpec{Type: "sharded"},
+			status:   &v1alpha1.TopologyStatus{Type: "replicaSet"},
+			want:     "sharded",
+		},
+		{
+			name:   "status.topology.type outranks the default, so a new default does not move an existing Instance",
+			spec:   withDefault,
+			status: &v1alpha1.TopologyStatus{Type: "sharded"},
+			want:   "sharded",
+		},
+		{
+			name:     "an empty type counts as unset",
+			spec:     withDefault,
+			topology: &v1alpha1.TopologySpec{},
+			status:   &v1alpha1.TopologyStatus{},
+			want:     "replicaSet",
+		},
+		{
+			name: "the default applies before a topology is recorded",
+			spec: withDefault,
+			want: "replicaSet",
+		},
+		{
+			name: "no topology when the provider declares no default",
+			spec: &v1alpha1.ProviderSpec{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := &v1alpha1.Instance{
+				Spec:   v1alpha1.InstanceSpec{Topology: tc.topology},
+				Status: v1alpha1.InstanceStatus{Topology: tc.status},
+			}
+			assert.Equal(t, tc.want, EffectiveTopologyType(tc.spec, in))
+		})
+	}
+}
+
 func TestGetDefaultImageForComponent(t *testing.T) {
 	t.Parallel()
 
