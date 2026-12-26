@@ -132,7 +132,11 @@ spec:
                   DefaultTopology names the entry in Topologies that the provider runs
                   for an Instance that sets no spec.topology.type, and that clients such
                   as everestctl and the UI pre-select. It is not written into the
-                  Instance, so the provider's own fallback must name the same topology.
+                  Instance's spec: the provider-runtime records the topology an Instance
+                  resolves to in its status.topology before the provider is first
+                  called, and hands the provider an Instance whose spec.topology.type is
+                  filled in, so the provider needs no fallback of its own. Changing it
+                  moves no Instance whose topology is recorded.
                 type: string
               defaultVersion:
                 description: |-

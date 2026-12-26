@@ -587,7 +587,13 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 	if ok, err := r.checkReferents(ctx, p); !ok {
 		return err
 	}
+	if ok, err := r.checkTopology(ctx, p); !ok {
+		return err
+	}
 	if ok, err := r.checkSpec(ctx, p, inCtx); !ok {
+		return err
+	}
+	if ok, err := r.recordTopology(ctx, p); !ok {
 		return err
 	}
 	blocked, err := r.stopBlockedByOperation(ctx, p.in)

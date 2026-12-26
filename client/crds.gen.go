@@ -3609,7 +3609,11 @@ type ClusterInstancePreset struct {
 
 			// Type Type is the topology name (e.g., "sharded", "replicaset").
 			// The available topologies are defined by the provider.
-			// If omitted, the Provider's spec.defaultTopology is used.
+			// If omitted, the topology recorded in status.topology.type is used, and
+			// before one is recorded the Provider's spec.defaultTopology.
+			//
+			// provider-runtime refuses a change to another topology unless the
+			// provider supports it, and no provider supports one yet.
 			Type *string `json:"type,omitempty"`
 		} `json:"topology,omitempty"`
 
@@ -5072,7 +5076,11 @@ type Instance struct {
 
 			// Type Type is the topology name (e.g., "sharded", "replicaset").
 			// The available topologies are defined by the provider.
-			// If omitted, the Provider's spec.defaultTopology is used.
+			// If omitted, the topology recorded in status.topology.type is used, and
+			// before one is recorded the Provider's spec.defaultTopology.
+			//
+			// provider-runtime refuses a change to another topology unless the
+			// provider supports it, and no provider supports one yet.
 			Type *string `json:"type,omitempty"`
 		} `json:"topology,omitempty"`
 
@@ -5501,6 +5509,27 @@ type Instance struct {
 		// is requested. The CRD sets Pending at creation; only provider-runtime
 		// changes it. Read the conditions for everything else.
 		Phase *InstanceStatusPhase `json:"phase,omitempty"`
+
+		// Topology Topology is the topology this Instance runs. Before the provider is
+		// first called, the provider-runtime writes the topology the Instance
+		// resolves to here: spec.topology.type, or the Provider's
+		// spec.defaultTopology when it is unset. On every later reconciliation
+		// it uses this value when spec.topology.type is empty, so a Provider
+		// upgrade that changes the default topology never silently changes the
+		// topology of an existing Instance. It refuses a spec.topology.type that
+		// differs from it, as no provider supports changing the topology of an
+		// Instance yet.
+		//
+		// It is absent when no topology resolves: the Instance sets none and the
+		// Provider declares no default.
+		//
+		// GitOps tools (ArgoCD, Flux) exclude status from diff calculations by
+		// default, so this field does not cause spurious out-of-sync alerts.
+		Topology *struct {
+			// Type Type is the name of the topology, one of the Provider's
+			// spec.topologies.
+			Type *string `json:"type,omitempty"`
+		} `json:"topology,omitempty"`
 
 		// Version Version is the effective version bundle that is currently applied to this
 		// Instance. On the first reconciliation the provider-runtime writes the
@@ -6878,7 +6907,11 @@ type InstancePreset struct {
 
 			// Type Type is the topology name (e.g., "sharded", "replicaset").
 			// The available topologies are defined by the provider.
-			// If omitted, the Provider's spec.defaultTopology is used.
+			// If omitted, the topology recorded in status.topology.type is used, and
+			// before one is recorded the Provider's spec.defaultTopology.
+			//
+			// provider-runtime refuses a change to another topology unless the
+			// provider supports it, and no provider supports one yet.
 			Type *string `json:"type,omitempty"`
 		} `json:"topology,omitempty"`
 
@@ -7874,7 +7907,11 @@ type Provider struct {
 		// DefaultTopology DefaultTopology names the entry in Topologies that the provider runs
 		// for an Instance that sets no spec.topology.type, and that clients such
 		// as everestctl and the UI pre-select. It is not written into the
-		// Instance, so the provider's own fallback must name the same topology.
+		// Instance's spec: the provider-runtime records the topology an Instance
+		// resolves to in its status.topology before the provider is first
+		// called, and hands the provider an Instance whose spec.topology.type is
+		// filled in, so the provider needs no fallback of its own. Changing it
+		// moves no Instance whose topology is recorded.
 		DefaultTopology *string `json:"defaultTopology,omitempty"`
 
 		// DefaultVersion DefaultVersion names the bundle in Versions used when an Instance

@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/v2/provider-runtime/internal/topologyrule"
 )
 
 // maxSummarized is how many errors Summary spells out.
@@ -46,7 +47,8 @@ func Run(ctx context.Context, v Validator, in controller.ValidationInput) contro
 
 // RunAdmission applies the same checks as Run and rejects invalid create
 // requests that must never be revalidated while reconciling an existing
-// Instance.
+// Instance. It also rejects an update that changes the topology the Instance
+// runs, which the reconciler refuses too.
 func RunAdmission(ctx context.Context, v Validator, in controller.ValidationInput) controller.ValidationResult {
 	return run(ctx, v, in, true)
 }
@@ -58,10 +60,23 @@ func run(
 	admission bool,
 ) controller.ValidationResult {
 	spec := &in.Provider.Spec
+	if admission {
+		in.Instance = withStoredTopology(in.Instance, in.Old)
+	}
+	// The checks, and the provider's Validate, see the topology the Instance
+	// runs when its spec sets none, as Sync does.
+	unresolved := in.Instance
+	in.Instance = topologyrule.Resolved(spec, in.Instance)
+	if in.Old != nil {
+		in.Old = topologyrule.Resolved(spec, in.Old)
+	}
 	errs := checkSchemas(ctx, in.Instance, spec)
 	catalogErrs, warnings := checkCatalog(in.Instance, spec)
 	errs = append(errs, catalogErrs...)
 	errs = append(errs, checkLifecycle(in.Instance, in.Old, spec, admission)...)
+	if admission {
+		errs = append(errs, checkTopology(unresolved, in.Old, spec)...)
+	}
 	warnings = append(warnings, checkMonitoring(in.Instance, spec)...)
 	if len(errs) > 0 {
 		return controller.ValidationResult{Errors: errs, Warnings: warnings}
