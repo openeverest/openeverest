@@ -80,6 +80,9 @@ func (iu *Updater) Run(ctx context.Context, opts UpdateOptions, cfgPath string) 
 	if err != nil {
 		return err
 	}
+	if len(overrides) == 0 {
+		return fmt.Errorf("nothing to update: provide spec fields with --set or -f/--file")
+	}
 
 	// The write is one PATCH; this GET only serves the component-name check and
 	// --dry-run's current values, so it is skipped when neither needs it.

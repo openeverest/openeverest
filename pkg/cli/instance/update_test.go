@@ -178,6 +178,24 @@ func TestUpdate_SetNullSendsJSONNull(t *testing.T) {
 	require.NoError(t, runUpdate(t, srv, opts))
 }
 
+func TestUpdate_EmptyValuesFileDoesNotRemoveSpec(t *testing.T) {
+	t.Parallel()
+
+	srv := newUpdateServer(t, psmdbSpec(), func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		t.Errorf("unexpected PATCH: %s", body)
+		writeInstanceResponse(w, psmdbSpec())
+	})
+	defer srv.Close()
+
+	opts := baseUpdateOpts()
+	opts.ValuesFile = filepath.Join(t.TempDir(), "values.yaml")
+	require.NoError(t, os.WriteFile(opts.ValuesFile, []byte("# no overrides\n"), 0o600))
+
+	require.ErrorContains(t, runUpdate(t, srv, opts), "nothing to update")
+}
+
 func TestUpdate_SetWinsOverValuesFile(t *testing.T) {
 	t.Parallel()
 
