@@ -425,7 +425,13 @@ HELM_ARGS ?=
 dev-chart: ## Copy the Helm chart pinned in go.mod to DEV_CHART_DIR and build its dependencies.
 	rm -rf "$(DEV_CHART_DIR)"
 	mkdir -p "$(DEV_CHART_DIR)"
-	cp -R "$$(go list -m -f '{{.Dir}}' $(DEV_CHART_MODULE))/." "$(DEV_CHART_DIR)/"
+	@# go list reports no Dir for a module that isn't in the module cache yet,
+	@# as on a runner that built nothing importing the chart: download it first,
+	@# and never copy from an empty path, which would be "/".
+	go mod download $(DEV_CHART_MODULE)
+	src="$$(go list -m -f '{{.Dir}}' $(DEV_CHART_MODULE))"; \
+	test -n "$$src" || { echo "no module directory for $(DEV_CHART_MODULE)" >&2; exit 1; }; \
+	cp -R "$$src/." "$(DEV_CHART_DIR)/"
 	@# The module cache is read-only, and Go modules drop the chart's CRD symlinks.
 	chmod -R u+w "$(DEV_CHART_DIR)"
 	$(MAKE) -s -C "$(DEV_CHART_DIR)" link-crds > /dev/null
