@@ -48,8 +48,9 @@ server applies:
   - --set path=null removes the field. Also works in -f files. The server
     rejects removing a required field, such as storage.size, and removing
     replicas, storage or a component's type once they are set.
-    storage.storageClass can't be changed once set. Removing the resources of
-    an engine or a proxy leaves it with no requests or limits, the same as {}.
+    storage.storageClass and storage.type can't be changed once set.
+    Removing the resources of an engine or a proxy leaves it with no requests
+    or limits, the same as {}.
     Removing schedulingPolicy brings back the provider's default placement;
     {} means none. To return a field to a default, set the value.`,
 		Example: `  # Scale the engine
