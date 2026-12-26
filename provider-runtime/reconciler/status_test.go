@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -777,6 +778,16 @@ func TestReconcile_ProviderWaits(t *testing.T) {
 			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonApplyingChanges, message: "rotating certificates", reconciling: true,
 		})
 		assert.Equal(t, 10*time.Second, res.RequeueAfter)
+	})
+
+	t.Run("a wrapped wait error is still a wait", func(t *testing.T) { //nolint:paralleltest // continues the sequential story above
+		p.syncErr = fmt.Errorf("apply manifests: %w", controller.WaitForDuration("waiting for the rollout", 4*time.Second))
+		got, res := st.pass()
+		requireStatus(t, got, wantStatus{
+			phase: testProvisioned, available: metav1.ConditionTrue,
+			ready: metav1.ConditionFalse, reason: v1alpha1.ReasonApplyingChanges, message: "waiting for the rollout", reconciling: true,
+		})
+		assert.Equal(t, 4*time.Second, res.RequeueAfter)
 	})
 }
 

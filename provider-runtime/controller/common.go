@@ -1098,15 +1098,16 @@ func (e *WaitError) Error() string {
 	return fmt.Sprintf("waiting: %s", e.Reason)
 }
 
-// IsWaitError checks if an error is a WaitError.
+// IsWaitError checks if an error is or wraps a WaitError.
 func IsWaitError(err error) bool {
-	_, ok := err.(*WaitError)
+	_, ok := errors.AsType[*WaitError](err)
 	return ok
 }
 
-// GetWaitDuration returns the wait duration from a WaitError.
+// GetWaitDuration returns the wait duration from an error that is or wraps a
+// WaitError.
 func GetWaitDuration(err error) time.Duration {
-	if we, ok := err.(*WaitError); ok {
+	if we, ok := errors.AsType[*WaitError](err); ok {
 		return we.Duration
 	}
 	return 10 * time.Second
