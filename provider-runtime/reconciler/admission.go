@@ -17,6 +17,7 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -82,7 +83,9 @@ type instanceAdmission struct {
 // fits the BackupClass it names. An error the stored Instance already had does
 // not block an update, so an Instance written under an older provider release
 // stays editable. Problems with the other objects the Instance names come back
-// as warnings: those objects may be created after the Instance.
+// as warnings: those objects may be created after the Instance. So does the
+// removal of a component's resources or schedulingPolicy, which the
+// provider's default then replaces.
 func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) admission.Response {
 	in := &v1alpha1.Instance{}
 	if err := a.decoder.DecodeRaw(req.Object, in); err != nil {
@@ -116,10 +119,12 @@ func (a *instanceAdmission) Handle(ctx context.Context, req admission.Request) a
 		previous, _, err = a.check(ctx, old, nil, provider, false)
 		errs = ratchet(errs, previous)
 	}
+	removed := removalWarnings(in, old)
 	if err != nil {
 		logger.Info("Admitting an Instance without validation", "reason", err.Error())
-		return admission.Allowed("")
+		return admission.Allowed("").WithWarnings(removed...)
 	}
+	warnings = append(warnings, removed...)
 	if len(errs) == 0 {
 		return admission.Allowed("").WithWarnings(append(warnings, a.referenceWarnings(ctx, in)...)...)
 	}
@@ -222,6 +227,33 @@ func (a *instanceAdmission) referenceWarnings(ctx context.Context, in *v1alpha1.
 	warnings := make([]string, 0, len(errs))
 	for _, err := range errs {
 		warnings = append(warnings, err.Error())
+	}
+	return warnings
+}
+
+// removalWarnings warns about every component that keeps its entry but
+// loses resources or schedulingPolicy it had in old. Without resources the
+// component runs with no requests or limits; without schedulingPolicy the
+// provider's documented default placement applies. An empty value is not a
+// removal.
+func removalWarnings(in, old *v1alpha1.Instance) []string {
+	if old == nil {
+		return nil
+	}
+	var warnings []string
+	for _, name := range slices.Sorted(maps.Keys(in.Spec.Components)) {
+		was, ok := old.Spec.Components[name]
+		if !ok {
+			continue
+		}
+		now := in.Spec.Components[name]
+		path := field.NewPath("spec", "components").Key(name)
+		if was.Resources != nil && now.Resources == nil {
+			warnings = append(warnings, fmt.Sprintf("%s was removed, so the component runs with no requests or limits", path.Child("resources")))
+		}
+		if was.SchedulingPolicy != nil && now.SchedulingPolicy == nil {
+			warnings = append(warnings, fmt.Sprintf("%s was removed, so the provider's default placement applies", path.Child("schedulingPolicy")))
+		}
 	}
 	return warnings
 }

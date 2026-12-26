@@ -619,7 +619,10 @@ func TestReconcile_RejectedSpecKeepsThePhase(t *testing.T) {
 	st := newStatusTest(t, p, readyTestProviderObject(), readyTestInstance(nil))
 	st.pass()
 
+	// A generation that was synced is still applied when the rules change,
+	// so only a new one is rejected.
 	p.validateErrs = field.ErrorList{field.Invalid(replicas, 2, "must be odd")}
+	st.editSpec()
 	got, _ := st.pass()
 
 	requireStatus(t, got, wantStatus{

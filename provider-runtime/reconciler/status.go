@@ -790,6 +790,7 @@ func runtimeCondition(t string) bool {
 		v1alpha1.ConditionConnectionDetailsReady,
 		v1alpha1.ConditionComponentVersionDeprecated,
 		v1alpha1.ConditionMaintenancePending,
+		v1alpha1.ConditionSpecOutdated,
 		v1alpha1.ConditionMonitoringConfigured,
 		v1alpha1.ConditionMonitoringReady,
 		v1alpha1.ConditionPodsScheduled,

@@ -944,6 +944,16 @@ const (
 	// is attempted. It never blocks or mutates anything.
 	ConditionComponentVersionDeprecated = "ComponentVersionDeprecated"
 
+	// ConditionSpecOutdated is a notice: True while the provider's current
+	// validation rejects a generation that an earlier provider release
+	// accepted. A provider release must not reject a stored Instance the
+	// previous release accepted, so that generation is still applied and the
+	// Instance is not stalled. The message names the errors. A new
+	// generation is applied only once it passes validation. The condition
+	// is flipped to False once the spec passes, and removed when a new
+	// generation is rejected, which Ready then reports.
+	ConditionSpecOutdated = "SpecOutdated"
+
 	// ConditionMaintenancePending is True while at least one disruptive
 	// action is held awaiting approval (listed in status.pendingMaintenance),
 	// and False once nothing is held. The database keeps running while the
@@ -1345,6 +1355,17 @@ const (
 	// ReasonVersionsSupported indicates every effective component version is
 	// fully supported by the installed Provider catalog.
 	ReasonVersionsSupported = "VersionsSupported"
+)
+
+// Reasons for the SpecOutdated condition.
+const (
+	// ReasonNoLongerValid indicates the provider's current validation
+	// rejects the applied generation, which an earlier release accepted.
+	ReasonNoLongerValid = "NoLongerValid"
+
+	// ReasonPassesValidation indicates the spec passes the provider's
+	// current validation.
+	ReasonPassesValidation = "PassesValidation"
 )
 
 // Reasons for the StorageResizing condition.
