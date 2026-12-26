@@ -58,7 +58,7 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
     mode === FormMode.Edit
       ? namespaceReview.allNamespaces
       : namespaceReview.authorizedNamespaces;
-  const { topologies, hasMultipleTopologies, providerObject } =
+  const { topologies, hasMultipleTopologies, defaultTopology, providerObject } =
     useDatabaseFormContext();
   const importPrefill =
     mode === FormMode.Import && importNavigation
@@ -81,15 +81,15 @@ export const BaseInfoStep = ({ loadingDefaultsForEdition }: StepProps) => {
     if (
       !topologyTouched &&
       mode === FormMode.New &&
-      topologies.length > 0 &&
+      defaultTopology &&
       !currentTopology
     ) {
-      setValue(DbWizardFormFields.topology, topologies[0], {
+      setValue(DbWizardFormFields.topology, defaultTopology, {
         shouldValidate: true,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, topologies.length, currentTopology]);
+  }, [mode, defaultTopology, currentTopology]);
 
   // TODO remember the logic of recommended versions, ask team about it and implement
   // const onNamespaceChange = () => {

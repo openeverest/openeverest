@@ -19,6 +19,7 @@ import (
 	"errors"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -88,6 +89,7 @@ func (c *converter) pxcProxy() error {
 		image(str(proxy, "image"), path+".image")
 	if typ == pxcProxySQL {
 		c.proxySQLStorage(b, proxy, path)
+		c.raiseProxySQLMemory(b, path)
 	}
 	if err := b.done(); err != nil {
 		return err
@@ -100,6 +102,33 @@ func (c *converter) pxcProxy() error {
 		)
 	}
 	return nil
+}
+
+// proxySQLMinMemory is the least memory the PXC provider admits for ProxySQL:
+// the 1G v1 gives it.
+var proxySQLMinMemory = resource.MustParse("1G") //nolint:gochecknoglobals // a constant quantity
+
+// raiseProxySQLMemory raises ProxySQL's memory to the least the provider
+// admits. The provider checks the memory limit, or the request when there is
+// no limit, and ProxySQL without either is admitted.
+func (c *converter) raiseProxySQLMemory(b *component, path string) {
+	rr := b.spec.Resources
+	if b.err != nil || rr == nil {
+		return
+	}
+	list, kind := rr.Limits, "limits"
+	if _, ok := list[corev1.ResourceMemory]; !ok {
+		list, kind = rr.Requests, "requests"
+	}
+	memory, ok := list[corev1.ResourceMemory]
+	if !ok || memory.Cmp(proxySQLMinMemory) >= 0 {
+		return
+	}
+	list[corev1.ResourceMemory] = proxySQLMinMemory.DeepCopy()
+	c.changedf(c.crRef, path+".resources."+kind+".memory",
+		"ProxySQL has %s of memory, and provider %s admits at least %s: the Instance raises it to %s, which restarts the ProxySQL pods",
+		memory.String(), c.provider.Name, proxySQLMinMemory.String(), proxySQLMinMemory.String(),
+	)
 }
 
 // proxySQLStorage copies the size and class of ProxySQL's persistent volume

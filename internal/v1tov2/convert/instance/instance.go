@@ -228,6 +228,9 @@ func (c *converter) convert() error {
 	if err != nil {
 		return err
 	}
+	if err := c.checkResourceRules(); err != nil {
+		return err
+	}
 
 	c.checkLoadBalancerConfig()
 	c.checkPodSchedulingPolicy()

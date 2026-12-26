@@ -27,6 +27,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -660,6 +661,11 @@ func (r *ProviderReconciler) checkReferents(ctx context.Context, p *pass) (bool,
 // rejected spec waits for the Instance or the Provider to change, and both
 // enqueue the Instance, so it is not requeued. Only a person can change
 // them, which is why the Instance is reported as stalled at once.
+//
+// A provider release must not reject a stored Instance that the previous
+// release accepted, so a generation that was already accepted is still
+// handed to the provider when Validate now fails on it, with a
+// SpecOutdated notice instead of a stall. A new generation must pass.
 func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *controller.Context) (bool, error) {
 	logger := log.FromContext(ctx)
 	in := p.in
@@ -691,10 +697,17 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 	}
 	if len(errs) > 0 {
 		message := validation.Summary(errs)
-		logger.Info("Validation failed", "errors", message)
-		p.reject(v1alpha1.ReasonValidationFailed, message)
+		if !acceptedEarlier(in) {
+			logger.Info("Validation failed", "errors", message)
+			p.reject(v1alpha1.ReasonValidationFailed, message)
+			meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionSpecOutdated)
 
-		return false, nil
+			return false, nil
+		}
+		logger.Info("Validation failed on a generation that was accepted before; still applying it", "errors", message)
+		p.check(v1alpha1.ConditionSpecOutdated, metav1.ConditionTrue, v1alpha1.ReasonNoLongerValid, specOutdatedMessage(message))
+	} else if c := p.find(v1alpha1.ConditionSpecOutdated); c != nil && c.Status != metav1.ConditionFalse {
+		p.check(v1alpha1.ConditionSpecOutdated, metav1.ConditionFalse, v1alpha1.ReasonPassesValidation, "")
 	}
 	if rv, ok := r.provider.(controller.ReferenceValidator); ok {
 		errs, err := rv.ValidateReferences(inCtx)
@@ -715,6 +728,26 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 	p.check(v1alpha1.ConditionReferencesResolved, metav1.ConditionTrue, v1alpha1.ReasonResolved, "")
 
 	return true, nil
+}
+
+// acceptedEarlier reports whether the Instance's current generation was
+// accepted before: the provider synced it, or a pass already kept applying
+// it in spite of a failed validation. The second keeps a generation accepted
+// when a Sync failure has since turned Synced False.
+func acceptedEarlier(in *v1alpha1.Instance) bool {
+	for _, t := range []string{v1alpha1.ConditionSynced, v1alpha1.ConditionSpecOutdated} {
+		c := meta.FindStatusCondition(in.Status.Conditions, t)
+		if c != nil && c.Status == metav1.ConditionTrue && c.ObservedGeneration == in.Generation {
+			return true
+		}
+	}
+
+	return false
+}
+
+func specOutdatedMessage(errs string) string {
+	return "The provider's current rules reject this spec, which an earlier release accepted, so it is still applied. " +
+		"A change to the spec is not applied until it passes: " + errs
 }
 
 // syncContext returns the context the provider is called with. The provider

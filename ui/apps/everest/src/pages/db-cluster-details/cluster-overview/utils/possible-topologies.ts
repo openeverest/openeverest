@@ -13,15 +13,16 @@
 // limitations under the License.
 
 import type { Instance, Provider } from 'shared-types/api.types';
+import { getInstanceTopology } from 'utils/default-topology';
 
 // The topologies an instance may be running when nothing says which: it names
-// none, and its provider has several. The provider picks its own default and
-// declares it nowhere, so any choice made here would be a guess.
+// none, and its provider has several and declares no default, so any choice
+// made here would be a guess.
 export const getPossibleTopologies = (
   instance: Instance | undefined,
   provider: Provider | undefined
 ): string[] => {
-  if (!provider || instance?.spec?.topology?.type) {
+  if (!provider || getInstanceTopology(instance, provider)) {
     return [];
   }
   // A topology may have no form, or a form and no declaration.

@@ -76,11 +76,13 @@ func (c *converter) convertPostgreSQL() error {
 	}
 	c.pgReplicasService()
 	c.pgRequestsFromLimits(componentEngine, path, "every PostgreSQL pod")
+	c.pgDropRequestsEqualToLimits(componentEngine)
 
 	if err := c.pgBouncer(); err != nil {
 		return err
 	}
 	c.pgRequestsFromLimits(componentProxy, "spec.proxy.pgBouncer", "the PgBouncer pods")
+	c.pgDropRequestsEqualToLimits(componentProxy)
 	if err := c.pgTLS(); err != nil {
 		return err
 	}
@@ -117,6 +119,33 @@ func (c *converter) pgRequestsFromLimits(component, path, pods string) {
 		"provider %s sets the requests the cluster leaves unset to the limits (%s), which changes the pod template: adopting restarts %s, one at a time",
 		c.provider.Name, strings.Join(defaulted, ", "), pods,
 	)
+}
+
+// pgDropRequestsEqualToLimits leaves out the requests equal to their limits,
+// so the Instance sets limits only, as the providers' defaults do. The
+// provider sets a request the Instance leaves unset to its limit, so the
+// cluster runs as it did. The other providers render a request the Instance
+// leaves unset as none, which changes the pod template, so their requests
+// are kept as the cluster runs them.
+func (c *converter) pgDropRequestsEqualToLimits(name string) {
+	component := c.spec.Components[name]
+	rr := component.Resources
+	if rr == nil || len(rr.Requests) == 0 {
+		return
+	}
+	requests := rr.Requests.DeepCopy()
+	for resourceName, request := range requests {
+		if limit, ok := rr.Limits[resourceName]; ok && limit.Cmp(request) == 0 {
+			delete(requests, resourceName)
+		}
+	}
+	if len(requests) == 0 {
+		requests = nil
+	}
+	rr = rr.DeepCopy()
+	rr.Requests = requests
+	component.Resources = rr
+	c.spec.Components[name] = component
 }
 
 // pgReplicasService reports where the Service of the replicas differs from

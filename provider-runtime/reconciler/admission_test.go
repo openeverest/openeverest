@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -269,6 +270,86 @@ func TestInstanceAdmissionWarnings(t *testing.T) {
 	resp = a.Handle(t.Context(), admissionRequest(t, admissionInstance(withReplicas(2)), nil))
 	assert.False(t, resp.Allowed)
 	assert.Equal(t, p.warnings, resp.Warnings, "a denial carries the warnings too")
+}
+
+func TestInstanceAdmissionWarnsOnRemovedResourcesOrSchedulingPolicy(t *testing.T) {
+	t.Parallel()
+	limits := &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}}
+	policy := &common.SchedulingPolicy{NodeSelector: map[string]string{"disk": "ssd"}}
+	components := func(specs map[string]v1alpha1.ComponentSpec) func(*v1alpha1.Instance) {
+		return func(in *v1alpha1.Instance) { in.Spec.Components = specs }
+	}
+	set := v1alpha1.ComponentSpec{Replicas: new(int32(3)), Resources: limits, SchedulingPolicy: policy}
+	bare := v1alpha1.ComponentSpec{Replicas: new(int32(3))}
+	empty := v1alpha1.ComponentSpec{
+		Replicas: new(int32(3)), Resources: &corev1.ResourceRequirements{}, SchedulingPolicy: &common.SchedulingPolicy{},
+	}
+
+	tests := []struct {
+		name         string
+		old          *v1alpha1.Instance
+		in           *v1alpha1.Instance
+		wantWarnings []string
+	}{
+		{
+			name: "create",
+			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare})),
+		},
+		{
+			name: "both removed",
+			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set, "proxy": set})),
+			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare, "proxy": set})),
+			wantWarnings: []string{
+				"spec.components[engine].resources was removed, so the component runs with no requests or limits",
+				"spec.components[engine].schedulingPolicy was removed, so the provider's default placement applies",
+			},
+		},
+		{
+			name: "components in name order",
+			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"proxy": {Resources: limits}, "engine": {SchedulingPolicy: policy}})),
+			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"proxy": {}, "engine": {}})),
+			wantWarnings: []string{
+				"spec.components[engine].schedulingPolicy was removed, so the provider's default placement applies",
+				"spec.components[proxy].resources was removed, so the component runs with no requests or limits",
+			},
+		},
+		{
+			name: "set to empty, which means none",
+			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set})),
+			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": empty})),
+		},
+		{
+			name: "changed",
+			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare})),
+			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set})),
+		},
+		{
+			name: "the whole component removed",
+			old:  admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare, "proxy": set})),
+			in:   admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": bare})),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := newInstanceAdmission(&admissionTestProvider{}, testProviderCR())
+
+			resp := a.Handle(t.Context(), admissionRequest(t, tc.in, tc.old))
+			require.True(t, resp.Allowed, "%v", resp.Result)
+			assert.Equal(t, tc.wantWarnings, resp.Warnings)
+		})
+	}
+
+	t.Run("a denial carries the warning too", func(t *testing.T) {
+		t.Parallel()
+		a := newInstanceAdmission(&admissionTestProvider{}, testProviderCR())
+		old := admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": set}))
+		in := admissionInstance(components(map[string]v1alpha1.ComponentSpec{"engine": {Replicas: new(int32(2))}}))
+
+		resp := a.Handle(t.Context(), admissionRequest(t, in, old))
+		assert.False(t, resp.Allowed)
+		assert.Len(t, resp.Warnings, 2)
+	})
 }
 
 // admissionBackupProvider is admissionTestProvider with backups.
