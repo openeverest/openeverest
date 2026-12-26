@@ -190,6 +190,20 @@ describe('affinityGroupSchema', () => {
     ).toContain('weight');
   });
 
+  it('rejects fractional preferred weights instead of truncating them', () => {
+    const group = {
+      type: AffinityType.NodeAffinity,
+      priority: AffinityPriority.Preferred,
+      conditions: [{ key: 'gpu', operator: AffinityOperator.Exists }],
+    };
+
+    expect(issuePaths({ ...group, weight: '7.5' })).toContain('weight');
+    expect(issuePaths({ ...group, weight: 7.5 })).toContain('weight');
+    expect(affinityGroupSchema.parse({ ...group, weight: '75' }).weight).toBe(
+      75
+    );
+  });
+
   it('flags an empty conditions list', () => {
     expect(
       issuePaths({
