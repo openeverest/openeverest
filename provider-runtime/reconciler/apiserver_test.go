@@ -552,8 +552,9 @@ func TestAPIServer_StorageTypeGuard(t *testing.T) {
 	got, _ = pass()
 	assert.Equal(t, 1, p.syncs, "Sync must not run")
 	ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonValidationFailed)
-	assert.Equal(t, "spec.components[engine].storage.type: Forbidden: "+
-		"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent", ready.Message)
+	const refused = "spec.components[engine].storage.type: Forbidden: " +
+		"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent"
+	assert.Equal(t, refused, ready.Message)
 	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
 	assert.Equal(t, map[string]string{"engine": "valkey/Persistent"}, recordedStorage(got), "the record stays")
 

@@ -367,10 +367,11 @@ func TestRecordedStorageTypes(t *testing.T) {
 
 	got := RecordedStorageTypes(in, recorded)
 
-	assert.Equal(t, map[string]v1alpha1.StorageType{
+	want := map[string]v1alpha1.StorageType{
 		"engine":  v1alpha1.StorageTypePersistent,
 		"untyped": v1alpha1.StorageTypePersistent,
-	}, got)
+	}
+	assert.Equal(t, want, got)
 	assert.Empty(t, RecordedStorageTypes(in, nil))
 }
 
