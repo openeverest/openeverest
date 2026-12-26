@@ -19,6 +19,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -353,6 +354,31 @@ func TestListOutput(t *testing.T) {
 		assert.NotContains(t, out, "CAPABILITIES")
 		assert.Contains(t, out, "alice")
 	})
+}
+
+//nolint:paralleltest // swaps table.DefaultWriter
+func TestListOutputSortsUsers(t *testing.T) {
+	var buf bytes.Buffer
+	orig := table.DefaultWriter
+	table.DefaultWriter = &buf
+	t.Cleanup(func() { table.DefaultWriter = orig })
+
+	mgr := newMemoryAccounts()
+	for _, user := range []string{"carol", "alice", "bob"} {
+		mgr.seed(user, &accounts.Account{Enabled: true}, true)
+	}
+	a := newTestAccounts(mgr)
+
+	require.NoError(t, a.List(context.Background(), ListOptions{NoHeaders: true, Columns: []string{ColumnUser}}))
+	out := buf.String()
+	alice := strings.Index(out, "alice")
+	bob := strings.Index(out, "bob")
+	carol := strings.Index(out, "carol")
+	require.GreaterOrEqual(t, alice, 0)
+	require.GreaterOrEqual(t, bob, 0)
+	require.GreaterOrEqual(t, carol, 0)
+	assert.Less(t, alice, bob)
+	assert.Less(t, bob, carol)
 }
 
 func TestGetInitAdminPassword(t *testing.T) {

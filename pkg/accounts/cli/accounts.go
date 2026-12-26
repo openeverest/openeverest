@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/rodaine/table"
@@ -212,8 +213,13 @@ func (c *Accounts) List(ctx context.Context, opts ListOptions) error {
 		}
 		return row
 	}
-	for user, a := range accountsList {
-		tbl.AddRow(row(user, a)...)
+	users := make([]string, 0, len(accountsList))
+	for user := range accountsList {
+		users = append(users, user)
+	}
+	sort.Strings(users)
+	for _, user := range users {
+		tbl.AddRow(row(user, accountsList[user])...)
 	}
 	tbl.Print()
 	return nil
