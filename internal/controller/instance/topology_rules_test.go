@@ -79,24 +79,23 @@ func TestAPIServer_DefaultPresetIsAName(t *testing.T) {
 	}
 }
 
-// TestAPIServer_TopologyTypeImmutable checks the CRD rule that an Instance's
-// topology type cannot change, or be removed, once set.
-func TestAPIServer_TopologyTypeImmutable(t *testing.T) {
+// TestAPIServer_TopologyTypeIsLeftToProviderRuntime checks that the CRD
+// lets an Instance's topology type change or be removed: provider-runtime
+// refuses a change, and removing the type keeps the topology recorded in
+// status.topology, as removing spec.version keeps status.version.
+func TestAPIServer_TopologyTypeIsLeftToProviderRuntime(t *testing.T) {
 	t.Parallel()
-	const immutable = "spec.topology.type is immutable once set"
 
 	tests := []struct {
 		name    string
 		created *corev1alpha1.TopologySpec
 		updated *corev1alpha1.TopologySpec
-		wantErr bool
 	}{
-		{name: "change", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{Type: "sharded"}, wantErr: true},
-		{name: "remove", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, wantErr: true},
+		{name: "change", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{Type: "sharded"}},
+		{name: "remove", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}},
+		{name: "remove the type only", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{}},
 		{name: "keep", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{Type: "replicaSet"}},
 		{name: "set the first time", updated: &corev1alpha1.TopologySpec{Type: "replicaSet"}},
-		{name: "remove the type only", created: &corev1alpha1.TopologySpec{Type: "replicaSet"}, updated: &corev1alpha1.TopologySpec{}, wantErr: true},
-		// An Instance stored without a type must stay updatable.
 		{name: "no type, unrelated update", created: &corev1alpha1.TopologySpec{}, updated: &corev1alpha1.TopologySpec{}},
 	}
 	for _, tt := range tests {
@@ -109,21 +108,15 @@ func TestAPIServer_TopologyTypeImmutable(t *testing.T) {
 
 			in.Spec.Topology = tt.updated
 			in.Spec.Components["engine"] = corev1alpha1.ComponentSpec{Replicas: new(int32(5))}
-			err := c.Update(t.Context(), in)
-			if !tt.wantErr {
-				require.NoError(t, err)
-				return
-			}
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "spec.topology.type: Forbidden: "+immutable)
+			require.NoError(t, c.Update(t.Context(), in))
 		})
 	}
 }
 
-// TestAPIServer_EmptyTopologyTypeCountsAsUnset covers a stored type of "",
-// which a typed client drops on its next update: that update must not count
-// as removing the type. Only an unstructured create can store "".
-func TestAPIServer_EmptyTopologyTypeCountsAsUnset(t *testing.T) {
+// TestAPIServer_EmptyTopologyTypeUpdates covers a stored type of "", which
+// only an unstructured write can store: the Instance stays updatable, and
+// the type can be set to "" on a later write.
+func TestAPIServer_EmptyTopologyTypeUpdates(t *testing.T) {
 	t.Parallel()
 	c, ns := apiServerClient(t)
 
@@ -140,6 +133,11 @@ func TestAPIServer_EmptyTopologyTypeCountsAsUnset(t *testing.T) {
 
 	in := &corev1alpha1.Instance{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), in))
+	in.Spec.Topology = &corev1alpha1.TopologySpec{Type: "sharded"}
 	in.Spec.Components = map[string]corev1alpha1.ComponentSpec{"engine": {Replicas: new(int32(3))}}
 	require.NoError(t, c.Update(t.Context(), in))
+
+	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), obj))
+	require.NoError(t, unstructured.SetNestedField(obj.Object, "", "spec", "topology", "type"))
+	require.NoError(t, c.Update(t.Context(), obj))
 }
