@@ -240,4 +240,41 @@ describe('TimeSelection', () => {
       '0'
     );
   });
+
+  it.each([
+    ['hour', 'every hour, starting at minute 0 UTC.'],
+    ['day', 'every day, at 12:00AM UTC.'],
+    ['week', 'every week on Monday, at 12:00AM UTC.'],
+    ['month', 'every month, on day 1 at 12:00AM UTC.'],
+  ])('should say the time is in UTC for the %s schedule', (value, text) => {
+    render(
+      <TestWrapper>
+        <FormProviderWrapper>
+          <TimeSelection showInfoAlert />
+        </FormProviderWrapper>
+      </TestWrapper>
+    );
+
+    fireEvent.change(screen.getByTestId('select-input-selected-time'), {
+      target: { value },
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('should label the time fields with UTC', () => {
+    render(
+      <TestWrapper>
+        <FormProviderWrapper>
+          <TimeSelection />
+        </FormProviderWrapper>
+      </TestWrapper>
+    );
+
+    fireEvent.change(screen.getByTestId('select-input-selected-time'), {
+      target: { value: 'day' },
+    });
+
+    expect(screen.getByText('UTC')).toBeInTheDocument();
+  });
 });

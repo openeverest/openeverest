@@ -19,6 +19,7 @@ import {
   TimeValue,
   timeValueHumanized,
 } from 'components/time-selection/time-selection.types';
+import { Messages as TimeSelectionMessages } from 'components/time-selection/time-selection.messages';
 import { addZeroToSingleDigit } from 'components/time-selection/time-selection.utils';
 
 export const Messages = {
@@ -37,16 +38,17 @@ export const getTimeSelectionPreviewMessage = ({
   weekDay,
 }: TimeProps) => {
   const minuteWithZero = addZeroToSingleDigit(minute);
+  const { timeZone } = TimeSelectionMessages;
 
   switch (selectedTime) {
     case TimeValue.hours:
-      return `Every hour at minute ${minute}`;
+      return `Every hour at minute ${minute} ${timeZone}`;
     case TimeValue.days:
-      return `${timeValueHumanized[selectedTime]} at ${hour}:${minuteWithZero} ${amPm}`;
+      return `${timeValueHumanized[selectedTime]} at ${hour}:${minuteWithZero} ${amPm} ${timeZone}`;
     case TimeValue.weeks:
-      return `${timeValueHumanized[selectedTime]} on ${weekDay}s at ${hour}:${minuteWithZero} ${amPm}`;
+      return `${timeValueHumanized[selectedTime]} on ${weekDay}s at ${hour}:${minuteWithZero} ${amPm} ${timeZone}`;
     case TimeValue.months:
-      return `${timeValueHumanized[selectedTime]} on day ${onDay} at ${hour}:${minuteWithZero} ${amPm}`;
+      return `${timeValueHumanized[selectedTime]} on day ${onDay} at ${hour}:${minuteWithZero} ${amPm} ${timeZone}`;
     default:
       return CronTime.everyHourAt(5);
   }
