@@ -45,9 +45,27 @@ var (
 The provider, name, and namespace flags are required. Version and topology are
 resolved automatically from the provider's defaults if not specified. Use --set
 to override any Instance spec field using dot-notation paths rooted at the spec
-(e.g. --set components.engine.replicas=3 or --set backup.enabled=true).`,
-		Example: `  # Minimal: server defaults for all components
+(e.g. --set components.engine.replicas=3 or --set backup.enabled=true).
+
+The server defaults no capacity: storage size, CPU and memory depend on your
+data and load. With no --preset, no --clusterpreset and no sizing, create
+bootstraps from the provider's default preset for the topology (the
+ClusterInstancePreset that the Provider names in
+spec.topologies.<topology>.defaultPreset), writes its values into the instance
+and prints which preset it used. If the provider names none, or names a preset
+that does not exist, it fails; then pick a preset or give --storage-size. It
+also fails if the named preset is for another provider or topology.
+
+--storage-size, --cpu and --memory size the engine component and win over the
+preset, -f and --set. --cpu and --memory set the request and the limit alike.
+Sizing given through them, -f or --set (any storage.size or resources) skips
+the default preset: the instance gets exactly what you gave.`,
+		Example: `  # Minimal: sizing from the provider's default preset for the topology
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb
+
+  # Size the engine yourself (no default preset applied)
+  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+    --storage-size 50Gi --cpu 2 --memory 4Gi
 
   # Bootstrap from a namespace-scoped InstancePreset (provider inferred; version/topology/components from preset)
   everestctl instance create --name my-mongo --namespace everest --preset mongodb-production
@@ -58,6 +76,10 @@ to override any Instance spec field using dot-notation paths rooted at the spec
   # Preset as base, override a field on top
   everestctl instance create --name my-mongo --namespace everest --preset mongodb-production \
     --set components.engine.replicas=5
+
+  # Preset as base, with more storage
+  everestctl instance create --name my-mongo --namespace everest --clusterpreset mongodb-default \
+    --storage-size 100Gi
 
   # Override component fields via --set
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
@@ -85,6 +107,11 @@ to override any Instance spec field using dot-notation paths rooted at the spec
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=client
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --dry-run=server
 
+  # Write a complete manifest for Git: the Instance as the server would store it, without status
+  # and the metadata fields the server fills in
+  everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb \
+    --dry-run=server -o yaml > my-mongo.yaml
+
   # Block until the instance is ready (Ctrl-C only stops waiting; the instance keeps provisioning)
   everestctl instance create --name my-mongo --namespace everest --provider percona-server-mongodb --wait
 
@@ -106,7 +133,7 @@ func init() {
 	createCmd.Flags().StringVar(&createOpts.ClusterPreset, cli.FlagInstanceClusterPreset, "", "ClusterInstancePreset to bootstrap from; --provider is inferred from the preset when omitted; cannot be used with --preset")
 	createCmd.MarkFlagsMutuallyExclusive(cli.FlagInstancePreset, cli.FlagInstanceClusterPreset)
 	createCmd.Flags().StringVar(&createOpts.Cluster, cli.FlagInstanceCluster, "main", "Cluster name")
-	createCmd.Flags().StringVar(&createOpts.Version, cli.FlagInstanceVersion, "", "Provider version bundle to use (default: taken from the preset if --preset or --clusterpreset is given, otherwise provider's default)")
+	createCmd.Flags().StringVar(&createOpts.Version, cli.FlagInstanceVersion, "", "Provider version bundle to use (default: the preset's version; a preset that sets none leaves it to the server, which applies the provider's default; with no preset, the provider's default)")
 	createCmd.Flags().StringVar(&createOpts.Topology, cli.FlagInstanceTopology, "", "Topology name; cannot be used with --preset or --clusterpreset (default: the provider's defaultTopology, else its first topology)")
 	createCmd.Flags().StringVar(&createOpts.Context, cli.FlagInstanceContext, "", "Context to use (default: current context)")
 	createCmd.Flags().StringVarP(&createOpts.ValuesFile, cli.FlagInstanceFile, "f", "", "Path to a YAML file with component overrides (--set takes precedence)")
@@ -114,8 +141,12 @@ func init() {
 	createCmd.Flags().BoolVar(&createOpts.Wait, cli.FlagInstanceWait, false, "Block until the instance is ready; exit non-zero if it will not become ready without intervention, is deleted, or the wait times out")
 	createCmd.Flags().DurationVar(&createOpts.Timeout, cli.FlagInstanceTimeout, 10*time.Minute, "Maximum time to wait (only valid with --wait); must be positive")
 	createCmd.Flags().StringVar(&createOpts.DryRun, cli.FlagInstanceDryRun, cli.DryRunNone,
-		`"client" prints the instance without sending it; "server" has the server validate it, without creating it`,
+		`"client" prints the instance without sending it; "server" has the server validate it, without creating it, and with -o yaml or -o json prints it as a manifest for Git`,
 	)
+
+	createCmd.Flags().StringVar(&createOpts.StorageSize, cli.FlagInstanceStorageSize, "", "Engine storage size, e.g. 10Gi (default: taken from the preset)")
+	createCmd.Flags().StringVar(&createOpts.CPU, cli.FlagInstanceCPU, "", "Engine CPU request and limit, e.g. 1 or 500m (default: taken from the preset)")
+	createCmd.Flags().StringVar(&createOpts.Memory, cli.FlagInstanceMemory, "", "Engine memory request and limit, e.g. 2Gi (default: taken from the preset)")
 
 	_ = createCmd.MarkFlagRequired(cli.FlagInstanceName)
 	_ = createCmd.MarkFlagRequired(cli.FlagInstanceNamespace)
