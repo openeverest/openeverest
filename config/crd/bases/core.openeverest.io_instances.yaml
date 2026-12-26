@@ -2147,12 +2147,6 @@ spec:
             - message: spec.userSecretRef is immutable once set
               rule: '!has(oldSelf.userSecretRef) || (has(self.userSecretRef) && self.userSecretRef
                 == oldSelf.userSecretRef)'
-            - fieldPath: .topology.type
-              message: spec.topology.type is immutable once set
-              reason: FieldValueForbidden
-              rule: '!has(oldSelf.topology) || !has(oldSelf.topology.type) || size(oldSelf.topology.type)
-                == 0 || (has(self.topology) && has(self.topology.type) && self.topology.type
-                == oldSelf.topology.type)'
           status:
             default: {}
             description: InstanceStatus defines the observed state of Instance.
