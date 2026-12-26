@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"go.uber.org/zap"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -31,6 +32,11 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
 	cliutils "github.com/openeverest/openeverest/v2/pkg/cli/utils"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+)
+
+const (
+	manifestFetchTimeout = 30 * time.Second
+	maxManifestBytes     = 1 << 20 // 1 MiB
 )
 
 // InstallConfig holds configuration for the extension install operation.
@@ -78,7 +84,7 @@ func (pi *PluginInstaller) Run(ctx context.Context) error {
 	var plugin *corev1alpha1.Plugin
 
 	if pi.cfg.File != "" {
-		p, err := readPluginManifest(pi.cfg.File)
+		p, err := readPluginManifest(ctx, pi.cfg.File)
 		if err != nil {
 			return fmt.Errorf("cannot read plugin manifest: %w", err)
 		}
@@ -140,12 +146,17 @@ func (pi *PluginInstaller) Run(ctx context.Context) error {
 }
 
 // readPluginManifest reads a Plugin CR from a local file path or URL.
-func readPluginManifest(source string) (*corev1alpha1.Plugin, error) {
+func readPluginManifest(ctx context.Context, source string) (*corev1alpha1.Plugin, error) {
 	var data []byte
 	var err error
 
 	if strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://") {
-		resp, httpErr := http.Get(source) //nolint:gosec,noctx
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
+		if reqErr != nil {
+			return nil, fmt.Errorf("failed to create request for %s: %w", source, reqErr)
+		}
+		client := &http.Client{Timeout: manifestFetchTimeout}
+		resp, httpErr := client.Do(req)
 		if httpErr != nil {
 			return nil, fmt.Errorf("failed to fetch %s: %w", source, httpErr)
 		}
@@ -153,7 +164,10 @@ func readPluginManifest(source string) (*corev1alpha1.Plugin, error) {
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("failed to fetch %s: HTTP %d", source, resp.StatusCode)
 		}
-		data, err = io.ReadAll(resp.Body)
+		data, err = io.ReadAll(io.LimitReader(resp.Body, maxManifestBytes+1))
+		if err == nil && len(data) > maxManifestBytes {
+			return nil, fmt.Errorf("failed to fetch %s: manifest exceeds %d bytes", source, maxManifestBytes)
+		}
 	} else {
 		data, err = os.ReadFile(source) //nolint:gosec
 	}
