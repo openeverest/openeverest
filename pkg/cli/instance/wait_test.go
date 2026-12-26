@@ -249,7 +249,7 @@ func waitServer(t *testing.T, getStatus int, getStatuses ...string) *httptest.Se
 	t.Helper()
 	var gets atomic.Int32
 	mux := http.NewServeMux()
-	serveDefaultPresets(mux)
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(psmdbProvider())
@@ -405,7 +405,7 @@ func TestRunWait_RetriesTransientFetchError(t *testing.T) {
 	// retry rather than fail on the transient status.
 	var gets atomic.Int32
 	mux := http.NewServeMux()
-	serveDefaultPresets(mux)
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(psmdbProvider())
@@ -436,7 +436,7 @@ func TestRun_JSONErrorsOnEmptyCreateBody(t *testing.T) {
 
 	// 201 with no parseable body must error rather than emit empty stdout.
 	mux := http.NewServeMux()
-	serveDefaultPresets(mux)
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(psmdbProvider())

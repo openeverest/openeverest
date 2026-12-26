@@ -501,11 +501,11 @@ func TestNormalizeServerURL(t *testing.T) {
 
 // newRunServer returns a test server that handles /v1/clusters/main/providers/{p}
 // and /v1/clusters/main/namespaces/{ns}/instances with the provided handlers,
-// and lists defaultPresetsJSON as the cluster instance presets.
+// and serves the cluster instance presets of clusterPresetJSON.
 func newRunServer(t *testing.T, providerHandler, createHandler http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
-	serveDefaultPresets(mux)
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", providerHandler)
 	mux.HandleFunc("/v1/clusters/main/namespaces/", createHandler)
 	return httptest.NewServer(mux)
@@ -521,6 +521,8 @@ func respondCreated(w http.ResponseWriter) {
 
 // psmdbProvider marks every component optional, so Run tests about other
 // behaviour need no --set; TestRun_MissingComponents covers required ones.
+// It names psmdb-replicaset-small and psmdb-standalone-small, which
+// clusterPresetJSON serves, as its default presets.
 func psmdbProvider() *client.Provider {
 	prov := buildProvider("psmdb", []struct {
 		name      string
@@ -535,7 +537,10 @@ func psmdbProvider() *client.Provider {
 			(*topo.Components)[name] = comp
 		}
 	}
-	return prov
+	return withDefaultPresets(prov, map[string]string{
+		"replicaset": "psmdb-replicaset-small",
+		"standalone": "psmdb-standalone-small",
+	})
 }
 
 func TestRun_HappyPath(t *testing.T) {
@@ -645,7 +650,10 @@ func TestRun_UsesDeclaredDefaultTopology(t *testing.T) {
 
 	provider := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"spec":{"defaultTopology":"standalone","topologies":{"replicaset":{},"standalone":{}}}}`))
+		_, _ = w.Write([]byte(`{"spec":{"defaultTopology":"standalone","topologies":{
+			"replicaset":{"defaultPreset":"psmdb-replicaset-small"},
+			"standalone":{"defaultPreset":"psmdb-standalone-small"}
+		}}}`))
 	}
 	var body []byte
 	srv := newRunServer(t, provider, func(w http.ResponseWriter, r *http.Request) {
@@ -671,13 +679,15 @@ func TestRun_MissingComponents(t *testing.T) {
 	presets := `
 		{"metadata":{"name":"psmdb-rs"},"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"replicaset"}}},
 		{"metadata":{"name":"psmdb-sharded"},"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"sharded"}}}`
-	// The default presets: the replicaset one sets no component, the
-	// standalone one sizes the engine.
-	clusterPresets := `{"items":[` + presets + `,
-		{"metadata":{"name":"psmdb-default","labels":{"openeverest.io/default-preset":"true"}},
-		 "spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"replicaset"}}},
-		{"metadata":{"name":"psmdb-standalone-default","labels":{"openeverest.io/default-preset":"true"}},
-		 "spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"standalone"},"components":{"engine":{"storage":{"size":"10Gi"}}}}}]}`
+	// The provider's default presets: the replicaset one sets no component,
+	// the standalone one sizes the engine.
+	defaults := map[string]string{
+		"psmdb-default": `{"metadata":{"name":"psmdb-default"},
+			"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"replicaset"}}}`,
+		"psmdb-standalone-default": `{"metadata":{"name":"psmdb-standalone-default"},
+			"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"standalone"},"components":{"engine":{"storage":{"size":"10Gi"}}}}}`,
+	}
+	clusterPresets := `{"items":[` + presets + `,` + defaults["psmdb-default"] + `,` + defaults["psmdb-standalone-default"] + `]}`
 	namespacePresets := `{"items":[` + presets + `]}`
 	tests := []struct {
 		name       string
@@ -742,7 +752,11 @@ func TestRun_MissingComponents(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				if err := json.NewEncoder(w).Encode(buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine", "proxy"}, "standalone": {"engine"}})); err != nil {
+				prov := withDefaultPresets(
+					buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine", "proxy"}, "standalone": {"engine"}}),
+					map[string]string{"replicaset": "psmdb-default", "standalone": "psmdb-standalone-default"},
+				)
+				if err := json.NewEncoder(w).Encode(prov); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 				}
 			})
@@ -753,6 +767,15 @@ func TestRun_MissingComponents(t *testing.T) {
 				}
 			}
 			mux.HandleFunc("GET /v1/clusters/main/cluster-instance-presets", listPresets(clusterPresets))
+			mux.HandleFunc("GET /v1/clusters/main/cluster-instance-presets/{name}", func(w http.ResponseWriter, r *http.Request) {
+				preset, ok := defaults[r.PathValue("name")]
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(preset))
+			})
 			mux.HandleFunc("GET /v1/clusters/main/namespaces/everest/instance-presets", listPresets(namespacePresets))
 			mux.HandleFunc("POST /v1/clusters/main/namespaces/everest/instances", func(w http.ResponseWriter, r *http.Request) {
 				var err error

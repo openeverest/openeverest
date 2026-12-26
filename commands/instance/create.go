@@ -50,9 +50,11 @@ to override any Instance spec field using dot-notation paths rooted at the spec
 The server defaults no capacity: storage size, CPU and memory depend on your
 data and load. With no --preset, no --clusterpreset and no sizing, create
 bootstraps from the provider's default preset for the topology (the
-ClusterInstancePreset labelled openeverest.io/default-preset=true), writes its
-values into the instance and prints which preset it used. With no default
-preset it fails; then pick a preset or give --storage-size.
+ClusterInstancePreset that the Provider names in
+spec.topologies.<topology>.defaultPreset), writes its values into the instance
+and prints which preset it used. If the provider names none, or names a preset
+that does not exist, it fails; then pick a preset or give --storage-size. It
+also fails if the named preset is for another provider or topology.
 
 --storage-size, --cpu and --memory size the engine component and win over the
 preset, -f and --set. --cpu and --memory set the request and the limit alike.

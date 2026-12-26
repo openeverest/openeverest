@@ -30,13 +30,6 @@ import (
 	"github.com/openeverest/openeverest/v2/pkg/output"
 )
 
-// defaultPresetLabel marks, with the value "true", the ClusterInstancePreset
-// that is the default for its provider and topology.
-//
-// TODO(#4094): use v1alpha1.DefaultPresetLabel once #4094 adds it to the API
-// package.
-const defaultPresetLabel = "openeverest.io/default-preset"
-
 // engineComponent is the component that --storage-size, --cpu and --memory
 // size: every provider names its data-bearing component "engine".
 const engineComponent = "engine"
@@ -120,87 +113,107 @@ func specifiesSizing(spec map[string]any) bool {
 	return false
 }
 
-// defaultPreset is the ClusterInstancePreset labelled as the default for a
-// provider and topology.
+// defaultPreset is the ClusterInstancePreset a provider names as the default
+// for a topology.
 type defaultPreset struct {
 	*presetResult
 
 	name string
 }
 
-// getDefaultClusterInstancePreset finds the ClusterInstancePreset labelled as
-// the default for the provider and topology. With none, it fails naming the
-// value the user has to give and the presets they can pick instead.
+// getDefaultClusterInstancePreset gets the ClusterInstancePreset that the
+// provider names in spec.topologies.<topology>.defaultPreset. When it names
+// none, or a preset that does not exist, the topology has no default preset
+// and it fails naming the value the user has to give and the presets they
+// can pick instead. It refuses a preset of another provider or topology.
 func (ic *InstanceCreator) getDefaultClusterInstancePreset(
 	ctx context.Context,
 	c *client.ClientWithResponses,
-	cluster, provider, topology string,
+	opts CreateOptions,
+	prov *client.Provider,
+	topology string,
 ) (*defaultPreset, error) {
-	resp, err := c.ListClusterInstancePresetsWithResponse(ctx, cluster, &client.ListClusterInstancePresetsParams{Provider: &provider})
+	name := topologyDefaultPreset(prov, topology)
+	if name == "" {
+		reason := fmt.Sprintf("provider %q has no default preset for topology %q (spec.topologies.%s.defaultPreset is not set)",
+			opts.Provider, topology, topology,
+		)
+		return nil, ic.noDefaultPresetError(ctx, c, opts, topology, reason)
+	}
+
+	resp, err := c.GetClusterInstancePresetWithResponse(ctx, opts.Cluster, name)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list cluster instance presets for provider %q: %w", provider, err)
+		return nil, fmt.Errorf("failed to get cluster instance preset %q, the default preset of provider %q for topology %q: %w",
+			name, opts.Provider, topology, err,
+		)
+	}
+	if resp.StatusCode() == http.StatusNotFound {
+		reason := fmt.Sprintf(
+			"provider %q has no default preset for topology %q: it names %q (spec.topologies.%s.defaultPreset), "+
+				"but cluster instance preset %q does not exist",
+			opts.Provider, topology, name, topology, name,
+		)
+		return nil, ic.noDefaultPresetError(ctx, c, opts, topology, reason)
 	}
 	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return nil, fmt.Errorf(
-			"cannot look up the default preset for provider %q: listing cluster instance presets returned %s\n"+
+			"cannot get cluster instance preset %q, the default preset of provider %q for topology %q: %s\n"+
 				"pick a preset with --clusterpreset or --preset, %s",
-			provider, resp.Status(), sizingHint(),
+			name, opts.Provider, topology, resp.Status(), sizingHint(),
 		)
 	}
 
-	var items []client.ClusterInstancePreset
-	if resp.JSON200.Items != nil {
-		items = *resp.JSON200.Items
+	p := resp.JSON200
+	var mismatch string
+	if got := presetProvider(*p); got != opts.Provider {
+		mismatch = fmt.Sprintf("it is a preset for provider %q", got)
+	} else if got := presetTopology(*p); got != "" && got != topology {
+		mismatch = fmt.Sprintf("it sets topology %q", got)
 	}
-	sort.Slice(items, func(i, j int) bool { return presetName(items[i]) < presetName(items[j]) })
-
-	var defaults []client.ClusterInstancePreset
-	for _, p := range items {
-		if presetProvider(p) == provider && presetTopology(p) == topology && isDefaultPreset(p) {
-			defaults = append(defaults, p)
-		}
-	}
-
-	switch len(defaults) {
-	case 0:
-		return nil, noDefaultPresetError(provider, topology, items)
-	case 1:
-		pr, err := presetFromCluster(&defaults[0])
-		if err != nil {
-			return nil, err
-		}
-		return &defaultPreset{name: presetName(defaults[0]), presetResult: pr}, nil
-	default:
-		names := make([]string, 0, len(defaults))
-		for _, p := range defaults {
-			names = append(names, presetName(p))
-		}
+	if mismatch != "" {
 		return nil, fmt.Errorf(
-			"%d cluster instance presets are labelled %s=true for provider %q and topology %q: %s\npick one with --clusterpreset",
-			len(defaults), defaultPresetLabel, provider, topology, strings.Join(names, ", "),
+			"provider %q names cluster instance preset %q as its default preset for topology %q, but %s, so it is not used\n"+
+				"pick a preset with --clusterpreset or --preset, %s",
+			opts.Provider, name, topology, mismatch, sizingHint(),
 		)
 	}
+
+	pr, err := presetFromCluster(p)
+	if err != nil {
+		return nil, err
+	}
+	return &defaultPreset{name: name, presetResult: pr}, nil
 }
 
-func noDefaultPresetError(provider, topology string, available []client.ClusterInstancePreset) error {
+// topologyDefaultPreset returns the name the provider gives as the default
+// preset for topology, or "" if it gives none.
+func topologyDefaultPreset(prov *client.Provider, topology string) string {
+	if prov.Spec.Topologies == nil {
+		return ""
+	}
+	t, ok := (*prov.Spec.Topologies)[topology]
+	if !ok || t.DefaultPreset == nil {
+		return ""
+	}
+	return *t.DefaultPreset
+}
+
+// noDefaultPresetError says why the topology has no default preset, that
+// nothing then sets the required storage size, and the presets and flags
+// that would.
+func (ic *InstanceCreator) noDefaultPresetError(
+	ctx context.Context,
+	c *client.ClientWithResponses,
+	opts CreateOptions,
+	topology, reason string,
+) error {
 	var b strings.Builder
-	fmt.Fprintf(&b,
-		"provider %q has no default preset for topology %q (a ClusterInstancePreset labelled %s=true), "+
-			"so nothing sets spec.components.%s.storage.size, which is required",
-		provider, topology, defaultPresetLabel, engineComponent,
-	)
-	if len(available) > 0 {
-		names := make([]string, 0, len(available))
-		for _, p := range available {
-			name := presetName(p)
-			if t := presetTopology(p); t != "" {
-				name = fmt.Sprintf("%s (%s)", name, t)
-			}
-			names = append(names, name)
+	fmt.Fprintf(&b, "%s, so nothing sets spec.components.%s.storage.size, which is required", reason, engineComponent)
+	if presets := ic.presetFlags(ctx, c, opts, topology); len(presets) > 0 {
+		b.WriteString("\npick a preset:")
+		for _, p := range presets {
+			b.WriteString("\n  " + p)
 		}
-		fmt.Fprintf(&b, "\navailable cluster instance presets for provider %q: %s; pick one with --clusterpreset",
-			provider, strings.Join(names, ", "),
-		)
 	}
 	b.WriteString("\n")
 	b.WriteString(sizingHint())
@@ -275,17 +288,6 @@ func lookup(m map[string]any, path []string) (any, bool) {
 		}
 	}
 	return cur, cur != nil
-}
-
-func isDefaultPreset(p client.ClusterInstancePreset) bool {
-	return p.Metadata != nil && p.Metadata.Labels[defaultPresetLabel] == "true"
-}
-
-func presetName(p client.ClusterInstancePreset) string {
-	if p.Metadata == nil {
-		return ""
-	}
-	return p.Metadata.Name
 }
 
 func presetProvider(p client.ClusterInstancePreset) string {
