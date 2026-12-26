@@ -375,6 +375,39 @@ test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
 test-v1-to-v2-drift: ## Check the newest v1 release against the live Hub index.
 	go test -tags drift -count=1 -v ./test/v1tov2/drift
 
+# The compat e2e suite: installs OpenEverest with Helm on the
+# $(CLUSTER_PROVIDER) test cluster, upgrades and rolls it back, and runs a
+# provider built from this checkout through it. See test/compat/README.md.
+# The cluster must not run OpenEverest yet. CI builds the OpenEverest image
+# once and loads it pre-built; SKIP_IMAGE_BUILD skips the local build.
+COMPAT_E2E_PROVIDER_IMG ?= $(IMAGE_PREFIX)/compat-e2e-provider:$(IMAGE_TAG)
+COMPAT_E2E_TIMEOUT ?= 15m
+SERVER_IMAGE_PREREQ = $(if $(SKIP_IMAGE_BUILD),,build-debug build-controller docker-build)
+
+.PHONY: docker-build-compat-provider
+docker-build-compat-provider: ensure-localbin ## Build the compat e2e suite's test provider image from this checkout's provider-runtime.
+	CGO_ENABLED=0 GOOS=linux go build -o "$(LOCALBIN)/compat-e2e-provider/provider" ./test/compat/provider
+	docker build -f test/compat/provider/Dockerfile -t $(COMPAT_E2E_PROVIDER_IMG) "$(LOCALBIN)/compat-e2e-provider"
+
+.PHONY: test-compat-e2e
+test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider dev-chart ## Run the compat e2e suite: install, upgrade and rollback checks with a provider built from this checkout.
+	$(MAKE) $(CLUSTER_PROVIDER)-upload-server-image
+	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PROVIDER_IMG)
+	COMPAT_E2E_CHART="$(DEV_CHART_DIR)" \
+	COMPAT_E2E_IMAGE="$(IMG)" \
+	COMPAT_E2E_PROVIDER_IMAGE="$(COMPAT_E2E_PROVIDER_IMG)" \
+	COMPAT_E2E_HELM="$$(go tool -n helm)" \
+	CLUSTER_PROVIDER=$(CLUSTER_PROVIDER) \
+	go test -tags e2e -timeout $(COMPAT_E2E_TIMEOUT) -count=1 -v ./test/compat
+
+.PHONY: k3d-load-image
+k3d-load-image:
+	k3d image import -c everest-server-test $(LOAD_IMAGE)
+
+.PHONY: kind-load-image
+kind-load-image:
+	kind load docker-image --name $(KIND_CLUSTER_NAME) $(LOAD_IMAGE)
+
 ##@ Deployment management
 
 DB_NAMESPACES = everest
