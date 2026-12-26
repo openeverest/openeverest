@@ -105,6 +105,78 @@ spec:
                         - resource
                         x-kubernetes-list-type: map
                     type: object
+                  workload:
+                    description: |-
+                      Workload declares the plugin's own autonomous identity, for an
+                      in-cluster daemon that calls the API with no user behind it. Without
+                      it, the plugin has no identity of its own. A workload request is
+                      allowed only what these permissions declare within a fixed read-only
+                      ceiling, whatever the RBAC policy holds. The two declarations never
+                      grant each other's access.
+                    properties:
+                      permissions:
+                        description: |-
+                          Permissions are exact RBAC action and resource pairs. Only read and
+                          read-events on resources that hold no credentials are ever allowed,
+                          and read on platform-events also needs an explicit policy grant to
+                          the plugin.
+                        items:
+                          description: PluginPermission declares a single permission
+                            the plugin requires.
+                          properties:
+                            resource:
+                              description: Resource is the exact OpenEverest RBAC
+                                resource (e.g. "instances").
+                              pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                              type: string
+                            verb:
+                              description: Verb is the exact RBAC action.
+                              enum:
+                              - read
+                              - create
+                              - update
+                              - delete
+                              - use
+                              - create-from-preset
+                              - read-connection
+                              - read-events
+                              type: string
+                          required:
+                          - resource
+                          - verb
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - verb
+                        - resource
+                        x-kubernetes-list-type: map
+                      serviceAccountRef:
+                        description: |-
+                          ServiceAccountRef names the Kubernetes ServiceAccount the plugin's
+                          daemon runs as. Its pod-bound, projected tokens are exchanged for
+                          API tokens of this plugin. It is independent of the backend: a daemon
+                          need not expose a Service. A ServiceAccount may identify at most one
+                          enabled Plugin.
+                        properties:
+                          name:
+                            description: Name of the ServiceAccount.
+                            maxLength: 253
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                            type: string
+                          namespace:
+                            description: Namespace of the ServiceAccount.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                        required:
+                        - name
+                        - namespace
+                        type: object
+                    required:
+                    - serviceAccountRef
+                    type: object
                 type: object
               backend:
                 description: Backend defines the optional backend contribution of

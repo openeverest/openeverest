@@ -224,6 +224,11 @@ type User struct {
 	ActorUID string
 	// ActorPermissions are the acting plugin's current delegated permissions.
 	ActorPermissions []plugintoken.Permission
+	// Workload is set when the request carries a plugin workload token
+	// (Kind PrincipalWorkload): the Plugin and its current workload
+	// declaration. Such a request is allowed only what the workload
+	// ceiling allows (spec 003 §10.4).
+	Workload *Workload
 }
 
 // IsSSO reports whether the user signed in with SSO, rather than with an

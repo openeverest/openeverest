@@ -176,6 +176,52 @@ type PluginAccess struct {
 	// RBAC policy both allow it.
 	// +optional
 	Delegated *PluginDelegatedAccess `json:"delegated,omitempty"`
+
+	// Workload declares the plugin's own autonomous identity, for an
+	// in-cluster daemon that calls the API with no user behind it. Without
+	// it, the plugin has no identity of its own. A workload request is
+	// allowed only what these permissions declare within a fixed read-only
+	// ceiling, whatever the RBAC policy holds. The two declarations never
+	// grant each other's access.
+	// +optional
+	Workload *PluginWorkloadAccess `json:"workload,omitempty"`
+}
+
+// PluginWorkloadAccess declares a plugin's autonomous workload identity.
+type PluginWorkloadAccess struct {
+	// ServiceAccountRef names the Kubernetes ServiceAccount the plugin's
+	// daemon runs as. Its pod-bound, projected tokens are exchanged for
+	// API tokens of this plugin. It is independent of the backend: a daemon
+	// need not expose a Service. A ServiceAccount may identify at most one
+	// enabled Plugin.
+	// +required
+	ServiceAccountRef PluginServiceAccountRef `json:"serviceAccountRef"`
+
+	// Permissions are exact RBAC action and resource pairs. Only read and
+	// read-events on resources that hold no credentials are ever allowed,
+	// and read on platform-events also needs an explicit policy grant to
+	// the plugin.
+	// +listType=map
+	// +listMapKey=verb
+	// +listMapKey=resource
+	// +optional
+	Permissions []PluginPermission `json:"permissions,omitempty"`
+}
+
+// PluginServiceAccountRef points to a Kubernetes ServiceAccount.
+type PluginServiceAccountRef struct {
+	// Namespace of the ServiceAccount.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Namespace string `json:"namespace"`
+	// Name of the ServiceAccount.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	Name string `json:"name"`
 }
 
 // PluginDelegatedAccess declares a plugin's delegated user permissions.
