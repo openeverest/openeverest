@@ -1,0 +1,109 @@
+apiVersion: everest.percona.com/v1alpha1
+kind: DatabaseCluster
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"everest.percona.com/v1alpha1","kind":"DatabaseCluster","metadata":{"annotations":{},"name":"mig-pg","namespace":"everest"},"spec":{"engine":{"replicas":1,"resources":{"cpu":"500m","memory":"1G"},"storage":{"size":"2Gi"},"type":"postgresql","version":"17.11.1-3"},"proxy":{"expose":{"type":"ClusterIP"},"replicas":1,"resources":{"cpu":"200m","memory":"128M"},"type":"pgbouncer"}}}
+  creationTimestamp: "2026-12-01T11:12:28Z"
+  finalizers:
+  - everest.percona.com/dbb-cleanup
+  - everest.percona.com/upstream-cluster-cleanup
+  generation: 3
+  name: mig-pg
+  namespace: everest
+  resourceVersion: "2376"
+  uid: 5f23dd73-9bd0-47cf-85e8-ccbc53f80a09
+spec:
+  backup:
+    pitr:
+      enabled: false
+  engine:
+    replicas: 1
+    resources:
+      cpu: 500m
+      memory: 1G
+    storage:
+      size: 2Gi
+    type: postgresql
+    userSecretsName: everest-secrets-mig-pg
+    version: 17.11.1-3
+  proxy:
+    expose:
+      type: ClusterIP
+    replicas: 1
+    resources:
+      cpu: 200m
+      memory: 128M
+    type: pgbouncer
+status:
+  crVersion: 3.1.0
+  details: |
+    postgres:
+        size: 1
+        ready: 1
+        instancesets:
+            - name: instance1
+              size: 1
+              ready: 1
+        version: 17
+        imageid: docker.io/percona/percona-distribution-postgresql@sha256:b5e66df1a76d7309241e03d1bc741b53d2d867f27e21389e0512c81d05024969
+        distribution: percona
+    pgbouncer:
+        size: 1
+        ready: 1
+    state: ready
+    patroniversion: 4.1.5
+    patroni:
+        status:
+            systemidentifier: "7714292129750847603"
+            switchover: null
+            switchovertimeline: null
+        version: 4.1.5
+    pgbackrest:
+        manualbackup: null
+        scheduledbackups: []
+        repohost: null
+        repos: []
+        restore: null
+    host: mig-pg-pgbouncer.everest.svc
+    installedcustomextensions: []
+    conditions:
+        - type: ReadyForBackup
+          status: "False"
+          observedgeneration: 1
+          lasttransitiontime: "2026-12-01T11:12:35Z"
+          reason: PGBackRestRepoHostReady
+          message: ""
+        - type: TLSSecretsReady
+          status: "True"
+          observedgeneration: 1
+          lasttransitiontime: "2026-12-01T11:12:35Z"
+          reason: TLSSecretsFound
+          message: certManagementPolicy is auto
+        - type: ProxyAvailable
+          status: "True"
+          observedgeneration: 1
+          lasttransitiontime: "2026-12-01T11:12:58Z"
+          reason: MinimumReplicasAvailable
+          message: Deployment has minimum availability.
+        - type: APIGroupMigration
+          status: "True"
+          observedgeneration: 1
+          lasttransitiontime: "2026-12-01T11:13:22Z"
+          reason: APIGroupMigrationNotNeeded
+          message: Legacy API group is not installed
+        - type: PGTDEEnabled
+          status: "False"
+          observedgeneration: 1
+          lasttransitiontime: "2026-12-01T11:13:28Z"
+          reason: Disabled
+          message: pg_tde is disabled in PerconaPGCluster
+    observedgeneration: 1
+    standby: null
+    logicalreplicas: []
+  hostname: mig-pg-pgbouncer.everest.svc
+  observedGeneration: 3
+  port: 5432
+  ready: 2
+  size: 2
+  status: ready

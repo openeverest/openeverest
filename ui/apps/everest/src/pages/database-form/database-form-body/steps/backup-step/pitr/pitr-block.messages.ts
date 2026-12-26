@@ -15,15 +15,15 @@
 export const Messages = {
   title: 'Point-in-time Recovery',
   description:
-    'Point-in-time recovery keeps continuous backups of your database so you can recover from accidental writes or deletes.',
+    'Point-in-time recovery keeps continuous backups of your instance so you can recover from accidental writes or deletes.',
   listLeadIn: (maxEnabled?: number) => {
     if (maxEnabled === 1) {
-      return 'Restore your database to any point in time by enabling PITR on a backup storage.';
+      return 'Restore your instance to any point in time by enabling PITR on a backup storage.';
     }
     if (maxEnabled != null) {
-      return `Restore your database to any point in time by enabling PITR on up to ${maxEnabled} backup storages.`;
+      return `Restore your instance to any point in time by enabling PITR on up to ${maxEnabled} backup storages.`;
     }
-    return 'Restore your database to any point in time by enabling PITR on one or more backup storages.';
+    return 'Restore your instance to any point in time by enabling PITR on one or more backup storages.';
   },
   limitReached: (max: number) =>
     `Maximum ${max} PITR-enabled storage${max > 1 ? 's' : ''} for this provider.`,

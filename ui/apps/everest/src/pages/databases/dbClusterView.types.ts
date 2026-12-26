@@ -21,7 +21,12 @@ import {
   ProxyExposeType,
 } from 'shared-types/dbCluster.types';
 import { DbEngineType } from 'shared-types/dbEngines.types';
-import { InstanceStatusDisplay } from 'shared-types/instance.types';
+import {
+  InstanceStatusDisplay,
+  InstanceTone,
+} from 'shared-types/instance.types';
+import { InstanceMaintenance } from 'shared-types/instance-maintenance.types';
+import { MAINTENANCE_AWAITING_APPROVAL_FILTER } from './DbClusterView.constants';
 import { Instance } from 'shared-types/api.types';
 
 export interface DbTypeIconProviderProps {
@@ -52,7 +57,14 @@ export interface InstanceTableElement {
   namespace: string;
   instanceName: string;
   status: InstanceStatusDisplay;
+  maintenance: InstanceMaintenance;
   provider: string;
   topologyType: string;
   raw: Instance;
 }
+
+// The status filter offers the tones and, beside them, maintenance that
+// waits for approval: a held action leaves the tone as it is.
+export type InstanceStatusFilterValue =
+  | InstanceTone
+  | typeof MAINTENANCE_AWAITING_APPROVAL_FILTER;

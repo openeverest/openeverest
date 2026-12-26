@@ -172,25 +172,23 @@ export const BackupsList = () => {
           const remainingBackups = backups.filter(
             (b) => b.metadata?.name !== selectedBackup
           );
-          const existingStorages = instance.spec?.backup?.storages ?? [];
+          const backupSpec = instance.spec?.backup;
+          const existingStorages = backupSpec?.storages ?? [];
           const remainingStorages = removeUnusedStorages(
             existingStorages,
             remainingBackups
           );
-          if (remainingStorages.length < existingStorages.length) {
+          if (
+            backupSpec &&
+            remainingStorages.length < existingStorages.length
+          ) {
             const updatedInstance: Instance = {
               ...instance,
               spec: {
                 ...instance.spec,
                 backup:
-                  remainingStorages.length > 0
-                    ? {
-                        classRef: instance.spec?.backup?.classRef ?? {
-                          name: '',
-                        },
-                        enabled: instance.spec?.backup?.enabled ?? true,
-                        storages: remainingStorages,
-                      }
+                  remainingStorages.length > 0 || backupSpec.volumeSnapshot
+                    ? { ...backupSpec, storages: remainingStorages }
                     : undefined,
               },
             };

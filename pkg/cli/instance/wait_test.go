@@ -66,7 +66,7 @@ func statusJSON(phase string, conditions ...string) string {
 func creatingStatus() string {
 	return statusJSON(
 		"Pending",
-		conditionJSON("Available", "False", "NotCreated", "The database has not been available yet"),
+		conditionJSON("Available", "False", "NotCreated", "The instance has not been available yet"),
 		conditionJSON("Ready", "False", "Creating", "Waiting for the replica set to initialise"),
 		conditionJSON("Reconciling", "True", "Creating", "Waiting for the replica set to initialise"),
 		conditionJSON("Stalled", "False", "Reconciling", ""),
@@ -90,7 +90,7 @@ func readyStatus() string {
 func stalledStatus() string {
 	return statusJSON(
 		"Pending",
-		conditionJSON("Available", "False", "NotCreated", "The database has not been available yet"),
+		conditionJSON("Available", "False", "NotCreated", "The instance has not been available yet"),
 		conditionJSON("Ready", "False", "ValidationFailed", "replicas must be odd"),
 		conditionJSON("Reconciling", "False", "Stalled", ""),
 		conditionJSON("Stalled", "True", "ValidationFailed", "replicas must be odd"),
@@ -249,6 +249,7 @@ func waitServer(t *testing.T, getStatus int, getStatuses ...string) *httptest.Se
 	t.Helper()
 	var gets atomic.Int32
 	mux := http.NewServeMux()
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(psmdbProvider())
@@ -404,6 +405,7 @@ func TestRunWait_RetriesTransientFetchError(t *testing.T) {
 	// retry rather than fail on the transient status.
 	var gets atomic.Int32
 	mux := http.NewServeMux()
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(psmdbProvider())
@@ -434,6 +436,7 @@ func TestRun_JSONErrorsOnEmptyCreateBody(t *testing.T) {
 
 	// 201 with no parseable body must error rather than emit empty stdout.
 	mux := http.NewServeMux()
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(psmdbProvider())

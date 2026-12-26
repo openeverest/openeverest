@@ -23,7 +23,9 @@ import 'dotenv/config';
 // import { dbRestoreProject } from './pr/db-restore/project.config';
 // import { multinamespacesProject } from './pr/multinamespaces/project.config';
 // import { noMatchProject } from './pr/no-match/project.config';
+import { instanceDetailsProject } from './pr/instance-details/project.config';
 import { settingsProject } from './pr/settings/project.config';
+import { ssoProject } from './pr/sso/project.config';
 import { visualProject } from './pr/visual/project.config';
 import { releaseProject } from './release/project.config';
 // import { rbacProject } from './pr/rbac/project.config';
@@ -96,7 +98,9 @@ export default defineConfig({
         // 'pr:db-cluster-details',
         // 'pr:multinamespaces',
         // 'pr:no-match',
+        'pr:instance-details',
         'pr:settings',
+        'pr:sso',
         // 'pr:db-restore',
         // ...(process.env.IGNORE_RBAC_TESTS &&
         // process.env.IGNORE_RBAC_TESTS !== 'false'
@@ -109,7 +113,9 @@ export default defineConfig({
     // ...dbRestoreProject,
     // ...multinamespacesProject,
     // ...noMatchProject,
+    ...instanceDetailsProject,
     ...settingsProject,
+    ...ssoProject,
     // ...rbacProject,
     ...visualProject,
     ...releaseProject,

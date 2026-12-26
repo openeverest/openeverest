@@ -1,0 +1,126 @@
+apiVersion: monitoring.openeverest.io/v1alpha1
+kind: MonitoringClass
+metadata:
+  name: pmm
+  labels:
+    helm.sh/chart: monitoring-pmm-0.1.2
+    app.kubernetes.io/name: monitoring-pmm
+    app.kubernetes.io/instance: monitoring-pmm
+    app.kubernetes.io/version: "0.1.2"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: openeverest
+    openeverest.io/extension-type: monitoring
+  annotations:
+    openeverest.io/contract-version: "2.0.0-alpha.2"
+spec:
+  controllerName: "openeverest.io/monitoring-pmm"
+  displayName: "Percona Monitoring and Management"
+  description: Percona Monitoring and Management 3. The database provider runs pmm-client next to each database and registers it with the PMM server (metrics and Query Analytics). pmm-client does not verify the PMM server certificate (bindings report AgentTLSNotVerified); a destination's spec.tls applies only to this controller's check of the server.
+  providerManaged:
+    integration: pmm
+    agentImage: "percona/pmm-client:3.8.0"
+    agentVersion: "3.8.0"
+  destinationParametersSchema:
+    # Generated from the pmm contract's Go types in api/; run `make generate`.
+    openAPIV3Schema:
+      properties:
+        url:
+          description: PMM Server URL, for example https://pmm.example.com, without user
+            information.
+          pattern: ^https?://[^/?#@]+/?$
+          type: string
+      required:
+      - url
+      type: object
+  authModes:
+    - name: ServiceAccountToken
+      credentials:
+        required: [token]
+  instanceParametersSchema:
+    # Generated from the pmm contract's Go types in api/; run `make generate`.
+    openAPIV3Schema:
+      properties:
+        resources:
+          additionalProperties: false
+          description: Resource requirements of the pmm-client container.
+          properties:
+            limits:
+              additionalProperties:
+                anyOf:
+                - type: integer
+                - type: string
+                pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                x-kubernetes-int-or-string: true
+              type: object
+            requests:
+              additionalProperties:
+                anyOf:
+                - type: integer
+                - type: string
+                pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                x-kubernetes-int-or-string: true
+              type: object
+          type: object
+      type: object
+  uiSchema:
+    destination:
+      componentsOrder: [url]
+      components:
+        url:
+          path: parameters.url
+          uiType: text
+          fieldParams:
+            label: PMM server URL
+            placeholder: https://pmm.example.com
+            helperText: PMM 3 server reachable from the cluster; the database pods register with it.
+          validation:
+            required: true
+            url: true
+    credentials:
+      ServiceAccountToken:
+        componentsOrder: [token]
+        components:
+          token:
+            path: token
+            uiType: text
+            fieldParams:
+              label: Service account token
+              type: password
+              placeholder: glsa_...
+              helperText: Token of a PMM service account with the Admin role.
+            validation:
+              required: true
+    instance:
+      componentsOrder: [resources]
+      components:
+        resources:
+          uiType: group
+          groupType: line
+          label: pmm-client resources
+          description: Requests and limits of the pmm-client container, on top of the Instance size defaults.
+          componentsOrder: [cpuRequest, memoryRequest, cpuLimit, memoryLimit]
+          components:
+            cpuRequest:
+              path: parameters.resources.requests.cpu
+              uiType: text
+              fieldParams:
+                label: CPU request
+                placeholder: 100m
+            memoryRequest:
+              path: parameters.resources.requests.memory
+              uiType: text
+              fieldParams:
+                label: Memory request
+                placeholder: 128Mi
+            cpuLimit:
+              path: parameters.resources.limits.cpu
+              uiType: text
+              fieldParams:
+                label: CPU limit
+                placeholder: 500m
+            memoryLimit:
+              path: parameters.resources.limits.memory
+              uiType: text
+              fieldParams:
+                label: Memory limit
+                placeholder: 256Mi

@@ -60,7 +60,7 @@ test.describe('Visual Baseline - Pages', () => {
 
   // --- DATABASE LIST ---
   test('Databases list page', async ({ page }) => {
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
     await waitForTableContent(page, 'Name');
     await expect(page).toHaveScreenshot('databases-list.png', screenshotOpts);
   });
@@ -137,7 +137,7 @@ test.describe('Visual Baseline - DB Cluster Details', () => {
 
   test('DB Details - all tabs', async ({ page }) => {
     // Overview tab
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}`);
     await page
       .getByTestId('cluster-overview')
       .waitFor({ state: 'visible', timeout: 60000 });
@@ -148,7 +148,7 @@ test.describe('Visual Baseline - DB Cluster Details', () => {
     );
 
     // Backups tab
-    await page.goto(`/databases/${DB_NAMESPACE}/${DB_NAME}/backups`);
+    await page.goto(`/instances/${DB_NAMESPACE}/${DB_NAME}/backups`);
     await page
       .locator('th:has-text("Status")')
       .or(page.getByText(/to start using backups/i))
@@ -161,7 +161,7 @@ test.describe('Visual Baseline - DB Cluster Details', () => {
     );
 
     // Restores tab
-    await page.goto(`/databases/${DB_NAMESPACE}/${DB_NAME}/restores`);
+    await page.goto(`/instances/${DB_NAMESPACE}/${DB_NAME}/restores`);
     await page
       .locator('th:has-text("Status")')
       .or(page.getByText(/no restores/i))
@@ -183,7 +183,7 @@ test.describe('Visual Baseline - Navigation', () => {
   test.describe.configure({ timeout: TIMEOUTS.ThreeMinutes });
 
   test('Sidebar states', async ({ page }) => {
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
     await waitForTableContent(page, 'Name');
 
     // Collapsed state
@@ -215,7 +215,7 @@ test.describe('Visual Baseline - DB Wizard', () => {
     // No destination so the wizard monitoring step shows the no-destination state.
     await mockMonitoringDestinationsEmptyRoute(page);
 
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
     await page
       .getByTestId('add-db-cluster-button')
       .waitFor({ state: 'visible', timeout: 60000 });
@@ -325,7 +325,7 @@ test.describe('Visual Baseline - Mocked States', () => {
   test.describe.configure({ timeout: TIMEOUTS.FiveMinutes });
 
   test('DB Details - backups with data', async ({ page }) => {
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}/backups`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}/backups`);
     await page
       .locator('th:has-text("Status")')
       .first()
@@ -341,7 +341,7 @@ test.describe('Visual Baseline - Mocked States', () => {
     page,
   }) => {
     // The default fixtures expose one PMM destination in the namespace.
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
     await page
       .getByTestId('add-db-cluster-button')
       .waitFor({ state: 'visible', timeout: 60000 });
@@ -365,7 +365,7 @@ test.describe('Visual Baseline - Mocked States', () => {
   });
 
   test('DB Wizard - backup schedule creation', async ({ page }) => {
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
     await page
       .getByTestId('add-db-cluster-button')
       .waitFor({ state: 'visible', timeout: 60000 });
@@ -406,7 +406,7 @@ test.describe('Visual Baseline - Mocked States', () => {
   });
 
   test('DB Details - edit section modal', async ({ page }) => {
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}`);
     await page
       .getByTestId('cluster-overview')
       .waitFor({ state: 'visible', timeout: 60000 });
@@ -430,7 +430,7 @@ test.describe('Visual Baseline - Mocked States', () => {
     // Override the instance detail to carry backup schedules.
     await mockInstanceDetailWithSchedules(page);
 
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}/backups`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}/backups`);
     await page
       .locator('th:has-text("Status")')
       .first()
@@ -455,7 +455,7 @@ test.describe('Visual Baseline - Mocked States', () => {
   test('Confirm delete schedule dialog', async ({ page }) => {
     await mockInstanceDetailWithSchedules(page);
 
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}/backups`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}/backups`);
     await page
       .locator('th:has-text("Status")')
       .first()
@@ -485,7 +485,7 @@ test.describe('Visual Baseline - Mocked States', () => {
   test('DB Details - create schedule form dialog', async ({ page }) => {
     await mockInstanceDetailWithSchedules(page);
 
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}/backups`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}/backups`);
     await page
       .locator('th:has-text("Status")')
       .first()
@@ -517,7 +517,7 @@ test.describe('Visual Baseline - Mocked States', () => {
   }) => {
     await mockInstanceDetailWithSchedules(page);
 
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}/backups`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}/backups`);
     await page
       .locator('th:has-text("Status")')
       .first()
@@ -557,7 +557,7 @@ test.describe('Visual Baseline - Mocked States', () => {
   });
 
   test('Custom confirm dialog - delete backup', async ({ page }) => {
-    await goToUrl(page, `/databases/${DB_NAMESPACE}/${DB_NAME}/backups`);
+    await goToUrl(page, `/instances/${DB_NAMESPACE}/${DB_NAME}/backups`);
     await page
       .locator('th:has-text("Status")')
       .first()
@@ -597,7 +597,7 @@ test.describe('Visual Baseline - Empty States', () => {
   test('Databases list - empty state', async ({ page }) => {
     await mockInstancesListEmptyRoute(page);
 
-    await goToUrl(page, '/databases');
+    await goToUrl(page, '/instances');
     await page
       .locator('th:text-is("Name")')
       .or(page.getByText(/no database clusters/i))

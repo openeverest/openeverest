@@ -16,6 +16,7 @@ import { ScheduleFormData } from '../schedule-form/schedule-form-schema';
 import { kebabize } from '@percona/utils';
 import { ScheduleWizardMode, WizardMode } from 'shared-types/wizard.types';
 import { BackupClass, InstanceSchedule } from 'shared-types/backups.types';
+import { Instance } from 'shared-types/api.types';
 
 export type FlattenedSchedule = Omit<InstanceSchedule, 'parameters'> & {
   parameters?: Record<string, unknown>;
@@ -46,6 +47,7 @@ export type ScheduleFormDialogContextType = {
   handleSubmit: (data: ScheduleFormData) => void;
   isPending: boolean;
   submissionError?: unknown;
+  onLoadLatest?: (latest: Instance) => void;
   dbInstanceInfo: {
     dbInstanceName?: string;
     namespace: string;

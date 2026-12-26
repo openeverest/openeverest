@@ -27,8 +27,9 @@ import (
 )
 
 // checkCatalog checks the topology, components and versions an Instance names
-// against the Provider. Without a topology type the topology's component set
-// is not checked, because the provider picks its default topology itself.
+// against the Provider. The pipeline hands it the Instance with the topology
+// it runs filled in; when none resolves, the Instance sets no type and the
+// Provider declares no default, the topology's component set is not checked.
 func checkCatalog(in *v1alpha1.Instance, spec *v1alpha1.ProviderSpec) (field.ErrorList, []string) {
 	var errs field.ErrorList
 	specPath := field.NewPath("spec")

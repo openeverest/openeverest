@@ -225,6 +225,31 @@ build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
 build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
 
+# everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
+# v2 in place. It is removed when v1 reaches end of life (#3923).
+V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everest-v1-to-v2'
+# Where build-v1-to-v2 writes the binary; release-v1-to-v2 sets it per platform.
+V1_TO_V2_BIN = $(LOCALBIN)/everest-v1-to-v2
+# The GOOS/GOARCH pairs release-v1-to-v2 builds, which the Release workflow
+# attaches to the GitHub release of every core release.
+V1_TO_V2_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+
+.PHONY: build-v1-to-v2
+build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
+build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
+	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
+	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/everest-v1-to-v2
+
+.PHONY: release-v1-to-v2
+release-v1-to-v2: ## Build everest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/everest-v1-to-v2-<os>-<arch>. (Use for building release only!)
+	@set -e; for platform in $(V1_TO_V2_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; \
+		$(MAKE) --no-print-directory build-v1-to-v2 GOOS=$$os GOARCH=$$arch \
+			V1_TO_V2_BIN="$(CWD)/dist/everest-v1-to-v2-$$os-$$arch"; \
+	done
+
 UI_DIR = $(CWD)/ui
 .PHONY: build-ui
 build-ui:
@@ -335,6 +360,54 @@ test-integration-backup: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image depl
 test-integration-monitoring: $(CONTROLLER_IMAGE_PREREQ) upload-controller-image deploy-test-controller
 	chainsaw test --config test/integration/.monitoring.yaml test/integration/monitoring
 
+# The everest-v1-to-v2 e2e suite: installs OpenEverest v1 on a kind or k3d
+# cluster and upgrades it. Environment variables in test/v1tov2/README.md;
+# E2E_RUN selects tests, as go test -run; E2E_TIMEOUT bounds the run (CI sets
+# it below the job's timeout); E2E_GOFLAGS adds go test flags, such as -json.
+E2E_TIMEOUT ?= 110m
+.PHONY: test-v1-to-v2-e2e
+test-v1-to-v2-e2e: ## Run the everest-v1-to-v2 e2e suite on kind or k3d.
+	go test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v $(E2E_GOFLAGS) $(if $(E2E_RUN),-run "$$E2E_RUN") ./test/v1tov2
+
+# Checks, against the live v1 releases and Plugin Hub index, that the newest
+# v1 release can be upgraded by the provider releases the tool would choose.
+.PHONY: test-v1-to-v2-drift
+test-v1-to-v2-drift: ## Check the newest v1 release against the live Hub index.
+	go test -tags drift -count=1 -v ./test/v1tov2/drift
+
+# The compat e2e suite: installs OpenEverest with Helm on the
+# $(CLUSTER_PROVIDER) test cluster, upgrades and rolls it back, and runs a
+# provider built from this checkout through it. See test/compat/README.md.
+# The cluster must not run OpenEverest yet. CI builds the OpenEverest image
+# once and loads it pre-built; SKIP_IMAGE_BUILD skips the local build.
+COMPAT_E2E_PROVIDER_IMG ?= $(IMAGE_PREFIX)/compat-e2e-provider:$(IMAGE_TAG)
+COMPAT_E2E_TIMEOUT ?= 15m
+SERVER_IMAGE_PREREQ = $(if $(SKIP_IMAGE_BUILD),,build-debug build-controller docker-build)
+
+.PHONY: docker-build-compat-provider
+docker-build-compat-provider: ensure-localbin ## Build the compat e2e suite's test provider image from this checkout's provider-runtime.
+	CGO_ENABLED=0 GOOS=linux go build -o "$(LOCALBIN)/compat-e2e-provider/provider" ./test/compat/provider
+	docker build -f test/compat/provider/Dockerfile -t $(COMPAT_E2E_PROVIDER_IMG) "$(LOCALBIN)/compat-e2e-provider"
+
+.PHONY: test-compat-e2e
+test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider dev-chart ## Run the compat e2e suite: install, upgrade and rollback checks with a provider built from this checkout.
+	$(MAKE) $(CLUSTER_PROVIDER)-upload-server-image
+	$(MAKE) $(CLUSTER_PROVIDER)-load-image LOAD_IMAGE=$(COMPAT_E2E_PROVIDER_IMG)
+	COMPAT_E2E_CHART="$(DEV_CHART_DIR)" \
+	COMPAT_E2E_IMAGE="$(IMG)" \
+	COMPAT_E2E_PROVIDER_IMAGE="$(COMPAT_E2E_PROVIDER_IMG)" \
+	COMPAT_E2E_HELM="$$(go tool -n helm)" \
+	CLUSTER_PROVIDER=$(CLUSTER_PROVIDER) \
+	go test -tags e2e -timeout $(COMPAT_E2E_TIMEOUT) -count=1 -v ./test/compat
+
+.PHONY: k3d-load-image
+k3d-load-image:
+	k3d image import -c everest-server-test $(LOAD_IMAGE)
+
+.PHONY: kind-load-image
+kind-load-image:
+	kind load docker-image --name $(KIND_CLUSTER_NAME) $(LOAD_IMAGE)
+
 ##@ Deployment management
 
 DB_NAMESPACES = everest
@@ -352,7 +425,13 @@ HELM_ARGS ?=
 dev-chart: ## Copy the Helm chart pinned in go.mod to DEV_CHART_DIR and build its dependencies.
 	rm -rf "$(DEV_CHART_DIR)"
 	mkdir -p "$(DEV_CHART_DIR)"
-	cp -R "$$(go list -m -f '{{.Dir}}' $(DEV_CHART_MODULE))/." "$(DEV_CHART_DIR)/"
+	@# go list reports no Dir for a module that isn't in the module cache yet,
+	@# as on a runner that built nothing importing the chart: download it first,
+	@# and never copy from an empty path, which would be "/".
+	go mod download $(DEV_CHART_MODULE)
+	src="$$(go list -m -f '{{.Dir}}' $(DEV_CHART_MODULE))"; \
+	test -n "$$src" || { echo "no module directory for $(DEV_CHART_MODULE)" >&2; exit 1; }; \
+	cp -R "$$src/." "$(DEV_CHART_DIR)/"
 	@# The module cache is read-only, and Go modules drop the chart's CRD symlinks.
 	chmod -R u+w "$(DEV_CHART_DIR)"
 	$(MAKE) -s -C "$(DEV_CHART_DIR)" link-crds > /dev/null
@@ -582,10 +661,15 @@ gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopy
 	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
 
 # Both generators below write manifests that gen-contract stamps with the
-# contract version, so each runs it after, to put the stamps back.
+# contract version, so each runs it after, to put the stamps back. The preset
+# CRDs embed the Instance spec; strip-transition-rules drops the rules on it
+# that read oldSelf, since nothing reconciles from a preset.
 .PHONY: gen-crds-manifests
 gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd:allowDangerousTypes=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+	go run ./hack/strip-transition-rules \
+		config/crd/bases/core.openeverest.io_instancepresets.yaml \
+		config/crd/bases/core.openeverest.io_clusterinstancepresets.yaml
 	go run ./hack/gen-contract
 
 .PHONY: gen-backupstorageclasses

@@ -27,6 +27,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -519,7 +520,7 @@ func (r *ProviderReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 
 	// Create the Context handle
-	inCtx := newContext(ctx, r.Client, in, r.provider, r.provider.Name())
+	inCtx := newContext(ctx, r.Client, r.apiReader, in, r.provider, r.provider.Name())
 
 	// Handle deletion
 	if !in.GetDeletionTimestamp().IsZero() {
@@ -586,7 +587,16 @@ func (r *ProviderReconciler) reconcileInstance(ctx context.Context, p *pass, inC
 	if ok, err := r.checkReferents(ctx, p); !ok {
 		return err
 	}
+	if ok, err := r.checkTopology(ctx, p); !ok {
+		return err
+	}
+	if !checkStorageTypes(ctx, p) {
+		return nil
+	}
 	if ok, err := r.checkSpec(ctx, p, inCtx); !ok {
+		return err
+	}
+	if ok, err := r.recordShape(ctx, p); !ok {
 		return err
 	}
 	blocked, err := r.stopBlockedByOperation(ctx, p.in)
@@ -660,6 +670,11 @@ func (r *ProviderReconciler) checkReferents(ctx context.Context, p *pass) (bool,
 // rejected spec waits for the Instance or the Provider to change, and both
 // enqueue the Instance, so it is not requeued. Only a person can change
 // them, which is why the Instance is reported as stalled at once.
+//
+// A provider release must not reject a stored Instance that the previous
+// release accepted, so a generation that was already accepted is still
+// handed to the provider when Validate now fails on it, with a
+// SpecOutdated notice instead of a stall. A new generation must pass.
 func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *controller.Context) (bool, error) {
 	logger := log.FromContext(ctx)
 	in := p.in
@@ -691,10 +706,17 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 	}
 	if len(errs) > 0 {
 		message := validation.Summary(errs)
-		logger.Info("Validation failed", "errors", message)
-		p.reject(v1alpha1.ReasonValidationFailed, message)
+		if !acceptedEarlier(in) {
+			logger.Info("Validation failed", "errors", message)
+			p.reject(v1alpha1.ReasonValidationFailed, message)
+			meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionSpecOutdated)
 
-		return false, nil
+			return false, nil
+		}
+		logger.Info("Validation failed on a generation that was accepted before; still applying it", "errors", message)
+		p.check(v1alpha1.ConditionSpecOutdated, metav1.ConditionTrue, v1alpha1.ReasonNoLongerValid, specOutdatedMessage(message))
+	} else if c := p.find(v1alpha1.ConditionSpecOutdated); c != nil && c.Status != metav1.ConditionFalse {
+		p.check(v1alpha1.ConditionSpecOutdated, metav1.ConditionFalse, v1alpha1.ReasonPassesValidation, "")
 	}
 	if rv, ok := r.provider.(controller.ReferenceValidator); ok {
 		errs, err := rv.ValidateReferences(inCtx)
@@ -717,6 +739,26 @@ func (r *ProviderReconciler) checkSpec(ctx context.Context, p *pass, inCtx *cont
 	return true, nil
 }
 
+// acceptedEarlier reports whether the Instance's current generation was
+// accepted before: the provider synced it, or a pass already kept applying
+// it in spite of a failed validation. The second keeps a generation accepted
+// when a Sync failure has since turned Synced False.
+func acceptedEarlier(in *v1alpha1.Instance) bool {
+	for _, t := range []string{v1alpha1.ConditionSynced, v1alpha1.ConditionSpecOutdated} {
+		c := meta.FindStatusCondition(in.Status.Conditions, t)
+		if c != nil && c.Status == metav1.ConditionTrue && c.ObservedGeneration == in.Generation {
+			return true
+		}
+	}
+
+	return false
+}
+
+func specOutdatedMessage(errs string) string {
+	return "The provider's current rules reject this spec, which an earlier release accepted, so it is still applied. " +
+		"A change to the spec is not applied until it passes: " + errs
+}
+
 // syncContext returns the context the provider is called with. The provider
 // is handed a prepared copy of the Instance, never the stored object.
 func (r *ProviderReconciler) syncContext(ctx context.Context, p *pass) (*controller.Context, error) {
@@ -729,7 +771,7 @@ func (r *ProviderReconciler) syncContext(ctx context.Context, p *pass) (*control
 	}
 	p.version = effectiveBundleName
 
-	syncCtx := newContext(ctx, r.Client, resolvedIn, r.provider, r.provider.Name())
+	syncCtx := newContext(ctx, r.Client, r.apiReader, resolvedIn, r.provider, r.provider.Name())
 	syncCtx.BlockMaintenance(r.breaker.blockedTokens(client.ObjectKeyFromObject(in), approvedMaintenanceValue(in))...)
 	if ip, ok := r.provider.(controller.MonitoringIntegrationsProvider); ok {
 		syncCtx.SetMonitoringIntegrations(ip.MonitoringIntegrations()...)
@@ -782,10 +824,11 @@ func (r *ProviderReconciler) sync(ctx context.Context, p *pass, syncCtx *control
 	return true, nil
 }
 
-// syncStopped handles a Sync that did not complete. A Sync that waits, or
-// that could not configure backups or the seeding of a new Instance, ends
-// the pass without failing it: the status says what it waits for or what is
-// wrong, and the engine itself may be healthy.
+// syncStopped handles a Sync that did not complete. A Sync that waits, that
+// stopped at an object the Instance does not control, or that could not
+// configure backups or the seeding of a new Instance, ends the pass without
+// failing it: the status says what it waits for or what is wrong, and the
+// engine itself may be healthy.
 func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *controller.Context, err error) error {
 	logger := log.FromContext(ctx)
 	in := p.in
@@ -799,6 +842,17 @@ func (r *ProviderReconciler) syncStopped(ctx context.Context, p *pass, syncCtx *
 		case lifecycleStarting(in):
 			p.transitioningFor(v1alpha1.ReasonStarting, p.message)
 		}
+
+		return nil
+	}
+
+	// Only a person can resolve it, by handing the object over or renaming
+	// the Instance, so it is a problem at once. A handover changes another
+	// object, which does not always enqueue the Instance.
+	if notControlled, ok := errors.AsType[*controller.ResourceNotControlledError](err); ok {
+		logger.Info("Sync stopped at an object the instance does not control", "error", err.Error())
+		p.check(v1alpha1.ConditionSynced, metav1.ConditionFalse, v1alpha1.ReasonResourceNotControlled, notControlled.Error())
+		p.lookAgainIn(referenceRecheck)
 
 		return nil
 	}
@@ -848,7 +902,7 @@ func (r *ProviderReconciler) observe(
 	status, lifecycleReason := stopAwareStatus(in, status)
 	p.reported(ctx, status, lifecycleReason)
 	p.state.labelled = sets.New(labelled...)
-	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.now))
+	p.lookAgainIn(r.setPodStatus(ctx, in, labelled, p.state.desired, p.state.storage, p.recordedStorage(), p.now))
 	p.podsObserved = true
 
 	// Collect per-storage backup observability data (e.g. the latest

@@ -4,7 +4,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
-    openeverest.io/contract-version: 2.0.0-alpha.2
+    openeverest.io/contract-version: 2.0.0-alpha.2.next
     openeverest.io/min-contract-version: 2.0.0-alpha.2
     openeverest.io/upgradable-from: ""
   name: providers.core.openeverest.io
@@ -127,6 +127,17 @@ spec:
                   type: object
                 description: ConfigMaps defines ConfigMap types this provider supports.
                 type: object
+              defaultTopology:
+                description: |-
+                  DefaultTopology names the entry in Topologies that the provider runs
+                  for an Instance that sets no spec.topology.type, and that clients such
+                  as everestctl and the UI pre-select. It is not written into the
+                  Instance's spec: the provider-runtime records the topology an Instance
+                  resolves to in its status.topology before the provider is first
+                  called, and hands the provider an Instance whose spec.topology.type is
+                  filled in, so the provider needs no fallback of its own. Changing it
+                  moves no Instance whose topology is recorded.
+                type: string
               defaultVersion:
                 description: |-
                   DefaultVersion names the bundle in Versions used when an Instance
@@ -376,6 +387,16 @@ spec:
                             type: object
                         type: object
                       type: object
+                    defaultPreset:
+                      description: |-
+                        DefaultPreset names the ClusterInstancePreset that clients such as
+                        everestctl and the UI start from when they create an Instance of this
+                        topology. They copy its values into the Instance; the server never
+                        applies it. A name that matches no ClusterInstancePreset means the
+                        topology has no default preset.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
                     parametersSchema:
                       description: |-
                         ParametersSchema declares the OpenAPI v3 schema for topology-specific
@@ -421,6 +442,10 @@ spec:
                   type: object
                 type: array
             type: object
+            x-kubernetes-validations:
+            - message: spec.defaultTopology must name one of spec.topologies
+              rule: '!has(self.defaultTopology) || (has(self.topologies) && self.defaultTopology
+                in self.topologies)'
           status:
             description: ProviderStatus defines the observed state of Provider.
             properties:

@@ -193,7 +193,7 @@
               "type": "Available",
               "status": "False",
               "reason": "NotCreated",
-              "message": "The database has not been available yet",
+              "message": "The instance has not been available yet",
               "observedGeneration": 1,
               "lastTransitionTime": "2026-03-01T11:58:00Z"
             },
@@ -347,7 +347,7 @@
               "type": "Available",
               "status": "False",
               "reason": "NotCreated",
-              "message": "The database has not been available yet",
+              "message": "The instance has not been available yet",
               "observedGeneration": 1,
               "lastTransitionTime": "2026-03-01T11:57:00Z"
             },
@@ -416,7 +416,7 @@
               "type": "Available",
               "status": "False",
               "reason": "NotCreated",
-              "message": "The database has not been available yet",
+              "message": "The instance has not been available yet",
               "observedGeneration": 1,
               "lastTransitionTime": "2026-03-01T11:56:00Z"
             },
@@ -493,7 +493,7 @@
               "type": "Available",
               "status": "False",
               "reason": "NotCreated",
-              "message": "The database has not been available yet",
+              "message": "The instance has not been available yet",
               "observedGeneration": 1,
               "lastTransitionTime": "2026-03-01T11:48:00Z"
             },
@@ -570,7 +570,7 @@
               "type": "Available",
               "status": "False",
               "reason": "NotCreated",
-              "message": "The database has not been available yet",
+              "message": "The instance has not been available yet",
               "observedGeneration": 1,
               "lastTransitionTime": "2026-03-01T11:55:00Z"
             },
@@ -785,7 +785,7 @@
               "type": "Available",
               "status": "False",
               "reason": "NotCreated",
-              "message": "The database has not been available yet",
+              "message": "The instance has not been available yet",
               "observedGeneration": 1,
               "lastTransitionTime": "2026-03-01T11:30:00Z"
             },
@@ -1470,7 +1470,7 @@
               "type": "Available",
               "status": "False",
               "reason": "NotCreated",
-              "message": "The database has not been available yet",
+              "message": "The instance has not been available yet",
               "observedGeneration": 1,
               "lastTransitionTime": "2026-03-01T11:25:00Z"
             },

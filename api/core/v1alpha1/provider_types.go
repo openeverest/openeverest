@@ -23,6 +23,7 @@ import (
 )
 
 // ProviderSpec defines the desired state of Provider
+// +kubebuilder:validation:XValidation:rule="!has(self.defaultTopology) || (has(self.topologies) && self.defaultTopology in self.topologies)",message="spec.defaultTopology must name one of spec.topologies"
 type ProviderSpec struct {
 	ComponentTypes map[string]ComponentType `json:"componentTypes,omitempty"`
 	Components     map[string]Component     `json:"components,omitempty"`
@@ -32,6 +33,17 @@ type ProviderSpec struct {
 	// omits Spec.Version.
 	// +optional
 	DefaultVersion string `json:"defaultVersion,omitempty"`
+
+	// DefaultTopology names the entry in Topologies that the provider runs
+	// for an Instance that sets no spec.topology.type, and that clients such
+	// as everestctl and the UI pre-select. It is not written into the
+	// Instance's spec: the provider-runtime records the topology an Instance
+	// resolves to in its status.topology before the provider is first
+	// called, and hands the provider an Instance whose spec.topology.type is
+	// filled in, so the provider needs no fallback of its own. Changing it
+	// moves no Instance whose topology is recorded.
+	// +optional
+	DefaultTopology string `json:"defaultTopology,omitempty"`
 
 	// Versions defines curated version bundles — named sets of component
 	// versions that are known to be mutually compatible. Users reference
@@ -171,6 +183,16 @@ type Topology struct {
 	// parameters (Instance.spec.topology.parameters).
 	// +optional
 	ParametersSchema *common.ParametersSchema `json:"parametersSchema,omitempty"`
+
+	// DefaultPreset names the ClusterInstancePreset that clients such as
+	// everestctl and the UI start from when they create an Instance of this
+	// topology. They copy its values into the Instance; the server never
+	// applies it. A name that matches no ClusterInstancePreset means the
+	// topology has no default preset.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	DefaultPreset string `json:"defaultPreset,omitempty"`
 }
 
 type TopologyComponent struct {

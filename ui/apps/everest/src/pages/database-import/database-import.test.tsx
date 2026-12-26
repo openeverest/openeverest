@@ -187,7 +187,7 @@ describe('DatabaseImportPage', () => {
     fireEvent.click(getContinueButton());
 
     await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith('/databases/new', {
+      expect(mocks.navigate).toHaveBeenCalledWith('/instances/new', {
         state: {
           selectedDbProvider: PROVIDERS[0],
           importSource: {
@@ -295,7 +295,7 @@ describe('DatabaseImportPage', () => {
 
     fireEvent.click(getContinueButton());
     await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith('/databases/new', {
+      expect(mocks.navigate).toHaveBeenCalledWith('/instances/new', {
         state: buildImportNavigationRouteState(PROVIDERS[0], {
           ...importSource,
           sourceMetadata: SOURCE_METADATA,

@@ -17,10 +17,10 @@ import { format } from 'date-fns';
 import { DATE_FORMAT } from 'consts';
 import { ConfirmDialog } from 'components/confirm-dialog/confirm-dialog';
 import { PitrStorageRow } from 'components/pitr-storage-row';
-import { PitrConfigModal } from 'components/pitr-config-modal';
 import { ScheduleModalContext } from '../../backups.context';
 import { InstanceBackupStorage } from '../../backups.types';
 import { getStoragePitrWindow } from '../../pitr.utils';
+import { StoragePitrConfig } from './storage-pitr-config';
 import { useStoragePitr } from './use-storage-pitr';
 import { Messages } from './storage-pitr-toggle.messages';
 
@@ -38,11 +38,7 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
     showConfig,
     configDisabled,
     activeClass,
-    currentParameters,
-    namespace,
-    isPending,
     setEnabled,
-    setParameters,
   } = useStoragePitr(storage);
   const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [configuring, setConfiguring] = useState(false);
@@ -105,18 +101,11 @@ export const StoragePitrToggle = ({ storage }: StoragePitrToggleProps) => {
       </ConfirmDialog>
 
       {configuring && (
-        <PitrConfigModal
-          open
+        <StoragePitrConfig
+          instance={instance}
           storageName={storageName}
           backupClass={activeClass}
-          currentParameters={currentParameters}
-          submitting={isPending}
-          namespace={namespace}
           onClose={() => setConfiguring(false)}
-          onSubmit={(parameters) => {
-            setParameters(parameters);
-            setConfiguring(false);
-          }}
         />
       )}
     </>

@@ -109,7 +109,7 @@ func TestGetUser_RejectsInvalidPrincipals(t *testing.T) {
 			wantErr: plugintoken.ErrInvalidPrincipal,
 		},
 		{
-			desc:    "workload token before workload support",
+			desc:    "workload token without its plugin and workload bindings",
 			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "plugin:main/audit", plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypePlugin},
 			wantErr: plugintoken.ErrInvalidPrincipal,
 		},

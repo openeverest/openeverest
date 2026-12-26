@@ -91,7 +91,11 @@ type EverestServer struct {
 	authEventSlots chan struct{}
 	// ssoAttemptsStore is separate so SSO renewals neither consume nor penalize password logins.
 	ssoAttemptsStore *RateLimiterMemoryStore
-	handler          handlers.Handler
+	// workloadAttemptsStore limits plugin workload token exchanges, apart from user logins.
+	workloadAttemptsStore *RateLimiterMemoryStore
+	// pluginTokens mints the delegated user tokens and workload tokens of plugins.
+	pluginTokens *plugintoken.Service
+	handler      handlers.Handler
 	// authorizer is the replica's one Authorizer: the handler chain, the
 	// plugin proxy and the event filter all check with it.
 	authorizer   rbac.Authorizer
@@ -220,24 +224,31 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		return nil, fmt.Errorf("failed to create RBAC authorizer: %w", err)
 	}
 
+	if err := checkWorkloadTokenAudience(l, c.WorkloadTokenAudience); err != nil {
+		return nil, err
+	}
+	pluginTokens := plugintoken.NewServiceWithKey(signingKey)
+
 	e := &EverestServer{
-		config:           c,
-		l:                l,
-		echo:             echoServer,
-		kubeConnector:    kubeConnector,
-		kubeStreamer:     kubeStreamer,
-		sessionMgr:       sessMgr,
-		tokenBlocklist:   sessMgr,
-		clock:            clock.RealClock{},
-		tokenRegistry:    tokenRegistry,
-		attemptsStore:    store,
-		authEventSlots:   make(chan struct{}, maxConcurrentAuthEventWrites),
-		ssoAttemptsStore: ssoStore,
-		authorizer:       authorizer,
-		oidcProvider:     oidcProvider,
-		signingKey:       signingKey,
-		ssoTokenVerifier: newSSOTokenVerifier(ctx, l, oidcProvider),
-		metrics:          newAPIMetrics(),
+		config:                c,
+		l:                     l,
+		echo:                  echoServer,
+		kubeConnector:         kubeConnector,
+		kubeStreamer:          kubeStreamer,
+		sessionMgr:            sessMgr,
+		tokenBlocklist:        sessMgr,
+		clock:                 clock.RealClock{},
+		tokenRegistry:         tokenRegistry,
+		attemptsStore:         store,
+		authEventSlots:        make(chan struct{}, maxConcurrentAuthEventWrites),
+		ssoAttemptsStore:      ssoStore,
+		authorizer:            authorizer,
+		oidcProvider:          oidcProvider,
+		signingKey:            signingKey,
+		pluginTokens:          pluginTokens,
+		workloadAttemptsStore: newGrantRateLimiter(c.WorkloadTokenExchangeRateLimit),
+		ssoTokenVerifier:      newSSOTokenVerifier(ctx, l, oidcProvider),
+		metrics:               newAPIMetrics(),
 	}
 	if e.metricsServer, err = newMetricsServer(c, e.metrics.handler(), kubeConnector.Config(), l); err != nil {
 		return nil, err
@@ -306,17 +317,16 @@ func (t *Template) Render(w io.Writer, name string, data any, _ echo.Context) er
 
 // initHTTPServer configures http server for the current EverestServer instance.
 func (e *EverestServer) initHTTPServer(ctx context.Context) error {
-	delegatedTokens := plugintoken.NewServiceWithKey(e.signingKey)
 	e.echo.Server.ReadHeaderTimeout = httpReadHeaderTimeout
 	e.echo.Server.ReadTimeout = httpReadTimeout
 	e.echo.Server.IdleTimeout = httpIdleTimeout
-	return e.registerRoutes(delegatedTokens) //nolint:contextcheck // the middlewares use the per-request context by design
+	return e.registerRoutes() //nolint:contextcheck // the middlewares use the per-request context by design
 }
 
 // registerRoutes registers every route the server serves, with its
 // middlewares. Each must be in the requirements table
 // (TestEveryRouteIsInTheRequirementsTable).
-func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) error {
+func (e *EverestServer) registerRoutes() error {
 	if err := e.registerUIRoutes(); err != nil {
 		return err
 	}
@@ -354,7 +364,7 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	apiGroup.Use(blocklistMW)
 
 	// After authentication and the blocklist, so the token is already verified.
-	apiGroup.Use(delegatedTokenMiddleware(e.l, delegatedTokens, e.kubeConnector)) //nolint:contextcheck // the middleware uses the per-request context by design
+	apiGroup.Use(delegatedTokenMiddleware(e.l, e.pluginTokens, e.kubeConnector, basePath))
 
 	// Every RBAC check of a request answers from the policy pinned here, and
 	// every response from here on carries the caller's revision in it.
@@ -378,7 +388,7 @@ func (e *EverestServer) registerRoutes(delegatedTokens *plugintoken.Service) err
 	api.RegisterHandlers(apiGroup, e)
 
 	// Setup plugin proxy routes (outside OpenAPI validation).
-	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: delegatedTokens}
+	pp := &pluginProxy{kubeConnector: e.kubeConnector, authorizer: e.authorizer, tokens: e.pluginTokens}
 	registerPluginProxyRoutes(e.echo, pp, jwtMW, blocklistMW, pinPolicy) //nolint:contextcheck // the handlers use the per-request context by design
 
 	return nil

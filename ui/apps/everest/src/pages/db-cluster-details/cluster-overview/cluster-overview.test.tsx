@@ -12,9 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AxiosHeaders } from 'axios';
+import { api } from 'api/api';
 import { DbInstanceContext } from '../dbCluster.context';
 import { DbInstanceContextProps } from '../dbCluster.context.types';
 import { ClusterOverview } from './cluster-overview';
@@ -85,11 +87,11 @@ function renderOverview(
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter
-        initialEntries={[`/databases/${namespace}/${instanceName}/overview`]}
+        initialEntries={[`/instances/${namespace}/${instanceName}/overview`]}
       >
         <Routes>
           <Route
-            path="/databases/:namespace/:instanceName/overview"
+            path="/instances/:namespace/:instanceName/overview"
             element={
               <DbInstanceContext.Provider value={value}>
                 <ClusterOverview />
@@ -202,12 +204,12 @@ describe('ClusterOverview', () => {
               ha: {
                 sections: {
                   databaseVersion: {
-                    label: 'Database Version',
+                    label: 'Version',
                     components: {
                       version: {
                         uiType: FieldType.Text,
                         path: 'spec.database.version',
-                        fieldParams: { label: 'Database Version' },
+                        fieldParams: { label: 'Version' },
                       },
                     },
                   },
@@ -231,10 +233,162 @@ describe('ClusterOverview', () => {
       },
     });
 
-    expect(screen.getAllByText('Database Version')).toHaveLength(2);
+    expect(screen.getAllByText('Version')).toHaveLength(2);
     expect(
       screen.queryByTestId('databaseVersion-overview-section')
     ).toBeInTheDocument();
     expect(screen.getByText('6.0.19-16')).toBeInTheDocument();
+  });
+
+  describe('editing an instance that names no topology', () => {
+    const resourcesForm = (topology: string) => ({
+      sections: {
+        resources: {
+          label: 'Resources',
+          components: {
+            replicas: {
+              uiType: FieldType.Number,
+              path: 'spec.components.engine.replicas',
+              fieldParams: { label: 'Nodes' },
+            },
+            version: {
+              uiType: FieldType.Text,
+              path: 'spec.components.engine.version',
+              fieldParams: { label: `Version of ${topology}` },
+            },
+          },
+        },
+      },
+    });
+    const renderWith = (
+      topologies: string[],
+      forms: string[],
+      {
+        topology,
+        defaultTopology,
+      }: { topology?: string; defaultTopology?: string } = {}
+    ) => {
+      vi.mocked(useProviders).mockReturnValue({
+        data: [
+          {
+            metadata: { name: 'test-provider' },
+            spec: {
+              ...(defaultTopology && { defaultTopology }),
+              topologies: Object.fromEntries(
+                topologies.map((name) => [name, {}])
+              ),
+              uiSchema: Object.fromEntries(
+                forms.map((name) => [name, resourcesForm(name)])
+              ),
+            },
+          },
+        ],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useProviders>);
+      renderOverview('my-ns', 'my-test-db', {
+        instance: {
+          ...mockInstance,
+          spec: {
+            providerRef: { name: 'test-provider' },
+            ...(topology && { topology: { type: topology } }),
+            components: { engine: { replicas: 3, version: '8.0' } },
+          },
+        },
+      });
+    };
+    const editButton = () => screen.queryByTestId('resources-edit-button');
+    const BOTH = ['cluster', 'replication'];
+
+    it('shows the settings but does not edit them when the provider has several', () => {
+      renderWith(BOTH, BOTH);
+
+      expect(screen.getByTestId('unknown-topology-alert')).toHaveTextContent(
+        'its provider has several: cluster, replication.'
+      );
+      expect(screen.getByText('Nodes')).toBeInTheDocument();
+      expect(editButton()).not.toBeInTheDocument();
+    });
+
+    it('counts a topology that has no form', () => {
+      renderWith(BOTH, ['cluster']);
+
+      expect(editButton()).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { name: 'the provider has only one', topologies: ['cluster'] },
+      {
+        name: 'the instance names its own',
+        topologies: BOTH,
+        topology: 'replication',
+      },
+    ])('edits as usual when $name', ({ topologies, topology }) => {
+      renderWith(topologies, topologies, { topology });
+
+      expect(editButton()).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('unknown-topology-alert')
+      ).not.toBeInTheDocument();
+    });
+
+    it("edits with the form of the provider's default and leaves the topology unset", async () => {
+      const sentSpecs: unknown[] = [];
+      const originalAdapter = api.defaults.adapter;
+      api.defaults.adapter = async (config) => {
+        if (config.method === 'put') {
+          sentSpecs.push(JSON.parse(config.data).spec);
+        }
+        return {
+          data: { items: [] },
+          status: 200,
+          statusText: '',
+          headers: new AxiosHeaders(),
+          config,
+        };
+      };
+      try {
+        renderWith(BOTH, BOTH, { defaultTopology: 'replication' });
+
+        expect(
+          screen.queryByTestId('unknown-topology-alert')
+        ).not.toBeInTheDocument();
+        expect(screen.getByText('Version of replication')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('resources-edit-button'));
+        fireEvent.change(await screen.findByRole('spinbutton'), {
+          target: { value: '5' },
+        });
+        const save = screen.getByRole('button', { name: 'Save' });
+        await waitFor(() => expect(save).toBeEnabled());
+        fireEvent.click(save);
+
+        await waitFor(() =>
+          expect(sentSpecs).toEqual([
+            {
+              providerRef: { name: 'test-provider' },
+              components: { engine: { replicas: 5, version: '8.0' } },
+            },
+          ])
+        );
+      } finally {
+        api.defaults.adapter = originalAdapter;
+      }
+    });
+
+    it.each([
+      { name: 'the default', options: { defaultTopology: 'replication' } },
+      { name: 'its own topology', options: { topology: 'replication' } },
+    ])(
+      "says why there are no settings when $name has no form, without another topology's",
+      ({ options }) => {
+        renderWith(BOTH, ['cluster'], options);
+
+        expect(screen.getByTestId('no-settings-form-alert')).toHaveTextContent(
+          'no settings form for the replication topology'
+        );
+        expect(screen.queryByText('Nodes')).not.toBeInTheDocument();
+        expect(editButton()).not.toBeInTheDocument();
+      }
+    );
   });
 });

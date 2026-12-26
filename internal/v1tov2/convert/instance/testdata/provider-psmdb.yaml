@@ -1,0 +1,625 @@
+# The Provider of provider-percona-server-mongodb, as its chart renders it from
+# charts/provider-percona-server-mongodb/generated/provider-spec.yaml, without the UI schemas.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Provider
+metadata:
+  name: percona-server-mongodb
+spec:
+  componentTypes:
+    backup:
+      defaultVersion: 2.15.0
+      versions:
+        - image: percona/percona-backup-mongodb:2.12.0
+          version: 2.12.0
+        - image: percona/percona-backup-mongodb:2.15.0
+          version: 2.15.0
+    mongod:
+      defaultVersion: 8.0.32-14
+      kind: mongodb
+      versions:
+        - image: percona/percona-server-mongodb:6.0.19-16-multi
+          version: 6.0.19-16
+        - image: percona/percona-server-mongodb:6.0.21-18
+          version: 6.0.21-18
+        - image: percona/percona-server-mongodb:6.0.25-20
+          version: 6.0.25-20
+        - image: percona/percona-server-mongodb:6.0.27-21
+          version: 6.0.27-21
+        - image: percona/percona-server-mongodb:6.0.29-23
+          version: 6.0.29-23
+        - image: percona/percona-server-mongodb:7.0.18-11
+          version: 7.0.18-11
+        - image: percona/percona-server-mongodb:7.0.24-13
+          version: 7.0.24-13
+        - image: percona/percona-server-mongodb:7.0.28-15
+          version: 7.0.28-15
+        - image: percona/percona-server-mongodb:7.0.30-16
+          version: 7.0.30-16
+        - image: percona/percona-server-mongodb:7.0.37-20
+          version: 7.0.37-20
+        - image: percona/percona-server-mongodb:7.0.43-23
+          version: 7.0.43-23
+        - image: percona/percona-server-mongodb:8.0.4-1-multi
+          version: 8.0.4-1
+        - image: percona/percona-server-mongodb:8.0.8-3
+          version: 8.0.8-3
+        - image: percona/percona-server-mongodb:8.0.12-4
+          version: 8.0.12-4
+        - image: percona/percona-server-mongodb:8.0.17-6
+          version: 8.0.17-6
+        - image: percona/percona-server-mongodb:8.0.19-7
+          version: 8.0.19-7
+        - image: percona/percona-server-mongodb:8.0.26-11
+          version: 8.0.26-11
+        - image: percona/percona-server-mongodb:8.0.32-14
+          version: 8.0.32-14
+    mongodbExporter:
+      defaultVersion: 0.53.0
+      versions:
+        - image: percona/mongodb_exporter:0.53.0
+          version: 0.53.0
+  components:
+    backupAgent:
+      parametersSchema:
+        openAPIV3Schema:
+          description: |-
+            BackupParameters defines structured parameters for backup agents. These
+            are advanced PBM settings for this Instance's PBM deployment
+            (spec.components.backupAgent.parameters): they take effect for every
+            backup or restore this Instance runs, unlike the per-schedule/per-run parameters on
+            Backup/Restore CRs and InstanceBackupSchedule entries (see the
+            percona-backup-mongodb BackupClass).
+          properties:
+            backupOplogSpanMin:
+              description: |-
+                BackupOplogSpanMin sets, in minutes, the interval at which PBM slices
+                the oplog while a logical backup is running (PBM's
+                `backup.oplogSpanMin` setting). This is distinct from the
+                per-storage PITR oplog span (storages[].pitr.parameters.oplogSpanMin,
+                PBM's `pitr.oplogSpanMin`): when unset, PBM falls back to the
+                effective PITR span (or its own 10-minute default when PITR is not
+                configured either), so setting PITR's span without this one also
+                affects the backup slicer. Only takes effect for logical backups.
+              minimum: 0
+              type: number
+            numParallelCollections:
+              description: |-
+                NumParallelCollections sets how many collections PBM backs up
+                concurrently (PBM's `backup.numParallelCollections` setting).
+                Unset uses PBM's default, half the backup-agent's visible CPU count
+                (minimum 1). Only takes effect for logical backups (Backup type
+                "logical"/"incremental"); PBM ignores it for "physical" and
+                "external" backups, which do not dump collections individually.
+              format: int32
+              minimum: 1
+              type: integer
+            priority:
+              additionalProperties:
+                type: number
+              description: |-
+                Priority maps a replica set member's host:port (or "*" for any member)
+                to a priority score PBM uses to pick which node runs a logical backup
+                (PBM's `backup.priority` setting). Higher values are
+                preferred; a value of 0 excludes a node from being selected. Unset
+                uses PBM's default selection (secondaries preferred over the
+                primary).
+              type: object
+            restoreBatchSize:
+              description: |-
+                RestoreBatchSize sets the batch size (number of documents) PBM
+                inserts at a time during a logical restore (PBM's
+                `restore.batchSize` setting). Unset uses PBM's default. Only
+                takes effect when restoring from a logical backup.
+              format: int32
+              minimum: 1
+              type: integer
+            restoreDownloadChunkMb:
+              description: |-
+                RestoreDownloadChunkMB sets, in MiB, the chunk size PBM downloads at a
+                time while restoring (PBM's `restore.downloadChunkMb`
+                setting). Unset uses PBM's default.
+              format: int32
+              minimum: 1
+              type: integer
+            restoreMaxDownloadBufferMb:
+              description: |-
+                RestoreMaxDownloadBufferMB caps, in MiB, the in-memory download
+                buffer PBM uses while restoring (PBM's
+                `restore.maxDownloadBufferMb` setting). Unset uses PBM's
+                default.
+              format: int32
+              minimum: 1
+              type: integer
+            restoreNumDownloadWorkers:
+              description: |-
+                RestoreNumDownloadWorkers sets how many parallel workers download
+                backup data during a restore (PBM's `restore.numDownloadWorkers`
+                setting). Unset uses PBM's default.
+              format: int32
+              minimum: 1
+              type: integer
+            restoreNumInsertionWorkers:
+              description: |-
+                RestoreNumInsertionWorkers sets how many parallel workers insert
+                documents during a logical restore (PBM's
+                `restore.numInsertionWorkers` setting). Unset uses PBM's
+                default. Only takes effect when restoring from a logical backup.
+              format: int32
+              minimum: 1
+              type: integer
+            restoreNumParallelCollections:
+              description: |-
+                RestoreNumParallelCollections sets how many collections PBM restores
+                concurrently (PBM's `restore.numParallelCollections` setting).
+                Unset uses PBM's default, half the backup-agent's visible CPU count
+                (minimum 1). Only takes effect when restoring from a logical backup;
+                PBM ignores it when restoring a physical backup.
+              format: int32
+              minimum: 1
+              type: integer
+          type: object
+      type: backup
+    configServer:
+      parametersSchema:
+        openAPIV3Schema:
+          description: MongodParameters defines structured parameters for mongod components.
+          properties:
+            configuration:
+              description: |-
+                Configuration is the mongod configuration file content (YAML).
+                `configuration` is the conventional property name for the engine
+                configuration file inside a component's parameters (mirrors the
+                upstream Percona `configuration` field).
+              type: string
+          type: object
+      type: mongod
+    engine:
+      parametersSchema:
+        openAPIV3Schema:
+          description: MongodParameters defines structured parameters for mongod components.
+          properties:
+            configuration:
+              description: |-
+                Configuration is the mongod configuration file content (YAML).
+                `configuration` is the conventional property name for the engine
+                configuration file inside a component's parameters (mirrors the
+                upstream Percona `configuration` field).
+              type: string
+          type: object
+      type: mongod
+    hidden:
+      type: mongod
+    proxy:
+      parametersSchema:
+        openAPIV3Schema:
+          description: MongosParameters defines structured parameters for mongos (proxy) components.
+          properties:
+            configuration:
+              description: |-
+                Configuration is the mongos configuration file content (YAML).
+                `configuration` is the conventional property name for the engine
+                configuration file inside a component's parameters (mirrors the
+                upstream Percona `configuration` field).
+              type: string
+          type: object
+      type: mongod
+  defaultVersion: 8.0.32
+  monitoring:
+    componentTypes:
+      mongod:
+        connection: Supported
+        metrics: Exporter
+    integrations:
+      pmm:
+        agentVersions: '>=3.0.0 <4.0.0'
+        authModes:
+          - ServiceAccountToken
+        destinationParametersSchema:
+          openAPIV3Schema:
+            additionalProperties: false
+            properties:
+              url:
+                description: PMM Server URL, for example https://pmm.example.com, without user information.
+                pattern: ^https?://[^/?#@]+/?$
+                type: string
+            required:
+              - url
+            type: object
+        instanceParametersSchema:
+          openAPIV3Schema:
+            additionalProperties: false
+            properties:
+              resources:
+                additionalProperties: false
+                description: Resource requirements of the pmm-client container.
+                properties:
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                        - type: integer
+                        - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                        - type: integer
+                        - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    type: object
+                type: object
+            type: object
+  parametersSchema:
+    openAPIV3Schema:
+      description: |-
+        Parameters defines instance-wide structured parameters that apply to the
+        entire cluster (Instance.spec.parameters).
+      properties:
+        storageScaling:
+          description: StorageScaling configures PVC resize behavior.
+          properties:
+            enableVolumeShrink:
+              default: false
+              description: |-
+                EnableVolumeShrink permits decreasing PVC requests. The operator
+                replaces and resynchronizes each volume one member at a time.
+              type: boolean
+            maxDiskUsagePercent:
+              description: |-
+                MaxDiskUsagePercent caps how full a source volume may be before the
+                operator rejects a shrink operation. Defaults to 80.
+              maximum: 99
+              minimum: 1
+              type: integer
+          type: object
+        tls:
+          description: |-
+            TLS configures encryption in transit, between clients and the instance
+            and between its members.
+          properties:
+            additionalNames:
+              description: |-
+                AdditionalNames are DNS names the certificates would be valid for
+                besides the instance's in-cluster names, such as an external name
+                clients connect to. Not supported yet: the Percona Operator for
+                MongoDB can't add names to the certificates it requests
+                (https://perconadev.atlassian.net/browse/K8SPSMDB-1228), so it is
+                rejected. Meanwhile, issue a certificate with the names and set
+                certificateSecretName.
+              items:
+                type: string
+              type: array
+            certificateSecretName:
+              description: |-
+                CertificateSecretName names a Secret in the instance namespace with
+                the certificate clients connect to: tls.crt, tls.key and ca.crt. Its
+                subject alternative names must cover the instance's service and pod
+                names.
+              type: string
+            internalCertificateSecretName:
+              description: |-
+                InternalCertificateSecretName names a Secret in the instance
+                namespace with the certificate members authenticate each other with,
+                in the same format. Defaults to the certificate secret.
+              type: string
+            issuer:
+              description: |-
+                Issuer is the cert-manager issuer that signs the instance's
+                certificates, instead of a self-signed CA created for the instance.
+                The issuer must write its CA certificate to ca.crt, as the CA and
+                Vault issuers do.
+              properties:
+                group:
+                  default: cert-manager.io
+                  description: |-
+                    Group is the API group of an external issuer, such as
+                    awspca.cert-manager.io.
+                  type: string
+                kind:
+                  default: Issuer
+                  description: |-
+                    Kind of the issuer: Issuer or ClusterIssuer, or the kind of an
+                    external issuer of group, such as AWSPCAClusterIssuer.
+                  type: string
+                name:
+                  description: Name of the issuer.
+                  type: string
+              type: object
+            mode:
+              default: preferTLS
+              description: Mode controls which connections must use TLS.
+              type: string
+          type: object
+        vpa:
+          description: |-
+            VPA configures the operator's use of recommendations from externally
+            managed VerticalPodAutoscaler objects.
+          properties:
+            controlledValues:
+              default: RequestsOnly
+              description: |-
+                ControlledValues selects whether recommendations change requests only,
+                or requests and the corresponding limits.
+              enum:
+                - RequestsOnly
+                - RequestsAndLimits
+              type: string
+            enabled:
+              description: Enabled activates VPA recommendation reading.
+              type: boolean
+            inPlaceResize:
+              description: |-
+                InPlaceResize applies VPA recommendations without recreating pods when
+                Kubernetes and the PSMDB operator can resize the running containers.
+              type: boolean
+            maxAllowed:
+              additionalProperties:
+                type: string
+              description: MaxAllowed sets cluster-wide recommendation ceilings.
+              type: object
+            minAllowed:
+              additionalProperties:
+                type: string
+              description: MinAllowed sets cluster-wide recommendation floors.
+              type: object
+            stabilizationWindow:
+              description: |-
+                StabilizationWindow is the minimum interval between applied
+                recommendations. Defaults to 5m.
+              type: string
+            updateMode:
+              default: "Off"
+              description: |-
+                UpdateMode records recommendations without changing pods (Off), or
+                applies them through the operator's SmartUpdate strategy (Auto).
+              enum:
+                - "Off"
+                - Auto
+              type: string
+          type: object
+      type: object
+  release:
+    version: 0.7.0
+  secrets:
+    user:
+      parametersSchema:
+        openAPIV3Schema:
+          description: UserSecretData describes the expected data keys for creating initial users.
+          properties:
+            MONGODB_BACKUP_PASSWORD:
+              type: string
+            MONGODB_BACKUP_USER:
+              type: string
+            MONGODB_CLUSTER_ADMIN_PASSWORD:
+              type: string
+            MONGODB_CLUSTER_ADMIN_USER:
+              type: string
+            MONGODB_CLUSTER_MONITOR_PASSWORD:
+              type: string
+            MONGODB_CLUSTER_MONITOR_USER:
+              type: string
+            MONGODB_DATABASE_ADMIN_PASSWORD:
+              type: string
+            MONGODB_DATABASE_ADMIN_USER:
+              type: string
+            MONGODB_USER_ADMIN_PASSWORD:
+              type: string
+            MONGODB_USER_ADMIN_USER:
+              type: string
+            PMM_SERVER_TOKEN:
+              type: string
+          type: object
+  topologies:
+    replicaSet:
+      components:
+        backupAgent:
+          optional: true
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                resources: {}
+        engine:
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                image: {}
+                replicas:
+                  minimum: 1
+                resources: {}
+                schedulingPolicy:
+                  properties:
+                    affinity: {}
+                    topologySpreadConstraints: {}
+                service: {}
+                storage: {}
+                version: {}
+              required:
+                - storage
+        hidden:
+          optional: true
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                replicas:
+                  minimum: 2
+                  multipleOf: 2
+                resources: {}
+                schedulingPolicy:
+                  properties:
+                    affinity: {}
+                    topologySpreadConstraints: {}
+                storage: {}
+    sharded:
+      components:
+        backupAgent:
+          optional: true
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                resources: {}
+        configServer:
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                replicas:
+                  minimum: 1
+                resources: {}
+                schedulingPolicy:
+                  properties:
+                    affinity: {}
+                    topologySpreadConstraints: {}
+                storage: {}
+              required:
+                - storage
+        engine:
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                image: {}
+                replicas:
+                  minimum: 1
+                resources: {}
+                schedulingPolicy:
+                  properties:
+                    affinity: {}
+                    topologySpreadConstraints: {}
+                storage: {}
+                version: {}
+              required:
+                - storage
+        proxy:
+          supportedFields:
+            openAPIV3Schema:
+              properties:
+                replicas:
+                  minimum: 1
+                resources: {}
+                schedulingPolicy:
+                  properties:
+                    affinity: {}
+                    topologySpreadConstraints: {}
+                service: {}
+      parametersSchema:
+        openAPIV3Schema:
+          description: |-
+            ShardedTopologyParameters defines structured parameters for the sharded
+            cluster topology.
+          properties:
+            numShards:
+              default: 2
+              description: NumShards specifies the initial number of shards.
+              format: int32
+              minimum: 1
+              type: integer
+          type: object
+  versions:
+    - components:
+        backupAgent: 2.15.0
+        configServer: 8.0.32-14
+        engine: 8.0.32-14
+        proxy: 8.0.32-14
+      name: 8.0.32
+    - components:
+        backupAgent: 2.15.0
+        configServer: 8.0.26-11
+        engine: 8.0.26-11
+        proxy: 8.0.26-11
+      name: 8.0.26
+    - components:
+        backupAgent: 2.15.0
+        configServer: 8.0.19-7
+        engine: 8.0.19-7
+        proxy: 8.0.19-7
+      name: 8.0.19
+    - components:
+        backupAgent: 2.15.0
+        configServer: 8.0.17-6
+        engine: 8.0.17-6
+        proxy: 8.0.17-6
+      name: 8.0.17
+    - components:
+        backupAgent: 2.12.0
+        configServer: 8.0.12-4
+        engine: 8.0.12-4
+        proxy: 8.0.12-4
+      name: 8.0.12
+    - components:
+        backupAgent: 2.12.0
+        configServer: 8.0.8-3
+        engine: 8.0.8-3
+        proxy: 8.0.8-3
+      name: 8.0.8
+    - components:
+        backupAgent: 2.12.0
+        configServer: 8.0.4-1
+        engine: 8.0.4-1
+        proxy: 8.0.4-1
+      name: 8.0.4
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.43-23
+        engine: 7.0.43-23
+        proxy: 7.0.43-23
+      name: 7.0.43
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.37-20
+        engine: 7.0.37-20
+        proxy: 7.0.37-20
+      name: 7.0.37
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.30-16
+        engine: 7.0.30-16
+        proxy: 7.0.30-16
+      name: 7.0.30
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.28-15
+        engine: 7.0.28-15
+        proxy: 7.0.28-15
+      name: 7.0.28
+    - components:
+        backupAgent: 2.15.0
+        configServer: 7.0.24-13
+        engine: 7.0.24-13
+        proxy: 7.0.24-13
+      name: 7.0.24
+    - components:
+        backupAgent: 2.12.0
+        configServer: 7.0.18-11
+        engine: 7.0.18-11
+        proxy: 7.0.18-11
+      name: 7.0.18
+    - components:
+        backupAgent: 2.15.0
+        configServer: 6.0.29-23
+        engine: 6.0.29-23
+        proxy: 6.0.29-23
+      name: 6.0.29
+    - components:
+        backupAgent: 2.15.0
+        configServer: 6.0.27-21
+        engine: 6.0.27-21
+        proxy: 6.0.27-21
+      name: 6.0.27
+    - components:
+        backupAgent: 2.15.0
+        configServer: 6.0.25-20
+        engine: 6.0.25-20
+        proxy: 6.0.25-20
+      name: 6.0.25
+    - components:
+        backupAgent: 2.12.0
+        configServer: 6.0.21-18
+        engine: 6.0.21-18
+        proxy: 6.0.21-18
+      name: 6.0.21
+    - components:
+        backupAgent: 2.12.0
+        configServer: 6.0.19-16
+        engine: 6.0.19-16
+        proxy: 6.0.19-16
+      name: 6.0.19

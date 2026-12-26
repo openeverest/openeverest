@@ -1,0 +1,129 @@
+// Copyright (C) 2026 The OpenEverest Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { FormMode } from 'components/ui-generator/ui-generator.types';
+import type { Instance } from 'shared-types/api.types';
+import { TestWrapper } from 'utils/test';
+import { ScheduleModalContext } from '../backups.context';
+import { BackupsList } from './backups-list';
+import { Messages } from './backups-list.messages';
+
+const { updateInstance } = vi.hoisted(() => ({ updateInstance: vi.fn() }));
+
+vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
+  useUpdateDbInstanceWithConflictRetry: () => ({ mutate: updateInstance }),
+}));
+vi.mock('hooks/api/backups/useBackups.ts', () => {
+  const backups = {
+    data: [
+      {
+        metadata: { name: 'last-on-s1' },
+        spec: { storageRef: { name: 's1' } },
+        status: { state: 'Succeeded' },
+      },
+    ],
+  };
+  const deleteBackup = {
+    mutate: (_params: unknown, options: { onSuccess: () => void }) =>
+      options.onSuccess(),
+    isPending: false,
+  };
+  return {
+    getBackupListQueryKey: () => ['backups'],
+    useBackupsList: () => backups,
+    useDeleteBackup: () => deleteBackup,
+  };
+});
+vi.mock('hooks/api/self-access-reviews', () => {
+  const reviews = [{ isAllowed: true }];
+  return { useOperationReviews: () => reviews };
+});
+vi.mock('hooks/api/restores/useCanRestore', () => ({
+  useCanRestore: () => false,
+}));
+vi.mock('hooks/api/restores/useCanCreateClusterFromBackup', () => ({
+  useCanCreateClusterFromBackup: () => false,
+}));
+vi.mock('./table-header', () => ({ default: () => null }));
+vi.mock('modals', () => ({ RestoreDbModal: () => null }));
+
+type BackupSpec = NonNullable<NonNullable<Instance['spec']>['backup']>;
+
+const backupSpec: BackupSpec = {
+  enabled: true,
+  classRef: { name: 'psmdb-managed' },
+  storages: [{ storageRef: { name: 's1' } }],
+};
+
+// Returns spec.backup as written to the Instance.
+const deleteLastBackup = async (backup: BackupSpec) => {
+  render(
+    <TestWrapper>
+      <QueryClientProvider client={new QueryClient()}>
+        <ScheduleModalContext.Provider
+          value={{
+            instance: {
+              metadata: { name: 'orders', namespace: 'dev' },
+              spec: {
+                providerRef: { name: 'percona-server-mongodb' },
+                backup,
+              },
+            },
+            mode: FormMode.New,
+            setMode: vi.fn(),
+            openScheduleModal: false,
+            setOpenScheduleModal: vi.fn(),
+            selectedScheduleName: '',
+            setSelectedScheduleName: vi.fn(),
+            openOnDemandModal: false,
+            setOpenOnDemandModal: vi.fn(),
+          }}
+        >
+          <BackupsList />
+        </ScheduleModalContext.Provider>
+      </QueryClientProvider>
+    </TestWrapper>
+  );
+  fireEvent.click(screen.getByTestId('row-actions-menu-button'));
+  fireEvent.click(screen.getByText('Delete'));
+  const confirm = await screen.findByText(Messages.deleteDialog.confirmButton, {
+    selector: '[role=dialog] button',
+  });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  await waitFor(() => expect(updateInstance).toHaveBeenCalled());
+  return updateInstance.mock.lastCall?.[0].spec.backup;
+};
+
+describe('BackupsList: deleting the last backup of a storage', () => {
+  beforeEach(() => updateInstance.mockClear());
+
+  it('keeps the volume snapshot settings when no storage is left', async () => {
+    const volumeSnapshot = {
+      schedules: [{ name: 'hourly', cron: '0 * * * *', enabled: true }],
+    };
+
+    expect(await deleteLastBackup({ ...backupSpec, volumeSnapshot })).toEqual({
+      ...backupSpec,
+      volumeSnapshot,
+      storages: [],
+    });
+  });
+
+  it('drops the backup settings when nothing else is configured', async () => {
+    expect(await deleteLastBackup(backupSpec)).toBeUndefined();
+  });
+});

@@ -349,6 +349,24 @@ func (e ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Val
 	}
 }
 
+// Defines values for ClusterInstancePresetSpecComponentsStorageType.
+const (
+	ClusterInstancePresetSpecComponentsStorageTypeEphemeral  ClusterInstancePresetSpecComponentsStorageType = "Ephemeral"
+	ClusterInstancePresetSpecComponentsStorageTypePersistent ClusterInstancePresetSpecComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecComponentsStorageType enum.
+func (e ClusterInstancePresetSpecComponentsStorageType) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecComponentsStorageTypeEphemeral:
+		return true
+	case ClusterInstancePresetSpecComponentsStorageTypePersistent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget.
 const (
 	ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget = "date"
@@ -616,6 +634,24 @@ func (e InstanceSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
 	}
 }
 
+// Defines values for InstanceSpecComponentsStorageType.
+const (
+	InstanceSpecComponentsStorageTypeEphemeral  InstanceSpecComponentsStorageType = "Ephemeral"
+	InstanceSpecComponentsStorageTypePersistent InstanceSpecComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecComponentsStorageType enum.
+func (e InstanceSpecComponentsStorageType) Valid() bool {
+	switch e {
+	case InstanceSpecComponentsStorageTypeEphemeral:
+		return true
+	case InstanceSpecComponentsStorageTypePersistent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceSpecDataSourcePointInTimeRecoveryTarget.
 const (
 	InstanceSpecDataSourcePointInTimeRecoveryTargetDate   InstanceSpecDataSourcePointInTimeRecoveryTarget = "date"
@@ -772,6 +808,24 @@ func (e InstanceStatusBackupStoragesPitrState) Valid() bool {
 	case InstanceStatusBackupStoragesPitrStateAvailable:
 		return true
 	case InstanceStatusBackupStoragesPitrStateUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceStatusComponentsStorageType.
+const (
+	InstanceStatusComponentsStorageTypeEphemeral  InstanceStatusComponentsStorageType = "Ephemeral"
+	InstanceStatusComponentsStorageTypePersistent InstanceStatusComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStatusComponentsStorageType enum.
+func (e InstanceStatusComponentsStorageType) Valid() bool {
+	switch e {
+	case InstanceStatusComponentsStorageTypeEphemeral:
+		return true
+	case InstanceStatusComponentsStorageTypePersistent:
 		return true
 	default:
 		return false
@@ -946,6 +1000,24 @@ func (e InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bo
 	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
 		return true
 	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePresetSpecComponentsStorageType.
+const (
+	InstancePresetSpecComponentsStorageTypeEphemeral  InstancePresetSpecComponentsStorageType = "Ephemeral"
+	InstancePresetSpecComponentsStorageTypePersistent InstancePresetSpecComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecComponentsStorageType enum.
+func (e InstancePresetSpecComponentsStorageType) Valid() bool {
+	switch e {
+	case InstancePresetSpecComponentsStorageTypeEphemeral:
+		return true
+	case InstancePresetSpecComponentsStorageTypePersistent:
 		return true
 	default:
 		return false
@@ -1279,6 +1351,42 @@ func (e PluginSpecAccessDelegatedPermissionsVerb) Valid() bool {
 	case PluginSpecAccessDelegatedPermissionsVerbUpdate:
 		return true
 	case PluginSpecAccessDelegatedPermissionsVerbUse:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginSpecAccessWorkloadPermissionsVerb.
+const (
+	PluginSpecAccessWorkloadPermissionsVerbCreate           PluginSpecAccessWorkloadPermissionsVerb = "create"
+	PluginSpecAccessWorkloadPermissionsVerbCreateFromPreset PluginSpecAccessWorkloadPermissionsVerb = "create-from-preset"
+	PluginSpecAccessWorkloadPermissionsVerbDelete           PluginSpecAccessWorkloadPermissionsVerb = "delete"
+	PluginSpecAccessWorkloadPermissionsVerbRead             PluginSpecAccessWorkloadPermissionsVerb = "read"
+	PluginSpecAccessWorkloadPermissionsVerbReadConnection   PluginSpecAccessWorkloadPermissionsVerb = "read-connection"
+	PluginSpecAccessWorkloadPermissionsVerbReadEvents       PluginSpecAccessWorkloadPermissionsVerb = "read-events"
+	PluginSpecAccessWorkloadPermissionsVerbUpdate           PluginSpecAccessWorkloadPermissionsVerb = "update"
+	PluginSpecAccessWorkloadPermissionsVerbUse              PluginSpecAccessWorkloadPermissionsVerb = "use"
+)
+
+// Valid indicates whether the value is a known member of the PluginSpecAccessWorkloadPermissionsVerb enum.
+func (e PluginSpecAccessWorkloadPermissionsVerb) Valid() bool {
+	switch e {
+	case PluginSpecAccessWorkloadPermissionsVerbCreate:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbCreateFromPreset:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbDelete:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbRead:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbReadConnection:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbReadEvents:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbUpdate:
+		return true
+	case PluginSpecAccessWorkloadPermissionsVerbUse:
 		return true
 	default:
 		return false
@@ -2619,7 +2727,8 @@ type ClusterInstancePreset struct {
 			// Replicas Replicas specifies the number of replicas for this component.
 			Replicas *int32 `json:"replicas,omitempty"`
 
-			// Resources Resources requirements for this component.
+			// Resources Resources requirements for this component. The group is replaced as
+			// a whole. Unset or {}, the component runs without requests or limits.
 			Resources *struct {
 				// Claims Claims lists the names of resources, defined in spec.resourceClaims,
 				// that are used by this container.
@@ -2653,13 +2762,16 @@ type ClusterInstancePreset struct {
 
 			// SchedulingPolicy SchedulingPolicy controls where this component's pods run: node
 			// selection, pod co-location, anti-affinity, tolerations and topology
-			// spread.
+			// spread. A set policy replaces the provider's default placement as a
+			// whole: setting only a nodeSelector drops the default anti-affinity.
+			// Unset, the provider's documented default placement applies; {} sets
+			// no constraints.
 			SchedulingPolicy *struct {
 				// Affinity Affinity constrains node selection, pod co-location and pod
 				// anti-affinity (spreading pods across nodes, zones or other topology
 				// domains for high availability).
-				// When omitted, the provider applies its default, which may require each
-				// replica on its own node; an empty affinity ({}) sets no constraints.
+				// When omitted from a set policy, no affinity applies: the provider's
+				// default anti-affinity applies only while the whole policy is absent.
 				Affinity *struct {
 					// NodeAffinity Describes node affinity scheduling rules for the pod.
 					NodeAffinity *struct {
@@ -3203,8 +3315,8 @@ type ClusterInstancePreset struct {
 
 				// TopologySpreadConstraints TopologySpreadConstraints describe how the pods spread across topology
 				// domains. A constraint with neither labelSelector nor matchLabelKeys counts
-				// this component's pods. When omitted, the provider applies its default; an
-				// empty list sets no constraints.
+				// this component's pods. When omitted from a set policy, no constraints
+				// apply.
 				TopologySpreadConstraints *[]struct {
 					// LabelSelector LabelSelector is used to find matching pods.
 					// Pods that match this label selector are counted to determine the number of pods
@@ -3359,8 +3471,23 @@ type ClusterInstancePreset struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				Size         *ClusterInstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
-				StorageClass *string                                             `json:"storageClass,omitempty"`
+				// Size Size is the capacity the volume is guaranteed, never a cap. It is
+				// required and greater than 0 when type is Persistent, as no default
+				// suits every workload, and refused when type is Ephemeral.
+				Size *ClusterInstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
+
+				// StorageClass StorageClass names the StorageClass of the volume. It is refused when
+				// type is Ephemeral.
+				StorageClass *string `json:"storageClass,omitempty"`
+
+				// Type Type says how long the component's data lives. Persistent data
+				// outlives its pods, on a volume of size. Ephemeral data lives only as
+				// long as the pod, for example in an emptyDir or in memory, and is lost
+				// when a pod is rescheduled. Ephemeral is accepted only where the
+				// provider declares it for the component and topology. A change of
+				// type is refused unless the provider supports it: the type the
+				// component runs is recorded in status.components[].storage.type.
+				Type *ClusterInstancePresetSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -3567,7 +3694,11 @@ type ClusterInstancePreset struct {
 
 			// Type Type is the topology name (e.g., "sharded", "replicaset").
 			// The available topologies are defined by the provider.
-			// If omitted, the provider's default topology is used.
+			// If omitted, the topology recorded in status.topology.type is used, and
+			// before one is recorded the Provider's spec.defaultTopology.
+			//
+			// provider-runtime refuses a change to another topology unless the
+			// provider supports it, and no provider supports one yet.
 			Type *string `json:"type,omitempty"`
 		} `json:"topology,omitempty"`
 
@@ -3658,10 +3789,21 @@ type ClusterInstancePresetSpecComponentsStorageSize0 = int
 // ClusterInstancePresetSpecComponentsStorageSize1 defines model for ClusterInstancePreset.Spec.Components.Storage.Size.1.
 type ClusterInstancePresetSpecComponentsStorageSize1 = string
 
-// ClusterInstancePreset_Spec_Components_Storage_Size defines model for ClusterInstancePreset.Spec.Components.Storage.Size.
+// ClusterInstancePreset_Spec_Components_Storage_Size Size is the capacity the volume is guaranteed, never a cap. It is
+// required and greater than 0 when type is Persistent, as no default
+// suits every workload, and refused when type is Ephemeral.
 type ClusterInstancePreset_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
+
+// ClusterInstancePresetSpecComponentsStorageType Type says how long the component's data lives. Persistent data
+// outlives its pods, on a volume of size. Ephemeral data lives only as
+// long as the pod, for example in an emptyDir or in memory, and is lost
+// when a pod is rescheduled. Ephemeral is accepted only where the
+// provider declares it for the component and topology. A change of
+// type is refused unless the provider supports it: the type the
+// component runs is recorded in status.components[].storage.type.
+type ClusterInstancePresetSpecComponentsStorageType string
 
 // ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
 // deliberately closed: date and latest are the only recovery targets that
@@ -4075,7 +4217,8 @@ type Instance struct {
 			// Replicas Replicas specifies the number of replicas for this component.
 			Replicas *int32 `json:"replicas,omitempty"`
 
-			// Resources Resources requirements for this component.
+			// Resources Resources requirements for this component. The group is replaced as
+			// a whole. Unset or {}, the component runs without requests or limits.
 			Resources *struct {
 				// Claims Claims lists the names of resources, defined in spec.resourceClaims,
 				// that are used by this container.
@@ -4109,13 +4252,16 @@ type Instance struct {
 
 			// SchedulingPolicy SchedulingPolicy controls where this component's pods run: node
 			// selection, pod co-location, anti-affinity, tolerations and topology
-			// spread.
+			// spread. A set policy replaces the provider's default placement as a
+			// whole: setting only a nodeSelector drops the default anti-affinity.
+			// Unset, the provider's documented default placement applies; {} sets
+			// no constraints.
 			SchedulingPolicy *struct {
 				// Affinity Affinity constrains node selection, pod co-location and pod
 				// anti-affinity (spreading pods across nodes, zones or other topology
 				// domains for high availability).
-				// When omitted, the provider applies its default, which may require each
-				// replica on its own node; an empty affinity ({}) sets no constraints.
+				// When omitted from a set policy, no affinity applies: the provider's
+				// default anti-affinity applies only while the whole policy is absent.
 				Affinity *struct {
 					// NodeAffinity Describes node affinity scheduling rules for the pod.
 					NodeAffinity *struct {
@@ -4659,8 +4805,8 @@ type Instance struct {
 
 				// TopologySpreadConstraints TopologySpreadConstraints describe how the pods spread across topology
 				// domains. A constraint with neither labelSelector nor matchLabelKeys counts
-				// this component's pods. When omitted, the provider applies its default; an
-				// empty list sets no constraints.
+				// this component's pods. When omitted from a set policy, no constraints
+				// apply.
 				TopologySpreadConstraints *[]struct {
 					// LabelSelector LabelSelector is used to find matching pods.
 					// Pods that match this label selector are counted to determine the number of pods
@@ -4815,8 +4961,23 @@ type Instance struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				Size         *Instance_Spec_Components_Storage_Size `json:"size,omitempty"`
-				StorageClass *string                                `json:"storageClass,omitempty"`
+				// Size Size is the capacity the volume is guaranteed, never a cap. It is
+				// required and greater than 0 when type is Persistent, as no default
+				// suits every workload, and refused when type is Ephemeral.
+				Size *Instance_Spec_Components_Storage_Size `json:"size,omitempty"`
+
+				// StorageClass StorageClass names the StorageClass of the volume. It is refused when
+				// type is Ephemeral.
+				StorageClass *string `json:"storageClass,omitempty"`
+
+				// Type Type says how long the component's data lives. Persistent data
+				// outlives its pods, on a volume of size. Ephemeral data lives only as
+				// long as the pod, for example in an emptyDir or in memory, and is lost
+				// when a pod is rescheduled. Ephemeral is accepted only where the
+				// provider declares it for the component and topology. A change of
+				// type is refused unless the provider supports it: the type the
+				// component runs is recorded in status.components[].storage.type.
+				Type *InstanceSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -5023,7 +5184,11 @@ type Instance struct {
 
 			// Type Type is the topology name (e.g., "sharded", "replicaset").
 			// The available topologies are defined by the provider.
-			// If omitted, the provider's default topology is used.
+			// If omitted, the topology recorded in status.topology.type is used, and
+			// before one is recorded the Provider's spec.defaultTopology.
+			//
+			// provider-runtime refuses a change to another topology unless the
+			// provider supports it, and no provider supports one yet.
 			Type *string `json:"type,omitempty"`
 		} `json:"topology,omitempty"`
 
@@ -5108,7 +5273,8 @@ type Instance struct {
 			} `json:"volumeSnapshot,omitempty"`
 		} `json:"backup,omitempty"`
 
-		// Components Components reports how many pods each component has and how many are Ready.
+		// Components Components reports how many pods each component has and how many are
+		// Ready, and the storage type each component runs.
 		Components *[]struct {
 			// DesiredReplicas DesiredReplicas is how many pods the component will have once the
 			// current generation has converged, as the provider reports it. It
@@ -5136,6 +5302,39 @@ type Instance struct {
 			// Selector Selector selects the component's pods in the Instance's namespace, in
 			// the form kubectl get pods -l accepts.
 			Selector *string `json:"selector,omitempty"`
+
+			// Storage Storage describes the component's storage as it is provisioned. It is
+			// absent for components without storage.
+			Storage *struct {
+				// Size Size is the size the component's volumes have, as the provider reports
+				// it: the smallest across its pods, since a resize can be partly done.
+				// It differs from spec.components[].storage.size while a resize is under
+				// way, when the volumes cannot grow to the size asked for, and when the
+				// spec has no size. Clients pre-fill a missing size from it and check
+				// that a new size does not shrink the volumes against it, not against
+				// the spec. It is absent for providers that don't report it.
+				Size *Instance_Status_Components_Storage_Size `json:"size,omitempty"`
+
+				// Type Type is the storage type the component runs. Before the provider is
+				// first handed the component's storage, the provider-runtime writes
+				// spec.components[].storage.type here, and it refuses a spec whose
+				// storage type differs from it, as no provider supports changing it
+				// yet. The record does not bind a write that gives the component
+				// another type, which the runtime records again.
+				//
+				// It is absent for a Persistent storage without a size, which only an
+				// Instance stored before the size was required has: such a storage may
+				// still take any type, and the runtime records the type once the
+				// storage has a size or is Ephemeral.
+				Type *InstanceStatusComponentsStorageType `json:"type,omitempty"`
+			} `json:"storage,omitempty"`
+
+			// Type Type is spec.components[].type as it was when the provider-runtime
+			// recorded storage.type. A write that gives the component another type
+			// may also change its storage type, so the runtime records both again
+			// before it calls the provider. It is absent when no storage type is
+			// recorded and when the spec set no type.
+			Type *string `json:"type,omitempty"`
 		} `json:"components,omitempty"`
 		Conditions *[]struct {
 			// LastTransitionTime lastTransitionTime is the last time the condition transitioned from one status to another.
@@ -5439,6 +5638,27 @@ type Instance struct {
 		// changes it. Read the conditions for everything else.
 		Phase *InstanceStatusPhase `json:"phase,omitempty"`
 
+		// Topology Topology is the topology this Instance runs. Before the provider is
+		// first called, the provider-runtime writes the topology the Instance
+		// resolves to here: spec.topology.type, or the Provider's
+		// spec.defaultTopology when it is unset. On every later reconciliation
+		// it uses this value when spec.topology.type is empty, so a Provider
+		// upgrade that changes the default topology never silently changes the
+		// topology of an existing Instance. It refuses a spec.topology.type that
+		// differs from it, as no provider supports changing the topology of an
+		// Instance yet.
+		//
+		// It is absent when no topology resolves: the Instance sets none and the
+		// Provider declares no default.
+		//
+		// GitOps tools (ArgoCD, Flux) exclude status from diff calculations by
+		// default, so this field does not cause spurious out-of-sync alerts.
+		Topology *struct {
+			// Type Type is the name of the topology, one of the Provider's
+			// spec.topologies.
+			Type *string `json:"type,omitempty"`
+		} `json:"topology,omitempty"`
+
 		// Version Version is the effective version bundle that is currently applied to this
 		// Instance. On the first reconciliation the provider-runtime writes the
 		// resolved default bundle name here and uses this value on every subsequent
@@ -5486,10 +5706,21 @@ type InstanceSpecComponentsStorageSize0 = int
 // InstanceSpecComponentsStorageSize1 defines model for Instance.Spec.Components.Storage.Size.1.
 type InstanceSpecComponentsStorageSize1 = string
 
-// Instance_Spec_Components_Storage_Size defines model for Instance.Spec.Components.Storage.Size.
+// Instance_Spec_Components_Storage_Size Size is the capacity the volume is guaranteed, never a cap. It is
+// required and greater than 0 when type is Persistent, as no default
+// suits every workload, and refused when type is Ephemeral.
 type Instance_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
+
+// InstanceSpecComponentsStorageType Type says how long the component's data lives. Persistent data
+// outlives its pods, on a volume of size. Ephemeral data lives only as
+// long as the pod, for example in an emptyDir or in memory, and is lost
+// when a pod is rescheduled. Ephemeral is accepted only where the
+// provider declares it for the component and topology. A change of
+// type is refused unless the provider supports it: the type the
+// component runs is recorded in status.components[].storage.type.
+type InstanceSpecComponentsStorageType string
 
 // InstanceSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
 // deliberately closed: date and latest are the only recovery targets that
@@ -5563,6 +5794,36 @@ type InstanceSpecMonitoringSourcesMetricsPolicy string
 
 // InstanceStatusBackupStoragesPitrState State summarises whether a trustworthy window exists.
 type InstanceStatusBackupStoragesPitrState string
+
+// InstanceStatusComponentsStorageSize0 defines model for Instance.Status.Components.Storage.Size.0.
+type InstanceStatusComponentsStorageSize0 = int
+
+// InstanceStatusComponentsStorageSize1 defines model for Instance.Status.Components.Storage.Size.1.
+type InstanceStatusComponentsStorageSize1 = string
+
+// Instance_Status_Components_Storage_Size Size is the size the component's volumes have, as the provider reports
+// it: the smallest across its pods, since a resize can be partly done.
+// It differs from spec.components[].storage.size while a resize is under
+// way, when the volumes cannot grow to the size asked for, and when the
+// spec has no size. Clients pre-fill a missing size from it and check
+// that a new size does not shrink the volumes against it, not against
+// the spec. It is absent for providers that don't report it.
+type Instance_Status_Components_Storage_Size struct {
+	union json.RawMessage
+}
+
+// InstanceStatusComponentsStorageType Type is the storage type the component runs. Before the provider is
+// first handed the component's storage, the provider-runtime writes
+// spec.components[].storage.type here, and it refuses a spec whose
+// storage type differs from it, as no provider supports changing it
+// yet. The record does not bind a write that gives the component
+// another type, which the runtime records again.
+//
+// It is absent for a Persistent storage without a size, which only an
+// Instance stored before the size was required has: such a storage may
+// still take any type, and the runtime records the type once the
+// storage has a size or is Ephemeral.
+type InstanceStatusComponentsStorageType string
 
 // InstanceStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type InstanceStatusConditionsStatus string
@@ -5843,7 +6104,8 @@ type InstancePreset struct {
 			// Replicas Replicas specifies the number of replicas for this component.
 			Replicas *int32 `json:"replicas,omitempty"`
 
-			// Resources Resources requirements for this component.
+			// Resources Resources requirements for this component. The group is replaced as
+			// a whole. Unset or {}, the component runs without requests or limits.
 			Resources *struct {
 				// Claims Claims lists the names of resources, defined in spec.resourceClaims,
 				// that are used by this container.
@@ -5877,13 +6139,16 @@ type InstancePreset struct {
 
 			// SchedulingPolicy SchedulingPolicy controls where this component's pods run: node
 			// selection, pod co-location, anti-affinity, tolerations and topology
-			// spread.
+			// spread. A set policy replaces the provider's default placement as a
+			// whole: setting only a nodeSelector drops the default anti-affinity.
+			// Unset, the provider's documented default placement applies; {} sets
+			// no constraints.
 			SchedulingPolicy *struct {
 				// Affinity Affinity constrains node selection, pod co-location and pod
 				// anti-affinity (spreading pods across nodes, zones or other topology
 				// domains for high availability).
-				// When omitted, the provider applies its default, which may require each
-				// replica on its own node; an empty affinity ({}) sets no constraints.
+				// When omitted from a set policy, no affinity applies: the provider's
+				// default anti-affinity applies only while the whole policy is absent.
 				Affinity *struct {
 					// NodeAffinity Describes node affinity scheduling rules for the pod.
 					NodeAffinity *struct {
@@ -6427,8 +6692,8 @@ type InstancePreset struct {
 
 				// TopologySpreadConstraints TopologySpreadConstraints describe how the pods spread across topology
 				// domains. A constraint with neither labelSelector nor matchLabelKeys counts
-				// this component's pods. When omitted, the provider applies its default; an
-				// empty list sets no constraints.
+				// this component's pods. When omitted from a set policy, no constraints
+				// apply.
 				TopologySpreadConstraints *[]struct {
 					// LabelSelector LabelSelector is used to find matching pods.
 					// Pods that match this label selector are counted to determine the number of pods
@@ -6583,8 +6848,23 @@ type InstancePreset struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				Size         *InstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
-				StorageClass *string                                      `json:"storageClass,omitempty"`
+				// Size Size is the capacity the volume is guaranteed, never a cap. It is
+				// required and greater than 0 when type is Persistent, as no default
+				// suits every workload, and refused when type is Ephemeral.
+				Size *InstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
+
+				// StorageClass StorageClass names the StorageClass of the volume. It is refused when
+				// type is Ephemeral.
+				StorageClass *string `json:"storageClass,omitempty"`
+
+				// Type Type says how long the component's data lives. Persistent data
+				// outlives its pods, on a volume of size. Ephemeral data lives only as
+				// long as the pod, for example in an emptyDir or in memory, and is lost
+				// when a pod is rescheduled. Ephemeral is accepted only where the
+				// provider declares it for the component and topology. A change of
+				// type is refused unless the provider supports it: the type the
+				// component runs is recorded in status.components[].storage.type.
+				Type *InstancePresetSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -6791,7 +7071,11 @@ type InstancePreset struct {
 
 			// Type Type is the topology name (e.g., "sharded", "replicaset").
 			// The available topologies are defined by the provider.
-			// If omitted, the provider's default topology is used.
+			// If omitted, the topology recorded in status.topology.type is used, and
+			// before one is recorded the Provider's spec.defaultTopology.
+			//
+			// provider-runtime refuses a change to another topology unless the
+			// provider supports it, and no provider supports one yet.
 			Type *string `json:"type,omitempty"`
 		} `json:"topology,omitempty"`
 
@@ -6882,10 +7166,21 @@ type InstancePresetSpecComponentsStorageSize0 = int
 // InstancePresetSpecComponentsStorageSize1 defines model for InstancePreset.Spec.Components.Storage.Size.1.
 type InstancePresetSpecComponentsStorageSize1 = string
 
-// InstancePreset_Spec_Components_Storage_Size defines model for InstancePreset.Spec.Components.Storage.Size.
+// InstancePreset_Spec_Components_Storage_Size Size is the capacity the volume is guaranteed, never a cap. It is
+// required and greater than 0 when type is Persistent, as no default
+// suits every workload, and refused when type is Ephemeral.
 type InstancePreset_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
+
+// InstancePresetSpecComponentsStorageType Type says how long the component's data lives. Persistent data
+// outlives its pods, on a volume of size. Ephemeral data lives only as
+// long as the pod, for example in an emptyDir or in memory, and is lost
+// when a pod is rescheduled. Ephemeral is accepted only where the
+// provider declares it for the component and topology. A change of
+// type is refused unless the provider supports it: the type the
+// component runs is recorded in status.components[].storage.type.
+type InstancePresetSpecComponentsStorageType string
 
 // InstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
 // deliberately closed: date and latest are the only recovery targets that
@@ -7508,6 +7803,39 @@ type Plugin struct {
 					Verb PluginSpecAccessDelegatedPermissionsVerb `json:"verb"`
 				} `json:"permissions,omitempty"`
 			} `json:"delegated,omitempty"`
+
+			// Workload Workload declares the plugin's own autonomous identity, for an
+			// in-cluster daemon that calls the API with no user behind it. Without
+			// it, the plugin has no identity of its own. A workload request is
+			// allowed only what these permissions declare within a fixed read-only
+			// ceiling, whatever the RBAC policy holds. The two declarations never
+			// grant each other's access.
+			Workload *struct {
+				// Permissions Permissions are exact RBAC action and resource pairs. Only read and
+				// read-events on resources that hold no credentials are ever allowed,
+				// and read on platform-events also needs an explicit policy grant to
+				// the plugin.
+				Permissions *[]struct {
+					// Resource Resource is the exact OpenEverest RBAC resource (e.g. "instances").
+					Resource string `json:"resource"`
+
+					// Verb Verb is the exact RBAC action.
+					Verb PluginSpecAccessWorkloadPermissionsVerb `json:"verb"`
+				} `json:"permissions,omitempty"`
+
+				// ServiceAccountRef ServiceAccountRef names the Kubernetes ServiceAccount the plugin's
+				// daemon runs as. Its pod-bound, projected tokens are exchanged for
+				// API tokens of this plugin. It is independent of the backend: a daemon
+				// need not expose a Service. A ServiceAccount may identify at most one
+				// enabled Plugin.
+				ServiceAccountRef struct {
+					// Name Name of the ServiceAccount.
+					Name string `json:"name"`
+
+					// Namespace Namespace of the ServiceAccount.
+					Namespace string `json:"namespace"`
+				} `json:"serviceAccountRef"`
+			} `json:"workload,omitempty"`
 		} `json:"access,omitempty"`
 
 		// Backend Backend defines the optional backend contribution of the plugin.
@@ -7661,6 +7989,9 @@ type Plugin struct {
 // PluginSpecAccessDelegatedPermissionsVerb Verb is the exact RBAC action.
 type PluginSpecAccessDelegatedPermissionsVerb string
 
+// PluginSpecAccessWorkloadPermissionsVerb Verb is the exact RBAC action.
+type PluginSpecAccessWorkloadPermissionsVerb string
+
 // PluginStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type PluginStatusConditionsStatus string
 
@@ -7746,6 +8077,16 @@ type Provider struct {
 			// UiSchema UISchema holds UI rendering hints for the configmap creation form.
 			UiSchema *map[string]any `json:"uiSchema,omitempty"`
 		} `json:"configMaps,omitempty"`
+
+		// DefaultTopology DefaultTopology names the entry in Topologies that the provider runs
+		// for an Instance that sets no spec.topology.type, and that clients such
+		// as everestctl and the UI pre-select. It is not written into the
+		// Instance's spec: the provider-runtime records the topology an Instance
+		// resolves to in its status.topology before the provider is first
+		// called, and hands the provider an Instance whose spec.topology.type is
+		// filled in, so the provider needs no fallback of its own. Changing it
+		// moves no Instance whose topology is recorded.
+		DefaultTopology *string `json:"defaultTopology,omitempty"`
 
 		// DefaultVersion DefaultVersion names the bundle in Versions used when an Instance
 		// omits Spec.Version.
@@ -7894,6 +8235,13 @@ type Provider struct {
 					OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"`
 				} `json:"supportedFields,omitempty"`
 			} `json:"components,omitempty"`
+
+			// DefaultPreset DefaultPreset names the ClusterInstancePreset that clients such as
+			// everestctl and the UI start from when they create an Instance of this
+			// topology. They copy its values into the Instance; the server never
+			// applies it. A name that matches no ClusterInstancePreset means the
+			// topology has no default preset.
+			DefaultPreset *string `json:"defaultPreset,omitempty"`
 
 			// ParametersSchema ParametersSchema declares the OpenAPI v3 schema for topology-specific
 			// parameters (Instance.spec.topology.parameters).
@@ -8883,6 +9231,96 @@ func (t Instance_Spec_Components_Storage_Size) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Instance_Spec_Components_Storage_Size) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsInstanceStatusComponentsStorageSize0 returns the union data inside the Instance_Status_Components_Storage_Size as a InstanceStatusComponentsStorageSize0
+func (t Instance_Status_Components_Storage_Size) AsInstanceStatusComponentsStorageSize0() (InstanceStatusComponentsStorageSize0, error) {
+	var body InstanceStatusComponentsStorageSize0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromInstanceStatusComponentsStorageSize0 overwrites any union data inside the Instance_Status_Components_Storage_Size as the provided InstanceStatusComponentsStorageSize0
+func (t *Instance_Status_Components_Storage_Size) FromInstanceStatusComponentsStorageSize0(v InstanceStatusComponentsStorageSize0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeInstanceStatusComponentsStorageSize0 performs a merge with any union data inside the Instance_Status_Components_Storage_Size, using the provided InstanceStatusComponentsStorageSize0
+func (t *Instance_Status_Components_Storage_Size) MergeInstanceStatusComponentsStorageSize0(v InstanceStatusComponentsStorageSize0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsInstanceStatusComponentsStorageSize1 returns the union data inside the Instance_Status_Components_Storage_Size as a InstanceStatusComponentsStorageSize1
+func (t Instance_Status_Components_Storage_Size) AsInstanceStatusComponentsStorageSize1() (InstanceStatusComponentsStorageSize1, error) {
+	var body InstanceStatusComponentsStorageSize1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromInstanceStatusComponentsStorageSize1 overwrites any union data inside the Instance_Status_Components_Storage_Size as the provided InstanceStatusComponentsStorageSize1
+func (t *Instance_Status_Components_Storage_Size) FromInstanceStatusComponentsStorageSize1(v InstanceStatusComponentsStorageSize1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeInstanceStatusComponentsStorageSize1 performs a merge with any union data inside the Instance_Status_Components_Storage_Size, using the provided InstanceStatusComponentsStorageSize1
+func (t *Instance_Status_Components_Storage_Size) MergeInstanceStatusComponentsStorageSize1(v InstanceStatusComponentsStorageSize1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// Text that is exactly a JSON integer, with nothing around it, is taken as one; anything else is a string.
+func (t *Instance_Status_Components_Storage_Size) UnmarshalText(text []byte) error {
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+	if len(bytes.TrimSpace(text)) == len(text) && json.Valid(text) && decoder.Decode(&value) == nil {
+		if number, ok := value.(json.Number); ok {
+			if _, err := number.Int64(); err == nil {
+				t.union = json.RawMessage(number.String())
+				return nil
+			}
+		}
+	}
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *Instance_Status_Components_Storage_Size) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t Instance_Status_Components_Storage_Size) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Instance_Status_Components_Storage_Size) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

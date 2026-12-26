@@ -1,0 +1,5 @@
+Migration 7c1d…  state: prepared  (prepare done 13:58 UTC, 8m0s)
+Lock      held by host-b/4121/abcd since 17:59 UTC
+Databases 2: 2 v1
+Rollback to v1: not needed (switch hasn't started: v1 is unchanged)
+Next:     everest-v1-to-v2 switch

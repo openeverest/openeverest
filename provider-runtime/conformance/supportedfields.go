@@ -119,6 +119,13 @@ func expandDeclaration(t reflect.Type, schema *apiextensionsv1.JSONSchemaProps, 
 // simply not probed — the harness reports what it proved, not what it wished.
 func scalarLeaves(t reflect.Type, prefix string, out *[]string, depth int) {
 	t = deref(t)
+	// A storage type decides whether the component gets a volume at all, so
+	// no token can surface from it, and declaring storage as a whole does
+	// not promise one: validation refuses a type the declaration does not
+	// list.
+	if t == reflect.TypeFor[corev1alpha1.StorageType]() {
+		return
+	}
 	if _, err := goLeaf(t); err == nil {
 		*out = append(*out, prefix)
 		return
