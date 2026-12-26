@@ -249,17 +249,25 @@ export interface PluginApi {
 
   /**
    * Make an authenticated API call through the host's proxy to the plugin's
-   * own backend. `path` is relative to the plugin; the host prefixes the
-   * current cluster and plugin (`/v1/clusters/{cluster}/plugins/{pluginName}`)
-   * and attaches the auth token, so plugins stay cluster-agnostic.
+   * own backend. `path` is relative to the plugin and starts with `/`; the
+   * host prefixes the current cluster and plugin
+   * (`/v1/clusters/{cluster}/plugins/{pluginName}`) and attaches the auth
+   * token, so plugins stay cluster-agnostic.
    */
   fetch(path: string, init?: RequestInit): Promise<Response>;
 
   /**
    * The proxy base the plugin is served under
-   * (`/v1/clusters/{cluster}/plugins/{pluginName}`). Use it to build asset
-   * URLs for `<img>`/`<link>` that must be plain strings and so can't go
-   * through `fetch`. Plugins should never reconstruct this path themselves.
+   * (`/v1/clusters/{cluster}/plugins/{pluginName}`). Plugins should never
+   * reconstruct this path themselves.
+   *
+   * Only files declared on the Plugin CR (the bundle, `spec.icon` and the
+   * extension-point icons) are served without a login, so only those can be
+   * used in `<img>`, `<link>` or `import()` as `${basePath}/<file>`. Any other
+   * path under `basePath` needs the session token, which only `fetch` sends,
+   * and answers 401 to a plain browser request. Load such files with `fetch`,
+   * or inline them as a `data:` URI. The host CSP allows `data:` but not
+   * `blob:` for images.
    */
   basePath: string;
 
