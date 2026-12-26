@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -89,7 +90,7 @@ func TestSetPodStatus(t *testing.T) {
 	r.pods.Store(client.Reader(pods))
 	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
 
-	recheck := r.setPodStatus(t.Context(), in, []string{"configServer", "engine", "proxy"}, nil, now)
+	recheck := r.setPodStatus(t.Context(), in, []string{"configServer", "engine", "proxy"}, nil, nil, now)
 
 	want := []corev1alpha1.ComponentStatus{
 		{
@@ -122,7 +123,7 @@ func TestSetPodStatus(t *testing.T) {
 	assert.Equal(t, corev1alpha1.ReasonNotReady, readiness.Reason)
 	assert.Equal(t, "engine: 1 of 2 pods are not ready", readiness.Message)
 
-	recheck = r.setPodStatus(t.Context(), in, nil, nil, now)
+	recheck = r.setPodStatus(t.Context(), in, nil, nil, nil, now)
 
 	assert.Empty(t, in.Status.Components)
 	assert.Empty(t, in.Status.Conditions)
@@ -137,7 +138,7 @@ func TestSetPodStatus_BeforePodWatch(t *testing.T) {
 		Components: []corev1alpha1.ComponentStatus{{Name: "engine"}},
 	}}
 
-	recheck := r.setPodStatus(t.Context(), in, []string{"engine"}, nil, time.Now())
+	recheck := r.setPodStatus(t.Context(), in, []string{"engine"}, nil, nil, time.Now())
 
 	assert.Equal(t, []corev1alpha1.ComponentStatus{{Name: "engine"}}, in.Status.Components)
 	assert.Empty(t, in.Status.Conditions)
@@ -149,7 +150,7 @@ func TestSetPodStatus_BeforePodWatch(t *testing.T) {
 		{Name: "proxy", Replicas: new(int32(1))},
 	}
 
-	r.setPodStatus(t.Context(), in, []string{"engine", "proxy"}, map[string]int32{"proxy": 2, "hidden": 1}, time.Now())
+	r.setPodStatus(t.Context(), in, []string{"engine", "proxy"}, map[string]int32{"proxy": 2, "hidden": 1}, nil, time.Now())
 
 	assert.Equal(t, []corev1alpha1.ComponentStatus{
 		{Name: "engine", Replicas: new(int32(3))},
@@ -157,6 +158,46 @@ func TestSetPodStatus_BeforePodWatch(t *testing.T) {
 	}, in.Status.Components,
 	)
 	assert.Empty(t, in.Status.Conditions)
+
+	// So do the storage sizes.
+	tenGi := resource.MustParse("10Gi")
+	in.Status.Components[1].Storage = &corev1alpha1.ComponentStorageStatus{Size: &tenGi}
+
+	storage := map[string]resource.Quantity{"engine": resource.MustParse("25Gi"), "hidden": resource.MustParse("1Gi")}
+	r.setPodStatus(t.Context(), in, []string{"engine", "proxy"}, nil, storage, time.Now())
+
+	require.Len(t, in.Status.Components, 2)
+	require.NotNil(t, in.Status.Components[0].Storage)
+	assert.Equal(t, "25Gi", in.Status.Components[0].Storage.Size.String())
+	assert.Nil(t, in.Status.Components[1].Storage, "no longer reported")
+}
+
+// A component the provider reported a storage size for has an entry even
+// when it labelled none of its pods.
+func TestSetPodStatus_StorageSize(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	pods := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		componentPod("db-rs0-0", "db", "engine", true),
+	).Build()
+	r := &ProviderReconciler{}
+	r.pods.Store(client.Reader(pods))
+	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	storage := map[string]resource.Quantity{"engine": resource.MustParse("10Gi"), "hidden": resource.MustParse("5Gi")}
+
+	r.setPodStatus(t.Context(), in, []string{"engine", "proxy"}, map[string]int32{"engine": 1}, storage, now)
+
+	got := make(map[string]*string, len(in.Status.Components))
+	for _, c := range in.Status.Components {
+		got[c.Name] = nil
+		if c.Storage != nil {
+			got[c.Name] = new(c.Storage.Size.String())
+		}
+	}
+	assert.Equal(t, map[string]*string{"engine": new("10Gi"), "hidden": new("5Gi"), "proxy": nil}, got)
 }
 
 // A component the provider reported desired replicas for has an entry even
@@ -179,7 +220,7 @@ func TestSetPodStatus_DesiredReplicas(t *testing.T) {
 	r.pods.Store(client.Reader(pods))
 	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
 
-	recheck := r.setPodStatus(t.Context(), in, []string{"engine"}, map[string]int32{"engine": 3, "hidden": 2, "arbiter": 0}, now)
+	recheck := r.setPodStatus(t.Context(), in, []string{"engine"}, map[string]int32{"engine": 3, "hidden": 2, "arbiter": 0}, nil, now)
 
 	want := []corev1alpha1.ComponentStatus{
 		{
@@ -209,7 +250,7 @@ func TestSetPodStatus_DesiredReplicas(t *testing.T) {
 	requireCondition(t, in, corev1alpha1.ConditionPodsScheduled, metav1.ConditionTrue, corev1alpha1.ReasonScheduled)
 	requireCondition(t, in, corev1alpha1.ConditionPodsReady, metav1.ConditionTrue, corev1alpha1.ReasonReady)
 
-	recheck = r.setPodStatus(t.Context(), in, nil, map[string]int32{"hidden": 2}, now)
+	recheck = r.setPodStatus(t.Context(), in, nil, map[string]int32{"hidden": 2}, nil, now)
 
 	assert.Equal(t, want[2:], in.Status.Components)
 	assert.Empty(t, in.Status.Conditions, "nothing labelled, nothing judged")

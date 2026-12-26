@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -104,13 +105,16 @@ func TestStatusWithMethods_DoNotShareEntries(t *testing.T) {
 	base.Operations = make([]Operation, 0, 4)
 	base.Problems = make([]Problem, 0, 4)
 	base.DesiredReplicas = make([]ComponentReplicas, 0, 4)
+	base.StorageSizes = make([]ComponentStorageSize, 0, 4)
 
 	a := base.WithOperation(v1alpha1.ConditionUpgrading, "RollingOutImage", "a").
 		WithProblem("EngineError", "a").
-		WithDesiredReplicas("engine", 3)
+		WithDesiredReplicas("engine", 3).
+		WithStorageSize("engine", resource.MustParse("10Gi"))
 	b := base.WithOperation(v1alpha1.ConditionRestoring, "Restoring", "b").
 		WithTerminalProblem("Paused", "b").
-		WithDesiredReplicas("engine", 5)
+		WithDesiredReplicas("engine", 5).
+		WithStorageSize("engine", resource.MustParse("25Gi"))
 
 	assert.Equal(t, "a", a.Operations[0].Message)
 	assert.Equal(t, "a", a.Problems[0].Message)
@@ -119,6 +123,24 @@ func TestStatusWithMethods_DoNotShareEntries(t *testing.T) {
 	assert.Equal(t, []ComponentReplicas{{Component: "engine", Desired: 5}}, b.DesiredReplicas)
 	assert.Empty(t, base.Operations)
 	assert.Empty(t, base.DesiredReplicas)
+	assert.Equal(t, []ComponentStorageSize{{Component: "engine", Size: resource.MustParse("10Gi")}}, a.StorageSizes)
+	assert.Equal(t, []ComponentStorageSize{{Component: "engine", Size: resource.MustParse("25Gi")}}, b.StorageSizes)
+	assert.Empty(t, base.StorageSizes)
+}
+
+func TestWithStorageSize(t *testing.T) {
+	t.Parallel()
+
+	s := Ready().
+		WithStorageSize("engine", resource.MustParse("10Gi")).
+		WithStorageSize("proxy", resource.MustParse("1Gi")).
+		WithStorageSize("engine", resource.MustParse("25Gi"))
+
+	assert.Equal(t, []ComponentStorageSize{
+		{Component: "proxy", Size: resource.MustParse("1Gi")},
+		{Component: "engine", Size: resource.MustParse("25Gi")},
+	}, s.StorageSizes,
+	)
 }
 
 func TestWithDesiredReplicas(t *testing.T) {

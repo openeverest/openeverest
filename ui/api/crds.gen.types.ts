@@ -4171,6 +4171,23 @@ export interface components {
                      *     the form kubectl get pods -l accepts.
                      */
                     selector?: string;
+                    /**
+                     * @description Storage describes the component's volumes as they are provisioned. It
+                     *     is absent for components without volumes and for providers that don't
+                     *     report it.
+                     */
+                    storage?: {
+                        /**
+                         * @description Size is the size the component's volumes have, as the provider reports
+                         *     it: the smallest across its pods, since a resize can be partly done.
+                         *     It differs from spec.components[].storage.size while a resize is under
+                         *     way, when the volumes cannot grow to the size asked for, and when the
+                         *     spec has no size. Clients pre-fill a missing size from it and check
+                         *     that a new size does not shrink the volumes against it, not against
+                         *     the spec.
+                         */
+                        size?: number | string;
+                    };
                 }[];
                 conditions?: {
                     /**

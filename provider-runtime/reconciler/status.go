@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -117,12 +118,20 @@ type tracked struct {
 	// have once this generation has converged, and nil until it says so.
 	// It holds components of the Instance only.
 	desired map[string]int32
+	// storage is the size the provider last said each component's volumes
+	// have. Unlike desired it describes the volumes, not a generation, so a
+	// new generation starts from the sizes the stored status lists. It holds
+	// components of the Instance only.
+	storage map[string]resource.Quantity
 	// labelled are the components whose pods the provider labelled the
 	// last time it was asked, and nil until it is asked in this generation.
 	labelled sets.Set[string]
 	// ignored are the names the provider reported desired replicas for that
 	// the Instance cannot take, each logged once.
 	ignored sets.Set[string]
+	// ignoredStorage are the names the provider reported a storage size for
+	// that the Instance cannot take, each logged once.
+	ignoredStorage sets.Set[string]
 	// failingSince is when the provider's calls started to fail, and zero
 	// when the last one succeeded.
 	failingSince time.Time
@@ -131,7 +140,8 @@ type tracked struct {
 // track returns what is remembered about the Instance's current generation,
 // starting afresh when the generation is new to this process. A generation
 // stored as Ready had converged before the process started, and the desired
-// replicas stored for it are what the provider last reported.
+// replicas stored for it are what the provider last reported. The storage
+// sizes stored are what the provider last reported whatever the generation.
 func (t *tracker) track(in *v1alpha1.Instance, now time.Time) *tracked {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -149,6 +159,7 @@ func (t *tracker) track(in *v1alpha1.Instance, now time.Time) *tracked {
 	if in.Status.ObservedGeneration == in.Generation {
 		st.desired = storedDesired(in)
 	}
+	st.storage = storedStorage(in)
 	if t.instances == nil {
 		t.instances = make(map[types.NamespacedName]*tracked)
 	}
@@ -172,6 +183,23 @@ func storedDesired(in *v1alpha1.Instance) map[string]int32 {
 	}
 
 	return desired
+}
+
+// storedStorage returns the storage sizes the stored status lists for
+// components of the Instance.
+func storedStorage(in *v1alpha1.Instance) map[string]resource.Quantity {
+	var storage map[string]resource.Quantity
+	for _, c := range in.Status.Components {
+		if _, ok := in.Spec.Components[c.Name]; !ok || c.Storage == nil || c.Storage.Size == nil {
+			continue
+		}
+		if storage == nil {
+			storage = make(map[string]resource.Quantity)
+		}
+		storage[c.Name] = c.Storage.Size.DeepCopy()
+	}
+
+	return storage
 }
 
 func (t *tracker) forget(key types.NamespacedName) {
@@ -330,6 +358,7 @@ func (p *pass) reported(ctx context.Context, status controller.Status, reason st
 	st.message = status.Message
 	st.terminal = nil
 	st.desired = p.desiredReplicas(ctx, status)
+	st.storage = p.storageSizes(ctx, status)
 	p.setStoppedCondition(status, reason)
 
 	for _, op := range status.Operations {
@@ -422,6 +451,39 @@ func (p *pass) desiredReplicas(ctx context.Context, status controller.Status) ma
 	}
 
 	return desired
+}
+
+// storageSizes returns the storage sizes the provider reported, by
+// component. A name that is not a key of spec.components, or a size that is
+// not positive, is logged once per generation and ignored.
+func (p *pass) storageSizes(ctx context.Context, status controller.Status) map[string]resource.Quantity {
+	st := p.state
+	var storage map[string]resource.Quantity
+	for _, r := range status.StorageSizes {
+		_, known := p.in.Spec.Components[r.Component]
+		if known && r.Size.Sign() > 0 {
+			if storage == nil {
+				storage = make(map[string]resource.Quantity, len(status.StorageSizes))
+			}
+			storage[r.Component] = r.Size.DeepCopy()
+
+			continue
+		}
+		if st.ignoredStorage.Has(r.Component) {
+			continue
+		}
+		if st.ignoredStorage == nil {
+			st.ignoredStorage = sets.New[string]()
+		}
+		st.ignoredStorage.Insert(r.Component)
+		if known {
+			log.FromContext(ctx).Info("Ignoring a storage size that is not positive", "component", r.Component, "size", r.Size.String())
+		} else {
+			log.FromContext(ctx).Info("Ignoring the storage size of a component the Instance does not have", "component", r.Component)
+		}
+	}
+
+	return storage
 }
 
 func boolRank(b bool) int {
@@ -610,12 +672,12 @@ func (r *ProviderReconciler) requeueAfter(key client.ObjectKey, after time.Durat
 // lists on a pass that did not get to ask the provider which components
 // there are. A crash loop starts and ends whether or not the provider can be
 // called. The desired replicas are what the provider last reported in this
-// generation.
+// generation, and the storage sizes what it last reported.
 func (r *ProviderReconciler) observeStoredPods(ctx context.Context, p *pass) {
 	if p.podsObserved || len(p.stored.Components) == 0 {
 		return
 	}
-	p.lookAgainIn(r.setPodStatus(ctx, p.in, p.storedLabelledComponents(), p.state.desired, p.now))
+	p.lookAgainIn(r.setPodStatus(ctx, p.in, p.storedLabelledComponents(), p.state.desired, p.state.storage, p.now))
 	p.podsObserved = true
 }
 

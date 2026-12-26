@@ -5272,6 +5272,20 @@ type Instance struct {
 			// Selector Selector selects the component's pods in the Instance's namespace, in
 			// the form kubectl get pods -l accepts.
 			Selector *string `json:"selector,omitempty"`
+
+			// Storage Storage describes the component's volumes as they are provisioned. It
+			// is absent for components without volumes and for providers that don't
+			// report it.
+			Storage *struct {
+				// Size Size is the size the component's volumes have, as the provider reports
+				// it: the smallest across its pods, since a resize can be partly done.
+				// It differs from spec.components[].storage.size while a resize is under
+				// way, when the volumes cannot grow to the size asked for, and when the
+				// spec has no size. Clients pre-fill a missing size from it and check
+				// that a new size does not shrink the volumes against it, not against
+				// the spec.
+				Size *Instance_Status_Components_Storage_Size `json:"size,omitempty"`
+			} `json:"storage,omitempty"`
 		} `json:"components,omitempty"`
 		Conditions *[]struct {
 			// LastTransitionTime lastTransitionTime is the last time the condition transitioned from one status to another.
@@ -5709,6 +5723,23 @@ type InstanceSpecMonitoringSourcesMetricsPolicy string
 
 // InstanceStatusBackupStoragesPitrState State summarises whether a trustworthy window exists.
 type InstanceStatusBackupStoragesPitrState string
+
+// InstanceStatusComponentsStorageSize0 defines model for Instance.Status.Components.Storage.Size.0.
+type InstanceStatusComponentsStorageSize0 = int
+
+// InstanceStatusComponentsStorageSize1 defines model for Instance.Status.Components.Storage.Size.1.
+type InstanceStatusComponentsStorageSize1 = string
+
+// Instance_Status_Components_Storage_Size Size is the size the component's volumes have, as the provider reports
+// it: the smallest across its pods, since a resize can be partly done.
+// It differs from spec.components[].storage.size while a resize is under
+// way, when the volumes cannot grow to the size asked for, and when the
+// spec has no size. Clients pre-fill a missing size from it and check
+// that a new size does not shrink the volumes against it, not against
+// the spec.
+type Instance_Status_Components_Storage_Size struct {
+	union json.RawMessage
+}
 
 // InstanceStatusConditionsStatus status of the condition, one of True, False, Unknown.
 type InstanceStatusConditionsStatus string
@@ -9106,6 +9137,96 @@ func (t Instance_Spec_Components_Storage_Size) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Instance_Spec_Components_Storage_Size) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsInstanceStatusComponentsStorageSize0 returns the union data inside the Instance_Status_Components_Storage_Size as a InstanceStatusComponentsStorageSize0
+func (t Instance_Status_Components_Storage_Size) AsInstanceStatusComponentsStorageSize0() (InstanceStatusComponentsStorageSize0, error) {
+	var body InstanceStatusComponentsStorageSize0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromInstanceStatusComponentsStorageSize0 overwrites any union data inside the Instance_Status_Components_Storage_Size as the provided InstanceStatusComponentsStorageSize0
+func (t *Instance_Status_Components_Storage_Size) FromInstanceStatusComponentsStorageSize0(v InstanceStatusComponentsStorageSize0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeInstanceStatusComponentsStorageSize0 performs a merge with any union data inside the Instance_Status_Components_Storage_Size, using the provided InstanceStatusComponentsStorageSize0
+func (t *Instance_Status_Components_Storage_Size) MergeInstanceStatusComponentsStorageSize0(v InstanceStatusComponentsStorageSize0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsInstanceStatusComponentsStorageSize1 returns the union data inside the Instance_Status_Components_Storage_Size as a InstanceStatusComponentsStorageSize1
+func (t Instance_Status_Components_Storage_Size) AsInstanceStatusComponentsStorageSize1() (InstanceStatusComponentsStorageSize1, error) {
+	var body InstanceStatusComponentsStorageSize1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromInstanceStatusComponentsStorageSize1 overwrites any union data inside the Instance_Status_Components_Storage_Size as the provided InstanceStatusComponentsStorageSize1
+func (t *Instance_Status_Components_Storage_Size) FromInstanceStatusComponentsStorageSize1(v InstanceStatusComponentsStorageSize1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeInstanceStatusComponentsStorageSize1 performs a merge with any union data inside the Instance_Status_Components_Storage_Size, using the provided InstanceStatusComponentsStorageSize1
+func (t *Instance_Status_Components_Storage_Size) MergeInstanceStatusComponentsStorageSize1(v InstanceStatusComponentsStorageSize1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// Text that is exactly a JSON integer, with nothing around it, is taken as one; anything else is a string.
+func (t *Instance_Status_Components_Storage_Size) UnmarshalText(text []byte) error {
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+	if len(bytes.TrimSpace(text)) == len(text) && json.Valid(text) && decoder.Decode(&value) == nil {
+		if number, ok := value.(json.Number); ok {
+			if _, err := number.Int64(); err == nil {
+				t.union = json.RawMessage(number.String())
+				return nil
+			}
+		}
+	}
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *Instance_Status_Components_Storage_Size) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t Instance_Status_Components_Storage_Size) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Instance_Status_Components_Storage_Size) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

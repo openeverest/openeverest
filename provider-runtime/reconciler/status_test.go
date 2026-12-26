@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -1407,6 +1408,108 @@ func TestReconcile_DesiredReplicas(t *testing.T) {
 	)
 }
 
+// The storage sizes the provider reports describe the volumes, not a
+// generation. They stand on a pass that does not ask the provider, survive a
+// restart and a new generation, and follow what the provider reports once it
+// is asked again.
+func TestReconcile_StorageSize(t *testing.T) {
+	t.Parallel()
+
+	var unknown, notPositive atomic.Int32
+	ctx := log.IntoContext(t.Context(), funcr.New(func(_, args string) {
+		switch {
+		case strings.Contains(args, "storage size of a component the Instance does not have"):
+			unknown.Add(1)
+		case strings.Contains(args, "storage size that is not positive"):
+			notPositive.Add(1)
+		}
+	}, funcr.Options{},
+	))
+	p := &readyTestProvider{status: controller.Ready().WithAvailable(controller.Available).
+		WithStorageSize("engine", resource.MustParse("10Gi")).
+		WithStorageSize("hidden", resource.MustParse("5Gi")).
+		WithStorageSize("arbiter", resource.MustParse("1Gi"))}
+	p.sync = func(c *controller.Context) { c.PodLabels("engine") }
+	provider := readyTestProviderObject()
+	provider.Spec.ComponentTypes = map[string]v1alpha1.ComponentType{"mongod": {}}
+	provider.Spec.Components = map[string]v1alpha1.Component{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
+	st := newStatusTest(t, p, provider, readyTestInstance(func(in *v1alpha1.Instance) {
+		in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {Type: "mongod"}, "hidden": {Type: "mongod"}}
+	}))
+	inTeamA := func(p *corev1.Pod) { p.Namespace = "team-a" }
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	pods := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		componentPod("orders-rs0-0", "orders", "engine", true, inTeamA),
+	).Build()
+	st.r.pods.Store(client.Reader(pods))
+	pass := func() *v1alpha1.Instance {
+		t.Helper()
+		_, err := st.r.Reconcile(ctx, reconcile.Request{NamespacedName: st.key()})
+		require.NoError(t, err)
+		got := &v1alpha1.Instance{}
+		require.NoError(t, st.r.Get(ctx, st.key(), got))
+		return got
+	}
+	sizes := func(in *v1alpha1.Instance) map[string]string {
+		out := make(map[string]string, len(in.Status.Components))
+		for _, c := range in.Status.Components {
+			out[c.Name] = ""
+			if c.Storage != nil && c.Storage.Size != nil {
+				out[c.Name] = c.Storage.Size.String()
+			}
+		}
+		return out
+	}
+	restart := func() { st.r.tracker.forget(st.key()) }
+
+	got := pass()
+	assert.Equal(t, map[string]string{"engine": "10Gi", "hidden": "5Gi"}, sizes(got),
+		"copied, with an entry for a component it labelled no pods of; a component the Instance does not have is left out",
+	)
+	requireCondition(t, got, v1alpha1.ConditionPodsReady, metav1.ConditionTrue, v1alpha1.ReasonReady)
+	assert.Equal(t, int32(1), unknown.Load())
+
+	pass()
+	assert.Equal(t, int32(1), unknown.Load(), "logged once per generation")
+
+	// The provider is not asked while Sync waits.
+	p.syncErr = controller.WaitFor("waiting for the resize")
+	got = pass()
+	assert.Equal(t, map[string]string{"engine": "10Gi", "hidden": "5Gi"}, sizes(got), "carried")
+
+	restart()
+	got = pass()
+	assert.Equal(t, map[string]string{"engine": "10Gi", "hidden": "5Gi"}, sizes(got), "seeded from the stored status")
+
+	st.editSpec()
+	got = pass()
+	assert.Equal(t, map[string]string{"engine": "10Gi", "hidden": "5Gi"}, sizes(got),
+		"kept on a new generation until the provider reports",
+	)
+
+	restart()
+	st.editSpec()
+	got = pass()
+	assert.Equal(t, map[string]string{"engine": "10Gi", "hidden": "5Gi"}, sizes(got),
+		"seeded from a stored status that describes the generation before",
+	)
+
+	p.syncErr = nil
+	p.status = controller.Ready().WithAvailable(controller.Available).
+		WithStorageSize("engine", resource.MustParse("25Gi")).
+		WithStorageSize("hidden", resource.Quantity{})
+	got = pass()
+	assert.Equal(t, map[string]string{"engine": "25Gi"}, sizes(got),
+		"follows the provider; a size that is not positive is left out",
+	)
+	assert.Equal(t, int32(1), notPositive.Load())
+
+	p.status = controller.Ready().WithAvailable(controller.Available)
+	got = pass()
+	assert.Equal(t, map[string]string{"engine": ""}, sizes(got), "absent once the provider stops reporting it")
+}
+
 func TestReconcile_Deletion(t *testing.T) {
 	t.Parallel()
 
@@ -1654,6 +1757,51 @@ func TestTracker_DesiredReplicas(t *testing.T) {
 	st.desired = map[string]int32{"engine": 5}
 	in.Generation++
 	assert.Nil(t, tr.track(in, now).desired, "a new generation in a running process starts without")
+}
+
+// A process that has just started takes the storage sizes over from the
+// stored status whatever generation it describes: they describe the volumes.
+func TestTracker_StorageSize(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	size := func(s string) *v1alpha1.ComponentStorageStatus {
+		q := resource.MustParse(s)
+		return &v1alpha1.ComponentStorageStatus{Size: &q}
+	}
+	stored := func(observed int64) *v1alpha1.Instance {
+		return readyTestInstance(func(in *v1alpha1.Instance) {
+			in.Spec.Components = map[string]v1alpha1.ComponentSpec{"engine": {}, "proxy": {}, "hidden": {}}
+			in.Status.ObservedGeneration = observed
+			in.Status.Components = []v1alpha1.ComponentStatus{
+				{Name: "engine", Storage: size("10Gi")},
+				{Name: "proxy", Storage: &v1alpha1.ComponentStorageStatus{}},
+				{Name: "arbiter", Storage: size("1Gi")},
+				{Name: "hidden"},
+			}
+		})
+	}
+	sizes := func(storage map[string]resource.Quantity) map[string]string {
+		if storage == nil {
+			return nil
+		}
+		out := make(map[string]string, len(storage))
+		for name, q := range storage {
+			out[name] = q.String()
+		}
+		return out
+	}
+
+	for _, observed := range []int64{2, 1, -1} {
+		var tr tracker
+		assert.Equal(t, map[string]string{"engine": "10Gi"}, sizes(tr.track(stored(observed), now).storage),
+			"observed generation %d", observed,
+		)
+	}
+
+	var tr tracker
+	in := stored(2)
+	in.Status.Components = nil
+	assert.Nil(t, tr.track(in, now).storage, "nothing stored")
 }
 
 func TestSettleConditions(t *testing.T) {
