@@ -24,7 +24,6 @@ import {
   Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import { ArrowDropDownIcon } from '@mui/x-date-pickers/icons';
 import { useNavigate } from 'react-router-dom';
 import { useProviders } from 'hooks/api/providers';
 import { usePrefetchPresets } from 'hooks/api/instance-presets';
@@ -97,7 +96,6 @@ export const CreateDbButton = () => {
         providers.length > 1 ? (drawerOpen ? 'true' : 'false') : undefined
       }
       onClick={handleClick}
-      endIcon={providers.length > 1 && <ArrowDropDownIcon />}
     >
       {Messages.createDatabase}
     </Button>
