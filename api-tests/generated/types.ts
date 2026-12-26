@@ -3316,11 +3316,27 @@ export interface components {
                          */
                         storage?: {
                             /**
-                             * @description Size is the size of the volume. It is required: no default suits
-                             *     every workload.
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
                              */
-                            size: number | string;
+                            size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -4774,11 +4790,27 @@ export interface components {
                          */
                         storage?: {
                             /**
-                             * @description Size is the size of the volume. It is required: no default suits
-                             *     every workload.
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
                              */
-                            size: number | string;
+                            size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -6624,11 +6656,27 @@ export interface components {
                          */
                         storage?: {
                             /**
-                             * @description Size is the size of the volume. It is required: no default suits
-                             *     every workload.
+                             * @description Size is the capacity the volume is guaranteed, never a cap. It is
+                             *     required and greater than 0 when type is Persistent, as no default
+                             *     suits every workload, and refused when type is Ephemeral.
                              */
-                            size: number | string;
+                            size?: number | string;
+                            /**
+                             * @description StorageClass names the StorageClass of the volume. It is refused when
+                             *     type is Ephemeral.
+                             */
                             storageClass?: string;
+                            /**
+                             * @description Type says how long the component's data lives. Persistent data
+                             *     outlives its pods, on a volume of size. Ephemeral data lives only as
+                             *     long as the pod, for example in an emptyDir or in memory, and is lost
+                             *     when a pod is rescheduled. Ephemeral is accepted only where the
+                             *     provider declares it for the component and topology. A change of
+                             *     type is refused unless the provider supports it.
+                             * @default Persistent
+                             * @enum {string}
+                             */
+                            type: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;

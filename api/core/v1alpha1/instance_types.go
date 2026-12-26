@@ -483,11 +483,16 @@ type TopologySpec struct {
 // removed once set: removing replicas: 5 from a manifest in Git would hand
 // the value back to the provider's code, which can pick another one and
 // scale the component down, and removing storage would drop the volume.
-// storage.size needs no rule of its own: it is required inside storage.
-// A write that changes the component's type may drop or change its
-// storage, which can be dead config for the new type (a PXC proxy moving
-// from ProxySQL to HAProxy). resources and schedulingPolicy are not
+// storage.size needs no rule of its own: it is required inside a
+// Persistent storage. A write that changes the component's type may drop
+// or change its storage, which can be dead config for the new type (a PXC
+// proxy moving from ProxySQL to HAProxy). A storage stored without a size
+// and not Ephemeral may be removed: defaults also apply on read, so an
+// alpha.2 storage: {} reads back as {type: Persistent}, and could
+// otherwise never be fixed. resources and schedulingPolicy are not
 // covered. A stored type "", which typed Go clients drop, may be dropped.
+// storage.type has no rule here: the provider decides whether it may
+// change, and provider-runtime refuses a change by default.
 // The preset CRDs, which embed this type, have the transition rules
 // stripped by make gen: nothing reconciles from a preset.
 
@@ -497,7 +502,7 @@ type TopologySpec struct {
 // changes type may change or remove storage.
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.type) || size(oldSelf.type) == 0 || has(self.type)",fieldPath=".type",reason=FieldValueForbidden,message="may not be removed once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.replicas) || has(self.replicas)",fieldPath=".replicas",reason=FieldValueForbidden,message="may not be removed once set"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.storage) || has(self.storage) || (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type)",fieldPath=".storage",reason=FieldValueForbidden,message="may not be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.storage) || has(self.storage) || (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type) || (!has(oldSelf.storage.size) && (!has(oldSelf.storage.type) || oldSelf.storage.type != 'Ephemeral'))",fieldPath=".storage",reason=FieldValueForbidden,message="may not be removed once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.storage) || !has(oldSelf.storage.storageClass) || !has(self.storage) || (has(self.storage.storageClass) && self.storage.storageClass == oldSelf.storage.storageClass) || (has(oldSelf.type) && has(self.type) && self.type != oldSelf.type)",fieldPath=".storage.storageClass",reason=FieldValueForbidden,message="may not be changed or removed once set"
 type ComponentSpec struct {
 	// Type of the component from the Provider.
@@ -511,10 +516,16 @@ type ComponentSpec struct {
 	// based on the Version specified.
 	// +optional
 	Image string `json:"image,omitempty"`
+
+	// Storage is not a corev1.PersistentVolumeClaimSpec: OpenEverest
+	// translates it into each operator's API, and those take a size and a
+	// class. Embedding the claim spec would expose fields, such as
+	// accessModes, selector, dataSource and volumeMode, that nearly every
+	// provider would have to refuse, forever.
+
 	// Storage requirements for this component.
 	// For stateless components, this is an optional field.
 	// +optional
-	// TODO: Should we change to corev1.PersistentVolumeClaimSpec?
 	Storage *Storage `json:"storage,omitempty"`
 	// Resources requirements for this component. The group is replaced as
 	// a whole. Unset or {}, the component runs without requests or limits.
@@ -570,16 +581,51 @@ type LoadBalancerService struct {
 	SourceRanges SourceRanges `json:"sourceRanges,omitempty"`
 }
 
-// Storage describes a component's persistent volume.
+// StorageType says how long a component's data lives.
+// +kubebuilder:validation:Enum=Persistent;Ephemeral
+type StorageType string
+
+const (
+	// StorageTypePersistent data outlives the component's pods, on a volume
+	// of storage.size.
+	StorageTypePersistent StorageType = "Persistent"
+	// StorageTypeEphemeral data lives only as long as the pod, for example
+	// in an emptyDir or in memory, and is lost when a pod is rescheduled.
+	StorageTypeEphemeral StorageType = "Ephemeral"
+)
+
+// Storage describes where a component keeps its data. A missing type is
+// Persistent, so the size is required unless the type is Ephemeral.
 // +kubebuilder:validation:XValidation:rule="!has(self.size) || (type(self.size) == int ? self.size > 0 : !self.size.startsWith('-') && !(self.size in ['0', '+0', '0Gi', '0Mi', '0G', '0M', '0Ki', '0k', '0Ti', '0T']))",fieldPath=".size",message="must be greater than 0"
+// +kubebuilder:validation:XValidation:rule="has(self.size) || (has(self.type) && self.type == 'Ephemeral')",fieldPath=".size",reason=FieldValueRequired,message="is required when type is Persistent"
+// +kubebuilder:validation:XValidation:rule="!has(self.size) || !has(self.type) || self.type != 'Ephemeral'",fieldPath=".size",reason=FieldValueForbidden,message="may not be set when type is Ephemeral"
+// +kubebuilder:validation:XValidation:rule="!has(self.storageClass) || !has(self.type) || self.type != 'Ephemeral'",fieldPath=".storageClass",reason=FieldValueForbidden,message="may not be set when type is Ephemeral"
 type Storage struct {
-	// Size is the size of the volume. It is required: no default suits
-	// every workload.
-	// +kubebuilder:validation:Required
-	Size resource.Quantity `json:"size"`
+	// Type says how long the component's data lives. Persistent data
+	// outlives its pods, on a volume of size. Ephemeral data lives only as
+	// long as the pod, for example in an emptyDir or in memory, and is lost
+	// when a pod is rescheduled. Ephemeral is accepted only where the
+	// provider declares it for the component and topology. A change of
+	// type is refused unless the provider supports it.
+	// +optional
+	// +kubebuilder:default=Persistent
+	Type StorageType `json:"type,omitempty"`
+	// Size is the capacity the volume is guaranteed, never a cap. It is
+	// required and greater than 0 when type is Persistent, as no default
+	// suits every workload, and refused when type is Ephemeral.
+	// +optional
+	Size resource.Quantity `json:"size,omitzero"`
+	// StorageClass names the StorageClass of the volume. It is refused when
+	// type is Ephemeral.
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	StorageClass *string `json:"storageClass,omitempty"`
+}
+
+// IsEphemeral reports whether the storage is Ephemeral. A missing type,
+// which a typed object that skipped CRD defaulting has, is Persistent.
+func (s *Storage) IsEphemeral() bool {
+	return s != nil && s.Type == StorageTypeEphemeral
 }
 
 // GetComponentsOfType returns the components of the given type, keyed by name.

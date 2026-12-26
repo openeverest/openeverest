@@ -15,6 +15,7 @@
 package v1alpha1_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -89,7 +90,7 @@ type removalRuleCase struct {
 const (
 	notRemoved   = "Forbidden: may not be removed once set"
 	notChanged   = "Forbidden: may not be changed or removed once set"
-	sizeRequired = "spec.components.engine.storage.size: Required value"
+	sizeRequired = "spec.components[engine].storage.size: Required value: is required when type is Persistent"
 )
 
 // TestInstanceRemovalRules writes each change as a full update.
@@ -226,11 +227,12 @@ func TestInstanceRemovalRulesServerSideApply(t *testing.T) {
 			if tt.denied != "" {
 				return
 			}
-			// The atomic groups are stored as applied: {} stays {}.
+			// The atomic groups are stored as applied: {} stays {}. The CRD
+			// defaults storage.type.
 			stored := &unstructured.Unstructured{}
 			stored.SetGroupVersionKind(obj.GroupVersionKind())
 			require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), stored))
-			assert.Equal(t, want["components"], specOf(t, stored)["components"])
+			assert.Equal(t, withDefaultStorageType(t, want)["components"], specOf(t, stored)["components"])
 		})
 	}
 }
@@ -257,8 +259,10 @@ func TestStorageSize(t *testing.T) {
 	}{
 		{size: "10Gi"},
 		{size: int64(10)},
-		{size: nil, denied: "spec.components.engine.storage.size: Required value"},
+		{size: nil, denied: sizeRequired},
 		{size: "0", denied: "spec.components[engine].storage.size: Invalid value: must be greater than 0"},
+		// A spelling of zero the rule misses: provider-runtime refuses it.
+		{size: "0m"},
 		{size: "0Gi", denied: "must be greater than 0"},
 		{size: "-1Gi", denied: "must be greater than 0"},
 		{size: int64(0), denied: "must be greater than 0"},
@@ -281,11 +285,15 @@ func TestStorageSize(t *testing.T) {
 }
 
 // TestInstanceWithoutStorageSizeStaysEditable checks an Instance stored
-// before storage.size was required. Its own API server is started, as the
-// test swaps the Instance CRD for one without the requirement to store it.
-// CRD validation ratcheting then keeps it editable as long as storage is
-// unchanged. A typed Go client, such as the API server's, writes size "0"
-// into storage, so its updates are refused until the size is set.
+// before storage.size was required, with storage: {} as alpha.2 stored it.
+// Its own API server is started, as the test swaps the Instance CRD for one
+// without the storage rules or a default type to store it. CRD defaults
+// also apply on read, so the storage reads back as {type: Persistent}.
+// CRD validation ratcheting keeps the Instance editable as long as its
+// storage is unchanged, through an unstructured client and through a typed
+// Go client, such as the API server's, which omits the zero size. The
+// storage may also move to Ephemeral or be removed; once it has a size, it
+// may not be removed.
 func TestInstanceWithoutStorageSizeStaysEditable(t *testing.T) {
 	t.Parallel()
 
@@ -294,10 +302,13 @@ func TestInstanceWithoutStorageSizeStaysEditable(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: "instances.core.openeverest.io"}, crd))
 	required := crd.DeepCopy()
 
-	storage := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties["components"].AdditionalProperties.Schema.Properties["storage"]
-	storage.Required = nil
+	component := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties["components"].AdditionalProperties.Schema
+	storage := component.Properties["storage"]
 	storage.XValidations = nil
-	crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].Properties["components"].AdditionalProperties.Schema.Properties["storage"] = storage
+	storageType := storage.Properties["type"]
+	storageType.Default = nil
+	storage.Properties["type"] = storageType
+	component.Properties["storage"] = storage
 	require.NoError(t, c.Update(t.Context(), crd))
 
 	// The engine's storage has neither a size nor a class.
@@ -313,7 +324,9 @@ func TestInstanceWithoutStorageSizeStaysEditable(t *testing.T) {
 		assert.NoError(ct, c.Create(t.Context(), unsized("unstructured")))
 	}
 	require.EventuallyWithT(t, createUnsized, 30*time.Second, 200*time.Millisecond, "the relaxed CRD is served")
-	require.NoError(t, c.Create(t.Context(), unsized("typed")))
+	for _, name := range []string{"typed", "old-client", "ephemeral", "removed"} {
+		require.NoError(t, c.Create(t.Context(), unsized(name)))
+	}
 
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Name: crd.Name}, crd))
 	required.ResourceVersion = crd.ResourceVersion
@@ -323,29 +336,162 @@ func TestInstanceWithoutStorageSizeStaysEditable(t *testing.T) {
 	}
 	require.EventuallyWithT(t, refuseUnsized, 30*time.Second, 200*time.Millisecond, "the CRD requiring storage.size is served")
 
-	update := func(change func(map[string]any)) error {
+	get := func(name string) *unstructured.Unstructured {
 		in := &unstructured.Unstructured{}
 		in.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind("Instance"))
-		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: "unstructured"}, in))
+		require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: name}, in))
+		return in
+	}
+	update := func(name string, change func(map[string]any)) error {
+		in := get(name)
 		change(specOf(t, in))
 		return c.Update(t.Context(), in)
 	}
-	require.NoError(t, update(set(int64(5), "components", "engine", "replicas")), "storage untouched")
-	require.NoError(t, update(unset("components", "engine", "resources")), "storage untouched")
-	assertDenied(t, update(set("fast", "components", "engine", "storage", "storageClass")), sizeRequired)
-	require.NoError(t, update(set("10Gi", "components", "engine", "storage", "size")), "setting the size")
+	stored, _, err := unstructured.NestedMap(specOf(t, get("unstructured")), "components", "engine", "storage")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"type": "Persistent"}, stored, "defaults apply on read")
 
-	// A typed Go client, such as the API server's, writes size "0" into a
-	// storage without a size, which is refused until the size is set.
+	require.NoError(t, update("unstructured", set(int64(5), "components", "engine", "replicas")), "storage untouched")
+	require.NoError(t, update("unstructured", unset("components", "engine", "resources")), "storage untouched")
+	assertDenied(t, update("unstructured", set("fast", "components", "engine", "storage", "storageClass")), sizeRequired)
+	require.NoError(t, update("unstructured", set("10Gi", "components", "engine", "storage", "size")), "setting the size")
+	assertDenied(t, update("unstructured", unset("components", "engine", "storage")), "spec.components[engine].storage: "+notRemoved)
+
+	// A client that read the Instance before storage.type existed sends
+	// storage: {}, which defaulting turns into what is stored.
+	require.NoError(t, update("old-client", chain(
+		set(int64(5), "components", "engine", "replicas"),
+		set(make(map[string]any), "components", "engine", "storage"),
+	)))
+	require.NoError(t, update("ephemeral", set(map[string]any{"type": "Ephemeral"}, "components", "engine", "storage")))
+	require.NoError(t, update("removed", unset("components", "engine", "storage")))
+
+	// A typed Go client omits the zero size, so it writes the storage back
+	// unchanged.
 	typed := &corev1alpha1.Instance{}
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: "typed"}, typed))
 	engine := typed.Spec.Components["engine"]
+	assert.Equal(t, corev1alpha1.StorageTypePersistent, engine.Storage.Type)
 	engine.Replicas = new(int32(5))
 	typed.Spec.Components["engine"] = engine
-	assertDenied(t, c.Update(t.Context(), typed), "must be greater than 0")
+	require.NoError(t, c.Update(t.Context(), typed))
 	engine.Storage.Size = resource.MustParse("10Gi")
 	typed.Spec.Components["engine"] = engine
 	require.NoError(t, c.Update(t.Context(), typed))
+}
+
+// TestStorageType creates an Instance with each storage and checks what
+// the API server stores. A missing type is stored as Persistent, which
+// requires a size; Ephemeral refuses a size and a class.
+func TestStorageType(t *testing.T) {
+	t.Parallel()
+
+	const ephemeralForbids = "Forbidden: may not be set when type is Ephemeral"
+	tests := []struct {
+		name    string
+		storage map[string]any
+		// stored is the storage.type the API server stores.
+		stored string
+		denied string
+	}{
+		{name: "a size", storage: map[string]any{"size": "10Gi"}, stored: "Persistent"},
+		{name: "Persistent with a size", storage: map[string]any{"type": "Persistent", "size": "10Gi"}, stored: "Persistent"},
+		{name: "Ephemeral", storage: map[string]any{"type": "Ephemeral"}, stored: "Ephemeral"},
+		{name: "storage: {}", storage: make(map[string]any), denied: sizeRequired},
+		{name: "Persistent without a size", storage: map[string]any{"type": "Persistent"}, denied: sizeRequired},
+		{name: "a class alone", storage: map[string]any{"storageClass": "fast"}, denied: sizeRequired},
+		{
+			name:    "Ephemeral with a size",
+			storage: map[string]any{"type": "Ephemeral", "size": "1Gi"},
+			denied:  "spec.components[engine].storage.size: " + ephemeralForbids,
+		},
+		{
+			name:    "Ephemeral with a class",
+			storage: map[string]any{"type": "Ephemeral", "storageClass": "fast"},
+			denied:  "spec.components[engine].storage.storageClass: " + ephemeralForbids,
+		},
+		{name: "an unknown type", storage: map[string]any{"type": "Tiered", "size": "1Gi"}, denied: `spec.components.engine.storage.type: Unsupported value: "Tiered"`},
+	}
+
+	c, namespace := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := sizedInstance(namespace)
+			set(tt.storage, "components", "engine", "storage")(specOf(t, obj))
+			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+			if tt.denied != "" {
+				return
+			}
+			got, _, err := unstructured.NestedString(specOf(t, obj), "components", "engine", "storage", "type")
+			require.NoError(t, err)
+			assert.Equal(t, tt.stored, got)
+		})
+	}
+}
+
+// TestStorageTypeChanges checks what the CRD lets a stored storage become.
+// It has no rule on a change of type: the provider decides, and
+// provider-runtime refuses one by default.
+func TestStorageTypeChanges(t *testing.T) {
+	t.Parallel()
+
+	ephemeral := map[string]any{"type": "Ephemeral"}
+	tests := []removalRuleCase{
+		{name: "removing an Ephemeral storage", change: unset("components", "proxy", "storage"), denied: "spec.components[proxy].storage: " + notRemoved},
+		{name: "Ephemeral to Persistent", change: set(map[string]any{"size": "2Gi"}, "components", "proxy", "storage")},
+		{name: "Persistent to Ephemeral", change: set(ephemeral, "components", "arbiter", "storage")},
+		// Ephemeral storage has no class, so moving to it removes the class.
+		{name: "Persistent with a class to Ephemeral", change: set(ephemeral, "components", "engine", "storage"), denied: "spec.components[engine].storage.storageClass: " + notChanged},
+	}
+
+	c, namespace := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := sizedInstance(namespace)
+			set(ephemeral, "components", "proxy", "storage")(specOf(t, obj))
+			require.NoError(t, c.Create(t.Context(), obj))
+			tt.change(specOf(t, obj))
+
+			assertDenied(t, c.Update(t.Context(), obj), tt.denied)
+		})
+	}
+}
+
+// TestStorageTypeDefaultIsNotOwned checks that applying a storage without a
+// type leaves the defaulted type to no field manager, so a later apply that
+// sets it changes it.
+func TestStorageTypeDefaultIsNotOwned(t *testing.T) {
+	t.Parallel()
+
+	c, namespace := apiServerClient(t)
+	obj := sizedInstance(namespace)
+	obj.SetGenerateName("")
+	obj.SetName("ssa-storage-type")
+	require.NoError(t, c.Apply(t.Context(), client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner("gitops")))
+
+	stored := &unstructured.Unstructured{}
+	stored.SetGroupVersionKind(obj.GroupVersionKind())
+	require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(obj), stored))
+	storageType, _, err := unstructured.NestedString(specOf(t, stored), "components", "engine", "storage", "type")
+	require.NoError(t, err)
+	assert.Equal(t, "Persistent", storageType)
+
+	var owned map[string]any
+	for _, entry := range stored.GetManagedFields() {
+		if entry.Manager == "gitops" {
+			require.NotNil(t, entry.FieldsV1)
+			require.NoError(t, json.Unmarshal(entry.FieldsV1.GetRawBytes(), &owned))
+		}
+	}
+	require.NotNil(t, owned, "gitops owns fields")
+	storage, _, err := unstructured.NestedMap(owned, "f:spec", "f:components", "f:engine", "f:storage")
+	require.NoError(t, err)
+	assert.Contains(t, storage, "f:size")
+	assert.NotContains(t, storage, "f:type")
 }
 
 func TestInstanceTypeMayNotBeEmpty(t *testing.T) {
@@ -442,6 +588,23 @@ func sizedSpec() map[string]any {
 			"arbiter": map[string]any{"type": "mongod", "storage": map[string]any{"size": "1Gi"}},
 		},
 	}
+}
+
+// withDefaultStorageType returns spec with the storage.type the CRD
+// defaults set on every storage that has none.
+func withDefaultStorageType(t *testing.T, spec map[string]any) map[string]any {
+	t.Helper()
+	components, ok := spec["components"].(map[string]any)
+	if !ok {
+		return spec
+	}
+	for _, component := range components {
+		storage, ok := component.(map[string]any)["storage"].(map[string]any)
+		if ok && storage["type"] == nil {
+			storage["type"] = "Persistent"
+		}
+	}
+	return spec
 }
 
 func sizedInstance(namespace string) *unstructured.Unstructured {

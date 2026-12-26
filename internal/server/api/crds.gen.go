@@ -349,6 +349,24 @@ func (e ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Val
 	}
 }
 
+// Defines values for ClusterInstancePresetSpecComponentsStorageType.
+const (
+	ClusterInstancePresetSpecComponentsStorageTypeEphemeral  ClusterInstancePresetSpecComponentsStorageType = "Ephemeral"
+	ClusterInstancePresetSpecComponentsStorageTypePersistent ClusterInstancePresetSpecComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecComponentsStorageType enum.
+func (e ClusterInstancePresetSpecComponentsStorageType) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecComponentsStorageTypeEphemeral:
+		return true
+	case ClusterInstancePresetSpecComponentsStorageTypePersistent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget.
 const (
 	ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget = "date"
@@ -610,6 +628,24 @@ func (e InstanceSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
 	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
 		return true
 	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceSpecComponentsStorageType.
+const (
+	InstanceSpecComponentsStorageTypeEphemeral  InstanceSpecComponentsStorageType = "Ephemeral"
+	InstanceSpecComponentsStorageTypePersistent InstanceSpecComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecComponentsStorageType enum.
+func (e InstanceSpecComponentsStorageType) Valid() bool {
+	switch e {
+	case InstanceSpecComponentsStorageTypeEphemeral:
+		return true
+	case InstanceSpecComponentsStorageTypePersistent:
 		return true
 	default:
 		return false
@@ -946,6 +982,24 @@ func (e InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bo
 	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
 		return true
 	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePresetSpecComponentsStorageType.
+const (
+	InstancePresetSpecComponentsStorageTypeEphemeral  InstancePresetSpecComponentsStorageType = "Ephemeral"
+	InstancePresetSpecComponentsStorageTypePersistent InstancePresetSpecComponentsStorageType = "Persistent"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecComponentsStorageType enum.
+func (e InstancePresetSpecComponentsStorageType) Valid() bool {
+	switch e {
+	case InstancePresetSpecComponentsStorageTypeEphemeral:
+		return true
+	case InstancePresetSpecComponentsStorageTypePersistent:
 		return true
 	default:
 		return false
@@ -3399,10 +3453,22 @@ type ClusterInstancePreset struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				// Size Size is the size of the volume. It is required: no default suits
-				// every workload.
-				Size         ClusterInstancePreset_Spec_Components_Storage_Size `json:"size"`
-				StorageClass *string                                            `json:"storageClass,omitempty"`
+				// Size Size is the capacity the volume is guaranteed, never a cap. It is
+				// required and greater than 0 when type is Persistent, as no default
+				// suits every workload, and refused when type is Ephemeral.
+				Size *ClusterInstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
+
+				// StorageClass StorageClass names the StorageClass of the volume. It is refused when
+				// type is Ephemeral.
+				StorageClass *string `json:"storageClass,omitempty"`
+
+				// Type Type says how long the component's data lives. Persistent data
+				// outlives its pods, on a volume of size. Ephemeral data lives only as
+				// long as the pod, for example in an emptyDir or in memory, and is lost
+				// when a pod is rescheduled. Ephemeral is accepted only where the
+				// provider declares it for the component and topology. A change of
+				// type is refused unless the provider supports it.
+				Type *ClusterInstancePresetSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -3700,11 +3766,20 @@ type ClusterInstancePresetSpecComponentsStorageSize0 = int
 // ClusterInstancePresetSpecComponentsStorageSize1 defines model for ClusterInstancePreset.Spec.Components.Storage.Size.1.
 type ClusterInstancePresetSpecComponentsStorageSize1 = string
 
-// ClusterInstancePreset_Spec_Components_Storage_Size Size is the size of the volume. It is required: no default suits
-// every workload.
+// ClusterInstancePreset_Spec_Components_Storage_Size Size is the capacity the volume is guaranteed, never a cap. It is
+// required and greater than 0 when type is Persistent, as no default
+// suits every workload, and refused when type is Ephemeral.
 type ClusterInstancePreset_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
+
+// ClusterInstancePresetSpecComponentsStorageType Type says how long the component's data lives. Persistent data
+// outlives its pods, on a volume of size. Ephemeral data lives only as
+// long as the pod, for example in an emptyDir or in memory, and is lost
+// when a pod is rescheduled. Ephemeral is accepted only where the
+// provider declares it for the component and topology. A change of
+// type is refused unless the provider supports it.
+type ClusterInstancePresetSpecComponentsStorageType string
 
 // ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
 // deliberately closed: date and latest are the only recovery targets that
@@ -4862,10 +4937,22 @@ type Instance struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				// Size Size is the size of the volume. It is required: no default suits
-				// every workload.
-				Size         Instance_Spec_Components_Storage_Size `json:"size"`
-				StorageClass *string                               `json:"storageClass,omitempty"`
+				// Size Size is the capacity the volume is guaranteed, never a cap. It is
+				// required and greater than 0 when type is Persistent, as no default
+				// suits every workload, and refused when type is Ephemeral.
+				Size *Instance_Spec_Components_Storage_Size `json:"size,omitempty"`
+
+				// StorageClass StorageClass names the StorageClass of the volume. It is refused when
+				// type is Ephemeral.
+				StorageClass *string `json:"storageClass,omitempty"`
+
+				// Type Type says how long the component's data lives. Persistent data
+				// outlives its pods, on a volume of size. Ephemeral data lives only as
+				// long as the pod, for example in an emptyDir or in memory, and is lost
+				// when a pod is rescheduled. Ephemeral is accepted only where the
+				// provider declares it for the component and topology. A change of
+				// type is refused unless the provider supports it.
+				Type *InstanceSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -5535,11 +5622,20 @@ type InstanceSpecComponentsStorageSize0 = int
 // InstanceSpecComponentsStorageSize1 defines model for Instance.Spec.Components.Storage.Size.1.
 type InstanceSpecComponentsStorageSize1 = string
 
-// Instance_Spec_Components_Storage_Size Size is the size of the volume. It is required: no default suits
-// every workload.
+// Instance_Spec_Components_Storage_Size Size is the capacity the volume is guaranteed, never a cap. It is
+// required and greater than 0 when type is Persistent, as no default
+// suits every workload, and refused when type is Ephemeral.
 type Instance_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
+
+// InstanceSpecComponentsStorageType Type says how long the component's data lives. Persistent data
+// outlives its pods, on a volume of size. Ephemeral data lives only as
+// long as the pod, for example in an emptyDir or in memory, and is lost
+// when a pod is rescheduled. Ephemeral is accepted only where the
+// provider declares it for the component and topology. A change of
+// type is refused unless the provider supports it.
+type InstanceSpecComponentsStorageType string
 
 // InstanceSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
 // deliberately closed: date and latest are the only recovery targets that
@@ -6637,10 +6733,22 @@ type InstancePreset struct {
 			// Storage Storage requirements for this component.
 			// For stateless components, this is an optional field.
 			Storage *struct {
-				// Size Size is the size of the volume. It is required: no default suits
-				// every workload.
-				Size         InstancePreset_Spec_Components_Storage_Size `json:"size"`
-				StorageClass *string                                     `json:"storageClass,omitempty"`
+				// Size Size is the capacity the volume is guaranteed, never a cap. It is
+				// required and greater than 0 when type is Persistent, as no default
+				// suits every workload, and refused when type is Ephemeral.
+				Size *InstancePreset_Spec_Components_Storage_Size `json:"size,omitempty"`
+
+				// StorageClass StorageClass names the StorageClass of the volume. It is refused when
+				// type is Ephemeral.
+				StorageClass *string `json:"storageClass,omitempty"`
+
+				// Type Type says how long the component's data lives. Persistent data
+				// outlives its pods, on a volume of size. Ephemeral data lives only as
+				// long as the pod, for example in an emptyDir or in memory, and is lost
+				// when a pod is rescheduled. Ephemeral is accepted only where the
+				// provider declares it for the component and topology. A change of
+				// type is refused unless the provider supports it.
+				Type *InstancePresetSpecComponentsStorageType `json:"type,omitempty"`
 			} `json:"storage,omitempty"`
 
 			// Type Type of the component from the Provider.
@@ -6938,11 +7046,20 @@ type InstancePresetSpecComponentsStorageSize0 = int
 // InstancePresetSpecComponentsStorageSize1 defines model for InstancePreset.Spec.Components.Storage.Size.1.
 type InstancePresetSpecComponentsStorageSize1 = string
 
-// InstancePreset_Spec_Components_Storage_Size Size is the size of the volume. It is required: no default suits
-// every workload.
+// InstancePreset_Spec_Components_Storage_Size Size is the capacity the volume is guaranteed, never a cap. It is
+// required and greater than 0 when type is Persistent, as no default
+// suits every workload, and refused when type is Ephemeral.
 type InstancePreset_Spec_Components_Storage_Size struct {
 	union json.RawMessage
 }
+
+// InstancePresetSpecComponentsStorageType Type says how long the component's data lives. Persistent data
+// outlives its pods, on a volume of size. Ephemeral data lives only as
+// long as the pod, for example in an emptyDir or in memory, and is lost
+// when a pod is rescheduled. Ephemeral is accepted only where the
+// provider declares it for the component and topology. A change of
+// type is refused unless the provider supports it.
+type InstancePresetSpecComponentsStorageType string
 
 // InstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
 // deliberately closed: date and latest are the only recovery targets that

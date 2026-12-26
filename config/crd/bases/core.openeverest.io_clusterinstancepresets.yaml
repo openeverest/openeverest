@@ -1668,15 +1668,30 @@ spec:
                           - type: integer
                           - type: string
                           description: |-
-                            Size is the size of the volume. It is required: no default suits
-                            every workload.
+                            Size is the capacity the volume is guaranteed, never a cap. It is
+                            required and greater than 0 when type is Persistent, as no default
+                            suits every workload, and refused when type is Ephemeral.
                           pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                           x-kubernetes-int-or-string: true
                         storageClass:
+                          description: |-
+                            StorageClass names the StorageClass of the volume. It is refused when
+                            type is Ephemeral.
                           maxLength: 253
                           type: string
-                      required:
-                      - size
+                        type:
+                          default: Persistent
+                          description: |-
+                            Type says how long the component's data lives. Persistent data
+                            outlives its pods, on a volume of size. Ephemeral data lives only as
+                            long as the pod, for example in an emptyDir or in memory, and is lost
+                            when a pod is rescheduled. Ephemeral is accepted only where the
+                            provider declares it for the component and topology. A change of
+                            type is refused unless the provider supports it.
+                          enum:
+                          - Persistent
+                          - Ephemeral
+                          type: string
                       type: object
                       x-kubernetes-validations:
                       - fieldPath: .size
@@ -1685,6 +1700,20 @@ spec:
                           > 0 : !self.size.startsWith(''-'') && !(self.size in [''0'',
                           ''+0'', ''0Gi'', ''0Mi'', ''0G'', ''0M'', ''0Ki'', ''0k'',
                           ''0Ti'', ''0T'']))'
+                      - fieldPath: .size
+                        message: is required when type is Persistent
+                        reason: FieldValueRequired
+                        rule: has(self.size) || (has(self.type) && self.type == 'Ephemeral')
+                      - fieldPath: .size
+                        message: may not be set when type is Ephemeral
+                        reason: FieldValueForbidden
+                        rule: '!has(self.size) || !has(self.type) || self.type !=
+                          ''Ephemeral'''
+                      - fieldPath: .storageClass
+                        message: may not be set when type is Ephemeral
+                        reason: FieldValueForbidden
+                        rule: '!has(self.storageClass) || !has(self.type) || self.type
+                          != ''Ephemeral'''
                     type:
                       description: Type of the component from the Provider.
                       maxLength: 63
