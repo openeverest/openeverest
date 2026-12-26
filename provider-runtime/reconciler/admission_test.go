@@ -273,6 +273,11 @@ func TestInstanceAdmissionStorage(t *testing.T) {
 	}
 	unsized := &v1alpha1.Storage{}
 	sized := &v1alpha1.Storage{Size: resource.MustParse("10Gi")}
+	recordedPersistent := func(in *v1alpha1.Instance) {
+		in.Status.Components = []v1alpha1.ComponentStatus{{
+			Name: "engine", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent},
+		}}
+	}
 	ephemeral := &v1alpha1.Storage{Type: v1alpha1.StorageTypeEphemeral}
 
 	tests := []struct {
@@ -322,6 +327,18 @@ func TestInstanceAdmissionStorage(t *testing.T) {
 			in:          admissionInstance(withStorage(ephemeral, 3)),
 			old:         admissionInstance(withStorage(unsized, 3)),
 			wantAllowed: true,
+		},
+		{
+			name:        "setting back the recorded type after a change got in while the webhook was down",
+			in:          admissionInstance(withStorage(sized, 3)),
+			old:         admissionInstance(all(withStorage(ephemeral, 3), recordedPersistent)),
+			wantAllowed: true,
+		},
+		{
+			name:       "an update that keeps a change that got in while the webhook was down",
+			in:         admissionInstance(withStorage(ephemeral, 5)),
+			old:        admissionInstance(all(withStorage(ephemeral, 3), recordedPersistent)),
+			wantCauses: []string{"spec.components[engine].storage.type"},
 		},
 	}
 	provider := testProviderCR()

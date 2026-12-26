@@ -29,10 +29,10 @@ import (
 	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
 )
 
-// topologyRecordRecheck is how often an Instance whose CRD drops
-// status.topology tries to record it again, so that the provider is called
-// soon after OpenEverest is upgraded.
-const topologyRecordRecheck = 5 * time.Minute
+// recordRecheck is how often an Instance whose CRD drops status.topology
+// or status.components[].storage.type tries to record them again, so that
+// the provider is called soon after OpenEverest is upgraded.
+const recordRecheck = 5 * time.Minute
 
 // checkTopology reports whether the spec keeps the topology the Instance
 // runs, status.topology.type, and records on p the topology the Instance
@@ -60,33 +60,46 @@ func (r *ProviderReconciler) checkTopology(ctx context.Context, p *pass) (bool, 
 	return true, nil
 }
 
-// recordTopology writes the topology the Instance resolves to into
-// status.topology before the provider is first called, so the topology is
-// pinned however that call ends: a Sync that fails or waits can already have
-// provisioned the engine, while status.version is only written once Sync and
-// Status succeed. It reports whether the provider may be called in this pass,
-// which is only once the topology was recorded earlier: the pass that records
-// it ends there, and the next one reads it back.
+// recordShape writes into the status, before the provider is first called,
+// the topology the Instance resolves to, status.topology, and the storage
+// type of each component with storage, status.components[].storage.type
+// with the component's type in status.components[].type. They are pinned
+// however that call ends: a Sync that fails or waits can already have
+// provisioned the engine, while status.version is only written once Sync
+// and Status succeed. It reports whether the provider may be called in this
+// pass, which is only once everything is recorded: the pass that records
+// ends there, and the next one reads it back. A component given storage, a
+// new type or, by a write that changes its type, a new storage type is
+// recorded the same way before the provider is handed it.
 //
-// Only the topology is added to the stored status, so the write changes
-// nothing else. An Instance CRD older than the field drops it, and every pass
-// would write it again without calling the provider, so the Instance is
-// reported stalled instead, and tries again now and then. Nothing is recorded
-// when no topology resolves: there is nothing to guard.
-func (r *ProviderReconciler) recordTopology(ctx context.Context, p *pass) (bool, error) {
+// Only the records are added to the stored status, in one write, so the
+// write changes nothing else. An Instance CRD older than the fields drops
+// them, and every pass would write them again without calling the provider,
+// so the Instance is reported stalled instead, and tries again now and then.
+// The write is tried as a dry run first: what such a CRD keeps of a record,
+// such as a status.components entry with nothing in it, would be removed
+// again by the status write that ends the pass, and each write would start
+// another pass. Nothing is recorded where there is nothing to guard: no
+// topology resolves, or a storage is Persistent without a size.
+func (r *ProviderReconciler) recordShape(ctx context.Context, p *pass) (bool, error) {
 	in := p.in
-	if p.topology == "" || controller.RecordedTopologyType(in) != "" {
+	topology := p.topology != "" && controller.RecordedTopologyType(in) == ""
+	storage := storageTypesToRecord(in, p.stored.Components)
+	if !topology && len(storage) == 0 {
 		return true, nil
 	}
 
 	record := in.DeepCopy()
 	record.Status = *p.stored.DeepCopy()
-	record.Status.Topology = &v1alpha1.TopologyStatus{Type: p.topology}
-	if err := r.applyStatus(ctx, record); err != nil {
-		return false, fmt.Errorf("recording the topology: %w", err)
+	if topology {
+		record.Status.Topology = &v1alpha1.TopologyStatus{Type: p.topology}
 	}
-	in.ResourceVersion = record.ResourceVersion
-	if controller.RecordedTopologyType(record) == "" {
+	record.Status.Components = withStorageRecords(record.Status.Components, storage)
+	probe := record.DeepCopy()
+	if err := r.probeStatus(ctx, probe); err != nil {
+		return false, fmt.Errorf("recording the topology and the storage types: %w", err)
+	}
+	if topology && controller.RecordedTopologyType(probe) == "" {
 		message := fmt.Sprintf(
 			"The topology %q could not be recorded in status.topology: the Instance CRD does not have the field, "+
 				"as it is older than this provider's provider-runtime. "+
@@ -95,13 +108,26 @@ func (r *ProviderReconciler) recordTopology(ctx context.Context, p *pass) (bool,
 		)
 		log.FromContext(ctx).Info("The Instance CRD dropped status.topology", "topology", p.topology)
 		p.reject(v1alpha1.ReasonTopologyNotRecorded, message)
-		p.lookAgainIn(topologyRecordRecheck)
+		p.lookAgainIn(recordRecheck)
 
 		return false, nil
 	}
+	if missing := unrecorded(probe.Status.Components, storage); len(missing) > 0 {
+		log.FromContext(ctx).Info("The Instance CRD dropped status.components[].storage.type", "components", missing)
+		p.reject(v1alpha1.ReasonStorageTypeNotRecorded, storageNotRecordedMessage(missing))
+		p.lookAgainIn(recordRecheck)
+
+		return false, nil
+	}
+	if err := r.applyStatus(ctx, record); err != nil {
+		return false, fmt.Errorf("recording the topology and the storage types: %w", err)
+	}
+	in.ResourceVersion = record.ResourceVersion
 	in.Status.Topology = record.Status.Topology.DeepCopy()
 	p.stored.Topology = record.Status.Topology.DeepCopy()
-	log.FromContext(ctx).Info("Recorded the topology", "topology", p.topology)
+	in.Status.Components = record.Status.DeepCopy().Components
+	p.stored.Components = record.Status.DeepCopy().Components
+	log.FromContext(ctx).Info("Recorded the topology and the storage types", "topology", controller.RecordedTopologyType(in), "storage", storageLog(storage))
 	p.lookAgainIn(conflictRequeue)
 
 	return false, nil

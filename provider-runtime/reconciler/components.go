@@ -17,6 +17,8 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
@@ -128,19 +130,21 @@ func podChanged(e event.TypedUpdateEvent[*corev1.Pod]) bool {
 // and of each component the provider reported desired replicas or a storage
 // size for without labelling its pods, such as members it holds back: their
 // counts, the desired replicas, the storage size, and the PodsScheduled and
-// PodsReady conditions, which judge the labelled components only. desired
-// and storage hold components of the Instance only. It returns how soon to
-// look again because a verdict changes with time alone: a pod that waits for
-// a node within the grace period, a back-off that is not a problem yet, or a
-// crash loop that may have ended. Until the pod watch runs it leaves the
-// counts and the conditions untouched.
+// PodsReady conditions, which judge the labelled components only. It keeps
+// the storage records of records, listing a component that has one even
+// when its pods are not counted. desired, storage and records hold
+// components of the Instance only. It returns how soon to look again because
+// a verdict changes with time alone: a pod that waits for a node within the
+// grace period, a back-off that is not a problem yet, or a crash loop that
+// may have ended. Until the pod watch runs it leaves the counts and the
+// conditions untouched.
 func (r *ProviderReconciler) setPodStatus(
 	ctx context.Context, in *v1alpha1.Instance, labelled []string, desired map[string]int32,
-	storage map[string]resource.Quantity, now time.Time,
+	storage map[string]resource.Quantity, records map[string]storageRecord, now time.Time,
 ) time.Duration {
 	reader, ok := r.pods.Load().(client.Reader)
 	if !ok {
-		setReported(in.Status.Components, desired, storage)
+		in.Status.Components = setReported(in.Status.Components, desired, storage, records)
 		return 0
 	}
 
@@ -158,14 +162,13 @@ func (r *ProviderReconciler) setPodStatus(
 		status, counted, err := componentPods(ctx, reader, in, name)
 		if err != nil {
 			log.FromContext(ctx).Error(err, "Failed to list the component's pods", "component", name)
-			setReported(in.Status.Components, desired, storage)
+			in.Status.Components = setReported(in.Status.Components, desired, storage, records)
 			return 0
 		}
 		pods[name] = counted
 		statuses = append(statuses, status)
 	}
-	setReported(statuses, desired, storage)
-	in.Status.Components = statuses
+	in.Status.Components = setReported(statuses, desired, storage, records)
 
 	if len(labelled) == 0 {
 		meta.RemoveStatusCondition(&in.Status.Conditions, v1alpha1.ConditionPodsScheduled)
@@ -233,18 +236,34 @@ func componentPods(ctx context.Context, reader client.Reader, in *v1alpha1.Insta
 }
 
 // setReported sets what the provider reported about each component, its
-// desired replicas and its storage size, and removes what is not known.
-func setReported(components []v1alpha1.ComponentStatus, desired map[string]int32, storage map[string]resource.Quantity) {
+// desired replicas and its storage size, and what the runtime recorded about
+// its storage, and removes what is not known. It returns components with an
+// entry added for each record it did not list. A provider's report holds no
+// storage type, so a report never changes a recorded one.
+func setReported(
+	components []v1alpha1.ComponentStatus, desired map[string]int32, storage map[string]resource.Quantity,
+	records map[string]storageRecord,
+) []v1alpha1.ComponentStatus {
+	components = withComponents(components, slices.Collect(maps.Keys(records)))
 	for i := range components {
+		name := components[i].Name
 		components[i].DesiredReplicas = nil
-		if n, ok := desired[components[i].Name]; ok {
+		if n, ok := desired[name]; ok {
 			components[i].DesiredReplicas = &n
 		}
+		record, recorded := records[name]
+		size, sized := storage[name]
+		components[i].Type = record.componentType
 		components[i].Storage = nil
-		if size, ok := storage[components[i].Name]; ok {
-			components[i].Storage = &v1alpha1.ComponentStorageStatus{Size: &size}
+		if recorded || sized {
+			components[i].Storage = &v1alpha1.ComponentStorageStatus{Type: record.storageType}
+		}
+		if sized {
+			components[i].Storage.Size = &size
 		}
 	}
+
+	return components
 }
 
 // podCounted reports whether the pod is neither terminating nor terminated.

@@ -609,7 +609,8 @@ type Storage struct {
 	// long as the pod, for example in an emptyDir or in memory, and is lost
 	// when a pod is rescheduled. Ephemeral is accepted only where the
 	// provider declares it for the component and topology. A change of
-	// type is refused unless the provider supports it.
+	// type is refused unless the provider supports it: the type the
+	// component runs is recorded in status.components[].storage.type.
 	// +optional
 	// +kubebuilder:default=Persistent
 	Type StorageType `json:"type,omitempty"`
@@ -762,7 +763,8 @@ type InstanceStatus struct {
 	//
 	// +optional
 	ConnectionSecretRef *common.SecretRef `json:"connectionSecretRef,omitempty"`
-	// Components reports how many pods each component has and how many are Ready.
+	// Components reports how many pods each component has and how many are
+	// Ready, and the storage type each component runs.
 	//
 	// +optional
 	// +listType=map
@@ -1177,6 +1179,13 @@ const (
 	// called until the topology is recorded, which takes an OpenEverest
 	// upgrade.
 	ReasonTopologyNotRecorded = "TopologyNotRecorded"
+
+	// ReasonStorageTypeNotRecorded indicates the provider-runtime could not
+	// record status.components[].storage.type because the Instance CRD
+	// dropped the field: the CRD is older than the provider's
+	// provider-runtime. The provider is not called until the storage types
+	// are recorded, which takes an OpenEverest upgrade.
+	ReasonStorageTypeNotRecorded = "StorageTypeNotRecorded"
 )
 
 // Reasons for the Available condition.
@@ -1537,7 +1546,8 @@ const (
 	ReasonUpgradeFailed = "UpgradeFailed"
 )
 
-// ComponentStatus counts the pods of one component.
+// ComponentStatus counts the pods of one component and records the storage
+// type it runs.
 type ComponentStatus struct {
 	// Name is a key of spec.components.
 	Name string `json:"name"`
@@ -1566,23 +1576,42 @@ type ComponentStatus struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	DesiredReplicas *int32 `json:"desiredReplicas,omitempty"`
-	// Storage describes the component's volumes as they are provisioned. It
-	// is absent for components without volumes and for providers that don't
-	// report it.
+	// Type is spec.components[].type as it was when the provider-runtime
+	// recorded storage.type. A write that gives the component another type
+	// may also change its storage type, so the runtime records both again
+	// before it calls the provider. It is absent when no storage type is
+	// recorded and when the spec set no type.
+	// +optional
+	Type string `json:"type,omitempty"`
+	// Storage describes the component's storage as it is provisioned. It is
+	// absent for components without storage.
 	// +optional
 	Storage *ComponentStorageStatus `json:"storage,omitempty"`
 }
 
-// ComponentStorageStatus describes a component's volumes as they are
+// ComponentStorageStatus describes a component's storage as it is
 // provisioned.
 type ComponentStorageStatus struct {
+	// Type is the storage type the component runs. Before the provider is
+	// first handed the component's storage, the provider-runtime writes
+	// spec.components[].storage.type here, and it refuses a spec whose
+	// storage type differs from it, as no provider supports changing it
+	// yet. The record does not bind a write that gives the component
+	// another type, which the runtime records again.
+	//
+	// It is absent for a Persistent storage without a size, which only an
+	// Instance stored before the size was required has: such a storage may
+	// still take any type, and the runtime records the type once the
+	// storage has a size or is Ephemeral.
+	// +optional
+	Type StorageType `json:"type,omitempty"`
 	// Size is the size the component's volumes have, as the provider reports
 	// it: the smallest across its pods, since a resize can be partly done.
 	// It differs from spec.components[].storage.size while a resize is under
 	// way, when the volumes cannot grow to the size asked for, and when the
 	// spec has no size. Clients pre-fill a missing size from it and check
 	// that a new size does not shrink the volumes against it, not against
-	// the spec.
+	// the spec. It is absent for providers that don't report it.
 	// +optional
 	Size *resource.Quantity `json:"size,omitempty"`
 }

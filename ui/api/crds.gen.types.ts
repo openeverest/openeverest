@@ -2164,7 +2164,8 @@ export interface components {
                              *     long as the pod, for example in an emptyDir or in memory, and is lost
                              *     when a pod is rescheduled. Ephemeral is accepted only where the
                              *     provider declares it for the component and topology. A change of
-                             *     type is refused unless the provider supports it.
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
                              * @default Persistent
                              * @enum {string}
                              */
@@ -3781,7 +3782,8 @@ export interface components {
                              *     long as the pod, for example in an emptyDir or in memory, and is lost
                              *     when a pod is rescheduled. Ephemeral is accepted only where the
                              *     provider declares it for the component and topology. A change of
-                             *     type is refused unless the provider supports it.
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
                              * @default Persistent
                              * @enum {string}
                              */
@@ -4144,7 +4146,10 @@ export interface components {
                         reason?: string;
                     };
                 };
-                /** @description Components reports how many pods each component has and how many are Ready. */
+                /**
+                 * @description Components reports how many pods each component has and how many are
+                 *     Ready, and the storage type each component runs.
+                 */
                 components?: {
                     /**
                      * Format: int32
@@ -4180,9 +4185,8 @@ export interface components {
                      */
                     selector?: string;
                     /**
-                     * @description Storage describes the component's volumes as they are provisioned. It
-                     *     is absent for components without volumes and for providers that don't
-                     *     report it.
+                     * @description Storage describes the component's storage as it is provisioned. It is
+                     *     absent for components without storage.
                      */
                     storage?: {
                         /**
@@ -4192,10 +4196,33 @@ export interface components {
                          *     way, when the volumes cannot grow to the size asked for, and when the
                          *     spec has no size. Clients pre-fill a missing size from it and check
                          *     that a new size does not shrink the volumes against it, not against
-                         *     the spec.
+                         *     the spec. It is absent for providers that don't report it.
                          */
                         size?: number | string;
+                        /**
+                         * @description Type is the storage type the component runs. Before the provider is
+                         *     first handed the component's storage, the provider-runtime writes
+                         *     spec.components[].storage.type here, and it refuses a spec whose
+                         *     storage type differs from it, as no provider supports changing it
+                         *     yet. The record does not bind a write that gives the component
+                         *     another type, which the runtime records again.
+                         *
+                         *     It is absent for a Persistent storage without a size, which only an
+                         *     Instance stored before the size was required has: such a storage may
+                         *     still take any type, and the runtime records the type once the
+                         *     storage has a size or is Ephemeral.
+                         * @enum {string}
+                         */
+                        type?: "Persistent" | "Ephemeral";
                     };
+                    /**
+                     * @description Type is spec.components[].type as it was when the provider-runtime
+                     *     recorded storage.type. A write that gives the component another type
+                     *     may also change its storage type, so the runtime records both again
+                     *     before it calls the provider. It is absent when no storage type is
+                     *     recorded and when the spec set no type.
+                     */
+                    type?: string;
                 }[];
                 conditions?: {
                     /**
@@ -5765,7 +5792,8 @@ export interface components {
                              *     long as the pod, for example in an emptyDir or in memory, and is lost
                              *     when a pod is rescheduled. Ephemeral is accepted only where the
                              *     provider declares it for the component and topology. A change of
-                             *     type is refused unless the provider supports it.
+                             *     type is refused unless the provider supports it: the type the
+                             *     component runs is recorded in status.components[].storage.type.
                              * @default Persistent
                              * @enum {string}
                              */

@@ -15,7 +15,6 @@
 package reconciler
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -113,14 +112,13 @@ func TestReconcile_TopologyNotRecorded(t *testing.T) {
 	p := &readyTestProvider{status: controller.Ready()}
 	writes := 0
 	c := readyTestClient(topologyProviderObject("replicaSet"), readyTestInstance(nil)).WithInterceptorFuncs(interceptor.Funcs{
-		SubResourceApply: func(ctx context.Context, c client.Client, subResource string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+		SubResourceApply: dryRunApplies(func(obj runtime.ApplyConfiguration) {
 			// An Instance CRD older than the field prunes it.
 			if u, ok := obj.(interface{ UnstructuredContent() map[string]any }); ok {
 				unstructured.RemoveNestedField(u.UnstructuredContent(), "status", "topology")
 			}
 			writes++
-			return c.SubResource(subResource).Apply(ctx, obj, opts...)
-		},
+		}),
 	}).Build()
 	r := &ProviderReconciler{provider: p, Client: c}
 
@@ -130,15 +128,15 @@ func TestReconcile_TopologyNotRecorded(t *testing.T) {
 	ready := requireReady(t, got, metav1.ConditionFalse, v1alpha1.ReasonTopologyNotRecorded)
 	assert.Contains(t, ready.Message, "upgrade OpenEverest")
 	assert.True(t, meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionStalled))
-	assert.Equal(t, topologyRecordRecheck, res.RequeueAfter)
+	assert.Equal(t, recordRecheck, res.RequeueAfter)
 
 	_, res = reconcileOnce(t, r)
 	assert.Zero(t, p.syncs)
-	assert.Equal(t, topologyRecordRecheck, res.RequeueAfter)
+	assert.Equal(t, recordRecheck, res.RequeueAfter)
 	written := writes
 	again, _ := reconcileOnce(t, r)
 	assert.Equal(t, got.Status.Conditions, again.Status.Conditions, "the stall does not come and go")
-	assert.Equal(t, written+1, writes, "each pass tries to record the topology once")
+	assert.Equal(t, written+1, writes, "each pass tries to record the topology once, as a dry run")
 }
 
 // TestReconcile_TopologyChangeIsRejected checks that a generation whose

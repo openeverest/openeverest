@@ -36,15 +36,21 @@ const engineComponent = "engine"
 
 // Paths read under spec.components.<name>.
 const (
-	storageKey   = "storage"
-	sizeKey      = "size"
-	resourcesKey = "resources"
-	requestsKey  = "requests"
-	limitsKey    = "limits"
-	cpuKey       = "cpu"
-	memoryKey    = "memory"
-	replicasKey  = "replicas"
+	storageKey      = "storage"
+	sizeKey         = "size"
+	storageClassKey = "storageClass"
+	storageTypeKey  = "type"
+	resourcesKey    = "resources"
+	requestsKey     = "requests"
+	limitsKey       = "limits"
+	cpuKey          = "cpu"
+	memoryKey       = "memory"
+	replicasKey     = "replicas"
 )
+
+// ephemeralStorageType is the storage type that keeps no volume, and so
+// takes no size and no storageClass.
+const ephemeralStorageType = "Ephemeral"
 
 // validateSizingFlags rejects a --storage-size, --cpu or --memory that is not
 // a positive quantity, before anything is sent.
@@ -111,6 +117,31 @@ func specifiesSizing(spec map[string]any) bool {
 		}
 	}
 	return false
+}
+
+// dropPresetVolume removes from spec, a preset's spec merged with the
+// user's overrides, the size and storageClass the preset gave a component
+// whose merged storage type is Ephemeral, as when --set makes it so: the
+// CRD refuses both with Ephemeral, and the user, who asked for no volume,
+// did not give them. A size or storageClass the overrides set themselves is
+// kept, so the server names the conflict the user wrote.
+func dropPresetVolume(spec, overrides map[string]any) {
+	components, _ := spec[componentsKey].(map[string]any)
+	overridden, _ := overrides[componentsKey].(map[string]any)
+	for name, c := range components {
+		component, _ := c.(map[string]any)
+		storage, _ := component[storageKey].(map[string]any)
+		if storage[storageTypeKey] != ephemeralStorageType {
+			continue
+		}
+		override, _ := overridden[name].(map[string]any)
+		given, _ := override[storageKey].(map[string]any)
+		for _, key := range []string{sizeKey, storageClassKey} {
+			if _, ok := given[key]; !ok {
+				delete(storage, key)
+			}
+		}
+	}
 }
 
 // defaultPreset is the ClusterInstancePreset a provider names as the default

@@ -273,6 +273,107 @@ func TestRun_StorageTypeChange(t *testing.T) {
 	}
 }
 
+// withRecordedPersistent records, in in's status, that the engine's storage
+// is Persistent for componentType, as the reconciler does before the
+// provider is called.
+func withRecordedPersistent(in *v1alpha1.Instance, componentType string) *v1alpha1.Instance {
+	in.Status.Components = []v1alpha1.ComponentStatus{{
+		Name: "engine", Type: componentType, Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent},
+	}}
+	return in
+}
+
+// TestRun_StorageTypeChangeRecorded checks that admission compares a write
+// with the storage type the stored Instance's status records before its
+// spec, so a type that got in while the webhook was down can be set back,
+// and that the record keeps the exemption of a write that changes the
+// component's type.
+func TestRun_StorageTypeChangeRecorded(t *testing.T) {
+	t.Parallel()
+	const keptEphemeral = "spec.components[engine].storage.type: Forbidden: " +
+		"storage.type cannot change from Persistent to Ephemeral: set it back to Persistent"
+
+	tests := []struct {
+		name string
+		old  *v1alpha1.Instance
+		in   *v1alpha1.Instance
+		want []string
+	}{
+		{
+			name: "setting back the recorded type after a change got in",
+			old:  withRecordedPersistent(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), ""),
+			in:   storageInstance(sized("10Gi")),
+		},
+		{
+			name: "keeping a change that got in",
+			old:  withRecordedPersistent(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), ""),
+			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			want: []string{keptEphemeral},
+		},
+		{
+			name: "a change from the recorded type, which the stored spec still has",
+			old:  withRecordedPersistent(storageInstance(sized("10Gi")), ""),
+			in:   storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")),
+			want: []string{keptEphemeral},
+		},
+		{
+			name: "in the write that changes the component's type from the recorded one",
+			old:  withRecordedPersistent(withComponentType(storageInstance(sized("10Gi")), "valkey"), "valkey"),
+			in:   withComponentType(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), "valkey-sentinel"),
+		},
+		{
+			name: "after a change of the component's type got in",
+			old:  withRecordedPersistent(withComponentType(storageInstance(sized("10Gi")), "valkey-sentinel"), "valkey"),
+			in:   withComponentType(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), "valkey-sentinel"),
+		},
+		{
+			name: "storage added back to a component that still has a record",
+			old:  withRecordedPersistent(withComponentType(storageInstance(nil), "valkey"), "valkey"),
+			in:   withComponentType(storageInstance(typed(v1alpha1.StorageTypeEphemeral, "")), "valkey"),
+			want: []string{keptEphemeral},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider := storageProvider(t, ephemeralDeclared+"\n  type: {}")
+			res := Run(t.Context(), &recordingValidator{}, controller.ValidationInput{Instance: tc.in, Old: tc.old, Provider: provider})
+			assert.Equal(t, tc.want, errorStrings(res.Errors))
+		})
+	}
+}
+
+// TestRecordedStorageTypes checks the storage types the reconciler holds an
+// Instance to: the recorded ones, but for a component without storage now,
+// without a record, or that the Instance gives another type than the one
+// recorded with it.
+func TestRecordedStorageTypes(t *testing.T) {
+	t.Parallel()
+	in := &v1alpha1.Instance{Spec: v1alpha1.InstanceSpec{Components: map[string]v1alpha1.ComponentSpec{
+		"engine":    {Type: "valkey", Storage: typed(v1alpha1.StorageTypeEphemeral, "")},
+		"untyped":   {Storage: sized("1Gi")},
+		"retyped":   {Type: "valkey-sentinel", Storage: typed(v1alpha1.StorageTypeEphemeral, "")},
+		"stateless": {Type: "valkey"},
+		"new":       {Type: "valkey", Storage: sized("1Gi")},
+	}}}
+	recorded := []v1alpha1.ComponentStatus{
+		{Name: "engine", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
+		{Name: "untyped", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
+		{Name: "retyped", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
+		{Name: "stateless", Type: "valkey", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
+		{Name: "new", Replicas: new(int32(1))},
+		{Name: "removed", Storage: &v1alpha1.ComponentStorageStatus{Type: v1alpha1.StorageTypePersistent}},
+	}
+
+	got := RecordedStorageTypes(in, recorded)
+
+	assert.Equal(t, map[string]v1alpha1.StorageType{
+		"engine":  v1alpha1.StorageTypePersistent,
+		"untyped": v1alpha1.StorageTypePersistent,
+	}, got)
+	assert.Empty(t, RecordedStorageTypes(in, nil))
+}
+
 func withComponentType(in *v1alpha1.Instance, componentType string) *v1alpha1.Instance {
 	engine := in.Spec.Components["engine"]
 	engine.Type = componentType

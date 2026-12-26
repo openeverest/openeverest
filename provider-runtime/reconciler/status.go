@@ -675,12 +675,15 @@ func (r *ProviderReconciler) requeueAfter(key client.ObjectKey, after time.Durat
 // lists on a pass that did not get to ask the provider which components
 // there are. A crash loop starts and ends whether or not the provider can be
 // called. The desired replicas are what the provider last reported in this
-// generation, and the storage sizes what it last reported.
+// generation, the storage sizes what it last reported, and the storage types
+// what the runtime recorded.
 func (r *ProviderReconciler) observeStoredPods(ctx context.Context, p *pass) {
 	if p.podsObserved || len(p.stored.Components) == 0 {
 		return
 	}
-	p.lookAgainIn(r.setPodStatus(ctx, p.in, p.storedLabelledComponents(), p.state.desired, p.state.storage, p.now))
+	p.lookAgainIn(r.setPodStatus(
+		ctx, p.in, p.storedLabelledComponents(), p.state.desired, p.state.storage, p.recordedStorage(), p.now,
+	))
 	p.podsObserved = true
 }
 
@@ -689,7 +692,12 @@ func (p *pass) storedLabelledComponents() []string {
 	for _, c := range p.stored.Components {
 		// Until the provider is asked in this generation, which of the
 		// stored components it labelled is not known, so all are judged. One
-		// it did not label has no pods to judge, as a rule.
+		// it did not label has no pods to judge, as a rule. A component the
+		// status lists only for its recorded storage type never had its
+		// pods counted.
+		if c.Replicas == nil {
+			continue
+		}
 		if p.state.labelled == nil || p.state.labelled.Has(c.Name) {
 			labelled = append(labelled, c.Name)
 		}
@@ -871,13 +879,25 @@ func runtimeCondition(t string) bool {
 // precondition. A field the runtime stops setting is removed, while the
 // fields other writers apply, and the fields this binary's types do not
 // know, are left alone. in's resourceVersion is advanced to the written
-// one, and in's status.topology is cleared when the written object has none:
-// an Instance CRD older than the field drops it.
+// one. in's status.topology, and the storage types its status.components
+// record, are cleared when the written object does not have them: an
+// Instance CRD older than the fields drops them.
 func (r *ProviderReconciler) applyStatus(ctx context.Context, in *v1alpha1.Instance) error {
 	owner := contract.ProviderStatusFieldOwner(r.provider.Name())
 	if err := r.adoptLegacyStatusFields(ctx, in, owner); err != nil {
 		return err
 	}
+	return r.applyStatusAs(ctx, in, owner, false)
+}
+
+// probeStatus applies in's status as applyStatus does, as a dry run: nothing
+// is written, and in's status loses the fields the Instance CRD would drop.
+// in's resourceVersion is left as it is.
+func (r *ProviderReconciler) probeStatus(ctx context.Context, in *v1alpha1.Instance) error {
+	return r.applyStatusAs(ctx, in, contract.ProviderStatusFieldOwner(r.provider.Name()), true)
+}
+
+func (r *ProviderReconciler) applyStatusAs(ctx context.Context, in *v1alpha1.Instance, owner string, dryRun bool) error {
 	st := in.Status.DeepCopy()
 	st.Conditions = slices.DeleteFunc(st.Conditions, func(c metav1.Condition) bool { return !runtimeCondition(c.Type) })
 	status, err := runtime.DefaultUnstructuredConverter.ToUnstructured(st)
@@ -894,12 +914,14 @@ func (r *ProviderReconciler) applyStatus(ctx context.Context, in *v1alpha1.Insta
 		"metadata":   metadata,
 		"status":     status,
 	}}
-	if err := r.Status().Apply(ctx, client.ApplyConfigurationFromUnstructured(u),
-		client.FieldOwner(owner), client.ForceOwnership,
-	); err != nil {
+	opts := []client.SubResourceApplyOption{client.FieldOwner(owner), client.ForceOwnership}
+	if dryRun {
+		opts = append(opts, client.DryRunAll)
+	}
+	if err := r.Status().Apply(ctx, client.ApplyConfigurationFromUnstructured(u), opts...); err != nil {
 		return err
 	}
-	if rv := u.GetResourceVersion(); rv != "" {
+	if rv := u.GetResourceVersion(); rv != "" && !dryRun {
 		in.ResourceVersion = rv
 	}
 	if in.Status.Topology != nil {
@@ -907,6 +929,7 @@ func (r *ProviderReconciler) applyStatus(ctx context.Context, in *v1alpha1.Insta
 			in.Status.Topology = nil
 		}
 	}
+	dropUnkeptStorageRecords(in, u)
 	return nil
 }
 
