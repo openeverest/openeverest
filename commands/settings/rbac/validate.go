@@ -85,9 +85,40 @@ func settingsRBACValidateRun(cmd *cobra.Command, _ []string) {
 	}
 
 	validation, err := rbac.ValidatePolicy(cmd.Context(), k, rbacValidatePolicyFilePath)
+	if !rbacValidatePretty {
+		if writeErr := writeValidation(os.Stdout, validation, err, cli.IsYAML(cmd)); writeErr != nil {
+			logger.GetLogger().Error(writeErr)
+			os.Exit(1)
+		}
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if !printValidation(os.Stdout, validation, err) {
 		os.Exit(1)
 	}
+}
+
+type validationResult struct {
+	Valid    bool     `json:"valid"`
+	Error    string   `json:"error,omitempty"`
+	Dropped  []string `json:"dropped,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+func writeValidation(w io.Writer, validation rbac.Validation, err error, asYAML bool) error {
+	result := validationResult{Valid: err == nil}
+	if err != nil {
+		result.Error = err.Error()
+	}
+	for _, rule := range validation.Dropped {
+		result.Dropped = append(result.Dropped, rule.String())
+	}
+	for _, warning := range validation.Warnings {
+		result.Warnings = append(result.Warnings, warning.String())
+	}
+	return cli.Encode(w, result, asYAML)
 }
 
 // printValidation prints the outcome of validating a policy and reports

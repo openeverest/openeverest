@@ -19,6 +19,7 @@ package rbac
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -119,11 +120,24 @@ func settingsRBACCanRun(cmd *cobra.Command, args []string) {
 		os.Exit(1)
 	}
 
-	if can {
-		_, _ = fmt.Fprintln(os.Stdout, "Yes")
-		return
+	if err := writeCan(os.Stdout, can, rbacCanPretty, cli.IsYAML(cmd)); err != nil {
+		output.PrintError(err, logger.GetLogger(), rbacCanPretty)
+		os.Exit(1)
 	}
-	_, _ = fmt.Fprintln(os.Stdout, "No")
+}
+
+func writeCan(w io.Writer, can, pretty, asYAML bool) error {
+	if !pretty {
+		return cli.Encode(w, struct {
+			Can bool `json:"can"`
+		}{Can: can}, asYAML)
+	}
+	answer := "No"
+	if can {
+		answer = "Yes"
+	}
+	_, err := fmt.Fprintln(w, answer)
+	return err
 }
 
 // GetSettingsRBACCanCmd returns the command to test RBAC policy.
