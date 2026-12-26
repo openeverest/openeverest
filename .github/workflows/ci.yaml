@@ -522,6 +522,55 @@ jobs:
           kubectl describe pod -n openeverest-system -l control-plane=controller-manager
           kubectl get events -n openeverest-system --sort-by='.lastTimestamp'
 
+  compat_e2e:
+    # Install, upgrade and rollback with Helm, and the provider startup gate,
+    # on a real cluster: test/compat/README.md. The suite dumps its own
+    # diagnostics when it fails.
+    name: Compatibility E2E Tests
+    needs: prepare
+    if: needs.prepare.outputs.backend == 'true'
+    timeout-minutes: 30
+    runs-on: cncf-ubuntu-16-64-x86
+    steps:
+      - name: Check out code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Install Kubernetes tools
+        uses: ./.github/actions/install-kubernetes-tools
+        with:
+          install-kubectl: true
+          install-kind: true
+
+      - name: Run kind test cluster
+        run: |
+          make kind-cluster-up
+
+      - name: Download images
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: everest-dev-images
+          path: /tmp
+
+      - name: Load images
+        run: docker load -i /tmp/everest-dev-images.tar
+
+      - name: Run compat e2e tests
+        timeout-minutes: 15
+        env:
+          CLUSTER_PROVIDER: kind
+          SKIP_IMAGE_BUILD: 1
+          COMPAT_E2E_TIMEOUT: 10m
+        run: |
+          make test-compat-e2e
+
   fe_checks:
     name: FE Checks
     needs: prepare
@@ -651,6 +700,7 @@ jobs:
       - integration_tests_api
       - integration_tests_cli
       - integration_tests_controller
+      - compat_e2e
       - fe_checks
       - fe_unit_tests
       - fe_browser_tests
