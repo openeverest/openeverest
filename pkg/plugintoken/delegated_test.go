@@ -198,7 +198,17 @@ func TestPrincipalType(t *testing.T) {
 	}{
 		{desc: "legacy user token", claims: jwt.MapClaims{"sub": "alice"}},
 		{desc: "delegated token", claims: delegated, want: PrincipalTypeDelegated},
-		{desc: "workload token", claims: jwt.MapClaims{PrincipalTypeClaim: PrincipalTypePlugin}, want: PrincipalTypePlugin},
+		{desc: "workload token", claims: testWorkloadClaims(nil), want: PrincipalTypePlugin},
+		{desc: "workload token without its workload", claims: jwt.MapClaims{PrincipalTypeClaim: PrincipalTypePlugin}, wantErr: true},
+		{desc: "workload token with an actor", claims: testWorkloadClaims(jwt.MapClaims{ActClaim: map[string]any{"sub": "plugin:main/audit", PluginUIDClaim: "uid"}}), wantErr: true},
+		{desc: "workload token with groups", claims: testWorkloadClaims(jwt.MapClaims{GroupsClaim: []any{"role:admin"}}), wantErr: true},
+		{desc: "workload token with a parent session", claims: testWorkloadClaims(jwt.MapClaims{ParentJTIClaim: "jti"}), wantErr: true},
+		{desc: "untyped workload claims", claims: jwt.MapClaims{"sub": "alice", WorkloadClaim: make(map[string]any)}, wantErr: true},
+		{desc: "delegated token with workload claims", claims: func() jwt.MapClaims {
+			c := maps.Clone(delegated)
+			c[WorkloadClaim] = make(map[string]any)
+			return c
+		}(), wantErr: true},
 		{desc: "untyped actor", claims: jwt.MapClaims{ActClaim: map[string]any{"sub": "plugin:main/audit"}}, wantErr: true},
 		{desc: "untyped legacy permissions", claims: jwt.MapClaims{"permissions": []any{}}, wantErr: true},
 		{desc: "unknown type", claims: jwt.MapClaims{PrincipalTypeClaim: "service"}, wantErr: true},

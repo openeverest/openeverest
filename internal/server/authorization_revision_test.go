@@ -127,7 +127,7 @@ func newRevisionServer(t *testing.T, policy string, opts ...rbac.AuthorizerOptio
 		requestValidator(swagger),
 		f.withVerifiedToken,
 		blocklist,
-		delegatedTokenMiddleware(log, f.tokens, f.kc),
+		delegatedTokenMiddleware(log, f.tokens, f.kc, "/v1"),
 		pinPolicySnapshot(authorizer, log),
 	)
 	api.RegisterHandlers(v1, s)

@@ -98,7 +98,8 @@ func TestEveryRouteIsInTheRequirementsTable(t *testing.T) {
 		l:          zap.NewNop().Sugar(),
 		sessionMgr: &session.Manager{},
 	}
-	require.NoError(t, srv.registerRoutes(plugintoken.NewServiceWithKey(key)))
+	srv.pluginTokens = plugintoken.NewServiceWithKey(key)
+	require.NoError(t, srv.registerRoutes())
 
 	swagger, err := api.GetSpec()
 	require.NoError(t, err)

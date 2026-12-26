@@ -159,7 +159,28 @@ func (e *EverestServer) handleRefreshTokenGrant(ctx echo.Context, params api.Aut
 	return e.respondWithTokens(ctx, rec.OwnerSubject, newRefreshToken, fromCookie || useCookieDelivery(params))
 }
 
-// handleTokenExchangeGrant exchanges an OIDC ID token for an Everest-signed access JWT (RFC 8693).
+// handleTokenExchangeGrant exchanges a subject token for an Everest-signed access JWT (RFC 8693).
+// subject_token_type selects how the subject token is verified: an OIDC ID token, or a plugin
+// daemon's projected ServiceAccount token. A token that fails one verification is never tried
+// as the other type.
+func (e *EverestServer) handleTokenExchangeGrant(ctx echo.Context, params api.AuthTokenRequest) error {
+	if params.SubjectTokenType == nil {
+		return ctx.JSON(http.StatusBadRequest, api.Error{
+			Message: new("subject_token_type is required for the token-exchange grant"),
+		})
+	}
+	switch *params.SubjectTokenType {
+	case api.AuthTokenRequestSubjectTokenTypeIdToken:
+		return e.handleIDTokenExchange(ctx, params)
+	case api.AuthTokenRequestSubjectTokenTypeJwt:
+		return e.handleWorkloadTokenExchange(ctx, params)
+	}
+	return ctx.JSON(http.StatusBadRequest, api.Error{
+		Message: new(fmt.Sprintf("Unsupported subject_token_type %q", *params.SubjectTokenType)),
+	})
+}
+
+// handleIDTokenExchange exchanges an OIDC ID token for an Everest-signed access JWT.
 //
 // Only ID tokens issued to the Everest client are accepted (see oidc.IDTokenVerifier). Access
 // tokens are rejected: neither a JWT access token nor the provider's UserInfo endpoint proves that
@@ -168,7 +189,7 @@ func (e *EverestServer) handleRefreshTokenGrant(ctx echo.Context, params api.Aut
 // No refresh token is issued: the client renews its IdP session and exchanges the new ID token
 // instead. Because only recently issued ID tokens are accepted, a user disabled in the IdP keeps
 // API access for at most that freshness window plus the access JWT TTL.
-func (e *EverestServer) handleTokenExchangeGrant(ctx echo.Context, params api.AuthTokenRequest) error {
+func (e *EverestServer) handleIDTokenExchange(ctx echo.Context, params api.AuthTokenRequest) error {
 	if e.ssoTokenVerifier == nil {
 		return ctx.JSON(http.StatusBadRequest, api.Error{
 			Message: new("OIDC is not configured"),
@@ -186,12 +207,6 @@ func (e *EverestServer) handleTokenExchangeGrant(ctx echo.Context, params api.Au
 			Message: new("subject_token is required for the token-exchange grant"),
 		})
 	}
-	if params.SubjectTokenType == nil || *params.SubjectTokenType != api.AuthTokenRequestSubjectTokenTypeIdToken {
-		return ctx.JSON(http.StatusBadRequest, api.Error{
-			Message: new(fmt.Sprintf("subject_token_type must be %q", api.AuthTokenRequestSubjectTokenTypeIdToken)),
-		})
-	}
-
 	identity, err := e.ssoTokenVerifier.Verify(*params.SubjectToken)
 	if err != nil {
 		e.l.Debugf("SSO token exchange failed: %v", err)

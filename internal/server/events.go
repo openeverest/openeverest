@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,10 +37,12 @@ import (
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/pkg/common"
 	"github.com/openeverest/openeverest/v2/pkg/events"
+	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
+	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // eventStreamKeepAlive is how often an idle event stream sends a comment, so
-// proxies don't close it, and checks that its access token was not revoked.
+// proxies don't close it, and checks that its access token is still good.
 const eventStreamKeepAlive = 30 * time.Second
 
 // tokenBlocklist reports whether an access token was revoked: the user logged out,
@@ -125,7 +128,8 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 
 	// The JWT middleware checks the token only when the stream opens: end the
 	// stream when the token expires, so the client reconnects with a fresh one,
-	// and check on every keepalive that it was not revoked.
+	// and check on every keepalive that it was not revoked and, for a plugin's
+	// token, that its Plugin still backs it.
 	expiry := e.clock.NewTimer(exp.Sub(e.clock.Now()))
 	defer expiry.Stop()
 	keepAlive := e.clock.NewTicker(eventStreamKeepAlive)
@@ -142,7 +146,11 @@ func (e *EverestServer) streamEvents(c echo.Context, cluster string, namespaces 
 			res.Flush()
 			return nil
 		case <-keepAlive.C():
-			if streamErr, revoked := e.checkEventStreamToken(ctx, token); revoked {
+			streamErr, ended := e.checkEventStreamToken(ctx, token)
+			if !ended {
+				streamErr, ended = e.checkEventStreamPlugin(ctx, token)
+			}
+			if ended {
 				_ = writeSSE(res, "", "error", streamErr)
 				res.Flush()
 				return nil
@@ -173,6 +181,50 @@ func (e *EverestServer) checkEventStreamToken(ctx context.Context, token *jwt.To
 	}
 	if blocked {
 		return eventStreamError{Code: http.StatusUnauthorized, Message: "the access token was revoked"}, true
+	}
+	return eventStreamError{}, false
+}
+
+// checkEventStreamPlugin reports whether a stream opened with a plugin's token
+// must end, and the error event that ends it: its Plugin was disabled, removed
+// or replaced since, now declares other permissions than those the stream
+// checks its events with, or could not be read. ctx is the request's, which
+// holds what the Plugin declared when the stream opened.
+func (e *EverestServer) checkEventStreamPlugin(ctx context.Context, token *jwt.Token) (eventStreamError, bool) {
+	invalid := eventStreamError{Code: http.StatusUnauthorized, Message: "the access token is no longer valid"}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return invalid, true
+	}
+	kind, err := plugintoken.PrincipalType(claims)
+	if err != nil {
+		return invalid, true
+	}
+	if kind == "" {
+		return eventStreamError{}, false
+	}
+	admitted, err := admitPluginToken(ctx, e.pluginTokens, e.kubeConnector, kind, claims)
+	switch {
+	case isPluginTokenRejection(err):
+		e.l.Infow("event stream of a plugin ended", "type", kind, "reason", err)
+		return invalid, true
+	case err != nil:
+		e.l.Errorw("failed to check the plugin token of an event stream", "type", kind, "error", err)
+		return eventStreamError{Code: http.StatusInternalServerError, Message: "the access token could not be checked"}, true
+	}
+	opened, err := rbac.GetUser(ctx)
+	if err != nil {
+		return invalid, true
+	}
+	now, err := rbac.GetUser(admitted)
+	if err != nil {
+		return invalid, true
+	}
+	if !reflect.DeepEqual(opened, now) {
+		return eventStreamError{
+			Code:    http.StatusUnauthorized,
+			Message: "the plugin's declared permissions changed: stream again with since set to the last cursor received",
+		}, true
 	}
 	return eventStreamError{}, false
 }
