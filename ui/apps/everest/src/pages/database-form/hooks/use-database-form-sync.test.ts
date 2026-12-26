@@ -30,7 +30,10 @@ import { DbWizardFormFields } from 'consts';
 import { DbWizardType } from '../database-form-schema';
 import { useDatabaseFormSync } from './use-database-form-sync';
 
-vi.mock('../preset-selection', () => ({ usePresetFormSync: vi.fn() }));
+vi.mock('../preset-selection', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../preset-selection')>()),
+  usePresetFormSync: vi.fn(),
+}));
 
 const numberField = (path: string, defaultValue: number): Component => ({
   uiType: FieldType.Number,
@@ -60,6 +63,7 @@ const uiSchema: TopologyUISchemas = {
 };
 
 const NO_PRESET: Parameters<typeof useDatabaseFormSync>[0]['preset'] = {
+  presets: [],
   selectedPreset: null,
   presetId: '',
   status: 'none',
@@ -112,15 +116,21 @@ interface SetupArgs {
   spec: Record<string, unknown>;
 }
 
+interface TopologyProps {
+  selectedTopology: string;
+  preset?: typeof NO_PRESET;
+}
+
 const setup = (
   { schema, topology, spec }: SetupArgs = {
     schema: uiSchema,
     topology: 'cluster',
     spec: { components: { mixCoord: { replicas: 1 } } },
   }
-) =>
-  renderHook(
-    ({ selectedTopology }: { selectedTopology: string }) => {
+) => {
+  const initialProps: TopologyProps = { selectedTopology: topology };
+  const view = renderHook(
+    ({ selectedTopology, preset = NO_PRESET }: TopologyProps) => {
       const methods = useForm<DbWizardType>({
         defaultValues: {
           dbName: 'my-db',
@@ -132,19 +142,33 @@ const setup = (
         mode: FormMode.New,
         uiSchema: schema,
         defaultValues: {},
+        filledValues: methods.formState.defaultValues,
         defaultTopology: topology,
         selectedTopology,
         defaultNamespace: undefined,
         namespace: '',
-        preset: NO_PRESET,
+        provider: 'milvus',
+        preset,
         reset: methods.reset,
         getValues: methods.getValues,
+        getFieldState: methods.getFieldState,
         setValue: methods.setValue,
       });
       return methods;
     },
-    { initialProps: { selectedTopology: topology } }
+    { initialProps }
   );
+  const switchTopology = (selectedTopology: string) => {
+    act(() => {
+      view.result.current.setValue(
+        DbWizardFormFields.topology,
+        selectedTopology
+      );
+    });
+    view.rerender({ selectedTopology });
+  };
+  return { ...view, switchTopology };
+};
 
 interface NamespaceProps {
   mode: FormMode;
@@ -175,13 +199,16 @@ const setupNamespace = (
         mode,
         uiSchema,
         defaultValues: {},
+        filledValues: methods.formState.defaultValues,
         defaultTopology: 'cluster',
         selectedTopology: 'cluster',
         defaultNamespace,
         namespace: defaultNamespace ?? '',
+        provider: 'milvus',
         preset: NO_PRESET,
         reset: methods.reset,
         getValues: methods.getValues,
+        getFieldState: methods.getFieldState,
         setValue: methods.setValue,
       });
       return { methods, watchedNamespace };
@@ -191,9 +218,9 @@ const setupNamespace = (
 
 describe('useDatabaseFormSync topology switch', () => {
   it('drops the previous topology components and applies the new defaults', () => {
-    const { result, rerender } = setup();
+    const { result, switchTopology } = setup();
 
-    rerender({ selectedTopology: 'standalone' });
+    switchTopology('standalone');
 
     expect(
       result.current.getValues('spec.components.mixCoord.replicas')
@@ -205,17 +232,40 @@ describe('useDatabaseFormSync topology switch', () => {
   });
 
   it('restores defaults, not stale values, when switching back', () => {
-    const { result, rerender } = setup();
+    const { result, switchTopology } = setup();
     act(() => {
       result.current.setValue('spec.components.mixCoord.replicas', 5);
     });
 
-    rerender({ selectedTopology: 'standalone' });
-    rerender({ selectedTopology: 'cluster' });
+    switchTopology('standalone');
+    switchTopology('cluster');
 
     expect(result.current.getValues('spec.components.mixCoord.replicas')).toBe(
       1
     );
+  });
+
+  // Once a card is cleared, the form goes back to the topology it opened with a
+  // render before the watched topology does.
+  it('does not take a topology the form has left for a switch', () => {
+    const { result, rerender, switchTopology } = setup();
+    switchTopology('standalone');
+    rerender({
+      selectedTopology: 'standalone',
+      preset: { ...NO_PRESET, presetId: 'cluster/small', status: 'ready' },
+    });
+    rerender({ selectedTopology: 'standalone' });
+
+    act(() => {
+      result.current.reset({
+        topology: { type: 'cluster' },
+        spec: { components: { mixCoord: { replicas: 5 } } },
+      });
+    });
+
+    expect(result.current.getValues('spec.components')).toEqual({
+      mixCoord: { replicas: 5 },
+    });
   });
 
   describe('for a map and a list both topologies have', () => {
@@ -229,9 +279,9 @@ describe('useDatabaseFormSync topology switch', () => {
       });
 
     it('gives a field the user left empty the default of the new topology', () => {
-      const { result, rerender } = openedIn('standalone');
+      const { result, switchTopology } = openedIn('standalone');
 
-      rerender({ selectedTopology: 'cluster' });
+      switchTopology('cluster');
 
       expect(result.current.getValues('spec')).toEqual({
         args: [{ value: 'a' }, { value: 'b' }],
@@ -240,9 +290,9 @@ describe('useDatabaseFormSync topology switch', () => {
     });
 
     it('keeps the default the user did not change when the new topology has none', () => {
-      const { result, rerender } = openedIn('cluster');
+      const { result, switchTopology } = openedIn('cluster');
 
-      rerender({ selectedTopology: 'standalone' });
+      switchTopology('standalone');
 
       expect(result.current.getValues('spec')).toEqual(defaultsOf('cluster'));
     });

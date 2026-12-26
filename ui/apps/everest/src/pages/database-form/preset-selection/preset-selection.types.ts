@@ -25,6 +25,8 @@ export interface SelectablePreset {
   id: string;
   scope: PresetScope;
   name: string;
+  // Labelled as the default for its provider and topology.
+  isDefault: boolean;
   spec: ClusterInstancePreset['spec'] | InstancePreset['spec'];
 }
 
@@ -40,6 +42,8 @@ export type PresetStatus = 'none' | 'loading' | 'ready' | 'unavailable';
 export interface PresetSelection {
   presets: SelectablePreset[];
   isLoadingPresets: boolean;
+  // Until the cluster presets settle, the default preset is unknown.
+  isLoadingClusterPresets: boolean;
   // True when either list failed; the other one is still offered.
   isError: boolean;
   // Requests again only the lists that failed.
@@ -55,6 +59,14 @@ export interface DroppedPreset {
   name: string;
   wizardNamespace: string;
   ownerNamespace?: string;
+}
+
+// What the editable form starts from while no card is picked.
+export interface DefaultPresetPrefill {
+  // The default preset the form was filled from; null when there is none.
+  basePreset: SelectablePreset | null;
+  // Presets that all claim to be the default, so none of them was used.
+  clashingDefaultPresets: SelectablePreset[];
 }
 
 export interface DroppedPresetNotice {

@@ -13,7 +13,10 @@
 // limitations under the License.
 
 import { CardPickerItem, flattenToSearchText } from '@percona/ui-lib';
-import { PRESET_BADGE_COLOR_BY_SCOPE } from '../preset-selection.constants';
+import {
+  DEFAULT_PRESET_LABEL,
+  PRESET_BADGE_COLOR_BY_SCOPE,
+} from '../preset-selection.constants';
 import { DroppedPreset, SelectablePreset } from '../preset-selection.types';
 import { Messages } from './preset-select-cards.messages';
 
@@ -46,19 +49,34 @@ const getResources = (preset: SelectablePreset): string => {
 export const presetToCardItem = (preset: SelectablePreset): CardPickerItem => {
   const subtitle = getMeta(preset);
   const detail = getResources(preset);
+  const scopeLabel = Messages.scope[preset.scope];
+  const badgeLabel = preset.isDefault
+    ? Messages.defaultBadge(scopeLabel)
+    : scopeLabel;
   return {
     id: preset.id,
     title: preset.name,
     badge: {
-      label: Messages.scope[preset.scope],
+      label: badgeLabel,
       color: PRESET_BADGE_COLOR_BY_SCOPE[preset.scope],
     },
     subtitle,
     detail,
     // Search the whole spec (e.g. storageClass) — not just the displayed fields.
-    searchText: `${preset.name} ${Messages.scope[preset.scope]} ${flattenToSearchText(preset.spec)}`,
+    searchText: `${preset.name} ${badgeLabel} ${flattenToSearchText(preset.spec)}`,
   };
 };
+
+export const getDefaultPresetsClashMessage = (
+  presets: SelectablePreset[]
+): string =>
+  [
+    Messages.defaultPresetsClash(
+      presets.map(({ name }) => name),
+      presets[0]?.spec.topology?.type ?? ''
+    ),
+    Messages.defaultPresetsClashHint(DEFAULT_PRESET_LABEL),
+  ].join(' ');
 
 // A same-named preset may exist in the new namespace, so a namespace switch
 // names the namespace the dropped one belongs to.

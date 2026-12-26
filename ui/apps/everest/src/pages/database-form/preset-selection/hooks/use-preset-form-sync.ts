@@ -18,8 +18,6 @@ import {
   FormMode,
   TopologyUISchemas,
 } from 'components/ui-generator/ui-generator.types';
-import { getDefaultValues } from 'components/ui-generator/utils/default-values';
-import { extractInstanceValues } from 'components/ui-generator/utils/default-values/extract-instance-values';
 import { DbWizardType } from '../../database-form-schema';
 import {
   DroppedPreset,
@@ -27,10 +25,8 @@ import {
   PresetStatus,
   SelectablePreset,
 } from '../preset-selection.types';
-import {
-  getPresetBackupFormValues,
-  toDroppedPreset,
-} from '../preset-selection.utils';
+import { getPresetFormValues } from '../preset-form-values.utils';
+import { toDroppedPreset } from '../preset-selection.utils';
 
 interface UsePresetFormSyncArgs {
   mode: FormMode;
@@ -114,30 +110,10 @@ export const usePresetFormSync = ({
 
     const presetTopology =
       selectedPreset.spec?.topology?.type ?? defaultTopology;
-    const sections = uiSchema[presetTopology]?.sections ?? {};
-    // Build a complete, valid spec: extractInstanceValues in New mode reads the
-    // preset value where present and falls back to the schema/type default
-    // otherwise, so preset values win while fields the preset omits keep a valid
-    // empty scaffold (e.g. monitoring off) instead of becoming undefined.
-    const baseDefaults = getDefaultValues(uiSchema, presetTopology);
-    const specValues = extractInstanceValues(
-      sections,
-      { spec: selectedPreset.spec },
-      mode
-    );
     const { dbName, k8sNamespace, provider } = getValues();
 
     reset({
-      ...baseDefaults,
-      ...specValues,
-      // Backups and monitoring are not ui-generator sections, so they are
-      // mapped onto the wizard's own form shape for the preview to show what
-      // the preset will actually deploy.
-      backup: getPresetBackupFormValues(selectedPreset.spec),
-      monitoring: {
-        destinations: selectedPreset.spec?.monitoring?.destinations ?? [],
-      },
-      topology: { type: presetTopology },
+      ...getPresetFormValues(selectedPreset.spec, uiSchema, presetTopology),
       provider,
       dbName,
       k8sNamespace,

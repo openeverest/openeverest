@@ -86,6 +86,7 @@ import {
   PresetSelectionContext,
   usePresetSelection,
   buildPresetCreateArgs,
+  getPresetAnnotations,
 } from './preset-selection';
 import { buildDatabaseFormAuthorizationError } from './authorization-error.utils';
 import { focusAuthorizationField } from 'components/form-dialog/authorization-form-error/authorization-form-error.utils';
@@ -283,12 +284,13 @@ export const DatabasePage = () => {
 
   const {
     reset,
-    formState: { isDirty, errors },
+    formState: { isDirty, errors, defaultValues: filledValues },
     clearErrors,
     handleSubmit,
     trigger,
     control,
     getValues,
+    getFieldState,
     setValue,
   } = methods;
   const authorizationFieldErrors = useServerFieldErrors(methods);
@@ -341,28 +343,33 @@ export const DatabasePage = () => {
   const { hasMonitoringStep } = monitoringStep;
 
   // Single owner of programmatic form writes: default the namespace, populate
-  // from the picked preset (and revert on clear) and merge topology defaults
-  // on a manual switch. Must stay below the useWatch calls above.
-  const droppedPresetNotice = useDatabaseFormSync({
+  // from the picked preset (and revert on clear) and fill in the topology's
+  // default preset or schema defaults. Must stay below the useWatch calls above.
+  const presetFormState = useDatabaseFormSync({
     mode,
     uiSchema,
     defaultValues: defaultValues ?? {},
+    filledValues,
     defaultTopology,
     selectedTopology,
     defaultNamespace,
     namespace: namespace || '',
+    provider: presetProvider ?? '',
     preset: {
+      presets: presetSelection.presets,
       selectedPreset: presetSelection.selectedPreset,
       presetId: presetSelection.presetId,
       status: presetSelection.status,
     },
     reset,
     getValues,
+    getFieldState,
     setValue,
   });
+  const { basePreset } = presetFormState;
   const presetSelectionContext = useMemo(
-    () => ({ ...presetSelection, ...droppedPresetNotice }),
-    [presetSelection, droppedPresetNotice]
+    () => ({ ...presetSelection, ...presetFormState }),
+    [presetSelection, presetFormState]
   );
 
   // Static step definitions
@@ -492,13 +499,14 @@ export const DatabasePage = () => {
     validationSchemaRef.current = validationSchema;
   }, [validationSchema]);
 
-  // Revalidate after validation schema changes or defaults finish loading.
+  // Revalidate after validation schema changes, defaults finish loading or a
+  // default preset fills the form.
   // Runs after useDatabaseFormSync (called above) so its reset() lands first.
   useEffect(() => {
     if (validationSchemaRef.current && !loadingClusterValues) {
       trigger();
     }
-  }, [validationSchema, loadingClusterValues, trigger]);
+  }, [validationSchema, loadingClusterValues, basePreset, trigger]);
 
   // Revalidate on step change
   useEffect(() => {
@@ -619,7 +627,13 @@ export const DatabasePage = () => {
 
     if (mode === FormMode.New || mode === FormMode.Import) {
       createInstance(
-        { formValue: postProcessedData },
+        {
+          formValue: postProcessedData,
+          // Named even when the user changed its values, as the CLI does.
+          annotations: basePreset
+            ? getPresetAnnotations(basePreset)
+            : undefined,
+        },
         {
           onError: handleAuthorizationError,
           onSuccess: () => {
@@ -686,8 +700,11 @@ export const DatabasePage = () => {
         <FormProvider {...methods}>
           <PresetSelectionContext.Provider value={presetSelectionContext}>
             {/* A selected preset owns the values: its spec is sent verbatim, so
-                auto-selected options would only mislead the preview. */}
+                auto-selected options would only mislead the preview. Keyed by
+                the default preset, so the options the preset leaves open are
+                selected again after it fills the form. */}
             <DataSourcePrefetcher
+              key={basePreset?.id ?? ''}
               sections={engine.sections}
               namespace={namespace}
               autoSelect={!presetSelected}
@@ -708,7 +725,9 @@ export const DatabasePage = () => {
               authorizationErrors={authorizationErrors}
               presetSelected={presetSelected}
               presetPending={
-                presetSelected && presetSelection.status !== 'ready'
+                presetSelected
+                  ? presetSelection.status !== 'ready'
+                  : presetSelection.isLoadingClusterPresets
               }
               onSubmit={handleSubmit(onSubmit)}
               onCancel={() => navigate('/instances')}

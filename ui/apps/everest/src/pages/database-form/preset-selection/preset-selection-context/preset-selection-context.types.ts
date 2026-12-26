@@ -13,8 +13,11 @@
 // limitations under the License.
 
 import {
+  DefaultPresetPrefill,
   DroppedPresetNotice,
   PresetSelection,
 } from '../preset-selection.types';
 
-export type PresetSelectionContextType = PresetSelection & DroppedPresetNotice;
+export type PresetSelectionContextType = PresetSelection &
+  DefaultPresetPrefill &
+  DroppedPresetNotice;

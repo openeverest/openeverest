@@ -53,11 +53,11 @@ describe('PresetSelectCards', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('renders the scratch card and wires presets into the picker', () => {
+  it('renders the custom card and wires presets into the picker', () => {
     renderCards({ presets: [clusterPreset] });
 
     expect(
-      screen.getByRole('button', { name: /Start from scratch/ })
+      screen.getByRole('button', { name: /Custom configuration/ })
     ).toBeInTheDocument();
     // jsdom width is 0 -> a single column -> the preset overflows to Browse,
     // which proves the preset was passed through to the picker.
@@ -75,7 +75,7 @@ describe('PresetSelectCards', () => {
       /^Presets didn't load\./
     );
     expect(
-      screen.getByRole('button', { name: /Start from scratch/ })
+      screen.getByRole('button', { name: /Custom configuration/ })
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -114,7 +114,7 @@ describe('PresetSelectCards', () => {
       screen.getByText(/belongs to namespace “team-a”/)
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Start from scratch/ })
+      screen.getByRole('button', { name: /Custom configuration/ })
     ).toBeInTheDocument();
   });
 

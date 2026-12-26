@@ -90,8 +90,8 @@ const getBackupStorage = () =>
     ([, namespace]) => namespace === NAMESPACE
   )?.[0];
 
-const scratchCard = (page: Page) =>
-  page.getByRole('button', { name: /^Start from scratch/ });
+const customCard = (page: Page) =>
+  page.getByRole('button', { name: /^Custom configuration/ });
 
 type Scope = 'Cluster-wide' | 'Namespace';
 const presetCard = (list: Locator, scope: Scope) =>
@@ -100,7 +100,7 @@ const presetCard = (list: Locator, scope: Scope) =>
 // Cards that do not fit the row move behind "Browse all", so the cards are
 // looked up in its dialog when it is offered (a stand may hold other presets).
 const openPresetList = async (page: Page): Promise<Locator> => {
-  await expect(scratchCard(page)).toBeVisible();
+  await expect(customCard(page)).toBeVisible();
   const browse = page.getByRole('button', { name: /^Browse all \d+ presets$/ });
   if (await browse.isVisible()) {
     await browse.click();
@@ -358,7 +358,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
     const namespaceField = await page
       .getByTestId('k8s-namespace-autocomplete')
       .boundingBox();
-    const firstCard = await scratchCard(page).boundingBox();
+    const firstCard = await customCard(page).boundingBox();
     expect(namespaceField!.y).toBeLessThan(firstCard!.y);
 
     const list = await openPresetList(page);
@@ -397,7 +397,7 @@ test.describe('Instance presets', { tag: '@release' }, () => {
     await expect(droppedPresetNotice(page)).toContainText(
       `belongs to namespace “${NAMESPACE}” and can't be used in “${OTHER_NAMESPACE}”`
     );
-    await expect(scratchCard(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(customCard(page)).toHaveAttribute('aria-pressed', 'true');
     // The new namespace has a preset of that name: it must not be taken instead.
     const list = await openPresetList(page);
     await expect(presetCard(list, 'Namespace')).toContainText(
