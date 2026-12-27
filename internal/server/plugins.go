@@ -319,8 +319,10 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 	return delegated, nil
 }
 
-// pluginBackendURL returns the base URL of the plugin's backend.
-// Priority: ServiceRef > ExternalURL.
+// pluginBackendURL returns the base URL of the plugin's backend. The CRD
+// admits exactly one of ServiceRef and ExternalURL, and only an https
+// ExternalURL; a Plugin stored before it did may set both, and ServiceRef
+// wins.
 func pluginBackendURL(backend *pluginv1alpha1.PluginBackend) (*url.URL, error) {
 	var raw string
 	switch {

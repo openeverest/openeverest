@@ -7652,7 +7652,9 @@ type Plugin struct {
 		// Backend Backend defines the optional backend contribution of the plugin.
 		Backend *struct {
 			// ExternalUrl ExternalURL is the HTTPS base URL of an externally hosted backend
-			// (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
+			// (e.g. "https://sql-explorer.example.com"). Mutually exclusive with
+			// ServiceRef. It must be https, as the proxy forwards a delegated user
+			// token to the backend, and must not carry user info.
 			ExternalUrl *string `json:"externalUrl,omitempty"`
 
 			// ServiceRef ServiceRef references an in-cluster Kubernetes Service.

@@ -146,8 +146,12 @@ type PluginExtensionPoint struct {
 	Providers []string `json:"providers,omitempty"`
 }
 
-// PluginBackend defines the backend contribution of a plugin.
-// Exactly one of ServiceRef or ExternalURL must be set.
+// PluginBackend defines the backend contribution of a plugin. It is a union
+// of the ways to reach the backend: exactly one member is set. Members may be
+// added, so a client switches on which member is set and treats a backend
+// with none it knows as one it cannot reach.
+//
+// +kubebuilder:validation:XValidation:rule="[has(self.serviceRef), has(self.externalUrl)].exists_one(x, x)",message="exactly one of serviceRef or externalUrl is required"
 type PluginBackend struct {
 	// ServiceRef references an in-cluster Kubernetes Service.
 	// The Everest server resolves it to http://<name>.<namespace>.svc:<port>
@@ -156,7 +160,12 @@ type PluginBackend struct {
 	ServiceRef *PluginBackendServiceRef `json:"serviceRef,omitempty"`
 
 	// ExternalURL is the HTTPS base URL of an externally hosted backend
-	// (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
+	// (e.g. "https://sql-explorer.example.com"). Mutually exclusive with
+	// ServiceRef. It must be https, as the proxy forwards a delegated user
+	// token to the backend, and must not carry user info.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https://[^/?#@]+([/?#].*)?$`
+	// +kubebuilder:validation:XValidation:rule="isURL(self)",message="externalUrl must be a valid URL"
 	// +optional
 	ExternalURL string `json:"externalUrl,omitempty"`
 }
