@@ -69,6 +69,11 @@ type EverestConfig struct {
 	// SSOTokenExchangeRateLimit is the maximum number of SSO token exchange requests per second per IP.
 	// It is looser than LoginRateLimit: every open tab renews its SSO session, and users behind one NAT share an IP.
 	SSOTokenExchangeRateLimit int `default:"10" envconfig:"SSO_TOKEN_EXCHANGE_RATE_LIMIT"`
+	// PasswordHashConcurrency is the most password hashes and verifications the API server runs
+	// at once. A login waits for a slot for about two seconds, and is answered 503 with
+	// Retry-After if none frees up: a hash takes long at the chart's CPU limit, and a burst of
+	// logins must not starve the server.
+	PasswordHashConcurrency int `default:"2" envconfig:"PASSWORD_HASH_CONCURRENCY"`
 	// ReviewRequestsInFlightPerUser is the most self-access review requests a user may have in flight
 	// at once on one replica; above it the API answers 429 with Retry-After. Normal use of the UI,
 	// several tabs each sending its pages' reviews as independent requests, never reaches it. A
@@ -149,6 +154,10 @@ func ParseConfig() (*EverestConfig, error) {
 
 	if c.ReviewRequestsInFlightPerUser < 1 {
 		return nil, fmt.Errorf("REVIEW_REQUESTS_IN_FLIGHT_PER_USER must be at least 1, got %d", c.ReviewRequestsInFlightPerUser)
+	}
+
+	if c.PasswordHashConcurrency < 1 {
+		return nil, fmt.Errorf("PASSWORD_HASH_CONCURRENCY must be at least 1, got %d", c.PasswordHashConcurrency)
 	}
 
 	if c.EventStreamsPerUser < 1 {

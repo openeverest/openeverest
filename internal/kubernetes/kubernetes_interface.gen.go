@@ -26,6 +26,7 @@ import (
 	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/events"
 )
@@ -33,8 +34,13 @@ import (
 // KubernetesConnector ...
 type KubernetesConnector interface {
 	// Accounts returns an implementation of the accounts interface that
-	// manages everest accounts directly via ConfigMaps.
+	// manages everest accounts directly via ConfigMaps. It hashes passwords
+	// in the calling goroutine, without a bound, as the CLI does.
 	Accounts() accounts.Interface
+	// AccountsWithHasher returns the accounts client of Accounts, hashing and
+	// verifying passwords with hasher, such as the bounded password.Limiter
+	// of the API server.
+	AccountsWithHasher(hasher password.Hasher) accounts.Interface
 	// ListBackupStoragesV1 returns list of managed backup storages in a given namespace.
 	// This method returns a list of full objects (meta and spec).
 	ListBackupStoragesV1(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.BackupStorageList, error)
