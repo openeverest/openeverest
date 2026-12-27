@@ -136,6 +136,39 @@ func TestBackupSizeIsAQuantity(t *testing.T) {
 	}
 }
 
+// TestBackupImportCountsAreNotNegative checks the import's counters.
+func TestBackupImportCountsAreNotNegative(t *testing.T) {
+	t.Parallel()
+
+	c, namespace := apiServerClient(t)
+	for name, tt := range map[string]struct {
+		status map[string]any
+		denied string
+	}{
+		"zero":             {status: map[string]any{"discoveredCount": 0, "createdCount": 0}},
+		"counts":           {status: map[string]any{"discoveredCount": 12, "createdCount": 3}},
+		"negative found":   {status: map[string]any{"discoveredCount": -1}, denied: "status.discoveredCount: Invalid value: -1"},
+		"negative created": {status: map[string]any{"createdCount": -1}, denied: "status.createdCount: Invalid value: -1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
+				"classRef":   map[string]any{"name": "percona-server-mongodb"},
+				"storageRef": map[string]any{"name": "s3"},
+			}}}
+			obj.SetGroupVersionKind(backupv1alpha1.GroupVersion.WithKind("BackupImport"))
+			obj.SetNamespace(namespace)
+			obj.SetGenerateName("import-")
+			require.NoError(t, c.Create(t.Context(), obj))
+
+			patch, err := json.Marshal(map[string]any{"status": tt.status})
+			require.NoError(t, err)
+			assertDenied(t, c.Status().Patch(t.Context(), obj, client.RawPatch(types.MergePatchType, patch)), tt.denied)
+		})
+	}
+}
+
 // TestRestoreSpecIsImmutable checks that a Restore's spec cannot change once
 // it is created. provider-runtime writes the spec of the Restore that seeds
 // an Instance back unchanged on every reconcile, which must stay accepted.
