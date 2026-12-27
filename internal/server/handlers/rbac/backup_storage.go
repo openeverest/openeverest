@@ -24,8 +24,8 @@ import (
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // UpdateBackupStorage updates a backup storage, gated by RBAC. It also

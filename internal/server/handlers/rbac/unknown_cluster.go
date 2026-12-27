@@ -20,8 +20,8 @@ import (
 
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // A request for a cluster that does not exist is answered 404 by the next

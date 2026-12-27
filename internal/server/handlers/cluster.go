@@ -20,8 +20,8 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // ClusterNotFoundError is the error for a request naming a cluster this

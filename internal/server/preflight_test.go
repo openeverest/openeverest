@@ -40,15 +40,15 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers/preflight"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 	"github.com/openeverest/openeverest/v2/internal/server/inflight"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
-	"github.com/openeverest/openeverest/v2/pkg/session"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 // preflightPolicy grants alice everything, bob only reading instances, and

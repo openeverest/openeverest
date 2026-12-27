@@ -22,10 +22,10 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/v2/cmd/config"
+	"github.com/openeverest/openeverest/v2/internal/config"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/telemetry"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 const telemetryDocsURL = "https://openeverest.io/docs/current/reference/telemetry/"

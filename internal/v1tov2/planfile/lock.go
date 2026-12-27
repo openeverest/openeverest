@@ -30,7 +30,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kube"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/report"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 // Files and directories of the work directory.

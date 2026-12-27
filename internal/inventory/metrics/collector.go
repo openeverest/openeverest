@@ -37,7 +37,7 @@ import (
 	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/inventory"
-	"github.com/openeverest/openeverest/v2/pkg/version"
+	"github.com/openeverest/openeverest/v2/internal/version"
 )
 
 const (

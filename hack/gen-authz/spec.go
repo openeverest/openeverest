@@ -23,7 +23,7 @@ import (
 )
 
 // The x-everest-authz extension as http-api.yaml writes it. See
-// pkg/rbac/requirements.go for what each part means.
+// internal/rbac/requirements.go for what each part means.
 
 // authzSpec is an x-everest-authz extension: an operation's, a
 // pseudo-operation's or a route's.

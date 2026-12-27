@@ -20,7 +20,7 @@ import (
 
 	"github.com/openeverest/openeverest/api/v2/contract/referents"
 	"github.com/openeverest/openeverest/v2/internal/backupadmission"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 )
 
 // admitOperation applies the decision on a Backup, Restore or BackupImport

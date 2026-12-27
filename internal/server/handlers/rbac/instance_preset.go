@@ -19,7 +19,7 @@ import (
 	"context"
 
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // presetReferencesAuthorized is the hook of createInstancePreset: the

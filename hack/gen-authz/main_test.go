@@ -42,8 +42,8 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	}))
 
 	for generated, committed := range map[string]string{
-		"requirements.gen.go": "pkg/rbac/requirements.gen.go",
-		"resources.gen.go":    "pkg/rbac/resources.gen.go",
+		"requirements.gen.go": "internal/rbac/requirements.gen.go",
+		"resources.gen.go":    "internal/rbac/resources.gen.go",
 		"authz.gen.ts":        "ui/api/authz.gen.ts",
 		"gates.gen.go":        "internal/server/handlers/rbac/gates.gen.go",
 	} {

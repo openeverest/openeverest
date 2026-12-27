@@ -53,7 +53,7 @@ import (
 	"github.com/openeverest/openeverest/api/v2/contract/definitions"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
+	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // Kind is the kind of object that defines a Secret.
