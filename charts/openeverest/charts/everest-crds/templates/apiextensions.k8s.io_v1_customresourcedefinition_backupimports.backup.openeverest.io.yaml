@@ -189,6 +189,7 @@ spec:
                   description: State is the current state of the backup import.
                   enum:
                     - Pending
+                    - Running
                     - Succeeded
                     - Failed
                     - Error

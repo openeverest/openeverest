@@ -111,6 +111,16 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 		return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to get BackupStorage %q: %w", imp.Spec.StorageRef.Name, err))
 	}
 
+	// Listing a large bucket takes a while: say so before it starts.
+	if imp.Status.State != backupv1alpha1.BackupImportStateRunning {
+		imp.Status.State = backupv1alpha1.BackupImportStateRunning
+		imp.Status.Message = fmt.Sprintf("discovering backups in BackupStorage %s", storage.Name)
+		imp.Status.ObservedGeneration = imp.Generation
+		if err := r.client.Status().Update(ctx, imp); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+
 	result, err := r.importer.ImportBackups(ctx, imp, storage)
 	if err != nil {
 		return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to import backups: %w", err))

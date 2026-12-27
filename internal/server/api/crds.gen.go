@@ -288,6 +288,7 @@ const (
 	BackupImportStatusStateError     BackupImportStatusState = "Error"
 	BackupImportStatusStateFailed    BackupImportStatusState = "Failed"
 	BackupImportStatusStatePending   BackupImportStatusState = "Pending"
+	BackupImportStatusStateRunning   BackupImportStatusState = "Running"
 	BackupImportStatusStateSucceeded BackupImportStatusState = "Succeeded"
 )
 
@@ -299,6 +300,8 @@ func (e BackupImportStatusState) Valid() bool {
 	case BackupImportStatusStateFailed:
 		return true
 	case BackupImportStatusStatePending:
+		return true
+	case BackupImportStatusStateRunning:
 		return true
 	case BackupImportStatusStateSucceeded:
 		return true
