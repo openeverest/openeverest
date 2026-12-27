@@ -7762,10 +7762,10 @@ type Plugin struct {
 				// need not expose a Service. A ServiceAccount may identify at most one
 				// enabled Plugin.
 				ServiceAccountRef struct {
-					// Name Name of the ServiceAccount.
+					// Name Name of the referenced object.
 					Name string `json:"name"`
 
-					// Namespace Namespace of the ServiceAccount.
+					// Namespace Namespace of the referenced object.
 					Namespace string `json:"namespace"`
 				} `json:"serviceAccountRef"`
 			} `json:"workload,omitempty"`

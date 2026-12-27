@@ -16,6 +16,8 @@ package v1alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // PluginSpec defines the desired state of Plugin
@@ -170,13 +172,23 @@ type PluginBackend struct {
 	ExternalURL string `json:"externalUrl,omitempty"`
 }
 
-// PluginBackendServiceRef points to an in-cluster Kubernetes Service.
+// PluginBackendServiceRef points to a port of an in-cluster Kubernetes
+// Service. It has the shape of common.NamespacedObjectRef plus the port,
+// with the Service name rule (an RFC 1035 label) for name.
+//
+// +structType=atomic
 type PluginBackendServiceRef struct {
 	// Namespace of the Service.
 	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Namespace string `json:"namespace"`
 	// Name of the Service.
 	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z]([-a-z0-9]*[a-z0-9])?$`
 	Name string `json:"name"`
 	// Port is the service port number.
 	// +required
@@ -211,7 +223,7 @@ type PluginWorkloadAccess struct {
 	// need not expose a Service. A ServiceAccount may identify at most one
 	// enabled Plugin.
 	// +required
-	ServiceAccountRef PluginServiceAccountRef `json:"serviceAccountRef"`
+	ServiceAccountRef common.NamespacedObjectRef `json:"serviceAccountRef"`
 
 	// Permissions are exact RBAC action and resource pairs. Only read and
 	// read-events on resources that hold no credentials are ever allowed,
@@ -222,22 +234,6 @@ type PluginWorkloadAccess struct {
 	// +listMapKey=resource
 	// +optional
 	Permissions []PluginPermission `json:"permissions,omitempty"`
-}
-
-// PluginServiceAccountRef points to a Kubernetes ServiceAccount.
-type PluginServiceAccountRef struct {
-	// Namespace of the ServiceAccount.
-	// +required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
-	Namespace string `json:"namespace"`
-	// Name of the ServiceAccount.
-	// +required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
-	Name string `json:"name"`
 }
 
 // PluginDelegatedAccess declares a plugin's delegated user permissions.

@@ -43,6 +43,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/config"
@@ -82,7 +83,7 @@ func workloadPlugin(name, uid string, enabled bool, serviceAccount string) *plug
 					Permissions: []pluginv1alpha1.PluginPermission{{Verb: "read", Resource: "namespaces"}},
 				},
 				Workload: &pluginv1alpha1.PluginWorkloadAccess{
-					ServiceAccountRef: pluginv1alpha1.PluginServiceAccountRef{Namespace: testWorkloadNS, Name: serviceAccount},
+					ServiceAccountRef: commonv1alpha1.NamespacedObjectRef{Namespace: testWorkloadNS, Name: serviceAccount},
 					Permissions: []pluginv1alpha1.PluginPermission{
 						{Verb: "read", Resource: "instances"},
 						{Verb: "read-events", Resource: "instances"},
