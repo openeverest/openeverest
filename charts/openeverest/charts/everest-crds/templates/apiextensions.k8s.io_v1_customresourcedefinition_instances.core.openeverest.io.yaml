@@ -116,6 +116,10 @@ spec:
                         is also the storage key the engine uses and the value that Backup CRs
                         target via .spec.storageRef. Schedules and PITR are configured per
                         storage via the nested .schedules and .pitr fields.
+
+                        The list is atomic: a server-side apply replaces it whole. An entry is
+                        keyed by its nested storageRef.name, which a list map key cannot be,
+                        so field managers cannot own single entries.
                       items:
                         description: |-
                           InstanceBackupStorage registers a BackupStorage on the Instance and
@@ -233,6 +237,9 @@ spec:
                               type: object
                             maxItems: 10
                             type: array
+                            x-kubernetes-list-map-keys:
+                              - name
+                            x-kubernetes-list-type: map
                           storageRef:
                             description: |-
                               StorageRef references a BackupStorage in the same namespace. The
@@ -254,6 +261,7 @@ spec:
                         type: object
                       maxItems: 10
                       type: array
+                      x-kubernetes-list-type: atomic
                     volumeSnapshot:
                       description: |-
                         VolumeSnapshot enables volume snapshot backups, which keep the backup
@@ -345,6 +353,9 @@ spec:
                             type: object
                           maxItems: 10
                           type: array
+                          x-kubernetes-list-map-keys:
+                            - name
+                          x-kubernetes-list-type: map
                       type: object
                   required:
                     - classRef
@@ -2847,6 +2858,7 @@ spec:
                       - severity
                     type: object
                   type: array
+                  x-kubernetes-list-type: atomic
                 phase:
                   default: Pending
                   description: |-

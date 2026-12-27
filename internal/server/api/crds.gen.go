@@ -2547,6 +2547,10 @@ type ClusterInstancePreset struct {
 			// is also the storage key the engine uses and the value that Backup CRs
 			// target via .spec.storageRef. Schedules and PITR are configured per
 			// storage via the nested .schedules and .pitr fields.
+			//
+			// The list is atomic: a server-side apply replaces it whole. An entry is
+			// keyed by its nested storageRef.name, which a list map key cannot be,
+			// so field managers cannot own single entries.
 			Storages *[]struct {
 				// Pitr PITR enables and configures point-in-time recovery writing to this
 				// storage. Requires the BackupClass to advertise PITR support via
@@ -3895,6 +3899,10 @@ type Instance struct {
 			// is also the storage key the engine uses and the value that Backup CRs
 			// target via .spec.storageRef. Schedules and PITR are configured per
 			// storage via the nested .schedules and .pitr fields.
+			//
+			// The list is atomic: a server-side apply replaces it whole. An entry is
+			// keyed by its nested storageRef.name, which a list map key cannot be,
+			// so field managers cannot own single entries.
 			Storages *[]struct {
 				// Pitr PITR enables and configures point-in-time recovery writing to this
 				// storage. Requires the BackupClass to advertise PITR support via
@@ -5785,6 +5793,10 @@ type InstancePreset struct {
 			// is also the storage key the engine uses and the value that Backup CRs
 			// target via .spec.storageRef. Schedules and PITR are configured per
 			// storage via the nested .schedules and .pitr fields.
+			//
+			// The list is atomic: a server-side apply replaces it whole. An entry is
+			// keyed by its nested storageRef.name, which a list map key cannot be,
+			// so field managers cannot own single entries.
 			Storages *[]struct {
 				// Pitr PITR enables and configures point-in-time recovery writing to this
 				// storage. Requires the BackupClass to advertise PITR support via
