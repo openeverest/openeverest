@@ -28,7 +28,7 @@ import (
 	"github.com/rodaine/table"
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/instancestatus"
@@ -114,10 +114,7 @@ func (il *ListRunner) listInstances(ctx context.Context, c *client.ClientWithRes
 	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return nil, fmt.Errorf("unexpected response listing instances in namespace %q: %s", namespace, resp.Status())
 	}
-	if resp.JSON200.Items == nil {
-		return nil, nil
-	}
-	return *resp.JSON200.Items, nil
+	return resp.JSON200.Items, nil
 }
 
 func (il *ListRunner) render(w io.Writer, instances []client.Instance, now time.Time) {
@@ -150,10 +147,10 @@ func printInstanceTable(w io.Writer, instances []client.Instance, now time.Time)
 }
 
 func instanceNamespace(inst *client.Instance) string {
-	if inst.Metadata == nil || inst.Metadata.Namespace == "" {
+	if inst.Namespace == "" {
 		return "-"
 	}
-	return inst.Metadata.Namespace
+	return inst.Namespace
 }
 
 func instanceProvider(inst *client.Instance) string {
@@ -164,10 +161,10 @@ func instanceProvider(inst *client.Instance) string {
 }
 
 func instanceVersionValue(inst *client.Instance) string {
-	if inst.Status == nil || inst.Status.Version == nil || *inst.Status.Version == "" {
+	if inst.Status.Version == "" {
 		return "-"
 	}
-	return *inst.Status.Version
+	return inst.Status.Version
 }
 
 // availableValue is the AVAILABLE cell. When nobody can tell whether clients
@@ -180,8 +177,8 @@ func availableValue(available instancestatus.Availability) string {
 }
 
 func instanceAge(inst *client.Instance, now time.Time) string {
-	if inst.Metadata == nil || inst.Metadata.CreationTimestamp.IsZero() {
+	if inst.CreationTimestamp.IsZero() {
 		return "-"
 	}
-	return age(inst.Metadata.CreationTimestamp.Time, now)
+	return age(inst.CreationTimestamp.Time, now)
 }

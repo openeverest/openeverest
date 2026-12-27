@@ -26,7 +26,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/output"
 )
 
@@ -222,11 +222,11 @@ func topologyDefaultPreset(prov *client.Provider, topology string) string {
 	if prov.Spec.Topologies == nil {
 		return ""
 	}
-	t, ok := (*prov.Spec.Topologies)[topology]
-	if !ok || t.DefaultPreset == nil {
+	t, ok := prov.Spec.Topologies[topology]
+	if !ok || t.DefaultPreset == "" {
 		return ""
 	}
-	return *t.DefaultPreset
+	return t.DefaultPreset
 }
 
 // noDefaultPresetError says why the topology has no default preset, that
@@ -326,8 +326,8 @@ func presetProvider(p client.ClusterInstancePreset) string {
 }
 
 func presetTopology(p client.ClusterInstancePreset) string {
-	if p.Spec.Topology == nil || p.Spec.Topology.Type == nil {
+	if p.Spec.Topology == nil || p.Spec.Topology.Type == "" {
 		return ""
 	}
-	return *p.Spec.Topology.Type
+	return p.Spec.Topology.Type
 }

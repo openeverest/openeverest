@@ -26,7 +26,8 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
@@ -75,14 +76,10 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 	} else {
 		md.GenerateName = opts.Instance + "-"
 	}
-	restore := client.Restore{Metadata: &md}
+	restore := client.Restore{ObjectMeta: md}
 	restore.Spec.InstanceRef.Name = opts.Instance
-	restore.Spec.DataSource.Type = client.RestoreSpecDataSourceTypeBackup
-	restore.Spec.DataSource.Backup = &struct {
-		BackupRef struct {
-			Name string `json:"name"`
-		} `json:"backupRef"`
-	}{}
+	restore.Spec.DataSource.Type = backupv1alpha1.DataSourceTypeBackup
+	restore.Spec.DataSource.Backup = &backupv1alpha1.DataSourceBackup{}
 	restore.Spec.DataSource.Backup.BackupRef.Name = opts.Backup
 
 	resp, err := c.CreateRestoreWithResponse(ctx, opts.Cluster, opts.Namespace, nil, restore)

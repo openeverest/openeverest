@@ -30,7 +30,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clientmeta"
@@ -96,10 +97,7 @@ func (bl *ListRunner) listInstanceBackups(
 	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return nil, fmt.Errorf("unexpected response listing backups for instance %q in namespace %q: %s", instance, namespace, resp.Status())
 	}
-	if resp.JSON200.Items == nil {
-		return nil, nil
-	}
-	return *resp.JSON200.Items, nil
+	return resp.JSON200.Items, nil
 }
 
 func (bl *ListRunner) render(w io.Writer, backups []client.Backup) {
@@ -128,17 +126,17 @@ func printBackupTable(w io.Writer, backups []client.Backup) {
 }
 
 func backupName(b *client.Backup) string {
-	if b.Metadata == nil || b.Metadata.Name == "" {
+	if b.Name == "" {
 		return "-"
 	}
-	return b.Metadata.Name
+	return b.Name
 }
 
 func backupNamespace(b *client.Backup) string {
-	if b.Metadata == nil || b.Metadata.Namespace == "" {
+	if b.Namespace == "" {
 		return "-"
 	}
-	return b.Metadata.Namespace
+	return b.Namespace
 }
 
 func backupInstance(b *client.Backup) string {
@@ -152,17 +150,17 @@ func backupStorage(b *client.Backup) string {
 	if b.Spec.VolumeSnapshot != nil {
 		return "(volume snapshot)"
 	}
-	if b.Spec.StorageRef == nil || b.Spec.StorageRef.Name == "" {
+	if b.Spec.StorageRef.Name == "" {
 		return "-"
 	}
 	return b.Spec.StorageRef.Name
 }
 
-func backupState(b *client.Backup) client.BackupStatusState {
-	if b.Status == nil || b.Status.State == nil || *b.Status.State == "" {
+func backupState(b *client.Backup) backupv1alpha1.BackupState {
+	if b.Status.State == "" {
 		return ""
 	}
-	return *b.Status.State
+	return b.Status.State
 }
 
 func backupStateText(b *client.Backup) string {
@@ -174,7 +172,7 @@ func backupStateText(b *client.Backup) string {
 }
 
 func backupSize(b *client.Backup) string {
-	if b.Status == nil || b.Status.Size == nil || *b.Status.Size == "" {
+	if b.Status.Size == nil || *b.Status.Size == "" {
 		return "-"
 	}
 	return *b.Status.Size
@@ -191,14 +189,14 @@ func backupAge(b *client.Backup) string {
 // sortBackupsByRecency orders backups newest-first by creation time, falling
 // back to name for stability when timestamps tie or are unavailable.
 func sortBackupsByRecency(backups []client.Backup) {
-	clientmeta.SortByRecency(backups, func(b *client.Backup) *metav1.ObjectMeta { return b.Metadata })
+	clientmeta.SortByRecency(backups, func(b *client.Backup) *metav1.ObjectMeta { return &b.ObjectMeta })
 }
 
 // backupCreationTime returns the backup's creation time and whether it could
 // be determined. Backups without a timestamp sort last.
 func backupCreationTime(b *client.Backup) (time.Time, bool) {
-	if b.Metadata == nil || b.Metadata.CreationTimestamp.IsZero() {
+	if b.CreationTimestamp.IsZero() {
 		return time.Time{}, false
 	}
-	return b.Metadata.CreationTimestamp.Time, true
+	return b.CreationTimestamp.Time, true
 }

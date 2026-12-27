@@ -18,7 +18,8 @@ package backup
 import (
 	"context"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/pkg/cli/deletion"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
@@ -30,9 +31,9 @@ import (
 func backupCondition(b *client.Backup) (wait.Outcome, string) {
 	state := backupState(b)
 	switch state {
-	case client.BackupStatusStateSucceeded:
+	case backupv1alpha1.BackupStateSucceeded:
 		return wait.Succeeded, string(state)
-	case client.BackupStatusStateFailed:
+	case backupv1alpha1.BackupStateFailed:
 		return wait.Failed, backupFailureMessage(b)
 	default:
 		display := string(state)
@@ -68,10 +69,10 @@ func fetchBackup(c *client.ClientWithResponses, cluster, namespace, name string)
 }
 
 func backupFailureMessage(b *client.Backup) string {
-	if b == nil || b.Status == nil || b.Status.Message == nil || *b.Status.Message == "" {
+	if b == nil || b.Status.Message == "" {
 		return "backup entered the Failed state"
 	}
-	return "backup entered the Failed state: " + *b.Status.Message
+	return "backup entered the Failed state: " + b.Status.Message
 }
 
 // newBackupDeletePoll checks if the backup still exists. A 404 means it's

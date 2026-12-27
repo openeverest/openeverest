@@ -28,9 +28,10 @@ require (
 	github.com/lestrrat-go/jwx/v2 v2.1.7
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/oapi-codegen/echo-middleware v1.2.1
-	github.com/oapi-codegen/runtime v1.10.0
+	github.com/oapi-codegen/runtime v1.10.1
 	github.com/openeverest/helm-charts/charts/everest v0.0.0-20261226185739-43f000e814ee
 	github.com/openeverest/openeverest/api/v2 v2.0.0-alpha.2.next
+	github.com/openeverest/openeverest/client/v2 v2.0.0-alpha.2.next
 	github.com/operator-framework/api v0.47.1
 	github.com/percona/everest-operator v0.6.0-dev1.0.20260429065444-70caa52c384a
 	github.com/prometheus/client_golang v1.25.0
@@ -278,4 +279,7 @@ require (
 
 // The modules of this repository build from its tree. The release workflow
 // requires each at the version it tags, at the same commit.
-replace github.com/openeverest/openeverest/api/v2 => ./api
+replace (
+	github.com/openeverest/openeverest/api/v2 => ./api
+	github.com/openeverest/openeverest/client/v2 => ./client
+)

@@ -26,7 +26,7 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/pkg/cli/confirm"
@@ -189,10 +189,10 @@ func (id *Deleter) fetchInstanceForPrompt(ctx context.Context, c *client.ClientW
 
 // policyFromInstance reads Spec.DeletionPolicy as a string, or "" if unset.
 func policyFromInstance(inst *client.Instance) string {
-	if inst == nil || inst.Spec.DeletionPolicy == nil {
+	if inst == nil || inst.Spec.DeletionPolicy == "" {
 		return ""
 	}
-	return string(*inst.Spec.DeletionPolicy)
+	return string(inst.Spec.DeletionPolicy)
 }
 
 // blastRadiusMessage is what the user reads before confirming. If verified

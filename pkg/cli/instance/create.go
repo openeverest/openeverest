@@ -33,7 +33,7 @@ import (
 	"gopkg.in/yaml.v3"
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
@@ -173,8 +173,8 @@ func (ic *InstanceCreator) Run(ctx context.Context, opts CreateOptions, cfgPath 
 			resolvedTopology, _ = t["type"].(string)
 		}
 	}
-	if resolvedTopology == "" && prov.Spec.DefaultTopology != nil {
-		resolvedTopology = *prov.Spec.DefaultTopology
+	if resolvedTopology == "" && prov.Spec.DefaultTopology != "" {
+		resolvedTopology = prov.Spec.DefaultTopology
 	}
 	if resolvedTopology == "" {
 		resolvedTopology = firstTopology(prov)
@@ -449,11 +449,9 @@ func (ic *InstanceCreator) getInstancePreset(ctx context.Context, c *client.Clie
 	pr := &presetResult{
 		provider: spec.ProviderRef.Name,
 	}
-	if spec.Version != nil {
-		pr.version = *spec.Version
-	}
-	if spec.Topology != nil && spec.Topology.Type != nil {
-		pr.topology = *spec.Topology.Type
+	pr.version = spec.Version
+	if spec.Topology != nil {
+		pr.topology = spec.Topology.Type
 	}
 	if pr.specMap, err = specToMap(spec); err != nil {
 		return nil, err
@@ -488,11 +486,9 @@ func presetFromCluster(preset *client.ClusterInstancePreset) (*presetResult, err
 	pr := &presetResult{
 		provider: spec.ProviderRef.Name,
 	}
-	if spec.Version != nil {
-		pr.version = *spec.Version
-	}
-	if spec.Topology != nil && spec.Topology.Type != nil {
-		pr.topology = *spec.Topology.Type
+	pr.version = spec.Version
+	if spec.Topology != nil {
+		pr.topology = spec.Topology.Type
 	}
 	var err error
 	if pr.specMap, err = specToMap(spec); err != nil {
@@ -502,13 +498,13 @@ func presetFromCluster(preset *client.ClusterInstancePreset) (*presetResult, err
 }
 
 func defaultVersion(prov *client.Provider) string {
-	if prov.Spec.DefaultVersion != nil && *prov.Spec.DefaultVersion != "" {
-		return *prov.Spec.DefaultVersion
+	if prov.Spec.DefaultVersion != "" {
+		return prov.Spec.DefaultVersion
 	}
-	if prov.Spec.Versions == nil || len(*prov.Spec.Versions) == 0 {
+	if len(prov.Spec.Versions) == 0 {
 		return ""
 	}
-	return (*prov.Spec.Versions)[0].Name
+	return prov.Spec.Versions[0].Name
 }
 
 // missingComponents lists the components that topology requires and spec
@@ -518,7 +514,7 @@ func missingComponents(prov *client.Provider, topology string, spec map[string]a
 	if prov.Spec.Topologies == nil {
 		return nil
 	}
-	t, ok := (*prov.Spec.Topologies)[topology]
+	t, ok := prov.Spec.Topologies[topology]
 	if !ok || t.Components == nil {
 		return nil
 	}
@@ -527,8 +523,8 @@ func missingComponents(prov *client.Provider, topology string, spec map[string]a
 		set[name] = struct{}{}
 	}
 	var missing []string
-	for name, comp := range *t.Components {
-		if _, ok := set[name]; !ok && (comp.Optional == nil || !*comp.Optional) {
+	for name, comp := range t.Components {
+		if _, ok := set[name]; !ok && !comp.Optional {
 			missing = append(missing, name)
 		}
 	}
@@ -584,9 +580,9 @@ func clusterPresetFlags(ctx context.Context, c *client.ClientWithResponses, opts
 		return nil
 	}
 	var flags []string
-	for _, p := range *resp.JSON200.Items {
-		if p.Metadata != nil && p.Spec.Topology != nil && p.Spec.Topology.Type != nil && *p.Spec.Topology.Type == topology {
-			flags = append(flags, "--clusterpreset "+p.Metadata.Name)
+	for _, p := range resp.JSON200.Items {
+		if p.Spec.Topology != nil && p.Spec.Topology.Type == topology {
+			flags = append(flags, "--clusterpreset "+p.Name)
 		}
 	}
 	return flags
@@ -598,9 +594,9 @@ func namespacePresetFlags(ctx context.Context, c *client.ClientWithResponses, op
 		return nil
 	}
 	var flags []string
-	for _, p := range *resp.JSON200.Items {
-		if p.Metadata != nil && p.Spec.Topology != nil && p.Spec.Topology.Type != nil && *p.Spec.Topology.Type == topology {
-			flags = append(flags, "--preset "+p.Metadata.Name)
+	for _, p := range resp.JSON200.Items {
+		if p.Spec.Topology != nil && p.Spec.Topology.Type == topology {
+			flags = append(flags, "--preset "+p.Name)
 		}
 	}
 	return flags
@@ -611,8 +607,8 @@ func firstTopology(prov *client.Provider) string {
 		return ""
 	}
 
-	keys := make([]string, 0, len(*prov.Spec.Topologies))
-	for k := range *prov.Spec.Topologies {
+	keys := make([]string, 0, len(prov.Spec.Topologies))
+	for k := range prov.Spec.Topologies {
 		keys = append(keys, k)
 	}
 
@@ -628,9 +624,9 @@ func validateTopology(topology string, prov *client.Provider) error {
 	if prov.Spec.Topologies == nil {
 		return nil
 	}
-	if _, ok := (*prov.Spec.Topologies)[topology]; !ok {
-		names := make([]string, 0, len(*prov.Spec.Topologies))
-		for k := range *prov.Spec.Topologies {
+	if _, ok := prov.Spec.Topologies[topology]; !ok {
+		names := make([]string, 0, len(prov.Spec.Topologies))
+		for k := range prov.Spec.Topologies {
 			names = append(names, k)
 		}
 		sort.Strings(names)
@@ -649,14 +645,14 @@ func validateComponentNames(names []string, prov *client.Provider, topology stri
 	// so fall back to spec.components (global registry) when the topology map is empty.
 	valid := map[string]struct{}{}
 	if prov.Spec.Topologies != nil {
-		if t, ok := (*prov.Spec.Topologies)[topology]; ok && t.Components != nil {
-			for name := range *t.Components {
+		if t, ok := prov.Spec.Topologies[topology]; ok && t.Components != nil {
+			for name := range t.Components {
 				valid[name] = struct{}{}
 			}
 		}
 	}
 	if len(valid) == 0 && prov.Spec.Components != nil {
-		for name := range *prov.Spec.Components {
+		for name := range prov.Spec.Components {
 			valid[name] = struct{}{}
 		}
 	}
@@ -697,10 +693,10 @@ func validateComponentNames(names []string, prov *client.Provider, topology stri
 }
 
 func providerName(prov *client.Provider) string {
-	if prov.Metadata == nil || prov.Metadata.Name == "" {
+	if prov.Name == "" {
 		return "<unknown>"
 	}
-	return prov.Metadata.Name
+	return prov.Name
 }
 
 // buildSpecOverrides merges -f file values and --set overrides; --set wins.

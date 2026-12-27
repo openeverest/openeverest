@@ -34,7 +34,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
 )
 
@@ -505,8 +505,7 @@ func TestRun_JSONEmitsCreatedInstanceWithoutWait(t *testing.T) {
 	// is stable whether or not --wait is passed.
 	var got client.Instance
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
-	require.NotNil(t, got.Metadata)
-	assert.Equal(t, "my-db", got.Metadata.Name)
+	assert.Equal(t, "my-db", got.Name)
 }
 
 // ---- deleteCondition --------------------------------------------------------

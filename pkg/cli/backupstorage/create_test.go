@@ -30,7 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 )
 
@@ -194,13 +194,13 @@ func TestCreateRun_CredentialsSecret_SendsOnlyTheStorage(t *testing.T) {
 	require.NotNil(t, storage)
 	assert.Equal(t, "s3", storage.Spec.BackupStorageClassRef.Name)
 	assert.Equal(t, "my-bucket", storage.Spec.Location.ObjectStore.Bucket)
-	assert.Nil(t, storage.Spec.Location.ObjectStore.Prefix)
+	assert.Empty(t, storage.Spec.Location.ObjectStore.Prefix)
 	require.NotNil(t, storage.Spec.Parameters)
-	assert.Equal(t, map[string]any{"region": "us-east-1", "endpointURL": "https://s3.amazonaws.com"}, *storage.Spec.Parameters)
+	assert.JSONEq(t, `{"region": "us-east-1", "endpointURL": "https://s3.amazonaws.com"}`, string(storage.Spec.Parameters.Raw))
 	assert.Equal(t, "AccessKey", storage.Spec.Authentication.Mode)
 	require.NotNil(t, storage.Spec.Authentication.CredentialsSecretRef)
 	assert.Equal(t, "my-s3-creds", storage.Spec.Authentication.CredentialsSecretRef.Name)
-	assert.Nil(t, storage.Spec.Tls)
+	assert.Nil(t, storage.Spec.TLS)
 }
 
 func TestCreateRun_CredentialsAndCAFiles_CreateSecretsBeforeStorage(t *testing.T) {
@@ -240,11 +240,11 @@ func TestCreateRun_CredentialsAndCAFiles_CreateSecretsBeforeStorage(t *testing.T
 	require.NotNil(t, storage)
 	require.NotNil(t, storage.Spec.Authentication.CredentialsSecretRef)
 	assert.Equal(t, "backup-storage-my-s3-credentials", storage.Spec.Authentication.CredentialsSecretRef.Name)
-	require.NotNil(t, storage.Spec.Tls)
-	require.NotNil(t, storage.Spec.Tls.Ca)
-	require.NotNil(t, storage.Spec.Tls.Ca.SecretKeyRef)
-	assert.Equal(t, "backup-storage-my-s3-ca", storage.Spec.Tls.Ca.SecretKeyRef.Name)
-	assert.Equal(t, "ca.crt", storage.Spec.Tls.Ca.SecretKeyRef.Key)
+	require.NotNil(t, storage.Spec.TLS)
+	require.NotNil(t, storage.Spec.TLS.CA)
+	require.NotNil(t, storage.Spec.TLS.CA.SecretKeyRef)
+	assert.Equal(t, "backup-storage-my-s3-ca", storage.Spec.TLS.CA.SecretKeyRef.Name)
+	assert.Equal(t, "ca.crt", storage.Spec.TLS.CA.SecretKeyRef.Key)
 }
 
 func TestCreateRun_StorageNotCreated_DeletesCreatedSecrets(t *testing.T) {
@@ -570,9 +570,8 @@ func TestNewBackupStorage(t *testing.T) {
 			bs, err := newBackupStorage(opts, tt.params)
 
 			require.NoError(t, err)
-			require.NotNil(t, bs.Metadata)
-			assert.Equal(t, "my-s3", bs.Metadata.Name)
-			assert.Equal(t, "everest", bs.Metadata.Namespace)
+			assert.Equal(t, "my-s3", bs.Name)
+			assert.Equal(t, "everest", bs.Namespace)
 			spec, err := json.Marshal(bs.Spec)
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantSpec, string(spec))
@@ -595,8 +594,7 @@ func TestCreateRun_ClientDryRun_SendsNothingAndPrintsNoSecretValue(t *testing.T)
 	assert.Empty(t, calls)
 	var printed client.BackupStorage
 	require.NoError(t, json.Unmarshal([]byte(out), &printed))
-	require.NotNil(t, printed.Metadata)
-	assert.Equal(t, "my-s3", printed.Metadata.Name)
+	assert.Equal(t, "my-s3", printed.Name)
 	assert.NotContains(t, out, "shh")
 }
 

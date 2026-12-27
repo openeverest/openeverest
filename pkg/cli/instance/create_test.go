@@ -33,7 +33,8 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/client"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	"github.com/openeverest/openeverest/v2/pkg/cli/config"
 	"github.com/openeverest/openeverest/v2/pkg/common"
@@ -41,80 +42,31 @@ import (
 
 // ---- helpers ----------------------------------------------------------------
 
-// Aliases for the anonymous structs oapi-codegen emits for the Provider CR, so
-// a new field on the spec is one edit here rather than five.
-type (
-	schemaEnvelope = struct {
-		OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"` //nolint:tagliatelle
-	}
-	topologyComponent = struct {
-		Optional        *bool           `json:"optional,omitempty"`
-		SupportedFields *schemaEnvelope `json:"supportedFields,omitempty"`
-	}
-	topologySpec = struct {
-		Components       *map[string]topologyComponent `json:"components,omitempty"`
-		DefaultPreset    *string                       `json:"defaultPreset,omitempty"`
-		ParametersSchema *schemaEnvelope               `json:"parametersSchema,omitempty"`
-	}
-)
-
 // buildProvider builds a minimal Provider fixture for tests.
 func buildProvider(name string, versions []struct {
 	name      string
 	isDefault bool
 }, topologies map[string][]string,
 ) *client.Provider {
-	meta := metav1.ObjectMeta{Name: name}
+	prov := &client.Provider{ObjectMeta: metav1.ObjectMeta{Name: name}}
 
-	prov := &client.Provider{
-		Metadata: &meta,
-	}
-
-	var vers []struct {
-		Components *map[string]string `json:"components,omitempty"`
-		Name       string             `json:"name"`
-	}
 	for _, v := range versions {
-		vers = append(vers, struct {
-			Components *map[string]string `json:"components,omitempty"`
-			Name       string             `json:"name"`
-		}{
-			Name: v.name,
-		})
+		prov.Spec.Versions = append(prov.Spec.Versions, corev1alpha1.VersionBundle{Name: v.name})
 		if v.isDefault {
-			prov.Spec.DefaultVersion = new(v.name)
+			prov.Spec.DefaultVersion = v.name
 		}
 	}
 
-	topos := map[string]topologySpec{}
+	prov.Spec.Topologies = map[string]corev1alpha1.Topology{}
+	prov.Spec.Components = map[string]corev1alpha1.Component{}
 	for topo, comps := range topologies {
-		compMap := map[string]topologyComponent{}
+		compMap := map[string]corev1alpha1.TopologyComponent{}
 		for _, c := range comps {
-			compMap[c] = topologyComponent{}
+			compMap[c] = corev1alpha1.TopologyComponent{}
+			prov.Spec.Components[c] = corev1alpha1.Component{Type: c + "-type"}
 		}
-		topos[topo] = topologySpec{Components: &compMap}
+		prov.Spec.Topologies[topo] = corev1alpha1.Topology{Components: compMap}
 	}
-
-	globalComps := map[string]struct {
-		ParametersSchema *struct {
-			OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"` //nolint:tagliatelle
-		} `json:"parametersSchema,omitempty"`
-		Type *string `json:"type,omitempty"`
-	}{}
-	for _, comps := range topologies {
-		for _, c := range comps {
-			globalComps[c] = struct {
-				ParametersSchema *struct {
-					OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"` //nolint:tagliatelle
-				} `json:"parametersSchema,omitempty"`
-				Type *string `json:"type,omitempty"`
-			}{Type: new(c + "-type")}
-		}
-	}
-
-	prov.Spec.Versions = &vers
-	prov.Spec.Topologies = &topos
-	prov.Spec.Components = &globalComps
 	return prov
 }
 
@@ -254,10 +206,9 @@ func TestValidateComponentNames_EmptyTopologyFallsBackToGlobal(t *testing.T) {
 	// Validation should fall back to spec.components.
 	prov := buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine"}})
 	// Override: topology map exists but components map is nil inside it.
-	empty := map[string]topologySpec{
+	prov.Spec.Topologies = map[string]corev1alpha1.Topology{
 		"replicaset": {Components: nil},
 	}
-	prov.Spec.Topologies = &empty
 	// engine IS in spec.components (set by buildProvider), so this should pass.
 	err := validateComponentNames(namesFromSet(t, []string{"components.engine.replicas=3"}), prov, "replicaset")
 	assert.NoError(t, err)
@@ -531,10 +482,10 @@ func psmdbProvider() *client.Provider {
 		"replicaset": {"engine", "proxy"},
 		"standalone": {"engine"},
 	})
-	for _, topo := range *prov.Spec.Topologies {
-		for name, comp := range *topo.Components {
-			comp.Optional = new(true)
-			(*topo.Components)[name] = comp
+	for _, topo := range prov.Spec.Topologies {
+		for name, comp := range topo.Components {
+			comp.Optional = true
+			topo.Components[name] = comp
 		}
 	}
 	return withDefaultPresets(prov, map[string]string{

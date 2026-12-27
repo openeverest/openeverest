@@ -18,6 +18,7 @@ package backupstorage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -26,9 +27,13 @@ import (
 	"strings"
 
 	"go.uber.org/zap"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
@@ -171,15 +176,16 @@ func validateCreateSources(opts CreateOptions) error {
 // newBackupStorage builds the request body for a create call.
 func newBackupStorage(opts CreateOptions, params map[string]any) (client.BackupStorage, error) {
 	bs := client.BackupStorage{
-		Metadata: &client.ObjectMeta{Name: opts.Name, Namespace: opts.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: opts.Name, Namespace: opts.Namespace},
 	}
 	bs.Spec.BackupStorageClassRef.Name = opts.Class
-	bs.Spec.Location.ObjectStore.Bucket = opts.Bucket
-	if opts.Prefix != "" {
-		bs.Spec.Location.ObjectStore.Prefix = new(opts.Prefix)
-	}
+	bs.Spec.Location.ObjectStore = &backupv1alpha1.ObjectStoreLocation{Bucket: opts.Bucket, Prefix: opts.Prefix}
 	if len(params) > 0 {
-		bs.Spec.Parameters = &params
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return client.BackupStorage{}, fmt.Errorf("encode parameters: %w", err)
+		}
+		bs.Spec.Parameters = &runtime.RawExtension{Raw: raw}
 	}
 
 	credentialsSecret := opts.CredentialsSecret
@@ -187,9 +193,7 @@ func newBackupStorage(opts CreateOptions, params map[string]any) (client.BackupS
 		credentialsSecret = credentialsSecretName(opts.Name)
 	}
 	bs.Spec.Authentication.Mode = opts.AuthMode
-	bs.Spec.Authentication.CredentialsSecretRef = &struct {
-		Name string `json:"name"`
-	}{Name: credentialsSecret}
+	bs.Spec.Authentication.CredentialsSecretRef = &commonv1alpha1.SecretRef{Name: credentialsSecret}
 
 	var caName, caKey string
 	switch {
@@ -205,28 +209,12 @@ func newBackupStorage(opts CreateOptions, params map[string]any) (client.BackupS
 	if caName == "" && !opts.InsecureSkipTLSVerify {
 		return bs, nil
 	}
-	bs.Spec.Tls = &struct {
-		Ca *struct {
-			SecretKeyRef *struct {
-				Key  string `json:"key"`
-				Name string `json:"name"`
-			} `json:"secretKeyRef,omitempty"`
-		} `json:"ca,omitempty"`
-		InsecureSkipVerify *bool `json:"insecureSkipVerify,omitempty"`
-	}{}
+	bs.Spec.TLS = &commonv1alpha1.TLSConfig{}
 	if opts.InsecureSkipTLSVerify {
-		bs.Spec.Tls.InsecureSkipVerify = new(true)
+		bs.Spec.TLS.InsecureSkipVerify = true
 		return bs, nil
 	}
-	bs.Spec.Tls.Ca = &struct {
-		SecretKeyRef *struct {
-			Key  string `json:"key"`
-			Name string `json:"name"`
-		} `json:"secretKeyRef,omitempty"`
-	}{SecretKeyRef: &struct {
-		Key  string `json:"key"`
-		Name string `json:"name"`
-	}{Key: caKey, Name: caName}}
+	bs.Spec.TLS.CA = &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{Key: caKey, Name: caName}}
 	return bs, nil
 }
 

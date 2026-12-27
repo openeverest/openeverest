@@ -25,9 +25,10 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
@@ -226,11 +227,9 @@ func deleteCondition(bs *client.BackupStorage) (wait.Outcome, string) {
 // deletionPendingMessage reports what a deleted storage waits for: its
 // Deleting condition names the referrers.
 func deletionPendingMessage(bs *client.BackupStorage) string {
-	if bs.Status != nil && bs.Status.Conditions != nil {
-		for _, cond := range *bs.Status.Conditions {
-			if cond.Type == backupv1alpha1.BackupStorageConditionDeleting && cond.Status == client.BackupStorageStatusConditionsStatusTrue {
-				return fmt.Sprintf("%s: %s", cond.Reason, cond.Message)
-			}
+	for _, cond := range bs.Status.Conditions {
+		if cond.Type == backupv1alpha1.BackupStorageConditionDeleting && cond.Status == metav1.ConditionTrue {
+			return fmt.Sprintf("%s: %s", cond.Reason, cond.Message)
 		}
 	}
 	return "backup storage still exists — likely referenced by an Instance or Backup"

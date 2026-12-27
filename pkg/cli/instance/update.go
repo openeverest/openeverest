@@ -27,7 +27,7 @@ import (
 	"go.uber.org/zap"
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
@@ -145,8 +145,8 @@ func (iu *Updater) checkComponents(ctx context.Context, c *client.ClientWithResp
 	}
 
 	var topology string
-	if inst.Spec.Topology != nil && inst.Spec.Topology.Type != nil {
-		topology = *inst.Spec.Topology.Type
+	if inst.Spec.Topology != nil {
+		topology = inst.Spec.Topology.Type
 	}
 	return validateComponentNames(names, resp.JSON200, topology)
 }
