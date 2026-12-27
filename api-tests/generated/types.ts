@@ -2329,10 +2329,9 @@ export interface components {
                                 /**
                                  * @description Type selects count-based or time-based retention. Omitted means
                                  *     Count.
-                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "Count" | "Time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -2402,10 +2401,9 @@ export interface components {
                                 /**
                                  * @description Type selects count-based or time-based retention. Omitted means
                                  *     Count.
-                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "Count" | "Time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                     };
@@ -3314,9 +3312,8 @@ export interface components {
                             /**
                              * @description ServiceType defines how the component is exposed.
                              *     The provider ultimately decides and validates supported service types.
-                             * @default ClusterIP
                              */
-                            serviceType: string;
+                            serviceType?: string;
                         };
                         /**
                          * @description Storage requirements for this component.
@@ -3342,10 +3339,9 @@ export interface components {
                              *     provider declares it for the component and topology. A change of
                              *     type is refused unless the provider supports it: the type the
                              *     component runs is recorded in status.components[].storage.type.
-                             * @default Persistent
                              * @enum {string}
                              */
-                            type: "Persistent" | "Ephemeral";
+                            type?: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -3443,10 +3439,9 @@ export interface components {
                  *     has started: switching policies after .metadata.deletionTimestamp
                  *     has been set is rejected so the cascade path cannot race with
                  *     itself.
-                 * @default Cascade
                  * @enum {string}
                  */
-                deletionPolicy: "Cascade" | "Orphan";
+                deletionPolicy?: "Cascade" | "Orphan";
                 /**
                  * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
                  *     data. It is accepted only when the referenced Provider declares
@@ -3489,10 +3484,9 @@ export interface components {
                      *     below this impact applies automatically, anything above it is held on
                      *     status.pendingMaintenance. It is cause-agnostic — the tolerance applies
                      *     whether the action was raised by a provider upgrade or anything else.
-                     * @default NonDisruptive
                      * @enum {string}
                      */
-                    autoApproveUpTo: "NonDisruptive" | "RollingRestart" | "Downtime";
+                    autoApproveUpTo?: "NonDisruptive" | "RollingRestart" | "Downtime";
                 };
                 /**
                  * @description Monitoring configures where this Instance sends monitoring data. Core
@@ -3512,10 +3506,9 @@ export interface components {
                         destinationRef: {
                             /**
                              * @description Kind of the referenced object.
-                             * @default MonitoringDestination
                              * @enum {string}
                              */
-                            kind: "MonitoringDestination";
+                            kind?: "MonitoringDestination";
                             /**
                              * @description Name of the referenced object. At most 63 characters, since it is also
                              *     a label value on the MonitoringBinding.
@@ -3547,10 +3540,9 @@ export interface components {
                              *     logs the engine writes (e.g. the slow log) stays with the engine
                              *     configuration. The streams being written are listed in
                              *     status.monitoring.sources.logs.
-                             * @default OnDemand
                              * @enum {string}
                              */
-                            policy: "OnDemand" | "Always";
+                            policy?: "OnDemand" | "Always";
                         };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
@@ -3561,10 +3553,9 @@ export interface components {
                              *     without a destination, for scrapers that OpenEverest does not
                              *     configure. The serving endpoints are listed in
                              *     status.monitoring.sources.metrics.
-                             * @default OnDemand
                              * @enum {string}
                              */
-                            policy: "OnDemand" | "Always";
+                            policy?: "OnDemand" | "Always";
                         };
                     };
                 };
@@ -3817,10 +3808,9 @@ export interface components {
                                 /**
                                  * @description Type selects count-based or time-based retention. Omitted means
                                  *     Count.
-                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "Count" | "Time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -3890,10 +3880,9 @@ export interface components {
                                 /**
                                  * @description Type selects count-based or time-based retention. Omitted means
                                  *     Count.
-                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "Count" | "Time";
+                                type?: "Count" | "Time";
                             };
                         }[];
                     };
@@ -4802,9 +4791,8 @@ export interface components {
                             /**
                              * @description ServiceType defines how the component is exposed.
                              *     The provider ultimately decides and validates supported service types.
-                             * @default ClusterIP
                              */
-                            serviceType: string;
+                            serviceType?: string;
                         };
                         /**
                          * @description Storage requirements for this component.
@@ -4830,10 +4818,9 @@ export interface components {
                              *     provider declares it for the component and topology. A change of
                              *     type is refused unless the provider supports it: the type the
                              *     component runs is recorded in status.components[].storage.type.
-                             * @default Persistent
                              * @enum {string}
                              */
-                            type: "Persistent" | "Ephemeral";
+                            type?: "Persistent" | "Ephemeral";
                         };
                         /** @description Type of the component from the Provider. */
                         type?: string;
@@ -4931,10 +4918,9 @@ export interface components {
                  *     has started: switching policies after .metadata.deletionTimestamp
                  *     has been set is rejected so the cascade path cannot race with
                  *     itself.
-                 * @default Cascade
                  * @enum {string}
                  */
-                deletionPolicy: "Cascade" | "Orphan";
+                deletionPolicy?: "Cascade" | "Orphan";
                 /**
                  * @description Lifecycle controls whether the Instance runs. Stopping it keeps its
                  *     data. It is accepted only when the referenced Provider declares
@@ -4977,10 +4963,9 @@ export interface components {
                      *     below this impact applies automatically, anything above it is held on
                      *     status.pendingMaintenance. It is cause-agnostic — the tolerance applies
                      *     whether the action was raised by a provider upgrade or anything else.
-                     * @default NonDisruptive
                      * @enum {string}
                      */
-                    autoApproveUpTo: "NonDisruptive" | "RollingRestart" | "Downtime";
+                    autoApproveUpTo?: "NonDisruptive" | "RollingRestart" | "Downtime";
                 };
                 /**
                  * @description Monitoring configures where this Instance sends monitoring data. Core
@@ -5000,10 +4985,9 @@ export interface components {
                         destinationRef: {
                             /**
                              * @description Kind of the referenced object.
-                             * @default MonitoringDestination
                              * @enum {string}
                              */
-                            kind: "MonitoringDestination";
+                            kind?: "MonitoringDestination";
                             /**
                              * @description Name of the referenced object. At most 63 characters, since it is also
                              *     a label value on the MonitoringBinding.
@@ -5035,10 +5019,9 @@ export interface components {
                              *     logs the engine writes (e.g. the slow log) stays with the engine
                              *     configuration. The streams being written are listed in
                              *     status.monitoring.sources.logs.
-                             * @default OnDemand
                              * @enum {string}
                              */
-                            policy: "OnDemand" | "Always";
+                            policy?: "OnDemand" | "Always";
                         };
                         /** @description Metrics configures the Instance's OpenMetrics endpoints. */
                         metrics?: {
@@ -5049,10 +5032,9 @@ export interface components {
                              *     without a destination, for scrapers that OpenEverest does not
                              *     configure. The serving endpoints are listed in
                              *     status.monitoring.sources.metrics.
-                             * @default OnDemand
                              * @enum {string}
                              */
-                            policy: "OnDemand" | "Always";
+                            policy?: "OnDemand" | "Always";
                         };
                     };
                 };

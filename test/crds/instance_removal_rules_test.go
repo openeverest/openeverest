@@ -527,8 +527,8 @@ func TestInstanceRemovalRulesSkipCreate(t *testing.T) {
 }
 
 // TestPresetsHaveNoTransitionRules checks that make generate strips the rules
-// that read oldSelf from the preset CRDs, and that a preset, which nothing
-// reconciles from, takes every change an Instance refuses.
+// that read oldSelf and the defaults from the preset CRDs, and that a preset,
+// which nothing reconciles from, takes every change an Instance refuses.
 func TestPresetsHaveNoTransitionRules(t *testing.T) {
 	t.Parallel()
 
@@ -536,6 +536,7 @@ func TestPresetsHaveNoTransitionRules(t *testing.T) {
 		raw, err := fs.ReadFile(crds.CRDs, file)
 		require.NoError(t, err)
 		assert.NotContains(t, string(raw), "oldSelf", file)
+		assert.NotContains(t, string(raw), "default:", file)
 	}
 
 	c, namespace := apiServerClient(t)

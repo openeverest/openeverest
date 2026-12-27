@@ -682,13 +682,14 @@ generate-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, Dee
 
 # Both generators below write manifests that generate-contract stamps with the
 # contract version, so each runs it after, to put the stamps back. The preset
-# CRDs embed the Instance spec; strip-transition-rules drops the rules on it
-# that read oldSelf, since nothing reconciles from a preset.
+# CRDs embed the Instance spec; preset-crds drops the rules on it that read
+# oldSelf, since nothing reconciles from a preset, and its defaults, which
+# clients would copy from a preset into every Instance.
 .PHONY: manifests
 manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	GOWORK=off "$(CONTROLLER_GEN)" rbac:roleName=manager-role webhook paths="./..."
 	cd api && GOWORK=off "$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=crds
-	go run ./hack/strip-transition-rules \
+	go run ./hack/preset-crds \
 		api/crds/core.openeverest.io_instancepresets.yaml \
 		api/crds/core.openeverest.io_clusterinstancepresets.yaml
 	@# api/crds/kustomization.yaml lists exactly the CRDs controller-gen wrote:

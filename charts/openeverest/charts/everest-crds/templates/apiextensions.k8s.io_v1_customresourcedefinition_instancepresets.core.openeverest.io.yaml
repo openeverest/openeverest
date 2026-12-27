@@ -192,7 +192,6 @@ spec:
                                       pattern: ^[1-9][0-9]*[dwm]$
                                       type: string
                                     type:
-                                      default: Count
                                       description: |-
                                         Type selects count-based or time-based retention. Omitted means
                                         Count.
@@ -203,13 +202,13 @@ spec:
                                   type: object
                                   x-kubernetes-validations:
                                     - message: count is required when retention type is Count
-                                      rule: 'self.type == ''Count'' ? has(self.count) : true'
+                                      rule: '(!has(self.type) || self.type == ''Count'') ? has(self.count) : true'
                                     - message: duration is only allowed when retention type is Time
-                                      rule: 'self.type == ''Count'' ? !has(self.duration) : true'
+                                      rule: '(!has(self.type) || self.type == ''Count'') ? !has(self.duration) : true'
                                     - message: count is only allowed when retention type is Count
-                                      rule: 'self.type == ''Time'' ? !has(self.count) : true'
+                                      rule: '(has(self.type) && self.type == ''Time'') ? !has(self.count) : true'
                                     - message: duration is required when retention type is Time
-                                      rule: 'self.type == ''Time'' ? has(self.duration) : true'
+                                      rule: '(has(self.type) && self.type == ''Time'') ? has(self.duration) : true'
                               required:
                                 - cron
                                 - enabled
@@ -308,7 +307,6 @@ spec:
                                     pattern: ^[1-9][0-9]*[dwm]$
                                     type: string
                                   type:
-                                    default: Count
                                     description: |-
                                       Type selects count-based or time-based retention. Omitted means
                                       Count.
@@ -319,13 +317,13 @@ spec:
                                 type: object
                                 x-kubernetes-validations:
                                   - message: count is required when retention type is Count
-                                    rule: 'self.type == ''Count'' ? has(self.count) : true'
+                                    rule: '(!has(self.type) || self.type == ''Count'') ? has(self.count) : true'
                                   - message: duration is only allowed when retention type is Time
-                                    rule: 'self.type == ''Count'' ? !has(self.duration) : true'
+                                    rule: '(!has(self.type) || self.type == ''Count'') ? !has(self.duration) : true'
                                   - message: count is only allowed when retention type is Count
-                                    rule: 'self.type == ''Time'' ? !has(self.count) : true'
+                                    rule: '(has(self.type) && self.type == ''Time'') ? !has(self.count) : true'
                                   - message: duration is required when retention type is Time
-                                    rule: 'self.type == ''Time'' ? has(self.duration) : true'
+                                    rule: '(has(self.type) && self.type == ''Time'') ? has(self.duration) : true'
                             required:
                               - cron
                               - enabled
@@ -1586,7 +1584,6 @@ spec:
                                 type: array
                             type: object
                           serviceType:
-                            default: ClusterIP
                             description: |-
                               ServiceType defines how the component is exposed.
                               The provider ultimately decides and validates supported service types.
@@ -1614,7 +1611,6 @@ spec:
                             maxLength: 253
                             type: string
                           type:
-                            default: Persistent
                             description: |-
                               Type says how long the component's data lives. Persistent data
                               outlives its pods, on a volume of size. Ephemeral data lives only as
@@ -1780,7 +1776,6 @@ spec:
                     - message: pointInTime must be set if and only if type is PointInTime
                       rule: 'self.type == ''PointInTime'' ? has(self.pointInTime) : !has(self.pointInTime)'
                 deletionPolicy:
-                  default: Cascade
                   description: |-
                     DeletionPolicy controls what happens to Backup and Restore CRs that
                     reference this Instance when the Instance is deleted.
@@ -1846,7 +1841,6 @@ spec:
                       maxLength: 253
                       type: string
                     autoApproveUpTo:
-                      default: NonDisruptive
                       description: |-
                         AutoApproveUpTo is the standing disruption tolerance: any action at or
                         below this impact applies automatically, anything above it is held on
@@ -1879,7 +1873,6 @@ spec:
                               namespace.
                             properties:
                               kind:
-                                default: MonitoringDestination
                                 description: Kind of the referenced object.
                                 enum:
                                   - MonitoringDestination
@@ -1929,7 +1922,6 @@ spec:
                           description: Logs configures the Instance's log streams.
                           properties:
                             policy:
-                              default: OnDemand
                               description: |-
                                 Policy says when the provider runs the tailers that stream the
                                 file-based logs (logs.source: Sidecar) of the Instance's components.
@@ -1949,7 +1941,6 @@ spec:
                           description: Metrics configures the Instance's OpenMetrics endpoints.
                           properties:
                             policy:
-                              default: OnDemand
                               description: |-
                                 Policy says when the provider runs the exporters and turns on the
                                 optional metrics endpoints of the Instance's components. OnDemand runs
