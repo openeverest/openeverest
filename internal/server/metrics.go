@@ -31,6 +31,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	rbachandler "github.com/openeverest/openeverest/v2/internal/server/handlers/rbac"
 )
@@ -39,7 +40,7 @@ const (
 	// precheckHeader is the advisory header a client sends on a write to say
 	// what the review it asked first answered: allowed, conditional, none (it
 	// asked none) or error (the review failed).
-	precheckHeader = "Everest-Client-Precheck"
+	precheckHeader = contract.ClientPrecheckHeader
 	// precheckNone is the precheck of a request that did not say, or said
 	// something else than a precheck.
 	precheckNone = "none"
@@ -82,7 +83,7 @@ func newAPIMetrics() *apiMetrics {
 				Name: "openeverest_rbac_denials_total",
 				Help: "Requests the API denied for want of a permission, by the reason of a cause of the 403 " +
 					"(a request denied for several reasons counts once for each), the OpenAPI operation, " +
-					"what the client's own review answered before (Everest-Client-Precheck: allowed, conditional, " +
+					"what the client's own review answered before (OpenEverest-Client-Precheck: allowed, conditional, " +
 					"none or error) and whether the request was an authorization dry run (dryRun=Authorization).",
 			},
 			[]string{"code", "operation", "prechecked", "preflight"},

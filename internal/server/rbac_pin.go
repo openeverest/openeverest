@@ -21,6 +21,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
@@ -28,13 +29,13 @@ import (
 // authenticated response (spec 013 §4.10): a value that changes when, and
 // only when, the caller's effective access changes, so a client keeps its
 // cached access decisions until it does.
-const authzRevisionHeader = "Everest-Authz-Revision"
+const authzRevisionHeader = contract.AuthzRevisionHeader
 
 // pinPolicySnapshot pins the authorizer's current policy snapshot in the
 // request's context, so every RBAC check of the request answers from the
 // same policy even if it is reloaded meanwhile. When the request is
 // authenticated, it sets the caller's revision in that snapshot as the
-// Everest-Authz-Revision header before the handler runs, so the response
+// OpenEverest-Authz-Revision header before the handler runs, so the response
 // carries it whether the handler or the error handler writes it.
 func pinPolicySnapshot(authorizer rbac.Authorizer, l *zap.SugaredLogger) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
