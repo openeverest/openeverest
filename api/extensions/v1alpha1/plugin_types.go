@@ -16,8 +16,6 @@ package v1alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
 // PluginSpec defines the desired state of Plugin
@@ -140,13 +138,6 @@ type PluginBackend struct {
 	// (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
 	// +optional
 	ExternalURL string `json:"externalUrl,omitempty"`
-
-	// CredentialsSecretRef references a Secret in the same namespace as
-	// the InstalledExtension entry whose "token" key is forwarded as the
-	// Authorization header to the external backend. Only meaningful when
-	// ExternalURL is set.
-	// +optional
-	CredentialsSecretRef *common.SecretRef `json:"credentialsSecretRef,omitempty"`
 }
 
 // PluginBackendServiceRef points to an in-cluster Kubernetes Service.
