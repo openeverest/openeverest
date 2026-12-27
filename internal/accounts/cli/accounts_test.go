@@ -35,13 +35,14 @@ import (
 type memoryAccounts struct {
 	mu       sync.Mutex
 	accounts map[string]*accounts.Account
-	secure   map[string]bool
+	// initialAdminPassword is the initial admin password, empty once it
+	// is gone.
+	initialAdminPassword string
 }
 
 func newMemoryAccounts() *memoryAccounts {
 	return &memoryAccounts{
 		accounts: make(map[string]*accounts.Account),
-		secure:   make(map[string]bool),
 	}
 }
 
@@ -56,7 +57,6 @@ func (m *memoryAccounts) Create(_ context.Context, username, password string) er
 		Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
 		PasswordHash: password,
 	}
-	m.secure[username] = true
 	return nil
 }
 
@@ -89,11 +89,10 @@ func (m *memoryAccounts) Delete(_ context.Context, username string) error {
 		return accounts.ErrAccountNotFound
 	}
 	delete(m.accounts, username)
-	delete(m.secure, username)
 	return nil
 }
 
-func (m *memoryAccounts) SetPassword(_ context.Context, username, newPassword string, secure bool) error {
+func (m *memoryAccounts) SetPassword(_ context.Context, username, newPassword string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	acc, ok := m.accounts[username]
@@ -101,7 +100,9 @@ func (m *memoryAccounts) SetPassword(_ context.Context, username, newPassword st
 		return accounts.ErrAccountNotFound
 	}
 	acc.PasswordHash = newPassword
-	m.secure[username] = secure
+	if username == common.EverestAdminUser {
+		m.initialAdminPassword = ""
+	}
 	return nil
 }
 
@@ -114,21 +115,20 @@ func (m *memoryAccounts) Verify(_ context.Context, username, _ string) error {
 	return nil
 }
 
-func (m *memoryAccounts) IsSecure(_ context.Context, username string) (bool, error) {
+func (m *memoryAccounts) InitialAdminPassword(context.Context) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.accounts[username]; !ok {
-		return false, accounts.ErrAccountNotFound
+	if m.initialAdminPassword == "" {
+		return "", accounts.ErrNoInitialAdminPassword
 	}
-	return m.secure[username], nil
+	return m.initialAdminPassword, nil
 }
 
-// seed puts an account into the store without going through Create (for init-admin cases).
-func (m *memoryAccounts) seed(username string, acc *accounts.Account, secure bool) {
+// seed puts an account into the store without going through Create.
+func (m *memoryAccounts) seed(username string, acc *accounts.Account) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.accounts[username] = acc
-	m.secure[username] = secure
 }
 
 // newTestAccounts bypasses NewAccounts (which needs a real k8s cluster).
@@ -285,7 +285,6 @@ func TestSetPassword(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 		mgr := newMemoryAccounts()
-		// Seed as insecure so SetPassword(secure=true) has an observable effect.
 		mgr.seed(
 			"validuser",
 			&accounts.Account{
@@ -293,13 +292,9 @@ func TestSetPassword(t *testing.T) {
 				Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
 				PasswordHash: "oldpassword",
 			},
-			false,
 		)
 		a := newTestAccounts(mgr)
 		require.NoError(t, a.SetPassword(ctx, SetPasswordOptions{Username: "validuser", NewPassword: "newpassword"}))
-		secure, err := mgr.IsSecure(ctx, "validuser")
-		require.NoError(t, err)
-		assert.True(t, secure)
 		acc, err := mgr.Get(ctx, "validuser")
 		require.NoError(t, err)
 		assert.Equal(t, "newpassword", acc.PasswordHash)
@@ -322,7 +317,6 @@ func TestListOutput(t *testing.T) {
 			Enabled:      true,
 			Capabilities: []accounts.AccountCapability{accounts.AccountCapabilityLogin},
 		},
-		true,
 	)
 	a := newTestAccounts(mgr)
 
@@ -359,22 +353,27 @@ func TestGetInitAdminPassword(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	t.Run("already_secure", func(t *testing.T) {
+	t.Run("changed", func(t *testing.T) {
 		t.Parallel()
 		mgr := newMemoryAccounts()
-		mgr.seed(common.EverestAdminUser, &accounts.Account{PasswordHash: "hash123"}, true)
+		mgr.seed(common.EverestAdminUser, &accounts.Account{PasswordHash: "hash123"})
 		a := newTestAccounts(mgr)
 		_, err := a.GetInitAdminPassword(ctx)
-		require.ErrorContains(t, err, "cannot retrieve admin password")
+		require.ErrorContains(t, err, "cannot retrieve the initial admin password: the Secret openeverest-initial-admin-password is gone")
 	})
 
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 		mgr := newMemoryAccounts()
-		mgr.seed(common.EverestAdminUser, &accounts.Account{PasswordHash: "hash123"}, false)
+		mgr.seed(common.EverestAdminUser, &accounts.Account{PasswordHash: "hash123"})
+		mgr.initialAdminPassword = "initial-password"
 		a := newTestAccounts(mgr)
-		hash, err := a.GetInitAdminPassword(ctx)
+		pw, err := a.GetInitAdminPassword(ctx)
 		require.NoError(t, err)
-		require.Equal(t, "hash123", hash)
+		require.Equal(t, "initial-password", pw)
+
+		require.NoError(t, a.SetPassword(ctx, SetPasswordOptions{Username: common.EverestAdminUser, NewPassword: "a-new-password"}))
+		_, err = a.GetInitAdminPassword(ctx)
+		require.Error(t, err, "changing the admin password removes the initial one")
 	})
 }

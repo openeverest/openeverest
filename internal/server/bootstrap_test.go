@@ -16,6 +16,7 @@ package server
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	accountspkg "github.com/openeverest/openeverest/v2/internal/accounts"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/session"
@@ -55,19 +57,103 @@ func TestEnsureBootstrapSecrets(t *testing.T) {
 	assert.True(t, key.Equal(persistedKey))
 
 	accounts := kube.Accounts()
+	initial, err := accounts.InitialAdminPassword(ctx)
+	require.NoError(t, err)
+	assert.Len(t, initial, 26, "a random password")
 	admin, err := accounts.Get(ctx, common.EverestAdminUser)
 	require.NoError(t, err)
 	assert.True(t, admin.Enabled)
-	require.NoError(t, accounts.Verify(ctx, common.EverestAdminUser, admin.PasswordHash))
-	secure, err := accounts.IsSecure(ctx, common.EverestAdminUser)
-	require.NoError(t, err)
-	assert.False(t, secure)
+	assert.True(t, strings.HasPrefix(admin.PasswordHash, "$pbkdf2-sha256$i=600000$"), "only a hash: %q", admin.PasswordHash)
+	require.NoError(t, accounts.Verify(ctx, common.EverestAdminUser, initial))
+	accountsSecret := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: common.EverestAccountsSecretName}, accountsSecret))
+	assert.Empty(t, accountsSecret.Annotations)
+	assert.NotContains(t, string(accountsSecret.Data[common.EverestAccountsFileName]), initial)
 
 	_, err = ensureBootstrapSecrets(ctx, kube, namespace)
 	require.NoError(t, err)
 	after := &corev1.Secret{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(jwt), after))
 	assert.Equal(t, jwt.Data, after.Data, "an existing Secret is not regenerated")
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(accountsSecret), after))
+	assert.Equal(t, accountsSecret.Data, after.Data, "an existing Secret is not regenerated")
+	again, err := accounts.InitialAdminPassword(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, initial, again)
+}
+
+func TestEnsureAccountsSecret(t *testing.T) {
+	t.Parallel()
+	const namespace = "everest-system"
+	initialSecret := func(pw string) *corev1.Secret {
+		return kubernetes.NewInitialAdminPasswordSecret(namespace, pw)
+	}
+	existingAccounts := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: common.EverestAccountsSecretName},
+		Data:       map[string][]byte{common.EverestAccountsFileName: []byte("alice:\n  enabled: true\n")},
+	}
+	tests := []struct {
+		name    string
+		objects []client.Object
+		// wantInitial is the initial admin password left, empty for none.
+		wantInitial string
+		wantAdmin   bool
+		wantErr     string
+	}{
+		{
+			name:        "the chart's initial password is hashed",
+			objects:     []client.Object{initialSecret("from-the-chart")},
+			wantInitial: "from-the-chart",
+			wantAdmin:   true,
+		},
+		{
+			name:    "existing accounts are left alone",
+			objects: []client.Object{existingAccounts},
+		},
+		{
+			name:        "existing accounts are left alone with an initial password",
+			objects:     []client.Object{existingAccounts, initialSecret("stale")},
+			wantInitial: "stale",
+		},
+		{
+			name:    "an empty initial password is refused",
+			objects: []client.Object{initialSecret("")},
+			wantErr: `has no "password" data`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			scheme := runtime.NewScheme()
+			require.NoError(t, clientgoscheme.AddToScheme(scheme))
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tt.objects...).Build()
+			kube := kubernetes.NewEmpty(zap.NewNop().Sugar(), namespace).WithKubernetesClient(c)
+
+			err := ensureAccountsSecret(ctx, kube, namespace)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+
+			accounts := kube.Accounts()
+			initial, err := accounts.InitialAdminPassword(ctx)
+			if tt.wantInitial == "" {
+				require.ErrorIs(t, err, accountspkg.ErrNoInitialAdminPassword)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantInitial, initial)
+			}
+			_, err = accounts.Get(ctx, common.EverestAdminUser)
+			if !tt.wantAdmin {
+				require.ErrorIs(t, err, accountspkg.ErrAccountNotFound)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, accounts.Verify(ctx, common.EverestAdminUser, tt.wantInitial))
+		})
+	}
 }
 
 func TestGetOrCreateSecretUsesConcurrentWinner(t *testing.T) {

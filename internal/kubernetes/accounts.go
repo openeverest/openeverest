@@ -19,7 +19,6 @@ package kubernetes
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -28,6 +27,7 @@ import (
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v2"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
@@ -37,11 +37,11 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
-const (
-	// We set this annotation on the secret to indicate which passwords are stored in plain text.
-	insecurePasswordAnnotation = "insecure-password/%s"
-	insecurePasswordValueTrue  = "true"
-)
+// plainTextPasswordAnnotation marks, on the accounts Secret, a user whose
+// password is stored in plain text: the initial admin password of v1 and
+// of the v2 pre-releases. Nothing writes it any more. Such a password is
+// verified once, then stored as a hash and the annotation removed.
+const plainTextPasswordAnnotation = "insecure-password/%s"
 
 // errPasswordHashChanged stops a rehash when the stored hash is no longer
 // the one that was verified: the password changed meanwhile.
@@ -68,31 +68,35 @@ func (k *Kubernetes) AccountsWithHasher(hasher password.Hasher) accounts.Interfa
 }
 
 // NewInitialAccountsSecret returns the everest-accounts Secret for
-// namespace, holding only the admin account with a random password. The
-// password stays in plain text, marked insecure, until it is changed, so
-// that `everestctl accounts initial-admin-password` can print it.
-func NewInitialAccountsSecret(namespace string) (*corev1.Secret, error) {
+// namespace, holding only the admin account with passwordHash, a PHC hash
+// of the initial admin password.
+func NewInitialAccountsSecret(namespace, passwordHash string) (*corev1.Secret, error) {
 	data, err := yaml.Marshal(map[string]*accounts.Account{
 		common.EverestAdminUser: {
 			Enabled:       true,
 			Capabilities:  []accounts.AccountCapability{accounts.AccountCapabilityLogin},
 			PasswordMtime: time.Now().Format(time.RFC3339),
-			PasswordHash:  rand.Text(),
+			PasswordHash:  passwordHash,
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      common.EverestAccountsSecretName,
-			Namespace: namespace,
-			Annotations: map[string]string{
-				fmt.Sprintf(insecurePasswordAnnotation, common.EverestAdminUser): insecurePasswordValueTrue,
-			},
-		},
-		Data: map[string][]byte{common.EverestAccountsFileName: data},
+		ObjectMeta: metav1.ObjectMeta{Name: common.EverestAccountsSecretName, Namespace: namespace},
+		Data:       map[string][]byte{common.EverestAccountsFileName: data},
 	}, nil
+}
+
+// NewInitialAdminPasswordSecret returns the Secret of namespace that holds
+// pw, the initial admin password, so that `everestctl accounts
+// initial-admin-password` can print it until the password is changed.
+func NewInitialAdminPasswordSecret(namespace, pw string) *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: common.InitialAdminPasswordSecretName, Namespace: namespace},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       map[string][]byte{common.InitialAdminPasswordKey: []byte(pw)},
+	}
 }
 
 // Get returns an account by username.
@@ -124,7 +128,7 @@ func (a *configMapsClient) Create(ctx context.Context, username, pw string) erro
 		return fmt.Errorf("failed to compute hash: %w", err)
 	}
 
-	return a.insertOrUpdateAccount(ctx, username, true, func(existing *accounts.Account) (*accounts.Account, error) {
+	return a.insertOrUpdateAccount(ctx, username, func(existing *accounts.Account) (*accounts.Account, error) {
 		if existing != nil {
 			return nil, accounts.ErrUserAlreadyExists
 		}
@@ -137,23 +141,38 @@ func (a *configMapsClient) Create(ctx context.Context, username, pw string) erro
 	})
 }
 
-// SetPassword sets a new password for an existing user account.
-func (a *configMapsClient) SetPassword(ctx context.Context, username, newPassword string, secure bool) error {
-	return a.insertOrUpdateAccount(ctx, username, secure, func(existing *accounts.Account) (*accounts.Account, error) {
+// SetPassword sets a new password for an existing user account. Setting
+// the admin password deletes the Secret of the initial admin password,
+// which no longer works.
+func (a *configMapsClient) SetPassword(ctx context.Context, username, newPassword string) error {
+	if newPassword == "" {
+		return errors.New("password cannot be empty")
+	}
+	hash, err := a.hasher.Hash(ctx, newPassword)
+	if err != nil {
+		return fmt.Errorf("failed to compute hash: %w", err)
+	}
+	if err := a.insertOrUpdateAccount(ctx, username, func(existing *accounts.Account) (*accounts.Account, error) {
 		if existing == nil {
 			return nil, accounts.ErrAccountNotFound
 		}
-		existing.PasswordHash = newPassword
-		if secure {
-			pwHash, err := a.hasher.Hash(ctx, newPassword)
-			if err != nil {
-				return nil, err
-			}
-			existing.PasswordHash = pwHash
-		}
+		existing.PasswordHash = hash
 		existing.PasswordMtime = time.Now().Format(time.RFC3339)
 		return existing, nil
+	}); err != nil {
+		return err
+	}
+	if username != common.EverestAdminUser {
+		return nil
+	}
+	err = a.k.DeleteSecret(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: common.InitialAdminPasswordSecretName, Namespace: a.k.Namespace()},
 	})
+	if err != nil && !k8serrors.IsNotFound(err) {
+		return fmt.Errorf("the password was changed, but deleting the Secret %s of the initial one failed: %w",
+			common.InitialAdminPasswordSecretName, err)
+	}
+	return nil
 }
 
 // Delete an existing user account specified by username.
@@ -195,14 +214,16 @@ func (a *configMapsClient) Verify(ctx context.Context, username, pw string) erro
 		return accounts.ErrAccountNotFound
 	}
 
-	// A password marked insecure is stored in plain text.
-	if _, insecure := secret.GetAnnotations()[fmt.Sprintf(insecurePasswordAnnotation, username)]; insecure {
+	// A legacy password stored in plain text costs a verification too,
+	// and is stored as a hash once it is known to be right.
+	if _, plainText := secret.GetAnnotations()[fmt.Sprintf(plainTextPasswordAnnotation, username)]; plainText {
 		if err := a.verifyDummy(ctx, pw); err != nil {
 			return err
 		}
 		if subtle.ConstantTimeCompare([]byte(user.PasswordHash), []byte(pw)) == 0 {
 			return accounts.ErrIncorrectPassword
 		}
+		a.rehash(ctx, username, user.PasswordHash, pw)
 		return nil
 	}
 
@@ -223,15 +244,21 @@ func (a *configMapsClient) Verify(ctx context.Context, username, pw string) erro
 	return nil
 }
 
-// IsSecure returns true if the password for the given user is stored as a hash.
-func (a *configMapsClient) IsSecure(ctx context.Context, username string) (bool, error) {
-	secret, err := a.k.GetSecret(ctx, types.NamespacedName{Namespace: a.k.Namespace(), Name: common.EverestAccountsSecretName})
-	if err != nil {
-		return false, err
+// InitialAdminPassword returns the initial admin password from its
+// Secret, or accounts.ErrNoInitialAdminPassword once the Secret is gone.
+func (a *configMapsClient) InitialAdminPassword(ctx context.Context) (string, error) {
+	secret, err := a.k.GetSecret(ctx, types.NamespacedName{Namespace: a.k.Namespace(), Name: common.InitialAdminPasswordSecretName})
+	if k8serrors.IsNotFound(err) {
+		return "", accounts.ErrNoInitialAdminPassword
 	}
-	annotations := secret.GetAnnotations()
-	isSecure, found := annotations[fmt.Sprintf(insecurePasswordAnnotation, username)]
-	return !found || isSecure != insecurePasswordValueTrue, nil
+	if err != nil {
+		return "", err
+	}
+	pw := string(secret.Data[common.InitialAdminPasswordKey])
+	if pw == "" {
+		return "", fmt.Errorf("the Secret %s has no %s", common.InitialAdminPasswordSecretName, common.InitialAdminPasswordKey)
+	}
+	return pw, nil
 }
 
 // phcHash returns the PHC string of stored, a stored password hash. A
@@ -250,11 +277,12 @@ func (a *configMapsClient) phcHash(ctx context.Context, stored string) (string, 
 
 // rehash stores a hash of pw with the current parameters for username,
 // unless the stored hash is no longer stored, the one pw was verified
-// against: the password changed meanwhile, and the change wins.
+// against: the password changed meanwhile, and the change wins. A
+// password stored in plain text loses its annotation.
 func (a *configMapsClient) rehash(ctx context.Context, username, stored, pw string) {
 	hash, err := a.hasher.Hash(ctx, pw)
 	if err == nil {
-		err = a.updateAccounts(ctx, func(_ *corev1.Secret, users map[string]*accounts.Account) error {
+		err = a.updateAccounts(ctx, func(secret *corev1.Secret, users map[string]*accounts.Account) error {
 			user, found := users[username]
 			if !found || user.PasswordHash != stored {
 				return errPasswordHashChanged
@@ -262,6 +290,7 @@ func (a *configMapsClient) rehash(ctx context.Context, username, stored, pw stri
 			// The password stays the same, so PasswordMtime does too: a
 			// newer one would end the user's sessions.
 			user.PasswordHash = hash
+			removePlainTextAnnotation(secret, username)
 			return nil
 		})
 	}
@@ -331,10 +360,12 @@ func (a *configMapsClient) updateAccounts(
 	})
 }
 
+// insertOrUpdateAccount writes the account mutateFn returns for username,
+// with a hash of its password: an annotation that marked its password as
+// plain text goes.
 func (a *configMapsClient) insertOrUpdateAccount(
 	ctx context.Context,
 	username string,
-	secure bool,
 	mutateFn func(existing *accounts.Account) (*accounts.Account, error),
 ) error {
 	return a.updateAccounts(ctx, func(secret *corev1.Secret, accountsMap map[string]*accounts.Account) error {
@@ -344,18 +375,15 @@ func (a *configMapsClient) insertOrUpdateAccount(
 		}
 
 		accountsMap[username] = updated
-
-		annotations := secret.GetAnnotations()
-		if annotations == nil {
-			annotations = make(map[string]string)
-		}
-		delete(annotations, fmt.Sprintf(insecurePasswordAnnotation, username))
-		if !secure {
-			annotations[fmt.Sprintf(insecurePasswordAnnotation, username)] = insecurePasswordValueTrue
-		}
-		secret.SetAnnotations(annotations)
+		removePlainTextAnnotation(secret, username)
 		return nil
 	})
+}
+
+// removePlainTextAnnotation removes from secret the annotation that marks
+// the password of username as plain text.
+func removePlainTextAnnotation(secret *corev1.Secret, username string) {
+	delete(secret.Annotations, fmt.Sprintf(plainTextPasswordAnnotation, username))
 }
 
 // legacySalt returns the salt of a legacy password hash: the UID of the

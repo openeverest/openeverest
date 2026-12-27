@@ -146,7 +146,7 @@ func (c *Accounts) SetPassword(ctx context.Context, opts SetPasswordOptions) err
 	}
 
 	c.l.Infof("Setting a new password for user '%s'", opts.Username)
-	if err := c.accountManager.SetPassword(ctx, opts.Username, opts.NewPassword, true); err != nil {
+	if err := c.accountManager.SetPassword(ctx, opts.Username, opts.NewPassword); err != nil {
 		return err
 	}
 
@@ -219,21 +219,16 @@ func (c *Accounts) List(ctx context.Context, opts ListOptions) error {
 	return nil
 }
 
-// GetInitAdminPassword returns the initial admin password.
+// GetInitAdminPassword returns the initial admin password, from the Secret
+// openeverest-initial-admin-password, which is gone once the admin
+// password was changed.
 func (c *Accounts) GetInitAdminPassword(ctx context.Context) (string, error) {
-	secure, err := c.accountManager.IsSecure(ctx, common.EverestAdminUser)
-	if err != nil {
-		return "", err
+	pw, err := c.accountManager.InitialAdminPassword(ctx)
+	if errors.Is(err, accounts.ErrNoInitialAdminPassword) {
+		return "", fmt.Errorf("cannot retrieve the initial admin password: the Secret %s is gone, "+
+			"so the admin password was changed or the Secret deleted", common.InitialAdminPasswordSecretName)
 	}
-	if secure {
-		return "", errors.New("cannot retrieve admin password after it has been updated")
-	}
-
-	admin, err := c.accountManager.Get(ctx, common.EverestAdminUser)
-	if err != nil {
-		return "", err
-	}
-	return admin.PasswordHash, nil
+	return pw, err
 }
 
 // CreateRSAKeyPair creates a new RSA key pair for user authentication. New RSA key pair is stored in the Kubernetes secret.

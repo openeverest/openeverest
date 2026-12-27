@@ -83,7 +83,9 @@ const (
 	// issues, the Certificate it is issued for.
 	certManagerCertificateAnnotation = "cert-manager.io/certificate-name"
 	// insecurePasswordAnnotationPrefix marks, on the accounts Secret, the
-	// users whose password is still the generated one.
+	// users whose password is still the generated one, stored in plain
+	// text. v2 verifies such a password once, then stores a hash of it and
+	// removes the annotation.
 	insecurePasswordAnnotationPrefix = "insecure-password/"
 )
 

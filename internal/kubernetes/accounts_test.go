@@ -245,7 +245,7 @@ func TestAccounts_Errors(t *testing.T) {
 	err := k.Accounts().Create(context.Background(), "admin", "password")
 	require.ErrorIs(t, err, accounts.ErrUserAlreadyExists)
 
-	err = k.Accounts().SetPassword(context.Background(), "missing", "password", true)
+	err = k.Accounts().SetPassword(context.Background(), "missing", "password")
 	require.ErrorIs(t, err, accounts.ErrAccountNotFound)
 }
 
@@ -296,7 +296,7 @@ func TestAccounts_PHCHashes(t *testing.T) {
 
 	require.NoError(t, a.Create(ctx, "bob", "bob-password"))
 	require.NoError(t, a.Create(ctx, "carol", "bob-password"))
-	require.NoError(t, a.SetPassword(ctx, "carol", "carol-password", true))
+	require.NoError(t, a.SetPassword(ctx, "carol", "carol-password"))
 	users := usersOf(t, c)
 	for _, name := range []string{"bob", "carol"} {
 		assert.True(t, strings.HasPrefix(users[name].PasswordHash, "$pbkdf2-sha256$i=600000$"), "%s: %q", name, users[name].PasswordHash)
@@ -390,6 +390,82 @@ func TestAccounts_Rehash(t *testing.T) {
 			require.NoError(t, a.Verify(context.Background(), "alice", "alice-password"), "the login succeeds")
 			tt.wantHash(t, legacy, usersOf(t, c)["alice"].PasswordHash)
 			assert.Equal(t, tt.wantLogs, logs.Len())
+		})
+	}
+}
+
+func TestAccounts_PlainTextPasswordRehashedAtLogin(t *testing.T) {
+	t.Parallel()
+	c := fakeclient.NewClientBuilder().WithScheme(CreateScheme()).WithObjects(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}},
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        common.EverestAccountsSecretName,
+				Namespace:   testNamespace,
+				Annotations: map[string]string{"insecure-password/admin": "true", "keep": "me"},
+			},
+			Data: map[string][]byte{common.EverestAccountsFileName: []byte(
+				"admin:\n  enabled: true\n  capabilities: [login]\n  passwordHash: v1-initial-password\n",
+			)},
+		},
+	).Build()
+	a := NewEmpty(zap.NewNop().Sugar(), testNamespace).WithKubernetesClient(c).Accounts()
+	ctx := context.Background()
+
+	require.ErrorIs(t, a.Verify(ctx, "admin", "wrong"), accounts.ErrIncorrectPassword)
+	assert.Equal(t, "v1-initial-password", usersOf(t, c)["admin"].PasswordHash, "a failed login stores nothing")
+
+	require.NoError(t, a.Verify(ctx, "admin", "v1-initial-password"))
+	admin := usersOf(t, c)["admin"]
+	assert.True(t, strings.HasPrefix(admin.PasswordHash, "$pbkdf2-sha256$i=600000$"), "the plain text is gone: %q", admin.PasswordHash)
+	sec := &corev1.Secret{}
+	require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: common.EverestAccountsSecretName}, sec))
+	assert.Equal(t, map[string]string{"keep": "me"}, sec.Annotations, "and so is its annotation")
+
+	require.NoError(t, a.Verify(ctx, "admin", "v1-initial-password"), "the hash verifies")
+	require.ErrorIs(t, a.Verify(ctx, "admin", admin.PasswordHash), accounts.ErrIncorrectPassword, "the hash is not a password")
+}
+
+func TestAccounts_InitialAdminPassword(t *testing.T) {
+	t.Parallel()
+	initial := NewInitialAdminPasswordSecret(testNamespace, "initial-password")
+	accountsSecret, err := NewInitialAccountsSecret(testNamespace, "$fake$")
+	require.NoError(t, err)
+	assert.Empty(t, accountsSecret.Annotations, "nothing marks a password as plain text")
+	users := make(map[string]*accounts.Account)
+	require.NoError(t, yaml.Unmarshal(accountsSecret.Data[common.EverestAccountsFileName], users))
+	assert.Equal(t, "$fake$", users[common.EverestAdminUser].PasswordHash)
+	accountsSecret.Data[common.EverestAccountsFileName] = []byte("admin:\n  enabled: true\nalice:\n  enabled: true\n")
+
+	tests := []struct {
+		name string
+		// user is the one whose password changes.
+		user        string
+		wantInitial bool
+	}{
+		{name: "changing the admin password removes it", user: common.EverestAdminUser},
+		{name: "changing another password keeps it", user: "alice", wantInitial: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := fakeclient.NewClientBuilder().WithScheme(CreateScheme()).WithObjects(initial.DeepCopy(), accountsSecret.DeepCopy()).Build()
+			a := NewEmpty(zap.NewNop().Sugar(), testNamespace).WithKubernetesClient(c).Accounts()
+			ctx := context.Background()
+
+			pw, err := a.InitialAdminPassword(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, "initial-password", pw)
+
+			require.NoError(t, a.SetPassword(ctx, tt.user, "a-new-password"))
+			pw, err = a.InitialAdminPassword(ctx)
+			if tt.wantInitial {
+				require.NoError(t, err)
+				assert.Equal(t, "initial-password", pw)
+				return
+			}
+			require.ErrorIs(t, err, accounts.ErrNoInitialAdminPassword)
+			require.NoError(t, a.SetPassword(ctx, tt.user, "another-password"), "a Secret already gone is fine")
 		})
 	}
 }

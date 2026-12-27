@@ -16,6 +16,7 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/rsa"
 	"fmt"
 
@@ -23,6 +24,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/session"
@@ -60,18 +62,53 @@ func ensureBootstrapSecrets(
 		return nil, fmt.Errorf("parse %s/%s: %w", namespace, common.EverestJWTSecretName, err)
 	}
 
-	_, err = getOrCreateSecret(
-		ctx,
-		client,
-		types.NamespacedName{Namespace: namespace, Name: common.EverestAccountsSecretName},
-		func() (*corev1.Secret, error) {
-			return kubernetes.NewInitialAccountsSecret(namespace)
-		},
-	)
-	if err != nil {
+	if err := ensureAccountsSecret(ctx, client, namespace); err != nil {
 		return nil, err
 	}
 	return privateKey, nil
+}
+
+// ensureAccountsSecret creates the accounts Secret when it is missing,
+// with the admin account only. Its password is the one of the Secret of
+// the initial admin password, which the chart renders when
+// server.initialAdminPassword is set, or a random one, with which that
+// Secret is created first. The accounts Secret holds only its hash.
+//
+// An existing accounts Secret is left alone, admin account or not, and so
+// is the initial password Secret then: the admin may have deleted either.
+func ensureAccountsSecret(ctx context.Context, client bootstrapSecretClient, namespace string) error {
+	key := types.NamespacedName{Namespace: namespace, Name: common.EverestAccountsSecretName}
+	_, err := client.GetSecret(ctx, key)
+	if err == nil {
+		return nil
+	}
+	if !k8serrors.IsNotFound(err) {
+		return fmt.Errorf("get Secret %s: %w", key, err)
+	}
+
+	initial, err := getOrCreateSecret(
+		ctx,
+		client,
+		types.NamespacedName{Namespace: namespace, Name: common.InitialAdminPasswordSecretName},
+		func() (*corev1.Secret, error) {
+			return kubernetes.NewInitialAdminPasswordSecret(namespace, rand.Text()), nil
+		},
+	)
+	if err != nil {
+		return err
+	}
+	pw := string(initial.Data[common.InitialAdminPasswordKey])
+	if pw == "" {
+		return fmt.Errorf("secret %s/%s has no %q data", namespace, common.InitialAdminPasswordSecretName, common.InitialAdminPasswordKey)
+	}
+	hash, err := password.Hash(pw)
+	if err != nil {
+		return fmt.Errorf("hash the initial admin password: %w", err)
+	}
+	_, err = getOrCreateSecret(ctx, client, key, func() (*corev1.Secret, error) {
+		return kubernetes.NewInitialAccountsSecret(namespace, hash)
+	})
+	return err
 }
 
 func getOrCreateSecret(

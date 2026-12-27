@@ -37,6 +37,9 @@ var (
 	ErrAccountDisabled = errors.New("account disabled")
 	// ErrUserAlreadyExists is returned when we try to create a user that already exists.
 	ErrUserAlreadyExists = errors.New("user already exists")
+	// ErrNoInitialAdminPassword is returned when the Secret of the initial admin password is
+	// gone: the admin password was changed, or the Secret deleted.
+	ErrNoInitialAdminPassword = errors.New("the initial admin password was changed, or its Secret deleted")
 )
 
 const (
@@ -59,13 +62,18 @@ func (a Account) HasCapability(c AccountCapability) bool {
 	return slices.Contains(a.Capabilities, c)
 }
 
-// Interface provides the methods for managing Everest user accounts.
+// Interface provides the methods for managing Everest user accounts. Passwords are
+// stored as hashes only.
 type Interface interface {
 	Create(ctx context.Context, username, password string) error
 	Get(ctx context.Context, username string) (*Account, error)
 	List(ctx context.Context) (map[string]*Account, error)
 	Delete(ctx context.Context, username string) error
-	SetPassword(ctx context.Context, username, newPassword string, secure bool) error
+	// SetPassword changes the password of username. Changing the admin password deletes the
+	// Secret of the initial admin password.
+	SetPassword(ctx context.Context, username, newPassword string) error
 	Verify(ctx context.Context, username, password string) error
-	IsSecure(ctx context.Context, username string) (bool, error)
+	// InitialAdminPassword returns the initial admin password, or ErrNoInitialAdminPassword
+	// once it was changed.
+	InitialAdminPassword(ctx context.Context) (string, error)
 }
