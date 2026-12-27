@@ -112,8 +112,11 @@ type PluginFrontend struct {
 
 	// ExtensionPoints declares the UI extension points this plugin fills.
 	// This enables the host to show/hide contributions before loading the bundle
-	// and enables RBAC-based filtering.
+	// and enables RBAC-based filtering. The list is replaced as a whole: its
+	// entries have no natural key, and the plugin's chart owns it.
 	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=64
 	ExtensionPoints []PluginExtensionPoint `json:"extensionPoints,omitempty"`
 }
 
@@ -145,6 +148,8 @@ type PluginExtensionPoint struct {
 	// across providers; check the target provider's own definition.
 	// When omitted or empty, the extension point is shown for all providers.
 	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=32
 	Providers []string `json:"providers,omitempty"`
 }
 
@@ -232,6 +237,7 @@ type PluginWorkloadAccess struct {
 	// +listType=map
 	// +listMapKey=verb
 	// +listMapKey=resource
+	// +kubebuilder:validation:MaxItems=64
 	// +optional
 	Permissions []PluginPermission `json:"permissions,omitempty"`
 }
@@ -242,6 +248,7 @@ type PluginDelegatedAccess struct {
 	// +listType=map
 	// +listMapKey=verb
 	// +listMapKey=resource
+	// +kubebuilder:validation:MaxItems=64
 	// +optional
 	Permissions []PluginPermission `json:"permissions,omitempty"`
 }

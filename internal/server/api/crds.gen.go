@@ -7825,7 +7825,8 @@ type Plugin struct {
 
 			// ExtensionPoints ExtensionPoints declares the UI extension points this plugin fills.
 			// This enables the host to show/hide contributions before loading the bundle
-			// and enables RBAC-based filtering.
+			// and enables RBAC-based filtering. The list is replaced as a whole: its
+			// entries have no natural key, and the plugin's chart owns it.
 			ExtensionPoints *[]struct {
 				// Icon Icon is an optional icon identifier.
 				Icon *string `json:"icon,omitempty"`

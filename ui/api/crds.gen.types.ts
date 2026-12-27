@@ -6752,7 +6752,8 @@ export interface components {
                     /**
                      * @description ExtensionPoints declares the UI extension points this plugin fills.
                      *     This enables the host to show/hide contributions before loading the bundle
-                     *     and enables RBAC-based filtering.
+                     *     and enables RBAC-based filtering. The list is replaced as a whole: its
+                     *     entries have no natural key, and the plugin's chart owns it.
                      */
                     extensionPoints?: {
                         /** @description Icon is an optional icon identifier. */
