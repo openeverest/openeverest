@@ -78,7 +78,7 @@ export const mockInstance = {
         type: 'mongos',
         replicas: 3,
         service: {
-          serviceType: 'LoadBalancer',
+          type: 'LoadBalancer',
           annotations: {
             'service.beta.kubernetes.io/aws-load-balancer-internal': 'true',
           },

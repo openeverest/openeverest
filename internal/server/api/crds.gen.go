@@ -388,6 +388,27 @@ func (e ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Val
 	}
 }
 
+// Defines values for ClusterInstancePresetSpecComponentsServiceType.
+const (
+	ClusterInstancePresetSpecComponentsServiceTypeClusterIP    ClusterInstancePresetSpecComponentsServiceType = "ClusterIP"
+	ClusterInstancePresetSpecComponentsServiceTypeLoadBalancer ClusterInstancePresetSpecComponentsServiceType = "LoadBalancer"
+	ClusterInstancePresetSpecComponentsServiceTypeNodePort     ClusterInstancePresetSpecComponentsServiceType = "NodePort"
+)
+
+// Valid indicates whether the value is a known member of the ClusterInstancePresetSpecComponentsServiceType enum.
+func (e ClusterInstancePresetSpecComponentsServiceType) Valid() bool {
+	switch e {
+	case ClusterInstancePresetSpecComponentsServiceTypeClusterIP:
+		return true
+	case ClusterInstancePresetSpecComponentsServiceTypeLoadBalancer:
+		return true
+	case ClusterInstancePresetSpecComponentsServiceTypeNodePort:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClusterInstancePresetSpecComponentsStorageType.
 const (
 	ClusterInstancePresetSpecComponentsStorageTypeEphemeral  ClusterInstancePresetSpecComponentsStorageType = "Ephemeral"
@@ -601,6 +622,27 @@ func (e InstanceSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bool {
 	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
 		return true
 	case InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceSpecComponentsServiceType.
+const (
+	InstanceSpecComponentsServiceTypeClusterIP    InstanceSpecComponentsServiceType = "ClusterIP"
+	InstanceSpecComponentsServiceTypeLoadBalancer InstanceSpecComponentsServiceType = "LoadBalancer"
+	InstanceSpecComponentsServiceTypeNodePort     InstanceSpecComponentsServiceType = "NodePort"
+)
+
+// Valid indicates whether the value is a known member of the InstanceSpecComponentsServiceType enum.
+func (e InstanceSpecComponentsServiceType) Valid() bool {
+	switch e {
+	case InstanceSpecComponentsServiceTypeClusterIP:
+		return true
+	case InstanceSpecComponentsServiceTypeLoadBalancer:
+		return true
+	case InstanceSpecComponentsServiceTypeNodePort:
 		return true
 	default:
 		return false
@@ -991,6 +1033,27 @@ func (e InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType) Valid() bo
 	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount:
 		return true
 	case InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePresetSpecComponentsServiceType.
+const (
+	InstancePresetSpecComponentsServiceTypeClusterIP    InstancePresetSpecComponentsServiceType = "ClusterIP"
+	InstancePresetSpecComponentsServiceTypeLoadBalancer InstancePresetSpecComponentsServiceType = "LoadBalancer"
+	InstancePresetSpecComponentsServiceTypeNodePort     InstancePresetSpecComponentsServiceType = "NodePort"
+)
+
+// Valid indicates whether the value is a known member of the InstancePresetSpecComponentsServiceType enum.
+func (e InstancePresetSpecComponentsServiceType) Valid() bool {
+	switch e {
+	case InstancePresetSpecComponentsServiceTypeClusterIP:
+		return true
+	case InstancePresetSpecComponentsServiceTypeLoadBalancer:
+		return true
+	case InstancePresetSpecComponentsServiceTypeNodePort:
 		return true
 	default:
 		return false
@@ -3523,18 +3586,14 @@ type ClusterInstancePreset struct {
 				// (e.g., AWS ELB annotations, GCP load balancer settings).
 				Annotations *map[string]string `json:"annotations,omitempty"`
 
-				// LoadBalancerService LoadBalancerService contains LoadBalancer-specific configuration.
-				// Only applicable for "LoadBalancer" ServiceType.
-				LoadBalancerService *struct {
-					// SourceRanges SourceRanges lists IP source ranges (CIDR notation) that are
-					// allowed to access the load balancer.
-					// If unset, there is no limitations.
-					SourceRanges *[]string `json:"sourceRanges,omitempty"`
-				} `json:"loadBalancerService,omitempty"`
+				// LoadBalancerSourceRanges LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+				// allowed to reach the load balancer. Only applicable when Type is
+				// LoadBalancer. Unset, there is no restriction.
+				LoadBalancerSourceRanges *[]string `json:"loadBalancerSourceRanges,omitempty"`
 
-				// ServiceType ServiceType defines how the component is exposed.
-				// The provider ultimately decides and validates supported service types.
-				ServiceType *string `json:"serviceType,omitempty"`
+				// Type Type defines how the component is exposed. The provider ultimately
+				// decides and validates the service types it supports.
+				Type *ClusterInstancePresetSpecComponentsServiceType `json:"type,omitempty"`
 			} `json:"service,omitempty"`
 
 			// Storage Storage requirements for this component.
@@ -3853,6 +3912,10 @@ type ClusterInstancePresetSpecComponentsResourcesRequests1 = string
 type ClusterInstancePreset_Spec_Components_Resources_Requests_AdditionalProperties struct {
 	union json.RawMessage
 }
+
+// ClusterInstancePresetSpecComponentsServiceType Type defines how the component is exposed. The provider ultimately
+// decides and validates the service types it supports.
+type ClusterInstancePresetSpecComponentsServiceType string
 
 // ClusterInstancePresetSpecComponentsStorageSize0 defines model for ClusterInstancePreset.Spec.Components.Storage.Size.0.
 type ClusterInstancePresetSpecComponentsStorageSize0 = int
@@ -4881,18 +4944,14 @@ type Instance struct {
 				// (e.g., AWS ELB annotations, GCP load balancer settings).
 				Annotations *map[string]string `json:"annotations,omitempty"`
 
-				// LoadBalancerService LoadBalancerService contains LoadBalancer-specific configuration.
-				// Only applicable for "LoadBalancer" ServiceType.
-				LoadBalancerService *struct {
-					// SourceRanges SourceRanges lists IP source ranges (CIDR notation) that are
-					// allowed to access the load balancer.
-					// If unset, there is no limitations.
-					SourceRanges *[]string `json:"sourceRanges,omitempty"`
-				} `json:"loadBalancerService,omitempty"`
+				// LoadBalancerSourceRanges LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+				// allowed to reach the load balancer. Only applicable when Type is
+				// LoadBalancer. Unset, there is no restriction.
+				LoadBalancerSourceRanges *[]string `json:"loadBalancerSourceRanges,omitempty"`
 
-				// ServiceType ServiceType defines how the component is exposed.
-				// The provider ultimately decides and validates supported service types.
-				ServiceType *string `json:"serviceType,omitempty"`
+				// Type Type defines how the component is exposed. The provider ultimately
+				// decides and validates the service types it supports.
+				Type *InstanceSpecComponentsServiceType `json:"type,omitempty"`
 			} `json:"service,omitempty"`
 
 			// Storage Storage requirements for this component.
@@ -5641,6 +5700,10 @@ type InstanceSpecComponentsResourcesRequests1 = string
 type Instance_Spec_Components_Resources_Requests_AdditionalProperties struct {
 	union json.RawMessage
 }
+
+// InstanceSpecComponentsServiceType Type defines how the component is exposed. The provider ultimately
+// decides and validates the service types it supports.
+type InstanceSpecComponentsServiceType string
 
 // InstanceSpecComponentsStorageSize0 defines model for Instance.Spec.Components.Storage.Size.0.
 type InstanceSpecComponentsStorageSize0 = int
@@ -6788,18 +6851,14 @@ type InstancePreset struct {
 				// (e.g., AWS ELB annotations, GCP load balancer settings).
 				Annotations *map[string]string `json:"annotations,omitempty"`
 
-				// LoadBalancerService LoadBalancerService contains LoadBalancer-specific configuration.
-				// Only applicable for "LoadBalancer" ServiceType.
-				LoadBalancerService *struct {
-					// SourceRanges SourceRanges lists IP source ranges (CIDR notation) that are
-					// allowed to access the load balancer.
-					// If unset, there is no limitations.
-					SourceRanges *[]string `json:"sourceRanges,omitempty"`
-				} `json:"loadBalancerService,omitempty"`
+				// LoadBalancerSourceRanges LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+				// allowed to reach the load balancer. Only applicable when Type is
+				// LoadBalancer. Unset, there is no restriction.
+				LoadBalancerSourceRanges *[]string `json:"loadBalancerSourceRanges,omitempty"`
 
-				// ServiceType ServiceType defines how the component is exposed.
-				// The provider ultimately decides and validates supported service types.
-				ServiceType *string `json:"serviceType,omitempty"`
+				// Type Type defines how the component is exposed. The provider ultimately
+				// decides and validates the service types it supports.
+				Type *InstancePresetSpecComponentsServiceType `json:"type,omitempty"`
 			} `json:"service,omitempty"`
 
 			// Storage Storage requirements for this component.
@@ -7118,6 +7177,10 @@ type InstancePresetSpecComponentsResourcesRequests1 = string
 type InstancePreset_Spec_Components_Resources_Requests_AdditionalProperties struct {
 	union json.RawMessage
 }
+
+// InstancePresetSpecComponentsServiceType Type defines how the component is exposed. The provider ultimately
+// decides and validates the service types it supports.
+type InstancePresetSpecComponentsServiceType string
 
 // InstancePresetSpecComponentsStorageSize0 defines model for InstancePreset.Spec.Components.Storage.Size.0.
 type InstancePresetSpecComponentsStorageSize0 = int

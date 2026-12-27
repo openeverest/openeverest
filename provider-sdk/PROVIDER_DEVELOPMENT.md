@@ -1684,7 +1684,7 @@ func TestValidate(t *testing.T) {
 Every field in `InstanceSpec` must be either realized or rejected. A field
 the provider silently drops is worse than one it does not support: the API
 accepts the object, the user believes the setting took effect, and nothing
-tells them otherwise. `serviceType: LoadBalancer` quietly downgraded to
+tells them otherwise. `service.type: LoadBalancer` quietly downgraded to
 ClusterIP and `schedulingPolicy.tolerations` quietly ignored are the same bug,
 and both are usually discovered during the outage they were meant to prevent.
 

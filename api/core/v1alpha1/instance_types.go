@@ -575,31 +575,35 @@ type ComponentSpec struct {
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 }
 
+// Service defines how a component is exposed. Its fields carry the names of
+// the Kubernetes Service fields they map to.
 type Service struct {
-	// ServiceType defines how the component is exposed.
-	// The provider ultimately decides and validates supported service types.
+	// Type defines how the component is exposed. The provider ultimately
+	// decides and validates the service types it supports.
 	// +kubebuilder:default:=ClusterIP
-	ServiceType corev1.ServiceType `json:"serviceType,omitempty"`
+	// +kubebuilder:validation:Enum=ClusterIP;NodePort;LoadBalancer
+	// +optional
+	Type corev1.ServiceType `json:"type,omitempty"`
 	// Annotations is a map of key-value pairs for annotating the Service.
 	// Commonly used to configure cloud provider settings
 	// (e.g., AWS ELB annotations, GCP load balancer settings).
 	// +optional
+	// +kubebuilder:validation:MaxProperties=64
 	Annotations map[string]string `json:"annotations,omitempty"`
-	// LoadBalancerService contains LoadBalancer-specific configuration.
-	// Only applicable for "LoadBalancer" ServiceType.
+	// LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+	// allowed to reach the load balancer. Only applicable when Type is
+	// LoadBalancer. Unset, there is no restriction.
 	// +optional
-	LoadBalancerService *LoadBalancerService `json:"loadBalancerService,omitempty"`
+	LoadBalancerSourceRanges SourceRanges `json:"loadBalancerSourceRanges,omitempty"`
 }
 
+// SourceRanges lists IP addresses and CIDR ranges.
+//
+// +listType=set
+// +kubebuilder:validation:MaxItems=64
+// +kubebuilder:validation:items:MaxLength=43
+// +kubebuilder:validation:items:XValidation:rule="isCIDR(self) || isIP(self)",message="must be an IP address or a CIDR range"
 type SourceRanges []string
-
-type LoadBalancerService struct {
-	// SourceRanges lists IP source ranges (CIDR notation) that are
-	// allowed to access the load balancer.
-	// If unset, there is no limitations.
-	// +optional
-	SourceRanges SourceRanges `json:"sourceRanges,omitempty"`
-}
 
 // StorageType says how long a component's data lives.
 // +kubebuilder:validation:Enum=Persistent;Ephemeral

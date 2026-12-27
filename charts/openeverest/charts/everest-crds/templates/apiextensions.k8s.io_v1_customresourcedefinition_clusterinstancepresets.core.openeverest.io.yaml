@@ -1563,25 +1563,30 @@ spec:
                               Annotations is a map of key-value pairs for annotating the Service.
                               Commonly used to configure cloud provider settings
                               (e.g., AWS ELB annotations, GCP load balancer settings).
+                            maxProperties: 64
                             type: object
-                          loadBalancerService:
+                          loadBalancerSourceRanges:
                             description: |-
-                              LoadBalancerService contains LoadBalancer-specific configuration.
-                              Only applicable for "LoadBalancer" ServiceType.
-                            properties:
-                              sourceRanges:
-                                description: |-
-                                  SourceRanges lists IP source ranges (CIDR notation) that are
-                                  allowed to access the load balancer.
-                                  If unset, there is no limitations.
-                                items:
-                                  type: string
-                                type: array
-                            type: object
-                          serviceType:
+                              LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                              allowed to reach the load balancer. Only applicable when Type is
+                              LoadBalancer. Unset, there is no restriction.
+                            items:
+                              maxLength: 43
+                              type: string
+                              x-kubernetes-validations:
+                                - message: must be an IP address or a CIDR range
+                                  rule: isCIDR(self) || isIP(self)
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          type:
                             description: |-
-                              ServiceType defines how the component is exposed.
-                              The provider ultimately decides and validates supported service types.
+                              Type defines how the component is exposed. The provider ultimately
+                              decides and validates the service types it supports.
+                            enum:
+                              - ClusterIP
+                              - NodePort
+                              - LoadBalancer
                             type: string
                         type: object
                       storage:

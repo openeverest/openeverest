@@ -44,7 +44,7 @@ func (c *converter) checkLoadBalancerConfig() {
 	component := c.exposed()
 	svc := c.spec.Components[component].Service
 	// v1 applies a LoadBalancerConfig only to a load balancer.
-	if name == "" || svc == nil || svc.ServiceType != corev1.ServiceTypeLoadBalancer {
+	if name == "" || svc == nil || svc.Type != corev1.ServiceTypeLoadBalancer {
 		return
 	}
 	c.changedf(c.dcRef, "spec.proxy.expose.loadBalancerConfigName",

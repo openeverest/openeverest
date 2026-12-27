@@ -76,7 +76,7 @@ func TestPresetsStoreNoDefaults(t *testing.T) {
 		for path, want := range map[string][]string{
 			"Cascade":    {"deletionPolicy"},
 			"Persistent": {"components", "engine", "storage", "type"},
-			"ClusterIP":  {"components", "engine", "service", "serviceType"},
+			"ClusterIP":  {"components", "engine", "service", "type"},
 		} {
 			got, _, err := unstructured.NestedString(spec, want...)
 			require.NoError(t, err)
