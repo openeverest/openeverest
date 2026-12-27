@@ -23,7 +23,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -75,11 +77,12 @@ func showFile(root, ref, file string) ([]byte, bool, error) {
 }
 
 // extractInputs writes the files that hold the artifacts of every input in
-// the tree of ref to a new temporary directory, with the go.mod that names
-// the import paths of its Go packages, and returns it with a function that
+// the tree of ref to a new temporary directory, with the go.mod files that
+// name the import paths of its Go packages, and returns it with a function that
 // removes it. The fingerprints of that directory are those of ref.
 func extractInputs(root, ref string) (string, func(), error) {
-	prefixes := append(inputPrefixes(), goModFile)
+	prefixes := inputPrefixes()
+	prefixes = append(prefixes, enclosingGoMods(prefixes)...)
 	listing, err := git(root, append([]string{"ls-tree", "-r", "-z", "--full-tree", ref, "--"}, prefixes...)...)
 	if err != nil {
 		return "", nil, err
@@ -133,6 +136,20 @@ func extractInputs(root, ref string) (string, func(), error) {
 }
 
 // underAny reports whether file is one of prefixes or below one.
+// enclosingGoMods returns the go.mod of root and of every directory above
+// a prefix, each of which may declare the module of the Go packages under
+// it. A go.mod under a prefix is already one of its files.
+func enclosingGoMods(prefixes []string) []string {
+	mods := []string{goModFile}
+	for _, p := range prefixes {
+		for dir := path.Dir(p); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			mods = append(mods, dir+"/"+goModFile)
+		}
+	}
+	slices.Sort(mods)
+	return slices.Compact(mods)
+}
+
 func underAny(file string, prefixes []string) bool {
 	for _, p := range prefixes {
 		if file == p || strings.HasPrefix(file, p+"/") {

@@ -30,6 +30,16 @@ CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 # TOOL runs a development tool pinned in hack/tools/go.mod. -modfile is refused
 # in workspace mode, hence GOWORK=off.
 TOOL = GOWORK=off go tool -modfile=$(CURDIR)/hack/tools/go.mod
+
+# MODULES lists the directories of the Go modules of this repository, the
+# root first. A pattern such as ./... stops at the boundary of a nested
+# module, even in workspace mode, so every target that covers the Go code
+# runs once in each of them. TOOL_MODULES hold only development tools.
+MODULES ?= .
+TOOL_MODULES = hack/tools
+# foreach_module runs the shell command $(1) in the directory of each module of
+# MODULES, with $$m set to that directory, and stops at the first failure.
+foreach_module = set -e; for m in $(MODULES); do (cd "$$m" && $(1)); done
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 KUBECTL ?= kubectl
@@ -65,7 +75,7 @@ generate: gen
 
 .PHONY: gen
 gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-openapi gen-openapi-ts-types gen-contract ## Generate code.
-	GOWORK=off go generate ./...
+	$(call foreach_module,GOWORK=off go generate ./...)
 	python3 hack/add_copyright.py \
 		internal/server/api/everest-server.gen.go \
 		internal/server/api/crds.gen.go \
@@ -88,18 +98,18 @@ check:                  ## Run checks/linters for the whole project.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	$(TOOL) go-consistent -pedantic ./...
-	LOG_LEVEL=error $(TOOL) golangci-lint run
+	$(call foreach_module,$(TOOL) go-consistent -pedantic ./...)
+	$(call foreach_module,LOG_LEVEL=error $(TOOL) golangci-lint run)
 
 .PHONY: check-pr
 check-pr: ## Run checks/linters against main branch.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	$(TOOL) go-consistent -pedantic ./... \
+	{ $(call foreach_module,$(TOOL) go-consistent -pedantic ./... | sed "s|^\./|$$m/|") ; } \
 	| { grep -v '/zz_generated\.' || true; } \
 	| $(TOOL) reviewdog -efm="%f:%l:%c: %m" -diff="git diff main" -reporter=local -filter-mode=added
-	LOG_LEVEL=error $(TOOL) golangci-lint run --new-from-rev=main
+	$(call foreach_module,LOG_LEVEL=error $(TOOL) golangci-lint run --new-from-rev=main)
 
 .PHONY: copyright-check
 copyright-check: COPYRIGHT_FLAGS=--check
@@ -300,7 +310,19 @@ run-controller: ## Run the Everest controller manager from your host.
 
 .PHONY: vet
 vet: ## Run go vet against code.
-	go vet ./...
+	$(call foreach_module,go vet ./...)
+
+.PHONY: modules
+modules: ## Print the directories of the Go modules, for scripts that loop over them.
+	@echo $(MODULES)
+
+.PHONY: mod-tidy
+mod-tidy: ## Run go mod tidy in every module, the tool modules included.
+	set -e; for m in $(MODULES) $(TOOL_MODULES); do (cd "$$m" && GOWORK=off go mod tidy); done
+
+.PHONY: mod-tidy-check
+mod-tidy-check: ## Fail when go mod tidy would change a go.mod or go.sum.
+	set -e; for m in $(MODULES) $(TOOL_MODULES); do (cd "$$m" && GOWORK=off go mod tidy -diff); done
 
 .PHONY: docker-build
 docker-build: ## Build docker image with Everest API server and controller.
@@ -329,7 +351,7 @@ test: setup-envtest ## Run unit tests.
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
-	CGO_ENABLED=1 go test -race -timeout=20m ./...
+	$(call foreach_module,CGO_ENABLED=1 go test -race -timeout=20m ./...)
 
 .PHONY: test-cover
 test-cover: setup-envtest ## Run unit tests and collect per-package coverage information.
@@ -339,7 +361,9 @@ test-cover: setup-envtest ## Run unit tests and collect per-package coverage inf
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
-	CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile=cover.out -covermode=atomic ./...
+	echo "mode: atomic" > cover.out
+	$(call foreach_module,CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile="$(CURDIR)/cover.part" -covermode=atomic ./... && tail -n +2 "$(CURDIR)/cover.part" >> "$(CURDIR)/cover.out")
+	rm -f cover.part
 
 .PHONY: test-crosscover
 test-crosscover: setup-envtest ## Run unit tests and collect cross-package coverage information.
@@ -349,7 +373,9 @@ test-crosscover: setup-envtest ## Run unit tests and collect cross-package cover
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	KUBEBUILDER_ASSETS="$$("$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
-	CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile=crosscover.out -covermode=atomic -p=1 -coverpkg=./... ./...
+	echo "mode: atomic" > crosscover.out
+	$(call foreach_module,CGO_ENABLED=1 go test -race -timeout=20m -count=1 -coverprofile="$(CURDIR)/crosscover.part" -covermode=atomic -p=1 -coverpkg=./... ./... && tail -n +2 "$(CURDIR)/crosscover.part" >> "$(CURDIR)/crosscover.out")
+	rm -f crosscover.part
 
 # CI builds the controller image once (build_images in ci.yaml) and loads it
 # pre-built; SKIP_IMAGE_BUILD skips the local image build.
@@ -661,7 +687,7 @@ prepare-pr: gen ## Prepare code for pushing to GitHub PR (includes 'update-dev-c
 
 .PHONY: gen-crds-deepcopy
 gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
-	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
+	$(call foreach_module,"$(CONTROLLER_GEN)" object:headerFile="$(CURDIR)/hack/boilerplate.go.txt" paths="./...")
 
 # Both generators below write manifests that gen-contract stamps with the
 # contract version, so each runs it after, to put the stamps back. The preset

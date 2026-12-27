@@ -246,6 +246,10 @@ func TestFingerprintNormalisation(t *testing.T) {
 			t.Helper()
 			f[goModFile] += "\nrequire github.com/blang/semver/v4 v4.0.0\n"
 		}},
+		{name: "Go package moved into a module of its own", input: "go-api", mutate: func(t *testing.T, f map[string]string) {
+			t.Helper()
+			f["contract/go.mod"] = "module github.com/openeverest/openeverest/contract/v2\n\ngo 1.27\n"
+		}},
 		{name: "Go subpackage", input: "go-api", mutate: func(t *testing.T, f map[string]string) {
 			t.Helper()
 			f["contract/references/errors.go"] = "package references\n\nimport \"errors\"\n\nvar ErrNotFound = errors.New(\"not found\")\n"
@@ -395,6 +399,39 @@ func TestEntryKeys(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, stream(before), stream(after), "%s moved to %s", tt.from, tt.to)
 	}
+}
+
+// TestGoAPIKeysFollowTheEnclosingModule checks that a Go package is keyed by
+// the module nearest above it, so a package in a nested module has the
+// import path of that module.
+func TestGoAPIKeysFollowTheEnclosingModule(t *testing.T) {
+	t.Parallel()
+
+	files := testRepo()
+	files["contract/sub/go.mod"] = "module github.com/openeverest/openeverest/sub/v2\n\ngo 1.27\n"
+	files["contract/sub/gate/gate.go"] = "package gate\n\nfunc Allow() bool { return true }\n"
+	files["contract/sub/root.go"] = "package sub\n\nconst Name = \"sub\"\n"
+	files["contract/plain/plain.go"] = "package plain\n\nconst Name = \"plain\"\n"
+	entries, err := goAPIEntries(writeRepo(t, files), "contract/...")
+	require.NoError(t, err)
+	keys := make([]string, 0, len(entries))
+	for _, e := range entries {
+		keys = append(keys, e.key)
+	}
+	assert.Equal(t, []string{
+		"github.com/openeverest/openeverest/v2/contract",
+		"github.com/openeverest/openeverest/v2/contract/plain",
+		"github.com/openeverest/openeverest/sub/v2",
+		"github.com/openeverest/openeverest/sub/v2/gate",
+	},
+		keys,
+	)
+}
+
+func TestEnclosingGoMods(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"api/go.mod", "go.mod"}, enclosingGoMods([]string{"api/contract", "api/crds", "contract"}))
 }
 
 // TestAbsentInputs checks the inputs a tree can lack, as a tag that
