@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // Package v1alpha1 contains API Schema definitions for the extensions
-// v1alpha1 API group: Plugin and InstalledExtension. These types describe
-// the optional hub/extension subsystem and intentionally live outside the
-// core group so they can evolve independently.
+// v1alpha1 API group: Plugin. These types describe the optional extension
+// subsystem and intentionally live outside the core group so they can
+// evolve independently.
 // +kubebuilder:object:generate=true
 // +groupName=extensions.openeverest.io
 package v1alpha1

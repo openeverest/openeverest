@@ -80,9 +80,6 @@ const (
 	ResourceMonitoringDestinations = "monitoring-destinations"
 	ResourceMonitoringBindings     = "monitoring-bindings"
 
-	// ResourceInstalledExtensions are the installed plugins and providers. The
-	// API serves only their lifecycle events.
-	ResourceInstalledExtensions = "installed-extensions"
 	// ResourcePlatformEvents are the login and logout events. They are about
 	// users, which have no resource of their own.
 	ResourcePlatformEvents = "platform-events"
@@ -108,7 +105,6 @@ var ClusterScopedResources = []string{
 	ResourcePlugins,
 	ResourceClusterInstancePresets,
 	ResourceMonitoringClasses,
-	ResourceInstalledExtensions,
 	ResourceStorageClasses,
 }
 

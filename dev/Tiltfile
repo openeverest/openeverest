@@ -550,7 +550,6 @@ k8s_resource(
     'monitoringdestinations.monitoring.openeverest.io:customresourcedefinition',
     'monitoringbindings.monitoring.openeverest.io:customresourcedefinition',
     'plugins.extensions.openeverest.io:customresourcedefinition',
-    'installedextensions.extensions.openeverest.io:customresourcedefinition',
     'providers.core.openeverest.io:customresourcedefinition',
     'restores.backup.openeverest.io:customresourcedefinition',
     'instancepresets.core.openeverest.io:customresourcedefinition'

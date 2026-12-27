@@ -74,11 +74,6 @@ type PluginSpec struct {
 	// Access declares what the plugin may do through the OpenEverest API.
 	// +optional
 	Access *PluginAccess `json:"access,omitempty"`
-
-	// CLI defines an optional CLI contribution. When set, `everestctl extension run`
-	// can exec a container from the specified image.
-	// +optional
-	CLI *PluginCLI `json:"cli,omitempty"`
 }
 
 // PluginFrontend defines the frontend contribution of a plugin.
@@ -245,22 +240,6 @@ type PluginPermission struct {
 	// +required
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Resource string `json:"resource"`
-}
-
-// PluginCLI describes the CLI contribution of a plugin.
-type PluginCLI struct {
-	// Image is the OCI image reference for the CLI container.
-	// +required
-	Image string `json:"image"`
-
-	// Subcommand is the name used under `everestctl extension run <subcommand>`.
-	// Defaults to the plugin name if not set.
-	// +optional
-	Subcommand string `json:"subcommand,omitempty"`
-
-	// Description is a short human-readable description for the CLI help text.
-	// +optional
-	Description string `json:"description,omitempty"`
 }
 
 // PluginStatus defines the observed state of Plugin.

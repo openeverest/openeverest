@@ -146,6 +146,37 @@ func TestValidatePolicyDropsUnsatisfiable(t *testing.T) {
 	)
 }
 
+// TestValidatePolicyDropsRemovedResources pins that a line naming a resource
+// a recent release removed is dropped and reported, while the rest of the
+// policy loads, so a policy written for an earlier release keeps working.
+func TestValidatePolicyDropsRemovedResources(t *testing.T) {
+	t.Parallel()
+
+	policy := strings.Join([]string{
+		"p, alice, instances, read, prod/ns/db",
+		"p, alice, installed-extensions, read-events, */*",
+		"p, alice, installed-extensions, *, prod/plugin-hub",
+	}, "\n",
+	)
+	path := filepath.Join(t.TempDir(), "policy.csv")
+	require.NoError(t, os.WriteFile(path, []byte(policy), 0o600))
+
+	validation, err := ValidatePolicy(t.Context(), nil, path)
+	require.NoError(t, err)
+	reason := "the InstalledExtension resource was removed, so the line grants nothing"
+	assert.Equal(t, []DroppedRule{
+		{Rule: []string{"alice", "installed-extensions", "read-events", "*/*"}, Reason: reason},
+		{Rule: []string{"alice", "installed-extensions", "*", "prod/plugin-hub"}, Reason: reason},
+	}, validation.Dropped,
+	)
+
+	snapshot, _, err := loadKubeOrFileSnapshot(t.Context(), nil, path)
+	require.NoError(t, err)
+	assert.Equal(t, []Grant{{Holder: "alice", Resource: "instances", Action: "read", Object: "prod/ns/db"}},
+		snapshot.ruleSet(User{Subject: "alice"}).Rules(),
+	)
+}
+
 func TestCheckObjectArity(t *testing.T) {
 	t.Parallel()
 	testcases := []struct {
