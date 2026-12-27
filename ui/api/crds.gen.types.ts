@@ -6243,7 +6243,7 @@ export interface components {
                          * @description Connection requires the component to accept native-protocol
                          *     connections from monitoring agents (connection: Supported).
                          */
-                        connection?: boolean;
+                        connection?: Record<string, never>;
                         /**
                          * @description Kinds, when set, makes only the components whose type's kind
                          *     (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
@@ -6254,12 +6254,12 @@ export interface components {
                          * @description Logs requires the component to publish log streams
                          *     (logs.source: Native or Sidecar).
                          */
-                        logs?: boolean;
+                        logs?: Record<string, never>;
                         /**
                          * @description Metrics requires the component to expose OpenMetrics
                          *     (metrics: Native or Exporter).
                          */
-                        metrics?: boolean;
+                        metrics?: Record<string, never>;
                     };
                     /**
                      * @description Signals lists the source signals this class consumes when a provider

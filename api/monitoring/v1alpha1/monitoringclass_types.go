@@ -167,10 +167,10 @@ func (f *ExtensionManagedFulfilment) EffectiveSignals() SourceSignals {
 	if f.Signals != nil {
 		signals = *f.Signals
 	}
-	if f.Requires.Metrics && signals.Metrics == nil {
+	if f.Requires.Metrics != nil && signals.Metrics == nil {
 		signals.Metrics = &MetricsSignal{}
 	}
-	if f.Requires.Logs && signals.Logs == nil {
+	if f.Requires.Logs != nil && signals.Logs == nil {
 		signals.Logs = &LogsSignal{}
 	}
 	return signals
@@ -204,21 +204,22 @@ func (p *PodMetadataPolicy) AllowsAnnotation(key string) bool {
 
 // SourceRequirements is matched against
 // Provider.spec.monitoring.componentTypes.<type> and the type's kind: a
-// component is eligible when every flag holds and its kind is listed in
-// kinds, if set.
+// component is eligible when it meets every requirement set and its kind is
+// listed in kinds, if set. A requirement is set by its presence
+// (metrics: {}), like the signals in SourceSignals, so it can grow options.
 type SourceRequirements struct {
 	// Metrics requires the component to expose OpenMetrics
 	// (metrics: Native or Exporter).
 	// +optional
-	Metrics bool `json:"metrics,omitempty"`
+	Metrics *MetricsRequirement `json:"metrics,omitempty"`
 	// Connection requires the component to accept native-protocol
 	// connections from monitoring agents (connection: Supported).
 	// +optional
-	Connection bool `json:"connection,omitempty"`
+	Connection *ConnectionRequirement `json:"connection,omitempty"`
 	// Logs requires the component to publish log streams
 	// (logs.source: Native or Sidecar).
 	// +optional
-	Logs bool `json:"logs,omitempty"`
+	Logs *LogsRequirement `json:"logs,omitempty"`
 	// Kinds, when set, makes only the components whose type's kind
 	// (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
 	// means any kind.
@@ -228,6 +229,19 @@ type SourceRequirements struct {
 	// +optional
 	Kinds []string `json:"kinds,omitempty"`
 }
+
+// MetricsRequirement is the requirement that a component exposes
+// OpenMetrics. It has no options yet.
+type MetricsRequirement struct{}
+
+// ConnectionRequirement is the requirement that a component accepts
+// native-protocol connections from monitoring agents. It has no options
+// yet.
+type ConnectionRequirement struct{}
+
+// LogsRequirement is the requirement that a component publishes log
+// streams. It has no options yet.
+type LogsRequirement struct{}
 
 // FindAuthMode returns the class's authentication mode named name, or nil.
 func (s *MonitoringClassSpec) FindAuthMode(name string) *common.AuthMode {

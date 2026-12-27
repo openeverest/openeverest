@@ -253,7 +253,7 @@ func (c *Context) RequiredSources() (RequiredSources, error) {
 		Metrics: metrics,
 		Logs:    logs,
 		Connections: sourceRequirement(bindings, entries, func(em *monitoringv1alpha1.ExtensionManagedFulfilment) bool {
-			return em.Requires.Connection
+			return em.Requires.Connection != nil
 		}),
 		Integrations: integrationRequirements(c.knownIntegrations(spec), bindings, entries),
 	}, nil

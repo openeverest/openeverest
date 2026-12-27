@@ -191,7 +191,7 @@ func pmmClass() *monitoringv1alpha1.MonitoringClass {
 func hybridPMMClass() *monitoringv1alpha1.MonitoringClass {
 	class := pmmClass()
 	class.Spec.ExtensionManaged = &monitoringv1alpha1.ExtensionManagedFulfilment{
-		Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+		Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
 	}
 	return class
 }
@@ -204,7 +204,7 @@ func scrapeClass(name, labelsParameter string) *monitoringv1alpha1.MonitoringCla
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-" + name,
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: true},
+				Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
 			},
 			DestinationParametersSchema: objectSchema(map[string]apiextensionsv1.JSONSchemaProps{
 				labelsParameter: stringMap(),
@@ -232,7 +232,7 @@ func annotationDiscoveryClass() *monitoringv1alpha1.MonitoringClass {
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-coroot",
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires:    monitoringv1alpha1.SourceRequirements{Connection: true, Kinds: []string{"mongodb", "postgresql"}},
+				Requires:    monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}, Kinds: []string{"mongodb", "postgresql"}},
 				PodMetadata: &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: []string{"coroot.com/"}},
 			},
 			AuthModes: []common.AuthMode{{Name: common.AuthModeAnonymous}},

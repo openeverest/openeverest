@@ -183,7 +183,7 @@ spec:
                         description: |-
                           Connection requires the component to accept native-protocol
                           connections from monitoring agents (connection: Supported).
-                        type: boolean
+                        type: object
                       kinds:
                         description: |-
                           Kinds, when set, makes only the components whose type's kind
@@ -199,12 +199,12 @@ spec:
                         description: |-
                           Logs requires the component to publish log streams
                           (logs.source: Native or Sidecar).
-                        type: boolean
+                        type: object
                       metrics:
                         description: |-
                           Metrics requires the component to expose OpenMetrics
                           (metrics: Native or Exporter).
-                        type: boolean
+                        type: object
                     type: object
                   signals:
                     description: |-
