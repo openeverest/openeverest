@@ -113,3 +113,52 @@ func TestPresetRetentionWithoutType(t *testing.T) {
 		})
 	}
 }
+
+// TestPresetForbiddenFields checks the fields a preset refuses: those that
+// only make sense on one Instance, and on a cluster-scoped preset the
+// references to namespaced objects it cannot resolve.
+func TestPresetForbiddenFields(t *testing.T) {
+	t.Parallel()
+
+	const (
+		onePreset  = "a preset cannot set "
+		clusterOne = "a ClusterInstancePreset cannot set "
+	)
+	backupRef := map[string]any{"type": "Backup", "backup": map[string]any{"backupRef": map[string]any{"name": "nightly"}}}
+	storages := []any{map[string]any{"storageRef": map[string]any{"name": "s3"}}}
+	destinations := []any{map[string]any{"name": "pmm", "destinationRef": map[string]any{"name": "pmm"}}}
+	tests := []struct {
+		name   string
+		change func(map[string]any)
+		// denied and clusterDenied are the denials of an InstancePreset and
+		// a ClusterInstancePreset, "" when the preset is accepted.
+		denied, clusterDenied string
+	}{
+		{name: "dataSource", change: set(backupRef, "dataSource"), denied: onePreset + "dataSource", clusterDenied: onePreset + "dataSource"},
+		{name: "lifecycle", change: set(map[string]any{"runPolicy": "Running"}, "lifecycle"), denied: onePreset + "lifecycle", clusterDenied: onePreset + "lifecycle"},
+		{name: "maintenance.approved", change: set("token", "maintenance", "approved"), denied: onePreset + "maintenance.approved", clusterDenied: onePreset + "maintenance.approved"},
+		{name: "maintenance.autoApproveUpTo", change: set("RollingRestart", "maintenance", "autoApproveUpTo")},
+		{name: "userSecretRef", change: set(map[string]any{"name": "users"}, "userSecretRef"), clusterDenied: clusterOne + "userSecretRef"},
+		{name: "backup.storages", change: set(storages, "backup", "storages"), clusterDenied: clusterOne + "backup.storages"},
+		{name: "monitoring.destinations", change: set(destinations, "monitoring", "destinations"), clusterDenied: clusterOne + "monitoring.destinations"},
+		{name: "monitoring.sources", change: set("Always", "monitoring", "sources", "metrics", "policy")},
+	}
+
+	c, namespace := apiServerClient(t)
+	for _, tt := range tests {
+		for kind, denied := range map[string]string{"InstancePreset": tt.denied, "ClusterInstancePreset": tt.clusterDenied} {
+			t.Run(kind+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				spec := presetSpec()
+				tt.change(spec)
+				obj := instanceObject(namespace, spec)
+				obj.SetGroupVersionKind(corev1alpha1.GroupVersion.WithKind(kind))
+				if kind == "ClusterInstancePreset" {
+					obj.SetNamespace("")
+				}
+				assertDenied(t, c.Create(t.Context(), obj), denied)
+			})
+		}
+	}
+}
