@@ -62,7 +62,7 @@ func TestRefresh_Success(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(client.AuthTokenResponse{
 			AccessToken:  "rotated-access-jwt",
-			RefreshToken: "everest_rt_new",
+			RefreshToken: "openeverest_rt_new",
 			ExpiresIn:    900,
 			TokenType:    client.AuthTokenResponseTokenTypeBearer,
 		})
@@ -70,14 +70,14 @@ func TestRefresh_Success(t *testing.T) {
 	defer srv.Close()
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
-	require.NoError(t, newRefreshConfig(srv.URL, "everest_rt_old").Save(cfgPath))
+	require.NoError(t, newRefreshConfig(srv.URL, "openeverest_rt_old").Save(cfgPath))
 
 	lo := NewLogin(Config{}, zap.NewNop().Sugar())
 	sess, err := lo.Refresh(t.Context(), cfgPath, "")
 	require.NoError(t, err)
 	require.NotNil(t, sess)
 	assert.Equal(t, "rotated-access-jwt", sess.User.AccessToken)
-	assert.Equal(t, "everest_rt_new", sess.User.RefreshToken)
+	assert.Equal(t, "openeverest_rt_new", sess.User.RefreshToken)
 	assert.True(t, sess.User.ExpiresAt.After(time.Now()))
 
 	// Verify the new token was persisted to disk.
@@ -99,7 +99,7 @@ func TestRefresh_InvalidToken(t *testing.T) {
 	defer srv.Close()
 
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
-	require.NoError(t, newRefreshConfig(srv.URL, "everest_rt_expired").Save(cfgPath))
+	require.NoError(t, newRefreshConfig(srv.URL, "openeverest_rt_expired").Save(cfgPath))
 
 	lo := NewLogin(Config{}, zap.NewNop().Sugar())
 	_, err := lo.Refresh(t.Context(), cfgPath, "")
@@ -109,7 +109,7 @@ func TestRefresh_InvalidToken(t *testing.T) {
 	// config must be unchanged
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, "everest_rt_expired", loaded.Users[0].User.RefreshToken)
+	assert.Equal(t, "openeverest_rt_expired", loaded.Users[0].User.RefreshToken)
 }
 
 func TestRefresh_NoActiveContext(t *testing.T) {

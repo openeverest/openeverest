@@ -46,7 +46,7 @@ func newLogoutConfig(serverURL string) *config.Config {
 		Users: []config.NamedUser{
 			{Name: userName, User: config.User{
 				AccessToken:  "access-jwt",
-				RefreshToken: "everest_rt_old",
+				RefreshToken: "openeverest_rt_old",
 				ExpiresAt:    time.Now().Add(time.Minute),
 			}},
 		},

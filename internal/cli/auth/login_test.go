@@ -46,7 +46,7 @@ func TestLogin_Run_Success(t *testing.T) {
 
 	srv := newTokenServer(t, http.StatusOK, client.AuthTokenResponse{
 		AccessToken:  "new-access-jwt",
-		RefreshToken: "everest_rt_abc",
+		RefreshToken: "openeverest_rt_abc",
 		ExpiresIn:    900,
 		TokenType:    client.AuthTokenResponseTokenTypeBearer,
 	})
@@ -83,7 +83,7 @@ func TestLogin_Run_Success(t *testing.T) {
 	assert.Equal(t, userName, cfg.Users[0].Name)
 	u := cfg.Users[0].User
 	assert.Equal(t, "new-access-jwt", u.AccessToken)
-	assert.Equal(t, "everest_rt_abc", u.RefreshToken)
+	assert.Equal(t, "openeverest_rt_abc", u.RefreshToken)
 	assert.False(t, u.ExpiresAt.IsZero())
 
 	info, err := os.Stat(cfgPath)
@@ -96,7 +96,7 @@ func TestLogin_Run_CustomContextName(t *testing.T) {
 
 	srv := newTokenServer(t, http.StatusOK, client.AuthTokenResponse{
 		AccessToken:  "access-jwt",
-		RefreshToken: "everest_rt_abc",
+		RefreshToken: "openeverest_rt_abc",
 		ExpiresIn:    900,
 		TokenType:    client.AuthTokenResponseTokenTypeBearer,
 	})
