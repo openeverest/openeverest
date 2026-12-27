@@ -294,7 +294,12 @@ type InstanceBackupSpec struct {
 	// is also the storage key the engine uses and the value that Backup CRs
 	// target via .spec.storageRef. Schedules and PITR are configured per
 	// storage via the nested .schedules and .pitr fields.
+	//
+	// The list is atomic: a server-side apply replaces it whole. An entry is
+	// keyed by its nested storageRef.name, which a list map key cannot be,
+	// so field managers cannot own single entries.
 	// +optional
+	// +listType=atomic
 	// +kubebuilder:validation:MaxItems=10
 	Storages []InstanceBackupStorage `json:"storages,omitempty"`
 	// VolumeSnapshot enables volume snapshot backups, which keep the backup
@@ -321,6 +326,8 @@ type InstanceBackupVolumeSnapshot struct {
 	// Schedules registers recurring volume snapshot backups. Schedule names
 	// must be unique across these and the schedules of all storages.
 	// +optional
+	// +listType=map
+	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=10
 	Schedules []InstanceVolumeSnapshotSchedule `json:"schedules,omitempty"`
 }
@@ -339,6 +346,8 @@ type InstanceBackupStorage struct {
 	// ProviderManaged BackupClasses. Schedule names must be unique across
 	// all storages on the Instance.
 	// +optional
+	// +listType=map
+	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=10
 	Schedules []InstanceBackupSchedule `json:"schedules,omitempty"`
 	// PITR enables and configures point-in-time recovery writing to this
@@ -785,6 +794,7 @@ type InstanceStatus struct {
 	// provider currently requests above the Instance's tolerance, so it can
 	// never go stale: an action the provider stops requesting disappears.
 	// +optional
+	// +listType=atomic
 	PendingMaintenance []PendingMaintenanceAction `json:"pendingMaintenance,omitempty"`
 	// Monitoring is what the Instance exposes to monitoring (sources) and
 	// one read-only summary per spec.monitoring.destinations[] entry.

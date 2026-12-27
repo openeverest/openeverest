@@ -1091,6 +1091,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -2560,6 +2564,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
@@ -4573,6 +4581,10 @@ export interface components {
                      *     is also the storage key the engine uses and the value that Backup CRs
                      *     target via .spec.storageRef. Schedules and PITR are configured per
                      *     storage via the nested .schedules and .pitr fields.
+                     *
+                     *     The list is atomic: a server-side apply replaces it whole. An entry is
+                     *     keyed by its nested storageRef.name, which a list map key cannot be,
+                     *     so field managers cannot own single entries.
                      */
                     storages?: {
                         /**
