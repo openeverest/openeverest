@@ -91,7 +91,7 @@ kubectl port-forward svc/everest 8080:8080 -n everest-system
 
 Access the UI at http://127.0.0.1:8080.
 
-For more information about our Helm charts, visit the official [OpenEverest Helm Charts repository](https://github.com/openeverest/helm-charts/tree/main/charts/everest).
+For more information about the Helm chart, see its [README](charts/openeverest/README.md).
 
 ## Install OpenEverest using CLI
 

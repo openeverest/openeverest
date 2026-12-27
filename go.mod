@@ -27,7 +27,8 @@ require (
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/oapi-codegen/echo-middleware v1.2.1
 	github.com/oapi-codegen/runtime v1.10.1
-	github.com/openeverest/helm-charts/charts/everest v0.0.0-20261227031604-d2273f5482f3
+	github.com/opencontainers/go-digest v1.0.0
+	github.com/opencontainers/image-spec v1.1.1
 	github.com/openeverest/openeverest/api/v2 v2.0.0-alpha.2.next
 	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-alpha.2.next
 	github.com/openeverest/openeverest/client/v2 v2.0.0-alpha.2.next
@@ -195,8 +196,6 @@ require (
 	github.com/oklog/ulid/v2 v2.1.1 // indirect
 	github.com/onsi/ginkgo/v2 v2.33.1 // indirect
 	github.com/onsi/gomega v1.44.0 // indirect
-	github.com/opencontainers/go-digest v1.0.0 // indirect
-	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/percona/percona-backup-mongodb v1.8.1-0.20251104101930-05ab6d7e1004 // indirect
 	github.com/percona/percona-postgresql-operator/v2 v2.9.0 // indirect
 	github.com/percona/percona-server-mongodb-operator v1.22.0 // indirect
