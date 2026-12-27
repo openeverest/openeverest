@@ -1,6 +1,6 @@
 # This image is used to run everestctl in Helm chart hooks (e.g. pre-upgrade checks).
 # Stage 1: Build the everestctl binary inside Docker
-FROM golang:1.27-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS builder
+FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
