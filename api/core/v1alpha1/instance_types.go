@@ -362,42 +362,43 @@ type InstanceBackupStorage struct {
 
 // BackupScheduleRetentionType selects how a schedule's retention is expressed.
 //
-// +kubebuilder:validation:Enum=count;time
+// +kubebuilder:validation:Enum=Count;Time
 type BackupScheduleRetentionType string
 
 const (
 	// BackupScheduleRetentionTypeCount keeps the N most recent backups.
-	BackupScheduleRetentionTypeCount BackupScheduleRetentionType = "count"
+	BackupScheduleRetentionTypeCount BackupScheduleRetentionType = "Count"
 	// BackupScheduleRetentionTypeTime keeps backups inside a recovery window
 	// expressed as Nd/Nw/Nm.
-	BackupScheduleRetentionTypeTime BackupScheduleRetentionType = "time"
+	BackupScheduleRetentionTypeTime BackupScheduleRetentionType = "Time"
 )
 
 // BackupScheduleRetention configures how backups produced by a schedule are
 // retained. Type selects which field is meaningful:
-//   - count: keep Count recent backups (Count >= 1)
-//   - time:  keep backups within Duration (e.g. "30d", "4w", "2m")
+//   - Count: keep Count recent backups (Count >= 1)
+//   - Time:  keep backups within Duration (e.g. "30d", "4w", "2m")
 //
 // Omit Retention on the schedule to keep all backups.
 //
-// +kubebuilder:validation:XValidation:rule="self.type == 'count' ? has(self.count) : true",message="count is required when retention type is count"
-// +kubebuilder:validation:XValidation:rule="self.type == 'count' ? !has(self.duration) : true",message="duration is only allowed when retention type is time"
-// +kubebuilder:validation:XValidation:rule="self.type == 'time' ? !has(self.count) : true",message="count is only allowed when retention type is count"
-// +kubebuilder:validation:XValidation:rule="self.type == 'time' ? has(self.duration) : true",message="duration is required when retention type is time"
+// +kubebuilder:validation:XValidation:rule="self.type == 'Count' ? has(self.count) : true",message="count is required when retention type is Count"
+// +kubebuilder:validation:XValidation:rule="self.type == 'Count' ? !has(self.duration) : true",message="duration is only allowed when retention type is Time"
+// +kubebuilder:validation:XValidation:rule="self.type == 'Time' ? !has(self.count) : true",message="count is only allowed when retention type is Count"
+// +kubebuilder:validation:XValidation:rule="self.type == 'Time' ? has(self.duration) : true",message="duration is required when retention type is Time"
 type BackupScheduleRetention struct {
-	// Type selects count-based or time-based retention.
-	// +kubebuilder:validation:Required
-	// +kubebuilder:default=count
-	Type BackupScheduleRetentionType `json:"type"`
-	// Count is the number of recent backups to keep when Type is count.
-	// Required when Type is count (minimum 1). Forbidden when Type is time.
+	// Type selects count-based or time-based retention. Omitted means
+	// Count.
+	// +optional
+	// +kubebuilder:default=Count
+	Type BackupScheduleRetentionType `json:"type,omitempty"`
+	// Count is the number of recent backups to keep when Type is Count.
+	// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 	// Omit Retention on the schedule to keep all backups.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	Count *int32 `json:"count,omitempty"`
-	// Duration is the recovery window when Type is time, in the form
+	// Duration is the recovery window when Type is Time, in the form
 	// <positive-integer><unit> where unit is d (days), w (weeks), or m
-	// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+	// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 	// +optional
 	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*[dwm]$`
 	Duration string `json:"duration,omitempty"`

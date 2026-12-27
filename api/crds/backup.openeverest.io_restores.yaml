@@ -89,7 +89,7 @@ spec:
                       date:
                         description: |-
                           Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                          Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                          Required when RecoveryTarget is Date, forbidden otherwise. Providers
                           convert it to the engine's expected representation; several engines
                           interpret timezone-less timestamps as node-local, so the offset is not
                           optional.
@@ -98,12 +98,12 @@ spec:
                       recoveryTarget:
                         description: |-
                           RecoveryTarget selects date-based or latest recovery. This enum is
-                          deliberately closed: date and latest are the only recovery targets that
+                          deliberately closed: Date and Latest are the only recovery targets that
                           are meaningful without knowing which engine is running. Engine-specific
                           targets (GTID, LSN, XID, named restore points) are out of scope.
                         enum:
-                        - date
-                        - latest
+                        - Date
+                        - Latest
                         type: string
                       source:
                         description: Source identifies the backup stream to recover
@@ -149,8 +149,8 @@ spec:
                     - source
                     type: object
                     x-kubernetes-validations:
-                    - message: date must be set if and only if recoveryTarget is date
-                      rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                    - message: date must be set if and only if recoveryTarget is Date
+                      rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                   type:
                     description: Type selects the restore intent.
                     enum:

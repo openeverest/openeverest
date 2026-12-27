@@ -490,7 +490,7 @@ spec:
                   type: PointInTime
                   pointInTime:
                     source: {storageRef: {name: oa-gcs}}
-                    recoveryTarget: latest
+                    recoveryTarget: Latest
               YAML
             check:
               ($error != null): true

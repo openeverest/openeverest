@@ -94,19 +94,19 @@ type StreamSource struct {
 
 // DataSourcePointInTime rolls a backup stream forward to a target point.
 //
-// +kubebuilder:validation:XValidation:rule="self.recoveryTarget == 'date' ? has(self.date) : !has(self.date)",message="date must be set if and only if recoveryTarget is date"
+// +kubebuilder:validation:XValidation:rule="self.recoveryTarget == 'Date' ? has(self.date) : !has(self.date)",message="date must be set if and only if recoveryTarget is Date"
 type DataSourcePointInTime struct {
 	// Source identifies the backup stream to recover from.
 	// +kubebuilder:validation:Required
 	Source StreamSource `json:"source"`
 	// RecoveryTarget selects date-based or latest recovery. This enum is
-	// deliberately closed: date and latest are the only recovery targets that
+	// deliberately closed: Date and Latest are the only recovery targets that
 	// are meaningful without knowing which engine is running. Engine-specific
 	// targets (GTID, LSN, XID, named restore points) are out of scope.
 	// +kubebuilder:validation:Required
 	RecoveryTarget RecoveryTarget `json:"recoveryTarget"`
 	// Date is the recovery point, RFC 3339 with an explicit UTC offset.
-	// Required when RecoveryTarget is "date", forbidden otherwise. Providers
+	// Required when RecoveryTarget is Date, forbidden otherwise. Providers
 	// convert it to the engine's expected representation; several engines
 	// interpret timezone-less timestamps as node-local, so the offset is not
 	// optional.
@@ -140,14 +140,14 @@ type DataSource struct {
 // unqualified "target" would read as the Instance being restored into, which is
 // .spec.instanceRef.
 //
-// +kubebuilder:validation:Enum=date;latest
+// +kubebuilder:validation:Enum=Date;Latest
 type RecoveryTarget string
 
 const (
 	// RecoveryTargetDate recovers to a specific date and time.
-	RecoveryTargetDate RecoveryTarget = "date"
+	RecoveryTargetDate RecoveryTarget = "Date"
 	// RecoveryTargetLatest recovers as far forward as the stream allows.
-	RecoveryTargetLatest RecoveryTarget = "latest"
+	RecoveryTargetLatest RecoveryTarget = "Latest"
 )
 
 // RestoreState is a type representing the state of a restore.

@@ -123,7 +123,7 @@ func TestRestoreSpecIsImmutable(t *testing.T) {
 				"type": "PointInTime",
 				"pointInTime": map[string]any{
 					"source":         map[string]any{"storageRef": map[string]any{"name": "s3"}},
-					"recoveryTarget": "latest",
+					"recoveryTarget": "Latest",
 				},
 			}, "dataSource"),
 			denied: denied,
