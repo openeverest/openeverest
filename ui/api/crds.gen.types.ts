@@ -6677,16 +6677,6 @@ export interface components {
                 /** @description Backend defines the optional backend contribution of the plugin. */
                 backend?: {
                     /**
-                     * @description CredentialsSecretRef references a Secret in the same namespace as
-                     *     the InstalledExtension entry whose "token" key is forwarded as the
-                     *     Authorization header to the external backend. Only meaningful when
-                     *     ExternalURL is set.
-                     */
-                    credentialsSecretRef?: {
-                        /** @description Name of the referenced Secret. */
-                        name: string;
-                    };
-                    /**
                      * @description ExternalURL is the HTTPS base URL of an externally hosted backend
                      *     (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
                      */

@@ -49,14 +49,7 @@ const pluginContextKey = "everest.plugin"
 // pluginErrorKey is the JSON field the plugin proxy reports its own errors in.
 const pluginErrorKey = "error"
 
-var (
-	errUnauthenticated = errors.New("unauthenticated")
-	// errBackendCredentialsUnsupported is returned for a plugin that names a
-	// credentials Secret: Plugin is cluster-scoped and SecretRef has no
-	// namespace, so the Secret cannot be resolved. Proxying without it would
-	// silently send the backend unauthenticated requests.
-	errBackendCredentialsUnsupported = errors.New("plugin backend credentials are not supported yet")
-)
+var errUnauthenticated = errors.New("unauthenticated")
 
 // pluginProxy handles plugin discovery and reverse-proxying.
 // It reads Plugin CRs from the Kubernetes API on every request
@@ -197,11 +190,6 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 		})
 	}
 	target, err := pluginBackendURL(plugin.Spec.Backend)
-	if errors.Is(err, errBackendCredentialsUnsupported) {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{
-			pluginErrorKey: err.Error(),
-		})
-	}
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			pluginErrorKey: "cannot resolve plugin backend: " + err.Error(),
@@ -334,10 +322,6 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 // pluginBackendURL returns the base URL of the plugin's backend.
 // Priority: ServiceRef > ExternalURL.
 func pluginBackendURL(backend *pluginv1alpha1.PluginBackend) (*url.URL, error) {
-	if backend.CredentialsSecretRef != nil {
-		return nil, errBackendCredentialsUnsupported
-	}
-
 	var raw string
 	switch {
 	case backend.ServiceRef != nil:
