@@ -105,7 +105,7 @@ function getNextScheduleMinute(incrementMinutes: number): string {
         try {
           const cleanupToken = await getCITokenFromLocalStorage();
           const ctx = await apiRequest.newContext({
-            baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+            baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
           });
           for (const name of [clusterName, restoredClusterName]) {
             await ctx.delete(

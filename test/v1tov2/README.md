@@ -115,7 +115,7 @@ Drift already tracked (`knownDrift`) is skipped, so that a red lane means new dr
     - `objects.go`: every object of the cluster, hashed by part;
     - `checks.go` and `state.go`: comparing them.
   - **Lanes**: `lanes.go`.
-  - **Tool**: `tool.go` runs the tool, with a timeout and `FaultEnv` for `EVEREST_V1TOV2_FAULT`.
+  - **Tool**: `tool.go` runs the tool, with a timeout and `FaultEnv` for `OPENEVEREST_V1TOV2_FAULT`.
 - `main_test.go`: `TestMain` checks the lane, sets up the cluster and the installation once for all tests, and takes the baseline snapshot. It fails a run in which no test of the lane ran. Setup writes `installation.Rows` to every database before its on-demand backup (`framework.BackupName`), so a restore of that backup can be checked against them. It waits for a backup that is already running (a v1 schedule's) to finish first, and takes a backup that failed again.
 - `assess_test.go`: the assess scenarios.
 - `plan_prepare_test.go`: the plan and prepare scenario.

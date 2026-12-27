@@ -84,7 +84,7 @@ func init() {
 	deleteCmd.Flags().StringVar(&deleteOpts.Name, cli.FlagBackupName, "", "Backup name (required)")
 	deleteCmd.Flags().StringVarP(&deleteOpts.Namespace, cli.FlagBackupNamespace, "n", "", "Namespace the backup is in (required)")
 	deleteCmd.Flags().StringVar(&deleteOpts.Cluster, cli.FlagBackupCluster, "main", "Cluster name")
-	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagBackupContext, "", "Context to use (default: current context)")
+	deleteCmd.Flags().StringVar(&deleteOpts.Context, cli.FlagBackupContext, "", "Context to use (default: $OPENEVEREST_CONTEXT, or the current context)")
 	deleteCmd.Flags().BoolVarP(&deleteOpts.Yes, cli.FlagYes, "y", false, "Skip the confirmation prompt")
 	deleteCmd.Flags().BoolVar(&deleteOpts.Force, cli.FlagBackupForce, false, "Override the in-flight (Pending/Running/Error/no status yet) delete guard; does not skip the confirmation prompt")
 	deleteCmd.Flags().BoolVar(&deleteOpts.IgnoreNotFound, cli.FlagBackupIgnoreNotFound, false, "Treat \"backup already gone\" as a successful delete instead of an error")
@@ -102,7 +102,7 @@ func deletePreRun(cmd *cobra.Command, _ []string) {
 }
 
 func deleteRun(cmd *cobra.Command, _ []string) {
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), deleteCfg.Pretty)
 		os.Exit(waitcmd.ExitFailed)

@@ -15,7 +15,7 @@
 import { fileURLToPath } from 'url';
 import path from 'path';
 
-const { EVEREST_BUCKETS_NAMESPACES_MAP, EVEREST_DIR } = process.env;
+const { OPENEVEREST_BUCKETS_NAMESPACES_MAP, OPENEVEREST_DIR } = process.env;
 
 type BucketsNamespaceMap = [string, string][];
 
@@ -46,9 +46,9 @@ export const technologyMap: Record<string, string> = {
 };
 
 export const getBucketNamespacesMap = (): BucketsNamespaceMap =>
-  JSON.parse(EVEREST_BUCKETS_NAMESPACES_MAP);
+  JSON.parse(OPENEVEREST_BUCKETS_NAMESPACES_MAP);
 
-export const everestdir = EVEREST_DIR;
+export const everestdir = OPENEVEREST_DIR;
 
 const second = 1_000;
 const minute = 60 * second;

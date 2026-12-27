@@ -17,10 +17,12 @@
 package auth
 
 import (
+	"cmp"
 	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	accountscli "github.com/openeverest/openeverest/v2/internal/accounts/cli"
 	"github.com/openeverest/openeverest/v2/internal/cli"
 	authcli "github.com/openeverest/openeverest/v2/internal/cli/auth"
@@ -39,8 +41,13 @@ var (
 		Long: `Authenticate with an Everest server and store credentials locally.
 
 Exchanges your username and password for an access token and refresh token,
-persisted to ~/.config/everest/config.yaml. The context is named
-username@host:port by default; use --context-name to override.`,
+persisted to ~/.config/everest/config.yaml, or the file OPENEVEREST_CONFIG
+names. The context is named username@host:port by default; use
+--context-name to override.
+
+The server, username and password default to OPENEVEREST_URL,
+OPENEVEREST_USERNAME and OPENEVEREST_PASSWORD; a flag takes precedence
+over its variable, and anything still missing is prompted for.`,
 		PreRun: loginPreRun,
 		Run:    loginRun,
 	}
@@ -49,14 +56,17 @@ username@host:port by default; use --context-name to override.`,
 )
 
 func init() {
-	loginCmd.Flags().StringVar(&loginOpts.Server, cli.FlagAuthServer, "", "Everest server URL (e.g. http://localhost:8080)")
-	loginCmd.Flags().StringVarP(&loginOpts.Username, cli.FlagAccountsUsername, "u", "", "Username")
-	loginCmd.Flags().StringVarP(&loginOpts.Password, cli.FlagAccountsCreatePassword, "p", "", "Password")
+	loginCmd.Flags().StringVar(&loginOpts.Server, cli.FlagAuthServer, "", "Everest server URL (e.g. http://localhost:8080; default: $OPENEVEREST_URL)")
+	loginCmd.Flags().StringVarP(&loginOpts.Username, cli.FlagAccountsUsername, "u", "", "Username (default: $OPENEVEREST_USERNAME)")
+	loginCmd.Flags().StringVarP(&loginOpts.Password, cli.FlagAccountsCreatePassword, "p", "", "Password (default: $OPENEVEREST_PASSWORD)")
 	loginCmd.Flags().StringVar(&loginOpts.ContextName, cli.FlagAuthContextName, "", "Context name (default: server hostname)")
 }
 
 func loginPreRun(cmd *cobra.Command, _ []string) { //nolint:revive
 	loginCfg.Pretty = cli.IsPretty(cmd)
+	loginOpts.Server = cmp.Or(loginOpts.Server, os.Getenv(contract.URLEnv))
+	loginOpts.Username = cmp.Or(loginOpts.Username, os.Getenv(contract.UsernameEnv))
+	loginOpts.Password = cmp.Or(loginOpts.Password, os.Getenv(contract.PasswordEnv))
 
 	if loginOpts.Server == "" {
 		server, err := tui.NewInput(cmd.Context(), "Everest server URL").Run()
@@ -87,7 +97,7 @@ func loginPreRun(cmd *cobra.Command, _ []string) { //nolint:revive
 }
 
 func loginRun(cmd *cobra.Command, _ []string) { //nolint:revive
-	cfgPath, err := config.DefaultPath()
+	cfgPath, err := config.Path()
 	if err != nil {
 		output.PrintError(err, logger.GetLogger(), loginCfg.Pretty)
 		os.Exit(1)

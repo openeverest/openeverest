@@ -25,14 +25,14 @@ import {
 import { saveOldRBACPermissions } from '@e2e/utils/rbac-cmd-line';
 
 const {
-  EVEREST_LOCATION_ACCESS_KEY,
-  EVEREST_LOCATION_SECRET_KEY,
-  EVEREST_LOCATION_REGION,
-  EVEREST_LOCATION_URL,
-  EVEREST_S3_ACCESS_KEY,
-  EVEREST_S3_SECRET_KEY,
-  EVEREST_S3_REGION,
-  EVEREST_S3_URL,
+  OPENEVEREST_LOCATION_ACCESS_KEY,
+  OPENEVEREST_LOCATION_SECRET_KEY,
+  OPENEVEREST_LOCATION_REGION,
+  OPENEVEREST_LOCATION_URL,
+  OPENEVEREST_S3_ACCESS_KEY,
+  OPENEVEREST_S3_SECRET_KEY,
+  OPENEVEREST_S3_REGION,
+  OPENEVEREST_S3_URL,
 } = process.env;
 
 setup.describe.serial('Global setup', () => {
@@ -86,11 +86,11 @@ setup.describe.serial('Global setup', () => {
   //           description: 'CI test S3 bucket',
   //           type: 's3',
   //           bucketName: bucket,
-  //           secretKey: EVEREST_S3_SECRET_KEY,
-  //           accessKey: EVEREST_S3_ACCESS_KEY,
+  //           secretKey: OPENEVEREST_S3_SECRET_KEY,
+  //           accessKey: OPENEVEREST_S3_ACCESS_KEY,
   //           allowedNamespaces: [],
-  //           url: EVEREST_S3_URL,
-  //           region: EVEREST_S3_REGION,
+  //           url: OPENEVEREST_S3_URL,
+  //           region: OPENEVEREST_S3_REGION,
   //           verifyTLS: true,
   //           forcePathStyle: false,
   //         }
@@ -99,11 +99,11 @@ setup.describe.serial('Global setup', () => {
   //           description: 'CI test bucket',
   //           type: 's3',
   //           bucketName: bucket,
-  //           secretKey: EVEREST_LOCATION_SECRET_KEY,
-  //           accessKey: EVEREST_LOCATION_ACCESS_KEY,
+  //           secretKey: OPENEVEREST_LOCATION_SECRET_KEY,
+  //           accessKey: OPENEVEREST_LOCATION_ACCESS_KEY,
   //           allowedNamespaces: [],
-  //           url: EVEREST_LOCATION_URL,
-  //           region: EVEREST_LOCATION_REGION,
+  //           url: OPENEVEREST_LOCATION_URL,
+  //           region: OPENEVEREST_LOCATION_REGION,
   //           verifyTLS: false,
   //           forcePathStyle: true,
   //         };

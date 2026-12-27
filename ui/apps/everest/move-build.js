@@ -14,7 +14,7 @@ function copyFolderSync(from, to) {
 }
 
 const checkDistEnvVarAndMove = async () => {
-  const envDir = process.env.EVEREST_OUT_DIR;
+  const envDir = process.env.OPENEVEREST_OUT_DIR;
 
   if (!!envDir) {
     const outDir = path.isAbsolute(envDir)

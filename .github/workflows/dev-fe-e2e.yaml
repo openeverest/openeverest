@@ -101,7 +101,7 @@ jobs:
       - name: Get Everest admin password
         shell: bash
         run: |
-          echo "EVEREST_ADMIN_PASSWORD=$(./bin/everestctl accounts initial-admin-password)" >> $GITHUB_ENV
+          echo "OPENEVEREST_ADMIN_PASSWORD=$(./bin/everestctl accounts initial-admin-password)" >> $GITHUB_ENV
 
       # NodePort 30080 is mapped to host port 8080 by dev/kind_config.yaml; unlike a
       # long-lived background `kubectl port-forward`, this cannot go stale before the
@@ -151,14 +151,14 @@ jobs:
       - name: Run integration tests
         shell: bash
         env:
-          EVEREST_URL: "http://localhost:3000"
-          EVEREST_BUCKETS_NAMESPACES_MAP: '[["bucket-1","everest"]]'
-          EVEREST_LOCATION_ACCESS_KEY: "seaweedfsadmin"
-          EVEREST_LOCATION_SECRET_KEY: "seaweedfsadmin"
-          EVEREST_LOCATION_REGION: "us-east-1"
-          EVEREST_LOCATION_URL: "https://seaweedfs.seaweedfs.svc.cluster.local"
+          OPENEVEREST_URL: "http://localhost:3000"
+          OPENEVEREST_BUCKETS_NAMESPACES_MAP: '[["bucket-1","everest"]]'
+          OPENEVEREST_LOCATION_ACCESS_KEY: "seaweedfsadmin"
+          OPENEVEREST_LOCATION_SECRET_KEY: "seaweedfsadmin"
+          OPENEVEREST_LOCATION_REGION: "us-east-1"
+          OPENEVEREST_LOCATION_URL: "https://seaweedfs.seaweedfs.svc.cluster.local"
           CI_USER: "admin"
-          CI_PASSWORD: "${{ env.EVEREST_ADMIN_PASSWORD }}"
+          CI_PASSWORD: "${{ env.OPENEVEREST_ADMIN_PASSWORD }}"
           RBAC_USER: "rbac_user"
           RBAC_PASSWORD: "rbac-e2e-test"
           MONITORING_USER: "admin"

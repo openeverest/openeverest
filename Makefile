@@ -2,11 +2,11 @@ REPO_ROOT=$(shell dirname "$(realpath $(firstword $(MAKEFILE_LIST)))")
 RELEASE_VERSION ?= v0.0.0-$(shell git rev-parse --short HEAD)
 RELEASE_FULLCOMMIT ?= $(shell git rev-parse HEAD)
 IMAGE_PREFIX ?= ghcr.io/openeverest
-EVEREST_SERVER_DEV_IMAGE_NAME ?= openeverest-dev
-EVEREST_CONTROLLER_DEV_IMAGE_NAME ?= openeverest-controller-dev
+SERVER_DEV_IMAGE_NAME ?= openeverest-dev
+CONTROLLER_DEV_IMAGE_NAME ?= openeverest-controller-dev
 IMAGE_TAG ?= 0.0.0
-IMG = $(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME):$(IMAGE_TAG)
-EVEREST_CONTROLLER_IMG = $(IMAGE_PREFIX)/$(EVEREST_CONTROLLER_DEV_IMAGE_NAME):$(IMAGE_TAG)
+IMG = $(IMAGE_PREFIX)/$(SERVER_DEV_IMAGE_NAME):$(IMAGE_TAG)
+CONTROLLER_IMG = $(IMAGE_PREFIX)/$(CONTROLLER_DEV_IMAGE_NAME):$(IMAGE_TAG)
 CONTROLLER_TOOLS_VERSION ?= v0.18.0
 
 .PHONY: default
@@ -288,7 +288,7 @@ UI_DIR = $(CWD)/ui
 build-ui:
 	$(info Building Everest UI)
 	$(MAKE) -C "$(UI_DIR)" init
-	$(MAKE) -C "$(UI_DIR)" build EVEREST_OUT_DIR="$(CWD)/public/dist"
+	$(MAKE) -C "$(UI_DIR)" build OPENEVEREST_OUT_DIR="$(CWD)/public/dist"
 
 .PHONY: release-cli
 release-cli: CLI_LD_FLAGS += -s -w
@@ -354,7 +354,7 @@ docker-build: ## Build docker image with Everest API server and controller.
 
 .PHONY: docker-build-controller
 docker-build-controller: build-controller ## Build docker image with Everest controller.
-	docker build -f build/package/server/Dockerfile --target controller -t ${EVEREST_CONTROLLER_IMG} .
+	docker build -f build/package/server/Dockerfile --target controller -t ${CONTROLLER_IMG} .
 
 .PHONY: docker-push
 docker-push: ## Push docker image with Everest API server and controller.
@@ -493,9 +493,9 @@ DB_NAMESPACES = everest
 comma := ,
 DB_NAMESPACE_LIST = $(subst $(comma), ,$(DB_NAMESPACES))
 # Namespace of the dev install.
-EVEREST_NAMESPACE ?= everest-system
+OPENEVEREST_NAMESPACE ?= everest-system
 # Helm release name of the dev install.
-EVEREST_RELEASE ?= openeverest
+OPENEVEREST_RELEASE ?= openeverest
 # The Helm chart of OpenEverest.
 CHART_DIR = charts/openeverest
 DEV_CHART_DIR ?= $(LOCALBIN)/dev-chart
@@ -514,18 +514,18 @@ dev-chart: ## Copy the Helm chart in charts/openeverest to DEV_CHART_DIR and bui
 	$(HELM) dependency build "$(DEV_CHART_DIR)"
 
 .PHONY: helm-install-dev
-helm-install-dev: dev-chart ## Install the dev chart and image into EVEREST_NAMESPACE, then create DB_NAMESPACES.
-	$(info Installing OpenEverest ($(IMG)) into namespace $(EVEREST_NAMESPACE) with Helm)
-	$(HELM) upgrade --install $(EVEREST_RELEASE) "$(DEV_CHART_DIR)" \
-	--namespace $(EVEREST_NAMESPACE) --create-namespace \
-	--set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME) \
+helm-install-dev: dev-chart ## Install the dev chart and image into OPENEVEREST_NAMESPACE, then create DB_NAMESPACES.
+	$(info Installing OpenEverest ($(IMG)) into namespace $(OPENEVEREST_NAMESPACE) with Helm)
+	$(HELM) upgrade --install $(OPENEVEREST_RELEASE) "$(DEV_CHART_DIR)" \
+	--namespace $(OPENEVEREST_NAMESPACE) --create-namespace \
+	--set server.image.repository=$(IMAGE_PREFIX)/$(SERVER_DEV_IMAGE_NAME) \
 	--set server.image.tag=$(IMAGE_TAG) \
 	--set telemetry=false \
 	--set upgrade.preflightChecks=false \
 	--set dbNamespace.enabled=false \
 	$(HELM_ARGS)
-	kubectl rollout status deployment/openeverest-server --namespace $(EVEREST_NAMESPACE) --timeout=10m
-	kubectl rollout status deployment/openeverest-controller --namespace $(EVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/openeverest-server --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
+	kubectl rollout status deployment/openeverest-controller --namespace $(OPENEVEREST_NAMESPACE) --timeout=10m
 	@for ns in $(DB_NAMESPACE_LIST); do \
 		kubectl create namespace "$$ns" --dry-run=client -o yaml | kubectl apply -f -; \
 	done
@@ -550,12 +550,12 @@ DEPLOY_ALL_DEPS += $(CLUSTER_PROVIDER)-upload-server-image deploy
 deploy-all: $(DEPLOY_ALL_DEPS) ## Helper to build Everest and its dependencies and deploy to the $(CLUSTER_PROVIDER) test cluster.
 
 .PHONY: undeploy
-undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from EVEREST_NAMESPACE.
+undeploy: ## Delete DB_NAMESPACES, then uninstall OpenEverest from OPENEVEREST_NAMESPACE.
 	@# The database namespaces go first, while the controller still runs to
 	@# release its in-use finalizers; the chart's pre-delete hook refuses otherwise.
 	$(if $(strip $(DB_NAMESPACE_LIST)),kubectl delete namespace $(DB_NAMESPACE_LIST) --ignore-not-found --wait)
-	$(HELM) uninstall $(EVEREST_RELEASE) --namespace $(EVEREST_NAMESPACE) --ignore-not-found --wait
-	kubectl delete namespace $(EVEREST_NAMESPACE) --ignore-not-found
+	$(HELM) uninstall $(OPENEVEREST_RELEASE) --namespace $(OPENEVEREST_NAMESPACE) --ignore-not-found --wait
+	kubectl delete namespace $(OPENEVEREST_NAMESPACE) --ignore-not-found
 
 .PHONY: add-shared-everest-namespace
 add-shared-everest-namespace: ## Add shared Everest namespace with all operators (usage: DB_NAMESPACES=everest make add-shared-everest-namespace).
@@ -603,7 +603,7 @@ kind-upload-pxc-provider-image:
 
 .PHONY: expose
 expose:
-	kubectl patch svc -n $(EVEREST_NAMESPACE) openeverest-server --type=merge \
+	kubectl patch svc -n $(OPENEVEREST_NAMESPACE) openeverest-server --type=merge \
 	-p '{"spec": {"type": "NodePort", "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": 8080, "nodePort": 30080}]}}'
 
 .PHONY: k3d-cluster-up
@@ -626,8 +626,8 @@ k3d-upload-server-image: ## Upload the Everest API server image to the testing k
 
 .PHONY: k3d-upload-controller-image
 k3d-upload-controller-image: ## Upload the Everest controller image to the testing k3d cluster.
-	$(info Uploading Everest controller image=$(EVEREST_CONTROLLER_IMG) to K3D testing cluster)
-	k3d image import -c everest-server-test $(EVEREST_CONTROLLER_IMG)
+	$(info Uploading Everest controller image=$(CONTROLLER_IMG) to K3D testing cluster)
+	k3d image import -c everest-server-test $(CONTROLLER_IMG)
 
 .PHONY: upload-controller-image
 upload-controller-image: $(CLUSTER_PROVIDER)-upload-controller-image ## Upload the controller image to the $(CLUSTER_PROVIDER) test cluster.
@@ -651,8 +651,8 @@ kind-upload-server-image: ## Upload the Everest API server image to the testing 
 
 .PHONY: kind-upload-controller-image
 kind-upload-controller-image: ## Upload the Everest controller image to the testing kind cluster.
-	$(info Uploading Everest controller image=$(EVEREST_CONTROLLER_IMG) to kind testing cluster)
-	kind load docker-image --name $(KIND_CLUSTER_NAME) $(EVEREST_CONTROLLER_IMG)
+	$(info Uploading Everest controller image=$(CONTROLLER_IMG) to kind testing cluster)
+	kind load docker-image --name $(KIND_CLUSTER_NAME) $(CONTROLLER_IMG)
 
 .PHONY: cert
 cert:                   ## Create dev TLS certificates.
@@ -780,7 +780,7 @@ uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified 
 
 .PHONY: deploy-controller
 deploy-controller: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
-	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
+	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" apply -f -
 
 .PHONY: undeploy-controller
@@ -795,7 +795,7 @@ build-installer: manifests kustomize ## Generate a consolidated YAML with CRDs a
 
 .PHONY: deploy-test-controller
 deploy-test-controller: manifests kustomize deploy-cert-manager
-	cd config/test && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
+	cd config/test && "$(KUSTOMIZE)" edit set image controller=${CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/crd | kubectl apply -f -
 	kubectl wait --for condition=established --timeout=30s crd backupstorageclasses.backup.openeverest.io
 	"$(KUSTOMIZE)" build config/test | kubectl apply -f -

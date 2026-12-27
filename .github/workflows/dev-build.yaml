@@ -22,8 +22,8 @@ jobs:
       packages: write
     env:
       IMAGE_PREFIX: 'ghcr.io/openeverest'
-      EVEREST_SERVER_DEV_IMAGE_NAME: 'openeverest-dev'
-      EVEREST_CTL_DEV_IMAGE_NAME: 'everestctl-dev'
+      SERVER_DEV_IMAGE_NAME: 'openeverest-dev'
+      CLI_DEV_IMAGE_NAME: 'everestctl-dev'
     steps:
       - name: Check out code into the Go module directory
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -35,7 +35,7 @@ jobs:
         run: |
           cd ui
           pnpm install
-          EVEREST_OUT_DIR=${GITHUB_WORKSPACE}/public/dist/ pnpm build
+          OPENEVEREST_OUT_DIR=${GITHUB_WORKSPACE}/public/dist/ pnpm build
 
       - name: Set up Go release
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -55,7 +55,7 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_SERVER_DEV_IMAGE_NAME }}
+          images: ${{ env.IMAGE_PREFIX }}/${{ env.SERVER_DEV_IMAGE_NAME }}
           tags: 0.0.0
 
       - name: Login to GitHub Container Registry
@@ -78,7 +78,7 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: everestctl_meta
         with:
-          images: ${{ env.IMAGE_PREFIX }}/${{ env.EVEREST_CTL_DEV_IMAGE_NAME }}
+          images: ${{ env.IMAGE_PREFIX }}/${{ env.CLI_DEV_IMAGE_NAME }}
           tags: 0.0.0
 
       - name: Build and Push everestctl dev image

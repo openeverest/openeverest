@@ -25,7 +25,7 @@ import {
 import { storageLocationAutocompleteEmptyValidationCheck } from '@e2e/utils/db-wizard';
 import { getBucketNamespacesMap } from '@e2e/constants';
 import { waitForInitializingState } from '@e2e/utils/table';
-const { EVEREST_BUCKETS_NAMESPACES_MAP } = process.env;
+const { OPENEVEREST_BUCKETS_NAMESPACES_MAP } = process.env;
 
 // TODO uncomment when PATCH method is implemented
 test.describe('Schedules List', async () => {
@@ -50,7 +50,9 @@ test.describe('Schedules List', async () => {
         enabled: true,
         schedules: [
           {
-            backupStorageName: JSON.parse(EVEREST_BUCKETS_NAMESPACES_MAP)[0][0],
+            backupStorageName: JSON.parse(
+              OPENEVEREST_BUCKETS_NAMESPACES_MAP
+            )[0][0],
             enabled: true,
             name: 'backup-1',
             schedule: '0 0 1 * *',

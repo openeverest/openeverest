@@ -55,7 +55,7 @@ export default defineConfig({
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('/')`. */
-    baseURL: process.env.EVEREST_URL || 'http://localhost:8080',
+    baseURL: process.env.OPENEVEREST_URL || 'http://localhost:8080',
     headless: true,
     extraHTTPHeaders: {
       'Content-Type': 'application/json',

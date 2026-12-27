@@ -97,13 +97,13 @@ Tilt installs the Helm chart in `charts/openeverest` of this repository. To
 install another copy of the chart, copy file dev/.env.example to dev/.env and
 set the following environment variable:
 ```sh
-EVEREST_CHART_DIR=<path to the chart directory>
+OPENEVEREST_CHART_DIR=<path to the chart directory>
 ```
 
 or set it manually in the terminal:
 
 ```sh
-export EVEREST_CHART_DIR=<path to the chart directory>
+export OPENEVEREST_CHART_DIR=<path to the chart directory>
 ```
 
 2. Set namespaces for the Everest components:
@@ -119,7 +119,7 @@ Copy file dev/config.yaml.example to dev/config.yaml and:
 
 3. (Optional) If you want to debug the Everest Server remotely, set the following environment variable in .env file or in the terminal:
 ```sh
-export EVEREST_DEBUG=true
+export OPENEVEREST_DEBUG=true
 ```
 In such a case you can setup your IDE to connect to port on your `localhost` and use debugging tools in your IDE.
 

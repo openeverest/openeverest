@@ -1,4 +1,4 @@
-EVEREST_OUT_DIR := ""
+OPENEVEREST_OUT_DIR := ""
 OPENAPI_BIN=./node_modules/.bin/openapi-typescript
 OPENAPI_SRC=../api/openapi
 OPENAPI_OUT=api
@@ -12,7 +12,7 @@ test:
 	pnpm test
 
 build:
-	EVEREST_OUT_DIR="$(EVEREST_OUT_DIR)" pnpm build
+	OPENEVEREST_OUT_DIR="$(OPENEVEREST_OUT_DIR)" pnpm build
 
 lint:
 	pnpm lint

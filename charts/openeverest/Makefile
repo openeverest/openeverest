@@ -3,7 +3,7 @@ GO ?= go
 
 # values to override
 IMAGE_PREFIX ?= ghcr.io/openeverest
-EVEREST_SERVER_IMAGE_NAME ?= openeverest
+SERVER_IMAGE_NAME ?= openeverest
 TELEMETRY ?= true
 VERSION ?= 2.0.0-dev.2
 CHART_VERSION ?= $(VERSION)
@@ -18,8 +18,8 @@ prepare-chart:
 		yq eval -i '.version = "${CHART_VERSION}"' $$chart; \
 		yq eval -i '.appVersion = "${VERSION}"' $$chart; \
 	done
-	yq eval -i '.server.image.repository = "$(IMAGE_PREFIX)/$(EVEREST_SERVER_IMAGE_NAME)"' values.yaml
-	yq eval -i '.upgrade.check.image.repository = "$(IMAGE_PREFIX)/$(EVEREST_SERVER_IMAGE_NAME)"' charts/everest-crds/values.yaml
+	yq eval -i '.server.image.repository = "$(IMAGE_PREFIX)/$(SERVER_IMAGE_NAME)"' values.yaml
+	yq eval -i '.upgrade.check.image.repository = "$(IMAGE_PREFIX)/$(SERVER_IMAGE_NAME)"' charts/everest-crds/values.yaml
 	yq eval -i '.telemetry.enabled = $(TELEMETRY)' values.yaml
 	yq eval -i '(.dependencies[] | select(.name == "everest-crds")).version = "${CHART_VERSION}"' Chart.yaml
 	$(MAKE) annotate-chart UPGRADE_CHECK=$(UPGRADE_CHECK)
@@ -63,7 +63,7 @@ release: release-crds
 release: prepare-chart
 
 .PHONY: release-dev
-release-dev: EVEREST_SERVER_IMAGE_NAME := openeverest-dev
+release-dev: SERVER_IMAGE_NAME := openeverest-dev
 release-dev: TELEMETRY=false
 release-dev: release-crds
 release-dev: prepare-chart
