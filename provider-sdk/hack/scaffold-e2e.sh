@@ -14,8 +14,10 @@
 # limitations under the License.
 
 # scaffold-e2e.sh scaffolds a provider with this checkout's provider-sdk,
-# points it at this checkout's OpenEverest modules, and generates, builds and
-# tests it, as a provider author would after `provider-sdk init`. A change to
+# points it at this checkout's OpenEverest modules, and generates, builds,
+# tests and lints it, as a provider author would after `provider-sdk init`.
+# make generate and make lint run the development tools of the scaffold's
+# tools/go.mod. A change to
 # core, provider-runtime or the scaffold that breaks a new provider fails here.
 #
 # Usage: provider-sdk/hack/scaffold-e2e.sh [dir]
@@ -57,3 +59,6 @@ echo "--- go build, vet and test"
 go build ./...
 go vet ./...
 go test ./...
+
+echo "--- make lint"
+make lint

@@ -290,9 +290,10 @@ func renderTemplate(name, content string, cfg *Config) (string, error) {
 
 // applyRenames handles special file renames during scaffolding.
 func applyRenames(path string) string {
-	// go.mod.tmpl -> go.mod (avoids Go treating the _template as a nested module).
-	if path == "go.mod.tmpl" {
-		return "go.mod"
+	// go.mod.tmpl -> go.mod, here and in tools/ (avoids Go treating the
+	// _template, which embed cannot cross, as a nested module).
+	if dir, ok := strings.CutSuffix(path, "go.mod.tmpl"); ok && (dir == "" || strings.HasSuffix(dir, "/")) {
+		return dir + "go.mod"
 	}
 	return path
 }

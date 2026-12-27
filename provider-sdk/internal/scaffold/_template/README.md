@@ -231,6 +231,9 @@ make dev-down
 `make help` lists every target. `make verify` fails when generated files are stale — run
 `make generate` and commit the result — or when the chart is not stamped with the OpenEverest
 the provider is built against, which `make generate` writes from the core `go.mod` requires.
+The development tools the Makefile runs (controller-gen, yq, golangci-lint) are pinned in
+[tools/go.mod](tools/go.mod), apart from the provider's own dependencies; `make tools-update`
+moves them to their latest releases.
 
 The provider contract (`Validate` / `Sync` / `Status` / `Cleanup`), RBAC markers, watches,
 code generation, and the backup/restore interfaces are documented once for all providers in
@@ -246,6 +249,7 @@ code generation, and the backup/restore interfaces are documented once for all p
 | `definition/` | Provider identity, component types, versions, topologies, backup classes, monitoring contract |
 | `charts/[[ .ProjectName ]]/` | Helm chart (`generated/` is produced by `make generate`) |
 | `config/rbac/role.yaml` | Generated `ClusterRole` — do not edit |
+| `tools/` | Development tools, run as `go tool -modfile=tools/go.mod <tool>` |
 | `test/integration/` | Chainsaw suites (see its `README.md`) |
 | `test/vars.sh` | Pinned operator and workload versions used by tests |
 | `examples/` | Example `Instance` resources |

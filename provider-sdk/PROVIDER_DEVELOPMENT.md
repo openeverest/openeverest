@@ -50,6 +50,7 @@ requires the previous one.
 
 **Reference**
 - [Provider SDK CLI](#provider-sdk-cli-reference)
+- [Migrating from provider-sdk v0 / OpenEverest v2.0.0-alpha.x](#migrating-from-provider-sdk-v0--openeverest-v200-alphax)
 
 ---
 
@@ -211,7 +212,10 @@ charts/<provider-name>/              # ← GENERATED (mostly)
   integration-test.yaml              # Reusable workflow called by ci.yaml
   build.yaml                         # Build the provider image (push to main + tags)
   release.yaml                       # Tag-driven release: OCI chart + GitHub release
-.github/dependabot.yml               # Operator version bumps (set the Go module in the TODO)
+.github/dependabot.yml               # Operator version bumps (set the Go module in the TODO), and the tools
+
+tools/                               # ← DEVELOPMENT TOOLS
+  go.mod, go.sum                     # controller-gen, yq, golangci-lint: `go tool -modfile=tools/go.mod <tool>`
 
 dev/                                 # ← LOCAL DEV (Tilt)
   Tiltfile                           # Provider dev workflow (installs core + builds provider)
@@ -2637,6 +2641,7 @@ After adding markers, run `make generate` to regenerate RBAC manifests.
 | `make test-integration` | Run chainsaw integration tests                             |
 | `make verify`           | Check generated files are up-to-date and the chart is stamped (CI) |
 | `make lint`             | Run golangci-lint                                          |
+| `make tools-update`     | Update the development tools of `tools/go.mod`             |
 | `make dev-up`           | Create a k3d cluster and start the Tilt dev environment    |
 | `make dev-down`         | Stop Tilt (keeps the cluster)                              |
 | `make dev-destroy`      | Stop Tilt and delete the k3d cluster                       |
@@ -2654,6 +2659,13 @@ This runs:
 3. `go generate` → `charts/.../generated/provider-spec.yaml` (from definition/), and
    the OpenEverest stamp in `Chart.yaml` (see
    [Compatibility with OpenEverest](#compatibility-with-openeverest))
+
+Nothing needs installing first. controller-gen, yq and golangci-lint are pinned in
+`tools/go.mod`, apart from the provider's dependencies, and the Makefile runs them as
+`go tool -modfile=tools/go.mod <tool>`: a tool that needs a newer `k8s.io` or
+`golang.org/x` module never raises the version the provider builds with. provider-sdk is
+the one tool of the main `go.mod`, run as `go tool provider-sdk`, so that it links the
+OpenEverest modules the provider is built against, whose contract version it stamps.
 
 ### Rendering the chart without a cluster
 
@@ -3535,6 +3547,94 @@ without a `make bump` commit (see [Cutting a Release](#cutting-a-release)).
 `--api-versions` adds API versions the cluster serves when the chart is
 rendered, as `generate`'s does (see
 [Rendering the chart without a cluster](#rendering-the-chart-without-a-cluster)).
+
+### `provider-sdk migrate`
+
+Move a provider or integration built against OpenEverest up to v2.0.0-alpha.2 and
+provider-sdk v0 onto the OpenEverest modules (see
+[Migrating](#migrating-from-provider-sdk-v0--openeverest-v200-alphax)).
+
+```bash
+go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version> migrate [--version <version>] [--tidy] [--dir .]
+```
+
+---
+
+## Migrating from provider-sdk v0 / OpenEverest v2.0.0-alpha.x
+
+Up to v2.0.0-alpha.2, a provider required one module for everything,
+`github.com/openeverest/openeverest/v2`, and ran provider-sdk from
+`github.com/openeverest/provider-sdk` (v0). OpenEverest then split its repository into
+modules, released together at the same version:
+
+| Was (`github.com/openeverest/openeverest/v2/...`) | Is now |
+|---|---|
+| `api/<group>/v1alpha1` | `github.com/openeverest/openeverest/api/v2/<group>/v1alpha1` |
+| `contract/...` | `github.com/openeverest/openeverest/api/v2/contract/...` |
+| `config/crd/bases` (package `bases`) | `github.com/openeverest/openeverest/api/v2/crds` (package `crds`) |
+| `provider-runtime/...` | `github.com/openeverest/openeverest/provider-runtime/v2/...` |
+| `backupstorageclasses/...` | `github.com/openeverest/openeverest/backupstorageclasses/v2/...` |
+| `client` | `github.com/openeverest/openeverest/client/v2` |
+| `pkg/common.OpenEverestDefinitionLabel`, `BackupImportNameLabel` | `contract.DefinitionLabel`, `contract.BackupImportNameLabel` |
+| `pkg/...`, `commands/...` | internal to core: copy what you use |
+| tool `github.com/openeverest/provider-sdk` | tool `github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk` |
+| tool `.../v2/pkg/classgen/cmd/classgen` | tool `github.com/openeverest/openeverest/provider-sdk/v2/cmd/classgen` |
+
+provider-runtime also dropped two helpers: `(*controller.Context).BackupStorageS3` and
+`controller.NewS3Client`. A provider reads a storage with `c.BackupStorageSettings(bs)` (or
+`controller.ReadBackupStorage` outside a reconcile), decodes it with `s3.DecodeStorage` of
+`backupstorageclasses/v2/s3`, and builds an S3 client with `client.New` of
+`backupstorageclasses/v2/s3/client` and `controller.BackupStorageTLSConfig`.
+
+`provider-sdk migrate` does all of this. Run it at the root of the module, with the
+provider-sdk of the release to move to:
+
+```bash
+go run github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk@<version> migrate
+go mod tidy
+go build ./... && go test ./...
+make generate   # restamps the chart with the contract version of the new core
+```
+
+It:
+
+- rewrites the imports of every Go file of the module (not `vendor/`, `testdata/`, or
+  directories starting with `_` or `.`; a nested module is migrated on its own), keeping the
+  name the code uses when the package name changed (`bases`);
+- rewrites the two labels of `pkg/common` to the contract package;
+- rewrites `c.BackupStorageS3(bs)` to `openeverestcompat.BackupStorageS3(c, bs)` and
+  `controller.NewS3Client(...)` to `openeverestcompat.NewS3Client(...)`, and writes those two
+  functions into `internal/openeverestcompat/`, on top of the APIs above. The package is
+  yours: inline it when you like;
+- rewrites `//go:generate` directives that run the old commands;
+- updates `go.mod`: drops the old modules, requires the new modules the code uses at
+  `--version` (by default, the version the provider-sdk binary is released with; a local build
+  needs the flag), never lowering one, rewrites the `tool` directives, and turns a `replace`
+  of core by a checkout into a `replace` of each new module by its directory;
+- records the migration in `.provider-sdk.yaml`, so a second run reports nothing to do.
+
+It does not run `go mod tidy` unless you pass `--tidy`, and then only when nothing is left to
+fix by hand: with an import of a core package left, tidy would require
+`github.com/openeverest/openeverest/v2` again. What it cannot migrate it reports with the
+file and line and the error the build gives, for example
+`no required module provides package github.com/openeverest/openeverest/v2/pkg/kubernetes`.
+It also lists the strings of Go files, and the lines of Makefiles, scripts and workflows,
+that still name the old modules, such as a `go list -m` of core to read the CRDs from
+`config/crd/bases`: read them from `crds` of the api module, or embed `crds.CRDs`.
+
+A dependency that still requires `github.com/openeverest/openeverest/v2` blocks the
+migration: the build links its API types beside those of the api module. Where the two meet,
+the compiler reports `cannot use x (variable of type *".../api/v2/core/v1alpha1".Instance) as
+*".../v2/api/core/v1alpha1".Instance value`; where both register in one scheme, the provider
+panics at startup with `Double registration of different types for
+core.openeverest.io/v1alpha1, Kind=Instance`. `migrate` lists such dependencies from
+`go mod graph`. Bump each to a release built on the new modules, or migrate it first.
+
+A scaffold now also keeps its development tools in `tools/go.mod`
+(see [Code Generation](#code-generation)). `migrate` leaves the tools of an existing
+`go.mod` other than provider-sdk and classgen as they are; to move them, copy `tools/` and the
+Makefile's `TOOL` variables from a fresh `provider-sdk init`, then `go get -tool <tool>@none`
+in the main module.
 
 ---
 
