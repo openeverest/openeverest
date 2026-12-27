@@ -111,39 +111,52 @@ func TestExtractUsername(t *testing.T) {
 	}
 	tcases := []tcase{
 		{
-			name:          "oidc user",
-			token:         jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "some_user@email.com", "iss": "external_issuer"}),
-			error:         nil,
-			username:      "some_user@email.com",
-			isBuiltInUser: false,
-		},
-		{
 			name:          "built-in user",
-			token:         jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "admin:login", "iss": "everest"}),
-			error:         nil,
+			token:         typedToken(KindSession, jwt.MapClaims{"sub": "admin:login"}),
 			username:      "admin",
 			isBuiltInUser: true,
 		},
 		{
 			name:          "everest-signed sso session",
-			token:         jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "oidc-subject-uuid", "iss": "everest", "oidc_issuer": "https://idp.example.com"}),
-			error:         nil,
+			token:         typedToken(KindSSO, jwt.MapClaims{"sub": "oidc-subject-uuid", "oidc_issuer": "https://idp.example.com"}),
 			username:      "oidc-subject-uuid",
 			isBuiltInUser: false,
 		},
 		{
-			name:          "no sub in token",
-			token:         jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{}),
-			error:         errExtractSub,
-			username:      "",
+			name:          "delegated token of a built-in user",
+			token:         typedToken(KindDelegated, jwt.MapClaims{"sub": "admin:login", PrincipalTypeClaim: PrincipalTypeDelegated}),
+			username:      "admin",
+			isBuiltInUser: true,
+		},
+		{
+			name:          "delegated token of an sso user",
+			token:         typedToken(KindDelegated, jwt.MapClaims{"sub": "oidc:subject", "oidc_issuer": "https://idp.example.com", PrincipalTypeClaim: PrincipalTypeDelegated}),
+			username:      "oidc:subject",
 			isBuiltInUser: false,
 		},
 		{
-			name:          "no iss in token",
-			token:         jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "smth"}),
-			error:         errExtractIss,
-			username:      "",
+			name:          "plugin workload",
+			token:         typedToken(KindWorkload, jwt.MapClaims{"sub": "plugin:main/audit", PrincipalTypeClaim: PrincipalTypePlugin}),
+			username:      "plugin:main/audit",
 			isBuiltInUser: false,
+		},
+		{
+			// The kind decides, not the claims: a session naming an OIDC
+			// issuer is still a built-in user's.
+			name:          "session token with an oidc_issuer claim",
+			token:         typedToken(KindSession, jwt.MapClaims{"sub": "admin:login", "oidc_issuer": "https://idp.example.com"}),
+			username:      "admin",
+			isBuiltInUser: true,
+		},
+		{
+			name:  "no sub in token",
+			token: typedToken(KindSession, jwt.MapClaims{}),
+			error: errExtractSub,
+		},
+		{
+			name:  "no typ in token",
+			token: jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "admin:login", "iss": SessionManagerClaimsIssuer}),
+			error: ErrUnexpectedKind,
 		},
 	}
 
@@ -151,9 +164,13 @@ func TestExtractUsername(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			username, isBuiltInUser, err := extractUsername(tc.token)
-			assert.Equal(t, username, tc.username)
-			assert.Equal(t, isBuiltInUser, tc.isBuiltInUser)
-			assert.Equal(t, tc.error, err)
+			if tc.error != nil {
+				require.ErrorIs(t, err, tc.error)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.username, username)
+			assert.Equal(t, tc.isBuiltInUser, isBuiltInUser)
 		})
 	}
 }
@@ -181,14 +198,16 @@ func TestCreateSSO(t *testing.T) {
 	keyFunc := func(_ *jwt.Token) (any, error) {
 		return key.Public(), nil
 	}
-	parsed, err := jwt.Parse(tokenStr, keyFunc, jwt.WithValidMethods([]string{"RS256"}))
+	parsed, err := Parse(tokenStr, keyFunc, KindSSO)
 	require.NoError(t, err)
 	require.True(t, parsed.Valid)
+	assert.Equal(t, string(KindSSO), parsed.Header["typ"])
 
 	claims, ok := parsed.Claims.(jwt.MapClaims)
 	require.True(t, ok)
 	assert.Equal(t, subject, claims["sub"])
 	assert.Equal(t, SessionManagerClaimsIssuer, claims["iss"])
+	assert.Equal(t, []any{APIAudience}, claims["aud"])
 	assert.Equal(t, id, claims["jti"])
 	assert.Equal(t, issuer, claims["oidc_issuer"])
 	assert.Equal(t, identity.Email, claims["email"])
@@ -301,7 +320,7 @@ func TestIsBlocked(t *testing.T) {
 			name:      "token issue date is older than password last edit date",
 			isBlocked: true,
 			error:     nil,
-			token: jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			token: typedToken(KindSession, jwt.MapClaims{
 				"iat": float64(1747058324), // token creation time is 1 second earlier than the password timestamp
 				"sub": "test:login",
 				"iss": SessionManagerClaimsIssuer,
@@ -319,7 +338,7 @@ func TestIsBlocked(t *testing.T) {
 			name:      "token issue date is younger than password last edit date",
 			isBlocked: false,
 			error:     nil,
-			token: jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			token: typedToken(KindSession, jwt.MapClaims{
 				"iat": float64(1747058326), // token creation time is 1 second later than the password timestamp
 				"sub": "test:login",
 				"iss": SessionManagerClaimsIssuer,
@@ -334,7 +353,7 @@ func TestIsBlocked(t *testing.T) {
 			name:      "default admin user without the passwordMtime set",
 			isBlocked: false,
 			error:     nil,
-			token: jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			token: typedToken(KindSession, jwt.MapClaims{
 				"iat": float64(1847058325),
 				"sub": "admin:login",
 				"iss": SessionManagerClaimsIssuer,
@@ -346,7 +365,7 @@ func TestIsBlocked(t *testing.T) {
 		},
 		{
 			name: "account not found - block the request",
-			token: jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			token: typedToken(KindSession, jwt.MapClaims{
 				"iat": float64(1847058325),
 				"sub": "unknown_account:login",
 				"iss": SessionManagerClaimsIssuer,
@@ -362,7 +381,7 @@ func TestIsBlocked(t *testing.T) {
 		{
 			// other error cases are covered by unit tests for specific functions
 			name: "error parse passwordMtime",
-			token: jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			token: typedToken(KindSession, jwt.MapClaims{
 				"iat": float64(1847058325),
 				"sub": "test:login",
 				"iss": SessionManagerClaimsIssuer,
@@ -413,7 +432,7 @@ func TestIsBlocked_DelegatedParent(t *testing.T) {
 			claims[ParentJTIClaim] = "session-jti"
 			claims[ParentExpClaim] = parentExp
 		}
-		return &jwt.Token{Claims: claims}
+		return typedToken(KindDelegated, claims)
 	}
 	users := `admin:
   enabled: true
@@ -454,15 +473,15 @@ func TestIsBlocked_DelegatedParent(t *testing.T) {
 func TestIsBlocked_PluginWorkload(t *testing.T) {
 	t.Parallel()
 
-	workload := func(principalType string) *jwt.Token {
-		return &jwt.Token{Claims: jwt.MapClaims{
+	workload := func(kind TokenKind) *jwt.Token {
+		return typedToken(kind, jwt.MapClaims{
 			"iat":              float64(1847058000),
 			"exp":              float64(1847058325),
 			"jti":              "workload-jti",
 			"sub":              "plugin:main/audit",
 			"iss":              SessionManagerClaimsIssuer,
-			PrincipalTypeClaim: principalType,
-		}}
+			PrincipalTypeClaim: PrincipalTypePlugin,
+		})
 	}
 	testCases := []struct {
 		name    string
@@ -470,9 +489,9 @@ func TestIsBlocked_PluginWorkload(t *testing.T) {
 		revoked bool
 		want    bool
 	}{
-		{name: "workload token", token: workload(PrincipalTypePlugin), want: false},
-		{name: "revoked workload token", token: workload(PrincipalTypePlugin), revoked: true, want: true},
-		{name: "same subject without the type is an unknown account", token: workload(""), want: true},
+		{name: "workload token", token: workload(KindWorkload), want: false},
+		{name: "revoked workload token", token: workload(KindWorkload), revoked: true, want: true},
+		{name: "same claims in a session token are an unknown account", token: workload(KindSession), want: true},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -579,7 +598,9 @@ func TestParseAccessToken(t *testing.T) {
 	keyFunc := (&Manager{signingKey: key}).KeyFunc()
 	sign := func(t *testing.T, claims jwt.MapClaims) string {
 		t.Helper()
-		raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+		claims["iss"] = SessionManagerClaimsIssuer
+		claims["aud"] = APIAudience
+		raw, err := Sign(key, KindSession, claims)
 		require.NoError(t, err)
 		return raw
 	}
@@ -617,8 +638,10 @@ func TestParseAccessToken(t *testing.T) {
 			name: "token signed with another method",
 			raw: func(t *testing.T) string {
 				t.Helper()
-				claims := jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix()}
-				raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+				claims := jwt.MapClaims{"sub": "alice", "exp": now.Add(time.Minute).Unix(), "iss": SessionManagerClaimsIssuer, "aud": APIAudience}
+				token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+				token.Header["typ"] = string(KindSession)
+				raw, err := token.SignedString([]byte("secret"))
 				require.NoError(t, err)
 				return raw
 			},

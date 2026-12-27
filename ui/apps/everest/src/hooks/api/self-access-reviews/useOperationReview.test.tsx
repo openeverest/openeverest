@@ -75,7 +75,7 @@ const answerReview = (body: unknown) => {
 };
 
 const jwt = `${btoa(JSON.stringify({ alg: 'none' }))}.${btoa(
-  JSON.stringify({ iss: 'everest', sub: 'alice' })
+  JSON.stringify({ iss: 'openeverest', sub: 'alice' })
 )}.signature`;
 
 const request: OperationReviewRequest = {

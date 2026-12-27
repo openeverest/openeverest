@@ -43,7 +43,7 @@ const (
 
 	// refreshTokenCookieName is the cookie that carries the refresh token when
 	// the client requests cookie delivery.
-	refreshTokenCookieName = "everest_refresh_token"
+	refreshTokenCookieName = "openeverest_refresh_token" //nolint:gosec // a cookie name, not a credential
 	// refreshTokenCookiePath restricts the cookie to the auth endpoints.
 	refreshTokenCookiePath = "/v1/auth"
 

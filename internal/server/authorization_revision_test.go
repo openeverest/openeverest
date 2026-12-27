@@ -144,7 +144,7 @@ func (s *revisionServer) userToken(t *testing.T, jti string) string {
 // alice, of the session with the ID jti.
 func (s *revisionServer) delegatedToken(t *testing.T, jti string) string {
 	t.Helper()
-	raw, err := s.f.tokens.MintDelegated(sessionClaims(jwt.MapClaims{"jti": jti}), plugintoken.PluginRef{
+	raw, err := s.f.tokens.MintDelegated(userToken(t, s.f, sessionClaims(jwt.MapClaims{"jti": jti})), plugintoken.PluginRef{
 		Cluster: common.LocalClusterName,
 		Name:    "sql-explorer",
 		UID:     "sql-explorer-uid",

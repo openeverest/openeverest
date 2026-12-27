@@ -102,12 +102,12 @@ func fakeJWT(next echo.HandlerFunc) echo.HandlerFunc {
 		if !ok || sub == "" {
 			return echo.NewHTTPError(http.StatusUnauthorized, "missing or malformed jwt")
 		}
-		token := &jwt.Token{Claims: jwt.MapClaims{
+		token := verifiedToken(jwt.MapClaims{
 			"sub": sub,
 			"iss": "test",
 			"jti": sub + "-session",
 			"exp": float64(time.Now().Add(time.Hour).Unix()),
-		}}
+		})
 		ctx := context.WithValue(c.Request().Context(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 		c.SetRequest(c.Request().WithContext(ctx))
 		return next(c)

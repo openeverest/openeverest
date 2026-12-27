@@ -296,21 +296,25 @@ func GetUser(ctx context.Context) (User, error) {
 		return User{}, errors.Join(err, errors.New("failed to get issuer from claims"))
 	}
 
-	// Built-in tokens carry sub="<user>:<capability>". SSO tokens carry the raw OIDC subject,
-	// which may itself contain colons and must not be truncated into another identity.
-	if issuer == session.SessionManagerClaimsIssuer {
-		if _, isSSO := claims[session.OIDCIssuerClaim].(string); !isSSO {
-			subject = strings.Split(subject, ":")[0]
-		}
+	// The token's kind says whose identity it carries. A password session
+	// carries sub="<user>:<capability>"; an SSO session carries the raw OIDC
+	// subject, which may itself contain colons and must not be truncated into
+	// another identity, and names the OIDC provider that vouches for it. A
+	// delegated token carries the identity of the session it was minted from.
+	tokenKind, err := session.KindOf(token)
+	if err != nil {
+		return User{}, err
 	}
-
-	kind, err := plugintoken.PrincipalType(claims)
+	kind, err := plugintoken.PrincipalTypeOf(token)
 	if err != nil {
 		return User{}, err
 	}
 	user := User{Subject: subject, Kind: PrincipalUser, Issuer: issuer}
-	if oidcIssuer, isSSO := claims[session.OIDCIssuerClaim].(string); isSSO && issuer == session.SessionManagerClaimsIssuer {
+	oidcIssuer, delegatedFromSSO := claims[session.OIDCIssuerClaim].(string)
+	if tokenKind == session.KindSSO || (tokenKind == session.KindDelegated && delegatedFromSSO) {
 		user.Issuer = oidcIssuer
+	} else {
+		user.Subject = strings.Split(subject, ":")[0]
 	}
 	switch kind {
 	case "":

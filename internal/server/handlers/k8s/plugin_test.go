@@ -61,7 +61,12 @@ func TestGetPluginContext_Groups(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			tc.claims["iss"] = session.SessionManagerClaimsIssuer
-			ctx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: tc.claims}) //nolint:staticcheck // the JWT middleware stores the token under this key
+			kind := session.KindSession
+			if tc.delegation != nil {
+				kind = session.KindDelegated
+			}
+			token := &jwt.Token{Header: map[string]any{"typ": string(kind)}, Claims: tc.claims}
+			ctx := context.WithValue(context.Background(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 			if tc.delegation != nil {
 				ctx = rbac.WithDelegation(ctx, *tc.delegation)
 			}

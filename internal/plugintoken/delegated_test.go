@@ -51,15 +51,41 @@ func sessionClaims(extra jwt.MapClaims) jwt.MapClaims {
 	return claims
 }
 
+// userToken returns a verified session token with claims: an SSO session
+// when they name an OIDC issuer, and a password session otherwise.
+func userToken(claims jwt.MapClaims) *jwt.Token {
+	kind := session.KindSession
+	if _, ok := claims[session.OIDCIssuerClaim]; ok {
+		kind = session.KindSSO
+	}
+	return typedToken(kind, claims)
+}
+
+func typedToken(kind session.TokenKind, claims jwt.MapClaims) *jwt.Token {
+	return &jwt.Token{Header: map[string]any{"alg": "RS256", "typ": string(kind)}, Claims: claims}
+}
+
+// parse verifies raw as an API token and returns its claims.
 func parse(t *testing.T, s *Service, raw string) jwt.MapClaims {
 	t.Helper()
-	claims := jwt.MapClaims{}
-	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) {
+	token, err := session.ParseAccessToken(raw, func(*jwt.Token) (any, error) {
 		return s.signingKey.Public(), nil
-	},
-		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
-	)
+	})
 	require.NoError(t, err)
+	claims, ok := token.Claims.(jwt.MapClaims)
+	require.True(t, ok)
+	return claims
+}
+
+// parseKind verifies raw as a token of kind only, and returns its claims.
+func parseKind(t *testing.T, s *Service, raw string, kind session.TokenKind) jwt.MapClaims {
+	t.Helper()
+	token, err := session.Parse(raw, func(*jwt.Token) (any, error) {
+		return s.signingKey.Public(), nil
+	}, kind)
+	require.NoError(t, err)
+	claims, ok := token.Claims.(jwt.MapClaims)
+	require.True(t, ok)
 	return claims
 }
 
@@ -74,14 +100,14 @@ func TestMintDelegated_Claims(t *testing.T) {
 		"refresh_token_hash": "must-not-be-copied",
 	})
 
-	raw, err := s.MintDelegated(user, testPluginRef())
+	raw, err := s.MintDelegated(userToken(user), testPluginRef())
 	require.NoError(t, err)
-	claims := parse(t, s, raw)
+	claims := parseKind(t, s, raw, session.KindDelegated)
 
 	assert.Equal(t, session.SessionManagerClaimsIssuer, claims["iss"])
 	aud, err := claims.GetAudience()
 	require.NoError(t, err)
-	assert.Equal(t, jwt.ClaimStrings{DelegatedAudience}, aud)
+	assert.Equal(t, jwt.ClaimStrings{session.APIAudience}, aud)
 	assert.Equal(t, "alice@example.com", claims["sub"])
 	assert.Equal(t, "https://idp.example.com", claims["oidc_issuer"])
 	assert.Equal(t, "alice@example.com", claims["email"])
@@ -103,7 +129,7 @@ func TestMintDelegated_GroupsAreSealed(t *testing.T) {
 	s := newTestService(t)
 	user := sessionClaims(jwt.MapClaims{"groups": []any{"dba-secret-team"}})
 
-	raw, err := s.MintDelegated(user, testPluginRef())
+	raw, err := s.MintDelegated(userToken(user), testPluginRef())
 	require.NoError(t, err)
 	claims := parse(t, s, raw)
 
@@ -124,7 +150,7 @@ func TestMintDelegated_NoGroups(t *testing.T) {
 	t.Parallel()
 	s := newTestService(t)
 
-	raw, err := s.MintDelegated(sessionClaims(jwt.MapClaims{"sub": "admin:login"}), testPluginRef())
+	raw, err := s.MintDelegated(userToken(sessionClaims(jwt.MapClaims{"sub": "admin:login"})), testPluginRef())
 	require.NoError(t, err)
 	claims := parse(t, s, raw)
 
@@ -151,7 +177,7 @@ func TestMintDelegated_Expiry(t *testing.T) {
 			t.Parallel()
 			user := sessionClaims(jwt.MapClaims{"exp": float64(time.Now().Add(tc.userExp).Unix())})
 
-			raw, err := s.MintDelegated(user, testPluginRef())
+			raw, err := s.MintDelegated(userToken(user), testPluginRef())
 			require.NoError(t, err)
 			exp, err := parse(t, s, raw).GetExpirationTime()
 			require.NoError(t, err)
@@ -166,19 +192,22 @@ func TestMintDelegated_RejectsInvalidInput(t *testing.T) {
 	s := newTestService(t)
 	testCases := []struct {
 		desc   string
-		claims jwt.MapClaims
+		token  *jwt.Token
 		plugin PluginRef
 	}{
-		{desc: "no subject", claims: sessionClaims(jwt.MapClaims{"sub": ""}), plugin: testPluginRef()},
-		{desc: "no parent ID", claims: sessionClaims(jwt.MapClaims{"jti": ""}), plugin: testPluginRef()},
-		{desc: "no parent expiry", claims: jwt.MapClaims{"sub": "alice", "jti": "session-jti"}, plugin: testPluginRef()},
-		{desc: "no plugin UID", claims: sessionClaims(nil), plugin: PluginRef{Cluster: "main", Name: "sql-explorer"}},
-		{desc: "already delegated", claims: sessionClaims(jwt.MapClaims{PrincipalTypeClaim: PrincipalTypeDelegated}), plugin: testPluginRef()},
+		{desc: "no subject", token: userToken(sessionClaims(jwt.MapClaims{"sub": ""})), plugin: testPluginRef()},
+		{desc: "no parent ID", token: userToken(sessionClaims(jwt.MapClaims{"jti": ""})), plugin: testPluginRef()},
+		{desc: "no parent expiry", token: userToken(jwt.MapClaims{"sub": "alice", "jti": "session-jti"}), plugin: testPluginRef()},
+		{desc: "no plugin UID", token: userToken(sessionClaims(nil)), plugin: PluginRef{Cluster: "main", Name: "sql-explorer"}},
+		{desc: "already delegated", token: userToken(sessionClaims(jwt.MapClaims{PrincipalTypeClaim: PrincipalTypeDelegated})), plugin: testPluginRef()},
+		{desc: "a delegated token", token: typedToken(session.KindDelegated, sessionClaims(nil)), plugin: testPluginRef()},
+		{desc: "a workload token", token: typedToken(session.KindWorkload, sessionClaims(nil)), plugin: testPluginRef()},
+		{desc: "an untyped token", token: &jwt.Token{Header: map[string]any{"typ": "JWT"}, Claims: sessionClaims(nil)}, plugin: testPluginRef()},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			_, err := s.MintDelegated(tc.claims, tc.plugin)
+			_, err := s.MintDelegated(tc.token, tc.plugin)
 			require.Error(t, err)
 		})
 	}
@@ -218,6 +247,42 @@ func TestPrincipalType(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 			got, err := PrincipalType(tc.claims)
+			if tc.wantErr {
+				require.ErrorIs(t, err, ErrInvalidPrincipal)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestPrincipalTypeOf(t *testing.T) {
+	t.Parallel()
+	delegated := jwt.MapClaims{
+		"sub":              "alice",
+		PrincipalTypeClaim: PrincipalTypeDelegated,
+		ActClaim:           map[string]any{"sub": "plugin:main/audit", PluginUIDClaim: "uid"},
+	}
+	testCases := []struct {
+		desc    string
+		token   *jwt.Token
+		want    string
+		wantErr bool
+	}{
+		{desc: "password session", token: typedToken(session.KindSession, jwt.MapClaims{"sub": "alice"})},
+		{desc: "sso session", token: typedToken(session.KindSSO, jwt.MapClaims{"sub": "alice", session.OIDCIssuerClaim: "https://idp.example.com"})},
+		{desc: "delegated token", token: typedToken(session.KindDelegated, delegated), want: PrincipalTypeDelegated},
+		{desc: "workload token", token: typedToken(session.KindWorkload, testWorkloadClaims(nil)), want: PrincipalTypePlugin},
+		{desc: "delegated claims in a session token", token: typedToken(session.KindSession, delegated), wantErr: true},
+		{desc: "workload claims in a delegated token", token: typedToken(session.KindDelegated, testWorkloadClaims(nil)), wantErr: true},
+		{desc: "user claims in a workload token", token: typedToken(session.KindWorkload, jwt.MapClaims{"sub": "alice"}), wantErr: true},
+		{desc: "untyped delegated claims", token: &jwt.Token{Header: map[string]any{}, Claims: delegated}, wantErr: true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			t.Parallel()
+			got, err := PrincipalTypeOf(tc.token)
 			if tc.wantErr {
 				require.ErrorIs(t, err, ErrInvalidPrincipal)
 				return

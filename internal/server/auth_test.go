@@ -35,6 +35,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/internal/oidc"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func newTestEchoContext(t *testing.T, cookies ...*http.Cookie) echo.Context {
@@ -102,7 +103,7 @@ func TestNewRefreshTokenCookie(t *testing.T) {
 		t.Parallel()
 		ctx := newTestEchoContext(t)
 		cookie := e.newRefreshTokenCookie(ctx, "openeverest_rt_abc", 3600)
-		assert.Equal(t, refreshTokenCookieName, cookie.Name)
+		assert.Equal(t, "openeverest_refresh_token", cookie.Name)
 		assert.Equal(t, "openeverest_rt_abc", cookie.Value)
 		assert.Equal(t, refreshTokenCookiePath, cookie.Path)
 		assert.Equal(t, 3600, cookie.MaxAge)
@@ -260,7 +261,7 @@ func TestEverestJWTKeyFuncRejectsForeignIssuers(t *testing.T) {
 	}
 }
 
-func TestJWTMiddlewareRequiresExpiry(t *testing.T) {
+func TestJWTMiddlewareVerifiesTokens(t *testing.T) {
 	t.Parallel()
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -272,26 +273,73 @@ func TestJWTMiddlewareRequiresExpiry(t *testing.T) {
 	})
 	handler := mw(func(c echo.Context) error { return c.NoContent(http.StatusOK) })
 
+	exp := time.Now().Add(time.Minute).Unix()
+	apiClaims := func(extra jwt.MapClaims) jwt.MapClaims {
+		claims := jwt.MapClaims{"sub": "alice", "iss": session.SessionManagerClaimsIssuer, "aud": session.APIAudience, "exp": exp}
+		for k, v := range extra {
+			if v == nil {
+				delete(claims, k)
+				continue
+			}
+			claims[k] = v
+		}
+		return claims
+	}
 	tests := []struct {
 		name   string
+		typ    any
 		claims jwt.MapClaims
 		want   int
 	}{
 		{
 			name:   "expiring token",
-			claims: jwt.MapClaims{"sub": "alice", "exp": time.Now().Add(time.Minute).Unix()},
+			typ:    session.KindSession,
+			claims: apiClaims(nil),
 			want:   http.StatusOK,
 		},
 		{
 			name:   "token without exp",
-			claims: jwt.MapClaims{"sub": "alice"},
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"exp": nil}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "token of the old issuer",
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"iss": "everest"}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "token without an audience",
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"aud": nil}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "token for another audience",
+			typ:    session.KindSession,
+			claims: apiClaims(jwt.MapClaims{"aud": "sql-explorer"}),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "untyped token",
+			typ:    "JWT",
+			claims: apiClaims(nil),
+			want:   http.StatusUnauthorized,
+		},
+		{
+			name:   "sso token without its oidc issuer",
+			typ:    session.KindSSO,
+			claims: apiClaims(nil),
 			want:   http.StatusUnauthorized,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, tt.claims).SignedString(key)
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, tt.claims)
+			token.Header["typ"] = tt.typ
+			raw, err := token.SignedString(key)
 			require.NoError(t, err)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/version", nil)
 			req.Header.Set("Authorization", "Bearer "+raw)

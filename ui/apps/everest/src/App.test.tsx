@@ -28,7 +28,7 @@ const APP_TIMEOUT = { timeout: 10_000 };
 const OIDC_USER_KEY = 'oidc.user:https://idp.example:everest-client';
 
 const { everestToken } = vi.hoisted(() => {
-  const claims = { iss: 'everest', sub: 'sso-user', exp: 9999999999 };
+  const claims = { iss: 'openeverest', sub: 'sso-user', exp: 9999999999 };
   return { everestToken: `e30.${btoa(JSON.stringify(claims))}.signature` };
 });
 

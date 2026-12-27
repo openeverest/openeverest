@@ -29,6 +29,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/events"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 // TestK8s_PatchInstance pins the merge semantics. The fake client does no
@@ -88,7 +89,8 @@ func TestK8s_PatchInstance(t *testing.T) {
 		t.Parallel()
 
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
-			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
+			Header: map[string]any{"typ": string(session.KindSession)},
+			Claims: jwt.MapClaims{"sub": "bob", "iss": session.SessionManagerClaimsIssuer},
 		})
 		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
 			[]byte(`{"spec":{"version":"8.1"}}`),
@@ -114,7 +116,8 @@ func TestK8s_PatchInstance(t *testing.T) {
 		t.Parallel()
 
 		userCtx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{ //nolint:staticcheck
-			Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
+			Header: map[string]any{"typ": string(session.KindSession)},
+			Claims: jwt.MapClaims{"sub": "bob", "iss": session.SessionManagerClaimsIssuer},
 		})
 		result, err := newHandler().PatchInstance(userCtx, ServedClusterName, "ns1", "db1",
 			[]byte(`{"metadata":{"annotations":{"team.example.com/owner":null}}}`),

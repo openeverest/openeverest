@@ -39,6 +39,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/events"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 func TestK8s_MonitoringDestinationWrites(t *testing.T) {
@@ -100,7 +101,8 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		}
 	}
 	bob := context.WithValue(context.Background(), pkgcommon.UserCtxKey, &jwt.Token{ //nolint:staticcheck
-		Claims: jwt.MapClaims{"sub": "bob", "iss": "everest"},
+		Header: map[string]any{"typ": string(session.KindSession)},
+		Claims: jwt.MapClaims{"sub": "bob", "iss": session.SessionManagerClaimsIssuer},
 	})
 
 	t.Run("create keeps only what a client may author, in the path namespace", func(t *testing.T) {

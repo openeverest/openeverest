@@ -31,6 +31,7 @@ import (
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
 	"github.com/openeverest/openeverest/v2/internal/plugintoken"
 	"github.com/openeverest/openeverest/v2/internal/rbac"
+	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
 // delegatedUserHeader carries the delegated user token the plugin proxy mints
@@ -61,7 +62,7 @@ func delegatedTokenMiddleware(l *zap.SugaredLogger, tokens *plugintoken.Service,
 			if !ok {
 				return next(c)
 			}
-			kind, err := plugintoken.PrincipalType(claims)
+			kind, err := plugintoken.PrincipalTypeOf(token)
 			if err != nil {
 				l.Infow("token principal rejected", "reason", err, "path", c.Request().URL.Path)
 				return errInvalidDelegatedToken
@@ -148,7 +149,7 @@ func admitDelegatedToken(ctx context.Context, tokens *plugintoken.Service, kc ku
 	if !isDelegated {
 		return rbac.Delegation{}, fmt.Errorf("%w: invalid actor", errDelegatedTokenRejected)
 	}
-	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, plugintoken.DelegatedAudience) {
+	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, session.APIAudience) {
 		return rbac.Delegation{}, fmt.Errorf("%w: not issued for the API", errDelegatedTokenRejected)
 	}
 	if actor.Cluster != common.LocalClusterName {
@@ -197,7 +198,7 @@ func admitWorkloadToken(ctx context.Context, kc kubernetes.KubernetesConnector, 
 	if !ok {
 		return rbac.Workload{}, rejectWorkloadToken("invalid plugin principal")
 	}
-	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, plugintoken.DelegatedAudience) {
+	if aud, err := claims.GetAudience(); err != nil || !slices.Contains(aud, session.APIAudience) {
 		return rbac.Workload{}, rejectWorkloadToken("not issued for the API")
 	}
 	if ref.Cluster != common.LocalClusterName {

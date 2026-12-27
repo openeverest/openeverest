@@ -75,7 +75,7 @@ const login = async (
 
   const cookies = (await page.context().storageState()).cookies;
   expect(
-    cookies.find((cookie) => cookie.name === 'everest_refresh_token')
+    cookies.find((cookie) => cookie.name === 'openeverest_refresh_token')
   ).not.toBeUndefined();
   await page.context().storageState({ path: storageFile });
 };
