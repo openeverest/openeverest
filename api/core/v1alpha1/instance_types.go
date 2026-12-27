@@ -380,10 +380,13 @@ const (
 //
 // Omit Retention on the schedule to keep all backups.
 //
-// +kubebuilder:validation:XValidation:rule="self.type == 'Count' ? has(self.count) : true",message="count is required when retention type is Count"
-// +kubebuilder:validation:XValidation:rule="self.type == 'Count' ? !has(self.duration) : true",message="duration is only allowed when retention type is Time"
-// +kubebuilder:validation:XValidation:rule="self.type == 'Time' ? !has(self.count) : true",message="count is only allowed when retention type is Count"
-// +kubebuilder:validation:XValidation:rule="self.type == 'Time' ? has(self.duration) : true",message="duration is required when retention type is Time"
+// The rules read an omitted type as Count, its default, as the preset CRDs,
+// which carry these rules, do not apply defaults.
+//
+// +kubebuilder:validation:XValidation:rule="(!has(self.type) || self.type == 'Count') ? has(self.count) : true",message="count is required when retention type is Count"
+// +kubebuilder:validation:XValidation:rule="(!has(self.type) || self.type == 'Count') ? !has(self.duration) : true",message="duration is only allowed when retention type is Time"
+// +kubebuilder:validation:XValidation:rule="(has(self.type) && self.type == 'Time') ? !has(self.count) : true",message="count is only allowed when retention type is Count"
+// +kubebuilder:validation:XValidation:rule="(has(self.type) && self.type == 'Time') ? has(self.duration) : true",message="duration is required when retention type is Time"
 type BackupScheduleRetention struct {
 	// Type selects count-based or time-based retention. Omitted means
 	// Count.
