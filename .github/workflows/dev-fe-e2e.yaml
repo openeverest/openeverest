@@ -45,12 +45,12 @@ jobs:
       - name: Add Helm Percona repository
         shell: bash
         run: |
-          go tool helm repo add percona https://percona.github.io/percona-helm-charts/
+          GOWORK=off go tool -modfile=hack/tools/go.mod helm repo add percona https://percona.github.io/percona-helm-charts/
 
       - name: Install Helm PMM chart
         shell: bash
         run: |
-          go tool helm install pmm --set secret.pmm_password='admin',service.type=ClusterIP percona/pmm --version $PMM_HELM_VER
+          GOWORK=off go tool -modfile=hack/tools/go.mod helm install pmm --set secret.pmm_password='admin',service.type=ClusterIP percona/pmm --version $PMM_HELM_VER
 
       - name: Echo PMM credentials
         shell: bash

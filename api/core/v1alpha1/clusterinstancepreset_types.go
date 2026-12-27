@@ -67,5 +67,5 @@ type ClusterInstancePresetList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	SchemeBuilder.Register(&ClusterInstancePreset{}, &ClusterInstancePresetList{})
+	objectTypes = append(objectTypes, &ClusterInstancePreset{}, &ClusterInstancePresetList{})
 }

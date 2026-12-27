@@ -117,5 +117,5 @@ type BackupStorageClassList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	SchemeBuilder.Register(&BackupStorageClass{}, &BackupStorageClassList{})
+	objectTypes = append(objectTypes, &BackupStorageClass{}, &BackupStorageClassList{})
 }

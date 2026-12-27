@@ -415,5 +415,5 @@ type BackupClassList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&BackupClass{}, &BackupClassList{})
+	objectTypes = append(objectTypes, &BackupClass{}, &BackupClassList{})
 }

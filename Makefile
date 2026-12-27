@@ -27,6 +27,9 @@ ensure-localbin:
 	mkdir -p "$(LOCALBIN)"
 
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
+# TOOL runs a development tool pinned in hack/tools/go.mod. -modfile is refused
+# in workspace mode, hence GOWORK=off.
+TOOL = GOWORK=off go tool -modfile=$(CURDIR)/hack/tools/go.mod
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 KUBECTL ?= kubectl
@@ -62,7 +65,7 @@ generate: gen
 
 .PHONY: gen
 gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-openapi gen-openapi-ts-types gen-contract ## Generate code.
-	go generate ./...
+	GOWORK=off go generate ./...
 	python3 hack/add_copyright.py \
 		internal/server/api/everest-server.gen.go \
 		internal/server/api/crds.gen.go \
@@ -76,27 +79,27 @@ gen: gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-open
 
 .PHONY: format
 format:                 ## Format source code.
-	go tool gofumpt -l -w .
-	go tool goimports -local github.com/openeverest/openeverest/v2 -l -w .
-	go tool gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest/v2)" .
+	$(TOOL) gofumpt -l -w .
+	$(TOOL) goimports -local github.com/openeverest/openeverest/v2 -l -w .
+	$(TOOL) gci write --skip-generated -s standard -s default -s "prefix(github.com/openeverest/openeverest/v2)" .
 
 .PHONY: check
 check:                  ## Run checks/linters for the whole project.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	go tool go-consistent -pedantic ./...
-	LOG_LEVEL=error go tool golangci-lint run
+	$(TOOL) go-consistent -pedantic ./...
+	LOG_LEVEL=error $(TOOL) golangci-lint run
 
 .PHONY: check-pr
 check-pr: ## Run checks/linters against main branch.
 # We need to ensure that /public/dist/index.html exists before linting because
 # it's embedded into the binary and a missing file breaks typechecking.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-	go tool go-consistent -pedantic ./... \
+	$(TOOL) go-consistent -pedantic ./... \
 	| { grep -v '/zz_generated\.' || true; } \
-	| go tool reviewdog -efm="%f:%l:%c: %m" -diff="git diff main" -reporter=local -filter-mode=added
-	LOG_LEVEL=error go tool golangci-lint run --new-from-rev=main
+	| $(TOOL) reviewdog -efm="%f:%l:%c: %m" -diff="git diff main" -reporter=local -filter-mode=added
+	LOG_LEVEL=error $(TOOL) golangci-lint run --new-from-rev=main
 
 .PHONY: copyright-check
 copyright-check: COPYRIGHT_FLAGS=--check
@@ -139,7 +142,7 @@ copyright-run:
 	python3 hack/add_copyright.py $(COPYRIGHT_FLAGS) --paths-nul-file "$$TMP_FILES_LIST"
 
 .PHONY: charts
-HELM=go tool helm
+HELM=$(TOOL) helm
 charts:        ## Install Helm dependency charts for Everest CLI.
 	$(HELM) repo add openeverest https://openeverest.github.io/helm-charts/
 	$(HELM) repo update
@@ -396,7 +399,7 @@ test-compat-e2e: $(SERVER_IMAGE_PREREQ) docker-build-compat-provider dev-chart #
 	COMPAT_E2E_CHART="$(DEV_CHART_DIR)" \
 	COMPAT_E2E_IMAGE="$(IMG)" \
 	COMPAT_E2E_PROVIDER_IMAGE="$(COMPAT_E2E_PROVIDER_IMG)" \
-	COMPAT_E2E_HELM="$$(go tool -n helm)" \
+	COMPAT_E2E_HELM="$$($(TOOL) -n helm)" \
 	CLUSTER_PROVIDER=$(CLUSTER_PROVIDER) \
 	go test -tags e2e -timeout $(COMPAT_E2E_TIMEOUT) -count=1 -v ./test/compat
 

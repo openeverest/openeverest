@@ -137,10 +137,10 @@ jobs:
           install-kubectl: true
           install-kind: true
 
-      # The suite runs helm; use the version go.mod pins rather than whatever
-      # the runner image carries.
+      # The suite runs helm; use the version hack/tools/go.mod pins rather
+      # than whatever the runner image carries.
       - name: Install helm
-        run: GOBIN="$HOME/.local/bin" go install helm.sh/helm/v3/cmd/helm && helm version
+        run: GOBIN="$HOME/.local/bin" GOWORK=off go install -modfile=hack/tools/go.mod helm.sh/helm/v3/cmd/helm && helm version
 
       # GitHub-hosted images ship MySQL, whose AppArmor profile confines
       # mysqld inside the privileged kind nodes, so PXC never reads
