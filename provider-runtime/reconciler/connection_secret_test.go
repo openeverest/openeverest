@@ -98,6 +98,8 @@ func TestReconcile_ConnectionSecretNamesTheProvider(t *testing.T) {
 			assert.Equal(t, tc.want, data)
 			require.Len(t, secret.OwnerReferences, 1)
 			assert.Equal(t, "orders", secret.OwnerReferences[0].Name)
+			assert.Equal(t, "orders", secret.Labels[controller.InstanceLabel])
+			assert.NotContains(t, secret.Labels, "app.kubernetes.io/instance")
 		})
 	}
 }

@@ -230,6 +230,25 @@ func TestContext_PodLabels(t *testing.T) {
 	assert.Equal(t, []string{"engine", "proxy"}, c.LabelledComponents())
 }
 
+// ObjectMeta labels objects with the runtime's own Instance label, never with
+// app.kubernetes.io/instance, which Helm and Argo CD own.
+func TestContext_ObjectMeta(t *testing.T) {
+	t.Parallel()
+
+	in := &v1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"}}
+	got := NewContext(t.Context(), nil, in, "psmdb").ObjectMeta("db-cfg")
+
+	assert.Equal(t, "db-cfg", got.Name)
+	assert.Equal(t, "ns", got.Namespace)
+	want := map[string]string{
+		"app.kubernetes.io/managed-by": "everest",
+		InstanceLabel:                  "db",
+		contract.ProviderLabel:         "psmdb",
+	}
+	assert.Equal(t, want, got.Labels)
+	assert.NotContains(t, got.Labels, "app.kubernetes.io/instance")
+}
+
 func TestReconcileExternalBackupStatus(t *testing.T) {
 	t.Parallel()
 

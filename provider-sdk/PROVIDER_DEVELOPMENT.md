@@ -1736,6 +1736,21 @@ func (p *Provider) Sync(c *controller.Context) error {
 }
 ```
 
+`c.ObjectMeta(name)` labels the object with the Instance's name under
+`core.openeverest.io/instance` (`controller.InstanceLabel`). Select the
+objects you created for an Instance by that label.
+
+**Don't set `app.kubernetes.io/instance` on objects you create**, nor in the
+pod templates and selectors of workloads you create. Helm sets that label to
+the release name, and Argo CD tracks which objects belong to an Application by
+it by default: an object created at runtime that carries it with a database's
+name looks, to Argo CD, like part of an Application named after the database,
+and Argo CD can show it as out of sync or prune it. Use
+`controller.InstanceLabel` or a key under your own
+`<name>.providers.openeverest.io/` prefix instead. Reading the label from pods
+an operator creates, and selecting on it there, is fine: the operator owns
+those labels.
+
 ### Status
 
 Read what the engine looks like and report it as facts: whether it runs what

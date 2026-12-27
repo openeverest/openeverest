@@ -1220,7 +1220,7 @@ func (r *ProviderReconciler) reconcileConnectionSecret(
 			Namespace: in.Namespace,
 			Labels: map[string]string{
 				"app.kubernetes.io/managed-by": "everest",
-				"app.kubernetes.io/instance":   in.Name,
+				controller.InstanceLabel:       in.Name,
 			},
 		},
 	}
