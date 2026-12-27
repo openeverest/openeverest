@@ -8040,6 +8040,9 @@ type Provider struct {
 
 	// Spec ProviderSpec defines the desired state of Provider
 	Spec struct {
+		// ComponentTypes ComponentTypes is the catalog of the software the provider runs,
+		// keyed by type name (e.g. "mongod", "pgbouncer"): each type's kind and
+		// the versions, with their images, that the provider supports.
 		ComponentTypes *map[string]struct {
 			// DefaultVersion DefaultVersion names the entry in Versions used when neither the
 			// Instance nor a version bundle selects one.
@@ -8050,8 +8053,12 @@ type Provider struct {
 			// filters and set on the component's published monitoring endpoints.
 			// Databases use OpenTelemetry db.system.name values; unknown kinds are
 			// allowed. A type without a kind matches no kind filter.
-			Kind     *string `json:"kind,omitempty"`
+			Kind *string `json:"kind,omitempty"`
+
+			// Versions Versions lists the versions of the type the provider supports, each
+			// with its container image. Versions are unique.
 			Versions *[]struct {
+				// Image Image is the container image the provider runs for this version.
 				Image *string `json:"image,omitempty"`
 
 				// RemovedInVersion RemovedInVersion is the provider version (P) in which this engine
@@ -8064,10 +8071,17 @@ type Provider struct {
 				// scheduled for removal: Instances running on it get a proactive warning
 				// with a remediation runway instead of a blocked upgrade. More stages may
 				// be added, so a client treats one it does not know as Supported.
-				Stage   *ProviderSpecComponentTypesVersionsStage `json:"stage,omitempty"`
-				Version string                                   `json:"version"`
+				Stage *ProviderSpecComponentTypesVersionsStage `json:"stage,omitempty"`
+
+				// Version Version is the version an Instance selects in
+				// spec.components[].version (e.g. "8.0.12-4").
+				Version string `json:"version"`
 			} `json:"versions,omitempty"`
 		} `json:"componentTypes,omitempty"`
+
+		// Components Components are the components an Instance of this provider can have,
+		// keyed by the name Instance.spec.components uses (e.g. "engine",
+		// "proxy"), each with the type it runs.
 		Components *map[string]struct {
 			// ParametersSchema ParametersSchema declares the OpenAPI v3 schema for this component's
 			// parameters payload (Instance.spec.components[].parameters).
@@ -8076,6 +8090,9 @@ type Provider struct {
 				// parameters payload.
 				OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"`
 			} `json:"parametersSchema,omitempty"`
+
+			// Type Type names the entry in ProviderSpec.ComponentTypes the component
+			// runs.
 			Type *string `json:"type,omitempty"`
 		} `json:"components,omitempty"`
 
@@ -8227,8 +8244,16 @@ type Provider struct {
 			// UiSchema UISchema holds UI rendering hints for the secret creation form.
 			UiSchema *map[string]any `json:"uiSchema,omitempty"`
 		} `json:"secrets,omitempty"`
+
+		// Topologies Topologies are the deployment shapes the provider supports, keyed by
+		// the name Instance.spec.topology.type uses (e.g. "replicaSet",
+		// "sharded"): which components each runs, and its parameters.
 		Topologies *map[string]struct {
+			// Components Components are the components the topology runs, keyed by their
+			// name in ProviderSpec.Components. An Instance of the topology must
+			// set every component that is not optional.
 			Components *map[string]struct {
+				// Optional Optional lets an Instance of the topology leave the component out.
 				Optional *bool `json:"optional,omitempty"`
 
 				// SupportedFields SupportedFields declares which ComponentSpec fields this component

@@ -5160,6 +5160,11 @@ export interface components {
             metadata?: components["schemas"]["ObjectMeta"];
             /** @description ProviderSpec defines the desired state of Provider */
             spec: {
+                /**
+                 * @description ComponentTypes is the catalog of the software the provider runs,
+                 *     keyed by type name (e.g. "mongod", "pgbouncer"): each type's kind and
+                 *     the versions, with their images, that the provider supports.
+                 */
                 componentTypes?: {
                     [key: string]: {
                         /**
@@ -5175,7 +5180,12 @@ export interface components {
                          *     allowed. A type without a kind matches no kind filter.
                          */
                         kind?: string;
+                        /**
+                         * @description Versions lists the versions of the type the provider supports, each
+                         *     with its container image. Versions are unique.
+                         */
                         versions?: {
+                            /** @description Image is the container image the provider runs for this version. */
                             image?: string;
                             /**
                              * @description RemovedInVersion is the provider version (P) in which this engine
@@ -5192,10 +5202,19 @@ export interface components {
                              * @enum {string}
                              */
                             stage?: "Preview" | "Supported" | "Deprecated";
+                            /**
+                             * @description Version is the version an Instance selects in
+                             *     spec.components[].version (e.g. "8.0.12-4").
+                             */
                             version: string;
                         }[];
                     };
                 };
+                /**
+                 * @description Components are the components an Instance of this provider can have,
+                 *     keyed by the name Instance.spec.components uses (e.g. "engine",
+                 *     "proxy"), each with the type it runs.
+                 */
                 components?: {
                     [key: string]: {
                         /**
@@ -5209,6 +5228,10 @@ export interface components {
                              */
                             openAPIV3Schema?: unknown;
                         };
+                        /**
+                         * @description Type names the entry in ProviderSpec.ComponentTypes the component
+                         *     runs.
+                         */
                         type?: string;
                     };
                 };
@@ -5412,10 +5435,21 @@ export interface components {
                         uiSchema?: Record<string, never>;
                     };
                 };
+                /**
+                 * @description Topologies are the deployment shapes the provider supports, keyed by
+                 *     the name Instance.spec.topology.type uses (e.g. "replicaSet",
+                 *     "sharded"): which components each runs, and its parameters.
+                 */
                 topologies?: {
                     [key: string]: {
+                        /**
+                         * @description Components are the components the topology runs, keyed by their
+                         *     name in ProviderSpec.Components. An Instance of the topology must
+                         *     set every component that is not optional.
+                         */
                         components?: {
                             [key: string]: {
+                                /** @description Optional lets an Instance of the topology leave the component out. */
                                 optional?: boolean;
                                 /**
                                  * @description SupportedFields declares which ComponentSpec fields this component
