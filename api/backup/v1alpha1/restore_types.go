@@ -21,7 +21,10 @@ import (
 	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
-// RestoreSpec defines the desired state of Restore.
+// RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+// operation, so its spec is immutable once created.
+//
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable"
 type RestoreSpec struct {
 	// InstanceRef references the Instance to restore into. The Instance
 	// must already exist in the same namespace and use the provider that

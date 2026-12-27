@@ -1562,6 +1562,10 @@ type Backup struct {
 	Metadata *ObjectMeta `json:"metadata,omitempty"`
 
 	// Spec BackupSpec defines the desired state of Backup.
+	//
+	// A Backup is a one-shot operation, so its spec is immutable once created:
+	// every field but deletionPolicy, which says what to do with the data when
+	// the Backup is deleted, is fixed at creation.
 	Spec struct {
 		// ClassRef ClassRef references the cluster-scoped BackupClass that defines how
 		// this Backup is executed. The class's executionMode controls the runtime
@@ -1579,10 +1583,10 @@ type Backup struct {
 		// engine-native backup resource but to leave the underlying data in
 		// place, so it can be recovered later out-of-band.
 		//
-		// The field is mutable on a live Backup but is frozen once deletion
-		// has started: switching policies after .metadata.deletionTimestamp
-		// has been set is rejected so the cleanup path cannot race with
-		// itself.
+		// It is the only field of the spec that may change after creation,
+		// but it is frozen once deletion has started: switching policies
+		// after .metadata.deletionTimestamp has been set is rejected so the
+		// cleanup path cannot race with itself.
 		DeletionPolicy *BackupSpecDeletionPolicy `json:"deletionPolicy,omitempty"`
 
 		// Origin Origin identifies where this Backup's data comes from: produced by a
@@ -1777,10 +1781,10 @@ type Backup struct {
 // engine-native backup resource but to leave the underlying data in
 // place, so it can be recovered later out-of-band.
 //
-// The field is mutable on a live Backup but is frozen once deletion
-// has started: switching policies after .metadata.deletionTimestamp
-// has been set is rejected so the cleanup path cannot race with
-// itself.
+// It is the only field of the spec that may change after creation,
+// but it is frozen once deletion has started: switching policies
+// after .metadata.deletionTimestamp has been set is rejected so the
+// cleanup path cannot race with itself.
 type BackupSpecDeletionPolicy string
 
 // BackupSpecOriginType Type selects the origin variant.
@@ -8141,7 +8145,8 @@ type Restore struct {
 	// Metadata ObjectMeta is the standard Kubernetes object metadata. Only the fields relevant to the Everest API are described; unknown fields are accepted but may be ignored by the server.
 	Metadata *ObjectMeta `json:"metadata,omitempty"`
 
-	// Spec RestoreSpec defines the desired state of Restore.
+	// Spec RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+	// operation, so its spec is immutable once created.
 	Spec struct {
 		// DataSource DataSource identifies the data to restore from. The same type is used
 		// by Instance.spec.dataSource when seeding a new Instance, so both paths

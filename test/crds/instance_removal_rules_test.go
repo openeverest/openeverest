@@ -50,20 +50,16 @@ import (
 // crdDir holds the CRDs controller-gen writes, in the api module.
 const crdDir = "../../api/crds"
 
-// The CRDs that carry the Instance spec, and so its removal rules.
-var instanceSpecCRDs = []string{ //nolint:gochecknoglobals // test table
-	"core.openeverest.io_instances.yaml",
-	"core.openeverest.io_instancepresets.yaml",
-	"core.openeverest.io_clusterinstancepresets.yaml",
-}
-
-// TestInstanceCRDsPassValidation runs the checks kube-apiserver runs when
-// the CRDs are installed, the CEL cost estimator included, so a rule that
-// exceeds the cost budget fails here rather than at install time.
-func TestInstanceCRDsPassValidation(t *testing.T) {
+// TestCRDsPassValidation runs the checks kube-apiserver runs when the CRDs
+// are installed, the CEL cost estimator included, so a rule that exceeds the
+// cost budget fails here rather than at install time.
+func TestCRDsPassValidation(t *testing.T) {
 	t.Parallel()
 
-	for _, file := range instanceSpecCRDs {
+	files, err := fs.Glob(crds.CRDs, "*.openeverest.io_*.yaml")
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, file := range files {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
