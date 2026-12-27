@@ -48,10 +48,10 @@ required as the recovery anchor.
 4. **Insert data → record timestamp T → insert more data.**
 5. **Wait for logs to upload** (binlog/oplog window must cover T), then
    **delete the data**.
-6. **Restore to date (T):** open restore → "From PITR" → `recoveryTarget=date` →
+6. **Restore to date (T):** open restore → "From PITR" → `recoveryTarget=Date` →
    pick T within the window → run → `Restoring` → `Up` → restore `Succeeded`.
 7. **Verify data == state at T.**
-8. **Restore to latest:** repeat with `recoveryTarget=latest` (no date) → green →
+8. **Restore to latest:** repeat with `recoveryTarget=Latest` (no date) → green →
    **verify data == latest state**.
 
 ### Optional realism assert (not a second restore)
@@ -127,5 +127,5 @@ v1 covered PITR **only via e2e** (no unit tests). Main files:
   `pitr.enabled` on the storage sufficient with only a demand backup? (We keep
   the schedule in setup for realism regardless.)
 - Confirm the exact v2 test ids / selectors for the restore modal PITR controls.
-- Confirm `recoveryTarget=latest` requires the storage `pitr.state=Available`
+- Confirm `recoveryTarget=Latest` requires the storage `pitr.state=Available`
   with `latestRestorableTime` set before the option is offered.

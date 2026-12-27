@@ -198,38 +198,38 @@ spec:
                                   properties:
                                     count:
                                       description: |-
-                                        Count is the number of recent backups to keep when Type is count.
-                                        Required when Type is count (minimum 1). Forbidden when Type is time.
+                                        Count is the number of recent backups to keep when Type is Count.
+                                        Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                         Omit Retention on the schedule to keep all backups.
                                       format: int32
                                       minimum: 1
                                       type: integer
                                     duration:
                                       description: |-
-                                        Duration is the recovery window when Type is time, in the form
+                                        Duration is the recovery window when Type is Time, in the form
                                         <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                        (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                        (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                       pattern: ^[1-9][0-9]*[dwm]$
                                       type: string
                                     type:
-                                      default: count
-                                      description: Type selects count-based or time-based retention.
+                                      default: Count
+                                      description: |-
+                                        Type selects count-based or time-based retention. Omitted means
+                                        Count.
                                       enum:
-                                        - count
-                                        - time
+                                        - Count
+                                        - Time
                                       type: string
-                                  required:
-                                    - type
                                   type: object
                                   x-kubernetes-validations:
-                                    - message: count is required when retention type is count
-                                      rule: 'self.type == ''count'' ? has(self.count) : true'
-                                    - message: duration is only allowed when retention type is time
-                                      rule: 'self.type == ''count'' ? !has(self.duration) : true'
-                                    - message: count is only allowed when retention type is count
-                                      rule: 'self.type == ''time'' ? !has(self.count) : true'
-                                    - message: duration is required when retention type is time
-                                      rule: 'self.type == ''time'' ? has(self.duration) : true'
+                                    - message: count is required when retention type is Count
+                                      rule: 'self.type == ''Count'' ? has(self.count) : true'
+                                    - message: duration is only allowed when retention type is Time
+                                      rule: 'self.type == ''Count'' ? !has(self.duration) : true'
+                                    - message: count is only allowed when retention type is Count
+                                      rule: 'self.type == ''Time'' ? !has(self.count) : true'
+                                    - message: duration is required when retention type is Time
+                                      rule: 'self.type == ''Time'' ? has(self.duration) : true'
                               required:
                                 - cron
                                 - enabled
@@ -314,38 +314,38 @@ spec:
                                 properties:
                                   count:
                                     description: |-
-                                      Count is the number of recent backups to keep when Type is count.
-                                      Required when Type is count (minimum 1). Forbidden when Type is time.
+                                      Count is the number of recent backups to keep when Type is Count.
+                                      Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                       Omit Retention on the schedule to keep all backups.
                                     format: int32
                                     minimum: 1
                                     type: integer
                                   duration:
                                     description: |-
-                                      Duration is the recovery window when Type is time, in the form
+                                      Duration is the recovery window when Type is Time, in the form
                                       <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                      (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                      (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                     pattern: ^[1-9][0-9]*[dwm]$
                                     type: string
                                   type:
-                                    default: count
-                                    description: Type selects count-based or time-based retention.
+                                    default: Count
+                                    description: |-
+                                      Type selects count-based or time-based retention. Omitted means
+                                      Count.
                                     enum:
-                                      - count
-                                      - time
+                                      - Count
+                                      - Time
                                     type: string
-                                required:
-                                  - type
                                 type: object
                                 x-kubernetes-validations:
-                                  - message: count is required when retention type is count
-                                    rule: 'self.type == ''count'' ? has(self.count) : true'
-                                  - message: duration is only allowed when retention type is time
-                                    rule: 'self.type == ''count'' ? !has(self.duration) : true'
-                                  - message: count is only allowed when retention type is count
-                                    rule: 'self.type == ''time'' ? !has(self.count) : true'
-                                  - message: duration is required when retention type is time
-                                    rule: 'self.type == ''time'' ? has(self.duration) : true'
+                                  - message: count is required when retention type is Count
+                                    rule: 'self.type == ''Count'' ? has(self.count) : true'
+                                  - message: duration is only allowed when retention type is Time
+                                    rule: 'self.type == ''Count'' ? !has(self.duration) : true'
+                                  - message: count is only allowed when retention type is Count
+                                    rule: 'self.type == ''Time'' ? !has(self.count) : true'
+                                  - message: duration is required when retention type is Time
+                                    rule: 'self.type == ''Time'' ? has(self.duration) : true'
                             required:
                               - cron
                               - enabled
@@ -1741,7 +1741,7 @@ spec:
                         date:
                           description: |-
                             Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                            Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                            Required when RecoveryTarget is Date, forbidden otherwise. Providers
                             convert it to the engine's expected representation; several engines
                             interpret timezone-less timestamps as node-local, so the offset is not
                             optional.
@@ -1750,12 +1750,12 @@ spec:
                         recoveryTarget:
                           description: |-
                             RecoveryTarget selects date-based or latest recovery. This enum is
-                            deliberately closed: date and latest are the only recovery targets that
+                            deliberately closed: Date and Latest are the only recovery targets that
                             are meaningful without knowing which engine is running. Engine-specific
                             targets (GTID, LSN, XID, named restore points) are out of scope.
                           enum:
-                            - date
-                            - latest
+                            - Date
+                            - Latest
                           type: string
                         source:
                           description: Source identifies the backup stream to recover from.
@@ -1800,8 +1800,8 @@ spec:
                         - source
                       type: object
                       x-kubernetes-validations:
-                        - message: date must be set if and only if recoveryTarget is date
-                          rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                        - message: date must be set if and only if recoveryTarget is Date
+                          rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                     type:
                       description: Type selects the restore intent.
                       enum:

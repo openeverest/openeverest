@@ -2315,23 +2315,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -2387,23 +2388,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type: "Count" | "Time";
                             };
                         }[];
                     };
@@ -3379,7 +3381,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -3387,12 +3389,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -3801,23 +3803,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -3873,23 +3876,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type: "Count" | "Time";
                             };
                         }[];
                     };
@@ -4865,7 +4869,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -4873,12 +4877,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -5683,23 +5687,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type: "Count" | "Time";
                             };
                         }[];
                         /**
@@ -5755,23 +5760,24 @@ export interface components {
                             retention?: {
                                 /**
                                  * Format: int32
-                                 * @description Count is the number of recent backups to keep when Type is count.
-                                 *     Required when Type is count (minimum 1). Forbidden when Type is time.
+                                 * @description Count is the number of recent backups to keep when Type is Count.
+                                 *     Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                  *     Omit Retention on the schedule to keep all backups.
                                  */
                                 count?: number;
                                 /**
-                                 * @description Duration is the recovery window when Type is time, in the form
+                                 * @description Duration is the recovery window when Type is Time, in the form
                                  *     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                 *     (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                  */
                                 duration?: string;
                                 /**
-                                 * @description Type selects count-based or time-based retention.
-                                 * @default count
+                                 * @description Type selects count-based or time-based retention. Omitted means
+                                 *     Count.
+                                 * @default Count
                                  * @enum {string}
                                  */
-                                type: "count" | "time";
+                                type: "Count" | "Time";
                             };
                         }[];
                     };
@@ -6747,7 +6753,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -6755,12 +6761,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**
@@ -7916,7 +7922,7 @@ export interface components {
                         /**
                          * Format: date-time
                          * @description Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                         *     Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                         *     Required when RecoveryTarget is Date, forbidden otherwise. Providers
                          *     convert it to the engine's expected representation; several engines
                          *     interpret timezone-less timestamps as node-local, so the offset is not
                          *     optional.
@@ -7924,12 +7930,12 @@ export interface components {
                         date?: string;
                         /**
                          * @description RecoveryTarget selects date-based or latest recovery. This enum is
-                         *     deliberately closed: date and latest are the only recovery targets that
+                         *     deliberately closed: Date and Latest are the only recovery targets that
                          *     are meaningful without knowing which engine is running. Engine-specific
                          *     targets (GTID, LSN, XID, named restore points) are out of scope.
                          * @enum {string}
                          */
-                        recoveryTarget: "date" | "latest";
+                        recoveryTarget: "Date" | "Latest";
                         /** @description Source identifies the backup stream to recover from. */
                         source: {
                             /**

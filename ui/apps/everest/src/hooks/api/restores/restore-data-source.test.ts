@@ -29,13 +29,13 @@ describe('buildRestoreDataSource', () => {
       buildRestoreDataSource({
         type: 'PointInTime',
         storageName: 's3-main',
-        recoveryTarget: 'date',
+        recoveryTarget: 'Date',
         date: '2026-07-29T10:15:00Z',
       })
     ).toEqual({
       type: 'PointInTime',
       pointInTime: {
-        recoveryTarget: 'date',
+        recoveryTarget: 'Date',
         date: '2026-07-29T10:15:00Z',
         source: { storageRef: { name: 's3-main' } },
       },
@@ -46,13 +46,13 @@ describe('buildRestoreDataSource', () => {
     const dataSource = buildRestoreDataSource({
       type: 'PointInTime',
       storageName: 's3-main',
-      recoveryTarget: 'latest',
+      recoveryTarget: 'Latest',
     });
 
     expect(dataSource).toEqual({
       type: 'PointInTime',
       pointInTime: {
-        recoveryTarget: 'latest',
+        recoveryTarget: 'Latest',
         source: { storageRef: { name: 's3-main' } },
       },
     });
@@ -64,13 +64,13 @@ describe('buildRestoreDataSource', () => {
       buildRestoreDataSource({
         type: 'PointInTime',
         storageName: 's3-main',
-        recoveryTarget: 'latest',
+        recoveryTarget: 'Latest',
         sourceInstanceName: 'inst-1',
       })
     ).toEqual({
       type: 'PointInTime',
       pointInTime: {
-        recoveryTarget: 'latest',
+        recoveryTarget: 'Latest',
         source: {
           storageRef: { name: 's3-main' },
           instanceRef: { name: 'inst-1' },
@@ -92,14 +92,14 @@ describe('isRestoreDataSourceInput', () => {
       isRestoreDataSourceInput({
         type: 'PointInTime',
         storageName: 's3',
-        recoveryTarget: 'latest',
+        recoveryTarget: 'Latest',
       })
     ).toBe(true);
     expect(
       isRestoreDataSourceInput({
         type: 'PointInTime',
         storageName: 's3',
-        recoveryTarget: 'date',
+        recoveryTarget: 'Date',
         date: '2026-07-29T06:30:00Z',
       })
     ).toBe(true);
@@ -110,14 +110,14 @@ describe('isRestoreDataSourceInput', () => {
     expect(
       isRestoreDataSourceInput({
         type: 'PointInTime',
-        recoveryTarget: 'latest',
+        recoveryTarget: 'Latest',
       })
     ).toBe(false);
     expect(
       isRestoreDataSourceInput({
         type: 'PointInTime',
         storageName: 's3',
-        recoveryTarget: 'date',
+        recoveryTarget: 'Date',
       })
     ).toBe(false);
     expect(isRestoreDataSourceInput({ type: 'Nope' })).toBe(false);

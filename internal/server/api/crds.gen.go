@@ -315,8 +315,8 @@ func (e BackupStorageStatusConditionsStatus) Valid() bool {
 
 // Defines values for ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType.
 const (
-	ClusterInstancePresetSpecBackupStoragesSchedulesRetentionTypeCount ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType = "count"
-	ClusterInstancePresetSpecBackupStoragesSchedulesRetentionTypeTime  ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType = "time"
+	ClusterInstancePresetSpecBackupStoragesSchedulesRetentionTypeCount ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType = "Count"
+	ClusterInstancePresetSpecBackupStoragesSchedulesRetentionTypeTime  ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType = "Time"
 )
 
 // Valid indicates whether the value is a known member of the ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType enum.
@@ -333,8 +333,8 @@ func (e ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType) Valid() b
 
 // Defines values for ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType.
 const (
-	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
-	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "Count"
+	ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "Time"
 )
 
 // Valid indicates whether the value is a known member of the ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType enum.
@@ -369,8 +369,8 @@ func (e ClusterInstancePresetSpecComponentsStorageType) Valid() bool {
 
 // Defines values for ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget.
 const (
-	ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget = "date"
-	ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTargetLatest ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget = "latest"
+	ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget = "Date"
+	ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTargetLatest ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget = "Latest"
 )
 
 // Valid indicates whether the value is a known member of the ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget enum.
@@ -534,8 +534,8 @@ func (e ClusterInstancePresetStatusConditionsStatus) Valid() bool {
 
 // Defines values for InstanceSpecBackupStoragesSchedulesRetentionType.
 const (
-	InstanceSpecBackupStoragesSchedulesRetentionTypeCount InstanceSpecBackupStoragesSchedulesRetentionType = "count"
-	InstanceSpecBackupStoragesSchedulesRetentionTypeTime  InstanceSpecBackupStoragesSchedulesRetentionType = "time"
+	InstanceSpecBackupStoragesSchedulesRetentionTypeCount InstanceSpecBackupStoragesSchedulesRetentionType = "Count"
+	InstanceSpecBackupStoragesSchedulesRetentionTypeTime  InstanceSpecBackupStoragesSchedulesRetentionType = "Time"
 )
 
 // Valid indicates whether the value is a known member of the InstanceSpecBackupStoragesSchedulesRetentionType enum.
@@ -552,8 +552,8 @@ func (e InstanceSpecBackupStoragesSchedulesRetentionType) Valid() bool {
 
 // Defines values for InstanceSpecBackupVolumeSnapshotSchedulesRetentionType.
 const (
-	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
-	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "Count"
+	InstanceSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstanceSpecBackupVolumeSnapshotSchedulesRetentionType = "Time"
 )
 
 // Valid indicates whether the value is a known member of the InstanceSpecBackupVolumeSnapshotSchedulesRetentionType enum.
@@ -588,8 +588,8 @@ func (e InstanceSpecComponentsStorageType) Valid() bool {
 
 // Defines values for InstanceSpecDataSourcePointInTimeRecoveryTarget.
 const (
-	InstanceSpecDataSourcePointInTimeRecoveryTargetDate   InstanceSpecDataSourcePointInTimeRecoveryTarget = "date"
-	InstanceSpecDataSourcePointInTimeRecoveryTargetLatest InstanceSpecDataSourcePointInTimeRecoveryTarget = "latest"
+	InstanceSpecDataSourcePointInTimeRecoveryTargetDate   InstanceSpecDataSourcePointInTimeRecoveryTarget = "Date"
+	InstanceSpecDataSourcePointInTimeRecoveryTargetLatest InstanceSpecDataSourcePointInTimeRecoveryTarget = "Latest"
 )
 
 // Valid indicates whether the value is a known member of the InstanceSpecDataSourcePointInTimeRecoveryTarget enum.
@@ -906,8 +906,8 @@ func (e InstanceStatusPhase) Valid() bool {
 
 // Defines values for InstancePresetSpecBackupStoragesSchedulesRetentionType.
 const (
-	InstancePresetSpecBackupStoragesSchedulesRetentionTypeCount InstancePresetSpecBackupStoragesSchedulesRetentionType = "count"
-	InstancePresetSpecBackupStoragesSchedulesRetentionTypeTime  InstancePresetSpecBackupStoragesSchedulesRetentionType = "time"
+	InstancePresetSpecBackupStoragesSchedulesRetentionTypeCount InstancePresetSpecBackupStoragesSchedulesRetentionType = "Count"
+	InstancePresetSpecBackupStoragesSchedulesRetentionTypeTime  InstancePresetSpecBackupStoragesSchedulesRetentionType = "Time"
 )
 
 // Valid indicates whether the value is a known member of the InstancePresetSpecBackupStoragesSchedulesRetentionType enum.
@@ -924,8 +924,8 @@ func (e InstancePresetSpecBackupStoragesSchedulesRetentionType) Valid() bool {
 
 // Defines values for InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType.
 const (
-	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "count"
-	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "time"
+	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeCount InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "Count"
+	InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionTypeTime  InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType = "Time"
 )
 
 // Valid indicates whether the value is a known member of the InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType enum.
@@ -960,8 +960,8 @@ func (e InstancePresetSpecComponentsStorageType) Valid() bool {
 
 // Defines values for InstancePresetSpecDataSourcePointInTimeRecoveryTarget.
 const (
-	InstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   InstancePresetSpecDataSourcePointInTimeRecoveryTarget = "date"
-	InstancePresetSpecDataSourcePointInTimeRecoveryTargetLatest InstancePresetSpecDataSourcePointInTimeRecoveryTarget = "latest"
+	InstancePresetSpecDataSourcePointInTimeRecoveryTargetDate   InstancePresetSpecDataSourcePointInTimeRecoveryTarget = "Date"
+	InstancePresetSpecDataSourcePointInTimeRecoveryTargetLatest InstancePresetSpecDataSourcePointInTimeRecoveryTarget = "Latest"
 )
 
 // Valid indicates whether the value is a known member of the InstancePresetSpecDataSourcePointInTimeRecoveryTarget enum.
@@ -1464,8 +1464,8 @@ func (e ProviderStatusConditionsStatus) Valid() bool {
 
 // Defines values for RestoreSpecDataSourcePointInTimeRecoveryTarget.
 const (
-	RestoreSpecDataSourcePointInTimeRecoveryTargetDate   RestoreSpecDataSourcePointInTimeRecoveryTarget = "date"
-	RestoreSpecDataSourcePointInTimeRecoveryTargetLatest RestoreSpecDataSourcePointInTimeRecoveryTarget = "latest"
+	RestoreSpecDataSourcePointInTimeRecoveryTargetDate   RestoreSpecDataSourcePointInTimeRecoveryTarget = "Date"
+	RestoreSpecDataSourcePointInTimeRecoveryTargetLatest RestoreSpecDataSourcePointInTimeRecoveryTarget = "Latest"
 )
 
 // Valid indicates whether the value is a known member of the RestoreSpecDataSourcePointInTimeRecoveryTarget enum.
@@ -2597,18 +2597,19 @@ type ClusterInstancePreset struct {
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
 					Retention *struct {
-						// Count Count is the number of recent backups to keep when Type is count.
-						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Count Count is the number of recent backups to keep when Type is Count.
+						// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 						// Omit Retention on the schedule to keep all backups.
 						Count *int32 `json:"count,omitempty"`
 
-						// Duration Duration is the recovery window when Type is time, in the form
+						// Duration Duration is the recovery window when Type is Time, in the form
 						// <positive-integer><unit> where unit is d (days), w (weeks), or m
-						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 						Duration *string `json:"duration,omitempty"`
 
-						// Type Type selects count-based or time-based retention.
-						Type ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType `json:"type"`
+						// Type Type selects count-based or time-based retention. Omitted means
+						// Count.
+						Type *ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType `json:"type,omitempty"`
 					} `json:"retention,omitempty"`
 				} `json:"schedules,omitempty"`
 
@@ -2652,18 +2653,19 @@ type ClusterInstancePreset struct {
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
 					Retention *struct {
-						// Count Count is the number of recent backups to keep when Type is count.
-						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Count Count is the number of recent backups to keep when Type is Count.
+						// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 						// Omit Retention on the schedule to keep all backups.
 						Count *int32 `json:"count,omitempty"`
 
-						// Duration Duration is the recovery window when Type is time, in the form
+						// Duration Duration is the recovery window when Type is Time, in the form
 						// <positive-integer><unit> where unit is d (days), w (weeks), or m
-						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 						Duration *string `json:"duration,omitempty"`
 
-						// Type Type selects count-based or time-based retention.
-						Type ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+						// Type Type selects count-based or time-based retention. Omitted means
+						// Count.
+						Type *ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type,omitempty"`
 					} `json:"retention,omitempty"`
 				} `json:"schedules,omitempty"`
 			} `json:"volumeSnapshot,omitempty"`
@@ -3483,14 +3485,14 @@ type ClusterInstancePreset struct {
 			// Required when type=PointInTime.
 			PointInTime *struct {
 				// Date Date is the recovery point, RFC 3339 with an explicit UTC offset.
-				// Required when RecoveryTarget is "date", forbidden otherwise. Providers
+				// Required when RecoveryTarget is Date, forbidden otherwise. Providers
 				// convert it to the engine's expected representation; several engines
 				// interpret timezone-less timestamps as node-local, so the offset is not
 				// optional.
 				Date *time.Time `json:"date,omitempty"`
 
 				// RecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-				// deliberately closed: date and latest are the only recovery targets that
+				// deliberately closed: Date and Latest are the only recovery targets that
 				// are meaningful without knowing which engine is running. Engine-specific
 				// targets (GTID, LSN, XID, named restore points) are out of scope.
 				RecoveryTarget ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget `json:"recoveryTarget"`
@@ -3718,10 +3720,12 @@ type ClusterInstancePreset struct {
 	} `json:"status,omitempty"`
 }
 
-// ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
+// ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention. Omitted means
+// Count.
 type ClusterInstancePresetSpecBackupStoragesSchedulesRetentionType string
 
-// ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+// ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention. Omitted means
+// Count.
 type ClusterInstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType string
 
 // ClusterInstancePresetSpecComponentsResourcesLimits0 defines model for ClusterInstancePreset.Spec.Components.Resources.Limits.0.
@@ -3769,7 +3773,7 @@ type ClusterInstancePreset_Spec_Components_Storage_Size struct {
 type ClusterInstancePresetSpecComponentsStorageType string
 
 // ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-// deliberately closed: date and latest are the only recovery targets that
+// deliberately closed: Date and Latest are the only recovery targets that
 // are meaningful without knowing which engine is running. Engine-specific
 // targets (GTID, LSN, XID, named restore points) are out of scope.
 type ClusterInstancePresetSpecDataSourcePointInTimeRecoveryTarget string
@@ -3949,18 +3953,19 @@ type Instance struct {
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
 					Retention *struct {
-						// Count Count is the number of recent backups to keep when Type is count.
-						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Count Count is the number of recent backups to keep when Type is Count.
+						// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 						// Omit Retention on the schedule to keep all backups.
 						Count *int32 `json:"count,omitempty"`
 
-						// Duration Duration is the recovery window when Type is time, in the form
+						// Duration Duration is the recovery window when Type is Time, in the form
 						// <positive-integer><unit> where unit is d (days), w (weeks), or m
-						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 						Duration *string `json:"duration,omitempty"`
 
-						// Type Type selects count-based or time-based retention.
-						Type InstanceSpecBackupStoragesSchedulesRetentionType `json:"type"`
+						// Type Type selects count-based or time-based retention. Omitted means
+						// Count.
+						Type *InstanceSpecBackupStoragesSchedulesRetentionType `json:"type,omitempty"`
 					} `json:"retention,omitempty"`
 				} `json:"schedules,omitempty"`
 
@@ -4004,18 +4009,19 @@ type Instance struct {
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
 					Retention *struct {
-						// Count Count is the number of recent backups to keep when Type is count.
-						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Count Count is the number of recent backups to keep when Type is Count.
+						// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 						// Omit Retention on the schedule to keep all backups.
 						Count *int32 `json:"count,omitempty"`
 
-						// Duration Duration is the recovery window when Type is time, in the form
+						// Duration Duration is the recovery window when Type is Time, in the form
 						// <positive-integer><unit> where unit is d (days), w (weeks), or m
-						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 						Duration *string `json:"duration,omitempty"`
 
-						// Type Type selects count-based or time-based retention.
-						Type InstanceSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+						// Type Type selects count-based or time-based retention. Omitted means
+						// Count.
+						Type *InstanceSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type,omitempty"`
 					} `json:"retention,omitempty"`
 				} `json:"schedules,omitempty"`
 			} `json:"volumeSnapshot,omitempty"`
@@ -4835,14 +4841,14 @@ type Instance struct {
 			// Required when type=PointInTime.
 			PointInTime *struct {
 				// Date Date is the recovery point, RFC 3339 with an explicit UTC offset.
-				// Required when RecoveryTarget is "date", forbidden otherwise. Providers
+				// Required when RecoveryTarget is Date, forbidden otherwise. Providers
 				// convert it to the engine's expected representation; several engines
 				// interpret timezone-less timestamps as node-local, so the offset is not
 				// optional.
 				Date *time.Time `json:"date,omitempty"`
 
 				// RecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-				// deliberately closed: date and latest are the only recovery targets that
+				// deliberately closed: Date and Latest are the only recovery targets that
 				// are meaningful without knowing which engine is running. Engine-specific
 				// targets (GTID, LSN, XID, named restore points) are out of scope.
 				RecoveryTarget InstanceSpecDataSourcePointInTimeRecoveryTarget `json:"recoveryTarget"`
@@ -5497,10 +5503,12 @@ type Instance struct {
 	} `json:"status,omitempty"`
 }
 
-// InstanceSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
+// InstanceSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention. Omitted means
+// Count.
 type InstanceSpecBackupStoragesSchedulesRetentionType string
 
-// InstanceSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+// InstanceSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention. Omitted means
+// Count.
 type InstanceSpecBackupVolumeSnapshotSchedulesRetentionType string
 
 // InstanceSpecComponentsResourcesLimits0 defines model for Instance.Spec.Components.Resources.Limits.0.
@@ -5548,7 +5556,7 @@ type Instance_Spec_Components_Storage_Size struct {
 type InstanceSpecComponentsStorageType string
 
 // InstanceSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-// deliberately closed: date and latest are the only recovery targets that
+// deliberately closed: Date and Latest are the only recovery targets that
 // are meaningful without knowing which engine is running. Engine-specific
 // targets (GTID, LSN, XID, named restore points) are out of scope.
 type InstanceSpecDataSourcePointInTimeRecoveryTarget string
@@ -5843,18 +5851,19 @@ type InstancePreset struct {
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
 					Retention *struct {
-						// Count Count is the number of recent backups to keep when Type is count.
-						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Count Count is the number of recent backups to keep when Type is Count.
+						// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 						// Omit Retention on the schedule to keep all backups.
 						Count *int32 `json:"count,omitempty"`
 
-						// Duration Duration is the recovery window when Type is time, in the form
+						// Duration Duration is the recovery window when Type is Time, in the form
 						// <positive-integer><unit> where unit is d (days), w (weeks), or m
-						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 						Duration *string `json:"duration,omitempty"`
 
-						// Type Type selects count-based or time-based retention.
-						Type InstancePresetSpecBackupStoragesSchedulesRetentionType `json:"type"`
+						// Type Type selects count-based or time-based retention. Omitted means
+						// Count.
+						Type *InstancePresetSpecBackupStoragesSchedulesRetentionType `json:"type,omitempty"`
 					} `json:"retention,omitempty"`
 				} `json:"schedules,omitempty"`
 
@@ -5898,18 +5907,19 @@ type InstancePreset struct {
 					// Retention Retention configures count-based or time-based backup retention for
 					// this schedule. Unset keeps all backups.
 					Retention *struct {
-						// Count Count is the number of recent backups to keep when Type is count.
-						// Required when Type is count (minimum 1). Forbidden when Type is time.
+						// Count Count is the number of recent backups to keep when Type is Count.
+						// Required when Type is Count (minimum 1). Forbidden when Type is Time.
 						// Omit Retention on the schedule to keep all backups.
 						Count *int32 `json:"count,omitempty"`
 
-						// Duration Duration is the recovery window when Type is time, in the form
+						// Duration Duration is the recovery window when Type is Time, in the form
 						// <positive-integer><unit> where unit is d (days), w (weeks), or m
-						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+						// (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
 						Duration *string `json:"duration,omitempty"`
 
-						// Type Type selects count-based or time-based retention.
-						Type InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type"`
+						// Type Type selects count-based or time-based retention. Omitted means
+						// Count.
+						Type *InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType `json:"type,omitempty"`
 					} `json:"retention,omitempty"`
 				} `json:"schedules,omitempty"`
 			} `json:"volumeSnapshot,omitempty"`
@@ -6729,14 +6739,14 @@ type InstancePreset struct {
 			// Required when type=PointInTime.
 			PointInTime *struct {
 				// Date Date is the recovery point, RFC 3339 with an explicit UTC offset.
-				// Required when RecoveryTarget is "date", forbidden otherwise. Providers
+				// Required when RecoveryTarget is Date, forbidden otherwise. Providers
 				// convert it to the engine's expected representation; several engines
 				// interpret timezone-less timestamps as node-local, so the offset is not
 				// optional.
 				Date *time.Time `json:"date,omitempty"`
 
 				// RecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-				// deliberately closed: date and latest are the only recovery targets that
+				// deliberately closed: Date and Latest are the only recovery targets that
 				// are meaningful without knowing which engine is running. Engine-specific
 				// targets (GTID, LSN, XID, named restore points) are out of scope.
 				RecoveryTarget InstancePresetSpecDataSourcePointInTimeRecoveryTarget `json:"recoveryTarget"`
@@ -6964,10 +6974,12 @@ type InstancePreset struct {
 	} `json:"status,omitempty"`
 }
 
-// InstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention.
+// InstancePresetSpecBackupStoragesSchedulesRetentionType Type selects count-based or time-based retention. Omitted means
+// Count.
 type InstancePresetSpecBackupStoragesSchedulesRetentionType string
 
-// InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention.
+// InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType Type selects count-based or time-based retention. Omitted means
+// Count.
 type InstancePresetSpecBackupVolumeSnapshotSchedulesRetentionType string
 
 // InstancePresetSpecComponentsResourcesLimits0 defines model for InstancePreset.Spec.Components.Resources.Limits.0.
@@ -7015,7 +7027,7 @@ type InstancePreset_Spec_Components_Storage_Size struct {
 type InstancePresetSpecComponentsStorageType string
 
 // InstancePresetSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-// deliberately closed: date and latest are the only recovery targets that
+// deliberately closed: Date and Latest are the only recovery targets that
 // are meaningful without knowing which engine is running. Engine-specific
 // targets (GTID, LSN, XID, named restore points) are out of scope.
 type InstancePresetSpecDataSourcePointInTimeRecoveryTarget string
@@ -8205,14 +8217,14 @@ type Restore struct {
 			// Required when type=PointInTime.
 			PointInTime *struct {
 				// Date Date is the recovery point, RFC 3339 with an explicit UTC offset.
-				// Required when RecoveryTarget is "date", forbidden otherwise. Providers
+				// Required when RecoveryTarget is Date, forbidden otherwise. Providers
 				// convert it to the engine's expected representation; several engines
 				// interpret timezone-less timestamps as node-local, so the offset is not
 				// optional.
 				Date *time.Time `json:"date,omitempty"`
 
 				// RecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-				// deliberately closed: date and latest are the only recovery targets that
+				// deliberately closed: Date and Latest are the only recovery targets that
 				// are meaningful without knowing which engine is running. Engine-specific
 				// targets (GTID, LSN, XID, named restore points) are out of scope.
 				RecoveryTarget RestoreSpecDataSourcePointInTimeRecoveryTarget `json:"recoveryTarget"`
@@ -8322,7 +8334,7 @@ type Restore struct {
 }
 
 // RestoreSpecDataSourcePointInTimeRecoveryTarget RecoveryTarget selects date-based or latest recovery. This enum is
-// deliberately closed: date and latest are the only recovery targets that
+// deliberately closed: Date and Latest are the only recovery targets that
 // are meaningful without knowing which engine is running. Engine-specific
 // targets (GTID, LSN, XID, named restore points) are out of scope.
 type RestoreSpecDataSourcePointInTimeRecoveryTarget string

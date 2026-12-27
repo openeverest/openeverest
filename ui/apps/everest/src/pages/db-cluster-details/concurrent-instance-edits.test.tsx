@@ -424,7 +424,7 @@ describe('editing an instance somebody else changes', () => {
     const { poll } = await renderPage((instance) =>
       inBackups(instance, <ScheduledBackupModal />)
     );
-    const retention = { type: 'count' as const, count: 3 };
+    const retention = { type: 'Count' as const, count: 3 };
     changeOnServer((instance) => {
       instance.spec!.backup!.storages![0].schedules![0].retention = retention;
     });
