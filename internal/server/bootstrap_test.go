@@ -88,9 +88,13 @@ func TestEnsureAccountsSecret(t *testing.T) {
 	initialSecret := func(pw string) *corev1.Secret {
 		return kubernetes.NewInitialAdminPasswordSecret(namespace, pw)
 	}
-	existingAccounts := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: common.EverestAccountsSecretName},
-		Data:       map[string][]byte{common.EverestAccountsFileName: []byte("alice:\n  enabled: true\n")},
+	// Each subtest gets its own objects: the fake client's Build sets their
+	// resourceVersion, which races when parallel subtests share one.
+	existingAccounts := func() *corev1.Secret {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: common.EverestAccountsSecretName},
+			Data:       map[string][]byte{common.EverestAccountsFileName: []byte("alice:\n  enabled: true\n")},
+		}
 	}
 	tests := []struct {
 		name    string
@@ -108,11 +112,11 @@ func TestEnsureAccountsSecret(t *testing.T) {
 		},
 		{
 			name:    "existing accounts are left alone",
-			objects: []client.Object{existingAccounts},
+			objects: []client.Object{existingAccounts()},
 		},
 		{
 			name:        "existing accounts are left alone with an initial password",
-			objects:     []client.Object{existingAccounts, initialSecret("stale")},
+			objects:     []client.Object{existingAccounts(), initialSecret("stale")},
 			wantInitial: "stale",
 		},
 		{
