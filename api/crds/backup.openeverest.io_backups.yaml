@@ -388,10 +388,15 @@ spec:
                   backups, whose path is spec.origin.external.path.
                 type: string
               size:
+                anyOf:
+                - type: integer
+                - type: string
                 description: |-
-                  Size is the size of the backup data as reported by the engine.
-                  Empty for external backups.
-                type: string
+                  Size is the size of the backup data as reported by the engine, as a
+                  quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+                  when the engine does not report one.
+                pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                x-kubernetes-int-or-string: true
               sourceMetadata:
                 description: |-
                   SourceMetadata is the source Instance metadata recorded with the backup.

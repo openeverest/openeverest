@@ -514,8 +514,8 @@ func (in *BackupStatus) DeepCopyInto(out *BackupStatus) {
 	*out = *in
 	if in.Size != nil {
 		in, out := &in.Size, &out.Size
-		*out = new(string)
-		**out = **in
+		x := (*in).DeepCopy()
+		*out = &x
 	}
 	if in.OperatorBackupRef != nil {
 		in, out := &in.OperatorBackupRef, &out.OperatorBackupRef
