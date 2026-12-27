@@ -179,7 +179,7 @@ func pluginForServiceAccount(ctx context.Context, kc kubernetes.KubernetesConnec
 	var bound []*pluginv1alpha1.Plugin
 	for i := range plugins.Items {
 		p := &plugins.Items[i]
-		if p.Spec.Enabled && p.DeletionTimestamp.IsZero() && namesServiceAccount(p, namespace, name) {
+		if p.Spec.IsEnabled() && p.DeletionTimestamp.IsZero() && namesServiceAccount(p, namespace, name) {
 			bound = append(bound, p)
 		}
 	}

@@ -109,7 +109,7 @@ func (pp *pluginProxy) declaredAssetOr(authed echo.HandlerFunc) echo.HandlerFunc
 			return authed(c)
 		}
 		c.Set(pluginContextKey, plugin)
-		if !plugin.Spec.Enabled || plugin.Spec.Backend == nil {
+		if !plugin.Spec.IsEnabled() || plugin.Spec.Backend == nil {
 			return authed(c)
 		}
 		target, err := pluginBackendURL(plugin.Spec.Backend)
@@ -179,7 +179,7 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 			})
 		}
 	}
-	if !plugin.Spec.Enabled {
+	if !plugin.Spec.IsEnabled() {
 		return c.JSON(http.StatusNotFound, map[string]string{
 			pluginErrorKey: "plugin is disabled: " + name,
 		})

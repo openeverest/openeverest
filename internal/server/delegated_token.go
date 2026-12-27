@@ -163,7 +163,7 @@ func admitDelegatedToken(ctx context.Context, tokens *plugintoken.Service, kc ku
 		return rbac.Delegation{}, fmt.Errorf("get plugin %q: %w", actor.Name, err)
 	case string(plugin.UID) != actor.UID:
 		return rbac.Delegation{}, fmt.Errorf("%w: plugin %q was replaced", errDelegatedTokenRejected, actor.Name)
-	case !plugin.Spec.Enabled:
+	case !plugin.Spec.IsEnabled():
 		return rbac.Delegation{}, fmt.Errorf("%w: plugin %q is disabled", errDelegatedTokenRejected, actor.Name)
 	}
 	groups, err := tokens.UnsealGroups(claims)
@@ -212,7 +212,7 @@ func admitWorkloadToken(ctx context.Context, kc kubernetes.KubernetesConnector, 
 		return rbac.Workload{}, fmt.Errorf("get plugin %q: %w", ref.Name, err)
 	case string(plugin.UID) != ref.UID:
 		return rbac.Workload{}, rejectWorkloadToken("plugin %q was replaced", ref.Name)
-	case !plugin.Spec.Enabled:
+	case !plugin.Spec.IsEnabled():
 		return rbac.Workload{}, rejectWorkloadToken("plugin %q is disabled", ref.Name)
 	case !plugin.DeletionTimestamp.IsZero():
 		return rbac.Workload{}, rejectWorkloadToken("plugin %q is being deleted", ref.Name)

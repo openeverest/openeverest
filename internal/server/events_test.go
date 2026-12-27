@@ -353,7 +353,7 @@ func TestStreamEventsEndWithPlugin(t *testing.T) {
 			endsAfter: 15 * time.Minute, code: http.StatusUnauthorized, message: "the access token expired",
 		},
 		"disabled": {
-			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.Enabled = false }),
+			change:    update(func(p *pluginv1alpha1.Plugin) { p.Spec.State = pluginv1alpha1.PluginStateDisabled }),
 			endsAfter: eventStreamKeepAlive, code: http.StatusUnauthorized, message: "no longer valid",
 		},
 		"declares less": {

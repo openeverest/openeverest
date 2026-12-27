@@ -140,7 +140,7 @@ func newTestPluginServerWithAuthorizer(
 		ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer", UID: "sql-explorer-uid"},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: "SQL Explorer",
-			Enabled:     true,
+			State:       pluginv1alpha1.PluginStateEnabled,
 			Icon:        "icon.svg",
 			Frontend: &pluginv1alpha1.PluginFrontend{
 				BundlePath: "/dist/bundle.js",

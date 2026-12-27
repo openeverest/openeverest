@@ -32,9 +32,9 @@ spec:
         - jsonPath: .spec.backend.url
           name: Backend URL
           type: string
-        - jsonPath: .spec.enabled
-          name: Enabled
-          type: boolean
+        - jsonPath: .spec.state
+          name: State
+          type: string
       name: v1alpha1
       schema:
         openAPIV3Schema:
@@ -227,12 +227,6 @@ spec:
                 displayName:
                   description: DisplayName is the human-readable name shown in the UI sidebar.
                   type: string
-                enabled:
-                  default: true
-                  description: |-
-                    Enabled controls whether the plugin is active. A disabled plugin
-                    is not returned by the list endpoint and its proxy routes are inactive.
-                  type: boolean
                 frontend:
                   description: Frontend defines the optional frontend contribution of the plugin.
                   properties:
@@ -288,6 +282,17 @@ spec:
                   type: object
                 icon:
                   description: Icon is a URL to the plugin's icon image.
+                  type: string
+                state:
+                  default: Enabled
+                  description: |-
+                    State controls whether the plugin is active. A Disabled plugin is
+                    not returned by the list endpoint, its proxy routes are inactive and
+                    it is issued no API tokens. More states may be added, so a client
+                    that meets one it does not know treats the plugin as not Enabled.
+                  enum:
+                    - Enabled
+                    - Disabled
                   type: string
                 vendor:
                   description: Vendor is the name of the plugin author or organisation.

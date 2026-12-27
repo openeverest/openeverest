@@ -6717,12 +6717,6 @@ export interface components {
                 description?: string;
                 /** @description DisplayName is the human-readable name shown in the UI sidebar. */
                 displayName: string;
-                /**
-                 * @description Enabled controls whether the plugin is active. A disabled plugin
-                 *     is not returned by the list endpoint and its proxy routes are inactive.
-                 * @default true
-                 */
-                enabled?: boolean;
                 /** @description Frontend defines the optional frontend contribution of the plugin. */
                 frontend?: {
                     /** @description BundleIntegrity is an optional SRI hash for verifying the bundle. */
@@ -6766,6 +6760,15 @@ export interface components {
                 };
                 /** @description Icon is a URL to the plugin's icon image. */
                 icon?: string;
+                /**
+                 * @description State controls whether the plugin is active. A Disabled plugin is
+                 *     not returned by the list endpoint, its proxy routes are inactive and
+                 *     it is issued no API tokens. More states may be added, so a client
+                 *     that meets one it does not know treats the plugin as not Enabled.
+                 * @default Enabled
+                 * @enum {string}
+                 */
+                state?: "Enabled" | "Disabled";
                 /** @description Vendor is the name of the plugin author or organisation. */
                 vendor?: string;
                 /** @description Version is the SemVer version of the plugin. */
