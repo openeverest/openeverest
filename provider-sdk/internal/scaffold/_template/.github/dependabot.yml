@@ -30,3 +30,16 @@ updates:
     patterns:
       - "*"
     multi-ecosystem-group: "operator"
+
+  # The development tools of tools/go.mod, which the Makefile runs with
+  # go tool -modfile=tools/go.mod. They are no dependency of the provider.
+  - package-ecosystem: "gomod"
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    groups:
+      tools:
+        patterns:
+          - "*"

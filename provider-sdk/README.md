@@ -51,11 +51,17 @@ provider-sdk init
 | `provider-sdk add backup` | Add backup and restore implementation stubs |
 | `provider-sdk add backupclass` | Add a BackupClass definition |
 | `provider-sdk generate` | Build the Provider CR spec from `definition/` and stamp the chart with the OpenEverest it is built against |
+| `provider-sdk migrate` | Move a provider or integration built against OpenEverest up to v2.0.0-alpha.2 and provider-sdk v0 onto these modules; see [Migrating](PROVIDER_DEVELOPMENT.md#migrating-from-provider-sdk-v0--openeverest-v200-alphax) |
 | `provider-sdk verify` | Check the chart is stamped and grants what the provider needs to start, and that the provider release agrees in the chart and the binary; with `--release`, that it is built against a released OpenEverest; with `--version`, that it is that release; with `--image`, that the image the chart deploys is built against the same OpenEverest |
 
 Each command prints its own flags with `--help`. `generate` and `verify` are normally invoked
 through `make generate` and `make verify`, which run them as `go tool provider-sdk`, built
 with the provider's module and thus the OpenEverest core it requires.
+
+provider-sdk is the only tool of a scaffolded provider's `go.mod`. The development tools,
+controller-gen, yq and golangci-lint, are pinned in a separate `tools/go.mod`, which the
+Makefile runs as `go tool -modfile=tools/go.mod <tool>`: their dependencies never raise the
+versions the provider builds with.
 
 ## Working on the SDK itself
 

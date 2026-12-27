@@ -90,6 +90,10 @@ Two things about the scaffold are worth knowing now:
 - Every lifecycle method is a `// TODO`. It compiles and runs; it just does nothing yet.
 - `provider-sdk` is a Go tool dependency pinned in `go.mod`, separate from the runtime. If
   `make generate` ever produces less than you expect, check that pin first.
+- The other tools the Makefile runs, controller-gen, yq and golangci-lint, are pinned in
+  `tools/go.mod` and run as `go tool -modfile=tools/go.mod <tool>`, so nothing needs
+  installing and none of their dependencies reach the provider's `go.mod`.
+  `make tools-update` moves them to their latest releases.
 
 ---
 

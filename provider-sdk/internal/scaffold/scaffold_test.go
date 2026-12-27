@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/mod/modfile"
 
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/compat"
 	"github.com/openeverest/openeverest/provider-sdk/v2/internal/generate"
@@ -233,6 +234,50 @@ func TestScaffold(t *testing.T) {
 	info, err := os.Stat(varsSh)
 	require.NoError(t, err, "test/vars.sh not found")
 	assert.NotZero(t, info.Mode()&0o111, "test/vars.sh should be executable")
+}
+
+// A scaffolded provider's go.mod runs only provider-sdk as a tool: the
+// development tools are pinned in tools/go.mod, so that their dependencies
+// never raise those the provider builds with.
+func TestScaffoldKeepsDevelopmentToolsOutOfGoMod(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "provider-test-db")
+	require.NoError(t, Scaffold(&Config{ProviderName: "test-db", ModulePath: "github.com/example/provider-test-db"}, dest))
+
+	data, err := os.ReadFile(filepath.Join(dest, "go.mod"))
+	require.NoError(t, err)
+	goMod, err := modfile.Parse("go.mod", data, nil)
+	require.NoError(t, err)
+	require.Len(t, goMod.Tool, 1)
+	assert.Equal(t, "github.com/openeverest/openeverest/provider-sdk/v2/cmd/provider-sdk", goMod.Tool[0].Path)
+
+	data, err = os.ReadFile(filepath.Join(dest, "tools", "go.mod"))
+	require.NoError(t, err)
+	tools, err := modfile.Parse("tools/go.mod", data, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "github.com/example/provider-test-db/tools", tools.Module.Mod.Path)
+	var paths []string
+	for _, tool := range tools.Tool {
+		paths = append(paths, tool.Path)
+	}
+	assert.ElementsMatch(t, []string{
+		"github.com/golangci/golangci-lint/v2/cmd/golangci-lint",
+		"github.com/mikefarah/yq/v4",
+		"sigs.k8s.io/controller-tools/cmd/controller-gen",
+	}, paths)
+	for _, r := range goMod.Require {
+		for _, tool := range paths {
+			assert.False(t, tool == r.Mod.Path || strings.HasPrefix(tool, r.Mod.Path+"/"), "go.mod requires %s, the module of the development tool %s", r.Mod.Path, tool)
+		}
+	}
+	_, err = os.Stat(filepath.Join(dest, "tools", "go.sum"))
+	require.NoError(t, err, "go tool -modfile=tools/go.mod needs tools/go.sum")
+	_, err = os.Stat(filepath.Join(dest, "tools", "go.mod.tmpl"))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+
+	makefile, err := os.ReadFile(filepath.Join(dest, "Makefile"))
+	require.NoError(t, err)
+	assert.Contains(t, string(makefile), "go tool -modfile=$(CURDIR)/tools/go.mod")
+	assert.NotContains(t, string(makefile), "GOBIN=", "the Makefile must not go install the tools")
 }
 
 func TestScaffoldMonitoringExampleIsValid(t *testing.T) {

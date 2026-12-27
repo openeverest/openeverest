@@ -33,7 +33,8 @@ Commands:
   add component Add a new component to an existing provider project
   add topology  Add a new topology to an existing provider project
   generate      Generate Provider CR spec from definition/ files
-  verify        Check the chart is stamped with the OpenEverest it is built against`,
+  verify        Check the chart is stamped with the OpenEverest it is built against
+  migrate       Move a provider onto the OpenEverest modules of provider-sdk/v2`,
 	// Execute prints the error once; cobra would print it a second time.
 	SilenceErrors: true,
 }
