@@ -8,7 +8,7 @@ spec:
   description: Defines the credentials Secrets the api-tests create.
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: ServiceAccountToken
       credentials: {required: [token]}

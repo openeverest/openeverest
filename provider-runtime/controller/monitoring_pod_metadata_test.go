@@ -29,7 +29,7 @@ import (
 
 func annotationDiscoveryClass(name string, prefixes ...string) *monitoringv1alpha1.MonitoringClass {
 	class := extensionManagedClass(name, false)
-	class.Spec.ExtensionManaged.Requires.Connection = true
+	class.Spec.ExtensionManaged.Requires.Connection = &monitoringv1alpha1.ConnectionRequirement{}
 	class.Spec.ExtensionManaged.PodMetadata = &monitoringv1alpha1.PodMetadataPolicy{AnnotationPrefixes: prefixes}
 	return class
 }

@@ -7413,7 +7413,7 @@ type MonitoringClass struct {
 			Requires *struct {
 				// Connection Connection requires the component to accept native-protocol
 				// connections from monitoring agents (connection: Supported).
-				Connection *bool `json:"connection,omitempty"`
+				Connection *map[string]any `json:"connection,omitempty"`
 
 				// Kinds Kinds, when set, makes only the components whose type's kind
 				// (Provider.spec.componentTypes.<type>.kind) is listed eligible. Empty
@@ -7422,11 +7422,11 @@ type MonitoringClass struct {
 
 				// Logs Logs requires the component to publish log streams
 				// (logs.source: Native or Sidecar).
-				Logs *bool `json:"logs,omitempty"`
+				Logs *map[string]any `json:"logs,omitempty"`
 
 				// Metrics Metrics requires the component to expose OpenMetrics
 				// (metrics: Native or Exporter).
-				Metrics *bool `json:"metrics,omitempty"`
+				Metrics *map[string]any `json:"metrics,omitempty"`
 			} `json:"requires,omitempty"`
 
 			// Signals Signals lists the source signals this class consumes when a provider

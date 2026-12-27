@@ -130,12 +130,16 @@ func pmmClass() *monitoringv1alpha1.MonitoringClass {
 }
 
 func extensionManagedClass(name string, metrics bool) *monitoringv1alpha1.MonitoringClass {
+	var requires monitoringv1alpha1.SourceRequirements
+	if metrics {
+		requires.Metrics = &monitoringv1alpha1.MetricsRequirement{}
+	}
 	return &monitoringv1alpha1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ControllerName: "openeverest.io/monitoring-" + name,
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: metrics},
+				Requires: requires,
 			},
 		},
 	}
@@ -340,7 +344,7 @@ func TestRequiredSources_Logs(t *testing.T) {
 	t.Parallel()
 
 	logsClass := extensionManagedClass("loki", false)
-	logsClass.Spec.ExtensionManaged.Requires.Logs = true
+	logsClass.Spec.ExtensionManaged.Requires.Logs = &monitoringv1alpha1.LogsRequirement{}
 	metricsAndOptionalLogsClass := extensionManagedClass("grafana", true)
 	metricsAndOptionalLogsClass.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
 		Metrics: &monitoringv1alpha1.MetricsSignal{},

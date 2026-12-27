@@ -53,7 +53,7 @@ spec:
   description: Creates a PodMonitor per metrics endpoint of every bound Instance.
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:
@@ -83,7 +83,7 @@ spec:
   description: Creates a VMPodScrape per metrics endpoint of every bound Instance.
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:
