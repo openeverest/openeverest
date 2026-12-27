@@ -11,6 +11,8 @@ metadata:
 spec:
   group: core.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Provider
     listKind: ProviderList
     plural: providers
@@ -21,7 +23,20 @@ spec:
     singular: provider
   scope: Cluster
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.release.version
+      name: Release
+      type: string
+    - jsonPath: .spec.defaultVersion
+      name: Default Version
+      type: string
+    - jsonPath: .spec.defaultTopology
+      name: Default Topology
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: Provider is the Schema for the providers API

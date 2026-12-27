@@ -11,11 +11,12 @@ metadata:
 spec:
   group: backup.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Restore
     listKind: RestoreList
     plural: restores
     shortNames:
-    - rs
     - rst
     singular: restore
   scope: Namespaced
@@ -24,9 +25,18 @@ spec:
     - jsonPath: .spec.instanceRef.name
       name: Instance
       type: string
+    - jsonPath: .spec.dataSource.type
+      name: Type
+      type: string
+    - jsonPath: .spec.dataSource.backup.backupRef.name
+      name: Backup
+      type: string
     - jsonPath: .status.state
       name: State
       type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       openAPIV3Schema:

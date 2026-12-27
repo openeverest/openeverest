@@ -90,11 +90,12 @@ const (
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=bimp
+// +kubebuilder:resource:shortName=bimp,categories=openeverest
 // +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.classRef.name"
 // +kubebuilder:printcolumn:name="Storage",type="string",JSONPath=".spec.storageRef.name"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.state"
 // +kubebuilder:printcolumn:name="Created",type="integer",JSONPath=".status.createdCount"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // BackupImport is the Schema for the backupimports API.
 type BackupImport struct {

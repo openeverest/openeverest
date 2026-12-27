@@ -11,12 +11,13 @@ metadata:
 spec:
   group: extensions.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Plugin
     listKind: PluginList
     plural: plugins
     shortNames:
     - plg
-    - plugin
     singular: plugin
   scope: Cluster
   versions:
@@ -27,12 +28,18 @@ spec:
     - jsonPath: .spec.version
       name: Version
       type: string
-    - jsonPath: .spec.backend.url
-      name: Backend URL
-      type: string
     - jsonPath: .spec.state
       name: State
       type: string
+    - jsonPath: .spec.backend.serviceRef.name
+      name: Service
+      type: string
+    - jsonPath: .spec.backend.externalUrl
+      name: Backend URL
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       openAPIV3Schema:

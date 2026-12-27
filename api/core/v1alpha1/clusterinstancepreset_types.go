@@ -42,7 +42,10 @@ type ClusterInstancePresetStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=cpre;cpreset;clusterpreset
+// +kubebuilder:resource:scope=Cluster,shortName=cpre;cpreset,categories=openeverest
+// +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerRef.name"
+// +kubebuilder:printcolumn:name="Topology",type="string",JSONPath=".spec.topology.type"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // ClusterInstancePreset is a cluster-scoped template of provider-specific
 // defaults for creating Instances.

@@ -400,7 +400,7 @@ type BackupClassProviderCompatibility struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=bc
+// +kubebuilder:resource:scope=Cluster,shortName=bc,categories=openeverest
 // +kubebuilder:printcolumn:name="Mode",type="string",JSONPath=".spec.executionMode"
 // +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerManaged.providerRef.name"
 // +kubebuilder:printcolumn:name="Accepted",type="string",JSONPath=".status.conditions[?(@.type==\"Accepted\")].reason"

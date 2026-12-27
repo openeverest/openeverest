@@ -276,11 +276,13 @@ type PluginStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=plg;plugin
+// +kubebuilder:resource:scope=Cluster,shortName=plg,categories=openeverest
 // +kubebuilder:printcolumn:name="Display Name",type="string",JSONPath=".spec.displayName"
 // +kubebuilder:printcolumn:name="Version",type="string",JSONPath=".spec.version"
-// +kubebuilder:printcolumn:name="Backend URL",type="string",JSONPath=".spec.backend.url"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".spec.state"
+// +kubebuilder:printcolumn:name="Service",type="string",JSONPath=".spec.backend.serviceRef.name"
+// +kubebuilder:printcolumn:name="Backend URL",type="string",JSONPath=".spec.backend.externalUrl"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // Plugin is the Schema for the plugins API. It registers an external plugin
 // with the Everest platform, enabling its UI bundle to be loaded dynamically

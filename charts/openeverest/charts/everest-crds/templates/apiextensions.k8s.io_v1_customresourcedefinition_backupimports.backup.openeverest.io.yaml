@@ -13,6 +13,8 @@ metadata:
 spec:
   group: backup.openeverest.io
   names:
+    categories:
+      - openeverest
     kind: BackupImport
     listKind: BackupImportList
     plural: backupimports
@@ -34,6 +36,9 @@ spec:
         - jsonPath: .status.createdCount
           name: Created
           type: integer
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
       name: v1alpha1
       schema:
         openAPIV3Schema:

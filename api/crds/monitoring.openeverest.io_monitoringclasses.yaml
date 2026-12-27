@@ -11,6 +11,8 @@ metadata:
 spec:
   group: monitoring.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: MonitoringClass
     listKind: MonitoringClassList
     plural: monitoringclasses
@@ -20,6 +22,12 @@ spec:
   scope: Cluster
   versions:
   - additionalPrinterColumns:
+    - jsonPath: .spec.displayName
+      name: Display Name
+      type: string
+    - jsonPath: .spec.controllerName
+      name: Controller
+      type: string
     - jsonPath: .status.conditions[?(@.type=="Accepted")].reason
       name: Accepted
       type: string

@@ -223,7 +223,7 @@ type ComponentPodMetadata struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=mbind
+// +kubebuilder:resource:shortName=mbind,categories=openeverest
 // +kubebuilder:printcolumn:name="Instance",type="string",JSONPath=".spec.instanceRef.name"
 // +kubebuilder:printcolumn:name="Destination",type="string",JSONPath=".spec.destinationRef.name"
 // +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.classRef.name"
