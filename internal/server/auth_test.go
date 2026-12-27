@@ -32,8 +32,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
+	"github.com/openeverest/openeverest/v2/internal/tokenregistry"
 	"github.com/openeverest/openeverest/v2/pkg/oidc"
 )
 
@@ -245,6 +248,93 @@ func TestTokenExchangeGrant(t *testing.T) {
 
 		assert.NotContains(t, passwordStore.visitors, ip)
 		assert.Equal(t, 2*initialTimeout, ssoStore.visitors[ip].timeout)
+	})
+}
+
+type stubTokenSecretsClient struct {
+	secret *corev1.Secret
+}
+
+func (s *stubTokenSecretsClient) GetSecret(_ context.Context, _ ctrlclient.ObjectKey) (*corev1.Secret, error) {
+	return s.secret.DeepCopy(), nil
+}
+
+func (s *stubTokenSecretsClient) CreateSecret(_ context.Context, secret *corev1.Secret) (*corev1.Secret, error) {
+	s.secret = secret.DeepCopy()
+	return s.secret.DeepCopy(), nil
+}
+
+func (s *stubTokenSecretsClient) PatchSecret(_ context.Context, _ *corev1.Secret, _ ctrlclient.Patch) (*corev1.Secret, error) {
+	return s.secret.DeepCopy(), nil
+}
+
+func TestRefreshTokenGrantRateLimiting(t *testing.T) {
+	t.Parallel()
+
+	const refreshBody = `{"grant_type":"refresh_token","refresh_token":"not-a-valid-token"}`
+
+	newTestRegistry := func(t *testing.T) *tokenregistry.Registry {
+		t.Helper()
+		reg, err := tokenregistry.New(t.Context(), zap.NewNop().Sugar(), &stubTokenSecretsClient{
+			secret: &corev1.Secret{},
+		}, "everest-system")
+		require.NoError(t, err)
+		return reg
+	}
+
+	t.Run("missing refresh_token -> 400", func(t *testing.T) {
+		t.Parallel()
+		srv := &EverestServer{
+			l:                    zap.NewNop().Sugar(),
+			refreshAttemptsStore: newGrantTestStore(time.Now()),
+			tokenRegistry:        newTestRegistry(t),
+		}
+		ctx, rec := newTokenRequestContext(t, `{"grant_type":"refresh_token"}`)
+		require.NoError(t, srv.CreateAuthToken(ctx))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("invalid refresh token -> 401, then throttled -> 429", func(t *testing.T) {
+		t.Parallel()
+		srv := &EverestServer{
+			l:                    zap.NewNop().Sugar(),
+			refreshAttemptsStore: newGrantTestStore(time.Now()),
+			tokenRegistry:        newTestRegistry(t),
+		}
+		ctx, rec := newTokenRequestContext(t, refreshBody)
+		require.NoError(t, srv.CreateAuthToken(ctx))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+
+		// Frozen clock keeps the immediate retry inside the post-failure backoff window.
+		ctx, rec = newTokenRequestContext(t, refreshBody)
+		require.NoError(t, srv.CreateAuthToken(ctx))
+		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+	})
+
+	t.Run("failed refresh does not penalize password logins", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		passwordStore := newGrantTestStore(now)
+		refreshStore := newGrantTestStore(now)
+		srv := &EverestServer{
+			l:                    zap.NewNop().Sugar(),
+			attemptsStore:        passwordStore,
+			refreshAttemptsStore: refreshStore,
+			tokenRegistry:        newTestRegistry(t),
+		}
+		ctx, rec := newTokenRequestContext(t, refreshBody)
+		ip := ctx.RealIP()
+
+		// Pre-seed a password-login failure to verify refresh errors cannot escalate it either.
+		ok, err := passwordStore.Allow(ip)
+		require.NoError(t, err)
+		require.True(t, ok)
+		passwordStore.IncreaseTimeout(ip)
+
+		require.NoError(t, srv.CreateAuthToken(ctx))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Equal(t, 2*initialTimeout, passwordStore.visitors[ip].timeout)
+		assert.Equal(t, 2*initialTimeout, refreshStore.visitors[ip].timeout)
 	})
 }
 

@@ -100,6 +100,12 @@ func (e *EverestServer) handlePasswordGrant(ctx echo.Context, params api.AuthTok
 }
 
 func (e *EverestServer) handleRefreshTokenGrant(ctx echo.Context, params api.AuthTokenRequest) error {
+	if ok, _ := e.refreshAttemptsStore.Allow(ctx.RealIP()); !ok {
+		return ctx.JSON(http.StatusTooManyRequests, api.Error{
+			Message: pointer.To("Too many token refresh attempts"),
+		})
+	}
+
 	c := ctx.Request().Context()
 
 	presented, fromCookie := refreshTokenFromRequest(ctx, params.RefreshToken)
@@ -112,14 +118,14 @@ func (e *EverestServer) handleRefreshTokenGrant(ctx echo.Context, params api.Aut
 	rec, err := e.tokenRegistry.Validate(c, presented)
 	if err != nil {
 		if errors.Is(err, tokenregistry.ErrInvalidToken) {
-			e.attemptsStore.IncreaseTimeout(ctx.RealIP())
+			e.refreshAttemptsStore.IncreaseTimeout(ctx.RealIP())
 			return errInvalidRefreshToken(ctx)
 		}
 		e.l.Errorf("failed to validate refresh token: %v", err)
 		return errInternalTokenIssue(ctx)
 	}
 	if rec.Type != tokenregistry.TypeRefresh {
-		e.attemptsStore.IncreaseTimeout(ctx.RealIP())
+		e.refreshAttemptsStore.IncreaseTimeout(ctx.RealIP())
 		return errInvalidRefreshToken(ctx)
 	}
 
@@ -154,7 +160,7 @@ func (e *EverestServer) handleRefreshTokenGrant(ctx echo.Context, params api.Aut
 		return errInternalTokenIssue(ctx)
 	}
 
-	e.attemptsStore.CleanupVisitor(ctx.RealIP())
+	e.refreshAttemptsStore.CleanupVisitor(ctx.RealIP())
 
 	return e.respondWithTokens(ctx, rec.OwnerSubject, newRefreshToken, fromCookie || useCookieDelivery(params))
 }

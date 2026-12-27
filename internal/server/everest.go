@@ -89,6 +89,9 @@ type EverestServer struct {
 	tokenRegistry  *tokenregistry.Registry
 	attemptsStore  *RateLimiterMemoryStore
 	authEventSlots chan struct{}
+	// refreshAttemptsStore is separate so invalid refresh tokens cannot lock out password logins
+	// or bypass backoff when no password-login failure exists for the IP.
+	refreshAttemptsStore *RateLimiterMemoryStore
 	// ssoAttemptsStore is separate so SSO renewals neither consume nor penalize password logins.
 	ssoAttemptsStore *RateLimiterMemoryStore
 	// workloadAttemptsStore limits plugin workload token exchanges, apart from user logins.
@@ -190,6 +193,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	}))
 	echoServer.Use(echomiddleware.RateLimiter(echomiddleware.NewRateLimiterMemoryStore(rate.Limit(c.APIRequestsRateLimit))))
 	store := newGrantRateLimiter(c.LoginRateLimit)
+	refreshStore := newGrantRateLimiter(c.LoginRateLimit)
 	ssoStore := newGrantRateLimiter(c.SSOTokenExchangeRateLimit)
 
 	sessionManagerClient, err := createSessionManagerClient(ctx, l, kubeConnector.Namespace())
@@ -240,6 +244,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		clock:                 clock.RealClock{},
 		tokenRegistry:         tokenRegistry,
 		attemptsStore:         store,
+		refreshAttemptsStore:  refreshStore,
 		authEventSlots:        make(chan struct{}, maxConcurrentAuthEventWrites),
 		ssoAttemptsStore:      ssoStore,
 		authorizer:            authorizer,
