@@ -70,7 +70,7 @@ func acknowledging(t Target, release string) Target {
 }
 
 // The cases follow the everest-crds chart's suite for its render-time check,
-// test/upgrade-check in openeverest/helm-charts, which must agree with Check.
+// test/chart/upgrade-check, which must agree with Check.
 // A chart without the openeverest.io/upgradable-from annotation, which that
 // suite also covers, renders no hook Job, so it has no counterpart here.
 func TestCheck(t *testing.T) {

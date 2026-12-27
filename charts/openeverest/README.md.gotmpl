@@ -1,0 +1,134 @@
+# OpenEverest
+
+This helm chart deploys OpenEverest.
+
+Useful links:
+- [OpenEverest website](https://openeverest.io)
+- [OpenEverest Documentation](https://openeverest.io/documentation/current)
+- [OpenEverest GitHub](https://github.com/openeverest/openeverest)
+- [Deploying with ArgoCD](./docs/argocd.md)
+- [Installing on OpenShift](./docs/openshift.md)
+
+## Usage
+
+### 1. Add the Helm repository
+
+```sh
+helm repo add openeverest https://openeverest.github.io/helm-charts/
+helm repo update
+```
+
+### 2. Install Everest
+```sh
+helm install everest-core openeverest/openeverest \
+    --namespace everest-system \
+    --create-namespace
+```
+
+Notes:
+* This command deploys the OpenEverest components in the `everest-system` namespace. Currently, we do not support specifying a different namespace for Everest.
+* We currently do not support installation without the use of chart hooks. I.e, the use of `--no-hooks` is not supported during installation.
+
+### 3. Retrieve the admin password
+
+Once the installation is complete, you may retrieve the initial admin password using the following command:
+```sh
+kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonpath='{.data.password}' | base64 -d
+```
+
+You may open the OpenEverest UI by port-forwarding the service to your local machine:
+
+```sh
+kubectl port-forward svc/everest -n everest-system 8080:8080
+```
+
+Notes:
+* The default username to login to the OpenEverest UI is `admin`.
+* You may specify the initial admin password using the `server.initialAdminPassword` parameter during installation. Otherwise the server generates a random one when it first starts.
+* The server stores only PBKDF2 hashes of passwords, in the `everest-accounts` Secret, which it creates. The initial admin password is kept in plain text in the `openeverest-initial-admin-password` Secret until the admin password is changed, for example with `everestctl accounts set-password --username admin`, which deletes that Secret. You may also delete it yourself.
+
+### 4. Uninstall
+
+#### 4.1 Uninstalling Everest
+
+```sh
+helm uninstall everest-core -n everest-system
+kubectl delete ns everest-system
+```
+
+Notes:
+* `helm uninstall` is refused while OpenEverest still protects objects in use: `MonitoringDestination`s, `BackupStorage`s and Secrets carrying a finalizer that only the OpenEverest controller removes. Uninstalled, it would leave them, and the namespaces holding them, impossible to delete. A `pre-delete` hook Job checks this without changing anything; when it fails, its log lists the objects held:
+  ```sh
+  kubectl logs -n everest-system job/everest-controller-uninstall-check
+  ```
+  Delete those objects, or the namespaces holding them, while OpenEverest is still running, so that it releases them, then uninstall again. `everestctl uninstall` does this for the database namespaces.
+* To uninstall anyway, run `helm uninstall --no-hooks`, then remove the finalizers from the objects left by hand.
+
+### 5. Upgrade
+
+#### 5.1 Upgrade CRDs
+
+As of Helm v3, CRDs are not automatically updated during a Helm upgrade. You must manually upgrade the CRDs.
+
+```sh
+helm repo update
+helm upgrade --install everest-crds \
+    openeverest/everest-crds \
+    --namespace everest-system \
+    --take-ownership
+```
+
+> **Note:** If you're using a version of Helm older than `3.17.0`, the `--take-ownership` flag will not be available.
+> This flag is required only when upgrading from Everest 1.8.0. Without it, you may encounter the following error:
+>
+> ```sh
+> invalid ownership metadata; label validation error: missing key "app.kubernetes.io/managed-by": must be set to "Helm";
+> annotation validation error: missing key "meta.helm.sh/release-name": must be set to "everest-crds"; 
+> annotation validation error: missing key "meta.helm.sh/release-namespace": must be set to "everest-system"
+> ```
+>
+> If you must use a Helm version older than `3.17.0`, you can manually simulate the behavior of `--take-ownership` by adding the required labels and annotations to the OpenEverest CRDs:
+>
+> ```sh
+> CRDS=(databaseclusters.everest.percona.com databaseengines.everest.percona.com databaseclusterbackups.everest.percona.com databaseclusterrestores.everest.percona.com backupstorages.everest.percona.com monitoringconfigs.everest.percona.com)
+> kubectl label crds "${CRDS[@]}" app.kubernetes.io/managed-by=Helm --overwrite
+> kubectl annotate crds "${CRDS[@]}" meta.helm.sh/release-name=everest-crds
+> kubectl annotate crds "${CRDS[@]}" meta.helm.sh/release-namespace=everest-system
+> ```
+>
+> This ensures the CRDs are correctly recognized as managed by Helm, avoiding validation issues during the upgrade.
+
+#### 5.2 Upgrade Helm Releases
+
+Upgrade the Helm release for Everest (core components):
+```sh
+helm upgrade everest-core openeverest/openeverest --namespace everest-system --version $(VERSION)
+```
+
+Notes:
+* :warning: When specifying values during an upgrade (i.e, using `--set`, `--set-json`, `--values`, etc.), Helm resets all the other values
+to the defaults built into the chart. To preserve the previously set values, you must use the `--reuse-values` flag. 
+Alternatively, provide the full set of values, including any overrides applied during installation.
+* It is recommended to upgrade 1 minor release at a time, otherwise you may run into unexpected issues.
+* It is recommended to upgrade to the latest patch release first before upgrading to the next minor release.
+
+## Configuration
+
+The following table shows the configurable parameters of the OpenEverest chart and their default values.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+{{- range .Values }}
+| {{ .Key }} | {{ .Type }} | {{ .Default }} | {{ .AutoDescription }} |
+{{- end }}
+
+## Notice for developers
+The chart lives in `charts/openeverest` of the [openeverest/openeverest](https://github.com/openeverest/openeverest) repository. Its CRDs, the controller RBAC and the built-in BackupStorageClasses are generated from `config/` in the same repository: after changing them, run at the root of the repository:
+```bash
+make generate-chart
+```
+
+`make generate` runs it too, and CI fails when the chart and `config/` disagree. Before creating a PR that changes the chart's values or dependencies, run in the `charts/openeverest` directory:
+```bash
+make prepare-pr
+```

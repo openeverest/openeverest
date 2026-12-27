@@ -35,10 +35,6 @@
   color: b60205
   description: Waiting on something we owe — a design review, a decision, an upstream fix
 
-- name: chart/pending
-  color: fbca04
-  description: Pins an unmerged helm-charts commit; that PR must land before this one
-
 # Contract decision (.github/workflows/contract-decision.yaml, see
 # api/contract/MAINTAINING.md): required on a pull request touching a contract-adjacent
 # path while the contract is unchanged since the last release.

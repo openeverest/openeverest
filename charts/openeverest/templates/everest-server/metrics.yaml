@@ -1,0 +1,92 @@
+{{- with .Values.server.metrics }}
+{{- if .enabled }}
+{{- $scheme := ternary "https" "http" .secure }}
+{{- if .secure }}
+---
+# The metrics endpoint authenticates and authorizes its clients with
+# TokenReviews and SubjectAccessReviews.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: everest-server-metrics-auth
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: everest-server-metrics-auth
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: everest-server-metrics-auth
+subjects:
+- kind: ServiceAccount
+  name: everest-admin
+  namespace: {{ include "everest.namespace" $ }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: everest-server-metrics
+  namespace: {{ include "everest.namespace" $ }}
+  labels:
+    app.kubernetes.io/name: everest-server
+    app.kubernetes.io/component: metrics
+spec:
+  selector:
+    app.kubernetes.io/name: everest-server
+    app.kubernetes.io/component: everest-server
+  ports:
+  - name: {{ $scheme }}
+    port: {{ .port }}
+    targetPort: metrics
+    protocol: TCP
+{{- with .serviceMonitor }}
+{{- if .enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: everest-server
+  namespace: {{ include "everest.namespace" $ }}
+  labels:
+    app.kubernetes.io/name: everest-server
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: everest-server
+      app.kubernetes.io/component: metrics
+  # Every replica is scraped: each counts its own requests.
+  endpoints:
+  - port: {{ $scheme }}
+    scheme: {{ $scheme }}
+    path: /metrics
+    {{- with .interval }}
+    interval: {{ . }}
+    {{- end }}
+    {{- if eq $scheme "https" }}
+    bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tlsConfig:
+      # The API server serves its metrics with a self-signed certificate.
+      insecureSkipVerify: true
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
