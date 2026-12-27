@@ -46,8 +46,6 @@ NOTE: for MacOS tilt needs to have installed and running `docker-desktop` tool. 
    npm install -g pnpm
    ```
 
-8. Clone [helm-charts](https://github.com/openeverest/helm-charts).
-
 > **NOTE**: This Tiltfile is focused on OpenEverest **core** development (the
 > API server, controller, CRDs and UI). Database providers (PSMDB, PXC, ...) are
 > developed in their own repositories, each with its own `dev/Tiltfile`. See
@@ -93,22 +91,20 @@ gcloud auth configure-docker <REGISTRY_REGION>-docker.pkg.dev
 
 
 ### 2. Configure and start Tilt
-1. Set environment variables:
+1. Set environment variables (optional):
 
-Copy file dev/.env.example to dev/.env and set the following environment variable:
+Tilt installs the Helm chart in `charts/openeverest` of this repository. To
+install another copy of the chart, copy file dev/.env.example to dev/.env and
+set the following environment variable:
 ```sh
-EVEREST_CHART_DIR=<path to github.com/openeverest/helm-charts>/charts/everest
+EVEREST_CHART_DIR=<path to the chart directory>
 ```
 
 or set it manually in the terminal:
 
 ```sh
-export EVEREST_CHART_DIR=<path to github.com/openeverest/helm-charts>/charts/everest
+export EVEREST_CHART_DIR=<path to the chart directory>
 ```
-
-The chart branch must match the OpenEverest line you are developing: `main` for
-v2, `v1.x` for v1. If your Tilt environment starts with errors, make sure the
-chart checkout is up to date.
 
 2. Set namespaces for the Everest components:
 

@@ -57,7 +57,7 @@ func crdsChart(dir string) string { return filepath.Join(dir, crdsChartPath) }
 const crdsChartPath = "charts/everest-crds"
 
 // buildChart copies the dev chart src to dst and stamps it as release r,
-// the way the helm-charts release does (prepare-chart, annotate-chart with
+// the way a chart release does (prepare-chart, annotate-chart with
 // UPGRADE_CHECK=true): every CRD carries r's version and window, and the
 // openeverest and everest-crds charts r's version and, in their
 // annotations, its window. Only the dev chart's metadata changes: the CRD
