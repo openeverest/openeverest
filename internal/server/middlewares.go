@@ -49,9 +49,39 @@ const (
 // invalidContentTypeReason is what kin-openapi reports for an undeclared Content-Type.
 const invalidContentTypeReason = "header Content-Type has unexpected value"
 
-// validationErrorHandler re-codes an unsupported media type from 400 to 415.
-// The OpenAPI validator reports every request body problem as 400, which leaves an undeclared Content-Type indistinguishable from a malformed body.
+// maxAPIRequestBodyBytes caps request bodies on the OpenAPI routes before
+// request validation and handlers buffer them into memory. It sits comfortably
+// above Kubernetes' 1 MiB Secret / ~1.5 MiB etcd object limits.
+const maxAPIRequestBodyBytes int64 = 4 << 20
+
+// requestBodyLimit rejects requests whose declared Content-Length exceeds limit
+// and wraps the body in http.MaxBytesReader so chunked or misreported bodies
+// cannot exhaust server memory. Passing c.Response().Writer lets net/http
+// close the connection instead of draining an oversized stream.
+func requestBodyLimit(limit int64) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			req := c.Request()
+			if req.ContentLength > limit {
+				return echo.ErrStatusRequestEntityTooLarge
+			}
+			if req.Body != nil && req.Body != http.NoBody {
+				req.Body = http.MaxBytesReader(c.Response().Writer, req.Body, limit)
+			}
+			return next(c)
+		}
+	}
+}
+
+// validationErrorHandler re-codes an unsupported media type from 400 to 415
+// and an exceeded body limit from 400 to 413.
+// The OpenAPI validator reports every request body problem as 400, which leaves
+// these indistinguishable from a malformed body.
 func validationErrorHandler(_ echo.Context, err *echo.HTTPError) error {
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err.Internal, &maxBytesErr) {
+		return echo.ErrStatusRequestEntityTooLarge
+	}
 	var reqErr *openapi3filter.RequestError
 	if errors.As(err.Internal, &reqErr) && strings.HasPrefix(reqErr.Reason, invalidContentTypeReason) {
 		return &echo.HTTPError{

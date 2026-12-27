@@ -23,8 +23,10 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -442,4 +444,92 @@ func TestDryRunDecidedForEveryWrite(t *testing.T) {
 			assert.Equal(t, want, marks[w.method+" "+w.route+" "+string(value)], "%s with dryRun=%s: dry run, authorization dry run", w.operation, value)
 		}
 	}
+}
+
+func TestRequestBodyLimit(t *testing.T) {
+	t.Parallel()
+
+	swagger, err := api.GetSpec()
+	require.NoError(t, err)
+	const testLimit int64 = 128
+
+	newServer := func(handler echo.HandlerFunc) *echo.Echo {
+		e := echo.New()
+		e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
+		g := e.Group("/v1", requestBodyLimit(testLimit), requestValidator(swagger))
+		g.POST("/auth/token", handler)
+		return e
+	}
+
+	okHandler := func(c echo.Context) error {
+		return c.NoContent(http.StatusOK)
+	}
+
+	t.Run("rejects declared Content-Length over limit before handler runs", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		e := newServer(func(c echo.Context) error {
+			called = true
+			return c.NoContent(http.StatusOK)
+		})
+		payload := `{"grant_type":"password","username":"a","password":"` + strings.Repeat("x", int(testLimit)) + `"}`
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/auth/token", strings.NewReader(payload))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		rec := httptest.NewRecorder()
+
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.False(t, called)
+	})
+
+	t.Run("rejects chunked body over limit during OpenAPI validation with 413", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		e := newServer(func(c echo.Context) error {
+			called = true
+			return c.NoContent(http.StatusOK)
+		})
+		payload := `{"grant_type":"password","username":"a","password":"` + strings.Repeat("x", int(testLimit)) + `"}`
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/auth/token", bytes.NewReader([]byte(payload)))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		// Simulate chunked transfer / unknown Content-Length.
+		req.ContentLength = -1
+		rec := httptest.NewRecorder()
+
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.False(t, called)
+	})
+
+	t.Run("allows valid JSON body within limit", func(t *testing.T) {
+		t.Parallel()
+		e := newServer(okHandler)
+		payload := `{"grant_type":"password","username":"admin","password":"secret"}`
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/auth/token", strings.NewReader(payload))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		rec := httptest.NewRecorder()
+
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+	})
+
+	t.Run("maps direct handler MaxBytesError to 413", func(t *testing.T) {
+		t.Parallel()
+		e := echo.New()
+		e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
+		e.POST("/raw", func(c echo.Context) error {
+			_, err := io.ReadAll(c.Request().Body)
+			return err
+		}, requestBodyLimit(testLimit))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/raw", strings.NewReader(strings.Repeat("x", int(testLimit)+1)))
+		req.ContentLength = -1
+		rec := httptest.NewRecorder()
+
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	})
 }
