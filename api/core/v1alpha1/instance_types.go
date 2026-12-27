@@ -1634,6 +1634,7 @@ type ComponentStorageStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=in;inst
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$')",message="an Instance name must be an RFC 1035 label: at most 63 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit"
 // +kubebuilder:selectablefield:JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerRef.name"
 // +kubebuilder:printcolumn:name="Version",type="string",JSONPath=".status.version"
@@ -1645,7 +1646,9 @@ type ComponentStorageStatus struct {
 // +kubebuilder:printcolumn:name="Topology",type="string",JSONPath=".spec.topology.type",priority=1
 // +kubebuilder:printcolumn:name="Message",type="string",JSONPath=".status.conditions[?(@.type==\"Ready\")].message",priority=1
 
-// Instance is the Schema for the instances API
+// Instance is the Schema for the instances API. Its name is an RFC 1035
+// label of at most 63 characters, as it names the Instance's Services and is
+// the value of the core.openeverest.io/instance label.
 type Instance struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional

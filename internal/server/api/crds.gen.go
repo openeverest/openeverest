@@ -3859,7 +3859,9 @@ type ClusterInstancePresetList struct {
 	} `json:"metadata,omitempty"`
 }
 
-// Instance Instance is the Schema for the instances API
+// Instance Instance is the Schema for the instances API. Its name is an RFC 1035
+// label of at most 63 characters, as it names the Instance's Services and is
+// the value of the core.openeverest.io/instance label.
 type Instance struct {
 	// ApiVersion APIVersion defines the versioned schema of this representation of an object.
 	// Servers should convert recognized schemas to the latest internal value, and

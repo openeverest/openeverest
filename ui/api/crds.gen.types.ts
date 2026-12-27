@@ -2517,7 +2517,11 @@ export interface components {
                 name?: string;
             };
         };
-        /** @description Instance is the Schema for the instances API */
+        /**
+         * @description Instance is the Schema for the instances API. Its name is an RFC 1035
+         *     label of at most 63 characters, as it names the Instance's Services and is
+         *     the value of the core.openeverest.io/instance label.
+         */
         Instance: {
             /**
              * @description APIVersion defines the versioned schema of this representation of an object.

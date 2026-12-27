@@ -687,6 +687,12 @@ func TestConvertRefuses(t *testing.T) {
 			err: "provider percona-server-mongodb 0.7.0 admits a name of at most 22 characters, and a-mongodb-name-too-long has 23: restore a backup of the database into one with a shorter name in v1 first",
 		},
 		{
+			name:    "a name the Instance CRD refuses",
+			fixture: exportedPXC,
+			mutate:  func(_ *testing.T, in *Input) { in.Database.Name = "db.prod" },
+			err:     "an Instance name must be an RFC 1035 label of at most 63 characters, and db.prod isn't one: restore a backup of the database into one with such a name in v1 first",
+		},
+		{
 			name:    "a volume that isn't a persistent volume claim",
 			fixture: exportedPXC,
 			mutate:  setCR("spec.pxc.volumeSpec", map[string]any{"emptyDir": make(map[string]any)}),

@@ -38,6 +38,7 @@ import (
 	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
+	"github.com/openeverest/openeverest/v2/internal/v1tov2/providers"
 )
 
 // Annotations on the Instances the conversion builds.
@@ -199,6 +200,9 @@ func newConverter(in Input) (*converter, error) {
 }
 
 func (c *converter) convert() error {
+	if !providers.AdmitsInstanceName(c.db.Name) {
+		return fmt.Errorf("an Instance name must be an RFC 1035 label of at most 63 characters, and %s isn't one: restore a backup of the database into one with such a name in v1 first", c.db.Name)
+	}
 	topology, err := c.topologyOf()
 	if err != nil {
 		return err
