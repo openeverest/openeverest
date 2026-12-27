@@ -239,9 +239,10 @@ type BackupStatus struct {
 	// for Instance-origin backups the provider populates it from the engine.
 	// +optional
 	SourceMetadata *BackupSourceMetadata `json:"sourceMetadata,omitempty"`
-	// LastObservedGeneration is the last observed generation of the Backup CR.
+	// ObservedGeneration is the .metadata.generation of the Backup the state
+	// and message were last computed for.
 	// +optional
-	LastObservedGeneration int64 `json:"lastObservedGeneration,omitempty"`
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// State is the current state of the backup.
 	// For external backups, the state is Succeeded if the backup has valid
 	// StartedAt and CompletedAt set.
@@ -250,6 +251,9 @@ type BackupStatus struct {
 	// Message is a human-readable message about the current state.
 	// +optional
 	Message string `json:"message,omitempty"`
+	// Conditions is reserved for conditions in the standard
+	// metav1.Condition shape. Nothing sets one yet: State is the primary
+	// status of the operation, and conditions will be added alongside it.
 	// +listType=map
 	// +listMapKey=type
 	// +optional

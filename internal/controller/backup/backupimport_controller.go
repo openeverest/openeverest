@@ -90,7 +90,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		if apierrors.IsNotFound(err) {
 			imp.Status.State = backupv1alpha1.BackupImportStatePending
 			imp.Status.Message = fmt.Sprintf("backup class %s not found", imp.Spec.ClassRef.Name)
-			imp.Status.LastObservedGeneration = imp.GetGeneration()
+			imp.Status.ObservedGeneration = imp.GetGeneration()
 			return ctrl.Result{}, r.Client.Status().Update(ctx, imp)
 		}
 		return ctrl.Result{}, fmt.Errorf("failed to get backup class: %w", err)
@@ -100,7 +100,7 @@ func (r *BackupImportReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if err := referents.ValidateBackupImportSupported(bc); err != nil {
 		imp.Status.State = backupv1alpha1.BackupImportStateFailed
 		imp.Status.Message = err.Error()
-		imp.Status.LastObservedGeneration = imp.GetGeneration()
+		imp.Status.ObservedGeneration = imp.GetGeneration()
 		if err := r.Client.Status().Update(ctx, imp); err != nil {
 			return ctrl.Result{}, err
 		}

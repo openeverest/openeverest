@@ -186,15 +186,19 @@ type RestoreStatus struct {
 	// CompletedAt is the time when the restore completed successfully.
 	// +optional
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
-	// LastObservedGeneration is the last observed generation of the Restore CR.
+	// ObservedGeneration is the .metadata.generation of the Restore the state
+	// and message were last computed for.
 	// +optional
-	LastObservedGeneration int64 `json:"lastObservedGeneration,omitempty"`
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// State is the current state of the restore.
 	// +optional
 	State RestoreState `json:"state,omitempty"`
 	// Message is a human-readable message about the current state.
 	// +optional
 	Message string `json:"message,omitempty"`
+	// Conditions is reserved for conditions in the standard
+	// metav1.Condition shape. Nothing sets one yet: State is the primary
+	// status of the operation, and conditions will be added alongside it.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
