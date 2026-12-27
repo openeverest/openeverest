@@ -97,7 +97,7 @@ func (s *Service) MintWorkload(plugin PluginRef, binding WorkloadBinding, notAft
 	// behind must not reject a token just minted.
 	claims := jwt.MapClaims{
 		"iss":              session.SessionManagerClaimsIssuer,
-		"aud":              []string{DelegatedAudience},
+		"aud":              []string{session.APIAudience},
 		subjectClaim:       plugin.Subject(),
 		"jti":              uuid.NewString(),
 		"iat":              jwt.NewNumericDate(now),
@@ -112,7 +112,7 @@ func (s *Service) MintWorkload(plugin PluginRef, binding WorkloadBinding, notAft
 			workloadPodUID:            binding.PodUID,
 		},
 	}
-	raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(s.signingKey)
+	raw, err := session.Sign(s.signingKey, session.KindWorkload, claims)
 	if err != nil {
 		return "", time.Time{}, err
 	}

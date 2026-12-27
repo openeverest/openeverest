@@ -26,6 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
 	"github.com/openeverest/openeverest/v2/internal/session"
 )
 
@@ -39,12 +40,12 @@ func TestSSOGroupPolicy(t *testing.T) {
 	)
 
 	// Claims as produced by session.Manager.CreateSSO and decoded by the JWT middleware.
-	token := &jwt.Token{Claims: jwt.MapClaims{
+	token := typedToken(session.KindSSO, jwt.MapClaims{
 		"iss":         session.SessionManagerClaimsIssuer,
 		"sub":         "oidc-subject",
 		"oidc_issuer": "https://idp.example.com",
 		"groups":      []any{"everest-devs"},
-	}}
+	})
 	ctx := context.WithValue(context.Background(), common.UserCtxKey, token) //nolint:staticcheck // mirrors how the JWT middleware stores the token
 
 	user, err := GetUser(ctx)
@@ -62,49 +63,79 @@ func TestSSOGroupPolicy(t *testing.T) {
 	assert.True(t, d.Allowed, "the group policy must apply")
 }
 
+// typedToken returns a verified token of kind with claims, as the JWT
+// middleware stores it.
+func typedToken(kind session.TokenKind, claims jwt.MapClaims) *jwt.Token {
+	return &jwt.Token{Header: map[string]any{"alg": "RS256", "typ": string(kind)}, Claims: claims}
+}
+
 // TestGetUserSubject pins that only built-in tokens have their "<user>:<capability>" subject
 // trimmed: an SSO subject containing colons (e.g. Keycloak federated "f:<id>:alice", or a
-// user-chosen "admin:x") must not collapse into a different identity such as "admin".
+// user-chosen "admin:x") must not collapse into a different identity such as "admin". The
+// token's kind decides which it is, not its claims.
 func TestGetUserSubject(t *testing.T) {
 	t.Parallel()
 
 	testcases := []struct {
 		name       string
-		claims     jwt.MapClaims
+		token      *jwt.Token
 		expected   string
 		wantIssuer string
 		wantSSO    bool
+		wantErr    error
 	}{
 		{
 			name:       "built-in user",
-			claims:     jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "admin:login"},
+			token:      typedToken(session.KindSession, jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "admin:login"}),
 			expected:   "admin",
 			wantIssuer: session.SessionManagerClaimsIssuer,
 		},
 		{
 			name: "SSO user with colons in subject",
-			claims: jwt.MapClaims{
+			token: typedToken(session.KindSSO, jwt.MapClaims{
 				"iss":                   session.SessionManagerClaimsIssuer,
 				"sub":                   "admin:x",
 				session.OIDCIssuerClaim: "https://idp.example.com",
-			},
+			}),
 			expected:   "admin:x",
 			wantIssuer: "https://idp.example.com",
 			wantSSO:    true,
 		},
 		{
-			name:       "IdP-issued token",
-			claims:     jwt.MapClaims{"iss": "https://idp.example.com", "sub": "f:1:alice"},
-			expected:   "f:1:alice",
+			name: "delegated token of an SSO user",
+			token: typedToken(session.KindDelegated, jwt.MapClaims{
+				"iss":                          session.SessionManagerClaimsIssuer,
+				"sub":                          "admin:x",
+				session.OIDCIssuerClaim:        "https://idp.example.com",
+				plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypeDelegated,
+				plugintoken.ActClaim:           map[string]any{"sub": "plugin:main/sql-explorer", plugintoken.PluginUIDClaim: "uid"},
+			}),
+			expected:   "admin:x",
 			wantIssuer: "https://idp.example.com",
 			wantSSO:    true,
+		},
+		{
+			name:    "IdP-issued token",
+			token:   &jwt.Token{Header: map[string]any{"typ": "JWT"}, Claims: jwt.MapClaims{"iss": "https://idp.example.com", "sub": "f:1:alice"}},
+			wantErr: session.ErrUnexpectedKind,
+		},
+		{
+			name:    "untyped token",
+			token:   &jwt.Token{Claims: jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "admin:login"}},
+			wantErr: session.ErrUnexpectedKind,
 		},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ctx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: tc.claims}) //nolint:staticcheck // mirrors how the JWT middleware stores the token
+			ctx := context.WithValue(context.Background(), common.UserCtxKey, tc.token) //nolint:staticcheck // mirrors how the JWT middleware stores the token
+			// Only a delegated token reads its admitted delegation.
+			ctx = WithDelegation(ctx, Delegation{})
 			user, err := GetUser(ctx)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.expected, user.Subject)
 			assert.Equal(t, tc.wantIssuer, user.Issuer)

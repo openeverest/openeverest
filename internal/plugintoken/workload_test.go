@@ -65,10 +65,10 @@ func TestMintWorkload_Claims(t *testing.T) {
 	before := time.Now()
 	raw, expires, err := s.MintWorkload(testAuditRef(), testBinding(), time.Now().Add(time.Hour))
 	require.NoError(t, err)
-	claims := parse(t, s, raw)
+	claims := parseKind(t, s, raw, session.KindWorkload)
 
 	assert.Equal(t, session.SessionManagerClaimsIssuer, claims["iss"])
-	assert.Equal(t, []any{DelegatedAudience}, claims["aud"])
+	assert.Equal(t, []any{session.APIAudience}, claims["aud"])
 	assert.Equal(t, "plugin:main/audit", claims["sub"])
 	assert.Equal(t, PrincipalTypePlugin, claims[PrincipalTypeClaim])
 	assert.Equal(t, "audit-uid", claims[PluginUIDClaim])

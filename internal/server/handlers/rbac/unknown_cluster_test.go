@@ -315,7 +315,8 @@ func newUnknownClusterChain(t *testing.T) handlers.Handler {
 //nolint:staticcheck // common.UserCtxKey is a string key kept for echo-jwt compatibility
 func userContext(subject string) context.Context {
 	claims := jwt.MapClaims{"sub": subject + ":login", "iss": session.SessionManagerClaimsIssuer}
-	return context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: claims})
+	token := &jwt.Token{Header: map[string]any{"typ": string(session.KindSession)}, Claims: claims}
+	return context.WithValue(context.Background(), common.UserCtxKey, token)
 }
 
 // denialJSON returns the message and causes of the denial err as the API

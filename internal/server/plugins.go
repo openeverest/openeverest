@@ -320,11 +320,7 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 	if err != nil {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
 	}
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return "", echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
-	}
-	delegated, err := pp.tokens.MintDelegated(claims, plugintoken.PluginRef{
+	delegated, err := pp.tokens.MintDelegated(token, plugintoken.PluginRef{
 		Cluster: common.LocalClusterName,
 		Name:    plugin.Name,
 		UID:     string(plugin.UID),

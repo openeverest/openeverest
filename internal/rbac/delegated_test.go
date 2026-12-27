@@ -55,7 +55,7 @@ func TestActorAllows(t *testing.T) {
 func TestGetUser_DelegatedToken(t *testing.T) {
 	t.Parallel()
 
-	token := &jwt.Token{Claims: jwt.MapClaims{
+	token := typedToken(session.KindDelegated, jwt.MapClaims{
 		"iss":                          session.SessionManagerClaimsIssuer,
 		"sub":                          "alice:login",
 		"groups":                       []any{"forged"},
@@ -64,7 +64,7 @@ func TestGetUser_DelegatedToken(t *testing.T) {
 			"sub":                      "plugin:main/sql-explorer",
 			plugintoken.PluginUIDClaim: "plugin-uid",
 		},
-	}}
+	})
 	permissions := []plugintoken.Permission{{Verb: "read", Resource: "instances"}}
 	ctx := context.WithValue(context.Background(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 	ctx = WithDelegation(ctx, Delegation{Groups: []string{"dba"}, Permissions: permissions})
@@ -83,12 +83,12 @@ func TestGetUser_DelegatedToken(t *testing.T) {
 func TestGetUser_DelegatedTokenRequiresAdmission(t *testing.T) {
 	t.Parallel()
 
-	token := &jwt.Token{Claims: jwt.MapClaims{
+	token := typedToken(session.KindDelegated, jwt.MapClaims{
 		"iss":                          session.SessionManagerClaimsIssuer,
 		"sub":                          "alice:login",
 		plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypeDelegated,
 		plugintoken.ActClaim:           map[string]any{"sub": "plugin:main/sql-explorer", plugintoken.PluginUIDClaim: "uid"},
-	}}
+	})
 	ctx := context.WithValue(context.Background(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 
 	_, err := GetUser(ctx)
@@ -100,26 +100,43 @@ func TestGetUser_RejectsInvalidPrincipals(t *testing.T) {
 
 	testCases := []struct {
 		desc    string
+		kind    session.TokenKind
 		claims  jwt.MapClaims
 		wantErr error
 	}{
 		{
 			desc:    "legacy daemon permissions",
+			kind:    session.KindSession,
 			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "plugin:audit", "permissions": []any{}},
 			wantErr: plugintoken.ErrInvalidPrincipal,
 		},
 		{
 			desc:    "workload token without its plugin and workload bindings",
+			kind:    session.KindWorkload,
 			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "plugin:main/audit", plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypePlugin},
 			wantErr: plugintoken.ErrInvalidPrincipal,
 		},
 		{
 			desc:    "reserved SSO subject",
+			kind:    session.KindSSO,
 			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "plugin:main/audit", session.OIDCIssuerClaim: "https://idp.example.com"},
 			wantErr: ErrReservedSubject,
 		},
 		{
+			desc:    "delegated claims in a session token",
+			kind:    session.KindSession,
+			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "alice:login", plugintoken.PrincipalTypeClaim: plugintoken.PrincipalTypeDelegated, plugintoken.ActClaim: map[string]any{"sub": "plugin:main/sql-explorer", plugintoken.PluginUIDClaim: "uid"}},
+			wantErr: plugintoken.ErrInvalidPrincipal,
+		},
+		{
+			desc:    "workload claims in a delegated token",
+			kind:    session.KindDelegated,
+			claims:  workloadClaims(testWorkloadSubject, "audit-uid"),
+			wantErr: plugintoken.ErrInvalidPrincipal,
+		},
+		{
 			desc:    "reserved group",
+			kind:    session.KindSession,
 			claims:  jwt.MapClaims{"iss": session.SessionManagerClaimsIssuer, "sub": "alice:login", "groups": []any{"svc:ci"}},
 			wantErr: ErrReservedSubject,
 		},
@@ -127,7 +144,7 @@ func TestGetUser_RejectsInvalidPrincipals(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
-			ctx := context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: tc.claims}) //nolint:staticcheck // the JWT middleware stores the token under this key
+			ctx := context.WithValue(context.Background(), common.UserCtxKey, typedToken(tc.kind, tc.claims)) //nolint:staticcheck // the JWT middleware stores the token under this key
 			_, err := GetUser(ctx)
 			require.ErrorIs(t, err, tc.wantErr)
 		})

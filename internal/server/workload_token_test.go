@@ -470,7 +470,7 @@ func TestWorkloadTokenExchange(t *testing.T) {
 	_, expiresIn, claims := f.exchanged(t, rec)
 
 	assert.Equal(t, session.SessionManagerClaimsIssuer, claims["iss"])
-	assert.Equal(t, []any{plugintoken.DelegatedAudience}, claims["aud"])
+	assert.Equal(t, []any{session.APIAudience}, claims["aud"])
 	assert.Equal(t, plugintoken.PrincipalTypePlugin, claims[plugintoken.PrincipalTypeClaim])
 	assert.Equal(t, "plugin:main/audit", claims["sub"])
 	assert.Equal(t, "audit-uid", claims[plugintoken.PluginUIDClaim])
@@ -712,7 +712,7 @@ func TestWorkloadTokenAdmission_Rejections(t *testing.T) {
 		_, err := jwt.ParseWithClaims(f.mint(t), claims, func(*jwt.Token) (any, error) { return f.key.Public(), nil })
 		require.NoError(t, err)
 		mutate(claims)
-		raw, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(f.key)
+		raw, err := session.Sign(f.key, session.KindWorkload, claims)
 		require.NoError(t, err)
 		return raw
 	}

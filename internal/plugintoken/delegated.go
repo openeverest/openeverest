@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -40,10 +41,6 @@ import (
 // its own identity in the "act" claim and acts for the user named in "sub".
 // The API reads the Plugin's current delegated declaration on every request.
 const (
-	// DelegatedAudience is the "aud" of a delegated user token: it is issued
-	// for the OpenEverest API, not for the plugin that carries it.
-	DelegatedAudience = "openeverest-api"
-
 	// DelegatedTTL bounds a delegated user token's lifetime. It is never
 	// refreshed, so it also bounds how long a token outlives a logout.
 	DelegatedTTL = 5 * time.Minute
@@ -87,16 +84,18 @@ func NewServiceWithKey(key *rsa.PrivateKey) *Service {
 }
 
 // MintDelegated mints a delegated user token for the user identified by
-// userClaims (the claims of their verified session token), for plugin.
-func (s *Service) MintDelegated(userClaims jwt.MapClaims, plugin PluginRef) (string, error) {
+// userToken, their verified session token, for plugin. It is issued for the
+// OpenEverest API (session.APIAudience), not for the plugin that carries it.
+func (s *Service) MintDelegated(userToken *jwt.Token, plugin PluginRef) (string, error) {
+	userClaims, err := userSessionClaims(userToken)
+	if err != nil {
+		return "", err
+	}
 	if sub, _ := userClaims.GetSubject(); sub == "" {
 		return "", errNoSubject
 	}
 	if !plugin.valid() {
 		return "", errInvalidPlugin
-	}
-	if kind, err := PrincipalType(userClaims); err != nil || kind != "" {
-		return "", ErrInvalidPrincipal
 	}
 	parentJTI, _ := userClaims["jti"].(string)
 	parentExp, err := userClaims.GetExpirationTime()
@@ -114,7 +113,7 @@ func (s *Service) MintDelegated(userClaims jwt.MapClaims, plugin PluginRef) (str
 	// replica, and the API verifies it with no clock-skew leeway.
 	claims := jwt.MapClaims{
 		"iss":              session.SessionManagerClaimsIssuer,
-		"aud":              []string{DelegatedAudience},
+		"aud":              []string{session.APIAudience},
 		"jti":              uuid.NewString(),
 		"iat":              jwt.NewNumericDate(now),
 		"exp":              jwt.NewNumericDate(expires),
@@ -139,7 +138,23 @@ func (s *Service) MintDelegated(userClaims jwt.MapClaims, plugin PluginRef) (str
 		claims[SealedGroupsClaim] = sealed
 	}
 
-	return jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(s.signingKey)
+	return session.Sign(s.signingKey, session.KindDelegated, claims)
+}
+
+// userSessionClaims returns the claims of token, which must be a user's
+// own session: a delegated or workload token is never delegated further.
+func userSessionClaims(token *jwt.Token) (jwt.MapClaims, error) {
+	if kind, err := session.KindOf(token); err != nil || !slices.Contains(session.UserSessionKinds(), kind) {
+		return nil, ErrInvalidPrincipal
+	}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return nil, ErrInvalidPrincipal
+	}
+	if kind, err := PrincipalType(claims); err != nil || kind != "" {
+		return nil, ErrInvalidPrincipal
+	}
+	return claims, nil
 }
 
 // UnsealGroups returns the groups a delegated token carries sealed, or nil
@@ -168,8 +183,39 @@ func (s *Service) UnsealGroups(claims jwt.MapClaims) ([]string, error) {
 	return groups, nil
 }
 
-// PrincipalType returns the non-user principal type of claims, or "" for a
-// user token. A user token may not carry delegated or plugin-only claims.
+// PrincipalTypeOf returns the non-user principal type of a verified token,
+// or "" for a user's session. The type follows from the token's kind, its
+// "typ" header; the token's claims must be those of that type (see
+// PrincipalType).
+func PrincipalTypeOf(token *jwt.Token) (string, error) {
+	kind, err := session.KindOf(token)
+	if err != nil {
+		return "", ErrInvalidPrincipal
+	}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return "", ErrInvalidPrincipal
+	}
+	var want string
+	switch kind {
+	case session.KindSession, session.KindSSO:
+		want = ""
+	case session.KindDelegated:
+		want = PrincipalTypeDelegated
+	case session.KindWorkload:
+		want = PrincipalTypePlugin
+	}
+	got, err := PrincipalType(claims)
+	if err != nil || got != want {
+		return "", ErrInvalidPrincipal
+	}
+	return want, nil
+}
+
+// PrincipalType checks the principal claims and returns the non-user
+// principal type they name, or "" for a user token. A user token may not
+// carry delegated or plugin-only claims. It validates claims only: what a
+// token is follows from its kind, see PrincipalTypeOf.
 func PrincipalType(claims jwt.MapClaims) (string, error) {
 	raw, ok := claims[PrincipalTypeClaim]
 	if !ok {

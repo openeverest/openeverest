@@ -558,7 +558,7 @@ func TestIsPluginDeclarationDenial(t *testing.T) {
 }
 
 func workloadTokenContext(claims jwt.MapClaims) context.Context {
-	return context.WithValue(context.Background(), common.UserCtxKey, &jwt.Token{Claims: claims}) //nolint:staticcheck // the JWT middleware stores the token under this key
+	return context.WithValue(context.Background(), common.UserCtxKey, typedToken(session.KindWorkload, claims)) //nolint:staticcheck // the JWT middleware stores the token under this key
 }
 
 func workloadClaims(sub, uid string) jwt.MapClaims {

@@ -86,7 +86,7 @@ func newReviewServer(t *testing.T, policy string, objects ...ctrlclient.Object) 
 	e.HTTPErrorHandler = everestErrorHandler(e.DefaultHTTPErrorHandler)
 	signedIn := func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			token := &jwt.Token{Claims: jwt.MapClaims{"sub": "alice", "iss": "test"}}
+			token := verifiedToken(jwt.MapClaims{"sub": "alice", "iss": "test"})
 			ctx := context.WithValue(c.Request().Context(), common.UserCtxKey, token) //nolint:staticcheck // the JWT middleware stores the token under this key
 			c.SetRequest(c.Request().WithContext(ctx))
 			return next(c)
