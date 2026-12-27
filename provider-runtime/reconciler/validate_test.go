@@ -108,7 +108,7 @@ func TestReconcile_WarningsAreRecordedOncePerGeneration(t *testing.T) {
 		Spec: v1alpha1.ProviderSpec{
 			Components: map[string]v1alpha1.Component{"engine": {Type: "mongod"}},
 			ComponentTypes: map[string]v1alpha1.ComponentType{"mongod": {
-				Versions: []v1alpha1.ComponentVersion{{Version: "6.0.1", Deprecated: true}},
+				Versions: []v1alpha1.ComponentVersion{{Version: "6.0.1", Stage: v1alpha1.ComponentVersionStageDeprecated}},
 			}},
 		},
 	}

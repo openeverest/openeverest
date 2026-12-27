@@ -1366,6 +1366,27 @@ func (e PluginStatusConditionsStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProviderSpecComponentTypesVersionsStage.
+const (
+	ProviderSpecComponentTypesVersionsStageDeprecated ProviderSpecComponentTypesVersionsStage = "Deprecated"
+	ProviderSpecComponentTypesVersionsStagePreview    ProviderSpecComponentTypesVersionsStage = "Preview"
+	ProviderSpecComponentTypesVersionsStageSupported  ProviderSpecComponentTypesVersionsStage = "Supported"
+)
+
+// Valid indicates whether the value is a known member of the ProviderSpecComponentTypesVersionsStage enum.
+func (e ProviderSpecComponentTypesVersionsStage) Valid() bool {
+	switch e {
+	case ProviderSpecComponentTypesVersionsStageDeprecated:
+		return true
+	case ProviderSpecComponentTypesVersionsStagePreview:
+		return true
+	case ProviderSpecComponentTypesVersionsStageSupported:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProviderSpecMonitoringComponentTypesConnection.
 const (
 	ProviderSpecMonitoringComponentTypesConnectionNone      ProviderSpecMonitoringComponentTypesConnection = "None"
@@ -7874,17 +7895,20 @@ type Provider struct {
 			// allowed. A type without a kind matches no kind filter.
 			Kind     *string `json:"kind,omitempty"`
 			Versions *[]struct {
-				// Deprecated Deprecated marks a version as still supported but scheduled for
-				// removal. Instances running on it get a proactive warning with a
-				// remediation runway instead of a blocked upgrade.
-				Deprecated *bool   `json:"deprecated,omitempty"`
-				Image      *string `json:"image,omitempty"`
+				Image *string `json:"image,omitempty"`
 
 				// RemovedInVersion RemovedInVersion is the provider version (P) in which this engine
 				// version is dropped. Upgrading the provider to >= this version while
 				// an Instance still uses this engine version is a blocking error.
 				RemovedInVersion *string `json:"removedInVersion,omitempty"`
-				Version          string  `json:"version"`
+
+				// Stage Stage says where the version is in its support lifecycle. Omitted
+				// means Supported. Deprecated marks a version as still supported but
+				// scheduled for removal: Instances running on it get a proactive warning
+				// with a remediation runway instead of a blocked upgrade. More stages may
+				// be added, so a client treats one it does not know as Supported.
+				Stage   *ProviderSpecComponentTypesVersionsStage `json:"stage,omitempty"`
+				Version string                                   `json:"version"`
 			} `json:"versions,omitempty"`
 		} `json:"componentTypes,omitempty"`
 		Components *map[string]struct {
@@ -8149,6 +8173,13 @@ type Provider struct {
 		ContractVersion *string `json:"contractVersion,omitempty"`
 	} `json:"status,omitempty"`
 }
+
+// ProviderSpecComponentTypesVersionsStage Stage says where the version is in its support lifecycle. Omitted
+// means Supported. Deprecated marks a version as still supported but
+// scheduled for removal: Instances running on it get a proactive warning
+// with a remediation runway instead of a blocked upgrade. More stages may
+// be added, so a client treats one it does not know as Supported.
+type ProviderSpecComponentTypesVersionsStage string
 
 // ProviderSpecMonitoringComponentTypesConnection Connection states whether monitoring agents can connect to the
 // component over its native protocol, with the monitor credential.

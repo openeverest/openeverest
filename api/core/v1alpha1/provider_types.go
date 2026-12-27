@@ -174,17 +174,37 @@ type ComponentType struct {
 	Versions []ComponentVersion `json:"versions,omitempty"`
 }
 
+// ComponentVersionStage says where a component version is in its support
+// lifecycle.
+//
+// +kubebuilder:validation:Enum=Preview;Supported;Deprecated
+type ComponentVersionStage string
+
+const (
+	// ComponentVersionStagePreview is a version offered for evaluation
+	// ahead of support: Instances may use it, with a warning that it is not
+	// supported for production yet.
+	ComponentVersionStagePreview ComponentVersionStage = "Preview"
+	// ComponentVersionStageSupported is a version supported for production.
+	ComponentVersionStageSupported ComponentVersionStage = "Supported"
+	// ComponentVersionStageDeprecated is a version still supported but
+	// scheduled for removal.
+	ComponentVersionStageDeprecated ComponentVersionStage = "Deprecated"
+)
+
 type ComponentVersion struct {
 	// +required
 	// +kubebuilder:validation:MinLength=1
 	Version string `json:"version"`
 	Image   string `json:"image,omitempty"`
 
-	// Deprecated marks a version as still supported but scheduled for
-	// removal. Instances running on it get a proactive warning with a
-	// remediation runway instead of a blocked upgrade.
+	// Stage says where the version is in its support lifecycle. Omitted
+	// means Supported. Deprecated marks a version as still supported but
+	// scheduled for removal: Instances running on it get a proactive warning
+	// with a remediation runway instead of a blocked upgrade. More stages may
+	// be added, so a client treats one it does not know as Supported.
 	// +optional
-	Deprecated bool `json:"deprecated,omitempty"`
+	Stage ComponentVersionStage `json:"stage,omitempty"`
 
 	// RemovedInVersion is the provider version (P) in which this engine
 	// version is dropped. Upgrading the provider to >= this version while

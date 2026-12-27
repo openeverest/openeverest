@@ -313,7 +313,7 @@ func preflightComponent(target *v1alpha1.ProviderSpec, in *v1alpha1.Instance, co
 		return issue
 	}
 
-	if entry.Deprecated || entry.RemovedInVersion != "" {
+	if entry.Stage == v1alpha1.ComponentVersionStageDeprecated || entry.RemovedInVersion != "" {
 		issue.Severity = UpgradeWarning
 		issue.Reason = UpgradeReasonVersionDeprecated
 		if entry.RemovedInVersion != "" {

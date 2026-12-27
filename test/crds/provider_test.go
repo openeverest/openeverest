@@ -79,6 +79,15 @@ func TestProviderListsAndMaps(t *testing.T) {
 		{name: "a topology named with an underscore", change: set(map[string]any{}, "topologies", "replica_set"), denied: "spec.topologies: Invalid value: topology names " + badName},
 		{name: "a topology component named with a slash", change: set(map[string]any{}, "topologies", "replicaSet", "components", "a/b"), denied: "spec.topologies[replicaSet].components: Invalid value: component names " + badName},
 		{name: "a bundle component ending with a hyphen", change: set([]any{map[string]any{"name": "8.0.12", "components": map[string]any{"engine-": "8.0.12"}}}, "versions"), denied: "spec.versions[0].components: Invalid value: component names " + badName},
+		{
+			name:   "a deprecated and a preview version",
+			change: set([]any{map[string]any{"version": "6.0.1", "stage": "Deprecated"}, map[string]any{"version": "8.1.0", "stage": "Preview"}}, "componentTypes", "mongod", "versions"),
+		},
+		{
+			name:   "an unknown version stage",
+			change: set([]any{map[string]any{"version": "6.0.1", "stage": "Retired"}}, "componentTypes", "mongod", "versions"),
+			denied: `spec.componentTypes.mongod.versions[0].stage: Unsupported value: "Retired"`,
+		},
 		{name: "a Secret type named with a space", change: set(map[string]any{}, "secrets", "db user"), denied: "spec.secrets: Invalid value: Secret type names " + badName},
 	}
 

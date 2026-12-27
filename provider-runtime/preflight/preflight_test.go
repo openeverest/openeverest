@@ -47,7 +47,7 @@ spec:
       defaultVersion: "8.0.12-4"
       versions:
         - version: "6.0.19-16"
-          deprecated: true
+          stage: Deprecated
           removedInVersion: "0.3"
         - version: "8.0.12-4"
   defaultVersion: "8.0.12"
