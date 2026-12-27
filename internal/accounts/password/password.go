@@ -44,6 +44,26 @@ const (
 	Algorithm = "pbkdf2-sha256"
 	// Iterations is the PBKDF2 iteration count of new hashes: OWASP's
 	// recommendation for PBKDF2-HMAC-SHA256.
+	//
+	// hack/bench-login.sh measured a login (BenchmarkLogin: the
+	// verification and the signing of the session token) on an arm64 core
+	// with SHA-256 instructions (Apple M5 Pro, Docker Desktop), in three
+	// runs of ten operations, on a busy host:
+	//
+	//	CPU limit  hashing slots  concurrent logins  mean latency of a login
+	//	none       1              1                  51 ms (on the host)
+	//	200m       1              1                  280-520 ms
+	//	200m       1              2                  400-540 ms (slowest 1.0 s)
+	//	200m       1              4                  740-870 ms (slowest 2.0 s)
+	//	200m       2              2                  640-770 ms (slowest 1.0 s)
+	//	200m       2              4                  930-1350 ms (slowest 2.0 s)
+	//
+	// One login at the chart's limit of 200m stays well under a second,
+	// so the count stays at OWASP's. A second hashing slot only splits the
+	// same fifth of a CPU, which makes concurrent logins slower on average
+	// without serving more of them, so PASSWORD_HASH_CONCURRENCY defaults
+	// to 1. A core without SHA-256 instructions takes longer for a hash;
+	// raise the server's CPU limit with the concurrency.
 	Iterations = 600_000
 	// SaltLength is the length in bytes of the random salt of a new hash.
 	SaltLength = 16

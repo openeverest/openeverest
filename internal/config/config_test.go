@@ -116,8 +116,8 @@ func TestParseConfigPasswordHashConcurrency(t *testing.T) {
 		want    int
 		wantErr bool
 	}{
-		{value: "", want: 2},
-		{value: "1", want: 1},
+		{value: "", want: 1},
+		{value: "2", want: 2},
 		{value: "4", want: 4},
 		{value: "0", wantErr: true},
 		{value: "-1", wantErr: true},

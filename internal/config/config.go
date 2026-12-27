@@ -72,8 +72,10 @@ type EverestConfig struct {
 	// PasswordHashConcurrency is the most password hashes and verifications the API server runs
 	// at once. A login waits for a slot for about two seconds, and is answered 503 with
 	// Retry-After if none frees up: a hash takes long at the chart's CPU limit, and a burst of
-	// logins must not starve the server.
-	PasswordHashConcurrency int `default:"2" envconfig:"PASSWORD_HASH_CONCURRENCY"`
+	// logins must not starve the server. At the chart's limit of 200m a second slot only splits
+	// the same fifth of a CPU, so each concurrent login takes as long as both together
+	// (hack/bench-login.sh); raise it with the server's CPU limit.
+	PasswordHashConcurrency int `default:"1" envconfig:"PASSWORD_HASH_CONCURRENCY"`
 	// ReviewRequestsInFlightPerUser is the most self-access review requests a user may have in flight
 	// at once on one replica; above it the API answers 429 with Retry-After. Normal use of the UI,
 	// several tabs each sending its pages' reviews as independent requests, never reaches it. A

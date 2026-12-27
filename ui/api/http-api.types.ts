@@ -9489,7 +9489,7 @@ export interface operations {
             };
             /**
              * @description `password` grant: the API server replica that received it was already verifying as many
-             *     passwords as it runs at once (`PASSWORD_HASH_CONCURRENCY`, 2 by default), and none
+             *     passwords as it runs at once (`PASSWORD_HASH_CONCURRENCY`, 1 by default), and none
              *     finished within about two seconds. No password was verified, and the attempt does not
              *     count against the client's login rate limit: retry after `Retry-After`.
              */
