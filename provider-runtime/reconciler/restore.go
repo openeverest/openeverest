@@ -23,7 +23,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -34,8 +33,6 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
-
-const restoreRuntimeFinalizer = "everest.percona.com/restore-runtime-finalizer"
 
 // restoreRuntimeReconciler dispatches Restore CRs to the provider's
 // BackupProvider implementation. Restores whose resolved BackupClass is
@@ -90,7 +87,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 	}
 
 	if !restore.DeletionTimestamp.IsZero() {
-		if !controllerutil.ContainsFinalizer(restore, restoreRuntimeFinalizer) {
+		if !restoreFinalizer.held(restore) {
 			return reconcile.Result{}, nil
 		}
 		// Build a minimal context using the Restore's namespace. CleanupRestore
@@ -108,7 +105,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 		if !done {
 			return reconcile.Result{RequeueAfter: defaultBackupRequeue}, nil
 		}
-		controllerutil.RemoveFinalizer(restore, restoreRuntimeFinalizer)
+		restoreFinalizer.release(restore)
 		if err := r.client.Update(ctx, restore); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -142,7 +139,7 @@ func (r *restoreRuntimeReconciler) Reconcile(ctx context.Context, req reconcile.
 
 	inCtx := newContext(ctx, r.client, r.reader, instance, r.provider, r.providerName)
 
-	if controllerutil.AddFinalizer(restore, restoreRuntimeFinalizer) {
+	if restoreFinalizer.ensure(restore) {
 		if err := r.client.Update(ctx, restore); err != nil {
 			return reconcile.Result{}, err
 		}

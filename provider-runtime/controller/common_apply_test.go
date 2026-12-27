@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 )
 
@@ -431,4 +432,18 @@ func TestPruneNulls(t *testing.T) {
 		},
 		got,
 	)
+}
+
+// The runtime marks the objects it creates as managed by OpenEverest. The
+// label is informational: nothing selects by it.
+func TestObjectMetaLabels(t *testing.T) {
+	t.Parallel()
+	c := applyTestContext(t, interceptor.Funcs{})
+
+	meta := c.ObjectMeta("cm")
+
+	assert.Equal(t, "cm", meta.Name)
+	assert.Equal(t, applyTestNamespace, meta.Namespace)
+	assert.Equal(t, "openeverest", meta.Labels["app.kubernetes.io/managed-by"])
+	assert.Equal(t, "test", meta.Labels[contract.ProviderLabel])
 }

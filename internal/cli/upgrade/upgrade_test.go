@@ -402,7 +402,7 @@ func TestUpgrade_checkOperatorRequirements(t *testing.T) {
 			ns := &corev1.Namespace{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:   dbNamespace,
-					Labels: map[string]string{common.KubernetesManagedByLabel: common.Everest},
+					Labels: map[string]string{common.ManagedNamespaceLabel: common.ManagedNamespaceValue},
 				},
 			}
 

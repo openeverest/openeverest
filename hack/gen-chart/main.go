@@ -20,7 +20,7 @@
 //
 //   - each CRD goes to charts/everest-crds/templates, under the name
 //     kustomize gave it, with the labels the chart's upgrade checks look for
-//     (everest.percona.com/crd and openeverest.io/version, set to the
+//     (openeverest.io/crd and openeverest.io/version, set to the
 //     everest-crds chart's appVersion). crds/ links to every one of them.
 //   - the controller's ServiceAccount, Roles and bindings go to
 //     templates/everest-controller, renamed openeverest-controller[-*], in
@@ -45,7 +45,7 @@ import (
 )
 
 const (
-	crdLabel     = "everest.percona.com/crd"
+	crdLabel     = "openeverest.io/crd"
 	versionLabel = "openeverest.io/version"
 	strTag       = "!!str"
 )

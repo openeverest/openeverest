@@ -58,12 +58,12 @@ func TestReconcile_MetadataWritesKeepUnknownSpec(t *testing.T) {
 				in.Finalizers = nil
 				in.Spec.Monitoring = monitoringSpec.DeepCopy()
 			}),
-			wantFinalizers: []string{finalizerName},
+			wantFinalizers: []string{instanceFinalizer.name()},
 		},
 		{
 			name: "removing the finalizer on deletion",
 			in: readyTestInstance(func(in *v1alpha1.Instance) {
-				in.Finalizers = []string{finalizerName, "example.com/keep"}
+				in.Finalizers = []string{instanceFinalizer.name(), "example.com/keep"}
 				now := metav1.Now()
 				in.DeletionTimestamp = &now
 				in.Spec.Monitoring = monitoringSpec.DeepCopy()

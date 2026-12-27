@@ -167,7 +167,7 @@ func stampChartYAML(chart *os.Root, path string, r coreRelease) error {
 }
 
 // coreCRDs lists the core CRDs the cluster has: those of an openeverest.io
-// group carrying the everest.percona.com/crd label, which the upgrade check
+// group carrying the openeverest.io/crd label, which the upgrade check
 // reads the installed release from.
 func coreCRDs(ctx context.Context) ([]apiextensionsv1.CustomResourceDefinition, error) {
 	list := &apiextensionsv1.CustomResourceDefinitionList{}
@@ -176,7 +176,7 @@ func coreCRDs(ctx context.Context) ([]apiextensionsv1.CustomResourceDefinition, 
 	}
 	var crds []apiextensionsv1.CustomResourceDefinition
 	for _, crd := range list.Items {
-		if _, core := crd.Labels["everest.percona.com/crd"]; core && strings.HasSuffix(crd.Spec.Group, ".openeverest.io") {
+		if _, core := crd.Labels[contract.CoreCRDLabel]; core && strings.HasSuffix(crd.Spec.Group, ".openeverest.io") {
 			crds = append(crds, crd)
 		}
 	}

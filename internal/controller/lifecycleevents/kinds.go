@@ -94,7 +94,7 @@ func DefaultKinds() []Kind {
 		{
 			New: func() client.Object { return &corev1.Namespace{} },
 			Include: func(o client.Object) bool {
-				return o.GetLabels()[common.KubernetesManagedByLabel] == common.Everest
+				return o.GetLabels()[common.ManagedNamespaceLabel] == common.ManagedNamespaceValue
 			},
 		},
 	}

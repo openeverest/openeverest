@@ -8,7 +8,7 @@ metadata:
     openeverest.io/upgradable-from: ""
   name: monitoringdestinations.monitoring.openeverest.io
   labels:
-    everest.percona.com/crd: "true"
+    openeverest.io/crd: "true"
     openeverest.io/version: 2.0.0-dev.2
 spec:
   group: monitoring.openeverest.io

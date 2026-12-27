@@ -107,7 +107,7 @@ func (nsL *NamespaceLister) Run(ctx context.Context) ([]NamespaceInfo, error) {
 
 	if !nsL.cfg.ListAllNamespaces {
 		// show only namespaces already managed by Everest.
-		opts = append(opts, client.MatchingLabels{common.KubernetesManagedByLabel: common.Everest})
+		opts = append(opts, client.MatchingLabels{common.ManagedNamespaceLabel: common.ManagedNamespaceValue})
 	}
 
 	if nsList, err = nsL.kubeClient.ListNamespaces(ctx, opts...); err != nil {

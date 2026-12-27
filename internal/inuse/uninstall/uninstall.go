@@ -74,7 +74,7 @@ func Registry() []Protected {
 			// The backup controller's backupStorageFinalizer; a test in its
 			// package keeps the two equal.
 			Kind:      backupv1alpha1.GroupVersion.WithKind("BackupStorage"),
-			Finalizer: "backupstorage.backup.openeverest.io/in-use-protection",
+			Finalizer: "backup.openeverest.io/backupstorage-protection",
 		},
 		{
 			Kind:      corev1.SchemeGroupVersion.WithKind("Secret"),

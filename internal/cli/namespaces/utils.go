@@ -90,8 +90,8 @@ func validateNamespaceNames(nsList []string, systemNamespace string) error {
 
 // isManagedByEverest checks if the namespace is managed by Everest.
 func isManagedByEverest(ns *v1.Namespace) bool {
-	val, ok := ns.GetLabels()[common.KubernetesManagedByLabel]
-	return ok && val == common.Everest
+	val, ok := ns.GetLabels()[common.ManagedNamespaceLabel]
+	return ok && val == common.ManagedNamespaceValue
 }
 
 // Returns: [exists, managedByEverest, error].

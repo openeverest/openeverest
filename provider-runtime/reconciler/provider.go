@@ -61,8 +61,6 @@ import (
 	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
 
-const finalizerName = contract.ProviderFinalizer
-
 // conflictRequeue gives the cache time to catch up with the write that won
 // the optimistic lock.
 const conflictRequeue = time.Second
@@ -538,8 +536,7 @@ func (r *ProviderReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		in.Labels[contract.ProviderLabel] = r.provider.Name()
 		needsUpdate = true
 	}
-	if !controllerutil.ContainsFinalizer(in, finalizerName) {
-		controllerutil.AddFinalizer(in, finalizerName)
+	if instanceFinalizer.ensure(in) {
 		needsUpdate = true
 	}
 	if needsUpdate {
@@ -1020,7 +1017,7 @@ func (r *ProviderReconciler) handleDeletion(
 	logger interface{ Info(string, ...interface{}) },
 ) (reconcile.Result, error) {
 	r.warned.Delete(in.UID)
-	if !controllerutil.ContainsFinalizer(in, finalizerName) {
+	if !instanceFinalizer.held(in) {
 		return reconcile.Result{}, nil
 	}
 
@@ -1051,7 +1048,7 @@ func (r *ProviderReconciler) handleDeletion(
 
 	// Remove finalizer
 	base := in.DeepCopy()
-	controllerutil.RemoveFinalizer(in, finalizerName)
+	instanceFinalizer.release(in)
 	if err := r.Patch(ctx, in, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
 		if apierrors.IsConflict(err) {
 			return reconcile.Result{RequeueAfter: conflictRequeue}, nil
@@ -1219,7 +1216,7 @@ func (r *ProviderReconciler) reconcileConnectionSecret(
 			Name:      secretName,
 			Namespace: in.Namespace,
 			Labels: map[string]string{
-				"app.kubernetes.io/managed-by": "everest",
+				"app.kubernetes.io/managed-by": "openeverest",
 				controller.InstanceLabel:       in.Name,
 			},
 		},

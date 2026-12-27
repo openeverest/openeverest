@@ -114,6 +114,10 @@ func TestUpgradeCheck(t *testing.T) {
 
 	alpha1 := &apiextensionsv1.CustomResourceDefinition{ObjectMeta: metav1.ObjectMeta{
 		Name:   "instances.core.openeverest.io",
+		Labels: map[string]string{"openeverest.io/crd": "true", "openeverest.io/version": "2.0.0-alpha.1"},
+	}}
+	stale := &apiextensionsv1.CustomResourceDefinition{ObjectMeta: metav1.ObjectMeta{
+		Name:   "providers.core.openeverest.io",
 		Labels: map[string]string{"everest.percona.com/crd": "true", "everest.percona.com/version": "2.0.0-alpha.1"},
 	}}
 	forbidden := interceptor.Funcs{
@@ -144,6 +148,14 @@ func TestUpgradeCheck(t *testing.T) {
 			wantStderr: "OpenEverest 2.0.0-alpha.2 needs a fresh install: it can't upgrade OpenEverest 2.0.0-alpha.1 in place. " +
 				"Back up your databases, uninstall OpenEverest and its CRDs, then install 2.0.0-alpha.2. " +
 				"To try the upgrade anyway, set upgrade.acknowledgeUnsupportedFrom=2.0.0-alpha.1.\n",
+		},
+		{
+			name:     "stale CRDs",
+			objs:     []client.Object{stale},
+			wantCode: exitUpgradeRefused,
+			wantStderr: "OpenEverest 2.0.0-alpha.2 can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, " +
+				"which carry the everest.percona.com/crd or everest.percona.com/version label: providers.core.openeverest.io. " +
+				"Back up your databases, uninstall OpenEverest and delete these CRDs, then install 2.0.0-alpha.2.\n",
 		},
 		{
 			name:       "the check fails",

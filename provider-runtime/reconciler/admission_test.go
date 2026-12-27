@@ -187,7 +187,7 @@ func TestInstanceAdmission(t *testing.T) {
 			in: admissionInstance(func(in *v1alpha1.Instance) {
 				now := metav1.Now()
 				in.DeletionTimestamp = &now
-				in.Finalizers = []string{finalizerName}
+				in.Finalizers = []string{instanceFinalizer.name()}
 				in.Spec.Version = "9.0"
 			}),
 			wantAllowed: true,

@@ -41,8 +41,10 @@ const (
 // admission policy that refuses the deletion while status.attachedInstances
 // is above zero; the finalizer covers a count that is not up to date yet
 // and Instances being deleted, which the count leaves out until the
-// destination's own deletion starts.
-const InUseProtectionFinalizer = "monitoring.openeverest.io/in-use-protection"
+// destination's own deletion starts. Core replaces
+// contract.LegacyMonitoringDestinationFinalizer, its name before the rename,
+// with it.
+const InUseProtectionFinalizer = "monitoring.openeverest.io/monitoringdestination-protection"
 
 // Selectable fields of MonitoringDestination, the keys a field selector
 // lists destinations by (kubectl get --field-selector, the HTTP API's

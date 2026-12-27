@@ -45,9 +45,9 @@ import (
 const (
 	// AnnotationAdoptedFrom names the v1 DatabaseCluster the Instance
 	// replaces, as databasecluster.everest.percona.com/<name>.
-	AnnotationAdoptedFrom = "openeverest.io/adopted-from"
+	AnnotationAdoptedFrom = "migration.openeverest.io/adopted-from"
 	// AnnotationAdoptedFromUID is the UID of that DatabaseCluster.
-	AnnotationAdoptedFromUID = "openeverest.io/adopted-from-uid"
+	AnnotationAdoptedFromUID = "migration.openeverest.io/adopted-from-uid"
 )
 
 // Component names, shared by the three Percona providers.

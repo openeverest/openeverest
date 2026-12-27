@@ -12,13 +12,19 @@ OpenEverest release that this one can't upgrade in place. It takes a dict of:
                feature builds, nothing is checked.
 
 The installed release is the openeverest.io/version label of each core CRD in
-the cluster, a CRD of an openeverest.io group with the everest.percona.com/crd
-label, or its everest.percona.com/version label, the only one the CRDs of
-2.0.0-alpha.1 carry. The check passes when there are none, as on a fresh
-install or a render without a cluster (helm template, Argo CD), for the
-release of the chart, for a listed release, and for the release
+the cluster, a CRD of an openeverest.io group with the openeverest.io/crd
+label. The check passes when there are none, as on a fresh install or a
+render without a cluster (helm template, Argo CD), for the release of the
+chart, for a listed release, and for the release
 upgrade.acknowledgeUnsupportedFrom names. An installed release refused that
 is newer than the chart's, by SemVer precedence, is refused as a downgrade.
+
+A CRD of an openeverest.io group that carries the everest.percona.com/crd or
+everest.percona.com/version label is stale: an earlier pre-release of
+OpenEverest 2 left it, from before the rename to openeverest.io keys. The
+check refuses to install over stale CRDs, whatever is acknowledged, and names
+them.
+
 It fails before anything is applied, so a refused upgrade leaves no failed
 release behind.
 
@@ -43,14 +49,22 @@ messages (pkg/upgrade in the openeverest repository): keep the two in sync.
 {{- if $declared -}}
   {{- $acknowledged := (.root.Values.upgrade | default dict).acknowledgeUnsupportedFrom | default "" -}}
   {{- $refused := list -}}
+  {{- $stale := list -}}
   {{- range (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" "").items -}}
     {{- $labels := .metadata.labels | default dict -}}
-    {{- if and (hasKey $labels "everest.percona.com/crd") (hasSuffix ".openeverest.io" .spec.group) -}}
-      {{- $installed := get $labels "openeverest.io/version" | default (get $labels "everest.percona.com/version") -}}
-      {{- if and $installed (ne $installed $release) (not (has $installed $upgradableFrom)) (ne $installed $acknowledged) -}}
-        {{- $refused = append $refused $installed | uniq -}}
+    {{- if hasSuffix ".openeverest.io" .spec.group -}}
+      {{- if or (hasKey $labels "everest.percona.com/crd") (hasKey $labels "everest.percona.com/version") -}}
+        {{- $stale = append $stale .metadata.name -}}
+      {{- else if hasKey $labels "openeverest.io/crd" -}}
+        {{- $installed := get $labels "openeverest.io/version" -}}
+        {{- if and $installed (ne $installed $release) (not (has $installed $upgradableFrom)) (ne $installed $acknowledged) -}}
+          {{- $refused = append $refused $installed | uniq -}}
+        {{- end -}}
       {{- end -}}
     {{- end -}}
+  {{- end -}}
+  {{- if $stale -}}
+    {{- fail (printf "OpenEverest %s can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, which carry the everest.percona.com/crd or everest.percona.com/version label: %s. Back up your databases, uninstall OpenEverest and delete these CRDs, then install %s." $release (join ", " $stale) $release) -}}
   {{- end -}}
   {{- if $refused -}}
     {{- $value := include "everest-crds.acknowledgeValue" .root -}}

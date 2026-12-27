@@ -40,7 +40,7 @@ import (
 )
 
 const (
-	storageFinalizer = "backupstorage.backup.openeverest.io/in-use-protection"
+	storageFinalizer = "backup.openeverest.io/backupstorage-protection"
 	otherFinalizer   = "example.com/keep"
 )
 

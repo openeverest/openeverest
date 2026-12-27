@@ -35,12 +35,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
 const (
-	backupStorageFinalizer = "backupstorage.backup.openeverest.io/in-use-protection"
+	backupStorageFinalizer = "backup.openeverest.io/backupstorage-protection"
 
 	// backupStorageFieldOwner is the field manager of the status core writes
 	// on BackupStorages.
@@ -92,7 +93,12 @@ func (r *BackupStorageReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	if bs.GetDeletionTimestamp().IsZero() && !controllerutil.ContainsFinalizer(bs, backupStorageFinalizer) {
+	// A storage an older release protected carries the finalizer under its
+	// legacy name, which is replaced, and which holds a deletion like the
+	// current one until nothing references the storage.
+	legacy := controllerutil.ContainsFinalizer(bs, contract.LegacyBackupStorageFinalizer)
+	if bs.GetDeletionTimestamp().IsZero() && (legacy || !controllerutil.ContainsFinalizer(bs, backupStorageFinalizer)) {
+		controllerutil.RemoveFinalizer(bs, contract.LegacyBackupStorageFinalizer)
 		controllerutil.AddFinalizer(bs, backupStorageFinalizer)
 		if err := r.Update(ctx, bs); err != nil {
 			return ctrl.Result{}, fmt.Errorf("failed to add finalizer: %w", err)
@@ -109,12 +115,13 @@ func (r *BackupStorageReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 	verdicts := storageVerdicts(bs, accepted, classes.Items, storageClass)
 	conditions := []metav1.Condition{accepted}
-	if !bs.GetDeletionTimestamp().IsZero() && controllerutil.ContainsFinalizer(bs, backupStorageFinalizer) {
+	if !bs.GetDeletionTimestamp().IsZero() && (legacy || controllerutil.ContainsFinalizer(bs, backupStorageFinalizer)) {
 		referrers, err := r.referrersOf(ctx, bs.Namespace, bs.Name)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
 		if len(referrers) == 0 {
+			controllerutil.RemoveFinalizer(bs, contract.LegacyBackupStorageFinalizer)
 			controllerutil.RemoveFinalizer(bs, backupStorageFinalizer)
 			if err := r.Update(ctx, bs); err != nil {
 				return ctrl.Result{}, fmt.Errorf("failed to remove finalizer: %w", err)

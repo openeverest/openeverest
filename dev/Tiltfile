@@ -127,7 +127,7 @@ k8s_resource(
 
 for namespace in namespaces:
   local_resource('update-label-%s' % namespace, 
-  cmd='kubectl label namespace %s --overwrite app.kubernetes.io/managed-by=everest' % namespace, 
+  cmd='kubectl label namespace %s --overwrite openeverest.io/managed-namespace=true' % namespace, 
   resource_deps = [
     'namespaces',
   ])

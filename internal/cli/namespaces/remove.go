@@ -219,7 +219,7 @@ func removeEverestLabelFromNamespace(ctx context.Context, k kubernetes.Kubernete
 			return true, nil
 		}
 		labels := ns.GetLabels()
-		delete(labels, common.KubernetesManagedByLabel)
+		delete(labels, common.ManagedNamespaceLabel)
 		ns.SetLabels(labels)
 		_, err = k.UpdateNamespace(ctx, ns)
 		if err != nil && k8serrors.IsConflict(err) {

@@ -143,7 +143,7 @@ func TestOwnership_ReconcileIgnoresInstanceOfAnotherProvider(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, in.ResourceVersion, got.ResourceVersion, "the Instance is not written")
 			assert.Equal(t, "other-provider", got.Labels[contract.ProviderLabel])
-			assert.Equal(t, []string{finalizerName}, got.Finalizers)
+			assert.Equal(t, []string{instanceFinalizer.name()}, got.Finalizers)
 			assert.Zero(t, st.writes, "no status write")
 			assert.Zero(t, p.syncs, "no Sync")
 			assert.Zero(t, p.calls, "no Validate")

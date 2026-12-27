@@ -37,16 +37,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/api/v2/contract"
-	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
 // DefaultAcknowledgeValue is the everest-crds chart's value that names an
 // installed release to replace anyway.
 const DefaultAcknowledgeValue = "upgrade.acknowledgeUnsupportedFrom"
-
-// legacyVersionLabel is the only release label the CRDs of 2.0.0-alpha.1
-// carry.
-const legacyVersionLabel = "everest.percona.com/version"
 
 // coreGroupSuffix ends the name of every core CRD, <plural>.<group>: each
 // core group is a subdomain of openeverest.io.
@@ -110,20 +105,48 @@ func (e *RefusedError) Error() string {
 	)
 }
 
-// Check returns a *RefusedError when the cluster runs a release that t
-// can't replace in place, or nil. The installed release is the
-// openeverest.io/version label of each core CRD, a CRD of an
-// openeverest.io group with the everest.percona.com/crd label, or else its
-// everest.percona.com/version label; CRDs with neither are skipped. Check
-// passes when there are none, as on a fresh install, and when each one is
-// t.Release, listed in t.UpgradableFrom, or t.AcknowledgedFrom. A refused
-// release newer than t.Release makes the error a downgrade that names only
-// the newer releases; a release that isn't a SemVer version is never newer.
-// Check never writes.
+// StaleError is the error Check returns when the cluster holds CRDs of an
+// openeverest.io group that a pre-release from before the rename left, which
+// carry everest.percona.com/crd or everest.percona.com/version
+// (contract.IsStaleCoreCRD): the CRDs of 2.0.0-alpha.2 and earlier, and of
+// groups core no longer serves. No acknowledgement lets a release replace
+// them. Its message is the one the everest-crds chart fails its render
+// with.
+type StaleError struct {
+	// Release is Target.Release.
+	Release string
+	// CRDs names the stale CRDs, in the order they were listed.
+	CRDs []string
+}
+
+func (e *StaleError) Error() string {
+	return fmt.Sprintf("OpenEverest %s can't be installed over CRDs that an earlier pre-release of OpenEverest 2 left, "+
+		"which carry the %s or %s label: %s. "+
+		"Back up your databases, uninstall OpenEverest and delete these CRDs, then install %s.",
+		e.Release, contract.LegacyCRDLabel, contract.LegacyVersionLabel, strings.Join(e.CRDs, ", "), e.Release,
+	)
+}
+
+// Check returns a *StaleError when the cluster holds stale CRDs, a
+// *RefusedError when it runs a release that t can't replace in place, or
+// nil. A stale CRD is a CRD of an openeverest.io group with the
+// everest.percona.com/crd or everest.percona.com/version label, which a
+// release from before the rename installed; no acknowledgement covers it.
+// The installed release is the openeverest.io/version label of each core
+// CRD, a CRD of an openeverest.io group with the openeverest.io/crd label;
+// CRDs without it are skipped. Check passes when there are none, as on a
+// fresh install, and when each one is t.Release, listed in
+// t.UpgradableFrom, or t.AcknowledgedFrom. A refused release newer than
+// t.Release makes the error a downgrade that names only the newer
+// releases; a release that isn't a SemVer version is never newer. Check
+// never writes.
 func Check(ctx context.Context, r client.Reader, t Target) error {
-	installed, err := installedReleases(ctx, r)
+	installed, stale, err := installedReleases(ctx, r)
 	if err != nil {
 		return fmt.Errorf("list CustomResourceDefinitions: %w", err)
+	}
+	if len(stale) > 0 {
+		return &StaleError{Release: t.Release, CRDs: stale}
 	}
 	var refused, newer []string
 	for _, v := range installed {
@@ -154,9 +177,9 @@ func Check(ctx context.Context, r client.Reader, t Target) error {
 }
 
 // installedReleases returns the releases the core CRDs carry, each once, in
-// the order the CRDs are listed.
-func installedReleases(ctx context.Context, r client.Reader) ([]string, error) {
-	var releases []string
+// the order the CRDs are listed, and the names of the stale CRDs.
+func installedReleases(ctx context.Context, r client.Reader) ([]string, []string, error) {
+	var releases, stale []string
 	continueToken := ""
 	for {
 		list := &metav1.PartialObjectMetadataList{}
@@ -166,23 +189,24 @@ func installedReleases(ctx context.Context, r client.Reader) ([]string, error) {
 			Kind:    "CustomResourceDefinitionList",
 		})
 		if err := r.List(ctx, list, client.Limit(listPageSize), client.Continue(continueToken)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, crd := range list.Items {
-			if _, core := crd.Labels[common.PerconaEverestCRDLabel]; !core || !strings.HasSuffix(crd.Name, coreGroupSuffix) {
+			if contract.IsStaleCoreCRD(crd.Name, crd.Labels) {
+				stale = append(stale, crd.Name)
+				continue
+			}
+			if _, core := crd.Labels[contract.CoreCRDLabel]; !core || !strings.HasSuffix(crd.Name, coreGroupSuffix) {
 				continue
 			}
 			release := crd.Labels[contract.CoreVersionKey]
-			if release == "" {
-				release = crd.Labels[legacyVersionLabel]
-			}
 			if release != "" && !slices.Contains(releases, release) {
 				releases = append(releases, release)
 			}
 		}
 		continueToken = list.Continue
 		if continueToken == "" {
-			return releases, nil
+			return releases, stale, nil
 		}
 	}
 }

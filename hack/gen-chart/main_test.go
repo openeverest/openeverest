@@ -42,7 +42,7 @@ metadata:
     openeverest.io/contract-version: 2.0.0
   name: widgets.example.openeverest.io
   labels:
-    everest.percona.com/crd: "true"
+    openeverest.io/crd: "true"
     openeverest.io/version: 2.1.0
 spec:
   names:

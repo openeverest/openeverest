@@ -3,7 +3,9 @@
 The `everest-crds` chart refuses an in-place upgrade from an OpenEverest release that the new release can't upgrade. `templates/check-upgrade.tpl` calls `everest-crds.upgradeCheck` in `templates/_helpers.tpl`, which reads:
 
 - the releases the new one upgrades in place from the `openeverest.io/upgradable-from` annotation of its own `Chart.yaml`. `annotate-chart` records it only for a release, with `UPGRADE_CHECK=true`: `make release` sets it, and the release workflow passes it to `make release-dev` for a pre-release. An empty list means the release needs a fresh install. A chart without the annotation, such as one built from `main` or a feature build, is not checked.
-- the installed release from the `openeverest.io/version` label of the core CRDs in the cluster, or from `everest.percona.com/version` on CRDs installed by 2.0.0-alpha.1.
+- the installed release from the `openeverest.io/version` label of the core CRDs in the cluster, those of an `openeverest.io` group with the `openeverest.io/crd` label.
+
+It refuses to install over stale CRDs, whatever is acknowledged, and names them: CRDs of an `openeverest.io` group with the `everest.percona.com/crd` or `everest.percona.com/version` label, which an earlier pre-release of OpenEverest 2 left, from before the rename to `openeverest.io` keys.
 
 It also refuses moving to a release older than the one installed, such as a rollback, and says that rolling back or downgrading in place isn't supported. Releases compare by SemVer precedence, which orders pre-releases by their identifiers: `2.0.0-dev.4` counts as newer than `2.0.0-alpha.2`.
 

@@ -102,7 +102,7 @@ spec:
               metadata:
                 name: bs-test
                 finalizers:
-                  - backupstorage.backup.openeverest.io/in-use-protection
+                  - backup.openeverest.io/backupstorage-protection
               status:
                 "(conditions[?type == 'Accepted'])":
                   - status: "True"
@@ -490,7 +490,7 @@ spec:
               metadata:
                 name: bs-test
                 finalizers:
-                  - backupstorage.backup.openeverest.io/in-use-protection
+                  - backup.openeverest.io/backupstorage-protection
                 (deletionTimestamp != null): true
               status:
                 "(conditions[?type == 'Deleting'])":
@@ -529,7 +529,7 @@ spec:
               metadata:
                 name: bs-test
                 finalizers:
-                  - backupstorage.backup.openeverest.io/in-use-protection
+                  - backup.openeverest.io/backupstorage-protection
                 (deletionTimestamp != null): true
               status:
                 "(conditions[?type == 'Deleting'])":
@@ -557,7 +557,7 @@ spec:
               metadata:
                 name: bs-test
                 finalizers:
-                  - backupstorage.backup.openeverest.io/in-use-protection
+                  - backup.openeverest.io/backupstorage-protection
                 (deletionTimestamp != null): true
               status:
                 "(conditions[?type == 'Deleting'])":
