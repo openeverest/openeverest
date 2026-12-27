@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package lifecycleevents records lifecycle events (see pkg/events) for the objects
+// Package lifecycleevents records lifecycle events (see internal/events) for the objects
 // OpenEverest manages, however they were changed: through the OpenEverest API, kubectl or
 // a GitOps tool.
 package lifecycleevents
@@ -33,7 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/events"
+	"github.com/openeverest/openeverest/v2/internal/events"
 )
 
 // DefaultLookback is how far back the Recorder looks, when it starts, for objects created

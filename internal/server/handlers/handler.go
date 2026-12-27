@@ -81,7 +81,7 @@ type SelfAccessHandler interface {
 	GetAuthorizationRevision(ctx context.Context) (*api.AuthorizationRevision, error)
 }
 
-// EventHandler provides the lifecycle events (see pkg/events).
+// EventHandler provides the lifecycle events (see internal/events).
 type EventHandler interface {
 	// ListEvents lists the lifecycle events in namespaces, or in all namespaces when
 	// namespaces is empty.

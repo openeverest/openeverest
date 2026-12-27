@@ -22,8 +22,8 @@ import (
 	"fmt"
 
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // ListInstances proxies the request to the next handler.

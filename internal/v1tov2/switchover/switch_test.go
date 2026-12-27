@@ -33,12 +33,12 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/helmx"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/kubetest"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/ledger"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/state"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/steps"
-	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // Environment of the child process of the crash tests.

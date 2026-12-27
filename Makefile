@@ -188,9 +188,9 @@ export CGO_ENABLED = 0
 export GOARCH ?= $(shell go env GOHOSTARCH)
 
 # Everest API server
-SERVER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=Everest API Server'
+SERVER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=Everest API Server'
 SERVER_BUILD_TAGS =
 SERVER_GC_FLAGS =
 
@@ -207,7 +207,7 @@ build-server-helper: ensure-localbin
 # unnecessary rebuilds when only the timestamp of the file changes.
 	mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
 	$(info Building Everest API server for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(SERVER_BUILD_TAGS) $(SERVER_GC_FLAGS) -ldflags "$(SERVER_LD_FLAGS)" -o "$(LOCALBIN)/everest" ./cmd
+	go build -v $(SERVER_BUILD_TAGS) $(SERVER_GC_FLAGS) -ldflags "$(SERVER_LD_FLAGS)" -o "$(LOCALBIN)/everest" ./cmd/openeverest-server
 
 .PHONY: build
 build: SERVER_LD_FLAGS += -s -w
@@ -223,8 +223,8 @@ build-debug: build-server-helper	## Build Everest API server binary with debug s
 # for testing, such as feature builds, run `TELEMETRY_URL= BUILD_CHANNEL=feature make rc`
 # to have none, and to report their own channel if one is set at runtime.
 TELEMETRY_URL ?= https://telemetry.openeverest.tech/v2/heartbeat
-TELEMETRY_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/cmd/config.TelemetryURL=$(TELEMETRY_URL)' \
-	-X 'github.com/openeverest/openeverest/v2/cmd/config.BuildChannel=$(BUILD_CHANNEL)'
+TELEMETRY_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/config.TelemetryURL=$(TELEMETRY_URL)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/config.BuildChannel=$(BUILD_CHANNEL)'
 
 .PHONY: rc
 rc: BUILD_CHANNEL ?= rc
@@ -239,9 +239,9 @@ release: build-server-helper	## Build Everest API server release version. (Use f
 release: build-controller-helper	## Build Everest controller release version. (Use for building release only!)
 
 # Everest CLI
-CLI_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everestctl'
+CLI_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everestctl'
 CLI_BUILD_TAGS =
 CLI_GC_FLAGS =
 
@@ -249,23 +249,23 @@ CLI_GC_FLAGS =
 .PHONY: build-cli-helper
 build-cli-helper: ensure-localbin charts
 	$(info Building Everest CLI for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(LOCALBIN)/everestctl" ./cmd/cli
+	go build -v $(CLI_BUILD_TAGS) $(CLI_GC_FLAGS) -ldflags "$(CLI_LD_FLAGS)" -o "$(LOCALBIN)/everestctl" ./cmd/openeverest
 
 .PHONY: build-cli
 build-cli: CLI_LD_FLAGS += -s -w
 build-cli: build-cli-helper	## Build Everest CLI binary.
 
 .PHONY: build-cli-debug
-build-cli-debug: CLI_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/pkg/version.EverestChannelOverride=fast-v0'
+build-cli-debug: CLI_LD_FLAGS += -X 'github.com/openeverest/openeverest/v2/internal/version.EverestChannelOverride=fast-v0'
 build-cli-debug: CLI_BUILD_TAGS = -tags debug
 build-cli-debug: CLI_GC_FLAGS = -gcflags=all="-N -l"
 build-cli-debug: build-cli-helper	## Build Everest CLI binary with debug symbols and development OLM channel.
 
 # everest-v1-to-v2, the tool that upgrades an OpenEverest v1 installation to
 # v2 in place. It is removed when v1 reaches end of life (#3923).
-V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.ProjectName=everest-v1-to-v2'
+V1_TO_V2_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.ProjectName=everest-v1-to-v2'
 # Where build-v1-to-v2 writes the binary; release-v1-to-v2 sets it per platform.
 V1_TO_V2_BIN = $(LOCALBIN)/everest-v1-to-v2
 # The GOOS/GOARCH pairs release-v1-to-v2 builds, which the Release workflow
@@ -276,7 +276,7 @@ V1_TO_V2_PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 build-v1-to-v2: V1_TO_V2_LD_FLAGS += -s -w
 build-v1-to-v2: ensure-localbin	## Build the everest-v1-to-v2 binary, which upgrades an OpenEverest v1 installation to v2.
 	$(info Building everest-v1-to-v2 for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/everest-v1-to-v2
+	go build -v -ldflags "$(V1_TO_V2_LD_FLAGS)" -o "$(V1_TO_V2_BIN)" ./cmd/openeverest-v1-to-v2
 
 .PHONY: release-v1-to-v2
 release-v1-to-v2: ## Build everest-v1-to-v2 for every platform in V1_TO_V2_PLATFORMS, as dist/everest-v1-to-v2-<os>-<arch>. (Use for building release only!)
@@ -296,15 +296,15 @@ build-ui:
 .PHONY: release-cli
 release-cli: CLI_LD_FLAGS += -s -w
 release-cli: ## Build Everest CLI release versions for different OS and ARCH. (Use for building release only!).
-	GOOS=linux GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-amd64 ./cmd/cli
-	GOOS=linux GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-arm64 ./cmd/cli
-	GOOS=darwin GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-amd64 ./cmd/cli
-	GOOS=darwin GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-arm64 ./cmd/cli
-	GOOS=windows GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl.exe ./cmd/cli
+	GOOS=linux GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-amd64 ./cmd/openeverest
+	GOOS=linux GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-linux-arm64 ./cmd/openeverest
+	GOOS=darwin GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-amd64 ./cmd/openeverest
+	GOOS=darwin GOARCH=arm64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl-darwin-arm64 ./cmd/openeverest
+	GOOS=windows GOARCH=amd64 go build -v -ldflags "$(CLI_LD_FLAGS)" -o ./dist/everestctl.exe ./cmd/openeverest
 
 # Everest controller manager
-CONTROLLER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/pkg/version.Version=$(RELEASE_VERSION)' \
-	-X 'github.com/openeverest/openeverest/v2/pkg/version.FullCommit=$(RELEASE_FULLCOMMIT)'
+CONTROLLER_LD_FLAGS = -X 'github.com/openeverest/openeverest/v2/internal/version.Version=$(RELEASE_VERSION)' \
+	-X 'github.com/openeverest/openeverest/v2/internal/version.FullCommit=$(RELEASE_FULLCOMMIT)'
 CONTROLLER_BUILD_TAGS =
 CONTROLLER_GC_FLAGS =
 
@@ -316,7 +316,7 @@ CONTROLLER_GC_FLAGS =
 build-controller-helper: GOOS = linux
 build-controller-helper: ensure-localbin
 	$(info Building Everest controller manager for $(GOOS)/$(GOARCH) with CGO_ENABLED=$(CGO_ENABLED))
-	go build -v $(CONTROLLER_BUILD_TAGS) $(CONTROLLER_GC_FLAGS) -ldflags "$(CONTROLLER_LD_FLAGS)" -o "$(LOCALBIN)/manager" ./cmd/controller
+	go build -v $(CONTROLLER_BUILD_TAGS) $(CONTROLLER_GC_FLAGS) -ldflags "$(CONTROLLER_LD_FLAGS)" -o "$(LOCALBIN)/manager" ./cmd/openeverest-controller
 
 .PHONY: build-controller
 build-controller: CONTROLLER_LD_FLAGS += -s -w
@@ -329,7 +329,7 @@ build-controller-debug: build-controller-helper	## Build Everest controller mana
 
 .PHONY: run-controller
 run-controller: ## Run the Everest controller manager from your host.
-	go run ./cmd/controller
+	go run ./cmd/openeverest-controller
 
 .PHONY: vet
 vet: ## Run go vet against code.

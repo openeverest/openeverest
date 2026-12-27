@@ -30,11 +30,11 @@ import (
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
 	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
 	valhandler "github.com/openeverest/openeverest/v2/internal/server/handlers/validation"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 func TestRBAC_Instance(t *testing.T) {

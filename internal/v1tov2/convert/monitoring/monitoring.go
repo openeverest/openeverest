@@ -60,8 +60,8 @@ import (
 	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	pkgcommon "github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	pkgcommon "github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 const (

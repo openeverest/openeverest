@@ -26,7 +26,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-// The model mirrors the types of pkg/rbac/requirements.go, which the
+// The model mirrors the types of internal/rbac/requirements.go, which the
 // generator does not import: it must run when the file it writes there
 // does not build.
 
@@ -55,7 +55,7 @@ const (
 	additionalNamesExt  = "x-everest-additional-resource-names"
 )
 
-// actions are the RBAC actions a requirement may name: pkg/rbac's, without
+// actions are the RBAC actions a requirement may name: internal/rbac's, without
 // "*", which only policies use.
 //
 //nolint:gochecknoglobals // a constant list

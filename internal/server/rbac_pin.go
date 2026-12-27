@@ -21,7 +21,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 )
 
 // authzRevisionHeader carries the caller's authorization revision on every

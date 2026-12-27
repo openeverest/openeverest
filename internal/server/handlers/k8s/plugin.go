@@ -20,9 +20,9 @@ import (
 	"strings"
 
 	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // ListPlugins returns the enabled plugins advertised to the frontend loader.

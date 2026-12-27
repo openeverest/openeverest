@@ -32,18 +32,18 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/common"
+	"github.com/openeverest/openeverest/v2/internal/kubernetes"
+	"github.com/openeverest/openeverest/v2/internal/plugintoken"
+	"github.com/openeverest/openeverest/v2/internal/rbac"
 	api "github.com/openeverest/openeverest/v2/internal/server/api"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
-	"github.com/openeverest/openeverest/v2/pkg/plugintoken"
-	"github.com/openeverest/openeverest/v2/pkg/rbac"
 )
 
 // A plugin workload is allowed what its Plugin declares within the fixed
 // ceiling of spec 003 §10.4, at every authorization point and whether or
 // not user RBAC is enforced. These tests go through the RBAC handler; the
-// ceiling's table is tested in pkg/rbac.
+// ceiling's table is tested in internal/rbac.
 
 // adminLikeWorkloadPolicy holds every rule that might be mistaken for a
 // grant to the audit plugin's workload.

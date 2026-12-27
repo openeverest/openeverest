@@ -169,14 +169,14 @@ func TestDecide(t *testing.T) {
 			name:        "nothing adjacent",
 			baseVersion: "2.0.0",
 			headVersion: "2.0.0",
-			files:       []string{"README.md", "ui/api/index.ts", "pkg/cli/x.go"},
+			files:       []string{"README.md", "ui/api/index.ts", "internal/cli/x.go"},
 			wantNotice:  "touches no contract-adjacent path.",
 		},
 		{
 			name:        "only Markdown on adjacent paths",
 			baseVersion: "2.0.0",
 			headVersion: "2.0.0",
-			files:       []string{"api/contract/MAINTAINING.md", "api/README.MD", "pkg/cli/x.go"},
+			files:       []string{"api/contract/MAINTAINING.md", "api/README.MD", "internal/cli/x.go"},
 			wantNotice:  "touches no contract-adjacent path but Markdown files (api/contract/MAINTAINING.md, api/README.MD), which are never part of the contract.",
 		},
 		{
