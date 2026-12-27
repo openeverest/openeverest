@@ -50,7 +50,9 @@ spec:
           metadata:
             type: object
           spec:
-            description: RestoreSpec defines the desired state of Restore.
+            description: |-
+              RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+              operation, so its spec is immutable once created.
             properties:
               dataSource:
                 description: |-
@@ -191,6 +193,9 @@ spec:
             - dataSource
             - instanceRef
             type: object
+            x-kubernetes-validations:
+            - message: spec is immutable
+              rule: self == oldSelf
           status:
             description: RestoreStatus defines the observed state of Restore.
             properties:

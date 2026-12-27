@@ -23,6 +23,11 @@ import (
 
 // BackupSpec defines the desired state of Backup.
 //
+// A Backup is a one-shot operation, so its spec is immutable once created:
+// every field but deletionPolicy, which says what to do with the data when
+// the Backup is deleted, is fixed at creation.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.storageRef) == has(oldSelf.storageRef) && has(self.volumeSnapshot) == has(oldSelf.volumeSnapshot) && has(self.scheduleName) == has(oldSelf.scheduleName) && has(self.parameters) == has(oldSelf.parameters)",message="storageRef, volumeSnapshot, scheduleName and parameters cannot be added or removed after creation"
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || self.deletionPolicy != 'Delete'",message="deletionPolicy Delete is not allowed when origin.type is External; use Retain"
 // +kubebuilder:validation:XValidation:rule="has(self.storageRef) != has(self.volumeSnapshot)",message="exactly one of storageRef or volumeSnapshot is required"
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || has(self.storageRef)",message="storageRef is required when origin.type is External"
@@ -31,11 +36,13 @@ type BackupSpec struct {
 	// Origin identifies where this Backup's data comes from: produced by a
 	// live Instance, or imported from data already present in a BackupStorage.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="origin is immutable"
 	Origin BackupOrigin `json:"origin"`
 	// ClassRef references the cluster-scoped BackupClass that defines how
 	// this Backup is executed. The class's executionMode controls the runtime
 	// path; ProviderManaged classes are reconciled by the provider's runtime.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="classRef is immutable"
 	ClassRef common.ObjectRef `json:"classRef"`
 	// StorageRef references a BackupStorage in the same namespace that
 	// defines where the backup data is written. For ProviderManaged classes
@@ -44,6 +51,7 @@ type BackupSpec struct {
 	// storageRef and volumeSnapshot is set; External backups always set
 	// storageRef.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storageRef is immutable"
 	StorageRef common.ObjectRef `json:"storageRef,omitzero"`
 	// VolumeSnapshot, when set, asks for the backup to be taken as CSI
 	// VolumeSnapshots of the Instance's volumes rather than written to a
@@ -51,6 +59,7 @@ type BackupSpec struct {
 	// (spec.volumeSnapshot), and the snapshots are taken as configured in
 	// the Instance's spec.backup.volumeSnapshot.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="volumeSnapshot is immutable"
 	VolumeSnapshot *BackupVolumeSnapshot `json:"volumeSnapshot,omitempty"`
 	// ScheduleName, when set, identifies the InstanceBackupSchedule that
 	// produced this Backup. Backups created via the API or `kubectl apply`
@@ -58,12 +67,14 @@ type BackupSpec struct {
 	// sets it when surfacing operator-produced scheduled backups as Backup
 	// CRs.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="scheduleName is immutable"
 	ScheduleName string `json:"scheduleName,omitempty"`
 	// Parameters is the backup-time structured configuration validated
 	// against the BackupClass's .spec.parametersSchema. It is not used for
 	// volume snapshot backups.
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parameters is immutable"
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 	// DeletionPolicy controls what happens to the underlying backup data
 	// (e.g., the object stored in S3) when this Backup CR is deleted.
@@ -73,10 +84,10 @@ type BackupSpec struct {
 	// engine-native backup resource but to leave the underlying data in
 	// place, so it can be recovered later out-of-band.
 	//
-	// The field is mutable on a live Backup but is frozen once deletion
-	// has started: switching policies after .metadata.deletionTimestamp
-	// has been set is rejected so the cleanup path cannot race with
-	// itself.
+	// It is the only field of the spec that may change after creation,
+	// but it is frozen once deletion has started: switching policies
+	// after .metadata.deletionTimestamp has been set is rejected so the
+	// cleanup path cannot race with itself.
 	// +kubebuilder:default=Delete
 	// +optional
 	DeletionPolicy BackupDeletionPolicy `json:"deletionPolicy,omitempty"`

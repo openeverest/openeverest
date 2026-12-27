@@ -91,7 +91,7 @@ func (v *OperationValidator[T]) ValidateCreate(ctx context.Context, obj T) (admi
 }
 
 // ValidateUpdate admits every update: an operation's spec is judged once,
-// when it is created.
+// when it is created, and the CRD refuses to change it afterwards.
 func (v *OperationValidator[T]) ValidateUpdate(context.Context, T, T) (admission.Warnings, error) {
 	return nil, nil
 }
