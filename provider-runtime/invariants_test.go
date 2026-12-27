@@ -158,7 +158,7 @@ func TestOnlyTheClaimPathReadsTheExecutionMode(t *testing.T) {
 		assert.NotEmpty(t, s.why, "executionUnionReaders[%q] gives no reason", fn)
 	}
 
-	violations, stale := checkUses(executionUnionUses(t, loadPackages(t, "./...", "../contract/...")), readers)
+	violations, stale := checkUses(executionUnionUses(t, loadPackages(t, "./...", modulePath+"contract/...")), readers)
 	assert.Empty(t, lines(violations), guidance)
 	assert.Empty(t, lines(stale),
 		"executionUnionReaders in provider-runtime/invariants_test.go sanctions uses that are no longer made: "+
@@ -227,8 +227,9 @@ func relativeName(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(name, runtimePath, ""), modulePath, "")
 }
 
-// loadPackages loads and type-checks the non-test packages matching patterns,
-// relative to provider-runtime.
+// loadPackages loads and type-checks the non-test packages matching patterns:
+// relative to provider-runtime, or import paths, which also reach the
+// packages of the modules provider-runtime requires.
 func loadPackages(t *testing.T, patterns ...string) []*packages.Package {
 	t.Helper()
 

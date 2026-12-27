@@ -250,8 +250,12 @@ jobs:
         run: |
           # Stub the embedded UI build output so `//go:embed dist/*` typechecks (see `make build`/`make test`).
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          GOWORK=off go tool -modfile=hack/tools/go.mod golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false \
-            | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
+          # ./... stops at a nested module, so each module is linted from its
+          # own directory, its paths prefixed to match the diff.
+          tool="$PWD/hack/tools/go.mod"
+          for m in $(make -s modules); do
+            (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false --path-prefix="$m")
+          done | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
 
       - name: Run go-consistent on changed code
         if: ${{ github.event_name == 'pull_request' }}
@@ -263,7 +267,10 @@ jobs:
           # go-consistent cannot exclude files, so controller-gen output is
           # dropped here: every new pointer field makes it emit a `new(T)`.
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          GOWORK=off go tool -modfile=hack/tools/go.mod go-consistent ./... \
+          tool="$PWD/hack/tools/go.mod"
+          for m in $(make -s modules); do
+            (cd "$m" && GOWORK=off go tool -modfile="$tool" go-consistent ./... | sed "s|^\./|$m/|")
+          done \
             | { grep -v '/zz_generated\.' || true; } \
             | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -efm='%f:%l:%c: %m' -reporter="$REPORTER" -filter-mode=added -fail-level=any
 
@@ -275,21 +282,25 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          GOWORK=off go tool -modfile=hack/tools/go.mod golangci-lint run --show-stats=false
+          tool="$PWD/hack/tools/go.mod"
+          for m in $(make -s modules); do
+            (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --show-stats=false --path-prefix="$m") || status=1
+          done
+          exit "${status:-0}"
 
       - name: Check that there are no source code changes
         run: |
           make gen
-          go mod tidy -v
+          make mod-tidy
           # Stale go.sum removals are expected (Dependabot PRs); additions mean
           # the PR forgot to commit go.sum entries and must fail.
-          added=$(git diff --numstat -- go.sum | awk '{s+=$1} END {print s+0}')
+          added=$(git diff --numstat -- '*go.sum' | awk '{s+=$1} END {print s+0}')
           if [ "$added" -gt 0 ]; then
-            echo "go.sum is missing $added entr(y/ies); run 'go mod tidy' and commit"
-            git diff -- go.sum
+            echo "go.sum is missing $added entr(y/ies); run 'make mod-tidy' and commit"
+            git diff -- '*go.sum'
             exit 1
           fi
-          git checkout go.sum
+          git checkout -- '*go.sum'
           git status
           git diff --exit-code
 
