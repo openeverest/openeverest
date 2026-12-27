@@ -62,7 +62,7 @@ func TestLoad_RoundTrip(t *testing.T) {
 		Users: []NamedUser{
 			{Name: "admin@localhost:8080", User: User{
 				AccessToken:  "access-jwt",
-				RefreshToken: "everest_rt_abc",
+				RefreshToken: "openeverest_rt_abc",
 				ExpiresAt:    expiry,
 			}},
 		},
@@ -80,7 +80,7 @@ func TestLoad_RoundTrip(t *testing.T) {
 	assert.Equal(t, "http://localhost:8080", loaded.Servers[0].Server.URL)
 	u := loaded.Users[0].User
 	assert.Equal(t, "access-jwt", u.AccessToken)
-	assert.Equal(t, "everest_rt_abc", u.RefreshToken)
+	assert.Equal(t, "openeverest_rt_abc", u.RefreshToken)
 	assert.Equal(t, expiry, u.ExpiresAt.UTC().Truncate(time.Second))
 }
 

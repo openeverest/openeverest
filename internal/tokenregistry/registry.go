@@ -51,7 +51,7 @@ const (
 var ErrInvalidToken = errors.New("invalid API token")
 
 // Record is the at-rest representation of an opaque API token.
-// The plaintext token is never persisted; only its SHA-256 hash is stored.
+// The plaintext token is never persisted; only the SHA-256 hash of its body is stored.
 type Record struct {
 	// ID is the stable identifier of the record. It is also embedded in the
 	// plaintext token for O(1) lookup.
@@ -62,7 +62,8 @@ type Record struct {
 	OwnerSubject string `json:"ownerSubject"`
 	// Type is the token type.
 	Type Type `json:"type"`
-	// Hash is hex(SHA-256(plaintext)).
+	// Hash is hex(SHA-256(<id>_<secret>)): the token without its prefix and
+	// checksum, so a prefix change keeps stored tokens valid.
 	Hash string `json:"hash"`
 	// CreatedAt is the creation timestamp.
 	CreatedAt time.Time `json:"createdAt"`
@@ -134,7 +135,7 @@ func (r *Registry) init(ctx context.Context) error {
 // A zero ttl creates a token that never expires.
 // The returned plaintext is shown exactly once and never persisted.
 func (r *Registry) Mint(ctx context.Context, owner string, t Type, ttl time.Duration) (string, Record, error) {
-	plaintext, id, err := newPlaintext(t)
+	plaintext, id, body, err := newPlaintext(t)
 	if err != nil {
 		return "", Record{}, err
 	}
@@ -144,7 +145,7 @@ func (r *Registry) Mint(ctx context.Context, owner string, t Type, ttl time.Dura
 		ID:           id,
 		OwnerSubject: owner,
 		Type:         t,
-		Hash:         hashPlaintext(plaintext),
+		Hash:         hashBody(body),
 		CreatedAt:    now,
 	}
 	if ttl > 0 {
@@ -159,9 +160,11 @@ func (r *Registry) Mint(ctx context.Context, owner string, t Type, ttl time.Dura
 }
 
 // Validate checks a plaintext token against the registry and returns its record.
-// Any failure (unknown, malformed, expired, hash mismatch) returns ErrInvalidToken.
+// Any failure (unknown, malformed, bad checksum, expired, hash mismatch)
+// returns ErrInvalidToken. A malformed token or one with a bad checksum is
+// rejected before the registry is read.
 func (r *Registry) Validate(ctx context.Context, plaintext string) (Record, error) {
-	t, id, err := parsePlaintext(plaintext)
+	t, id, body, err := parsePlaintext(plaintext)
 	if err != nil {
 		return Record{}, ErrInvalidToken
 	}
@@ -183,7 +186,7 @@ func (r *Registry) Validate(ctx context.Context, plaintext string) (Record, erro
 	if rec.Type != t {
 		return Record{}, ErrInvalidToken
 	}
-	if subtle.ConstantTimeCompare([]byte(rec.Hash), []byte(hashPlaintext(plaintext))) != 1 {
+	if subtle.ConstantTimeCompare([]byte(rec.Hash), []byte(hashBody(body))) != 1 {
 		return Record{}, ErrInvalidToken
 	}
 	if rec.ExpiresAt != nil && r.now().UTC().After(*rec.ExpiresAt) {

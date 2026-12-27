@@ -101,9 +101,9 @@ func TestNewRefreshTokenCookie(t *testing.T) {
 	t.Run("set cookie", func(t *testing.T) {
 		t.Parallel()
 		ctx := newTestEchoContext(t)
-		cookie := e.newRefreshTokenCookie(ctx, "everest_rt_abc", 3600)
+		cookie := e.newRefreshTokenCookie(ctx, "openeverest_rt_abc", 3600)
 		assert.Equal(t, refreshTokenCookieName, cookie.Name)
-		assert.Equal(t, "everest_rt_abc", cookie.Value)
+		assert.Equal(t, "openeverest_rt_abc", cookie.Value)
 		assert.Equal(t, refreshTokenCookiePath, cookie.Path)
 		assert.Equal(t, 3600, cookie.MaxAge)
 		assert.True(t, cookie.HttpOnly)
@@ -126,7 +126,7 @@ func TestNewRefreshTokenCookie(t *testing.T) {
 		req.RemoteAddr = "10.0.0.1:1234"
 		req.Header.Set(echo.HeaderXForwardedProto, "https")
 		ctx := echo.New().NewContext(req, httptest.NewRecorder())
-		cookie := e.newRefreshTokenCookie(ctx, "everest_rt_abc", 3600)
+		cookie := e.newRefreshTokenCookie(ctx, "openeverest_rt_abc", 3600)
 		assert.True(t, cookie.Secure)
 	})
 }
