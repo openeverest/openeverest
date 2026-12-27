@@ -11,9 +11,15 @@
 /hack/gen-contract/                        @openeverest/maintainers
 /api/                                      @openeverest/maintainers
 /config/crd/                               @openeverest/maintainers
-# The SDK extensions link, and the schema generator they run.
+# The SDK extensions link, and what of provider-sdk and classgen writes
+# or checks an extension's stamp and compatibility templates. The scaffold
+# is a starting point for a new provider, not a contract.
 /provider-runtime/                         @openeverest/maintainers
-/pkg/classgen/                             @openeverest/maintainers
+/provider-sdk/internal/generate/           @openeverest/maintainers
+/provider-sdk/internal/compat/             @openeverest/maintainers
+/provider-sdk/internal/verify/             @openeverest/maintainers
+/provider-sdk/internal/classgen/           @openeverest/maintainers
+/provider-sdk/cmd/classgen/                @openeverest/maintainers
 # Middleware every API request goes through: it decides, for example,
 # which writes reach the webhooks of extensions as a dry run.
 /internal/server/middlewares.go            @openeverest/maintainers
@@ -44,6 +50,9 @@
 /internal/controller/inuse/                @openeverest/maintainers
 /pkg/inuse/                                @openeverest/maintainers
 # END contract-adjacent
+
+# provider-sdk: the scaffold, the CLI and their docs.
+/provider-sdk/                             @openeverest/maintainers
 
 # The v1 to v2 migration tool, removed when v1 reaches end of life (#3923).
 /cmd/everest-v1-to-v2/                     @recharte @openeverest/maintainers

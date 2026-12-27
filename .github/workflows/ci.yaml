@@ -207,6 +207,42 @@ jobs:
           pwd
           git status
 
+  provider_sdk:
+    name: provider-sdk
+    needs: prepare
+    if: needs.prepare.outputs.backend == 'true'
+    timeout-minutes: 20
+    runs-on: cncf-ubuntu-8-32-x86
+    steps:
+      - name: Check out code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Go release
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Normalize XDG_CONFIG_HOME
+        run: echo "XDG_CONFIG_HOME=$HOME/.config" >> "$GITHUB_ENV"
+
+      # The templates generate writes into provider charts check compatibility
+      # with OpenEverest at render time: they must decide every case
+      # OpenEverest publishes exactly as OpenEverest does. make test checks
+      # that their committed copies match the generator.
+      - name: Run the helm-unittest suites of the provider chart templates
+        run: |
+          make -C provider-sdk test-helm HELM="$(GOWORK=off go tool -modfile="$PWD/hack/tools/go.mod" -n helm)"
+
+      # A provider scaffolded from this checkout must generate, build and pass
+      # its tests against this checkout's modules, so a change to core,
+      # provider-runtime or the scaffold cannot break a new provider unseen.
+      - name: Scaffold, generate, build and test a provider
+        run: |
+          make -C provider-sdk scaffold-e2e
+
   check:
     name: Check
     needs: prepare
@@ -253,7 +289,7 @@ jobs:
           # ./... stops at a nested module, so each module is linted from its
           # own directory, its paths prefixed to match the diff.
           tool="$PWD/hack/tools/go.mod"
-          for m in $(make -s modules); do
+          for m in $(make -s lint-modules); do
             (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false --path-prefix="$m")
           done | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
 
@@ -268,7 +304,7 @@ jobs:
           # dropped here: every new pointer field makes it emit a `new(T)`.
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
           tool="$PWD/hack/tools/go.mod"
-          for m in $(make -s modules); do
+          for m in $(make -s lint-modules); do
             (cd "$m" && GOWORK=off go tool -modfile="$tool" go-consistent ./... | sed "s|^\./|$m/|")
           done \
             | { grep -v '/zz_generated\.' || true; } \
@@ -283,7 +319,7 @@ jobs:
         run: |
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
           tool="$PWD/hack/tools/go.mod"
-          for m in $(make -s modules); do
+          for m in $(make -s lint-modules); do
             (cd "$m" && GOWORK=off go tool -modfile="$tool" golangci-lint run --show-stats=false --path-prefix="$m") || status=1
           done
           exit "${status:-0}"
@@ -707,6 +743,7 @@ jobs:
       - prepare
       - lint_workflows
       - test
+      - provider_sdk
       - check
       - integration_tests_api
       - integration_tests_cli

@@ -17,3 +17,7 @@ pkg/rbac/resources.gen.go
 ui/api/authz.gen.ts
 ui/api/crds.gen.types.ts
 ui/api/http-api.types.ts
+
+# The provider-sdk scaffold: its files become a provider author's own, under
+# whatever license the author chooses.
+/provider-sdk/internal/scaffold/_template/**
