@@ -7735,6 +7735,11 @@ export interface components {
                  *     For external backups this mirrors spec.origin.external.completedAt.
                  */
                 completedAt?: string;
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -7776,13 +7781,14 @@ export interface components {
                  * @enum {string}
                  */
                 executionMode?: "ProviderManaged";
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the Backup CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the Backup the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description OperatorBackupRef points at the operator-native backup resource the
                  *     provider created (e.g., PerconaServerMongoDBBackup). Populated only
@@ -7978,6 +7984,11 @@ export interface components {
                  * @description CompletedAt is the time when the restore completed successfully.
                  */
                 completedAt?: string;
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -8019,13 +8030,14 @@ export interface components {
                  * @enum {string}
                  */
                 executionMode?: "ProviderManaged";
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the Restore CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the Restore the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description OperatorRestoreRef points at the operator-native restore resource the
                  *     provider created (e.g., PerconaServerMongoDBRestore). Populated only
@@ -8423,6 +8435,11 @@ export interface components {
             };
             /** @description status defines the observed state of BackupImport */
             status?: {
+                /**
+                 * @description Conditions is reserved for conditions in the standard
+                 *     metav1.Condition shape. Nothing sets one yet: State is the primary
+                 *     status of the operation, and conditions will be added alongside it.
+                 */
                 conditions?: {
                     /**
                      * Format: date-time
@@ -8470,13 +8487,14 @@ export interface components {
                  *     storage.
                  */
                 discoveredCount?: number;
-                /**
-                 * Format: int64
-                 * @description LastObservedGeneration is the last observed generation of the BackupImport CR.
-                 */
-                lastObservedGeneration?: number;
                 /** @description Message is a human-readable message about the current state. */
                 message?: string;
+                /**
+                 * Format: int64
+                 * @description ObservedGeneration is the .metadata.generation of the BackupImport the state
+                 *     and message were last computed for.
+                 */
+                observedGeneration?: number;
                 /**
                  * @description State is the current state of the backup import.
                  * @enum {string}

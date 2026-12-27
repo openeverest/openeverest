@@ -273,6 +273,10 @@ spec:
                 format: date-time
                 type: string
               conditions:
+                description: |-
+                  Conditions is reserved for conditions in the standard
+                  metav1.Condition shape. Nothing sets one yet: State is the primary
+                  status of the operation, and conditions will be added alongside it.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -338,15 +342,16 @@ spec:
                 enum:
                 - ProviderManaged
                 type: string
-              lastObservedGeneration:
-                description: LastObservedGeneration is the last observed generation
-                  of the Backup CR.
-                format: int64
-                type: integer
               message:
                 description: Message is a human-readable message about the current
                   state.
                 type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the .metadata.generation of the Backup the state
+                  and message were last computed for.
+                format: int64
+                type: integer
               operatorBackupRef:
                 description: |-
                   OperatorBackupRef points at the operator-native backup resource the

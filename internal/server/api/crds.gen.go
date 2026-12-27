@@ -1716,7 +1716,11 @@ type Backup struct {
 		// CompletedAt CompletedAt is the time when the backup completed successfully.
 		// For external backups this mirrors spec.origin.external.completedAt.
 		CompletedAt *time.Time `json:"completedAt,omitempty"`
-		Conditions  *[]struct {
+
+		// Conditions Conditions is reserved for conditions in the standard
+		// metav1.Condition shape. Nothing sets one yet: State is the primary
+		// status of the operation, and conditions will be added alongside it.
+		Conditions *[]struct {
 			// LastTransitionTime lastTransitionTime is the last time the condition transitioned from one status to another.
 			// This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
 			LastTransitionTime time.Time `json:"lastTransitionTime"`
@@ -1748,11 +1752,12 @@ type Backup struct {
 		// started. Recorded for observability.
 		ExecutionMode *BackupStatusExecutionMode `json:"executionMode,omitempty"`
 
-		// LastObservedGeneration LastObservedGeneration is the last observed generation of the Backup CR.
-		LastObservedGeneration *int64 `json:"lastObservedGeneration,omitempty"`
-
 		// Message Message is a human-readable message about the current state.
 		Message *string `json:"message,omitempty"`
+
+		// ObservedGeneration ObservedGeneration is the .metadata.generation of the Backup the state
+		// and message were last computed for.
+		ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 
 		// OperatorBackupRef OperatorBackupRef points at the operator-native backup resource the
 		// provider created (e.g., PerconaServerMongoDBBackup). Populated only
@@ -2154,6 +2159,9 @@ type BackupImport struct {
 
 	// Status status defines the observed state of BackupImport
 	Status *struct {
+		// Conditions Conditions is reserved for conditions in the standard
+		// metav1.Condition shape. Nothing sets one yet: State is the primary
+		// status of the operation, and conditions will be added alongside it.
 		Conditions *[]struct {
 			// LastTransitionTime lastTransitionTime is the last time the condition transitioned from one status to another.
 			// This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
@@ -2190,11 +2198,12 @@ type BackupImport struct {
 		// storage.
 		DiscoveredCount *int32 `json:"discoveredCount,omitempty"`
 
-		// LastObservedGeneration LastObservedGeneration is the last observed generation of the BackupImport CR.
-		LastObservedGeneration *int64 `json:"lastObservedGeneration,omitempty"`
-
 		// Message Message is a human-readable message about the current state.
 		Message *string `json:"message,omitempty"`
+
+		// ObservedGeneration ObservedGeneration is the .metadata.generation of the BackupImport the state
+		// and message were last computed for.
+		ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 
 		// State State is the current state of the backup import.
 		State *BackupImportStatusState `json:"state,omitempty"`
@@ -8306,7 +8315,11 @@ type Restore struct {
 	Status *struct {
 		// CompletedAt CompletedAt is the time when the restore completed successfully.
 		CompletedAt *time.Time `json:"completedAt,omitempty"`
-		Conditions  *[]struct {
+
+		// Conditions Conditions is reserved for conditions in the standard
+		// metav1.Condition shape. Nothing sets one yet: State is the primary
+		// status of the operation, and conditions will be added alongside it.
+		Conditions *[]struct {
 			// LastTransitionTime lastTransitionTime is the last time the condition transitioned from one status to another.
 			// This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
 			LastTransitionTime time.Time `json:"lastTransitionTime"`
@@ -8338,11 +8351,12 @@ type Restore struct {
 		// started. Recorded for observability.
 		ExecutionMode *RestoreStatusExecutionMode `json:"executionMode,omitempty"`
 
-		// LastObservedGeneration LastObservedGeneration is the last observed generation of the Restore CR.
-		LastObservedGeneration *int64 `json:"lastObservedGeneration,omitempty"`
-
 		// Message Message is a human-readable message about the current state.
 		Message *string `json:"message,omitempty"`
+
+		// ObservedGeneration ObservedGeneration is the .metadata.generation of the Restore the state
+		// and message were last computed for.
+		ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 
 		// OperatorRestoreRef OperatorRestoreRef points at the operator-native restore resource the
 		// provider created (e.g., PerconaServerMongoDBRestore). Populated only

@@ -115,7 +115,7 @@ func (r *RestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 	restore.Status.State = backupv1alpha1.RestoreStatePending
 	restore.Status.Message = missing
-	restore.Status.LastObservedGeneration = restore.GetGeneration()
+	restore.Status.ObservedGeneration = restore.GetGeneration()
 	return ctrl.Result{}, r.Client.Status().Update(ctx, restore)
 }
 

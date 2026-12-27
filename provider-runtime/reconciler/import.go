@@ -98,7 +98,7 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 	if missing.reason != "" {
 		imp.Status.State = backupv1alpha1.BackupImportStatePending
 		imp.Status.Message = missing.message
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		return reconcile.Result{}, r.client.Status().Update(ctx, imp)
 	}
 
@@ -136,7 +136,7 @@ func (r *backupImportReconciler) applyImportResult(
 		// re-runs only if the CR is recreated.
 		imp.Status.State = result.State
 		imp.Status.Message = result.Message
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		if err := r.client.Status().Update(ctx, imp); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -158,7 +158,7 @@ func (r *backupImportReconciler) applyImportResult(
 		imp.Status.State = result.State
 		imp.Status.Message = result.Message
 		imp.Status.CreatedCount = int32(created) //nolint:gosec // count is bounded by discovered
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		if err := r.client.Status().Update(ctx, imp); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -180,7 +180,7 @@ func (r *backupImportReconciler) updateErrorStatus(
 ) (reconcile.Result, error) {
 	imp.Status.State = backupv1alpha1.BackupImportStateError
 	imp.Status.Message = cause.Error()
-	imp.Status.LastObservedGeneration = imp.Generation
+	imp.Status.ObservedGeneration = imp.Generation
 	_ = r.client.Status().Update(ctx, imp)
 	return reconcile.Result{}, cause
 }

@@ -47,15 +47,19 @@ type BackupImportStatus struct {
 	// (storageRef, path), so the import does not create duplicates.
 	// +optional
 	CreatedCount int32 `json:"createdCount"`
-	// LastObservedGeneration is the last observed generation of the BackupImport CR.
+	// ObservedGeneration is the .metadata.generation of the BackupImport the state
+	// and message were last computed for.
 	// +optional
-	LastObservedGeneration int64 `json:"lastObservedGeneration,omitempty"`
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// State is the current state of the backup import.
 	// +optional
 	State BackupImportState `json:"state,omitempty"`
 	// Message is a human-readable message about the current state.
 	// +optional
 	Message string `json:"message,omitempty"`
+	// Conditions is reserved for conditions in the standard
+	// metav1.Condition shape. Nothing sets one yet: State is the primary
+	// status of the operation, and conditions will be added alongside it.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
