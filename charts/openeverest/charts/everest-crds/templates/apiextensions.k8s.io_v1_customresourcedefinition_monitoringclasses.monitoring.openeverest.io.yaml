@@ -241,13 +241,18 @@ spec:
                         AgentImage is the agent image the provider renders into the engine
                         pods. It is admin-controlled: only class writers can change what runs
                         next to the data volumes.
+                      maxLength: 512
                       minLength: 1
+                      pattern: ^[^\s]+$
                       type: string
                     agentVersion:
                       description: |-
-                        AgentVersion is the semantic version of AgentImage, matched against
+                        AgentVersion is the semantic version (SemVer 2.0, without a "v"
+                        prefix, e.g. "3.8.0") of AgentImage, matched against
                         Provider.spec.monitoring.integrations.<integration>.agentVersions.
+                      maxLength: 63
                       minLength: 1
+                      pattern: ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$
                       type: string
                     integration:
                       description: |-

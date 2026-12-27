@@ -6300,7 +6300,8 @@ export interface components {
                      */
                     agentImage: string;
                     /**
-                     * @description AgentVersion is the semantic version of AgentImage, matched against
+                     * @description AgentVersion is the semantic version (SemVer 2.0, without a "v"
+                     *     prefix, e.g. "3.8.0") of AgentImage, matched against
                      *     Provider.spec.monitoring.integrations.<integration>.agentVersions.
                      */
                     agentVersion: string;

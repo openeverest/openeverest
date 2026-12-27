@@ -105,11 +105,16 @@ type ProviderManagedFulfilment struct {
 	// next to the data volumes.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^[^\s]+$`
 	AgentImage string `json:"agentImage"`
-	// AgentVersion is the semantic version of AgentImage, matched against
+	// AgentVersion is the semantic version (SemVer 2.0, without a "v"
+	// prefix, e.g. "3.8.0") of AgentImage, matched against
 	// Provider.spec.monitoring.integrations.<integration>.agentVersions.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`
 	AgentVersion string `json:"agentVersion"`
 }
 

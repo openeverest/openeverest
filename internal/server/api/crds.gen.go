@@ -7461,7 +7461,8 @@ type MonitoringClass struct {
 			// next to the data volumes.
 			AgentImage string `json:"agentImage"`
 
-			// AgentVersion AgentVersion is the semantic version of AgentImage, matched against
+			// AgentVersion AgentVersion is the semantic version (SemVer 2.0, without a "v"
+			// prefix, e.g. "3.8.0") of AgentImage, matched against
 			// Provider.spec.monitoring.integrations.<integration>.agentVersions.
 			AgentVersion string `json:"agentVersion"`
 
