@@ -2034,6 +2034,12 @@ spec:
                 - providerRef
               type: object
               x-kubernetes-validations:
+                - message: 'a preset cannot set dataSource: it seeds one Instance from one backup, once'
+                  rule: '!has(self.dataSource)'
+                - message: 'a preset cannot set lifecycle: an Instance is created running'
+                  rule: '!has(self.lifecycle)'
+                - message: 'a preset cannot set maintenance.approved: it approves one action of one Instance'
+                  rule: '!has(self.maintenance) || !has(self.maintenance.approved)'
                 - message: spec.dataSource requires spec.backup.enabled=true with at least one storage so the provider can read the source backup
                   rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
                 - message: 'spec.dataSource.pointInTime.source.instanceRef is required when seeding an Instance: a new Instance has no stream of its own, so there is no target Instance to default to'

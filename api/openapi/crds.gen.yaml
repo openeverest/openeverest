@@ -3708,6 +3708,23 @@ components:
           - providerRef
           type: object
           x-kubernetes-validations:
+          - message: 'a preset cannot set dataSource: it seeds one Instance from one
+              backup, once'
+            rule: '!has(self.dataSource)'
+          - message: 'a preset cannot set lifecycle: an Instance is created running'
+            rule: '!has(self.lifecycle)'
+          - message: 'a preset cannot set maintenance.approved: it approves one action
+              of one Instance'
+            rule: '!has(self.maintenance) || !has(self.maintenance.approved)'
+          - message: 'a ClusterInstancePreset cannot set userSecretRef: it names a
+              Secret in the Instance''s namespace'
+            rule: '!has(self.userSecretRef)'
+          - message: 'a ClusterInstancePreset cannot set backup.storages: they name
+              BackupStorages in the Instance''s namespace'
+            rule: '!has(self.backup) || !has(self.backup.storages)'
+          - message: 'a ClusterInstancePreset cannot set monitoring.destinations:
+              they name MonitoringDestinations in the Instance''s namespace'
+            rule: '!has(self.monitoring) || !has(self.monitoring.destinations)'
           - message: spec.dataSource requires spec.backup.enabled=true with at least
               one storage so the provider can read the source backup
             rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
@@ -8973,6 +8990,14 @@ components:
           - providerRef
           type: object
           x-kubernetes-validations:
+          - message: 'a preset cannot set dataSource: it seeds one Instance from one
+              backup, once'
+            rule: '!has(self.dataSource)'
+          - message: 'a preset cannot set lifecycle: an Instance is created running'
+            rule: '!has(self.lifecycle)'
+          - message: 'a preset cannot set maintenance.approved: it approves one action
+              of one Instance'
+            rule: '!has(self.maintenance) || !has(self.maintenance.approved)'
           - message: spec.dataSource requires spec.backup.enabled=true with at least
               one storage so the provider can read the source backup
             rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
