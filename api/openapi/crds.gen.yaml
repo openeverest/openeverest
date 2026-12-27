@@ -10227,13 +10227,13 @@ components:
                         enabled Plugin.
                       properties:
                         name:
-                          description: Name of the ServiceAccount.
+                          description: Name of the referenced object.
                           maxLength: 253
                           minLength: 1
                           pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                           type: string
                         namespace:
-                          description: Namespace of the ServiceAccount.
+                          description: Namespace of the referenced object.
                           maxLength: 63
                           minLength: 1
                           pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
@@ -10242,6 +10242,7 @@ components:
                       - name
                       - namespace
                       type: object
+                      x-kubernetes-map-type: atomic
                   required:
                   - serviceAccountRef
                   type: object
@@ -10270,9 +10271,15 @@ components:
                   properties:
                     name:
                       description: Name of the Service.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                       type: string
                     namespace:
                       description: Namespace of the Service.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                       type: string
                     port:
                       description: Port is the service port number.
@@ -10285,6 +10292,7 @@ components:
                   - namespace
                   - port
                   type: object
+                  x-kubernetes-map-type: atomic
               type: object
               x-kubernetes-validations:
               - message: exactly one of serviceRef or externalUrl is required

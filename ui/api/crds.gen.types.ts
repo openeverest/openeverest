@@ -6686,9 +6686,9 @@ export interface components {
                          *     enabled Plugin.
                          */
                         serviceAccountRef: {
-                            /** @description Name of the ServiceAccount. */
+                            /** @description Name of the referenced object. */
                             name: string;
-                            /** @description Namespace of the ServiceAccount. */
+                            /** @description Namespace of the referenced object. */
                             namespace: string;
                         };
                     };

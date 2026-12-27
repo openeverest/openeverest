@@ -15,6 +15,7 @@
 package crds_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -117,6 +118,43 @@ func TestPluginBackend(t *testing.T) {
 
 			obj := pluginObject(map[string]any{"displayName": "SQL Explorer", "backend": tt.backend})
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+		})
+	}
+}
+
+// TestPluginReferences checks the Service and ServiceAccount a plugin
+// references are valid names in a valid namespace.
+func TestPluginReferences(t *testing.T) {
+	t.Parallel()
+
+	service := func(namespace, name string) map[string]any {
+		return map[string]any{"backend": map[string]any{"serviceRef": map[string]any{"namespace": namespace, "name": name, "port": int64(8080)}}}
+	}
+	serviceAccount := func(namespace, name string) map[string]any {
+		return map[string]any{"access": map[string]any{"workload": map[string]any{"serviceAccountRef": map[string]any{"namespace": namespace, "name": name}}}}
+	}
+	tests := []struct {
+		name   string
+		spec   map[string]any
+		denied string
+	}{
+		{name: "a Service", spec: service("everest-system", "sql-explorer")},
+		{name: "a Service named with a dot", spec: service("everest-system", "sql.explorer"), denied: `spec.backend.serviceRef.name: Invalid value: "sql.explorer"`},
+		{name: "a Service named with a leading digit", spec: service("everest-system", "1sql"), denied: `spec.backend.serviceRef.name: Invalid value: "1sql"`},
+		{name: "a Service with a long name", spec: service("everest-system", "s"+strings.Repeat("q", 63)), denied: "spec.backend.serviceRef.name: Too long"},
+		{name: "a Service without a namespace", spec: service("", "sql-explorer"), denied: "spec.backend.serviceRef.namespace: Invalid value"},
+		{name: "a Service in a bad namespace", spec: service("Everest", "sql-explorer"), denied: `spec.backend.serviceRef.namespace: Invalid value: "Everest"`},
+		{name: "a ServiceAccount", spec: serviceAccount("everest-system", "sql-explorer.daemon")},
+		{name: "a ServiceAccount without a name", spec: serviceAccount("everest-system", ""), denied: "spec.access.workload.serviceAccountRef.name: Invalid value"},
+	}
+
+	c, _ := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.spec["displayName"] = "SQL Explorer"
+			assertDenied(t, c.Create(t.Context(), pluginObject(tt.spec)), tt.denied)
 		})
 	}
 }
