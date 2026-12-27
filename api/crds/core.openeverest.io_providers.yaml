@@ -66,12 +66,6 @@ spec:
                     versions:
                       items:
                         properties:
-                          deprecated:
-                            description: |-
-                              Deprecated marks a version as still supported but scheduled for
-                              removal. Instances running on it get a proactive warning with a
-                              remediation runway instead of a blocked upgrade.
-                            type: boolean
                           image:
                             type: string
                           removedInVersion:
@@ -79,6 +73,18 @@ spec:
                               RemovedInVersion is the provider version (P) in which this engine
                               version is dropped. Upgrading the provider to >= this version while
                               an Instance still uses this engine version is a blocking error.
+                            type: string
+                          stage:
+                            description: |-
+                              Stage says where the version is in its support lifecycle. Omitted
+                              means Supported. Deprecated marks a version as still supported but
+                              scheduled for removal: Instances running on it get a proactive warning
+                              with a remediation runway instead of a blocked upgrade. More stages may
+                              be added, so a client treats one it does not know as Supported.
+                            enum:
+                            - Preview
+                            - Supported
+                            - Deprecated
                             type: string
                           version:
                             minLength: 1

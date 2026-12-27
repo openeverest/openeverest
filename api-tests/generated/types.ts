@@ -5186,12 +5186,6 @@ export interface components {
                          */
                         kind?: string;
                         versions?: {
-                            /**
-                             * @description Deprecated marks a version as still supported but scheduled for
-                             *     removal. Instances running on it get a proactive warning with a
-                             *     remediation runway instead of a blocked upgrade.
-                             */
-                            deprecated?: boolean;
                             image?: string;
                             /**
                              * @description RemovedInVersion is the provider version (P) in which this engine
@@ -5199,6 +5193,15 @@ export interface components {
                              *     an Instance still uses this engine version is a blocking error.
                              */
                             removedInVersion?: string;
+                            /**
+                             * @description Stage says where the version is in its support lifecycle. Omitted
+                             *     means Supported. Deprecated marks a version as still supported but
+                             *     scheduled for removal: Instances running on it get a proactive warning
+                             *     with a remediation runway instead of a blocked upgrade. More stages may
+                             *     be added, so a client treats one it does not know as Supported.
+                             * @enum {string}
+                             */
+                            stage?: "Preview" | "Supported" | "Deprecated";
                             version: string;
                         }[];
                     };
