@@ -51,7 +51,7 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		require.NoError(t, err)
 		got, err := os.ReadFile(out(generated))
 		require.NoError(t, err)
-		assert.Equal(t, string(want), string(got), "%s is stale: run make gen", committed)
+		assert.Equal(t, string(want), string(got), "%s is stale: run make generate", committed)
 	}
 }
 

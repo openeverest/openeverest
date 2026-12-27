@@ -67,29 +67,26 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
 
 ##@ Development
 
-.PHONY: gen-crd-openapi
-gen-crds-openapi: ## Extract OpenAPI schemas from CRD manifests.
+.PHONY: generate-crds-openapi
+generate-crds-openapi: ## Extract OpenAPI schemas from CRD manifests.
 	go run hack/gen-crds-openapi/main.go
 
-.PHONY: gen-openapi-ts-types
-gen-openapi-ts-types: ## Generate TypeScript types from all OpenAPI YAML files in api/openapi/.
+.PHONY: generate-openapi-ts-types
+generate-openapi-ts-types: ## Generate TypeScript types from all OpenAPI YAML files in api/openapi/.
 	$(MAKE) -C ui generate-openapi-types
-	$(MAKE) -C api-tests gen-types
+	$(MAKE) -C api-tests generate-types
 
-# Kubebuilder runs `make generate` after it scaffolds, which also applies
-# gen-kubebuilder-fixups.
-.PHONY: generate
-generate: gen
-
-.PHONY: gen-kubebuilder-fixups
-gen-kubebuilder-fixups: ## Undo the two things `kubebuilder create api` gets wrong about the api module (see api/README.md).
+.PHONY: generate-kubebuilder-fixups
+generate-kubebuilder-fixups: ## Undo the two things `kubebuilder create api` gets wrong about the api module (see api/README.md).
 	@# config/crd loads every CRD from api/crds, so a bases/ entry names a file that doesn't exist.
 	@perl -ni -e 'print unless m{^- bases/}' config/crd/kustomization.yaml
 	@# Kubebuilder builds a resource's path from PROJECT's repo, the core module.
 	@perl -pi -e 's{github\.com/openeverest/openeverest/v2/api/}{github.com/openeverest/openeverest/api/v2/}' PROJECT
 
-.PHONY: gen
-gen: gen-kubebuilder-fixups gen-crds-deepcopy gen-crds-manifests gen-backupstorageclasses gen-crds-openapi gen-openapi-ts-types gen-contract ## Generate code.
+# Kubebuilder also runs `make generate`, after `kubebuilder create api` and
+# `create webhook`.
+.PHONY: generate
+generate: generate-kubebuilder-fixups generate-crds-deepcopy manifests generate-backupstorageclasses generate-crds-openapi generate-openapi-ts-types generate-contract ## Generate code.
 	$(call foreach_module,GOWORK=off go generate ./...)
 	python3 hack/add_copyright.py \
 		internal/server/api/everest-server.gen.go \
@@ -708,20 +705,20 @@ update-dev-everest-operator: ## Update dependency to Everest operator to the lat
 	go mod tidy
 
 .PHONY: prepare-pr
-prepare-pr: gen ## Prepare code for pushing to GitHub PR (includes 'update-dev-chart' and 'update-dev-everest-operator' targets).
+prepare-pr: generate ## Prepare code for pushing to GitHub PR (includes 'update-dev-chart' and 'update-dev-everest-operator' targets).
 	CHART_BRANCH=${CHART_BRANCH} $(MAKE) update-dev-chart
 	EVEREST_OPERATOR_BRANCH=${EVEREST_OPERATOR_BRANCH} $(MAKE) update-dev-everest-operator
 
-.PHONY: gen-crds-deepcopy
-gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
+.PHONY: generate-crds-deepcopy
+generate-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
 	$(call foreach_module,GOWORK=off "$(CONTROLLER_GEN)" object:headerFile="$(CURDIR)/hack/boilerplate.go.txt" paths="./...")
 
-# Both generators below write manifests that gen-contract stamps with the
+# Both generators below write manifests that generate-contract stamps with the
 # contract version, so each runs it after, to put the stamps back. The preset
 # CRDs embed the Instance spec; strip-transition-rules drops the rules on it
 # that read oldSelf, since nothing reconciles from a preset.
-.PHONY: gen-crds-manifests
-gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
+.PHONY: manifests
+manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	GOWORK=off "$(CONTROLLER_GEN)" rbac:roleName=manager-role webhook paths="./..."
 	cd api && GOWORK=off "$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=crds
 	go run ./hack/strip-transition-rules \
@@ -733,16 +730,16 @@ gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole
 	@cd api/crds && perl -i -e 'my %disk = map { $$_ => 1 } grep { $$_ ne "kustomization.yaml" } glob "*.yaml"; my %listed; while (<>) { my ($$f) = /^- (\S+)$$/; my $$keep = !defined $$f || $$disk{$$f}; $$listed{$$f} = 1 if defined $$f && $$keep; print if $$keep; print map { "- $$_\n" } grep { !$$listed{$$_} } sort keys %disk if eof }' kustomization.yaml
 	go run ./hack/gen-contract
 
-.PHONY: gen-backupstorageclasses
-gen-backupstorageclasses: controller-gen ## Generate the built-in BackupStorageClasses from their Go types.
+.PHONY: generate-backupstorageclasses
+generate-backupstorageclasses: controller-gen ## Generate the built-in BackupStorageClasses from their Go types.
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
 	GOWORK=off "$(CONTROLLER_GEN)" crd paths=./hack/gen-backupstorageclasses/_schema output:crd:dir="$$tmp" && \
 	go run ./hack/gen-backupstorageclasses -crd-dir "$$tmp" -out config/backupstorageclasses
 	go run ./hack/gen-contract
 
-# gen lists it after every generator whose output the contract fingerprint covers.
-.PHONY: gen-contract
-gen-contract: ## Work out the contract version from the contract artifacts and api/contract/releases, and stamp it on the manifests core ships.
+# generate lists it after every generator whose output the contract fingerprint covers.
+.PHONY: generate-contract
+generate-contract: ## Work out the contract version from the contract artifacts and api/contract/releases, and stamp it on the manifests core ships.
 	go run ./hack/gen-contract
 
 # The branch a release would be cut from: CI passes the base branch of the
@@ -764,17 +761,17 @@ ifndef ignore-not-found
 endif
 
 .PHONY: install
-install: gen-crds-manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
+install: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
 	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
 	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" apply -f -; else echo "No CRDs to install; skipping."; fi
 
 .PHONY: uninstall
-uninstall: gen-crds-manifests kustomize ## Uninstall CRDs from the K8s cluster specified in ~/.kube/config.
+uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified in ~/.kube/config.
 	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
 	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -; else echo "No CRDs to delete; skipping."; fi
 
 .PHONY: deploy-controller
-deploy-controller: gen-crds-manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
+deploy-controller: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
 	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" apply -f -
 
@@ -783,13 +780,13 @@ undeploy-controller: kustomize ## Undeploy controller from the K8s cluster speci
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
 .PHONY: build-installer
-build-installer: gen-crds-manifests kustomize ## Generate a consolidated YAML with CRDs and deployment.
+build-installer: manifests kustomize ## Generate a consolidated YAML with CRDs and deployment.
 	mkdir -p dist
 	cd config/manager && "$(KUSTOMIZE)" edit set image controller=${IMG}
 	"$(KUSTOMIZE)" build config/default > dist/install.yaml
 
 .PHONY: deploy-test-controller
-deploy-test-controller: gen-crds-manifests kustomize deploy-cert-manager
+deploy-test-controller: manifests kustomize deploy-cert-manager
 	cd config/test && "$(KUSTOMIZE)" edit set image controller=${EVEREST_CONTROLLER_IMG}
 	"$(KUSTOMIZE)" build config/crd | kubectl apply -f -
 	kubectl wait --for condition=established --timeout=30s crd backupstorageclasses.backup.openeverest.io
