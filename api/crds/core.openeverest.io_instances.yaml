@@ -11,6 +11,8 @@ metadata:
 spec:
   group: core.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Instance
     listKind: InstanceList
     plural: instances
@@ -55,7 +57,10 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: Instance is the Schema for the instances API
+        description: |-
+          Instance is the Schema for the instances API. Its name is an RFC 1035
+          label of at most 63 characters, as it names the Instance's Services and is
+          the value of the core.openeverest.io/instance label.
         properties:
           apiVersion:
             description: |-
@@ -114,6 +119,10 @@ spec:
                       is also the storage key the engine uses and the value that Backup CRs
                       target via .spec.storageRef. Schedules and PITR are configured per
                       storage via the nested .schedules and .pitr fields.
+
+                      The list is atomic: a server-side apply replaces it whole. An entry is
+                      keyed by its nested storageRef.name, which a list map key cannot be,
+                      so field managers cannot own single entries.
                     items:
                       description: |-
                         InstanceBackupStorage registers a BackupStorage on the Instance and
@@ -192,47 +201,46 @@ spec:
                                 properties:
                                   count:
                                     description: |-
-                                      Count is the number of recent backups to keep when Type is count.
-                                      Required when Type is count (minimum 1). Forbidden when Type is time.
+                                      Count is the number of recent backups to keep when Type is Count.
+                                      Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                       Omit Retention on the schedule to keep all backups.
                                     format: int32
                                     minimum: 1
                                     type: integer
                                   duration:
                                     description: |-
-                                      Duration is the recovery window when Type is time, in the form
+                                      Duration is the recovery window when Type is Time, in the form
                                       <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                      (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                      (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                     pattern: ^[1-9][0-9]*[dwm]$
                                     type: string
                                   type:
-                                    default: count
-                                    description: Type selects count-based or time-based
-                                      retention.
+                                    default: Count
+                                    description: |-
+                                      Type selects count-based or time-based retention. Omitted means
+                                      Count.
                                     enum:
-                                    - count
-                                    - time
+                                    - Count
+                                    - Time
                                     type: string
-                                required:
-                                - type
                                 type: object
                                 x-kubernetes-validations:
                                 - message: count is required when retention type is
-                                    count
-                                  rule: 'self.type == ''count'' ? has(self.count)
-                                    : true'
+                                    Count
+                                  rule: '(!has(self.type) || self.type == ''Count'')
+                                    ? has(self.count) : true'
                                 - message: duration is only allowed when retention
-                                    type is time
-                                  rule: 'self.type == ''count'' ? !has(self.duration)
-                                    : true'
+                                    type is Time
+                                  rule: '(!has(self.type) || self.type == ''Count'')
+                                    ? !has(self.duration) : true'
                                 - message: count is only allowed when retention type
-                                    is count
-                                  rule: 'self.type == ''time'' ? !has(self.count)
-                                    : true'
+                                    is Count
+                                  rule: '(has(self.type) && self.type == ''Time'')
+                                    ? !has(self.count) : true'
                                 - message: duration is required when retention type
-                                    is time
-                                  rule: 'self.type == ''time'' ? has(self.duration)
-                                    : true'
+                                    is Time
+                                  rule: '(has(self.type) && self.type == ''Time'')
+                                    ? has(self.duration) : true'
                             required:
                             - cron
                             - enabled
@@ -240,6 +248,9 @@ spec:
                             type: object
                           maxItems: 10
                           type: array
+                          x-kubernetes-list-map-keys:
+                          - name
+                          x-kubernetes-list-type: map
                         storageRef:
                           description: |-
                             StorageRef references a BackupStorage in the same namespace. The
@@ -261,6 +272,7 @@ spec:
                       type: object
                     maxItems: 10
                     type: array
+                    x-kubernetes-list-type: atomic
                   volumeSnapshot:
                     description: |-
                       VolumeSnapshot enables volume snapshot backups, which keep the backup
@@ -313,47 +325,46 @@ spec:
                               properties:
                                 count:
                                   description: |-
-                                    Count is the number of recent backups to keep when Type is count.
-                                    Required when Type is count (minimum 1). Forbidden when Type is time.
+                                    Count is the number of recent backups to keep when Type is Count.
+                                    Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                     Omit Retention on the schedule to keep all backups.
                                   format: int32
                                   minimum: 1
                                   type: integer
                                 duration:
                                   description: |-
-                                    Duration is the recovery window when Type is time, in the form
+                                    Duration is the recovery window when Type is Time, in the form
                                     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                   pattern: ^[1-9][0-9]*[dwm]$
                                   type: string
                                 type:
-                                  default: count
-                                  description: Type selects count-based or time-based
-                                    retention.
+                                  default: Count
+                                  description: |-
+                                    Type selects count-based or time-based retention. Omitted means
+                                    Count.
                                   enum:
-                                  - count
-                                  - time
+                                  - Count
+                                  - Time
                                   type: string
-                              required:
-                              - type
                               type: object
                               x-kubernetes-validations:
                               - message: count is required when retention type is
-                                  count
-                                rule: 'self.type == ''count'' ? has(self.count) :
-                                  true'
+                                  Count
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? has(self.count) : true'
                               - message: duration is only allowed when retention type
-                                  is time
-                                rule: 'self.type == ''count'' ? !has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? !has(self.duration) : true'
                               - message: count is only allowed when retention type
-                                  is count
-                                rule: 'self.type == ''time'' ? !has(self.count) :
-                                  true'
+                                  is Count
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  !has(self.count) : true'
                               - message: duration is required when retention type
-                                  is time
-                                rule: 'self.type == ''time'' ? has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  has(self.duration) : true'
                           required:
                           - cron
                           - enabled
@@ -361,6 +372,9 @@ spec:
                           type: object
                         maxItems: 10
                         type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
                     type: object
                 required:
                 - classRef
@@ -1661,26 +1675,31 @@ spec:
                             Annotations is a map of key-value pairs for annotating the Service.
                             Commonly used to configure cloud provider settings
                             (e.g., AWS ELB annotations, GCP load balancer settings).
+                          maxProperties: 64
                           type: object
-                        loadBalancerService:
+                        loadBalancerSourceRanges:
                           description: |-
-                            LoadBalancerService contains LoadBalancer-specific configuration.
-                            Only applicable for "LoadBalancer" ServiceType.
-                          properties:
-                            sourceRanges:
-                              description: |-
-                                SourceRanges lists IP source ranges (CIDR notation) that are
-                                allowed to access the load balancer.
-                                If unset, there is no limitations.
-                              items:
-                                type: string
-                              type: array
-                          type: object
-                        serviceType:
+                            LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                            allowed to reach the load balancer. Only applicable when Type is
+                            LoadBalancer. Unset, there is no restriction.
+                          items:
+                            maxLength: 43
+                            type: string
+                            x-kubernetes-validations:
+                            - message: must be an IP address or a CIDR range
+                              rule: isCIDR(self) || isIP(self)
+                          maxItems: 64
+                          type: array
+                          x-kubernetes-list-type: set
+                        type:
                           default: ClusterIP
                           description: |-
-                            ServiceType defines how the component is exposed.
-                            The provider ultimately decides and validates supported service types.
+                            Type defines how the component is exposed. The provider ultimately
+                            decides and validates the service types it supports.
+                          enum:
+                          - ClusterIP
+                          - NodePort
+                          - LoadBalancer
                           type: string
                       type: object
                     storage:
@@ -1774,9 +1793,17 @@ spec:
                 description: |-
                   Components defines the component instances for this cluster.
                   The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                  Which components are valid depends on the selected topology.
+                  Which components are valid depends on the selected topology. A name
+                  becomes a label value and part of object names, so it is at most 63
+                  characters, starts with a lowercase letter, ends with a letter or digit,
+                  and holds only letters, digits and hyphens.
                 maxProperties: 32
                 type: object
+                x-kubernetes-validations:
+                - message: component names must be at most 63 characters, start with
+                    a lowercase letter, end with a letter or digit, and contain only
+                    letters, digits and hyphens
+                  rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
               dataSource:
                 description: |-
                   DataSource allows creating a new Instance from an existing
@@ -1818,7 +1845,7 @@ spec:
                       date:
                         description: |-
                           Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                          Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                          Required when RecoveryTarget is Date, forbidden otherwise. Providers
                           convert it to the engine's expected representation; several engines
                           interpret timezone-less timestamps as node-local, so the offset is not
                           optional.
@@ -1827,12 +1854,12 @@ spec:
                       recoveryTarget:
                         description: |-
                           RecoveryTarget selects date-based or latest recovery. This enum is
-                          deliberately closed: date and latest are the only recovery targets that
+                          deliberately closed: Date and Latest are the only recovery targets that
                           are meaningful without knowing which engine is running. Engine-specific
                           targets (GTID, LSN, XID, named restore points) are out of scope.
                         enum:
-                        - date
-                        - latest
+                        - Date
+                        - Latest
                         type: string
                       source:
                         description: Source identifies the backup stream to recover
@@ -1878,8 +1905,8 @@ spec:
                     - source
                     type: object
                     x-kubernetes-validations:
-                    - message: date must be set if and only if recoveryTarget is date
-                      rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                    - message: date must be set if and only if recoveryTarget is Date
+                      rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                   type:
                     description: Type selects the restore intent.
                     enum:
@@ -2653,10 +2680,16 @@ spec:
                                   - name
                                   type: object
                                   x-kubernetes-map-type: atomic
-                                required:
-                                  description: Required means the endpoint rejects
-                                    connections without TLS.
-                                  type: boolean
+                                mode:
+                                  description: |-
+                                    Mode says whether the endpoint rejects connections without TLS
+                                    (Required) or also accepts them (Optional). Omitted means Optional.
+                                    More modes may be added, so a client treats one it does not know as
+                                    Required.
+                                  enum:
+                                  - Required
+                                  - Optional
+                                  type: string
                               type: object
                           required:
                           - component
@@ -2978,6 +3011,7 @@ spec:
                   - severity
                   type: object
                 type: array
+                x-kubernetes-list-type: atomic
               phase:
                 default: Pending
                 description: |-
@@ -3030,6 +3064,11 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: 'an Instance name must be an RFC 1035 label: at most 63 lowercase
+            letters, digits and hyphens, starting with a letter and ending with a
+            letter or digit'
+          rule: self.metadata.name.matches('^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$')
     selectableFields:
     - jsonPath: .status.phase
     served: true

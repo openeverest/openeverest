@@ -1314,8 +1314,9 @@ type BackupExecutionStatus struct {
 	StartedAt *metav1.Time
 	// CompletedAt is when the backup completed. Optional.
 	CompletedAt *metav1.Time
-	// Size is the size of the backup data as reported by the engine. Optional.
-	Size *string
+	// Size is the size of the backup data as reported by the engine, in
+	// bytes (e.g. resource.NewQuantity(n, resource.BinarySI)). Optional.
+	Size *resource.Quantity
 }
 
 // RestoreExecutionStatus is returned by BackupProvider.SyncRestore. The runtime
@@ -1522,8 +1523,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		c.SetDataSourceStatus(s)
 		return s, nil
 	}
-	if ds.Type == backupv1alpha1.DataSourceTypePointInTime &&
-		(bc.Spec.ProviderManaged == nil || !bc.Spec.ProviderManaged.SupportsPITR) {
+	if ds.Type == backupv1alpha1.DataSourceTypePointInTime && !bc.Spec.SupportsPITR() {
 		s := DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,

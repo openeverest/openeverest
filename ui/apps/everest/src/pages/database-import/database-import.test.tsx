@@ -40,7 +40,7 @@ const CLASSES: BackupClass[] = [
       executionMode: 'ProviderManaged',
       providerManaged: { providerRef: { name: 'psmdb' } },
       backupStorageClasses: [],
-      supportsImport: true,
+      backupImport: 'Supported',
     },
   },
   {
@@ -50,7 +50,7 @@ const CLASSES: BackupClass[] = [
       executionMode: 'ProviderManaged',
       providerManaged: { providerRef: { name: 'psmdb' } },
       backupStorageClasses: [],
-      supportsImport: true,
+      backupImport: 'Supported',
     },
   },
 ];

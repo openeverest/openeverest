@@ -36,7 +36,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	pluginv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -141,7 +140,7 @@ func newTestPluginServerWithAuthorizer(
 		ObjectMeta: metav1.ObjectMeta{Name: "sql-explorer", UID: "sql-explorer-uid"},
 		Spec: pluginv1alpha1.PluginSpec{
 			DisplayName: "SQL Explorer",
-			Enabled:     true,
+			State:       pluginv1alpha1.PluginStateEnabled,
 			Icon:        "icon.svg",
 			Frontend: &pluginv1alpha1.PluginFrontend{
 				BundlePath: "/dist/bundle.js",
@@ -400,16 +399,6 @@ g, alice, role:user`
 		backend    func(url string) *pluginv1alpha1.PluginBackend
 		wantAuthed int
 	}{
-		{
-			desc: "credentials Secret",
-			backend: func(url string) *pluginv1alpha1.PluginBackend {
-				return &pluginv1alpha1.PluginBackend{
-					ExternalURL:          url,
-					CredentialsSecretRef: &commonv1alpha1.SecretRef{Name: "token"},
-				}
-			},
-			wantAuthed: http.StatusServiceUnavailable,
-		},
 		{
 			desc: "user info in the URL",
 			backend: func(url string) *pluginv1alpha1.PluginBackend {

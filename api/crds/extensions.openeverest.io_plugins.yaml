@@ -11,12 +11,13 @@ metadata:
 spec:
   group: extensions.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Plugin
     listKind: PluginList
     plural: plugins
     shortNames:
     - plg
-    - plugin
     singular: plugin
   scope: Cluster
   versions:
@@ -27,12 +28,18 @@ spec:
     - jsonPath: .spec.version
       name: Version
       type: string
-    - jsonPath: .spec.backend.url
+    - jsonPath: .spec.state
+      name: State
+      type: string
+    - jsonPath: .spec.backend.serviceRef.name
+      name: Service
+      type: string
+    - jsonPath: .spec.backend.externalUrl
       name: Backend URL
       type: string
-    - jsonPath: .spec.enabled
-      name: Enabled
-      type: boolean
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -99,6 +106,7 @@ spec:
                           - resource
                           - verb
                           type: object
+                        maxItems: 64
                         type: array
                         x-kubernetes-list-map-keys:
                         - verb
@@ -145,6 +153,7 @@ spec:
                           - resource
                           - verb
                           type: object
+                        maxItems: 64
                         type: array
                         x-kubernetes-list-map-keys:
                         - verb
@@ -159,13 +168,13 @@ spec:
                           enabled Plugin.
                         properties:
                           name:
-                            description: Name of the ServiceAccount.
+                            description: Name of the referenced object.
                             maxLength: 253
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                             type: string
                           namespace:
-                            description: Namespace of the ServiceAccount.
+                            description: Namespace of the referenced object.
                             maxLength: 63
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
@@ -174,6 +183,7 @@ spec:
                         - name
                         - namespace
                         type: object
+                        x-kubernetes-map-type: atomic
                     required:
                     - serviceAccountRef
                     type: object
@@ -182,28 +192,18 @@ spec:
                 description: Backend defines the optional backend contribution of
                   the plugin.
                 properties:
-                  credentialsSecretRef:
-                    description: |-
-                      CredentialsSecretRef references a Secret in the same namespace as
-                      the InstalledExtension entry whose "token" key is forwarded as the
-                      Authorization header to the external backend. Only meaningful when
-                      ExternalURL is set.
-                    properties:
-                      name:
-                        description: Name of the referenced Secret.
-                        maxLength: 253
-                        minLength: 1
-                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
-                        type: string
-                    required:
-                    - name
-                    type: object
-                    x-kubernetes-map-type: atomic
                   externalUrl:
                     description: |-
                       ExternalURL is the HTTPS base URL of an externally hosted backend
-                      (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
+                      (e.g. "https://sql-explorer.example.com"). Mutually exclusive with
+                      ServiceRef. It must be https, as the proxy forwards a delegated user
+                      token to the backend, and must not carry user info.
+                    maxLength: 2048
+                    pattern: ^https://[^/?#@]+([/?#].*)?$
                     type: string
+                    x-kubernetes-validations:
+                    - message: externalUrl must be a valid URL
+                      rule: isURL(self)
                   serviceRef:
                     description: |-
                       ServiceRef references an in-cluster Kubernetes Service.
@@ -212,9 +212,15 @@ spec:
                     properties:
                       name:
                         description: Name of the Service.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                         type: string
                       namespace:
                         description: Namespace of the Service.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                         type: string
                       port:
                         description: Port is the service port number.
@@ -227,7 +233,12 @@ spec:
                     - namespace
                     - port
                     type: object
+                    x-kubernetes-map-type: atomic
                 type: object
+                x-kubernetes-validations:
+                - message: exactly one of serviceRef or externalUrl is required
+                  rule: '[has(self.serviceRef), has(self.externalUrl)].exists_one(x,
+                    x)'
               compatibleHostVersions:
                 description: |-
                   CompatibleHostVersions is a SemVer range expression specifying which
@@ -251,12 +262,6 @@ spec:
                 description: DisplayName is the human-readable name shown in the UI
                   sidebar.
                 type: string
-              enabled:
-                default: true
-                description: |-
-                  Enabled controls whether the plugin is active. A disabled plugin
-                  is not returned by the list endpoint and its proxy routes are inactive.
-                type: boolean
               frontend:
                 description: Frontend defines the optional frontend contribution of
                   the plugin.
@@ -276,7 +281,8 @@ spec:
                     description: |-
                       ExtensionPoints declares the UI extension points this plugin fills.
                       This enables the host to show/hide contributions before loading the bundle
-                      and enables RBAC-based filtering.
+                      and enables RBAC-based filtering. The list is replaced as a whole: its
+                      entries have no natural key, and the plugin's chart owns it.
                     items:
                       description: PluginExtensionPoint declares a single UI extension
                         point contribution.
@@ -302,7 +308,9 @@ spec:
                             When omitted or empty, the extension point is shown for all providers.
                           items:
                             type: string
+                          maxItems: 32
                           type: array
+                          x-kubernetes-list-type: set
                         type:
                           description: |-
                             Type is the kind of extension point (e.g. "route", "sidebarItem",
@@ -313,10 +321,23 @@ spec:
                       required:
                       - type
                       type: object
+                    maxItems: 64
                     type: array
+                    x-kubernetes-list-type: atomic
                 type: object
               icon:
                 description: Icon is a URL to the plugin's icon image.
+                type: string
+              state:
+                default: Enabled
+                description: |-
+                  State controls whether the plugin is active. A Disabled plugin is
+                  not returned by the list endpoint, its proxy routes are inactive and
+                  it is issued no API tokens. More states may be added, so a client
+                  that meets one it does not know treats the plugin as not Enabled.
+                enum:
+                - Enabled
+                - Disabled
                 type: string
               vendor:
                 description: Vendor is the name of the plugin author or organisation.

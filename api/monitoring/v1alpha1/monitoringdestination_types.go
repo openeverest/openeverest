@@ -166,7 +166,7 @@ type MonitoringDestinationStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=mdest
+// +kubebuilder:resource:shortName=mdest,categories=openeverest
 // +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.classRef.name"
 // +kubebuilder:printcolumn:name="Auth",type="string",JSONPath=".spec.authentication.mode"
 // +kubebuilder:printcolumn:name="Accepted",type="string",JSONPath=".status.conditions[?(@.type==\"Accepted\")].reason"

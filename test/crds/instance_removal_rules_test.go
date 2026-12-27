@@ -45,25 +45,22 @@ import (
 
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/crds"
+	extensionsv1alpha1 "github.com/openeverest/openeverest/api/v2/extensions/v1alpha1"
 )
 
 // crdDir holds the CRDs controller-gen writes, in the api module.
 const crdDir = "../../api/crds"
 
-// The CRDs that carry the Instance spec, and so its removal rules.
-var instanceSpecCRDs = []string{ //nolint:gochecknoglobals // test table
-	"core.openeverest.io_instances.yaml",
-	"core.openeverest.io_instancepresets.yaml",
-	"core.openeverest.io_clusterinstancepresets.yaml",
-}
-
-// TestInstanceCRDsPassValidation runs the checks kube-apiserver runs when
-// the CRDs are installed, the CEL cost estimator included, so a rule that
-// exceeds the cost budget fails here rather than at install time.
-func TestInstanceCRDsPassValidation(t *testing.T) {
+// TestCRDsPassValidation runs the checks kube-apiserver runs when the CRDs
+// are installed, the CEL cost estimator included, so a rule that exceeds the
+// cost budget fails here rather than at install time.
+func TestCRDsPassValidation(t *testing.T) {
 	t.Parallel()
 
-	for _, file := range instanceSpecCRDs {
+	files, err := fs.Glob(crds.CRDs, "*.openeverest.io_*.yaml")
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, file := range files {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
@@ -529,9 +526,9 @@ func TestInstanceRemovalRulesSkipCreate(t *testing.T) {
 	}
 }
 
-// TestPresetsHaveNoTransitionRules checks that make gen strips the rules
-// that read oldSelf from the preset CRDs, and that a preset, which nothing
-// reconciles from, takes every change an Instance refuses.
+// TestPresetsHaveNoTransitionRules checks that make generate strips the rules
+// that read oldSelf and the defaults from the preset CRDs, and that a preset,
+// which nothing reconciles from, takes every change an Instance refuses.
 func TestPresetsHaveNoTransitionRules(t *testing.T) {
 	t.Parallel()
 
@@ -539,6 +536,7 @@ func TestPresetsHaveNoTransitionRules(t *testing.T) {
 		raw, err := fs.ReadFile(crds.CRDs, file)
 		require.NoError(t, err)
 		assert.NotContains(t, string(raw), "oldSelf", file)
+		assert.NotContains(t, string(raw), "default:", file)
 	}
 
 	c, namespace := apiServerClient(t)
@@ -581,7 +579,7 @@ func sizedSpec() map[string]any {
 					"nodeSelector": map[string]any{"disk": "ssd", "zone": "a"},
 					"tolerations":  []any{map[string]any{"key": "dedicated", "operator": "Exists"}},
 				},
-				"service": map[string]any{"serviceType": "ClusterIP"},
+				"service": map[string]any{"type": "ClusterIP"},
 			},
 			"proxy": map[string]any{
 				"type":     "proxysql",
@@ -721,6 +719,7 @@ func apiServerClient(t *testing.T) (client.Client, string) { //nolint:ireturn //
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, extensionsv1alpha1.AddToScheme(scheme))
 	c, err := client.New(s.cfg, client.Options{Scheme: scheme})
 	require.NoError(t, err)
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "test-"}}

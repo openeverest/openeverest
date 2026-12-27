@@ -78,7 +78,7 @@ export const mockInstance = {
         type: 'mongos',
         replicas: 3,
         service: {
-          serviceType: 'LoadBalancer',
+          type: 'LoadBalancer',
           annotations: {
             'service.beta.kubernetes.io/aws-load-balancer-internal': 'true',
           },
@@ -126,13 +126,13 @@ export const mockInstanceWithSchedules = {
               name: 'daily-full',
               cron: '0 0 * * *',
               enabled: true,
-              retention: { type: 'count', count: 7 },
+              retention: { type: 'Count', count: 7 },
             },
             {
               name: 'weekly-full',
               cron: '0 0 * * 0',
               enabled: true,
-              retention: { type: 'count', count: 4 },
+              retention: { type: 'Count', count: 4 },
             },
           ],
         },

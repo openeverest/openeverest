@@ -49,14 +49,7 @@ const pluginContextKey = "everest.plugin"
 // pluginErrorKey is the JSON field the plugin proxy reports its own errors in.
 const pluginErrorKey = "error"
 
-var (
-	errUnauthenticated = errors.New("unauthenticated")
-	// errBackendCredentialsUnsupported is returned for a plugin that names a
-	// credentials Secret: Plugin is cluster-scoped and SecretRef has no
-	// namespace, so the Secret cannot be resolved. Proxying without it would
-	// silently send the backend unauthenticated requests.
-	errBackendCredentialsUnsupported = errors.New("plugin backend credentials are not supported yet")
-)
+var errUnauthenticated = errors.New("unauthenticated")
 
 // pluginProxy handles plugin discovery and reverse-proxying.
 // It reads Plugin CRs from the Kubernetes API on every request
@@ -116,7 +109,7 @@ func (pp *pluginProxy) declaredAssetOr(authed echo.HandlerFunc) echo.HandlerFunc
 			return authed(c)
 		}
 		c.Set(pluginContextKey, plugin)
-		if !plugin.Spec.Enabled || plugin.Spec.Backend == nil {
+		if !plugin.Spec.IsEnabled() || plugin.Spec.Backend == nil {
 			return authed(c)
 		}
 		target, err := pluginBackendURL(plugin.Spec.Backend)
@@ -186,7 +179,7 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 			})
 		}
 	}
-	if !plugin.Spec.Enabled {
+	if !plugin.Spec.IsEnabled() {
 		return c.JSON(http.StatusNotFound, map[string]string{
 			pluginErrorKey: "plugin is disabled: " + name,
 		})
@@ -197,11 +190,6 @@ func (pp *pluginProxy) authedProxyHandler(c echo.Context) error {
 		})
 	}
 	target, err := pluginBackendURL(plugin.Spec.Backend)
-	if errors.Is(err, errBackendCredentialsUnsupported) {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{
-			pluginErrorKey: err.Error(),
-		})
-	}
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			pluginErrorKey: "cannot resolve plugin backend: " + err.Error(),
@@ -331,13 +319,11 @@ func (pp *pluginProxy) mintDelegatedToken(c echo.Context, plugin *pluginv1alpha1
 	return delegated, nil
 }
 
-// pluginBackendURL returns the base URL of the plugin's backend.
-// Priority: ServiceRef > ExternalURL.
+// pluginBackendURL returns the base URL of the plugin's backend. The CRD
+// admits exactly one of ServiceRef and ExternalURL, and only an https
+// ExternalURL; a Plugin stored before it did may set both, and ServiceRef
+// wins.
 func pluginBackendURL(backend *pluginv1alpha1.PluginBackend) (*url.URL, error) {
-	if backend.CredentialsSecretRef != nil {
-		return nil, errBackendCredentialsUnsupported
-	}
-
 	var raw string
 	switch {
 	case backend.ServiceRef != nil:

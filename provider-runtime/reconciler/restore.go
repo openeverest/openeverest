@@ -310,7 +310,7 @@ func (r *restoreRuntimeReconciler) updateStatus(
 	if bc != nil {
 		restore.Status.ExecutionMode = bc.Spec.ExecutionMode
 	}
-	restore.Status.LastObservedGeneration = restore.Generation
+	restore.Status.ObservedGeneration = restore.Generation
 	return r.client.Status().Update(ctx, restore)
 }
 

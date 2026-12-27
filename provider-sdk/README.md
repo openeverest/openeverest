@@ -68,7 +68,7 @@ versions the provider builds with.
 ```bash
 make build      # build to ./bin/provider-sdk
 make test       # run unit tests
-make gen        # regenerate the committed copies of the chart templates generate writes
+make generate   # regenerate the committed copies of the chart templates generate writes
 make test-helm  # run their helm-unittest suites (installs the plugin into ./bin)
 make check-release  # before tagging: check go.mod and the scaffold require a released OpenEverest
 ```

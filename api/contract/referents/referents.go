@@ -90,7 +90,7 @@ const (
 
 	// ErrRestorePITRUnsupported is the sentinel returned by ValidateRestorePITR
 	// when a Restore requests point-in-time recovery but the resolved
-	// ProviderManaged BackupClass does not advertise supportsPITR.
+	// ProviderManaged BackupClass does not declare pitr: Supported.
 	ErrRestorePITRUnsupported referenceError = "point-in-time recovery is not supported"
 
 	// ErrRestorePITRDateRequired is the sentinel returned by ValidateRestorePITR
@@ -195,10 +195,10 @@ func ValidateBackupSucceeded(backup *backupv1alpha1.Backup) error {
 }
 
 // ValidateBackupImportSupported returns ErrBackupImportUnsupported if the BackupClass
-// does not advertise spec.supportsImport. Callers are responsible for
+// does not set spec.backupImport to Supported. Callers are responsible for
 // fetching the BackupClass themselves.
 func ValidateBackupImportSupported(bc *backupv1alpha1.BackupClass) error {
-	if !bc.Spec.SupportsImport {
+	if !bc.Spec.SupportsImport() {
 		return fmt.Errorf("%w: class '%s'", ErrBackupImportUnsupported, bc.GetName())
 	}
 	return nil
@@ -207,7 +207,7 @@ func ValidateBackupImportSupported(bc *backupv1alpha1.BackupClass) error {
 // ValidateRestorePITR checks whether the point-in-time recovery options on a
 // Restore are acceptable for the given BackupClass:
 //   - When the resolved class is ProviderManaged, PITR may only be requested
-//     if the class advertises .spec.providerManaged.supportsPITR.
+//     if the class sets .spec.providerManaged.pitr to Supported.
 //   - Classes of any other execution mode are not gated here.
 //
 // A nil class or a Restore that is not requesting point-in-time recovery
@@ -228,7 +228,7 @@ func ValidateRestorePITR(restore *backupv1alpha1.Restore, bc *backupv1alpha1.Bac
 	if bc == nil || bc.Spec.ExecutionMode != backupv1alpha1.BackupExecutionModeProviderManaged {
 		return nil
 	}
-	if bc.Spec.ProviderManaged == nil || !bc.Spec.ProviderManaged.SupportsPITR {
+	if !bc.Spec.SupportsPITR() {
 		return fmt.Errorf("%w: BackupClass %q", ErrRestorePITRUnsupported, bc.Name)
 	}
 	return nil

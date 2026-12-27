@@ -324,7 +324,7 @@ func (r *backupRuntimeReconciler) updateStatus(
 	if bc != nil {
 		backup.Status.ExecutionMode = bc.Spec.ExecutionMode
 	}
-	backup.Status.LastObservedGeneration = backup.Generation
+	backup.Status.ObservedGeneration = backup.Generation
 	return r.client.Status().Update(ctx, backup)
 }
 

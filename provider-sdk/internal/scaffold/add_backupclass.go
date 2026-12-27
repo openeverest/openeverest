@@ -100,7 +100,7 @@ func createBackupClassYAML(bcDir string, cfg *AddBackupClassConfig) error {
 
 	if cfg.ExecutionMode == "ProviderManaged" {
 		class["providerManaged"] = map[string]any{
-			"supportsPITR": false,
+			"pitr": "None",
 			// Limits are commented hints in the YAML header; leave the map
 			// minimal so developers opt into specific caps by uncommenting.
 			"limits": map[string]any{},
@@ -130,7 +130,8 @@ func createBackupClassYAML(bcDir string, cfg *AddBackupClassConfig) error {
 #       that setting of BackupStorage.spec.tls, None (the default) otherwise.
 #       Pass backupclasses.TLSSupport(<class>, <storage class>) to
 #       c.BackupStorageTLS, so the engine and the class agree.
-#   providerManaged.supportsPITR: advertise PITR capability to Restore validation.
+#   providerManaged.pitr: Supported when the engine does point-in-time recovery,
+#     None (the default) otherwise. Instance and Restore validation read it.
 #   providerManaged.limits: caps the runtime enforces against Instance.spec.backup.
 #     maxStorages, maxPITREnabledStorages, maxSchedulesPerStorage — unset means unlimited.
 #   providerManaged.pitrParametersSchema.openAPIV3Schema: Go type name (in this

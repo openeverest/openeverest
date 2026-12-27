@@ -87,7 +87,7 @@ func (s *BackupStorageClassSpec) AuthModeNames() []string {
 }
 
 // +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Cluster,shortName=bsc
+// +kubebuilder:resource:scope=Cluster,shortName=bsc,categories=openeverest
 // +kubebuilder:printcolumn:name="Display Name",type="string",JSONPath=".spec.displayName"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63",message="a BackupStorageClass name must be at most 63 characters"

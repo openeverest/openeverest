@@ -11,18 +11,25 @@ metadata:
 spec:
   group: backup.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Backup
     listKind: BackupList
     plural: backups
     shortNames:
     - bk
-    - bak
     singular: backup
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
+    - jsonPath: .spec.origin.type
+      name: Type
+      type: string
     - jsonPath: .spec.origin.instanceRef.name
       name: Instance
+      type: string
+    - jsonPath: .spec.classRef.name
+      name: Class
       type: string
     - jsonPath: .spec.storageRef.name
       name: Storage
@@ -30,6 +37,9 @@ spec:
     - jsonPath: .status.state
       name: State
       type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -53,7 +63,12 @@ spec:
           metadata:
             type: object
           spec:
-            description: BackupSpec defines the desired state of Backup.
+            description: |-
+              BackupSpec defines the desired state of Backup.
+
+              A Backup is a one-shot operation, so its spec is immutable once created:
+              every field but deletionPolicy, which says what to do with the data when
+              the Backup is deleted, is fixed at creation.
             properties:
               classRef:
                 description: |-
@@ -71,6 +86,9 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+                x-kubernetes-validations:
+                - message: classRef is immutable
+                  rule: self == oldSelf
               deletionPolicy:
                 default: Delete
                 description: |-
@@ -82,10 +100,10 @@ spec:
                   engine-native backup resource but to leave the underlying data in
                   place, so it can be recovered later out-of-band.
 
-                  The field is mutable on a live Backup but is frozen once deletion
-                  has started: switching policies after .metadata.deletionTimestamp
-                  has been set is rejected so the cleanup path cannot race with
-                  itself.
+                  It is the only field of the spec that may change after creation,
+                  but it is frozen once deletion has started: switching policies
+                  after .metadata.deletionTimestamp has been set is rejected so the
+                  cleanup path cannot race with itself.
                 enum:
                 - Retain
                 - Delete
@@ -176,6 +194,8 @@ spec:
                 - type
                 type: object
                 x-kubernetes-validations:
+                - message: origin is immutable
+                  rule: self == oldSelf
                 - message: instanceRef must be set if and only if type is Instance
                   rule: 'self.type == ''Instance'' ? has(self.instanceRef) : !has(self.instanceRef)'
                 - message: external must be set if and only if type is External
@@ -187,6 +207,9 @@ spec:
                   volume snapshot backups.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+                x-kubernetes-validations:
+                - message: parameters is immutable
+                  rule: self == oldSelf
               scheduleName:
                 description: |-
                   ScheduleName, when set, identifies the InstanceBackupSchedule that
@@ -195,6 +218,9 @@ spec:
                   sets it when surfacing operator-produced scheduled backups as Backup
                   CRs.
                 type: string
+                x-kubernetes-validations:
+                - message: scheduleName is immutable
+                  rule: self == oldSelf
               storageRef:
                 description: |-
                   StorageRef references a BackupStorage in the same namespace that
@@ -214,6 +240,9 @@ spec:
                 - name
                 type: object
                 x-kubernetes-map-type: atomic
+                x-kubernetes-validations:
+                - message: storageRef is immutable
+                  rule: self == oldSelf
               volumeSnapshot:
                 description: |-
                   VolumeSnapshot, when set, asks for the backup to be taken as CSI
@@ -222,11 +251,19 @@ spec:
                   (spec.volumeSnapshot), and the snapshots are taken as configured in
                   the Instance's spec.backup.volumeSnapshot.
                 type: object
+                x-kubernetes-validations:
+                - message: volumeSnapshot is immutable
+                  rule: self == oldSelf
             required:
             - classRef
             - origin
             type: object
             x-kubernetes-validations:
+            - message: storageRef, volumeSnapshot, scheduleName and parameters cannot
+                be added or removed after creation
+              rule: has(self.storageRef) == has(oldSelf.storageRef) && has(self.volumeSnapshot)
+                == has(oldSelf.volumeSnapshot) && has(self.scheduleName) == has(oldSelf.scheduleName)
+                && has(self.parameters) == has(oldSelf.parameters)
             - message: deletionPolicy Delete is not allowed when origin.type is External;
                 use Retain
               rule: self.origin.type != 'External' || self.deletionPolicy != 'Delete'
@@ -246,6 +283,10 @@ spec:
                 format: date-time
                 type: string
               conditions:
+                description: |-
+                  Conditions is reserved for conditions in the standard
+                  metav1.Condition shape. Nothing sets one yet: State is the primary
+                  status of the operation, and conditions will be added alongside it.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -311,15 +352,16 @@ spec:
                 enum:
                 - ProviderManaged
                 type: string
-              lastObservedGeneration:
-                description: LastObservedGeneration is the last observed generation
-                  of the Backup CR.
-                format: int64
-                type: integer
               message:
                 description: Message is a human-readable message about the current
                   state.
                 type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the .metadata.generation of the Backup the state
+                  and message were last computed for.
+                format: int64
+                type: integer
               operatorBackupRef:
                 description: |-
                   OperatorBackupRef points at the operator-native backup resource the
@@ -356,10 +398,15 @@ spec:
                   backups, whose path is spec.origin.external.path.
                 type: string
               size:
+                anyOf:
+                - type: integer
+                - type: string
                 description: |-
-                  Size is the size of the backup data as reported by the engine.
-                  Empty for external backups.
-                type: string
+                  Size is the size of the backup data as reported by the engine, as a
+                  quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+                  when the engine does not report one.
+                pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                x-kubernetes-int-or-string: true
               sourceMetadata:
                 description: |-
                   SourceMetadata is the source Instance metadata recorded with the backup.

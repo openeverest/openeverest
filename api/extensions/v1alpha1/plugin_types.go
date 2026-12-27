@@ -65,15 +65,36 @@ type PluginSpec struct {
 	// +optional
 	Backend *PluginBackend `json:"backend,omitempty"`
 
-	// Enabled controls whether the plugin is active. A disabled plugin
-	// is not returned by the list endpoint and its proxy routes are inactive.
+	// State controls whether the plugin is active. A Disabled plugin is
+	// not returned by the list endpoint, its proxy routes are inactive and
+	// it is issued no API tokens. More states may be added, so a client
+	// that meets one it does not know treats the plugin as not Enabled.
 	// +optional
-	// +kubebuilder:default=true
-	Enabled bool `json:"enabled,omitempty"`
+	// +kubebuilder:default=Enabled
+	State PluginState `json:"state,omitempty"`
 
 	// Access declares what the plugin may do through the OpenEverest API.
 	// +optional
 	Access *PluginAccess `json:"access,omitempty"`
+}
+
+// PluginState says whether a Plugin is active.
+//
+// +kubebuilder:validation:Enum=Enabled;Disabled
+type PluginState string
+
+const (
+	// PluginStateEnabled makes the plugin active. It is the default.
+	PluginStateEnabled PluginState = "Enabled"
+	// PluginStateDisabled turns the plugin off without uninstalling it.
+	PluginStateDisabled PluginState = "Disabled"
+)
+
+// IsEnabled reports whether the plugin is active: its state is Enabled, or
+// unset, which the CRD defaults to Enabled. A state this code does not know
+// is not Enabled.
+func (s *PluginSpec) IsEnabled() bool {
+	return s.State == "" || s.State == PluginStateEnabled
 }
 
 // PluginFrontend defines the frontend contribution of a plugin.
@@ -91,8 +112,11 @@ type PluginFrontend struct {
 
 	// ExtensionPoints declares the UI extension points this plugin fills.
 	// This enables the host to show/hide contributions before loading the bundle
-	// and enables RBAC-based filtering.
+	// and enables RBAC-based filtering. The list is replaced as a whole: its
+	// entries have no natural key, and the plugin's chart owns it.
 	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=64
 	ExtensionPoints []PluginExtensionPoint `json:"extensionPoints,omitempty"`
 }
 
@@ -124,11 +148,17 @@ type PluginExtensionPoint struct {
 	// across providers; check the target provider's own definition.
 	// When omitted or empty, the extension point is shown for all providers.
 	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=32
 	Providers []string `json:"providers,omitempty"`
 }
 
-// PluginBackend defines the backend contribution of a plugin.
-// Exactly one of ServiceRef or ExternalURL must be set.
+// PluginBackend defines the backend contribution of a plugin. It is a union
+// of the ways to reach the backend: exactly one member is set. Members may be
+// added, so a client switches on which member is set and treats a backend
+// with none it knows as one it cannot reach.
+//
+// +kubebuilder:validation:XValidation:rule="[has(self.serviceRef), has(self.externalUrl)].exists_one(x, x)",message="exactly one of serviceRef or externalUrl is required"
 type PluginBackend struct {
 	// ServiceRef references an in-cluster Kubernetes Service.
 	// The Everest server resolves it to http://<name>.<namespace>.svc:<port>
@@ -137,25 +167,33 @@ type PluginBackend struct {
 	ServiceRef *PluginBackendServiceRef `json:"serviceRef,omitempty"`
 
 	// ExternalURL is the HTTPS base URL of an externally hosted backend
-	// (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
+	// (e.g. "https://sql-explorer.example.com"). Mutually exclusive with
+	// ServiceRef. It must be https, as the proxy forwards a delegated user
+	// token to the backend, and must not carry user info.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https://[^/?#@]+([/?#].*)?$`
+	// +kubebuilder:validation:XValidation:rule="isURL(self)",message="externalUrl must be a valid URL"
 	// +optional
 	ExternalURL string `json:"externalUrl,omitempty"`
-
-	// CredentialsSecretRef references a Secret in the same namespace as
-	// the InstalledExtension entry whose "token" key is forwarded as the
-	// Authorization header to the external backend. Only meaningful when
-	// ExternalURL is set.
-	// +optional
-	CredentialsSecretRef *common.SecretRef `json:"credentialsSecretRef,omitempty"`
 }
 
-// PluginBackendServiceRef points to an in-cluster Kubernetes Service.
+// PluginBackendServiceRef points to a port of an in-cluster Kubernetes
+// Service. It has the shape of common.NamespacedObjectRef plus the port,
+// with the Service name rule (an RFC 1035 label) for name.
+//
+// +structType=atomic
 type PluginBackendServiceRef struct {
 	// Namespace of the Service.
 	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	Namespace string `json:"namespace"`
 	// Name of the Service.
 	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z]([-a-z0-9]*[a-z0-9])?$`
 	Name string `json:"name"`
 	// Port is the service port number.
 	// +required
@@ -190,7 +228,7 @@ type PluginWorkloadAccess struct {
 	// need not expose a Service. A ServiceAccount may identify at most one
 	// enabled Plugin.
 	// +required
-	ServiceAccountRef PluginServiceAccountRef `json:"serviceAccountRef"`
+	ServiceAccountRef common.NamespacedObjectRef `json:"serviceAccountRef"`
 
 	// Permissions are exact RBAC action and resource pairs. Only read and
 	// read-events on resources that hold no credentials are ever allowed,
@@ -199,24 +237,9 @@ type PluginWorkloadAccess struct {
 	// +listType=map
 	// +listMapKey=verb
 	// +listMapKey=resource
+	// +kubebuilder:validation:MaxItems=64
 	// +optional
 	Permissions []PluginPermission `json:"permissions,omitempty"`
-}
-
-// PluginServiceAccountRef points to a Kubernetes ServiceAccount.
-type PluginServiceAccountRef struct {
-	// Namespace of the ServiceAccount.
-	// +required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
-	Namespace string `json:"namespace"`
-	// Name of the ServiceAccount.
-	// +required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
-	Name string `json:"name"`
 }
 
 // PluginDelegatedAccess declares a plugin's delegated user permissions.
@@ -225,6 +248,7 @@ type PluginDelegatedAccess struct {
 	// +listType=map
 	// +listMapKey=verb
 	// +listMapKey=resource
+	// +kubebuilder:validation:MaxItems=64
 	// +optional
 	Permissions []PluginPermission `json:"permissions,omitempty"`
 }
@@ -252,11 +276,13 @@ type PluginStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=plg;plugin
+// +kubebuilder:resource:scope=Cluster,shortName=plg,categories=openeverest
 // +kubebuilder:printcolumn:name="Display Name",type="string",JSONPath=".spec.displayName"
 // +kubebuilder:printcolumn:name="Version",type="string",JSONPath=".spec.version"
-// +kubebuilder:printcolumn:name="Backend URL",type="string",JSONPath=".spec.backend.url"
-// +kubebuilder:printcolumn:name="Enabled",type="boolean",JSONPath=".spec.enabled"
+// +kubebuilder:printcolumn:name="State",type="string",JSONPath=".spec.state"
+// +kubebuilder:printcolumn:name="Service",type="string",JSONPath=".spec.backend.serviceRef.name"
+// +kubebuilder:printcolumn:name="Backend URL",type="string",JSONPath=".spec.backend.externalUrl"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // Plugin is the Schema for the plugins API. It registers an external plugin
 // with the Everest platform, enabling its UI bundle to be loaded dynamically

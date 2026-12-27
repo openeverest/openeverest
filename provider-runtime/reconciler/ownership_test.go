@@ -48,7 +48,7 @@ func TestOwnership_OnlyClaimedClasses(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tc.class.Spec.SupportsImport = true
+			tc.class.Spec.BackupImport = backupv1alpha1.BackupCapabilitySupported
 			in := readyTestInstance(nil)
 			backup := &backupv1alpha1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "nightly", Namespace: in.Namespace},

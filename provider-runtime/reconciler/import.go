@@ -98,7 +98,7 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 	if missing.reason != "" {
 		imp.Status.State = backupv1alpha1.BackupImportStatePending
 		imp.Status.Message = missing.message
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		return reconcile.Result{}, r.client.Status().Update(ctx, imp)
 	}
 
@@ -109,6 +109,16 @@ func (r *backupImportReconciler) Reconcile(ctx context.Context, req reconcile.Re
 	}, storage,
 	); err != nil {
 		return r.updateErrorStatus(ctx, imp, fmt.Errorf("failed to get BackupStorage %q: %w", imp.Spec.StorageRef.Name, err))
+	}
+
+	// Listing a large bucket takes a while: say so before it starts.
+	if imp.Status.State != backupv1alpha1.BackupImportStateRunning {
+		imp.Status.State = backupv1alpha1.BackupImportStateRunning
+		imp.Status.Message = fmt.Sprintf("discovering backups in BackupStorage %s", storage.Name)
+		imp.Status.ObservedGeneration = imp.Generation
+		if err := r.client.Status().Update(ctx, imp); err != nil {
+			return reconcile.Result{}, err
+		}
 	}
 
 	result, err := r.importer.ImportBackups(ctx, imp, storage)
@@ -136,7 +146,7 @@ func (r *backupImportReconciler) applyImportResult(
 		// re-runs only if the CR is recreated.
 		imp.Status.State = result.State
 		imp.Status.Message = result.Message
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		if err := r.client.Status().Update(ctx, imp); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -158,7 +168,7 @@ func (r *backupImportReconciler) applyImportResult(
 		imp.Status.State = result.State
 		imp.Status.Message = result.Message
 		imp.Status.CreatedCount = int32(created) //nolint:gosec // count is bounded by discovered
-		imp.Status.LastObservedGeneration = imp.Generation
+		imp.Status.ObservedGeneration = imp.Generation
 		if err := r.client.Status().Update(ctx, imp); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -180,7 +190,7 @@ func (r *backupImportReconciler) updateErrorStatus(
 ) (reconcile.Result, error) {
 	imp.Status.State = backupv1alpha1.BackupImportStateError
 	imp.Status.Message = cause.Error()
-	imp.Status.LastObservedGeneration = imp.Generation
+	imp.Status.ObservedGeneration = imp.Generation
 	_ = r.client.Status().Update(ctx, imp)
 	return reconcile.Result{}, cause
 }
@@ -351,7 +361,7 @@ func (r *backupImportReconciler) createBackups(
 }
 
 // resolveImportOwnership checks the referenced BackupClass has
-// supportsImport enabled and is executed by this provider.
+// backupImport: Supported and is executed by this provider.
 func resolveImportOwnership(
 	ctx context.Context,
 	c client.Client,
@@ -368,5 +378,5 @@ func resolveImportOwnership(
 
 	// Only the classes this provider claims are imported here; any other
 	// class is left to its executor, never rejected.
-	return bc.Spec.SupportsImport && bc.Spec.ExecutorProvider() == providerName, nil
+	return bc.Spec.SupportsImport() && bc.Spec.ExecutorProvider() == providerName, nil
 }

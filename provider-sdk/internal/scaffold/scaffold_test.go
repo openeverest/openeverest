@@ -309,7 +309,7 @@ func TestScaffoldMonitoringExampleIsValid(t *testing.T) {
 // TestScaffoldContractTemplatesAreGenerated keeps the templates a new
 // project starts with identical to those generate writes for it, so a
 // project renders, and is checked, before its first make generate, which
-// then leaves them unchanged. Run `make gen` to update them.
+// then leaves them unchanged. Run `make generate` to update them.
 func TestScaffoldContractTemplatesAreGenerated(t *testing.T) {
 	t.Parallel()
 

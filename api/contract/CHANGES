@@ -7,11 +7,11 @@
 #
 #   - #<pull request>: <what changed, and what extensions must do>
 #
-# then run make gen-contract. The entries are part of the contract's
+# then run make generate-contract. The entries are part of the contract's
 # fingerprint, so the contract version moves as it does for any other
 # contract change; these comments are not, so editing them moves nothing.
 # A line that is neither blank, a comment ("# ...") nor an entry fails
-# make gen-contract, so nothing meant as an entry can fail to count. See
+# make generate-contract, so nothing meant as an entry can fail to count. See
 # MAINTAINING.md.
 
 - #3798: core refuses a point-in-time Restore whose date is outside the window an Instance publishes, or whose window is Unavailable, so providers must publish only a window they can stand behind.

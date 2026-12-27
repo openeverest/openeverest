@@ -1,0 +1,244 @@
+suite: upgrade check hook
+templates:
+  - templates/hook.yaml
+# The everest-crds chart's values, so the suite checks their defaults.
+values:
+  - ../../../../charts/openeverest/charts/everest-crds/values.yaml
+release:
+  name: everest-crds
+  namespace: everest-system
+set:
+  release: 2.0.0
+tests:
+  - it: is not rendered for a chart without the upgradable-from annotation, as built from main
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: is not rendered when turned off
+    set:
+      annotations: &upgradableFromRCs
+        openeverest.io/upgradable-from: 2.0.0-rc.1, 2.0.0-rc.2
+      upgrade.check.hook.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: is rendered for a release that needs a fresh install
+    set:
+      annotations:
+        openeverest.io/upgradable-from: ""
+    asserts:
+      - hasDocuments:
+          count: 4
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --upgradable-from=
+        documentSelector: &job
+          path: kind
+          value: Job
+
+  - it: runs every resource as a pre-install, pre-upgrade and pre-rollback hook, deleted once it succeeds
+    set:
+      annotations: *upgradableFromRCs
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-install,pre-upgrade,pre-rollback
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+
+  - it: creates the ServiceAccount and its RBAC before the Job
+    set:
+      annotations: *upgradableFromRCs
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-10"
+        documentSelector:
+          path: kind
+          value: ServiceAccount
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-10"
+        documentSelector:
+          path: kind
+          value: ClusterRole
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-10"
+        documentSelector:
+          path: kind
+          value: ClusterRoleBinding
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "0"
+        documentSelector: *job
+
+  - it: only reads CRDs
+    set:
+      annotations: *upgradableFromRCs
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups:
+                - apiextensions.k8s.io
+              resources:
+                - customresourcedefinitions
+              verbs:
+                - get
+                - list
+        documentSelector:
+          path: kind
+          value: ClusterRole
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: everest-crds-upgrade-check
+        documentSelector: &binding
+          path: kind
+          value: ClusterRoleBinding
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: everest-crds-upgrade-check
+              namespace: everest-system
+        documentSelector: *binding
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: everest-crds-upgrade-check
+        documentSelector: *job
+
+  - it: names every resource after the release
+    set:
+      annotations: *upgradableFromRCs
+    release:
+      name: openeverest
+    asserts:
+      - equal:
+          path: metadata.name
+          value: openeverest-upgrade-check
+
+  - it: runs the controller's upgrade-check with the release, the releases it upgrades from and the acknowledgement
+    set:
+      annotations: *upgradableFromRCs
+      upgrade.acknowledgeUnsupportedFrom: 2.0.0-alpha.2
+    documentSelector: *job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value:
+            - /everest-controller
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - upgrade-check
+            - --release=2.0.0
+            - --upgradable-from=2.0.0-rc.1, 2.0.0-rc.2
+            - --acknowledge-unsupported-from=2.0.0-alpha.2
+            - --acknowledge-value=upgrade.acknowledgeUnsupportedFrom
+
+  - it: runs the OpenEverest image of the chart's release by default
+    set:
+      annotations: *upgradableFromRCs
+    documentSelector: *job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/openeverest/openeverest:2.0.0
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+      - isNotNullOrEmpty:
+          path: spec.template.spec.containers[0].resources.limits.memory
+
+  - it: runs the image the values name
+    set:
+      annotations: *upgradableFromRCs
+      upgrade.check.image:
+        repository: registry.example.com/openeverest-dev
+        tag: 2.0.0-rc.3
+        pullPolicy: Always
+      upgrade.check.resources:
+        limits:
+          memory: 256Mi
+    documentSelector: *job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.com/openeverest-dev:2.0.0-rc.3
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 256Mi
+
+  - it: fails once, within a deadline, and keeps the reason in the pod's status
+    set:
+      annotations: *upgradableFromRCs
+    documentSelector: *job
+    asserts:
+      - equal:
+          path: spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 120
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.template.spec.containers[0].terminationMessagePolicy
+          value: FallbackToLogsOnError
+
+  - it: runs restricted
+    set:
+      annotations: *upgradableFromRCs
+    documentSelector: *job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: leaves runAsUser to OpenShift
+    set:
+      annotations: *upgradableFromRCs
+    capabilities:
+      apiVersions:
+        - security.openshift.io/v1/SecurityContextConstraints
+    documentSelector: *job
+    asserts:
+      - notExists:
+          path: spec.template.spec.securityContext.runAsUser
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+
+  - it: leaves runAsUser to OpenShift when told it's OpenShift
+    set:
+      annotations: *upgradableFromRCs
+      compatibility.openshift: true
+    documentSelector: *job
+    asserts:
+      - notExists:
+          path: spec.template.spec.securityContext.runAsUser

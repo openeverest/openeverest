@@ -15,6 +15,7 @@
 package v1alpha1
 
 import (
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -23,6 +24,11 @@ import (
 
 // BackupSpec defines the desired state of Backup.
 //
+// A Backup is a one-shot operation, so its spec is immutable once created:
+// every field but deletionPolicy, which says what to do with the data when
+// the Backup is deleted, is fixed at creation.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.storageRef) == has(oldSelf.storageRef) && has(self.volumeSnapshot) == has(oldSelf.volumeSnapshot) && has(self.scheduleName) == has(oldSelf.scheduleName) && has(self.parameters) == has(oldSelf.parameters)",message="storageRef, volumeSnapshot, scheduleName and parameters cannot be added or removed after creation"
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || self.deletionPolicy != 'Delete'",message="deletionPolicy Delete is not allowed when origin.type is External; use Retain"
 // +kubebuilder:validation:XValidation:rule="has(self.storageRef) != has(self.volumeSnapshot)",message="exactly one of storageRef or volumeSnapshot is required"
 // +kubebuilder:validation:XValidation:rule="self.origin.type != 'External' || has(self.storageRef)",message="storageRef is required when origin.type is External"
@@ -31,11 +37,13 @@ type BackupSpec struct {
 	// Origin identifies where this Backup's data comes from: produced by a
 	// live Instance, or imported from data already present in a BackupStorage.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="origin is immutable"
 	Origin BackupOrigin `json:"origin"`
 	// ClassRef references the cluster-scoped BackupClass that defines how
 	// this Backup is executed. The class's executionMode controls the runtime
 	// path; ProviderManaged classes are reconciled by the provider's runtime.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="classRef is immutable"
 	ClassRef common.ObjectRef `json:"classRef"`
 	// StorageRef references a BackupStorage in the same namespace that
 	// defines where the backup data is written. For ProviderManaged classes
@@ -44,6 +52,7 @@ type BackupSpec struct {
 	// storageRef and volumeSnapshot is set; External backups always set
 	// storageRef.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storageRef is immutable"
 	StorageRef common.ObjectRef `json:"storageRef,omitzero"`
 	// VolumeSnapshot, when set, asks for the backup to be taken as CSI
 	// VolumeSnapshots of the Instance's volumes rather than written to a
@@ -51,6 +60,7 @@ type BackupSpec struct {
 	// (spec.volumeSnapshot), and the snapshots are taken as configured in
 	// the Instance's spec.backup.volumeSnapshot.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="volumeSnapshot is immutable"
 	VolumeSnapshot *BackupVolumeSnapshot `json:"volumeSnapshot,omitempty"`
 	// ScheduleName, when set, identifies the InstanceBackupSchedule that
 	// produced this Backup. Backups created via the API or `kubectl apply`
@@ -58,12 +68,14 @@ type BackupSpec struct {
 	// sets it when surfacing operator-produced scheduled backups as Backup
 	// CRs.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="scheduleName is immutable"
 	ScheduleName string `json:"scheduleName,omitempty"`
 	// Parameters is the backup-time structured configuration validated
 	// against the BackupClass's .spec.parametersSchema. It is not used for
 	// volume snapshot backups.
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="parameters is immutable"
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 	// DeletionPolicy controls what happens to the underlying backup data
 	// (e.g., the object stored in S3) when this Backup CR is deleted.
@@ -73,10 +85,10 @@ type BackupSpec struct {
 	// engine-native backup resource but to leave the underlying data in
 	// place, so it can be recovered later out-of-band.
 	//
-	// The field is mutable on a live Backup but is frozen once deletion
-	// has started: switching policies after .metadata.deletionTimestamp
-	// has been set is rejected so the cleanup path cannot race with
-	// itself.
+	// It is the only field of the spec that may change after creation,
+	// but it is frozen once deletion has started: switching policies
+	// after .metadata.deletionTimestamp has been set is rejected so the
+	// cleanup path cannot race with itself.
 	// +kubebuilder:default=Delete
 	// +optional
 	DeletionPolicy BackupDeletionPolicy `json:"deletionPolicy,omitempty"`
@@ -199,10 +211,11 @@ type BackupStatus struct {
 	// started. Recorded for observability.
 	// +optional
 	ExecutionMode BackupExecutionMode `json:"executionMode,omitempty"`
-	// Size is the size of the backup data as reported by the engine.
-	// Empty for external backups.
+	// Size is the size of the backup data as reported by the engine, as a
+	// quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+	// when the engine does not report one.
 	// +optional
-	Size *string `json:"size,omitempty"`
+	Size *resource.Quantity `json:"size,omitempty"`
 	// Path is the directory in the BackupStorage's bucket the source
 	// Instance writes its backups to, recorded when the backup starts so
 	// restores resolve after the Instance is gone. Empty for external
@@ -228,9 +241,10 @@ type BackupStatus struct {
 	// for Instance-origin backups the provider populates it from the engine.
 	// +optional
 	SourceMetadata *BackupSourceMetadata `json:"sourceMetadata,omitempty"`
-	// LastObservedGeneration is the last observed generation of the Backup CR.
+	// ObservedGeneration is the .metadata.generation of the Backup the state
+	// and message were last computed for.
 	// +optional
-	LastObservedGeneration int64 `json:"lastObservedGeneration,omitempty"`
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// State is the current state of the backup.
 	// For external backups, the state is Succeeded if the backup has valid
 	// StartedAt and CompletedAt set.
@@ -239,6 +253,9 @@ type BackupStatus struct {
 	// Message is a human-readable message about the current state.
 	// +optional
 	Message string `json:"message,omitempty"`
+	// Conditions is reserved for conditions in the standard
+	// metav1.Condition shape. Nothing sets one yet: State is the primary
+	// status of the operation, and conditions will be added alongside it.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -268,10 +285,13 @@ const (
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=bk;bak
+// +kubebuilder:resource:shortName=bk,categories=openeverest
+// +kubebuilder:printcolumn:name="Type",type="string",JSONPath=".spec.origin.type"
 // +kubebuilder:printcolumn:name="Instance",type="string",JSONPath=".spec.origin.instanceRef.name"
+// +kubebuilder:printcolumn:name="Class",type="string",JSONPath=".spec.classRef.name"
 // +kubebuilder:printcolumn:name="Storage",type="string",JSONPath=".spec.storageRef.name"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.state"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:selectablefield:JSONPath=".spec.classRef.name"
 // +kubebuilder:selectablefield:JSONPath=".spec.storageRef.name"
 // +kubebuilder:selectablefield:JSONPath=".spec.origin.type"

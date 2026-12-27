@@ -11,6 +11,8 @@ metadata:
 spec:
   group: backup.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: BackupStorage
     listKind: BackupStorageList
     plural: backupstorages
@@ -21,7 +23,7 @@ spec:
   versions:
   - additionalPrinterColumns:
     - jsonPath: .spec.backupStorageClassRef.name
-      name: Type
+      name: Class
       type: string
     - jsonPath: .spec.location.objectStore.bucket
       name: Bucket

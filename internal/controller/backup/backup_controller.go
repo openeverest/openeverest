@@ -107,7 +107,7 @@ func (r *BackupReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		if apierrors.IsNotFound(err) {
 			backup.Status.State = backupv1alpha1.BackupStatePending
 			backup.Status.Message = fmt.Sprintf("backup class %s not found", backup.Spec.ClassRef.Name)
-			backup.Status.LastObservedGeneration = backup.GetGeneration()
+			backup.Status.ObservedGeneration = backup.GetGeneration()
 			return ctrl.Result{}, r.Client.Status().Update(ctx, backup)
 		}
 		return ctrl.Result{}, fmt.Errorf("failed to get backup class: %w", err)

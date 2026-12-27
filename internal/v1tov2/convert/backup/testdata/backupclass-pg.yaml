@@ -96,14 +96,14 @@ spec:
         type: object
     providerRef:
       name: provider-percona-postgresql
-    supportsPITR: true
+    pitr: Supported
   restoreParametersSchema:
     openAPIV3Schema:
       description: |-
         PgRestoreConfig describes the configuration accepted by Restore CRs that
         target this class (spec.parameters). Add fields the user can set per restore.
       type: object
-  supportsImport: true
+  backupImport: Supported
   uiSchema:
     backup:
       components:

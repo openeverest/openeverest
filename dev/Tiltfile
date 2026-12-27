@@ -54,9 +54,8 @@ if not os.path.exists(frontend_dir):
     fail('Frontend dir does not exist: {0}'.format(frontend_dir))
 print('Using frontend dir: {0}'.format(frontend_dir))
 
-everest_chart_dir = os.getenv('EVEREST_CHART_DIR')
-if not everest_chart_dir:
-    fail('EVEREST_CHART_DIR must be set')
+# The chart in this checkout, unless EVEREST_CHART_DIR names another.
+everest_chart_dir = os.getenv('EVEREST_CHART_DIR') or '{0}/charts/openeverest'.format(backend_dir)
 everest_chart_dir = os.path.realpath(everest_chart_dir)
 if not os.path.exists(everest_chart_dir):
     fail('Chart dir does not exist: {0}'.format(everest_chart_dir))
@@ -338,7 +337,7 @@ if everest_debug:
 
 local_resource(
     'backend-generate',
-    'make -C "{0}" gen'.format(backend_dir),
+    'make -C "{0}" generate'.format(backend_dir),
     deps=[
         '{0}/api'.format(backend_dir),
         '{0}/internal/server/handlers'.format(backend_dir),

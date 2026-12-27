@@ -18,7 +18,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// InstancePresetSpec defines the desired state of InstancePreset.
+// InstancePresetSpec defines the desired state of InstancePreset. It is an
+// Instance spec without the fields that only make sense on one Instance:
+// dataSource, lifecycle and maintenance.approved.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.dataSource)",message="a preset cannot set dataSource: it seeds one Instance from one backup, once"
+// +kubebuilder:validation:XValidation:rule="!has(self.lifecycle)",message="a preset cannot set lifecycle: an Instance is created running"
+// +kubebuilder:validation:XValidation:rule="!has(self.maintenance) || !has(self.maintenance.approved)",message="a preset cannot set maintenance.approved: it approves one action of one Instance"
 type InstancePresetSpec struct {
 	InstanceSpec `json:",inline"`
 }
@@ -33,7 +39,10 @@ type InstancePresetStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=pre;preset
+// +kubebuilder:resource:shortName=pre;preset,categories=openeverest
+// +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerRef.name"
+// +kubebuilder:printcolumn:name="Topology",type="string",JSONPath=".spec.topology.type"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:selectablefield:JSONPath=".spec.providerRef.name"
 
 // InstancePreset is a namespace-scoped template for creating Instances

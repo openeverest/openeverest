@@ -11,11 +11,12 @@ metadata:
 spec:
   group: backup.openeverest.io
   names:
+    categories:
+    - openeverest
     kind: Restore
     listKind: RestoreList
     plural: restores
     shortNames:
-    - rs
     - rst
     singular: restore
   scope: Namespaced
@@ -24,9 +25,18 @@ spec:
     - jsonPath: .spec.instanceRef.name
       name: Instance
       type: string
+    - jsonPath: .spec.dataSource.type
+      name: Type
+      type: string
+    - jsonPath: .spec.dataSource.backup.backupRef.name
+      name: Backup
+      type: string
     - jsonPath: .status.state
       name: State
       type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -50,7 +60,9 @@ spec:
           metadata:
             type: object
           spec:
-            description: RestoreSpec defines the desired state of Restore.
+            description: |-
+              RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+              operation, so its spec is immutable once created.
             properties:
               dataSource:
                 description: |-
@@ -87,7 +99,7 @@ spec:
                       date:
                         description: |-
                           Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                          Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                          Required when RecoveryTarget is Date, forbidden otherwise. Providers
                           convert it to the engine's expected representation; several engines
                           interpret timezone-less timestamps as node-local, so the offset is not
                           optional.
@@ -96,12 +108,12 @@ spec:
                       recoveryTarget:
                         description: |-
                           RecoveryTarget selects date-based or latest recovery. This enum is
-                          deliberately closed: date and latest are the only recovery targets that
+                          deliberately closed: Date and Latest are the only recovery targets that
                           are meaningful without knowing which engine is running. Engine-specific
                           targets (GTID, LSN, XID, named restore points) are out of scope.
                         enum:
-                        - date
-                        - latest
+                        - Date
+                        - Latest
                         type: string
                       source:
                         description: Source identifies the backup stream to recover
@@ -147,8 +159,8 @@ spec:
                     - source
                     type: object
                     x-kubernetes-validations:
-                    - message: date must be set if and only if recoveryTarget is date
-                      rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                    - message: date must be set if and only if recoveryTarget is Date
+                      rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                   type:
                     description: Type selects the restore intent.
                     enum:
@@ -191,6 +203,9 @@ spec:
             - dataSource
             - instanceRef
             type: object
+            x-kubernetes-validations:
+            - message: spec is immutable
+              rule: self == oldSelf
           status:
             description: RestoreStatus defines the observed state of Restore.
             properties:
@@ -199,6 +214,10 @@ spec:
                 format: date-time
                 type: string
               conditions:
+                description: |-
+                  Conditions is reserved for conditions in the standard
+                  metav1.Condition shape. Nothing sets one yet: State is the primary
+                  status of the operation, and conditions will be added alongside it.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -264,15 +283,16 @@ spec:
                 enum:
                 - ProviderManaged
                 type: string
-              lastObservedGeneration:
-                description: LastObservedGeneration is the last observed generation
-                  of the Restore CR.
-                format: int64
-                type: integer
               message:
                 description: Message is a human-readable message about the current
                   state.
                 type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the .metadata.generation of the Restore the state
+                  and message were last computed for.
+                format: int64
+                type: integer
               operatorRestoreRef:
                 description: |-
                   OperatorRestoreRef points at the operator-native restore resource the

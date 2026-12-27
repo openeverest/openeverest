@@ -79,10 +79,10 @@ func TestProviderVerdict(t *testing.T) {
 		{
 			name: "incompatible",
 			entry: backupv1alpha1.BackupClassProviderCompatibility{
-				Compatibility: backupv1alpha1.CompatibilityIncompatible, Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.supportsImport",
+				Compatibility: backupv1alpha1.CompatibilityIncompatible, Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.backupImport",
 			},
 			want:   backupv1alpha1.CompatibilityIncompatible,
-			detail: "SpecDrift: spec.supportsImport",
+			detail: "SpecDrift: spec.backupImport",
 		},
 		{
 			name:   "pending",

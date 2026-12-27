@@ -23,7 +23,12 @@ components:
         metadata:
           $ref: '#/components/schemas/ObjectMeta'
         spec:
-          description: BackupSpec defines the desired state of Backup.
+          description: |-
+            BackupSpec defines the desired state of Backup.
+
+            A Backup is a one-shot operation, so its spec is immutable once created:
+            every field but deletionPolicy, which says what to do with the data when
+            the Backup is deleted, is fixed at creation.
           properties:
             classRef:
               description: |-
@@ -41,6 +46,9 @@ components:
               - name
               type: object
               x-kubernetes-map-type: atomic
+              x-kubernetes-validations:
+              - message: classRef is immutable
+                rule: self == oldSelf
             deletionPolicy:
               default: Delete
               description: |-
@@ -52,10 +60,10 @@ components:
                 engine-native backup resource but to leave the underlying data in
                 place, so it can be recovered later out-of-band.
 
-                The field is mutable on a live Backup but is frozen once deletion
-                has started: switching policies after .metadata.deletionTimestamp
-                has been set is rejected so the cleanup path cannot race with
-                itself.
+                It is the only field of the spec that may change after creation,
+                but it is frozen once deletion has started: switching policies
+                after .metadata.deletionTimestamp has been set is rejected so the
+                cleanup path cannot race with itself.
               enum:
               - Retain
               - Delete
@@ -146,6 +154,8 @@ components:
               - type
               type: object
               x-kubernetes-validations:
+              - message: origin is immutable
+                rule: self == oldSelf
               - message: instanceRef must be set if and only if type is Instance
                 rule: 'self.type == ''Instance'' ? has(self.instanceRef) : !has(self.instanceRef)'
               - message: external must be set if and only if type is External
@@ -157,6 +167,9 @@ components:
                 volume snapshot backups.
               type: object
               x-kubernetes-preserve-unknown-fields: true
+              x-kubernetes-validations:
+              - message: parameters is immutable
+                rule: self == oldSelf
             scheduleName:
               description: |-
                 ScheduleName, when set, identifies the InstanceBackupSchedule that
@@ -165,6 +178,9 @@ components:
                 sets it when surfacing operator-produced scheduled backups as Backup
                 CRs.
               type: string
+              x-kubernetes-validations:
+              - message: scheduleName is immutable
+                rule: self == oldSelf
             storageRef:
               description: |-
                 StorageRef references a BackupStorage in the same namespace that
@@ -184,6 +200,9 @@ components:
               - name
               type: object
               x-kubernetes-map-type: atomic
+              x-kubernetes-validations:
+              - message: storageRef is immutable
+                rule: self == oldSelf
             volumeSnapshot:
               description: |-
                 VolumeSnapshot, when set, asks for the backup to be taken as CSI
@@ -192,11 +211,19 @@ components:
                 (spec.volumeSnapshot), and the snapshots are taken as configured in
                 the Instance's spec.backup.volumeSnapshot.
               type: object
+              x-kubernetes-validations:
+              - message: volumeSnapshot is immutable
+                rule: self == oldSelf
           required:
           - classRef
           - origin
           type: object
           x-kubernetes-validations:
+          - message: storageRef, volumeSnapshot, scheduleName and parameters cannot
+              be added or removed after creation
+            rule: has(self.storageRef) == has(oldSelf.storageRef) && has(self.volumeSnapshot)
+              == has(oldSelf.volumeSnapshot) && has(self.scheduleName) == has(oldSelf.scheduleName)
+              && has(self.parameters) == has(oldSelf.parameters)
           - message: deletionPolicy Delete is not allowed when origin.type is External;
               use Retain
             rule: self.origin.type != 'External' || self.deletionPolicy != 'Delete'
@@ -216,6 +243,10 @@ components:
               format: date-time
               type: string
             conditions:
+              description: |-
+                Conditions is reserved for conditions in the standard
+                metav1.Condition shape. Nothing sets one yet: State is the primary
+                status of the operation, and conditions will be added alongside it.
               items:
                 description: Condition contains details for one aspect of the current
                   state of this API Resource.
@@ -281,14 +312,15 @@ components:
               enum:
               - ProviderManaged
               type: string
-            lastObservedGeneration:
-              description: LastObservedGeneration is the last observed generation
-                of the Backup CR.
-              format: int64
-              type: integer
             message:
               description: Message is a human-readable message about the current state.
               type: string
+            observedGeneration:
+              description: |-
+                ObservedGeneration is the .metadata.generation of the Backup the state
+                and message were last computed for.
+              format: int64
+              type: integer
             operatorBackupRef:
               description: |-
                 OperatorBackupRef points at the operator-native backup resource the
@@ -325,10 +357,15 @@ components:
                 backups, whose path is spec.origin.external.path.
               type: string
             size:
+              anyOf:
+              - type: integer
+              - type: string
               description: |-
-                Size is the size of the backup data as reported by the engine.
-                Empty for external backups.
-              type: string
+                Size is the size of the backup data as reported by the engine, as a
+                quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+                when the engine does not report one.
+              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+              x-kubernetes-int-or-string: true
             sourceMetadata:
               description: |-
                 SourceMetadata is the source Instance metadata recorded with the backup.
@@ -401,6 +438,15 @@ components:
         spec:
           description: BackupClassSpec defines the desired state of BackupClass.
           properties:
+            backupImport:
+              description: |-
+                BackupImport is whether the executor of this class can discover and
+                import restorable backups already sitting in a BackupStorage, through
+                a BackupImport. Absent means None.
+              enum:
+              - Supported
+              - None
+              type: string
             backupStorageClasses:
               description: |-
                 BackupStorageClasses lists the BackupStorageClasses the class's executor
@@ -494,20 +540,6 @@ components:
               enum:
               - ProviderManaged
               type: string
-            instanceConstraints:
-              description: |-
-                InstanceConstraints defines compatibility requirements that must be
-                satisfied by an Instance before this backup class can be used with it.
-              properties:
-                requiredFields:
-                  description: |-
-                    RequiredFields contains a list of fields that must be set in the Instance spec.
-                    Each key is a JSON path expressions that points to a field in the Instance spec.
-                    For example, ".spec.engine.type" or ".spec.dataSource.dataImport.config.someField".
-                  items:
-                    type: string
-                  type: array
-              type: object
             parametersSchema:
               description: |-
                 ParametersSchema declares the OpenAPI v3 schema describing the
@@ -560,6 +592,15 @@ components:
                       minimum: 1
                       type: integer
                   type: object
+                pitr:
+                  description: |-
+                    PITR is whether this class supports point-in-time recovery: whether
+                    an Instance may enable spec.backup.storages[].pitr and a Restore may
+                    set a recovery target. Absent means None.
+                  enum:
+                  - Supported
+                  - None
+                  type: string
                 pitrParametersSchema:
                   description: |-
                     PITRParametersSchema declares the OpenAPI v3 schema for per-storage
@@ -592,11 +633,6 @@ components:
                   x-kubernetes-validations:
                   - message: providerRef is immutable
                     rule: self == oldSelf
-                supportsPITR:
-                  description: |-
-                    SupportsPITR indicates whether this class supports point-in-time recovery.
-                    Used by Restore validation when Restore.spec.dataSource.pitr is set.
-                  type: boolean
               required:
               - providerRef
               type: object
@@ -612,11 +648,6 @@ components:
                     parameters payload.
                   x-kubernetes-preserve-unknown-fields: true
               type: object
-            supportsImport:
-              description: |-
-                SupportsImport indicates whether the owner of this class can discover and
-                import restorable backups already sitting in a BackupStorage.
-              type: boolean
             uiSchema:
               description: |-
                 UISchema contains free-form rendering hints for the frontend forms that
@@ -659,14 +690,15 @@ components:
               both'
             rule: (has(self.backupStorageClasses) && size(self.backupStorageClasses)
               > 0) || has(self.volumeSnapshot)
-          - message: 'spec.supportsImport requires spec.backupStorageClasses: backups
+          - message: 'spec.backupImport requires spec.backupStorageClasses: backups
               are imported from a BackupStorage'
-            rule: '!has(self.supportsImport) || !self.supportsImport || (has(self.backupStorageClasses)
-              && size(self.backupStorageClasses) > 0)'
-          - message: 'spec.providerManaged.supportsPITR requires spec.backupStorageClasses:
+            rule: '!has(self.backupImport) || self.backupImport != ''Supported'' ||
+              (has(self.backupStorageClasses) && size(self.backupStorageClasses) >
+              0)'
+          - message: 'spec.providerManaged.pitr requires spec.backupStorageClasses:
               PITR is configured on spec.backup.storages[] of an Instance'
-            rule: '!has(self.providerManaged) || !has(self.providerManaged.supportsPITR)
-              || !self.providerManaged.supportsPITR || (has(self.backupStorageClasses)
+            rule: '!has(self.providerManaged) || !has(self.providerManaged.pitr) ||
+              self.providerManaged.pitr != ''Supported'' || (has(self.backupStorageClasses)
               && size(self.backupStorageClasses) > 0)'
         status:
           default:
@@ -891,6 +923,10 @@ components:
           description: status defines the observed state of BackupImport
           properties:
             conditions:
+              description: |-
+                Conditions is reserved for conditions in the standard
+                metav1.Condition shape. Nothing sets one yet: State is the primary
+                status of the operation, and conditions will be added alongside it.
               items:
                 description: Condition contains details for one aspect of the current
                   state of this API Resource.
@@ -954,25 +990,29 @@ components:
                 CreatedCount is the number of Backup CRs created. Backups are deduped on
                 (storageRef, path), so the import does not create duplicates.
               format: int32
+              minimum: 0
               type: integer
             discoveredCount:
               description: |-
                 DiscoveredCount is the number of restorable backups found in the
                 storage.
               format: int32
-              type: integer
-            lastObservedGeneration:
-              description: LastObservedGeneration is the last observed generation
-                of the BackupImport CR.
-              format: int64
+              minimum: 0
               type: integer
             message:
               description: Message is a human-readable message about the current state.
               type: string
+            observedGeneration:
+              description: |-
+                ObservedGeneration is the .metadata.generation of the BackupImport the state
+                and message were last computed for.
+              format: int64
+              type: integer
             state:
               description: State is the current state of the backup import.
               enum:
               - Pending
+              - Running
               - Succeeded
               - Failed
               - Error
@@ -1653,6 +1693,10 @@ components:
                     is also the storage key the engine uses and the value that Backup CRs
                     target via .spec.storageRef. Schedules and PITR are configured per
                     storage via the nested .schedules and .pitr fields.
+
+                    The list is atomic: a server-side apply replaces it whole. An entry is
+                    keyed by its nested storageRef.name, which a list map key cannot be,
+                    so field managers cannot own single entries.
                   items:
                     description: |-
                       InstanceBackupStorage registers a BackupStorage on the Instance and
@@ -1731,47 +1775,45 @@ components:
                               properties:
                                 count:
                                   description: |-
-                                    Count is the number of recent backups to keep when Type is count.
-                                    Required when Type is count (minimum 1). Forbidden when Type is time.
+                                    Count is the number of recent backups to keep when Type is Count.
+                                    Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                     Omit Retention on the schedule to keep all backups.
                                   format: int32
                                   minimum: 1
                                   type: integer
                                 duration:
                                   description: |-
-                                    Duration is the recovery window when Type is time, in the form
+                                    Duration is the recovery window when Type is Time, in the form
                                     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                   pattern: ^[1-9][0-9]*[dwm]$
                                   type: string
                                 type:
-                                  default: count
-                                  description: Type selects count-based or time-based
-                                    retention.
+                                  description: |-
+                                    Type selects count-based or time-based retention. Omitted means
+                                    Count.
                                   enum:
-                                  - count
-                                  - time
+                                  - Count
+                                  - Time
                                   type: string
-                              required:
-                              - type
                               type: object
                               x-kubernetes-validations:
                               - message: count is required when retention type is
-                                  count
-                                rule: 'self.type == ''count'' ? has(self.count) :
-                                  true'
+                                  Count
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? has(self.count) : true'
                               - message: duration is only allowed when retention type
-                                  is time
-                                rule: 'self.type == ''count'' ? !has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? !has(self.duration) : true'
                               - message: count is only allowed when retention type
-                                  is count
-                                rule: 'self.type == ''time'' ? !has(self.count) :
-                                  true'
+                                  is Count
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  !has(self.count) : true'
                               - message: duration is required when retention type
-                                  is time
-                                rule: 'self.type == ''time'' ? has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  has(self.duration) : true'
                           required:
                           - cron
                           - enabled
@@ -1779,6 +1821,9 @@ components:
                           type: object
                         maxItems: 10
                         type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
                       storageRef:
                         description: |-
                           StorageRef references a BackupStorage in the same namespace. The
@@ -1800,6 +1845,7 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                  x-kubernetes-list-type: atomic
                 volumeSnapshot:
                   description: |-
                     VolumeSnapshot enables volume snapshot backups, which keep the backup
@@ -1852,44 +1898,44 @@ components:
                             properties:
                               count:
                                 description: |-
-                                  Count is the number of recent backups to keep when Type is count.
-                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Count is the number of recent backups to keep when Type is Count.
+                                  Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                   Omit Retention on the schedule to keep all backups.
                                 format: int32
                                 minimum: 1
                                 type: integer
                               duration:
                                 description: |-
-                                  Duration is the recovery window when Type is time, in the form
+                                  Duration is the recovery window when Type is Time, in the form
                                   <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                 pattern: ^[1-9][0-9]*[dwm]$
                                 type: string
                               type:
-                                default: count
-                                description: Type selects count-based or time-based
-                                  retention.
+                                description: |-
+                                  Type selects count-based or time-based retention. Omitted means
+                                  Count.
                                 enum:
-                                - count
-                                - time
+                                - Count
+                                - Time
                                 type: string
-                            required:
-                            - type
                             type: object
                             x-kubernetes-validations:
-                            - message: count is required when retention type is count
-                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: count is required when retention type is Count
+                              rule: '(!has(self.type) || self.type == ''Count'') ?
+                                has(self.count) : true'
                             - message: duration is only allowed when retention type
-                                is time
-                              rule: 'self.type == ''count'' ? !has(self.duration)
-                                : true'
+                                is Time
+                              rule: '(!has(self.type) || self.type == ''Count'') ?
+                                !has(self.duration) : true'
                             - message: count is only allowed when retention type is
-                                count
-                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                                Count
+                              rule: '(has(self.type) && self.type == ''Time'') ? !has(self.count)
+                                : true'
                             - message: duration is required when retention type is
-                                time
-                              rule: 'self.type == ''time'' ? has(self.duration) :
-                                true'
+                                Time
+                              rule: '(has(self.type) && self.type == ''Time'') ? has(self.duration)
+                                : true'
                         required:
                         - cron
                         - enabled
@@ -1897,6 +1943,9 @@ components:
                         type: object
                       maxItems: 10
                       type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                   type: object
               required:
               - classRef
@@ -3195,26 +3244,30 @@ components:
                           Annotations is a map of key-value pairs for annotating the Service.
                           Commonly used to configure cloud provider settings
                           (e.g., AWS ELB annotations, GCP load balancer settings).
+                        maxProperties: 64
                         type: object
-                      loadBalancerService:
+                      loadBalancerSourceRanges:
                         description: |-
-                          LoadBalancerService contains LoadBalancer-specific configuration.
-                          Only applicable for "LoadBalancer" ServiceType.
-                        properties:
-                          sourceRanges:
-                            description: |-
-                              SourceRanges lists IP source ranges (CIDR notation) that are
-                              allowed to access the load balancer.
-                              If unset, there is no limitations.
-                            items:
-                              type: string
-                            type: array
-                        type: object
-                      serviceType:
-                        default: ClusterIP
+                          LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                          allowed to reach the load balancer. Only applicable when Type is
+                          LoadBalancer. Unset, there is no restriction.
+                        items:
+                          maxLength: 43
+                          type: string
+                          x-kubernetes-validations:
+                          - message: must be an IP address or a CIDR range
+                            rule: isCIDR(self) || isIP(self)
+                        maxItems: 64
+                        type: array
+                        x-kubernetes-list-type: set
+                      type:
                         description: |-
-                          ServiceType defines how the component is exposed.
-                          The provider ultimately decides and validates supported service types.
+                          Type defines how the component is exposed. The provider ultimately
+                          decides and validates the service types it supports.
+                        enum:
+                        - ClusterIP
+                        - NodePort
+                        - LoadBalancer
                         type: string
                     type: object
                   storage:
@@ -3239,7 +3292,6 @@ components:
                         maxLength: 253
                         type: string
                       type:
-                        default: Persistent
                         description: |-
                           Type says how long the component's data lives. Persistent data
                           outlives its pods, on a volume of size. Ephemeral data lives only as
@@ -3285,9 +3337,17 @@ components:
               description: |-
                 Components defines the component instances for this cluster.
                 The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                Which components are valid depends on the selected topology.
+                Which components are valid depends on the selected topology. A name
+                becomes a label value and part of object names, so it is at most 63
+                characters, starts with a lowercase letter, ends with a letter or digit,
+                and holds only letters, digits and hyphens.
               maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: component names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             dataSource:
               description: |-
                 DataSource allows creating a new Instance from an existing
@@ -3329,7 +3389,7 @@ components:
                     date:
                       description: |-
                         Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                        Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                        Required when RecoveryTarget is Date, forbidden otherwise. Providers
                         convert it to the engine's expected representation; several engines
                         interpret timezone-less timestamps as node-local, so the offset is not
                         optional.
@@ -3338,12 +3398,12 @@ components:
                     recoveryTarget:
                       description: |-
                         RecoveryTarget selects date-based or latest recovery. This enum is
-                        deliberately closed: date and latest are the only recovery targets that
+                        deliberately closed: Date and Latest are the only recovery targets that
                         are meaningful without knowing which engine is running. Engine-specific
                         targets (GTID, LSN, XID, named restore points) are out of scope.
                       enum:
-                      - date
-                      - latest
+                      - Date
+                      - Latest
                       type: string
                     source:
                       description: Source identifies the backup stream to recover
@@ -3389,8 +3449,8 @@ components:
                   - source
                   type: object
                   x-kubernetes-validations:
-                  - message: date must be set if and only if recoveryTarget is date
-                    rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                  - message: date must be set if and only if recoveryTarget is Date
+                    rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                 type:
                   description: Type selects the restore intent.
                   enum:
@@ -3406,7 +3466,6 @@ components:
               - message: pointInTime must be set if and only if type is PointInTime
                 rule: 'self.type == ''PointInTime'' ? has(self.pointInTime) : !has(self.pointInTime)'
             deletionPolicy:
-              default: Cascade
               description: |-
                 DeletionPolicy controls what happens to Backup and Restore CRs that
                 reference this Instance when the Instance is deleted.
@@ -3472,7 +3531,6 @@ components:
                   maxLength: 253
                   type: string
                 autoApproveUpTo:
-                  default: NonDisruptive
                   description: |-
                     AutoApproveUpTo is the standing disruption tolerance: any action at or
                     below this impact applies automatically, anything above it is held on
@@ -3505,7 +3563,6 @@ components:
                           namespace.
                         properties:
                           kind:
-                            default: MonitoringDestination
                             description: Kind of the referenced object.
                             enum:
                             - MonitoringDestination
@@ -3557,7 +3614,6 @@ components:
                       description: Logs configures the Instance's log streams.
                       properties:
                         policy:
-                          default: OnDemand
                           description: |-
                             Policy says when the provider runs the tailers that stream the
                             file-based logs (logs.source: Sidecar) of the Instance's components.
@@ -3577,7 +3633,6 @@ components:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
                         policy:
-                          default: OnDemand
                           description: |-
                             Policy says when the provider runs the exporters and turns on the
                             optional metrics endpoints of the Instance's components. OnDemand runs
@@ -3671,6 +3726,23 @@ components:
           - providerRef
           type: object
           x-kubernetes-validations:
+          - message: 'a preset cannot set dataSource: it seeds one Instance from one
+              backup, once'
+            rule: '!has(self.dataSource)'
+          - message: 'a preset cannot set lifecycle: an Instance is created running'
+            rule: '!has(self.lifecycle)'
+          - message: 'a preset cannot set maintenance.approved: it approves one action
+              of one Instance'
+            rule: '!has(self.maintenance) || !has(self.maintenance.approved)'
+          - message: 'a ClusterInstancePreset cannot set userSecretRef: it names a
+              Secret in the Instance''s namespace'
+            rule: '!has(self.userSecretRef)'
+          - message: 'a ClusterInstancePreset cannot set backup.storages: they name
+              BackupStorages in the Instance''s namespace'
+            rule: '!has(self.backup) || !has(self.backup.storages)'
+          - message: 'a ClusterInstancePreset cannot set monitoring.destinations:
+              they name MonitoringDestinations in the Instance''s namespace'
+            rule: '!has(self.monitoring) || !has(self.monitoring.destinations)'
           - message: spec.dataSource requires spec.backup.enabled=true with at least
               one storage so the provider can read the source backup
             rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
@@ -3775,7 +3847,10 @@ components:
           type: object
       type: object
     Instance:
-      description: Instance is the Schema for the instances API
+      description: |-
+        Instance is the Schema for the instances API. Its name is an RFC 1035
+        label of at most 63 characters, as it names the Instance's Services and is
+        the value of the core.openeverest.io/instance label.
       properties:
         apiVersion:
           description: |-
@@ -3834,6 +3909,10 @@ components:
                     is also the storage key the engine uses and the value that Backup CRs
                     target via .spec.storageRef. Schedules and PITR are configured per
                     storage via the nested .schedules and .pitr fields.
+
+                    The list is atomic: a server-side apply replaces it whole. An entry is
+                    keyed by its nested storageRef.name, which a list map key cannot be,
+                    so field managers cannot own single entries.
                   items:
                     description: |-
                       InstanceBackupStorage registers a BackupStorage on the Instance and
@@ -3912,47 +3991,46 @@ components:
                               properties:
                                 count:
                                   description: |-
-                                    Count is the number of recent backups to keep when Type is count.
-                                    Required when Type is count (minimum 1). Forbidden when Type is time.
+                                    Count is the number of recent backups to keep when Type is Count.
+                                    Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                     Omit Retention on the schedule to keep all backups.
                                   format: int32
                                   minimum: 1
                                   type: integer
                                 duration:
                                   description: |-
-                                    Duration is the recovery window when Type is time, in the form
+                                    Duration is the recovery window when Type is Time, in the form
                                     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                   pattern: ^[1-9][0-9]*[dwm]$
                                   type: string
                                 type:
-                                  default: count
-                                  description: Type selects count-based or time-based
-                                    retention.
+                                  default: Count
+                                  description: |-
+                                    Type selects count-based or time-based retention. Omitted means
+                                    Count.
                                   enum:
-                                  - count
-                                  - time
+                                  - Count
+                                  - Time
                                   type: string
-                              required:
-                              - type
                               type: object
                               x-kubernetes-validations:
                               - message: count is required when retention type is
-                                  count
-                                rule: 'self.type == ''count'' ? has(self.count) :
-                                  true'
+                                  Count
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? has(self.count) : true'
                               - message: duration is only allowed when retention type
-                                  is time
-                                rule: 'self.type == ''count'' ? !has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? !has(self.duration) : true'
                               - message: count is only allowed when retention type
-                                  is count
-                                rule: 'self.type == ''time'' ? !has(self.count) :
-                                  true'
+                                  is Count
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  !has(self.count) : true'
                               - message: duration is required when retention type
-                                  is time
-                                rule: 'self.type == ''time'' ? has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  has(self.duration) : true'
                           required:
                           - cron
                           - enabled
@@ -3960,6 +4038,9 @@ components:
                           type: object
                         maxItems: 10
                         type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
                       storageRef:
                         description: |-
                           StorageRef references a BackupStorage in the same namespace. The
@@ -3981,6 +4062,7 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                  x-kubernetes-list-type: atomic
                 volumeSnapshot:
                   description: |-
                     VolumeSnapshot enables volume snapshot backups, which keep the backup
@@ -4033,44 +4115,45 @@ components:
                             properties:
                               count:
                                 description: |-
-                                  Count is the number of recent backups to keep when Type is count.
-                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Count is the number of recent backups to keep when Type is Count.
+                                  Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                   Omit Retention on the schedule to keep all backups.
                                 format: int32
                                 minimum: 1
                                 type: integer
                               duration:
                                 description: |-
-                                  Duration is the recovery window when Type is time, in the form
+                                  Duration is the recovery window when Type is Time, in the form
                                   <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                 pattern: ^[1-9][0-9]*[dwm]$
                                 type: string
                               type:
-                                default: count
-                                description: Type selects count-based or time-based
-                                  retention.
+                                default: Count
+                                description: |-
+                                  Type selects count-based or time-based retention. Omitted means
+                                  Count.
                                 enum:
-                                - count
-                                - time
+                                - Count
+                                - Time
                                 type: string
-                            required:
-                            - type
                             type: object
                             x-kubernetes-validations:
-                            - message: count is required when retention type is count
-                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: count is required when retention type is Count
+                              rule: '(!has(self.type) || self.type == ''Count'') ?
+                                has(self.count) : true'
                             - message: duration is only allowed when retention type
-                                is time
-                              rule: 'self.type == ''count'' ? !has(self.duration)
-                                : true'
+                                is Time
+                              rule: '(!has(self.type) || self.type == ''Count'') ?
+                                !has(self.duration) : true'
                             - message: count is only allowed when retention type is
-                                count
-                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                                Count
+                              rule: '(has(self.type) && self.type == ''Time'') ? !has(self.count)
+                                : true'
                             - message: duration is required when retention type is
-                                time
-                              rule: 'self.type == ''time'' ? has(self.duration) :
-                                true'
+                                Time
+                              rule: '(has(self.type) && self.type == ''Time'') ? has(self.duration)
+                                : true'
                         required:
                         - cron
                         - enabled
@@ -4078,6 +4161,9 @@ components:
                         type: object
                       maxItems: 10
                       type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                   type: object
               required:
               - classRef
@@ -5376,26 +5462,31 @@ components:
                           Annotations is a map of key-value pairs for annotating the Service.
                           Commonly used to configure cloud provider settings
                           (e.g., AWS ELB annotations, GCP load balancer settings).
+                        maxProperties: 64
                         type: object
-                      loadBalancerService:
+                      loadBalancerSourceRanges:
                         description: |-
-                          LoadBalancerService contains LoadBalancer-specific configuration.
-                          Only applicable for "LoadBalancer" ServiceType.
-                        properties:
-                          sourceRanges:
-                            description: |-
-                              SourceRanges lists IP source ranges (CIDR notation) that are
-                              allowed to access the load balancer.
-                              If unset, there is no limitations.
-                            items:
-                              type: string
-                            type: array
-                        type: object
-                      serviceType:
+                          LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                          allowed to reach the load balancer. Only applicable when Type is
+                          LoadBalancer. Unset, there is no restriction.
+                        items:
+                          maxLength: 43
+                          type: string
+                          x-kubernetes-validations:
+                          - message: must be an IP address or a CIDR range
+                            rule: isCIDR(self) || isIP(self)
+                        maxItems: 64
+                        type: array
+                        x-kubernetes-list-type: set
+                      type:
                         default: ClusterIP
                         description: |-
-                          ServiceType defines how the component is exposed.
-                          The provider ultimately decides and validates supported service types.
+                          Type defines how the component is exposed. The provider ultimately
+                          decides and validates the service types it supports.
+                        enum:
+                        - ClusterIP
+                        - NodePort
+                        - LoadBalancer
                         type: string
                     type: object
                   storage:
@@ -5488,9 +5579,17 @@ components:
               description: |-
                 Components defines the component instances for this cluster.
                 The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                Which components are valid depends on the selected topology.
+                Which components are valid depends on the selected topology. A name
+                becomes a label value and part of object names, so it is at most 63
+                characters, starts with a lowercase letter, ends with a letter or digit,
+                and holds only letters, digits and hyphens.
               maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: component names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             dataSource:
               description: |-
                 DataSource allows creating a new Instance from an existing
@@ -5532,7 +5631,7 @@ components:
                     date:
                       description: |-
                         Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                        Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                        Required when RecoveryTarget is Date, forbidden otherwise. Providers
                         convert it to the engine's expected representation; several engines
                         interpret timezone-less timestamps as node-local, so the offset is not
                         optional.
@@ -5541,12 +5640,12 @@ components:
                     recoveryTarget:
                       description: |-
                         RecoveryTarget selects date-based or latest recovery. This enum is
-                        deliberately closed: date and latest are the only recovery targets that
+                        deliberately closed: Date and Latest are the only recovery targets that
                         are meaningful without knowing which engine is running. Engine-specific
                         targets (GTID, LSN, XID, named restore points) are out of scope.
                       enum:
-                      - date
-                      - latest
+                      - Date
+                      - Latest
                       type: string
                     source:
                       description: Source identifies the backup stream to recover
@@ -5592,8 +5691,8 @@ components:
                   - source
                   type: object
                   x-kubernetes-validations:
-                  - message: date must be set if and only if recoveryTarget is date
-                    rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                  - message: date must be set if and only if recoveryTarget is Date
+                    rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                 type:
                   description: Type selects the restore intent.
                   enum:
@@ -6364,10 +6463,16 @@ components:
                                 - name
                                 type: object
                                 x-kubernetes-map-type: atomic
-                              required:
-                                description: Required means the endpoint rejects connections
-                                  without TLS.
-                                type: boolean
+                              mode:
+                                description: |-
+                                  Mode says whether the endpoint rejects connections without TLS
+                                  (Required) or also accepts them (Optional). Omitted means Optional.
+                                  More modes may be added, so a client treats one it does not know as
+                                  Required.
+                                enum:
+                                - Required
+                                - Optional
+                                type: string
                             type: object
                         required:
                         - component
@@ -6688,6 +6793,7 @@ components:
                 - severity
                 type: object
               type: array
+              x-kubernetes-list-type: atomic
             phase:
               default: Pending
               description: |-
@@ -6740,6 +6846,11 @@ components:
       required:
       - spec
       type: object
+      x-kubernetes-validations:
+      - message: 'an Instance name must be an RFC 1035 label: at most 63 lowercase
+          letters, digits and hyphens, starting with a letter and ending with a letter
+          or digit'
+        rule: self.metadata.name.matches('^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$')
     InstanceConnectionDetails:
       additionalProperties:
         description: AdditionalProperties holds additional provider-specific connection
@@ -6880,6 +6991,10 @@ components:
                     is also the storage key the engine uses and the value that Backup CRs
                     target via .spec.storageRef. Schedules and PITR are configured per
                     storage via the nested .schedules and .pitr fields.
+
+                    The list is atomic: a server-side apply replaces it whole. An entry is
+                    keyed by its nested storageRef.name, which a list map key cannot be,
+                    so field managers cannot own single entries.
                   items:
                     description: |-
                       InstanceBackupStorage registers a BackupStorage on the Instance and
@@ -6958,47 +7073,45 @@ components:
                               properties:
                                 count:
                                   description: |-
-                                    Count is the number of recent backups to keep when Type is count.
-                                    Required when Type is count (minimum 1). Forbidden when Type is time.
+                                    Count is the number of recent backups to keep when Type is Count.
+                                    Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                     Omit Retention on the schedule to keep all backups.
                                   format: int32
                                   minimum: 1
                                   type: integer
                                 duration:
                                   description: |-
-                                    Duration is the recovery window when Type is time, in the form
+                                    Duration is the recovery window when Type is Time, in the form
                                     <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                    (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                   pattern: ^[1-9][0-9]*[dwm]$
                                   type: string
                                 type:
-                                  default: count
-                                  description: Type selects count-based or time-based
-                                    retention.
+                                  description: |-
+                                    Type selects count-based or time-based retention. Omitted means
+                                    Count.
                                   enum:
-                                  - count
-                                  - time
+                                  - Count
+                                  - Time
                                   type: string
-                              required:
-                              - type
                               type: object
                               x-kubernetes-validations:
                               - message: count is required when retention type is
-                                  count
-                                rule: 'self.type == ''count'' ? has(self.count) :
-                                  true'
+                                  Count
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? has(self.count) : true'
                               - message: duration is only allowed when retention type
-                                  is time
-                                rule: 'self.type == ''count'' ? !has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(!has(self.type) || self.type == ''Count'')
+                                  ? !has(self.duration) : true'
                               - message: count is only allowed when retention type
-                                  is count
-                                rule: 'self.type == ''time'' ? !has(self.count) :
-                                  true'
+                                  is Count
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  !has(self.count) : true'
                               - message: duration is required when retention type
-                                  is time
-                                rule: 'self.type == ''time'' ? has(self.duration)
-                                  : true'
+                                  is Time
+                                rule: '(has(self.type) && self.type == ''Time'') ?
+                                  has(self.duration) : true'
                           required:
                           - cron
                           - enabled
@@ -7006,6 +7119,9 @@ components:
                           type: object
                         maxItems: 10
                         type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
                       storageRef:
                         description: |-
                           StorageRef references a BackupStorage in the same namespace. The
@@ -7027,6 +7143,7 @@ components:
                     type: object
                   maxItems: 10
                   type: array
+                  x-kubernetes-list-type: atomic
                 volumeSnapshot:
                   description: |-
                     VolumeSnapshot enables volume snapshot backups, which keep the backup
@@ -7079,44 +7196,44 @@ components:
                             properties:
                               count:
                                 description: |-
-                                  Count is the number of recent backups to keep when Type is count.
-                                  Required when Type is count (minimum 1). Forbidden when Type is time.
+                                  Count is the number of recent backups to keep when Type is Count.
+                                  Required when Type is Count (minimum 1). Forbidden when Type is Time.
                                   Omit Retention on the schedule to keep all backups.
                                 format: int32
                                 minimum: 1
                                 type: integer
                               duration:
                                 description: |-
-                                  Duration is the recovery window when Type is time, in the form
+                                  Duration is the recovery window when Type is Time, in the form
                                   <positive-integer><unit> where unit is d (days), w (weeks), or m
-                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is count.
+                                  (months) — e.g. "30d", "4w", "2m". Forbidden when Type is Count.
                                 pattern: ^[1-9][0-9]*[dwm]$
                                 type: string
                               type:
-                                default: count
-                                description: Type selects count-based or time-based
-                                  retention.
+                                description: |-
+                                  Type selects count-based or time-based retention. Omitted means
+                                  Count.
                                 enum:
-                                - count
-                                - time
+                                - Count
+                                - Time
                                 type: string
-                            required:
-                            - type
                             type: object
                             x-kubernetes-validations:
-                            - message: count is required when retention type is count
-                              rule: 'self.type == ''count'' ? has(self.count) : true'
+                            - message: count is required when retention type is Count
+                              rule: '(!has(self.type) || self.type == ''Count'') ?
+                                has(self.count) : true'
                             - message: duration is only allowed when retention type
-                                is time
-                              rule: 'self.type == ''count'' ? !has(self.duration)
-                                : true'
+                                is Time
+                              rule: '(!has(self.type) || self.type == ''Count'') ?
+                                !has(self.duration) : true'
                             - message: count is only allowed when retention type is
-                                count
-                              rule: 'self.type == ''time'' ? !has(self.count) : true'
+                                Count
+                              rule: '(has(self.type) && self.type == ''Time'') ? !has(self.count)
+                                : true'
                             - message: duration is required when retention type is
-                                time
-                              rule: 'self.type == ''time'' ? has(self.duration) :
-                                true'
+                                Time
+                              rule: '(has(self.type) && self.type == ''Time'') ? has(self.duration)
+                                : true'
                         required:
                         - cron
                         - enabled
@@ -7124,6 +7241,9 @@ components:
                         type: object
                       maxItems: 10
                       type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                   type: object
               required:
               - classRef
@@ -8422,26 +8542,30 @@ components:
                           Annotations is a map of key-value pairs for annotating the Service.
                           Commonly used to configure cloud provider settings
                           (e.g., AWS ELB annotations, GCP load balancer settings).
+                        maxProperties: 64
                         type: object
-                      loadBalancerService:
+                      loadBalancerSourceRanges:
                         description: |-
-                          LoadBalancerService contains LoadBalancer-specific configuration.
-                          Only applicable for "LoadBalancer" ServiceType.
-                        properties:
-                          sourceRanges:
-                            description: |-
-                              SourceRanges lists IP source ranges (CIDR notation) that are
-                              allowed to access the load balancer.
-                              If unset, there is no limitations.
-                            items:
-                              type: string
-                            type: array
-                        type: object
-                      serviceType:
-                        default: ClusterIP
+                          LoadBalancerSourceRanges lists the IP addresses and CIDR ranges
+                          allowed to reach the load balancer. Only applicable when Type is
+                          LoadBalancer. Unset, there is no restriction.
+                        items:
+                          maxLength: 43
+                          type: string
+                          x-kubernetes-validations:
+                          - message: must be an IP address or a CIDR range
+                            rule: isCIDR(self) || isIP(self)
+                        maxItems: 64
+                        type: array
+                        x-kubernetes-list-type: set
+                      type:
                         description: |-
-                          ServiceType defines how the component is exposed.
-                          The provider ultimately decides and validates supported service types.
+                          Type defines how the component is exposed. The provider ultimately
+                          decides and validates the service types it supports.
+                        enum:
+                        - ClusterIP
+                        - NodePort
+                        - LoadBalancer
                         type: string
                     type: object
                   storage:
@@ -8466,7 +8590,6 @@ components:
                         maxLength: 253
                         type: string
                       type:
-                        default: Persistent
                         description: |-
                           Type says how long the component's data lives. Persistent data
                           outlives its pods, on a volume of size. Ephemeral data lives only as
@@ -8512,9 +8635,17 @@ components:
               description: |-
                 Components defines the component instances for this cluster.
                 The keys are component names (e.g., "engine", "proxy", "backupAgent").
-                Which components are valid depends on the selected topology.
+                Which components are valid depends on the selected topology. A name
+                becomes a label value and part of object names, so it is at most 63
+                characters, starts with a lowercase letter, ends with a letter or digit,
+                and holds only letters, digits and hyphens.
               maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: component names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             dataSource:
               description: |-
                 DataSource allows creating a new Instance from an existing
@@ -8556,7 +8687,7 @@ components:
                     date:
                       description: |-
                         Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                        Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                        Required when RecoveryTarget is Date, forbidden otherwise. Providers
                         convert it to the engine's expected representation; several engines
                         interpret timezone-less timestamps as node-local, so the offset is not
                         optional.
@@ -8565,12 +8696,12 @@ components:
                     recoveryTarget:
                       description: |-
                         RecoveryTarget selects date-based or latest recovery. This enum is
-                        deliberately closed: date and latest are the only recovery targets that
+                        deliberately closed: Date and Latest are the only recovery targets that
                         are meaningful without knowing which engine is running. Engine-specific
                         targets (GTID, LSN, XID, named restore points) are out of scope.
                       enum:
-                      - date
-                      - latest
+                      - Date
+                      - Latest
                       type: string
                     source:
                       description: Source identifies the backup stream to recover
@@ -8616,8 +8747,8 @@ components:
                   - source
                   type: object
                   x-kubernetes-validations:
-                  - message: date must be set if and only if recoveryTarget is date
-                    rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                  - message: date must be set if and only if recoveryTarget is Date
+                    rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                 type:
                   description: Type selects the restore intent.
                   enum:
@@ -8633,7 +8764,6 @@ components:
               - message: pointInTime must be set if and only if type is PointInTime
                 rule: 'self.type == ''PointInTime'' ? has(self.pointInTime) : !has(self.pointInTime)'
             deletionPolicy:
-              default: Cascade
               description: |-
                 DeletionPolicy controls what happens to Backup and Restore CRs that
                 reference this Instance when the Instance is deleted.
@@ -8699,7 +8829,6 @@ components:
                   maxLength: 253
                   type: string
                 autoApproveUpTo:
-                  default: NonDisruptive
                   description: |-
                     AutoApproveUpTo is the standing disruption tolerance: any action at or
                     below this impact applies automatically, anything above it is held on
@@ -8732,7 +8861,6 @@ components:
                           namespace.
                         properties:
                           kind:
-                            default: MonitoringDestination
                             description: Kind of the referenced object.
                             enum:
                             - MonitoringDestination
@@ -8784,7 +8912,6 @@ components:
                       description: Logs configures the Instance's log streams.
                       properties:
                         policy:
-                          default: OnDemand
                           description: |-
                             Policy says when the provider runs the tailers that stream the
                             file-based logs (logs.source: Sidecar) of the Instance's components.
@@ -8804,7 +8931,6 @@ components:
                       description: Metrics configures the Instance's OpenMetrics endpoints.
                       properties:
                         policy:
-                          default: OnDemand
                           description: |-
                             Policy says when the provider runs the exporters and turns on the
                             optional metrics endpoints of the Instance's components. OnDemand runs
@@ -8898,6 +9024,14 @@ components:
           - providerRef
           type: object
           x-kubernetes-validations:
+          - message: 'a preset cannot set dataSource: it seeds one Instance from one
+              backup, once'
+            rule: '!has(self.dataSource)'
+          - message: 'a preset cannot set lifecycle: an Instance is created running'
+            rule: '!has(self.lifecycle)'
+          - message: 'a preset cannot set maintenance.approved: it approves one action
+              of one Instance'
+            rule: '!has(self.maintenance) || !has(self.maintenance.approved)'
           - message: spec.dataSource requires spec.backup.enabled=true with at least
               one storage so the provider can read the source backup
             rule: '!has(self.dataSource) || (has(self.backup) && self.backup.enabled)'
@@ -9408,7 +9542,7 @@ components:
                       description: |-
                         Connection requires the component to accept native-protocol
                         connections from monitoring agents (connection: Supported).
-                      type: boolean
+                      type: object
                     kinds:
                       description: |-
                         Kinds, when set, makes only the components whose type's kind
@@ -9424,12 +9558,12 @@ components:
                       description: |-
                         Logs requires the component to publish log streams
                         (logs.source: Native or Sidecar).
-                      type: boolean
+                      type: object
                     metrics:
                       description: |-
                         Metrics requires the component to expose OpenMetrics
                         (metrics: Native or Exporter).
-                      type: boolean
+                      type: object
                   type: object
                 signals:
                   description: |-
@@ -9470,13 +9604,18 @@ components:
                     AgentImage is the agent image the provider renders into the engine
                     pods. It is admin-controlled: only class writers can change what runs
                     next to the data volumes.
+                  maxLength: 512
                   minLength: 1
+                  pattern: ^[^\s]+$
                   type: string
                 agentVersion:
                   description: |-
-                    AgentVersion is the semantic version of AgentImage, matched against
+                    AgentVersion is the semantic version (SemVer 2.0, without a "v"
+                    prefix, e.g. "3.8.0") of AgentImage, matched against
                     Provider.spec.monitoring.integrations.<integration>.agentVersions.
+                  maxLength: 63
                   minLength: 1
+                  pattern: ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$
                   type: string
                 integration:
                   description: |-
@@ -10051,6 +10190,7 @@ components:
                         - resource
                         - verb
                         type: object
+                      maxItems: 64
                       type: array
                       x-kubernetes-list-map-keys:
                       - verb
@@ -10097,6 +10237,7 @@ components:
                         - resource
                         - verb
                         type: object
+                      maxItems: 64
                       type: array
                       x-kubernetes-list-map-keys:
                       - verb
@@ -10111,13 +10252,13 @@ components:
                         enabled Plugin.
                       properties:
                         name:
-                          description: Name of the ServiceAccount.
+                          description: Name of the referenced object.
                           maxLength: 253
                           minLength: 1
                           pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                           type: string
                         namespace:
-                          description: Namespace of the ServiceAccount.
+                          description: Namespace of the referenced object.
                           maxLength: 63
                           minLength: 1
                           pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
@@ -10126,6 +10267,7 @@ components:
                       - name
                       - namespace
                       type: object
+                      x-kubernetes-map-type: atomic
                   required:
                   - serviceAccountRef
                   type: object
@@ -10134,28 +10276,18 @@ components:
               description: Backend defines the optional backend contribution of the
                 plugin.
               properties:
-                credentialsSecretRef:
-                  description: |-
-                    CredentialsSecretRef references a Secret in the same namespace as
-                    the InstalledExtension entry whose "token" key is forwarded as the
-                    Authorization header to the external backend. Only meaningful when
-                    ExternalURL is set.
-                  properties:
-                    name:
-                      description: Name of the referenced Secret.
-                      maxLength: 253
-                      minLength: 1
-                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
-                      type: string
-                  required:
-                  - name
-                  type: object
-                  x-kubernetes-map-type: atomic
                 externalUrl:
                   description: |-
                     ExternalURL is the HTTPS base URL of an externally hosted backend
-                    (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
+                    (e.g. "https://sql-explorer.example.com"). Mutually exclusive with
+                    ServiceRef. It must be https, as the proxy forwards a delegated user
+                    token to the backend, and must not carry user info.
+                  maxLength: 2048
+                  pattern: ^https://[^/?#@]+([/?#].*)?$
                   type: string
+                  x-kubernetes-validations:
+                  - message: externalUrl must be a valid URL
+                    rule: isURL(self)
                 serviceRef:
                   description: |-
                     ServiceRef references an in-cluster Kubernetes Service.
@@ -10164,9 +10296,15 @@ components:
                   properties:
                     name:
                       description: Name of the Service.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z]([-a-z0-9]*[a-z0-9])?$
                       type: string
                     namespace:
                       description: Namespace of the Service.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                       type: string
                     port:
                       description: Port is the service port number.
@@ -10179,7 +10317,12 @@ components:
                   - namespace
                   - port
                   type: object
+                  x-kubernetes-map-type: atomic
               type: object
+              x-kubernetes-validations:
+              - message: exactly one of serviceRef or externalUrl is required
+                rule: '[has(self.serviceRef), has(self.externalUrl)].exists_one(x,
+                  x)'
             compatibleHostVersions:
               description: |-
                 CompatibleHostVersions is a SemVer range expression specifying which
@@ -10203,12 +10346,6 @@ components:
               description: DisplayName is the human-readable name shown in the UI
                 sidebar.
               type: string
-            enabled:
-              default: true
-              description: |-
-                Enabled controls whether the plugin is active. A disabled plugin
-                is not returned by the list endpoint and its proxy routes are inactive.
-              type: boolean
             frontend:
               description: Frontend defines the optional frontend contribution of
                 the plugin.
@@ -10228,7 +10365,8 @@ components:
                   description: |-
                     ExtensionPoints declares the UI extension points this plugin fills.
                     This enables the host to show/hide contributions before loading the bundle
-                    and enables RBAC-based filtering.
+                    and enables RBAC-based filtering. The list is replaced as a whole: its
+                    entries have no natural key, and the plugin's chart owns it.
                   items:
                     description: PluginExtensionPoint declares a single UI extension
                       point contribution.
@@ -10254,7 +10392,9 @@ components:
                           When omitted or empty, the extension point is shown for all providers.
                         items:
                           type: string
+                        maxItems: 32
                         type: array
+                        x-kubernetes-list-type: set
                       type:
                         description: |-
                           Type is the kind of extension point (e.g. "route", "sidebarItem",
@@ -10265,10 +10405,23 @@ components:
                     required:
                     - type
                     type: object
+                  maxItems: 64
                   type: array
+                  x-kubernetes-list-type: atomic
               type: object
             icon:
               description: Icon is a URL to the plugin's icon image.
+              type: string
+            state:
+              default: Enabled
+              description: |-
+                State controls whether the plugin is active. A Disabled plugin is
+                not returned by the list endpoint, its proxy routes are inactive and
+                it is issued no API tokens. More states may be added, so a client
+                that meets one it does not know treats the plugin as not Enabled.
+              enum:
+              - Enabled
+              - Disabled
               type: string
             vendor:
               description: Vendor is the name of the plugin author or organisation.
@@ -10399,6 +10552,9 @@ components:
           properties:
             componentTypes:
               additionalProperties:
+                description: |-
+                  ComponentType is a piece of software the provider runs and the versions
+                  of it the provider supports.
                 properties:
                   defaultVersion:
                     description: |-
@@ -10415,15 +10571,16 @@ components:
                     pattern: ^([a-z0-9.-]+/)?[a-z0-9]([a-z0-9._-]*[a-z0-9])?$
                     type: string
                   versions:
+                    description: |-
+                      Versions lists the versions of the type the provider supports, each
+                      with its container image. Versions are unique.
                     items:
+                      description: ComponentVersion is one supported version of a
+                        component type.
                       properties:
-                        deprecated:
-                          description: |-
-                            Deprecated marks a version as still supported but scheduled for
-                            removal. Instances running on it get a proactive warning with a
-                            remediation runway instead of a blocked upgrade.
-                          type: boolean
                         image:
+                          description: Image is the container image the provider runs
+                            for this version.
                           type: string
                         removedInVersion:
                           description: |-
@@ -10431,14 +10588,48 @@ components:
                             version is dropped. Upgrading the provider to >= this version while
                             an Instance still uses this engine version is a blocking error.
                           type: string
-                        version:
+                        stage:
+                          description: |-
+                            Stage says where the version is in its support lifecycle. Omitted
+                            means Supported. Deprecated marks a version as still supported but
+                            scheduled for removal: Instances running on it get a proactive warning
+                            with a remediation runway instead of a blocked upgrade. More stages may
+                            be added, so a client treats one it does not know as Supported.
+                          enum:
+                          - Preview
+                          - Supported
+                          - Deprecated
                           type: string
+                        version:
+                          description: |-
+                            Version is the version an Instance selects in
+                            spec.components[].version (e.g. "8.0.12-4").
+                          minLength: 1
+                          type: string
+                      required:
+                      - version
                       type: object
+                    maxItems: 256
                     type: array
+                    x-kubernetes-list-map-keys:
+                    - version
+                    x-kubernetes-list-type: map
                 type: object
+              description: |-
+                ComponentTypes is the catalog of the software the provider runs,
+                keyed by type name (e.g. "mongod", "pgbouncer"): each type's kind and
+                the versions, with their images, that the provider supports.
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: component type names must be at most 63 characters, start
+                  with a lowercase letter, end with a letter or digit, and contain
+                  only letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             components:
               additionalProperties:
+                description: Component is a component an Instance of the provider
+                  can have.
                 properties:
                   parametersSchema:
                     description: |-
@@ -10452,9 +10643,22 @@ components:
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                   type:
+                    description: |-
+                      Type names the entry in ProviderSpec.ComponentTypes the component
+                      runs.
                     type: string
                 type: object
+              description: |-
+                Components are the components an Instance of this provider can have,
+                keyed by the name Instance.spec.components uses (e.g. "engine",
+                "proxy"), each with the type it runs.
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: component names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             configMaps:
               additionalProperties:
                 description: ConfigMapDefinition describes a ConfigMap type that a
@@ -10477,7 +10681,13 @@ components:
                     x-kubernetes-preserve-unknown-fields: true
                 type: object
               description: ConfigMaps defines ConfigMap types this provider supports.
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: ConfigMap type names must be at most 63 characters, start
+                  with a lowercase letter, end with a letter or digit, and contain
+                  only letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             defaultTopology:
               description: |-
                 DefaultTopology names the entry in Topologies that the provider runs
@@ -10706,14 +10916,24 @@ components:
                     x-kubernetes-preserve-unknown-fields: true
                 type: object
               description: Secrets defines Secret types this provider supports.
+              maxProperties: 32
               type: object
+              x-kubernetes-validations:
+              - message: Secret type names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             topologies:
               additionalProperties:
+                description: Topology is a deployment shape the provider supports.
                 properties:
                   components:
                     additionalProperties:
+                      description: TopologyComponent is a component of a topology.
                       properties:
                         optional:
+                          description: Optional lets an Instance of the topology leave
+                            the component out.
                           type: boolean
                         supportedFields:
                           description: |-
@@ -10737,7 +10957,17 @@ components:
                               x-kubernetes-preserve-unknown-fields: true
                           type: object
                       type: object
+                    description: |-
+                      Components are the components the topology runs, keyed by their
+                      name in ProviderSpec.Components. An Instance of the topology must
+                      set every component that is not optional.
+                    maxProperties: 32
                     type: object
+                    x-kubernetes-validations:
+                    - message: component names must be at most 63 characters, start
+                        with a lowercase letter, end with a letter or digit, and contain
+                        only letters, digits and hyphens
+                      rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
                   defaultPreset:
                     description: |-
                       DefaultPreset names the ClusterInstancePreset that clients such as
@@ -10760,7 +10990,17 @@ components:
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                 type: object
+              description: |-
+                Topologies are the deployment shapes the provider supports, keyed by
+                the name Instance.spec.topology.type uses (e.g. "replicaSet",
+                "sharded"): which components each runs, and its parameters.
+              maxProperties: 16
               type: object
+              x-kubernetes-validations:
+              - message: topology names must be at most 63 characters, start with
+                  a lowercase letter, end with a letter or digit, and contain only
+                  letters, digits and hyphens
+                rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
             uiSchema:
               description: UISchema holds the UI rendering hints for each topology.
               type: object
@@ -10770,7 +11010,8 @@ components:
                 Versions defines curated version bundles — named sets of component
                 versions that are known to be mutually compatible. Users reference
                 a bundle via Instance.Spec.Version. If the user does not set a version,
-                the bundle named by DefaultVersion is used automatically.
+                the bundle named by DefaultVersion is used automatically. Bundle
+                names are unique.
               items:
                 description: |-
                   VersionBundle is a curated set of component versions known to be mutually
@@ -10782,16 +11023,27 @@ components:
                     description: |-
                       Components maps component names to their version strings for this bundle.
                       Keys must match component names defined in ProviderSpec.Components.
+                    maxProperties: 32
                     type: object
+                    x-kubernetes-validations:
+                    - message: component names must be at most 63 characters, start
+                        with a lowercase letter, end with a letter or digit, and contain
+                        only letters, digits and hyphens
+                      rule: self.all(k, k.matches('^[a-z]([-a-zA-Z0-9]{0,61}[a-zA-Z0-9])?$'))
                   name:
                     description: |-
                       Name is the unique identifier for this bundle (e.g. "8.0.12").
                       Users set Instance.Spec.Version to this value to select the bundle.
+                    minLength: 1
                     type: string
                 required:
                 - name
                 type: object
+              maxItems: 256
               type: array
+              x-kubernetes-list-map-keys:
+              - name
+              x-kubernetes-list-type: map
           type: object
           x-kubernetes-validations:
           - message: spec.defaultTopology must name one of spec.topologies
@@ -10929,7 +11181,9 @@ components:
         metadata:
           $ref: '#/components/schemas/ObjectMeta'
         spec:
-          description: RestoreSpec defines the desired state of Restore.
+          description: |-
+            RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+            operation, so its spec is immutable once created.
           properties:
             dataSource:
               description: |-
@@ -10966,7 +11220,7 @@ components:
                     date:
                       description: |-
                         Date is the recovery point, RFC 3339 with an explicit UTC offset.
-                        Required when RecoveryTarget is "date", forbidden otherwise. Providers
+                        Required when RecoveryTarget is Date, forbidden otherwise. Providers
                         convert it to the engine's expected representation; several engines
                         interpret timezone-less timestamps as node-local, so the offset is not
                         optional.
@@ -10975,12 +11229,12 @@ components:
                     recoveryTarget:
                       description: |-
                         RecoveryTarget selects date-based or latest recovery. This enum is
-                        deliberately closed: date and latest are the only recovery targets that
+                        deliberately closed: Date and Latest are the only recovery targets that
                         are meaningful without knowing which engine is running. Engine-specific
                         targets (GTID, LSN, XID, named restore points) are out of scope.
                       enum:
-                      - date
-                      - latest
+                      - Date
+                      - Latest
                       type: string
                     source:
                       description: Source identifies the backup stream to recover
@@ -11026,8 +11280,8 @@ components:
                   - source
                   type: object
                   x-kubernetes-validations:
-                  - message: date must be set if and only if recoveryTarget is date
-                    rule: 'self.recoveryTarget == ''date'' ? has(self.date) : !has(self.date)'
+                  - message: date must be set if and only if recoveryTarget is Date
+                    rule: 'self.recoveryTarget == ''Date'' ? has(self.date) : !has(self.date)'
                 type:
                   description: Type selects the restore intent.
                   enum:
@@ -11070,6 +11324,9 @@ components:
           - dataSource
           - instanceRef
           type: object
+          x-kubernetes-validations:
+          - message: spec is immutable
+            rule: self == oldSelf
         status:
           description: RestoreStatus defines the observed state of Restore.
           properties:
@@ -11078,6 +11335,10 @@ components:
               format: date-time
               type: string
             conditions:
+              description: |-
+                Conditions is reserved for conditions in the standard
+                metav1.Condition shape. Nothing sets one yet: State is the primary
+                status of the operation, and conditions will be added alongside it.
               items:
                 description: Condition contains details for one aspect of the current
                   state of this API Resource.
@@ -11143,14 +11404,15 @@ components:
               enum:
               - ProviderManaged
               type: string
-            lastObservedGeneration:
-              description: LastObservedGeneration is the last observed generation
-                of the Restore CR.
-              format: int64
-              type: integer
             message:
               description: Message is a human-readable message about the current state.
               type: string
+            observedGeneration:
+              description: |-
+                ObservedGeneration is the .metadata.generation of the Restore the state
+                and message were last computed for.
+              format: int64
+              type: integer
             operatorRestoreRef:
               description: |-
                 OperatorRestoreRef points at the operator-native restore resource the

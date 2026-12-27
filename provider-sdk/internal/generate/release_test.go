@@ -100,7 +100,7 @@ componentTypes:
     versions:
       - version: "6.0.19-16"
         image: percona/psmdb:6.0.19-16
-        deprecated: true
+        stage: Deprecated
         removedInVersion: "0.3"
       - version: "8.0.12-4"
         image: percona/psmdb:8.0.12-4
@@ -111,6 +111,6 @@ componentTypes:
 
 	versions := spec["componentTypes"].(map[string]any)["mongod"].(map[string]any)["versions"].([]any)
 	legacy := versions[0].(map[string]any)
-	assert.Equal(t, true, legacy["deprecated"])
+	assert.Equal(t, "Deprecated", legacy["stage"])
 	assert.Equal(t, "0.3", legacy["removedInVersion"])
 }

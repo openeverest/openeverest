@@ -40,10 +40,10 @@ func judgedClass(name, executor string, compatibility backupv1alpha1.Compatibili
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
 			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
-				ProviderRef:  common.ObjectRef{Name: executor},
-				SupportsPITR: true,
+				ProviderRef: common.ObjectRef{Name: executor},
+				PITR:        backupv1alpha1.BackupCapabilitySupported,
 			},
-			SupportsImport:       true,
+			BackupImport:         backupv1alpha1.BackupCapabilitySupported,
 			BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: "s3"}},
 		},
 		Status: backupv1alpha1.BackupClassStatus{

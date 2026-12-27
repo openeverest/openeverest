@@ -21,7 +21,10 @@ import (
 	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 )
 
-// RestoreSpec defines the desired state of Restore.
+// RestoreSpec defines the desired state of Restore. A Restore is a one-shot
+// operation, so its spec is immutable once created.
+//
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable"
 type RestoreSpec struct {
 	// InstanceRef references the Instance to restore into. The Instance
 	// must already exist in the same namespace and use the provider that
@@ -91,19 +94,19 @@ type StreamSource struct {
 
 // DataSourcePointInTime rolls a backup stream forward to a target point.
 //
-// +kubebuilder:validation:XValidation:rule="self.recoveryTarget == 'date' ? has(self.date) : !has(self.date)",message="date must be set if and only if recoveryTarget is date"
+// +kubebuilder:validation:XValidation:rule="self.recoveryTarget == 'Date' ? has(self.date) : !has(self.date)",message="date must be set if and only if recoveryTarget is Date"
 type DataSourcePointInTime struct {
 	// Source identifies the backup stream to recover from.
 	// +kubebuilder:validation:Required
 	Source StreamSource `json:"source"`
 	// RecoveryTarget selects date-based or latest recovery. This enum is
-	// deliberately closed: date and latest are the only recovery targets that
+	// deliberately closed: Date and Latest are the only recovery targets that
 	// are meaningful without knowing which engine is running. Engine-specific
 	// targets (GTID, LSN, XID, named restore points) are out of scope.
 	// +kubebuilder:validation:Required
 	RecoveryTarget RecoveryTarget `json:"recoveryTarget"`
 	// Date is the recovery point, RFC 3339 with an explicit UTC offset.
-	// Required when RecoveryTarget is "date", forbidden otherwise. Providers
+	// Required when RecoveryTarget is Date, forbidden otherwise. Providers
 	// convert it to the engine's expected representation; several engines
 	// interpret timezone-less timestamps as node-local, so the offset is not
 	// optional.
@@ -137,14 +140,14 @@ type DataSource struct {
 // unqualified "target" would read as the Instance being restored into, which is
 // .spec.instanceRef.
 //
-// +kubebuilder:validation:Enum=date;latest
+// +kubebuilder:validation:Enum=Date;Latest
 type RecoveryTarget string
 
 const (
 	// RecoveryTargetDate recovers to a specific date and time.
-	RecoveryTargetDate RecoveryTarget = "date"
+	RecoveryTargetDate RecoveryTarget = "Date"
 	// RecoveryTargetLatest recovers as far forward as the stream allows.
-	RecoveryTargetLatest RecoveryTarget = "latest"
+	RecoveryTargetLatest RecoveryTarget = "Latest"
 )
 
 // RestoreState is a type representing the state of a restore.
@@ -183,15 +186,19 @@ type RestoreStatus struct {
 	// CompletedAt is the time when the restore completed successfully.
 	// +optional
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
-	// LastObservedGeneration is the last observed generation of the Restore CR.
+	// ObservedGeneration is the .metadata.generation of the Restore the state
+	// and message were last computed for.
 	// +optional
-	LastObservedGeneration int64 `json:"lastObservedGeneration,omitempty"`
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// State is the current state of the restore.
 	// +optional
 	State RestoreState `json:"state,omitempty"`
 	// Message is a human-readable message about the current state.
 	// +optional
 	Message string `json:"message,omitempty"`
+	// Conditions is reserved for conditions in the standard
+	// metav1.Condition shape. Nothing sets one yet: State is the primary
+	// status of the operation, and conditions will be added alongside it.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -200,9 +207,12 @@ type RestoreStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=rs;rst
+// +kubebuilder:resource:shortName=rst,categories=openeverest
 // +kubebuilder:printcolumn:name="Instance",type="string",JSONPath=".spec.instanceRef.name"
+// +kubebuilder:printcolumn:name="Type",type="string",JSONPath=".spec.dataSource.type"
+// +kubebuilder:printcolumn:name="Backup",type="string",JSONPath=".spec.dataSource.backup.backupRef.name"
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.state"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // Restore is the Schema for the restores API.
 type Restore struct {

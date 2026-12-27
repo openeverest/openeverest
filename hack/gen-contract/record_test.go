@@ -28,7 +28,7 @@ import (
 )
 
 // TestReleaseCommand records a fresh-install release, then an upgradable
-// one, and checks the window make gen-contract then publishes.
+// one, and checks the window make generate-contract then publishes.
 func TestReleaseCommand(t *testing.T) {
 	t.Parallel()
 
@@ -39,7 +39,7 @@ func TestReleaseCommand(t *testing.T) {
 	msg, err := execute([]string{"-root", root, "release", "-version", "2.0.0-alpha.2", "-type", "fresh-install"}, io.Discard, io.Discard)
 	require.NoError(t, err)
 	wantMsg := "recorded release 2.0.0-alpha.2 in api/contract/releases/2.0.0-alpha.2.yaml: fresh-install, " +
-		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.2]; run make gen-contract to publish it"
+		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.2]; run make generate-contract to publish it"
 	assert.Equal(t, wantMsg, msg)
 	wantRecord := record("2.0.0-alpha.2", "2.0.0-alpha.2", "2.0.0-alpha.2", "fresh-install", "[]", fps)
 	assertRecord(t, wantRecord, readFile(t, root, releasesDir+"/2.0.0-alpha.2.yaml"))
@@ -60,7 +60,7 @@ func TestReleaseCommand(t *testing.T) {
 	msg, err = execute(args, io.Discard, io.Discard)
 	require.NoError(t, err)
 	wantMsg = "recorded release 2.0.0-alpha.3 in api/contract/releases/2.0.0-alpha.3.yaml: upgradable, " +
-		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.3], upgradable from 2.0.0-alpha.2; run make gen-contract to publish it"
+		"serving contract versions [2.0.0-alpha.2, 2.0.0-alpha.3], upgradable from 2.0.0-alpha.2; run make generate-contract to publish it"
 	assert.Equal(t, wantMsg, msg)
 	wantRecord = record("2.0.0-alpha.3", "2.0.0-alpha.3", "2.0.0-alpha.2", "upgradable", "[2.0.0-alpha.2]", fps)
 	assertRecord(t, wantRecord, readFile(t, root, releasesDir+"/2.0.0-alpha.3.yaml"))

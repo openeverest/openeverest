@@ -61,7 +61,9 @@ type ClusterInstancePreset = corev1alpha1.ClusterInstancePreset
 // ClusterInstancePresetList ClusterInstancePresetList is an object that contains the list of the existing clusterinstancepresets.
 type ClusterInstancePresetList = corev1alpha1.ClusterInstancePresetList
 
-// Instance Instance is the Schema for the instances API
+// Instance Instance is the Schema for the instances API. Its name is an RFC 1035
+// label of at most 63 characters, as it names the Instance's Services and is
+// the value of the core.openeverest.io/instance label.
 type Instance = corev1alpha1.Instance
 
 // InstanceConnectionDetails ConnectionDetails holds the typed connection details for a database instance. These are written by the provider-runtime reconciler to a Kubernetes Secret and later read back by the API server to serve the connection endpoint. They follow the Service Binding well-known keys where applicable.

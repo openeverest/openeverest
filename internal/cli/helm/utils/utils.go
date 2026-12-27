@@ -29,13 +29,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	everesthelmchart "github.com/openeverest/helm-charts/charts/everest"
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v3"
 	helmcli "helm.sh/helm/v3/pkg/cli"
 	"helm.sh/helm/v3/pkg/cli/values"
 	"helm.sh/helm/v3/pkg/getter"
 	"helm.sh/helm/v3/pkg/strvals"
+
+	everestchart "github.com/openeverest/openeverest/v2/charts/openeverest"
 )
 
 // MergeVals merges all values from flag options ('helmFlagOpts') and
@@ -115,8 +116,8 @@ func copyEmbedFSToDir(src embed.FS, dest string) error {
 	})
 }
 
-// Returns a temporary directory with the Everest Helm chart files
-// from the main branch of the [helm-charts](https://github.com/openeverest/helm-charts) repository.
+// Returns a temporary directory with the files of the Everest Helm chart in
+// charts/openeverest.
 // It copies the files from the exported embed.FS into a temporary directory.
 // The caller is responsible for cleaning up the directory.
 func devChart(ctx context.Context) (string, error) {
@@ -127,7 +128,7 @@ func devChart(ctx context.Context) (string, error) {
 	// We need to copy the contents of the embed.FS to the temporary directory
 	// so that we're able to use the Helm SDK to build the chart dependencies.
 	// Currently Helm SDK does not support reading a chart from embed.FS to build dependencies.
-	if err := copyEmbedFSToDir(everesthelmchart.Chart, tmp); err != nil {
+	if err := copyEmbedFSToDir(everestchart.Chart, tmp); err != nil {
 		if removeErr := os.RemoveAll(tmp); removeErr != nil {
 			return "", errors.Join(err, removeErr)
 		}

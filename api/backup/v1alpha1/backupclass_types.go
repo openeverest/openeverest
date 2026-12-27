@@ -45,8 +45,8 @@ const (
 // +kubebuilder:validation:XValidation:rule="self.executionMode != 'ProviderManaged' || has(self.providerManaged)",message="spec.providerManaged is required when executionMode is ProviderManaged"
 // +kubebuilder:validation:XValidation:rule="!has(self.providerManaged) || self.executionMode == 'ProviderManaged'",message="spec.providerManaged is only allowed when executionMode is ProviderManaged"
 // +kubebuilder:validation:XValidation:rule="(has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0) || has(self.volumeSnapshot)",message="spec.backupStorageClasses or spec.volumeSnapshot is required: a class keeps its backups in a BackupStorage, as volume snapshots, or both"
-// +kubebuilder:validation:XValidation:rule="!has(self.supportsImport) || !self.supportsImport || (has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0)",message="spec.supportsImport requires spec.backupStorageClasses: backups are imported from a BackupStorage"
-// +kubebuilder:validation:XValidation:rule="!has(self.providerManaged) || !has(self.providerManaged.supportsPITR) || !self.providerManaged.supportsPITR || (has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0)",message="spec.providerManaged.supportsPITR requires spec.backupStorageClasses: PITR is configured on spec.backup.storages[] of an Instance"
+// +kubebuilder:validation:XValidation:rule="!has(self.backupImport) || self.backupImport != 'Supported' || (has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0)",message="spec.backupImport requires spec.backupStorageClasses: backups are imported from a BackupStorage"
+// +kubebuilder:validation:XValidation:rule="!has(self.providerManaged) || !has(self.providerManaged.pitr) || self.providerManaged.pitr != 'Supported' || (has(self.backupStorageClasses) && size(self.backupStorageClasses) > 0)",message="spec.providerManaged.pitr requires spec.backupStorageClasses: PITR is configured on spec.backup.storages[] of an Instance"
 type BackupClassSpec struct {
 	// DisplayName is a human-readable name for the backup class.
 	DisplayName string `json:"displayName,omitempty"`
@@ -76,10 +76,11 @@ type BackupClassSpec struct {
 	// them.
 	// +kubebuilder:validation:Required
 	ExecutionMode BackupExecutionMode `json:"executionMode"`
-	// SupportsImport indicates whether the owner of this class can discover and
-	// import restorable backups already sitting in a BackupStorage.
+	// BackupImport is whether the executor of this class can discover and
+	// import restorable backups already sitting in a BackupStorage, through
+	// a BackupImport. Absent means None.
 	// +optional
-	SupportsImport bool `json:"supportsImport,omitempty"`
+	BackupImport BackupCapabilitySupport `json:"backupImport,omitempty"`
 	// ProviderManaged is the member of the execution union for
 	// ExecutionMode=ProviderManaged: the provider that executes the class and
 	// what it supports. Required for that mode, forbidden for any other.
@@ -95,11 +96,6 @@ type BackupClassSpec struct {
 	// is validated against it.
 	// +optional
 	RestoreParametersSchema common.ParametersSchema `json:"restoreParametersSchema,omitempty"`
-	// InstanceConstraints defines compatibility requirements that must be
-	// satisfied by an Instance before this backup class can be used with it.
-	// +optional
-	InstanceConstraints BackupClassInstanceConstraints `json:"instanceConstraints,omitempty"`
-
 	// UISchema contains free-form rendering hints for the frontend forms that
 	// configure backup, restore, and PITR for an Instance using this class.
 	// The runtime treats this field as opaque; only the UI consumes it. The
@@ -120,10 +116,11 @@ type ProviderManagedSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="providerRef is immutable"
 	ProviderRef common.ObjectRef `json:"providerRef"`
 
-	// SupportsPITR indicates whether this class supports point-in-time recovery.
-	// Used by Restore validation when Restore.spec.dataSource.pitr is set.
+	// PITR is whether this class supports point-in-time recovery: whether
+	// an Instance may enable spec.backup.storages[].pitr and a Restore may
+	// set a recovery target. Absent means None.
 	// +optional
-	SupportsPITR bool `json:"supportsPITR,omitempty"`
+	PITR BackupCapabilitySupport `json:"pitr,omitempty"`
 
 	// Limits caps how many storages, PITR-enabled storages, and schedules per
 	// storage an Instance may declare under .spec.backup when this class is
@@ -188,6 +185,33 @@ func (s *BackupClassSpec) SupportsBackupStorage() bool {
 // volume snapshots.
 func (s *BackupClassSpec) SupportsVolumeSnapshot() bool {
 	return s.VolumeSnapshot != nil
+}
+
+// BackupCapabilitySupport is whether the executor of a BackupClass supports
+// a capability. More levels may be added, so a client treats one it does
+// not know as None.
+//
+// +kubebuilder:validation:Enum=Supported;None
+type BackupCapabilitySupport string
+
+// Backup capability support levels.
+const (
+	// BackupCapabilitySupported means the executor supports the capability.
+	BackupCapabilitySupported = BackupCapabilitySupport("Supported")
+	// BackupCapabilityNone means the executor does not support the
+	// capability.
+	BackupCapabilityNone = BackupCapabilitySupport("None")
+)
+
+// SupportsImport reports whether the class's executor can import backups
+// already sitting in a BackupStorage.
+func (s *BackupClassSpec) SupportsImport() bool {
+	return s.BackupImport == BackupCapabilitySupported
+}
+
+// SupportsPITR reports whether the class supports point-in-time recovery.
+func (s *BackupClassSpec) SupportsPITR() bool {
+	return s.ProviderManaged != nil && s.ProviderManaged.PITR == BackupCapabilitySupported
 }
 
 // BackupClassVolumeSnapshot is what the executor of a BackupClass supports of
@@ -286,16 +310,6 @@ func (s *BackupClassSpec) FindBackupStorageClass(name string) *BackupStorageClas
 	return &s.BackupStorageClasses[i]
 }
 
-// BackupClassInstanceConstraints defines compatibility requirements and prerequisites
-// that must be satisfied by a Instance before this backup class can be used with it.
-type BackupClassInstanceConstraints struct {
-	// RequiredFields contains a list of fields that must be set in the Instance spec.
-	// Each key is a JSON path expressions that points to a field in the Instance spec.
-	// For example, ".spec.engine.type" or ".spec.dataSource.dataImport.config.someField".
-	// +optional
-	RequiredFields []string `json:"requiredFields,omitempty"`
-}
-
 // BackupClassStatus defines the observed state of BackupClass. It has two
 // writers, each applying only its own fields with server-side apply: the
 // executor that claims the class owns the Accepted condition and core owns
@@ -386,7 +400,7 @@ type BackupClassProviderCompatibility struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=bc
+// +kubebuilder:resource:scope=Cluster,shortName=bc,categories=openeverest
 // +kubebuilder:printcolumn:name="Mode",type="string",JSONPath=".spec.executionMode"
 // +kubebuilder:printcolumn:name="Provider",type="string",JSONPath=".spec.providerManaged.providerRef.name"
 // +kubebuilder:printcolumn:name="Accepted",type="string",JSONPath=".status.conditions[?(@.type==\"Accepted\")].reason"
