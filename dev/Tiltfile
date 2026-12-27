@@ -417,7 +417,7 @@ docker_build_with_restart(CONTROLLER_TILT_IMAGE,
 k8s_resource(
     workload='everest-server',
     objects=[
-    'everest-accounts:secret:{0}'.format(EVEREST_NAMESPACE),
+    'openeverest-initial-admin-password:secret:{0}'.format(EVEREST_NAMESPACE),
     'everest-jwt:secret:{0}'.format(EVEREST_NAMESPACE),
     'everest-rbac:configmap:{0}'.format(EVEREST_NAMESPACE),
     'everest-settings:configmap:{0}'.format(EVEREST_NAMESPACE),

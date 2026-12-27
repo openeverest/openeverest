@@ -72,11 +72,12 @@ helm install everest-core openeverest/openeverest \
 3. **Retrieve Admin Credentials:**
 
 ```bash
-kubectl get secret everest-accounts -n everest-system -o jsonpath='{.data.users\.yaml}' | base64 --decode | yq '.admin.passwordHash'
+kubectl get secret openeverest-initial-admin-password -n everest-system -o jsonpath='{.data.password}' | base64 -d
 ```
 
 - Default username: **admin**
-- You can set a different default admin password by using the server.initialAdminPassword parameter during installation.
+- The server generates the initial admin password when it first starts. You can set it instead with the server.initialAdminPassword parameter during installation.
+- Passwords are stored only as hashes. The initial admin password stays in the `openeverest-initial-admin-password` Secret until you change it with `everestctl accounts set-password --username admin`, which deletes that Secret.
 
 4. **Access the OpenEverest UI:**
 

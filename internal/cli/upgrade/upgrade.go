@@ -34,6 +34,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/openeverest/openeverest/v2/internal/accounts"
 	"github.com/openeverest/openeverest/v2/internal/cli/helm"
 	helmutils "github.com/openeverest/openeverest/v2/internal/cli/helm/utils"
 	"github.com/openeverest/openeverest/v2/internal/cli/output"
@@ -268,10 +269,11 @@ func (u *Upgrade) telemetryDisabledOnRelease() bool {
 
 func (u *Upgrade) printPostUpgradeMessage(ctx context.Context, out io.Writer) error {
 	_, _ = fmt.Fprintln(out, "\n", output.Rocket("Everest has been upgraded to version %s", u.upgradeToVersion))
-	if isSecure, err := u.kubeConnector.Accounts().IsSecure(ctx, common.EverestAdminUser); err != nil {
-		return fmt.Errorf("could not check if the admin password is secure: %w", err)
-	} else if !isSecure {
+	// The initial admin password is still the admin's as long as its Secret exists.
+	if _, err := u.kubeConnector.Accounts().InitialAdminPassword(ctx); err == nil {
 		_, _ = fmt.Fprint(os.Stdout, "\n", common.InitialPasswordWarningMessage, "\n")
+	} else if !errors.Is(err, accounts.ErrNoInitialAdminPassword) {
+		return fmt.Errorf("could not check whether the admin password is the initial one: %w", err)
 	}
 	return nil
 }

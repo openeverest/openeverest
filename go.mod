@@ -26,7 +26,7 @@ require (
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/oapi-codegen/echo-middleware v1.2.1
 	github.com/oapi-codegen/runtime v1.10.1
-	github.com/openeverest/helm-charts/charts/everest v0.0.0-20261226185739-43f000e814ee
+	github.com/openeverest/helm-charts/charts/everest v0.0.0-20261227031604-d2273f5482f3
 	github.com/openeverest/openeverest/api/v2 v2.0.0-alpha.2.next
 	github.com/openeverest/openeverest/backupstorageclasses/v2 v2.0.0-alpha.2.next
 	github.com/openeverest/openeverest/client/v2 v2.0.0-alpha.2.next

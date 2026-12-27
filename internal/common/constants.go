@@ -82,6 +82,11 @@ const (
 	EverestAdminRole = EverestRBACRolePrefix + "admin"
 	// EverestAccountsFileName is the key used in everest-accounts secret.
 	EverestAccountsFileName = "users.yaml"
+	// InitialAdminPasswordSecretName is the name of the Secret that holds the
+	// initial password of the admin user, until it is changed.
+	InitialAdminPasswordSecretName = "openeverest-initial-admin-password"
+	// InitialAdminPasswordKey is the key of the password in that Secret.
+	InitialAdminPasswordKey = "password"
 
 	// EverestSettingsConfigMapName is the name of the Everest settings ConfigMap.
 	EverestSettingsConfigMapName = "everest-settings"
@@ -145,5 +150,6 @@ const (
 // regarding insecure admin password.
 const InitialPasswordWarningMessage = "Run the following command to get the initial admin password:\n\n" +
 	"\teverestctl accounts initial-admin-password\n\n" +
-	"NOTE: The initial password is stored in plain text. For security, change it immediately using the following command:\n\n" +
+	"NOTE: The initial password is stored in plain text in the Secret " + InitialAdminPasswordSecretName + " until it is changed." +
+	" For security, change it immediately using the following command, which deletes that Secret:\n\n" +
 	"\teverestctl accounts set-password --username admin"

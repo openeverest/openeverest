@@ -52,7 +52,7 @@ func Tests(t *testing.T, p Interface) {
 	require.NoError(t, err)
 
 	// Update password for user1.
-	err = p.SetPassword(ctx, "user1", "updated-password1", true)
+	err = p.SetPassword(ctx, "user1", "updated-password1")
 	require.NoError(t, err)
 	// Verify updated password.
 	err = p.Verify(ctx, "user1", "updated-password1")
