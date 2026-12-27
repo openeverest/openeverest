@@ -338,7 +338,7 @@ if everest_debug:
 
 local_resource(
     'backend-generate',
-    'make -C "{0}" gen'.format(backend_dir),
+    'make -C "{0}" generate'.format(backend_dir),
     deps=[
         '{0}/api'.format(backend_dir),
         '{0}/internal/server/handlers'.format(backend_dir),

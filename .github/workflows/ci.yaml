@@ -326,7 +326,7 @@ jobs:
 
       - name: Check that there are no source code changes
         run: |
-          make gen
+          make generate
           make mod-tidy
           # Stale go.sum removals are expected (Dependabot PRs); additions mean
           # the PR forgot to commit go.sum entries and must fail.
@@ -621,7 +621,7 @@ jobs:
   fe_checks:
     name: FE Checks
     needs: prepare
-    # Also on backend changes: `make gen` regenerates UI TypeScript from the
+    # Also on backend changes: `make generate` regenerates UI TypeScript from the
     # OpenAPI spec, and only these jobs compile it.
     if: needs.prepare.outputs.frontend == 'true' || needs.prepare.outputs.backend == 'true'
     timeout-minutes: 20

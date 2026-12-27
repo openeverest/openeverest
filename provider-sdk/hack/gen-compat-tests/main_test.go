@@ -29,7 +29,7 @@ import (
 )
 
 // TestFilesAreFresh fails when a committed file differs from what this
-// command writes: run `make gen` and commit the result.
+// command writes: run `make generate` and commit the result.
 func TestFilesAreFresh(t *testing.T) {
 	t.Parallel()
 
@@ -38,7 +38,7 @@ func TestFilesAreFresh(t *testing.T) {
 	for path, want := range files {
 		got, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
 		require.NoError(t, err)
-		assert.Equal(t, string(want), string(got), "%s is stale: run `make gen`", path)
+		assert.Equal(t, string(want), string(got), "%s is stale: run `make generate`", path)
 	}
 }
 

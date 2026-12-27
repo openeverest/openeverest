@@ -497,7 +497,7 @@ type TopologySpec struct {
 // storage.type has no rule here: the provider decides whether it may
 // change, and provider-runtime refuses a change by default.
 // The preset CRDs, which embed this type, have the transition rules
-// stripped by make gen: nothing reconciles from a preset.
+// stripped by make generate: nothing reconciles from a preset.
 
 // ComponentSpec is one component of an Instance. On an Instance, once
 // set, type, replicas and storage may not be removed, and

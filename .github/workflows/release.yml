@@ -151,7 +151,7 @@ jobs:
           cache: true
 
       # The record holds the fingerprints of the release's contract and the
-      # window and upgrade path chosen above; make gen-contract then publishes
+      # window and upgrade path chosen above; make generate-contract then publishes
       # them in api/contract/VERSION and on the CRDs the tag ships. A re-run of a
       # release keeps the record its first run wrote. Every v2 release gets a
       # record, so a release branch without the contract fails: one cut
@@ -192,7 +192,7 @@ jobs:
             args+=(-min "$MIN_CONTRACT_VERSION" -upgradable-from "$UPGRADABLE_FROM" -tag-repo .)
           fi
           go run ./hack/gen-contract release "${args[@]}"
-          make gen-contract
+          make generate-contract
 
       # Each Go module of this repository is tagged with the prefix of its
       # directory (api/vX.Y.Z), as versions.yaml lists them: the core set at
@@ -349,7 +349,7 @@ jobs:
       # Re-running it starts again from the current main, and updates the
       # same branch and pull request. That is the fix when another record
       # pull request merges first: the generated files of this one are then
-      # stale, so CI's make gen check fails and the merge queue drops it.
+      # stale, so CI's make generate check fails and the merge queue drops it.
       - name: Open a pull request recording the release on main
         env:
           # A pull request opened with GITHUB_TOKEN starts no workflow, so CI
@@ -379,7 +379,7 @@ jobs:
           # the record, so rebaseline adds main's, computed from the tag, which
           # is here. It changes nothing when the record holds them already.
           go run ./hack/gen-contract rebaseline -version "$VERSION"
-          make gen-contract
+          make generate-contract
           main_scheme=$(go run ./hack/gen-contract show scheme)
           if [[ -z $(git status --porcelain) ]]; then
             echo "::notice::main has the record of release $VERSION already."
@@ -398,12 +398,12 @@ jobs:
             -m "main works out its contract version from the latest release it has
           a record of. This adds the record $tag carries, with fingerprints
           under main's scheme ($main_scheme), and regenerates what
-          make gen-contract derives from it." \
+          make generate-contract derives from it." \
             -m "Opened by the Release workflow: $RUN_URL"
           git push --force origin "$PR_BRANCH"
 
           body=$(cat <<EOF
-          Records core release $VERSION in \`$record\`, as the tag $tag carries it, and regenerates what \`make gen-contract\` derives from it.
+          Records core release $VERSION in \`$record\`, as the tag $tag carries it, and regenerates what \`make generate-contract\` derives from it.
 
           $schemes
 

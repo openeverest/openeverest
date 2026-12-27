@@ -81,8 +81,8 @@ func TestAuthzDecidedForEveryOperation(t *testing.T) {
 	slices.Sort(undecided)
 	slices.Sort(stale)
 
-	assert.Empty(t, undecided, "operations with no entry in the requirements table: add x-everest-authz and run make gen")
-	assert.Empty(t, stale, "requirements table entries for operations the server does not serve: run make gen")
+	assert.Empty(t, undecided, "operations with no entry in the requirements table: add x-everest-authz and run make generate")
+	assert.Empty(t, stale, "requirements table entries for operations the server does not serve: run make generate")
 }
 
 // TestEveryRouteIsInTheRequirementsTable checks every route the server
@@ -138,7 +138,7 @@ func TestEveryRouteIsInTheRequirementsTable(t *testing.T) {
 	slices.Sort(missing)
 	missing = slices.Compact(missing)
 	assert.Empty(t, missing, "routes the server registers that are not in the requirements table: "+
-		"declare them in x-everest-authz-routes and run make gen")
+		"declare them in x-everest-authz-routes and run make generate")
 
 	// Every route of the table is registered.
 	registered := func(route rbac.Operation) bool {

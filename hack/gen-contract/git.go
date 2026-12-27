@@ -32,7 +32,7 @@ import (
 
 // The commands that read a release tag do it with git plumbing on the
 // objects of the tag alone, so they work in a clone that fetched only that
-// tag, at depth 1. None of them fetches: make gen never needs the network.
+// tag, at depth 1. None of them fetches: make generate never needs the network.
 
 // git runs git in the repository at root and returns its standard output.
 func git(root string, args ...string) ([]byte, error) {

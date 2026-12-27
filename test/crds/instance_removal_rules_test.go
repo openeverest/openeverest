@@ -529,7 +529,7 @@ func TestInstanceRemovalRulesSkipCreate(t *testing.T) {
 	}
 }
 
-// TestPresetsHaveNoTransitionRules checks that make gen strips the rules
+// TestPresetsHaveNoTransitionRules checks that make generate strips the rules
 // that read oldSelf from the preset CRDs, and that a preset, which nothing
 // reconciles from, takes every change an Instance refuses.
 func TestPresetsHaveNoTransitionRules(t *testing.T) {

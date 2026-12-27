@@ -17,8 +17,8 @@ init:     ## Install tests dependencies.
 	# Tests only use the page fixture on chromium; skip firefox/webkit/ffmpeg.
 	npx playwright install chromium-headless-shell
 
-.PHONY: gen-types
-gen-types: ## Generate TypeScript types from the OpenAPI spec (api/openapi/http-api.yaml).
+.PHONY: generate-types
+generate-types: ## Generate TypeScript types from the OpenAPI spec (api/openapi/http-api.yaml).
 	pnpm install
 	pnpm generate-types
 

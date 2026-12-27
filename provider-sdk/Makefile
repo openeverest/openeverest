@@ -17,8 +17,8 @@ build: ## Build the provider-sdk CLI binary.
 install: ## Install the provider-sdk CLI binary to $GOPATH/bin.
 	go install ./cmd/provider-sdk
 
-.PHONY: gen
-gen: ## Regenerate the committed copies of the chart templates generate writes, and their Helm test suites.
+.PHONY: generate
+generate: ## Regenerate the committed copies of the chart templates generate writes, and their Helm test suites.
 	go run ./hack/gen-compat-tests
 
 .PHONY: test
