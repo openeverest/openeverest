@@ -15,11 +15,14 @@
 package crds_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // TestBackupScheduleRetention checks the retention a schedule accepts, and
@@ -107,6 +110,43 @@ func TestRestoreRecoveryTarget(t *testing.T) {
 			obj := restoreObject(namespace)
 			set(map[string]any{"type": "PointInTime", "pointInTime": pointInTime}, "dataSource")(specOf(t, obj))
 			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+		})
+	}
+}
+
+// TestConnectionTLSMode checks the TLS modes a published connection
+// endpoint accepts.
+func TestConnectionTLSMode(t *testing.T) {
+	t.Parallel()
+
+	c, namespace := apiServerClient(t)
+	for name, tt := range map[string]struct {
+		mode   any
+		denied string
+	}{
+		"Required":  {mode: "Required"},
+		"Optional":  {mode: "Optional"},
+		"a bool":    {mode: true, denied: "status.monitoring.sources.connections[0].tls.mode: Invalid value"},
+		"lowercase": {mode: "required", denied: `status.monitoring.sources.connections[0].tls.mode: Unsupported value: "required"`},
+		"Disabled":  {mode: "Disabled", denied: `Unsupported value: "Disabled"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := sizedInstance(namespace)
+			require.NoError(t, c.Create(t.Context(), obj))
+
+			patch, err := json.Marshal(map[string]any{"status": map[string]any{"monitoring": map[string]any{"sources": map[string]any{
+				"connections": []any{map[string]any{
+					"component":   "engine",
+					"kind":        "mongodb",
+					"podSelector": map[string]any{"app": "db"},
+					"port":        27017,
+					"tls":         map[string]any{"mode": tt.mode},
+				}},
+			}}}})
+			require.NoError(t, err)
+			assertDenied(t, c.Status().Patch(t.Context(), obj, client.RawPatch(types.MergePatchType, patch)), tt.denied)
 		})
 	}
 }

@@ -4267,8 +4267,14 @@ export interface components {
                                     /** @description Name of the referenced Secret. */
                                     name: string;
                                 };
-                                /** @description Required means the endpoint rejects connections without TLS. */
-                                required?: boolean;
+                                /**
+                                 * @description Mode says whether the endpoint rejects connections without TLS
+                                 *     (Required) or also accepts them (Optional). Omitted means Optional.
+                                 *     More modes may be added, so a client treats one it does not know as
+                                 *     Required.
+                                 * @enum {string}
+                                 */
+                                mode?: "Required" | "Optional";
                             };
                         }[];
                         /**

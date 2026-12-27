@@ -2673,10 +2673,16 @@ spec:
                                   - name
                                   type: object
                                   x-kubernetes-map-type: atomic
-                                required:
-                                  description: Required means the endpoint rejects
-                                    connections without TLS.
-                                  type: boolean
+                                mode:
+                                  description: |-
+                                    Mode says whether the endpoint rejects connections without TLS
+                                    (Required) or also accepts them (Optional). Omitted means Optional.
+                                    More modes may be added, so a client treats one it does not know as
+                                    Required.
+                                  enum:
+                                  - Required
+                                  - Optional
+                                  type: string
                               type: object
                           required:
                           - component
