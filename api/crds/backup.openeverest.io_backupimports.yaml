@@ -173,12 +173,14 @@ spec:
                   CreatedCount is the number of Backup CRs created. Backups are deduped on
                   (storageRef, path), so the import does not create duplicates.
                 format: int32
+                minimum: 0
                 type: integer
               discoveredCount:
                 description: |-
                   DiscoveredCount is the number of restorable backups found in the
                   storage.
                 format: int32
+                minimum: 0
                 type: integer
               message:
                 description: Message is a human-readable message about the current

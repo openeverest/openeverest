@@ -42,10 +42,12 @@ type BackupImportStatus struct {
 	// DiscoveredCount is the number of restorable backups found in the
 	// storage.
 	// +optional
+	// +kubebuilder:validation:Minimum=0
 	DiscoveredCount int32 `json:"discoveredCount"`
 	// CreatedCount is the number of Backup CRs created. Backups are deduped on
 	// (storageRef, path), so the import does not create duplicates.
 	// +optional
+	// +kubebuilder:validation:Minimum=0
 	CreatedCount int32 `json:"createdCount"`
 	// ObservedGeneration is the .metadata.generation of the BackupImport the state
 	// and message were last computed for.
