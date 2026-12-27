@@ -30,7 +30,7 @@ import (
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 )
@@ -93,10 +93,7 @@ func (bl *ListRunner) listBackupClasses(ctx context.Context, c *client.ClientWit
 	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return nil, fmt.Errorf("unexpected response listing backup classes: %s", resp.Status())
 	}
-	if resp.JSON200.Items == nil {
-		return nil, nil
-	}
-	return *resp.JSON200.Items, nil
+	return resp.JSON200.Items, nil
 }
 
 func (bl *ListRunner) render(w io.Writer, backupClasses []client.BackupClass) {
@@ -122,10 +119,10 @@ func printBackupClassTable(w io.Writer, backupClasses []client.BackupClass) {
 }
 
 func backupClassName(bc *client.BackupClass) string {
-	if bc.Metadata == nil || bc.Metadata.Name == "" {
+	if bc.Name == "" {
 		return "-"
 	}
-	return bc.Metadata.Name
+	return bc.Name
 }
 
 func backupClassProvider(bc *client.BackupClass) string {
@@ -143,8 +140,8 @@ func backupClassExecutionMode(bc *client.BackupClass) string {
 }
 
 func backupClassAge(bc *client.BackupClass) string {
-	if bc.Metadata == nil || bc.Metadata.CreationTimestamp.IsZero() {
+	if bc.CreationTimestamp.IsZero() {
 		return "-"
 	}
-	return duration.ShortHumanDuration(time.Since(bc.Metadata.CreationTimestamp.Time))
+	return duration.ShortHumanDuration(time.Since(bc.CreationTimestamp.Time))
 }

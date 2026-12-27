@@ -28,10 +28,11 @@ import (
 
 	"github.com/rodaine/table"
 	"go.uber.org/zap"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/duration"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
@@ -140,10 +141,7 @@ func (sl *ListRunner) listBackupStorages(
 		}
 		return nil, fmt.Errorf("unexpected response listing backup storages in namespace %q: %s", namespace, resp.Status())
 	}
-	if resp.JSON200.Items == nil {
-		return nil, nil
-	}
-	return *resp.JSON200.Items, nil
+	return resp.JSON200.Items, nil
 }
 
 func (sl *ListRunner) render(w io.Writer, backupStorages []client.BackupStorage) {
@@ -172,17 +170,17 @@ func printBackupStorageTable(w io.Writer, backupStorages []client.BackupStorage)
 }
 
 func backupStorageName(bs *client.BackupStorage) string {
-	if bs.Metadata == nil || bs.Metadata.Name == "" {
+	if bs.Name == "" {
 		return "-"
 	}
-	return bs.Metadata.Name
+	return bs.Name
 }
 
 func backupStorageNamespace(bs *client.BackupStorage) string {
-	if bs.Metadata == nil || bs.Metadata.Namespace == "" {
+	if bs.Namespace == "" {
 		return "-"
 	}
-	return bs.Metadata.Namespace
+	return bs.Namespace
 }
 
 func dashIfEmpty(s string) string {
@@ -194,8 +192,11 @@ func dashIfEmpty(s string) string {
 
 func backupStorageBucket(bs *client.BackupStorage) string {
 	loc := bs.Spec.Location.ObjectStore
-	if loc.Prefix != nil && *loc.Prefix != "" {
-		return loc.Bucket + "/" + *loc.Prefix
+	if loc == nil {
+		return "-"
+	}
+	if loc.Prefix != "" {
+		return loc.Bucket + "/" + loc.Prefix
 	}
 	return dashIfEmpty(loc.Bucket)
 }
@@ -203,19 +204,17 @@ func backupStorageBucket(bs *client.BackupStorage) string {
 // backupStorageAccepted is the status of the Accepted condition, Unknown until
 // the controller has set it.
 func backupStorageAccepted(bs *client.BackupStorage) string {
-	if bs.Status != nil && bs.Status.Conditions != nil {
-		for _, cond := range *bs.Status.Conditions {
-			if cond.Type == backupv1alpha1.BackupStorageConditionAccepted {
-				return string(cond.Status)
-			}
+	for _, cond := range bs.Status.Conditions {
+		if cond.Type == backupv1alpha1.BackupStorageConditionAccepted {
+			return string(cond.Status)
 		}
 	}
-	return string(client.BackupStorageStatusConditionsStatusUnknown)
+	return string(metav1.ConditionUnknown)
 }
 
 func backupStorageAge(bs *client.BackupStorage) string {
-	if bs.Metadata == nil || bs.Metadata.CreationTimestamp.IsZero() {
+	if bs.CreationTimestamp.IsZero() {
 		return "-"
 	}
-	return duration.ShortHumanDuration(time.Since(bs.Metadata.CreationTimestamp.Time))
+	return duration.ShortHumanDuration(time.Since(bs.CreationTimestamp.Time))
 }

@@ -17,7 +17,7 @@
 // OpenAPI client responses.
 package clienterr
 
-import "github.com/openeverest/openeverest/v2/client"
+import "github.com/openeverest/openeverest/client/v2"
 
 // Message returns the first message found among the given candidates, or false
 // if none carry one. Callers pass the error fields their operation declares in

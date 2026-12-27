@@ -33,7 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/duration"
 
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
@@ -222,20 +222,20 @@ func age(t, now time.Time) string {
 }
 
 func instanceName(inst *client.Instance) string {
-	if inst.Metadata == nil || inst.Metadata.Name == "" {
+	if inst.Name == "" {
 		return "-"
 	}
-	return inst.Metadata.Name
+	return inst.Name
 }
 
 func printComponentTable(w io.Writer, inst *client.Instance) {
-	if inst.Status == nil || inst.Status.Components == nil || len(*inst.Status.Components) == 0 {
+	if len(inst.Status.Components) == 0 {
 		return
 	}
 	fmt.Fprintln(w, "\nComponents:")
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "  NAME\tREADY")
-	for _, comp := range *inst.Status.Components {
+	for _, comp := range inst.Status.Components {
 		fmt.Fprintf(tw, "  %s\t%s\n", comp.Name, instancestatus.CountReady(comp.ReadyReplicas, comp.Replicas, comp.DesiredReplicas))
 	}
 	tw.Flush() //nolint:errcheck,gosec
@@ -392,13 +392,13 @@ func printRunningTable(w io.Writer, title, column string, kind conditionKind, co
 }
 
 func printConditionTable(w io.Writer, inst *client.Instance) {
-	if inst.Status == nil || inst.Status.Conditions == nil || len(*inst.Status.Conditions) == 0 {
+	if len(inst.Status.Conditions) == 0 {
 		return
 	}
 	fmt.Fprintln(w, "\nConditions:")
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "  TYPE\tSTATUS\tREASON\tMESSAGE")
-	for _, cond := range *inst.Status.Conditions {
+	for _, cond := range inst.Status.Conditions {
 		writeRow(tw, cond.Message, cond.Type, string(cond.Status), cond.Reason)
 	}
 	tw.Flush() //nolint:errcheck,gosec

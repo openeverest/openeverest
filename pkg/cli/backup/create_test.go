@@ -28,7 +28,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 )
 
 func newConfigPath(t *testing.T, serverURL string) string {
@@ -92,13 +93,12 @@ func TestRun_HappyPath_GeneratesName(t *testing.T) {
 	}, newConfigPath(t, srv.URL))
 
 	require.NoError(t, err)
-	require.NotNil(t, gotBody.Metadata)
-	assert.Equal(t, "my-mongo-", gotBody.Metadata.GenerateName)
-	assert.Empty(t, gotBody.Metadata.Name)
+	assert.Equal(t, "my-mongo-", gotBody.GenerateName)
+	assert.Empty(t, gotBody.Name)
 	assert.Equal(t, "psmdb-backup", gotBody.Spec.ClassRef.Name)
 	require.NotNil(t, gotBody.Spec.StorageRef)
 	assert.Equal(t, "my-s3", gotBody.Spec.StorageRef.Name)
-	assert.Equal(t, client.BackupSpecOriginTypeInstance, gotBody.Spec.Origin.Type)
+	assert.Equal(t, backupv1alpha1.BackupOriginTypeInstance, gotBody.Spec.Origin.Type)
 	require.NotNil(t, gotBody.Spec.Origin.InstanceRef)
 	assert.Equal(t, "my-mongo", gotBody.Spec.Origin.InstanceRef.Name)
 }
@@ -129,10 +129,9 @@ func TestRun_ExplicitName(t *testing.T) {
 	}, newConfigPath(t, srv.URL))
 
 	require.NoError(t, err)
-	require.NotNil(t, gotBody.Metadata)
-	assert.Equal(t, "pre-upgrade", gotBody.Metadata.Name)
+	assert.Equal(t, "pre-upgrade", gotBody.Name)
 	require.NotNil(t, gotBody.Spec.DeletionPolicy)
-	assert.Equal(t, client.BackupSpecDeletionPolicy("Retain"), *gotBody.Spec.DeletionPolicy)
+	assert.Equal(t, backupv1alpha1.BackupDeletionPolicy("Retain"), gotBody.Spec.DeletionPolicy)
 }
 
 func TestRun_Conflict_ReturnsFriendlyError(t *testing.T) {
@@ -208,7 +207,7 @@ func TestRun_Wait_FailsOnFailedState(t *testing.T) {
 	mux.HandleFunc("/v1/clusters/main/namespaces/everest/backups/my-mongo-abcde", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		b := backupWithState(t, "my-mongo-abcde", "Failed")
-		b.Status.Message = new("engine returned a non-zero exit code")
+		b.Status.Message = "engine returned a non-zero exit code"
 		_ = json.NewEncoder(w).Encode(b)
 	})
 	srv := httptest.NewServer(mux)

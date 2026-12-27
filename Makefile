@@ -35,7 +35,7 @@ TOOL = GOWORK=off go tool -modfile=$(CURDIR)/hack/tools/go.mod
 # root first. A pattern such as ./... stops at the boundary of a nested
 # module, even in workspace mode, so every target that covers the Go code
 # runs once in each of them. TOOL_MODULES hold only development tools.
-MODULES ?= . api
+MODULES ?= . api client
 TOOL_MODULES = hack/tools
 # foreach_module runs the shell command $(1) in the directory of each module of
 # MODULES, with $$m set to that directory, and stops at the first failure.

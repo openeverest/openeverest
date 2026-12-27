@@ -83,7 +83,7 @@ func TestComponents_Fixtures(t *testing.T) {
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 			inst := instFromJSON(t, `{"status":{"components":[`+string(tc.Component)+`]}}`)
-			name := (*inst.Status.Components)[0].Name
+			name := inst.Status.Components[0].Name
 
 			assert.Equal(t, name+" "+tc.Want.Text+" ready", componentSummary(inst))
 		})

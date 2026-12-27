@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
 	"github.com/openeverest/openeverest/v2/pkg/instancestatus"
 )
@@ -65,7 +65,7 @@ func displayFixtureNamed(t *testing.T, name string) displayFixture {
 	t.Helper()
 	for _, fixture := range loadDisplayFixtures(t) {
 		if fixture.Name == name {
-			fixture.Instance.Metadata.Name = name
+			fixture.Instance.Name = name
 			return fixture
 		}
 	}

@@ -18,7 +18,8 @@ package restore
 import (
 	"context"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/pkg/cli/deletion"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
@@ -29,9 +30,9 @@ import (
 func restoreCondition(r *client.Restore) (wait.Outcome, string) {
 	state := restoreState(r)
 	switch state {
-	case client.RestoreStatusStateSucceeded:
+	case backupv1alpha1.RestoreStateSucceeded:
 		return wait.Succeeded, string(state)
-	case client.RestoreStatusStateFailed:
+	case backupv1alpha1.RestoreStateFailed:
 		return wait.Failed, restoreFailureMessage(r)
 	default:
 		display := string(state)
@@ -67,10 +68,10 @@ func fetchRestore(c *client.ClientWithResponses, cluster, namespace, name string
 }
 
 func restoreFailureMessage(r *client.Restore) string {
-	if r == nil || r.Status == nil || r.Status.Message == nil || *r.Status.Message == "" {
+	if r == nil || r.Status.Message == "" {
 		return "restore entered the Failed state"
 	}
-	return "restore entered the Failed state: " + *r.Status.Message
+	return "restore entered the Failed state: " + r.Status.Message
 }
 
 // newRestoreDeletePoll checks if the restore still exists. A 404 means it's

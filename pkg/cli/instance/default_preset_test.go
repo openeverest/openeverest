@@ -32,7 +32,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 )
 
 // clusterPresetJSON returns the ClusterInstancePreset the test servers serve
@@ -142,12 +142,9 @@ func serveClusterPresets(mux *http.ServeMux) {
 // its default preset; an empty name clears it.
 func withDefaultPresets(prov *client.Provider, defaults map[string]string) *client.Provider {
 	for topology, name := range defaults {
-		t := (*prov.Spec.Topologies)[topology]
-		t.DefaultPreset = nil
-		if name != "" {
-			t.DefaultPreset = new(name)
-		}
-		(*prov.Spec.Topologies)[topology] = t
+		t := prov.Spec.Topologies[topology]
+		t.DefaultPreset = name
+		prov.Spec.Topologies[topology] = t
 	}
 	return prov
 }

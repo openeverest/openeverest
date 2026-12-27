@@ -21,9 +21,7 @@ import (
 	"strings"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
 	"github.com/openeverest/openeverest/v2/pkg/cli/deletion"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
@@ -85,34 +83,12 @@ func statusInput(inst *client.Instance) instancestatus.Input {
 	if inst == nil {
 		return instancestatus.Input{}
 	}
-	in := instancestatus.Input{Meta: inst.Metadata}
-	if inst.Status == nil {
-		return in
+	return instancestatus.Input{
+		Meta:               &inst.ObjectMeta,
+		ObservedGeneration: inst.Status.ObservedGeneration,
+		Phase:              string(inst.Status.Phase),
+		Conditions:         inst.Status.Conditions,
 	}
-	if inst.Status.ObservedGeneration != nil {
-		in.ObservedGeneration = *inst.Status.ObservedGeneration
-	}
-	if inst.Status.Phase != nil {
-		in.Phase = string(*inst.Status.Phase)
-	}
-	if inst.Status.Conditions == nil {
-		return in
-	}
-	in.Conditions = make([]metav1.Condition, 0, len(*inst.Status.Conditions))
-	for _, c := range *inst.Status.Conditions {
-		cond := metav1.Condition{
-			Type:               c.Type,
-			Status:             metav1.ConditionStatus(c.Status),
-			Reason:             c.Reason,
-			Message:            c.Message,
-			LastTransitionTime: metav1.NewTime(c.LastTransitionTime),
-		}
-		if c.ObservedGeneration != nil {
-			cond.ObservedGeneration = *c.ObservedGeneration
-		}
-		in.Conditions = append(in.Conditions, cond)
-	}
-	return in
 }
 
 // newInstancePoll returns a PollFunc for the instance; a 404 is terminal
@@ -142,7 +118,7 @@ func fetchInstance(c *client.ClientWithResponses, cluster, namespace, name strin
 
 // failureMessage says why waiting for the Instance to become ready is over.
 func failureMessage(inst *client.Instance, shown instancestatus.Display) string {
-	if inst != nil && inst.Metadata != nil && inst.Metadata.DeletionTimestamp != nil {
+	if inst != nil && inst.DeletionTimestamp != nil {
 		return "instance is being deleted"
 	}
 	msg := "instance will not become ready without intervention: " + shown.Label
@@ -163,11 +139,11 @@ func progressMessage(inst *client.Instance, shown instancestatus.Display) string
 }
 
 func componentSummary(inst *client.Instance) string {
-	if inst == nil || inst.Status == nil || inst.Status.Components == nil {
+	if inst == nil || inst.Status.Components == nil {
 		return ""
 	}
-	parts := make([]string, 0, len(*inst.Status.Components))
-	for _, comp := range *inst.Status.Components {
+	parts := make([]string, 0, len(inst.Status.Components))
+	for _, comp := range inst.Status.Components {
 		ready := instancestatus.CountReady(comp.ReadyReplicas, comp.Replicas, comp.DesiredReplicas)
 		parts = append(parts, fmt.Sprintf("%s %s ready", comp.Name, ready))
 	}

@@ -30,7 +30,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clientmeta"
@@ -96,10 +97,7 @@ func (rl *ListRunner) listInstanceRestores(
 	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return nil, fmt.Errorf("unexpected response listing restores for instance %q in namespace %q: %s", instance, namespace, resp.Status())
 	}
-	if resp.JSON200.Items == nil {
-		return nil, nil
-	}
-	return *resp.JSON200.Items, nil
+	return resp.JSON200.Items, nil
 }
 
 func (rl *ListRunner) render(w io.Writer, restores []client.Restore) {
@@ -127,17 +125,17 @@ func printRestoreTable(w io.Writer, restores []client.Restore) {
 }
 
 func restoreName(r *client.Restore) string {
-	if r.Metadata == nil || r.Metadata.Name == "" {
+	if r.Name == "" {
 		return "-"
 	}
-	return r.Metadata.Name
+	return r.Name
 }
 
 func restoreNamespace(r *client.Restore) string {
-	if r.Metadata == nil || r.Metadata.Namespace == "" {
+	if r.Namespace == "" {
 		return "-"
 	}
-	return r.Metadata.Namespace
+	return r.Namespace
 }
 
 func restoreInstance(r *client.Restore) string {
@@ -156,11 +154,11 @@ func restoreBackup(r *client.Restore) string {
 	return r.Spec.DataSource.Backup.BackupRef.Name
 }
 
-func restoreState(r *client.Restore) client.RestoreStatusState {
-	if r.Status == nil || r.Status.State == nil || *r.Status.State == "" {
+func restoreState(r *client.Restore) backupv1alpha1.RestoreState {
+	if r.Status.State == "" {
 		return ""
 	}
-	return *r.Status.State
+	return r.Status.State
 }
 
 func restoreStateText(r *client.Restore) string {
@@ -182,14 +180,14 @@ func restoreAge(r *client.Restore) string {
 // sortRestoresByRecency orders restores newest-first by creation time, falling
 // back to name for stability when timestamps tie or are unavailable.
 func sortRestoresByRecency(restores []client.Restore) {
-	clientmeta.SortByRecency(restores, func(r *client.Restore) *metav1.ObjectMeta { return r.Metadata })
+	clientmeta.SortByRecency(restores, func(r *client.Restore) *metav1.ObjectMeta { return &r.ObjectMeta })
 }
 
 // restoreCreationTime returns the restore's creation time and whether it could
 // be determined. Restores without a timestamp sort last.
 func restoreCreationTime(r *client.Restore) (time.Time, bool) {
-	if r.Metadata == nil || r.Metadata.CreationTimestamp.IsZero() {
+	if r.CreationTimestamp.IsZero() {
 		return time.Time{}, false
 	}
-	return r.Metadata.CreationTimestamp.Time, true
+	return r.CreationTimestamp.Time, true
 }

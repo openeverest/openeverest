@@ -30,7 +30,7 @@ import (
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/util/duration"
 
-	"github.com/openeverest/openeverest/v2/client"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 )
@@ -93,10 +93,7 @@ func (pl *ListRunner) listProviders(ctx context.Context, c *client.ClientWithRes
 	if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return nil, fmt.Errorf("unexpected response listing providers: %s", resp.Status())
 	}
-	if resp.JSON200.Items == nil {
-		return nil, nil
-	}
-	return *resp.JSON200.Items, nil
+	return resp.JSON200.Items, nil
 }
 
 func (pl *ListRunner) render(w io.Writer, providers []client.Provider) {
@@ -120,15 +117,15 @@ func printProviderTable(w io.Writer, providers []client.Provider) {
 }
 
 func providerName(prov *client.Provider) string {
-	if prov.Metadata == nil || prov.Metadata.Name == "" {
+	if prov.Name == "" {
 		return "-"
 	}
-	return prov.Metadata.Name
+	return prov.Name
 }
 
 func providerAge(prov *client.Provider) string {
-	if prov.Metadata == nil || prov.Metadata.CreationTimestamp.IsZero() {
+	if prov.CreationTimestamp.IsZero() {
 		return "-"
 	}
-	return duration.ShortHumanDuration(time.Since(prov.Metadata.CreationTimestamp.Time))
+	return duration.ShortHumanDuration(time.Since(prov.CreationTimestamp.Time))
 }

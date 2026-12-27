@@ -26,7 +26,9 @@ import (
 	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	authcli "github.com/openeverest/openeverest/v2/pkg/cli/auth"
 	"github.com/openeverest/openeverest/v2/pkg/cli/clienterr"
@@ -79,24 +81,18 @@ func (cr *CreateRunner) Run(ctx context.Context, opts CreateOptions, cfgPath str
 	} else {
 		md.GenerateName = opts.Instance + "-"
 	}
-	backup := client.Backup{Metadata: &md}
-	backup.Spec.Origin.Type = client.BackupSpecOriginTypeInstance
-	backup.Spec.Origin.InstanceRef = &struct {
-		Name string `json:"name"`
-	}{Name: opts.Instance}
+	backup := client.Backup{ObjectMeta: md}
+	backup.Spec.Origin.Type = backupv1alpha1.BackupOriginTypeInstance
+	backup.Spec.Origin.InstanceRef = &commonv1alpha1.ObjectRef{Name: opts.Instance}
 	backup.Spec.ClassRef.Name = opts.Class
 	if opts.Storage != "" {
-		backup.Spec.StorageRef = &struct {
-			Name string `json:"name"`
-		}{Name: opts.Storage}
+		backup.Spec.StorageRef = commonv1alpha1.ObjectRef{Name: opts.Storage}
 	}
 	if opts.VolumeSnapshot {
-		volumeSnapshot := make(map[string]any)
-		backup.Spec.VolumeSnapshot = &volumeSnapshot
+		backup.Spec.VolumeSnapshot = &backupv1alpha1.BackupVolumeSnapshot{}
 	}
 	if opts.DeletionPolicy != "" {
-		policy := client.BackupSpecDeletionPolicy(opts.DeletionPolicy)
-		backup.Spec.DeletionPolicy = &policy
+		backup.Spec.DeletionPolicy = backupv1alpha1.BackupDeletionPolicy(opts.DeletionPolicy)
 	}
 
 	resp, err := c.CreateBackupWithResponse(ctx, opts.Cluster, opts.Namespace, nil, backup)

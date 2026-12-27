@@ -29,7 +29,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/openeverest/openeverest/v2/client"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/client/v2"
 	"github.com/openeverest/openeverest/v2/pkg/cli/confirm"
 	"github.com/openeverest/openeverest/v2/pkg/cli/wait"
 )
@@ -77,7 +78,7 @@ func newDeleteServer(t *testing.T, deleteHandler, getHandler http.HandlerFunc) *
 
 // backupFixture builds a Backup fixture via JSON instead of hand-spelling
 // the generated anonymous Status struct. Empty state/policy omits the field.
-func backupFixture(t *testing.T, name string, state client.BackupStatusState, policy string) *client.Backup {
+func backupFixture(t *testing.T, name string, state backupv1alpha1.BackupState, policy string) *client.Backup {
 	t.Helper()
 
 	spec := map[string]any{
@@ -112,7 +113,7 @@ func backupFixture(t *testing.T, name string, state client.BackupStatusState, po
 	return &b
 }
 
-func getHandlerWithStateAndPolicy(t *testing.T, state client.BackupStatusState, policy string) http.HandlerFunc {
+func getHandlerWithStateAndPolicy(t *testing.T, state backupv1alpha1.BackupState, policy string) http.HandlerFunc {
 	t.Helper()
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -136,7 +137,7 @@ func TestDelete_HappyPath_NoWait(t *testing.T) {
 
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -243,7 +244,7 @@ func TestDelete_IgnoreNotFound_AlreadyGone_SkipsConfirmationAndWait(t *testing.T
 func TestDelete_IgnoreNotFound_DeleteRaces404_ReportsNotDeleted(t *testing.T) {
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -266,7 +267,7 @@ func TestDelete_ServerError_ReturnsMessage(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]any{"message": "boom"})
-	}, getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete))
+	}, getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete))
 	defer srv.Close()
 
 	bd := NewDeleter(Config{}, zap.NewNop().Sugar())
@@ -282,7 +283,7 @@ func TestDelete_NonInteractiveWithoutYes_FailsFast(t *testing.T) {
 	srv := newDeleteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusNoContent)
-	}, getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete))
+	}, getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete))
 	defer srv.Close()
 
 	opts := DeleteOptions{
@@ -306,7 +307,7 @@ func TestDelete_NonInteractiveWithoutYes_RetainPolicy_FailsFast(t *testing.T) {
 	srv := newDeleteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusNoContent)
-	}, getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyRetain))
+	}, getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyRetain))
 	defer srv.Close()
 
 	opts := DeleteOptions{
@@ -328,7 +329,7 @@ func TestDelete_JSONMode_NonInteractiveWithoutYes_FailsFast(t *testing.T) {
 
 	srv := newDeleteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	}, getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete))
+	}, getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete))
 	defer srv.Close()
 
 	opts := DeleteOptions{
@@ -354,7 +355,7 @@ func TestDelete_VerboseAloneDoesNotForceNonInteractive(t *testing.T) {
 
 	srv := newDeleteServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	}, getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete))
+	}, getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete))
 	defer srv.Close()
 
 	opts := DeleteOptions{
@@ -381,7 +382,7 @@ func TestDelete_WaitUntilGone_Succeeds(t *testing.T) {
 			getCalls++
 			if getCalls == 1 {
 				// The pre-delete guard fetch: present and Succeeded, not in-flight.
-				getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete)(w, r)
+				getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete)(w, r)
 				return
 			}
 			// Every fetch after the delete: gone.
@@ -406,7 +407,7 @@ func TestDelete_WaitTimesOut(t *testing.T) {
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
 		// Backup stays present (artifact cleanup still running), so --wait times out.
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateSucceeded, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateSucceeded, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -494,7 +495,7 @@ func TestDelete_InFlight_ForceWithoutYes_StillRequiresConfirmation(t *testing.T)
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		},
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateRunning, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateRunning, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -521,7 +522,7 @@ func TestDelete_InFlight_Pending_RefusesWithoutForce(t *testing.T) {
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		},
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStatePending, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStatePending, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -541,7 +542,7 @@ func TestDelete_InFlight_Running_RefusesWithoutForce(t *testing.T) {
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		},
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateRunning, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateRunning, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -557,7 +558,7 @@ func TestDelete_InFlight_WithForce_Succeeds(t *testing.T) {
 
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateRunning, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateRunning, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -620,7 +621,7 @@ func TestDelete_ErrorState_RefusesWithoutForce(t *testing.T) {
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		},
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateError, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateError, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -636,7 +637,7 @@ func TestDelete_ErrorState_WithForce_Succeeds(t *testing.T) {
 
 	srv := newDeleteServer(t,
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		getHandlerWithStateAndPolicy(t, client.BackupStatusStateError, backupDeletionPolicyDelete),
+		getHandlerWithStateAndPolicy(t, backupv1alpha1.BackupStateError, backupDeletionPolicyDelete),
 	)
 	defer srv.Close()
 
@@ -685,13 +686,13 @@ func TestPolicyFromBackup(t *testing.T) {
 func TestInFlight(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, inFlight(client.BackupStatusStatePending, true))
-	assert.True(t, inFlight(client.BackupStatusStateRunning, true))
-	assert.True(t, inFlight(client.BackupStatusStateError, true), "BackupStateError's own doc comment says the controller may still retry it")
+	assert.True(t, inFlight(backupv1alpha1.BackupStatePending, true))
+	assert.True(t, inFlight(backupv1alpha1.BackupStateRunning, true))
+	assert.True(t, inFlight(backupv1alpha1.BackupStateError, true), "BackupStateError's own doc comment says the controller may still retry it")
 	assert.True(t, inFlight("", true), "read successfully but no status yet is the riskiest window, right after create")
-	assert.False(t, inFlight(client.BackupStatusStateSucceeded, true))
-	assert.False(t, inFlight(client.BackupStatusStateFailed, true), "Failed is genuinely terminal, unlike Error")
-	assert.False(t, inFlight(client.BackupStatusStateDeleting, true))
+	assert.False(t, inFlight(backupv1alpha1.BackupStateSucceeded, true))
+	assert.False(t, inFlight(backupv1alpha1.BackupStateFailed, true), "Failed is genuinely terminal, unlike Error")
+	assert.False(t, inFlight(backupv1alpha1.BackupStateDeleting, true))
 	assert.False(t, inFlight("", false), "a failed/ambiguous fetch must never block — best-effort guard, not an invariant")
 }
 
@@ -706,8 +707,8 @@ func TestBackupStateForGuard(t *testing.T) {
 	assert.Empty(t, state)
 	assert.True(t, ok, "fetched successfully, just no status yet")
 
-	state, ok = backupStateForGuard(backupFixture(t, "pre-upgrade", client.BackupStatusStateRunning, ""))
-	assert.Equal(t, client.BackupStatusStateRunning, state)
+	state, ok = backupStateForGuard(backupFixture(t, "pre-upgrade", backupv1alpha1.BackupStateRunning, ""))
+	assert.Equal(t, backupv1alpha1.BackupStateRunning, state)
 	assert.True(t, ok)
 }
 
