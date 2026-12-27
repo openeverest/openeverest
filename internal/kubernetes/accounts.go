@@ -20,13 +20,12 @@ package kubernetes
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
 	"time"
 
-	"golang.org/x/crypto/pbkdf2"
+	"go.uber.org/zap"
 	"gopkg.in/yaml.v2"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,6 +33,7 @@ import (
 	"k8s.io/client-go/util/retry"
 
 	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
@@ -41,19 +41,21 @@ const (
 	// We set this annotation on the secret to indicate which passwords are stored in plain text.
 	insecurePasswordAnnotation = "insecure-password/%s"
 	insecurePasswordValueTrue  = "true"
-
-	keyLength = 32
-	iter      = 4096
 )
+
+// errPasswordHashChanged stops a rehash when the stored hash is no longer
+// the one that was verified: the password changed meanwhile.
+var errPasswordHashChanged = errors.New("the password hash changed")
 
 type configMapsClient struct {
 	k KubernetesConnector
+	l *zap.SugaredLogger
 }
 
 // Accounts returns an implementation of the accounts interface that
 // manages everest accounts directly via ConfigMaps.
 func (k *Kubernetes) Accounts() accounts.Interface {
-	return &configMapsClient{k: k}
+	return &configMapsClient{k: k, l: k.l}
 }
 
 // NewInitialAccountsSecret returns the everest-accounts Secret for
@@ -103,15 +105,14 @@ func (a *configMapsClient) List(ctx context.Context) (map[string]*accounts.Accou
 }
 
 // Create a new user account.
-func (a *configMapsClient) Create(ctx context.Context, username, password string) error {
-	if password == "" {
+func (a *configMapsClient) Create(ctx context.Context, username, pw string) error {
+	if pw == "" {
 		return errors.New("password cannot be empty")
 	}
 
-	// Compute a hash for the password.
-	hash, err := a.computePasswordHash(ctx, password)
+	hash, err := password.Hash(pw)
 	if err != nil {
-		return errors.Join(err, errors.New("failed to compute hash"))
+		return fmt.Errorf("failed to compute hash: %w", err)
 	}
 
 	return a.insertOrUpdateAccount(ctx, username, true, func(existing *accounts.Account) (*accounts.Account, error) {
@@ -135,7 +136,7 @@ func (a *configMapsClient) SetPassword(ctx context.Context, username, newPasswor
 		}
 		existing.PasswordHash = newPassword
 		if secure {
-			pwHash, err := a.computePasswordHash(ctx, newPassword)
+			pwHash, err := password.Hash(newPassword)
 			if err != nil {
 				return nil, err
 			}
@@ -158,7 +159,11 @@ func (a *configMapsClient) Delete(ctx context.Context, username string) error {
 	})
 }
 
-func (a *configMapsClient) Verify(ctx context.Context, username, password string) error {
+// Verify checks pw against the stored password of username. A hash that
+// needs a rehash, a legacy one or one computed with weaker parameters,
+// is replaced by a hash with the current parameters once pw is known to
+// be right; a failure to store it is logged, and Verify still succeeds.
+func (a *configMapsClient) Verify(ctx context.Context, username, pw string) error {
 	secret, err := a.k.GetSecret(ctx, types.NamespacedName{Namespace: a.k.Namespace(), Name: common.EverestAccountsSecretName})
 	if err != nil {
 		return err
@@ -173,26 +178,27 @@ func (a *configMapsClient) Verify(ctx context.Context, username, password string
 		return accounts.ErrAccountNotFound
 	}
 
-	// helper to check if a password should be compared as a hash.
-	shouldCompareAsHash := func() bool {
-		annotations := secret.GetAnnotations()
-		_, found := annotations[fmt.Sprintf(insecurePasswordAnnotation, username)]
-		return !found
-	}
-
-	actual := user.PasswordHash
-	provided := password
-
-	if shouldCompareAsHash() {
-		computedHash, err := a.computePasswordHash(ctx, password)
-		if err != nil {
-			return err
+	// A password marked insecure is stored in plain text.
+	if _, insecure := secret.GetAnnotations()[fmt.Sprintf(insecurePasswordAnnotation, username)]; insecure {
+		if subtle.ConstantTimeCompare([]byte(user.PasswordHash), []byte(pw)) == 0 {
+			return accounts.ErrIncorrectPassword
 		}
-		provided = computedHash
+		return nil
 	}
 
-	if subtle.ConstantTimeCompare([]byte(actual), []byte(provided)) == 0 {
+	encoded, err := a.phcHash(ctx, user.PasswordHash)
+	if err != nil {
+		return err
+	}
+	ok, needsRehash, err := password.Verify(encoded, pw)
+	if err != nil {
+		return fmt.Errorf("verify the password of %s: %w", username, err)
+	}
+	if !ok {
 		return accounts.ErrIncorrectPassword
+	}
+	if needsRehash {
+		a.rehash(ctx, username, user.PasswordHash, pw)
 	}
 	return nil
 }
@@ -208,13 +214,40 @@ func (a *configMapsClient) IsSecure(ctx context.Context, username string) (bool,
 	return !found || isSecure != insecurePasswordValueTrue, nil
 }
 
-func (a *configMapsClient) computePasswordHash(ctx context.Context, password string) (string, error) {
-	salt, err := a.salt(ctx)
-	if err != nil {
-		return "", errors.Join(err, errors.New("failed to get salt"))
+// phcHash returns the PHC string of stored, a stored password hash. A
+// legacy hash, salted with the UID of the namespace, is encoded with that
+// salt.
+func (a *configMapsClient) phcHash(ctx context.Context, stored string) (string, error) {
+	if password.IsPHC(stored) {
+		return stored, nil
 	}
-	hash := pbkdf2.Key([]byte(password), salt, iter, keyLength, sha256.New)
-	return string(hash), nil
+	salt, err := a.legacySalt(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to get the salt of a legacy password hash: %w", err)
+	}
+	return password.EncodeLegacy([]byte(stored), salt), nil
+}
+
+// rehash stores a hash of pw with the current parameters for username,
+// unless the stored hash is no longer stored, the one pw was verified
+// against: the password changed meanwhile, and the change wins.
+func (a *configMapsClient) rehash(ctx context.Context, username, stored, pw string) {
+	hash, err := password.Hash(pw)
+	if err == nil {
+		err = a.updateAccounts(ctx, func(_ *corev1.Secret, users map[string]*accounts.Account) error {
+			user, found := users[username]
+			if !found || user.PasswordHash != stored {
+				return errPasswordHashChanged
+			}
+			// The password stays the same, so PasswordMtime does too: a
+			// newer one would end the user's sessions.
+			user.PasswordHash = hash
+			return nil
+		})
+	}
+	if err != nil && !errors.Is(err, errPasswordHashChanged) {
+		a.l.Errorw("failed to store the rehashed password", "user", username, "error", err)
+	}
 }
 
 func (a *configMapsClient) listAllAccounts(ctx context.Context) (map[string]*accounts.Account, error) {
@@ -292,7 +325,9 @@ func (a *configMapsClient) insertOrUpdateAccount(
 	})
 }
 
-func (a *configMapsClient) salt(ctx context.Context) ([]byte, error) {
+// legacySalt returns the salt of a legacy password hash: the UID of the
+// namespace OpenEverest runs in.
+func (a *configMapsClient) legacySalt(ctx context.Context) ([]byte, error) {
 	ns, err := a.k.GetNamespace(ctx, types.NamespacedName{Name: a.k.Namespace()})
 	if err != nil {
 		return nil, err

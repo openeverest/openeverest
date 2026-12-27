@@ -18,11 +18,18 @@ package kubernetes
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+	"gopkg.in/yaml.v2"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,6 +39,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	"github.com/openeverest/openeverest/v2/internal/common"
 )
 
@@ -239,4 +247,149 @@ func TestAccounts_Errors(t *testing.T) {
 
 	err = k.Accounts().SetPassword(context.Background(), "missing", "password", true)
 	require.ErrorIs(t, err, accounts.ErrAccountNotFound)
+}
+
+// usersOf returns the accounts the accounts Secret of c holds.
+func usersOf(t *testing.T, c ctrlclient.Client) map[string]*accounts.Account {
+	t.Helper()
+	sec := &corev1.Secret{}
+	require.NoError(t, c.Get(context.Background(), types.NamespacedName{Namespace: testNamespace, Name: common.EverestAccountsSecretName}, sec))
+	users := make(map[string]*accounts.Account)
+	require.NoError(t, yaml.Unmarshal(sec.Data[common.EverestAccountsFileName], users))
+	return users
+}
+
+// legacyAccountsObjects returns a namespace and an accounts Secret whose
+// user alice has a legacy hash of "alice-password", salted with the UID
+// of the namespace.
+func legacyAccountsObjects(t *testing.T) []ctrlclient.Object {
+	t.Helper()
+	const uid = "8d6f1c2e-0000-4000-8000-000000000001"
+	key, err := pbkdf2.Key(sha256.New, "alice-password", []byte(uid), password.LegacyIterations, password.KeyLength)
+	require.NoError(t, err)
+	data, err := yaml.Marshal(map[string]*accounts.Account{
+		"alice": { //nolint:gosec // a test hash.
+			Enabled:       true,
+			Capabilities:  []accounts.AccountCapability{accounts.AccountCapabilityLogin},
+			PasswordMtime: "2026-01-02T03:04:05Z",
+			PasswordHash:  string(key),
+		},
+	})
+	require.NoError(t, err)
+	return []ctrlclient.Object{
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace, UID: uid}},
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: common.EverestAccountsSecretName, Namespace: testNamespace, ResourceVersion: "1"},
+			Data:       map[string][]byte{common.EverestAccountsFileName: data},
+		},
+	}
+}
+
+func TestAccounts_PHCHashes(t *testing.T) {
+	t.Parallel()
+	c := fakeclient.NewClientBuilder().WithScheme(CreateScheme()).WithObjects(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace, UID: "ns-uid"}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: common.EverestAccountsSecretName, Namespace: testNamespace}},
+	).Build()
+	a := NewEmpty(zap.NewNop().Sugar(), testNamespace).WithKubernetesClient(c).Accounts()
+	ctx := context.Background()
+
+	require.NoError(t, a.Create(ctx, "bob", "bob-password"))
+	require.NoError(t, a.Create(ctx, "carol", "bob-password"))
+	require.NoError(t, a.SetPassword(ctx, "carol", "carol-password", true))
+	users := usersOf(t, c)
+	for _, name := range []string{"bob", "carol"} {
+		assert.True(t, strings.HasPrefix(users[name].PasswordHash, "$pbkdf2-sha256$i=600000$"), "%s: %q", name, users[name].PasswordHash)
+	}
+	assert.NotEqual(t, strings.Split(users["bob"].PasswordHash, "$")[3], strings.Split(users["carol"].PasswordHash, "$")[3],
+		"every user has its own salt")
+
+	require.NoError(t, a.Verify(ctx, "carol", "carol-password"))
+	require.ErrorIs(t, a.Verify(ctx, "carol", "bob-password"), accounts.ErrIncorrectPassword)
+	assert.Equal(t, users, usersOf(t, c), "a current hash is not rehashed")
+}
+
+func TestAccounts_LegacyHashRehashedAtLogin(t *testing.T) {
+	t.Parallel()
+	c := fakeclient.NewClientBuilder().WithScheme(CreateScheme()).WithObjects(legacyAccountsObjects(t)...).Build()
+	a := NewEmpty(zap.NewNop().Sugar(), testNamespace).WithKubernetesClient(c).Accounts()
+	ctx := context.Background()
+	legacy := usersOf(t, c)["alice"]
+
+	require.ErrorIs(t, a.Verify(ctx, "alice", "wrong"), accounts.ErrIncorrectPassword)
+	assert.Equal(t, legacy, usersOf(t, c)["alice"], "a failed login rehashes nothing")
+
+	require.NoError(t, a.Verify(ctx, "alice", "alice-password"))
+	alice := usersOf(t, c)["alice"]
+	assert.True(t, strings.HasPrefix(alice.PasswordHash, "$pbkdf2-sha256$i=600000$"), alice.PasswordHash)
+	assert.Equal(t, legacy.PasswordMtime, alice.PasswordMtime, "a rehash keeps the user's sessions")
+
+	require.NoError(t, a.Verify(ctx, "alice", "alice-password"), "the new hash verifies")
+	assert.Equal(t, alice, usersOf(t, c)["alice"], "and is not rehashed again")
+}
+
+// failingUpdateClient fails every Update.
+type failingUpdateClient struct {
+	ctrlclient.Client
+}
+
+func (c *failingUpdateClient) Update(context.Context, ctrlclient.Object, ...ctrlclient.UpdateOption) error {
+	return errors.New("update refused")
+}
+
+func TestAccounts_Rehash(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// wrap wraps the fake client of the test.
+		wrap func(ctrlclient.Client) ctrlclient.Client
+		// wantHash checks alice's stored hash after the login.
+		wantHash func(t *testing.T, legacy, stored string)
+		wantLogs int
+	}{
+		{
+			name: "a failure to store the hash is logged",
+			wrap: func(c ctrlclient.Client) ctrlclient.Client { return &failingUpdateClient{Client: c} },
+			wantHash: func(t *testing.T, legacy, stored string) {
+				t.Helper()
+				assert.Equal(t, legacy, stored)
+			},
+			wantLogs: 1,
+		},
+		{
+			name: "a password changed meanwhile wins",
+			wrap: func(c ctrlclient.Client) ctrlclient.Client {
+				return &conflictClient{Client: c, mutate: func(sec *corev1.Secret) {
+					sec.Data[common.EverestAccountsFileName] = []byte("alice:\n  enabled: true\n  passwordHash: changed\n")
+				}}
+			},
+			wantHash: func(t *testing.T, _, stored string) {
+				t.Helper()
+				assert.Equal(t, "changed", stored)
+			},
+		},
+		{
+			name: "a conflict is retried",
+			wrap: func(c ctrlclient.Client) ctrlclient.Client {
+				return &conflictClient{Client: c, mutate: func(*corev1.Secret) {}}
+			},
+			wantHash: func(t *testing.T, _, stored string) {
+				t.Helper()
+				assert.True(t, strings.HasPrefix(stored, "$pbkdf2-sha256$i=600000$"), stored)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := fakeclient.NewClientBuilder().WithScheme(CreateScheme()).WithObjects(legacyAccountsObjects(t)...).Build()
+			core, logs := observer.New(zap.ErrorLevel)
+			legacy := usersOf(t, c)["alice"].PasswordHash
+			a := NewEmpty(zap.New(core).Sugar(), testNamespace).WithKubernetesClient(tt.wrap(c)).Accounts()
+
+			require.NoError(t, a.Verify(context.Background(), "alice", "alice-password"), "the login succeeds")
+			tt.wantHash(t, legacy, usersOf(t, c)["alice"].PasswordHash)
+			assert.Equal(t, tt.wantLogs, logs.Len())
+		})
+	}
 }
