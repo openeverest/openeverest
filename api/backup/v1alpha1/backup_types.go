@@ -15,6 +15,7 @@
 package v1alpha1
 
 import (
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -210,10 +211,11 @@ type BackupStatus struct {
 	// started. Recorded for observability.
 	// +optional
 	ExecutionMode BackupExecutionMode `json:"executionMode,omitempty"`
-	// Size is the size of the backup data as reported by the engine.
-	// Empty for external backups.
+	// Size is the size of the backup data as reported by the engine, as a
+	// quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+	// when the engine does not report one.
 	// +optional
-	Size *string `json:"size,omitempty"`
+	Size *resource.Quantity `json:"size,omitempty"`
 	// Path is the directory in the BackupStorage's bucket the source
 	// Instance writes its backups to, recorded when the backup starts so
 	// restores resolve after the Instance is gone. Empty for external

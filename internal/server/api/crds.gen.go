@@ -1781,9 +1781,10 @@ type Backup struct {
 		// backups, whose path is spec.origin.external.path.
 		Path *string `json:"path,omitempty"`
 
-		// Size Size is the size of the backup data as reported by the engine.
-		// Empty for external backups.
-		Size *string `json:"size,omitempty"`
+		// Size Size is the size of the backup data as reported by the engine, as a
+		// quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+		// when the engine does not report one.
+		Size *Backup_Status_Size `json:"size,omitempty"`
 
 		// SourceMetadata SourceMetadata is the source Instance metadata recorded with the backup.
 		// For external backups this mirrors spec.origin.external.sourceMetadata;
@@ -1840,6 +1841,19 @@ type BackupStatusConditionsStatus string
 // BackupStatusExecutionMode ExecutionMode is the resolved execution mode at the time the Backup
 // started. Recorded for observability.
 type BackupStatusExecutionMode string
+
+// BackupStatusSize0 defines model for Backup.Status.Size.0.
+type BackupStatusSize0 = int
+
+// BackupStatusSize1 defines model for Backup.Status.Size.1.
+type BackupStatusSize1 = string
+
+// Backup_Status_Size Size is the size of the backup data as reported by the engine, as a
+// quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+// when the engine does not report one.
+type Backup_Status_Size struct {
+	union json.RawMessage
+}
 
 // BackupStatusState State is the current state of the backup.
 // For external backups, the state is Succeeded if the backup has valid
@@ -8573,6 +8587,96 @@ func (a InstanceConnectionDetails) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return runtime.JSONMarshal(object)
+}
+
+// AsBackupStatusSize0 returns the union data inside the Backup_Status_Size as a BackupStatusSize0
+func (t Backup_Status_Size) AsBackupStatusSize0() (BackupStatusSize0, error) {
+	var body BackupStatusSize0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBackupStatusSize0 overwrites any union data inside the Backup_Status_Size as the provided BackupStatusSize0
+func (t *Backup_Status_Size) FromBackupStatusSize0(v BackupStatusSize0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBackupStatusSize0 performs a merge with any union data inside the Backup_Status_Size, using the provided BackupStatusSize0
+func (t *Backup_Status_Size) MergeBackupStatusSize0(v BackupStatusSize0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBackupStatusSize1 returns the union data inside the Backup_Status_Size as a BackupStatusSize1
+func (t Backup_Status_Size) AsBackupStatusSize1() (BackupStatusSize1, error) {
+	var body BackupStatusSize1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBackupStatusSize1 overwrites any union data inside the Backup_Status_Size as the provided BackupStatusSize1
+func (t *Backup_Status_Size) FromBackupStatusSize1(v BackupStatusSize1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBackupStatusSize1 performs a merge with any union data inside the Backup_Status_Size, using the provided BackupStatusSize1
+func (t *Backup_Status_Size) MergeBackupStatusSize1(v BackupStatusSize1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// Text that is exactly a JSON integer, with nothing around it, is taken as one; anything else is a string.
+func (t *Backup_Status_Size) UnmarshalText(text []byte) error {
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+	if len(bytes.TrimSpace(text)) == len(text) && json.Valid(text) && decoder.Decode(&value) == nil {
+		if number, ok := value.(json.Number); ok {
+			if _, err := number.Int64(); err == nil {
+				t.union = json.RawMessage(number.String())
+				return nil
+			}
+		}
+	}
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *Backup_Status_Size) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t Backup_Status_Size) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Backup_Status_Size) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
 }
 
 // AsClusterInstancePresetSpecComponentsResourcesLimits0 returns the union data inside the ClusterInstancePreset_Spec_Components_Resources_Limits_AdditionalProperties as a ClusterInstancePresetSpecComponentsResourcesLimits0

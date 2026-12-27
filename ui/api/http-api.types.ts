@@ -7814,10 +7814,11 @@ export interface components {
                  */
                 path?: string;
                 /**
-                 * @description Size is the size of the backup data as reported by the engine.
-                 *     Empty for external backups.
+                 * @description Size is the size of the backup data as reported by the engine, as a
+                 *     quantity of bytes (e.g. "1536Mi"). Empty for external backups and
+                 *     when the engine does not report one.
                  */
-                size?: string;
+                size?: number | string;
                 /**
                  * @description SourceMetadata is the source Instance metadata recorded with the backup.
                  *     For external backups this mirrors spec.origin.external.sourceMetadata;

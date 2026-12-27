@@ -15,6 +15,7 @@
 package crds_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -103,6 +104,34 @@ func TestBackupDeletionPolicyMergePatch(t *testing.T) {
 			require.NoError(t, c.Create(t.Context(), obj))
 
 			assertDenied(t, c.Patch(t.Context(), obj, client.RawPatch(types.MergePatchType, []byte(tt.patch))), tt.denied)
+		})
+	}
+}
+
+// TestBackupSizeIsAQuantity checks that status.size takes a quantity of
+// bytes and nothing else.
+func TestBackupSizeIsAQuantity(t *testing.T) {
+	t.Parallel()
+
+	c, namespace := apiServerClient(t)
+	for name, tt := range map[string]struct {
+		size   any
+		denied string
+	}{
+		"a binary quantity":  {size: "1536Mi"},
+		"a decimal quantity": {size: "2G"},
+		"bytes":              {size: 1048576},
+		"free text":          {size: "1.5 GB", denied: `status.size: Invalid value: "1.5 GB": size in body should match`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := backupObject(namespace)
+			require.NoError(t, c.Create(t.Context(), obj))
+
+			patch, err := json.Marshal(map[string]any{"status": map[string]any{"size": tt.size}})
+			require.NoError(t, err)
+			assertDenied(t, c.Status().Patch(t.Context(), obj, client.RawPatch(types.MergePatchType, patch)), tt.denied)
 		})
 	}
 }

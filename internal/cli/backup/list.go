@@ -172,10 +172,10 @@ func backupStateText(b *client.Backup) string {
 }
 
 func backupSize(b *client.Backup) string {
-	if b.Status.Size == nil || *b.Status.Size == "" {
+	if b.Status.Size == nil || b.Status.Size.IsZero() {
 		return "-"
 	}
-	return *b.Status.Size
+	return b.Status.Size.String()
 }
 
 func backupAge(b *client.Backup) string {
