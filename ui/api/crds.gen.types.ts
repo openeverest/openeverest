@@ -6889,7 +6889,7 @@ export interface components {
                              *     an Instance still uses this engine version is a blocking error.
                              */
                             removedInVersion?: string;
-                            version?: string;
+                            version: string;
                         }[];
                     };
                 };
@@ -7164,7 +7164,8 @@ export interface components {
                  * @description Versions defines curated version bundles — named sets of component
                  *     versions that are known to be mutually compatible. Users reference
                  *     a bundle via Instance.Spec.Version. If the user does not set a version,
-                 *     the bundle named by DefaultVersion is used automatically.
+                 *     the bundle named by DefaultVersion is used automatically. Bundle
+                 *     names are unique.
                  */
                 versions?: {
                     /**

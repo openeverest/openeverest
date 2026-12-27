@@ -7884,7 +7884,7 @@ type Provider struct {
 				// version is dropped. Upgrading the provider to >= this version while
 				// an Instance still uses this engine version is a blocking error.
 				RemovedInVersion *string `json:"removedInVersion,omitempty"`
-				Version          *string `json:"version,omitempty"`
+				Version          string  `json:"version"`
 			} `json:"versions,omitempty"`
 		} `json:"componentTypes,omitempty"`
 		Components *map[string]struct {
@@ -8091,7 +8091,8 @@ type Provider struct {
 		// Versions Versions defines curated version bundles — named sets of component
 		// versions that are known to be mutually compatible. Users reference
 		// a bundle via Instance.Spec.Version. If the user does not set a version,
-		// the bundle named by DefaultVersion is used automatically.
+		// the bundle named by DefaultVersion is used automatically. Bundle
+		// names are unique.
 		Versions *[]struct {
 			// Components Components maps component names to their version strings for this bundle.
 			// Keys must match component names defined in ProviderSpec.Components.
