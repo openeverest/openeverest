@@ -693,9 +693,9 @@ func exposeOf(svc *corev1alpha1.Service) map[string]any {
 	if svc == nil {
 		return nil
 	}
-	expose := map[string]any{"type": string(svc.ServiceType), "annotations": svc.Annotations}
-	if svc.LoadBalancerService != nil {
-		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges())
+	expose := map[string]any{"type": string(svc.Type), "annotations": svc.Annotations}
+	if len(svc.LoadBalancerSourceRanges) > 0 {
+		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerSourceRanges.NormalizedSourceRanges())
 	}
 	return expose
 }
@@ -707,10 +707,10 @@ func mongoExpose(svc *corev1alpha1.Service) map[string]any {
 	if svc == nil {
 		return expose
 	}
-	expose["type"] = string(svc.ServiceType)
+	expose["type"] = string(svc.Type)
 	expose["annotations"] = svc.Annotations
-	if svc.ServiceType == corev1.ServiceTypeLoadBalancer && svc.LoadBalancerService != nil {
-		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges())
+	if svc.Type == corev1.ServiceTypeLoadBalancer && len(svc.LoadBalancerSourceRanges) > 0 {
+		expose["loadBalancerSourceRanges"] = []string(svc.LoadBalancerSourceRanges.NormalizedSourceRanges())
 	}
 	return expose
 }

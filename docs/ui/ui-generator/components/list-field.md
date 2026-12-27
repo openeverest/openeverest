@@ -27,7 +27,7 @@ instead of a key and a value.
 
 - `uiType`: `"list"` (**Required**)
 - `path`: Where the list is written, e.g.
-  `spec.components.proxy.service.loadBalancerService.sourceRanges`. One path only (**Required**)
+  `spec.components.proxy.service.loadBalancerSourceRanges`. One path only (**Required**)
 - `itemTemplate`: One entry (**Required**): `text`, `number`, or a static single `select`. See [The Item](#the-item).
 - `fieldParams`: Configuration object with the following properties:
   - `label`: Display label, shown above the rows
@@ -150,14 +150,14 @@ A rule reads the list at its `path` as the array it writes. Numbers remain numbe
 ```yaml
 sourceRanges:
   uiType: list
-  path: spec.components.proxy.service.loadBalancerService.sourceRanges
+  path: spec.components.proxy.service.loadBalancerSourceRanges
   fieldParams:
     label: Allowed source ranges
   validation:
     celExpressions:
       - celExpr: >-
-          !has(spec.components.proxy.service.loadBalancerService.sourceRanges) ||
-          !('0.0.0.0/0' in spec.components.proxy.service.loadBalancerService.sourceRanges)
+          !has(spec.components.proxy.service.loadBalancerSourceRanges) ||
+          !('0.0.0.0/0' in spec.components.proxy.service.loadBalancerSourceRanges)
         message: 0.0.0.0/0 opens the service to everyone
   itemTemplate:
     uiType: text
@@ -221,7 +221,7 @@ add entries, and change or remove one until it is saved.
 ```yaml
 sourceRanges:
   uiType: list
-  path: spec.components.proxy.service.loadBalancerService.sourceRanges
+  path: spec.components.proxy.service.loadBalancerSourceRanges
   fieldParams:
     label: Allowed source ranges
     modes:
@@ -247,7 +247,7 @@ and rejects duplicate strings; it does not try to validate IP syntax with a rege
 ```yaml
 sourceRanges:
   uiType: list
-  path: spec.components.proxy.service.loadBalancerService.sourceRanges
+  path: spec.components.proxy.service.loadBalancerSourceRanges
   fieldParams:
     label: Allowed source ranges
     addButtonLabel: Add range

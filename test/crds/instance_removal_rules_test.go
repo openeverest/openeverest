@@ -579,7 +579,7 @@ func sizedSpec() map[string]any {
 					"nodeSelector": map[string]any{"disk": "ssd", "zone": "a"},
 					"tolerations":  []any{map[string]any{"key": "dedicated", "operator": "Exists"}},
 				},
-				"service": map[string]any{"serviceType": "ClusterIP"},
+				"service": map[string]any{"type": "ClusterIP"},
 			},
 			"proxy": map[string]any{
 				"type":     "proxysql",

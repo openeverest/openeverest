@@ -229,7 +229,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 	if t == "" {
 		return nil, nil //nolint:nilnil // no Service type: the provider's default
 	}
-	svc := &corev1alpha1.Service{ServiceType: corev1.ServiceType(t)}
+	svc := &corev1alpha1.Service{Type: corev1.ServiceType(t)}
 	for _, key := range []string{"annotations", "serviceAnnotations"} {
 		annotations, err := stringMap(expose, key)
 		if err != nil {
@@ -245,7 +245,7 @@ func serviceOf(expose map[string]any) (*corev1alpha1.Service, error) {
 		return nil, err
 	}
 	if len(ranges) > 0 {
-		svc.LoadBalancerService = &corev1alpha1.LoadBalancerService{SourceRanges: ranges}
+		svc.LoadBalancerSourceRanges = ranges
 	}
 	return svc, nil
 }

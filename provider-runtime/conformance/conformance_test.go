@@ -139,7 +139,7 @@ func TestResolveLeaf(t *testing.T) {
 		"string map on the instance":      {"spec.components.engine.service.annotations", leafStringMap},
 		"string map in a declared schema": {"spec.components.engine.parameters.labels", leafStringMap},
 		"string list on the instance": {
-			"spec.components.engine.service.loadBalancerService.sourceRanges", leafStringList,
+			"spec.components.engine.service.loadBalancerSourceRanges", leafStringList,
 		},
 		"string list in a declared schema":  {"spec.components.engine.parameters.args", leafStringList},
 		"integer list in a declared schema": {"spec.components.engine.parameters.ports", leafIntegerList},
@@ -385,8 +385,8 @@ func (p *sourceRangesProvider) Status(*controller.Context) (controller.Status, e
 func (p *sourceRangesProvider) Sync(c *controller.Context) error {
 	data := make(map[string]string)
 	service := c.Instance().Spec.Components["engine"].Service
-	if p.readsSourceRanges && service != nil && service.LoadBalancerService != nil {
-		data["sourceRanges"] = strings.Join(service.LoadBalancerService.SourceRanges, ",")
+	if p.readsSourceRanges && service != nil && len(service.LoadBalancerSourceRanges) > 0 {
+		data["sourceRanges"] = strings.Join(service.LoadBalancerSourceRanges, ",")
 	}
 	return c.Apply(&corev1.ConfigMap{ObjectMeta: c.ObjectMeta("probe"), Data: data})
 }
@@ -410,7 +410,7 @@ func TestProbePathSetsAStringListWhole(t *testing.T) {
 
 			got := probePath(
 				Config{Provider: &sourceRangesProvider{readsSourceRanges: tt.reads}},
-				testSpec(), "simple", "spec.components.engine.service.loadBalancerService.sourceRanges",
+				testSpec(), "simple", "spec.components.engine.service.loadBalancerSourceRanges",
 			)
 			assert.Equal(t, tt.want, got.outcome, got.detail)
 		})
