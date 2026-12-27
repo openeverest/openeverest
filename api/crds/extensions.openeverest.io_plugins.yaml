@@ -185,8 +185,15 @@ spec:
                   externalUrl:
                     description: |-
                       ExternalURL is the HTTPS base URL of an externally hosted backend
-                      (e.g. "https://sql-explorer.example.com"). Mutually exclusive with ServiceRef.
+                      (e.g. "https://sql-explorer.example.com"). Mutually exclusive with
+                      ServiceRef. It must be https, as the proxy forwards a delegated user
+                      token to the backend, and must not carry user info.
+                    maxLength: 2048
+                    pattern: ^https://[^/?#@]+([/?#].*)?$
                     type: string
+                    x-kubernetes-validations:
+                    - message: externalUrl must be a valid URL
+                      rule: isURL(self)
                   serviceRef:
                     description: |-
                       ServiceRef references an in-cluster Kubernetes Service.
@@ -211,6 +218,10 @@ spec:
                     - port
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: exactly one of serviceRef or externalUrl is required
+                  rule: '[has(self.serviceRef), has(self.externalUrl)].exists_one(x,
+                    x)'
               compatibleHostVersions:
                 description: |-
                   CompatibleHostVersions is a SemVer range expression specifying which

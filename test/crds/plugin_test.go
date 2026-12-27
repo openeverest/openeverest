@@ -84,3 +84,39 @@ func pluginObject(spec map[string]any) *unstructured.Unstructured {
 	obj.SetGenerateName("plugin-")
 	return obj
 }
+
+// TestPluginBackend checks that a backend sets exactly one way to reach it,
+// and that an external one is an https URL without user info.
+func TestPluginBackend(t *testing.T) {
+	t.Parallel()
+
+	const (
+		exactlyOne = "exactly one of serviceRef or externalUrl is required"
+		badURL     = "spec.backend.externalUrl: Invalid value"
+	)
+	service := map[string]any{"namespace": "everest-system", "name": "sql-explorer", "port": int64(8080)}
+	tests := []struct {
+		name    string
+		backend map[string]any
+		denied  string
+	}{
+		{name: "a Service", backend: map[string]any{"serviceRef": service}},
+		{name: "an https URL", backend: map[string]any{"externalUrl": "https://sql-explorer.example.com"}},
+		{name: "an https URL with a port and a path", backend: map[string]any{"externalUrl": "https://sql-explorer.example.com:8443/api"}},
+		{name: "both", backend: map[string]any{"serviceRef": service, "externalUrl": "https://sql-explorer.example.com"}, denied: exactlyOne},
+		{name: "neither", backend: map[string]any{}, denied: exactlyOne},
+		{name: "an http URL", backend: map[string]any{"externalUrl": "http://sql-explorer.example.com"}, denied: badURL},
+		{name: "user info", backend: map[string]any{"externalUrl": "https://admin@sql-explorer.example.com"}, denied: badURL},
+		{name: "no host", backend: map[string]any{"externalUrl": "https:///path"}, denied: badURL},
+	}
+
+	c, _ := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := pluginObject(map[string]any{"displayName": "SQL Explorer", "backend": tt.backend})
+			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+		})
+	}
+}
