@@ -9487,6 +9487,21 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /**
+             * @description `password` grant: the API server replica that received it was already verifying as many
+             *     passwords as it runs at once (`PASSWORD_HASH_CONCURRENCY`, 2 by default), and none
+             *     finished within about two seconds. No password was verified, and the attempt does not
+             *     count against the client's login rate limit: retry after `Retry-After`.
+             */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     revokeAuthToken: {

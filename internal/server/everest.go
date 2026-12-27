@@ -49,6 +49,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/openeverest/v2/internal/accounts"
+	"github.com/openeverest/openeverest/v2/internal/accounts/password"
 	"github.com/openeverest/openeverest/v2/internal/common"
 	"github.com/openeverest/openeverest/v2/internal/config"
 	"github.com/openeverest/openeverest/v2/internal/kubernetes"
@@ -192,7 +193,14 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 	store := newGrantRateLimiter(c.LoginRateLimit)
 	ssoStore := newGrantRateLimiter(c.SSOTokenExchangeRateLimit)
 
-	sessionManagerClient, err := createSessionManagerClient(ctx, l, kubeConnector.Namespace())
+	metrics := newAPIMetrics()
+	// Every login verifies one hash, of its user or a dummy one; computing
+	// the dummy hash now keeps its cost out of the first login.
+	if _, err := password.DummyHash(); err != nil {
+		return nil, fmt.Errorf("failed to compute the dummy password hash: %w", err)
+	}
+	hasher := password.NewLimiter(metrics.timedHasher(password.Local), c.PasswordHashConcurrency, passwordHashWait)
+	sessionManagerClient, err := createSessionManagerClient(ctx, l, kubeConnector.Namespace(), hasher)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("failed creating session manager client"))
 	}
@@ -248,7 +256,7 @@ func NewEverestServer(ctx context.Context, c *config.EverestConfig, l *zap.Sugar
 		pluginTokens:          pluginTokens,
 		workloadAttemptsStore: newGrantRateLimiter(c.WorkloadTokenExchangeRateLimit),
 		ssoTokenVerifier:      newSSOTokenVerifier(ctx, l, oidcProvider),
-		metrics:               newAPIMetrics(),
+		metrics:               metrics,
 	}
 	if e.metricsServer, err = newMetricsServer(c, e.metrics.handler(), kubeConnector.Config(), l); err != nil {
 		return nil, err
@@ -887,12 +895,13 @@ func secretManagedElsewhere(err error) (apiErrorBody, bool) {
 	}
 }
 
-// createSessionManagerClient creates a k8s client for a session manager.
-func createSessionManagerClient(ctx context.Context, l *zap.SugaredLogger, namespace string) (accounts.Interface, error) {
+// createSessionManagerClient creates a k8s client for a session manager,
+// hashing passwords with hasher.
+func createSessionManagerClient(ctx context.Context, l *zap.SugaredLogger, namespace string, hasher password.Hasher) (accounts.Interface, error) {
 	sessionMgrClientCacheOptions := session.ClientCacheOptions(namespace)
 	sessionMgrClient, err := kubernetes.NewInCluster(ctx, l, sessionMgrClientCacheOptions, namespace)
 	if err != nil {
 		return nil, err
 	}
-	return sessionMgrClient.Accounts(), nil
+	return sessionMgrClient.AccountsWithHasher(hasher), nil
 }

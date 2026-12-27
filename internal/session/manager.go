@@ -129,13 +129,22 @@ func New(ctx context.Context, l *zap.SugaredLogger, namespace string, options ..
 	}
 	m.l = l
 
-	blockList, err := NewBlocklist(ctx, l, m.namespace)
-	if err != nil {
-		return nil, errors.Join(err, errors.New("failed to configure tokens blocklist"))
+	if m.Blocklist == nil {
+		blockList, err := NewBlocklist(ctx, l, m.namespace)
+		if err != nil {
+			return nil, errors.Join(err, errors.New("failed to configure tokens blocklist"))
+		}
+		m.Blocklist = blockList
 	}
-
-	m.Blocklist = blockList
 	return m, nil
+}
+
+// WithBlocklist sets the blocklist of revoked tokens, instead of the one
+// New reads from the cluster.
+func WithBlocklist(b Blocklist) Option {
+	return func(m *Manager) {
+		m.Blocklist = b
+	}
 }
 
 // WithAccountManager sets the account manager to use for verifying user credentials.
@@ -227,7 +236,11 @@ func (mgr *Manager) CreateSSO(subject string, secondsBeforeExpiry int64, id, oid
 	return mgr.signClaims(claims)
 }
 
-// Authenticate verifies the given username and password.
+// Authenticate verifies the given username and password. Every attempt
+// costs one password verification, whoever the user is, before anything
+// about the account is told: an unknown user and a wrong password give the
+// same error, and a disabled account or one without the login capability
+// is reported only after a correct password.
 func (mgr *Manager) Authenticate(ctx context.Context, username string, password string) error {
 	if password == "" {
 		return fmt.Errorf("blank passwords are not allowed")

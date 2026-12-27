@@ -202,6 +202,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: |
+            `password` grant: the API server replica that received it was already verifying as many
+            passwords as it runs at once (`PASSWORD_HASH_CONCURRENCY`, 2 by default), and none
+            finished within about two seconds. No password was verified, and the attempt does not
+            count against the client's login rate limit: retry after `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       requestBody:
         description: The token request
         required: true

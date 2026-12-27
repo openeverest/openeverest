@@ -48,14 +48,23 @@ const (
 var errPasswordHashChanged = errors.New("the password hash changed")
 
 type configMapsClient struct {
-	k KubernetesConnector
-	l *zap.SugaredLogger
+	k      KubernetesConnector
+	l      *zap.SugaredLogger
+	hasher password.Hasher
 }
 
 // Accounts returns an implementation of the accounts interface that
-// manages everest accounts directly via ConfigMaps.
+// manages everest accounts directly via ConfigMaps. It hashes passwords
+// in the calling goroutine, without a bound, as the CLI does.
 func (k *Kubernetes) Accounts() accounts.Interface {
-	return &configMapsClient{k: k, l: k.l}
+	return k.AccountsWithHasher(password.Local)
+}
+
+// AccountsWithHasher returns the accounts client of Accounts, hashing and
+// verifying passwords with hasher, such as the bounded password.Limiter
+// of the API server.
+func (k *Kubernetes) AccountsWithHasher(hasher password.Hasher) accounts.Interface {
+	return &configMapsClient{k: k, l: k.l, hasher: hasher}
 }
 
 // NewInitialAccountsSecret returns the everest-accounts Secret for
@@ -110,7 +119,7 @@ func (a *configMapsClient) Create(ctx context.Context, username, pw string) erro
 		return errors.New("password cannot be empty")
 	}
 
-	hash, err := password.Hash(pw)
+	hash, err := a.hasher.Hash(ctx, pw)
 	if err != nil {
 		return fmt.Errorf("failed to compute hash: %w", err)
 	}
@@ -136,7 +145,7 @@ func (a *configMapsClient) SetPassword(ctx context.Context, username, newPasswor
 		}
 		existing.PasswordHash = newPassword
 		if secure {
-			pwHash, err := password.Hash(newPassword)
+			pwHash, err := a.hasher.Hash(ctx, newPassword)
 			if err != nil {
 				return nil, err
 			}
@@ -159,10 +168,15 @@ func (a *configMapsClient) Delete(ctx context.Context, username string) error {
 	})
 }
 
-// Verify checks pw against the stored password of username. A hash that
-// needs a rehash, a legacy one or one computed with weaker parameters,
-// is replaced by a hash with the current parameters once pw is known to
-// be right; a failure to store it is logged, and Verify still succeeds.
+// Verify checks pw against the stored password of username. Every call
+// that reads the accounts costs one verification, whoever the user is: an
+// unknown user's password is verified against a dummy hash, so the time
+// a call takes does not tell which users exist.
+//
+// A hash that needs a rehash, a legacy one or one computed with weaker
+// parameters, is replaced by a hash with the current parameters once pw
+// is known to be right; a failure to store it is logged, and Verify still
+// succeeds.
 func (a *configMapsClient) Verify(ctx context.Context, username, pw string) error {
 	secret, err := a.k.GetSecret(ctx, types.NamespacedName{Namespace: a.k.Namespace(), Name: common.EverestAccountsSecretName})
 	if err != nil {
@@ -175,11 +189,17 @@ func (a *configMapsClient) Verify(ctx context.Context, username, pw string) erro
 	}
 	user, found := users[username]
 	if !found {
+		if err := a.verifyDummy(ctx, pw); err != nil {
+			return err
+		}
 		return accounts.ErrAccountNotFound
 	}
 
 	// A password marked insecure is stored in plain text.
 	if _, insecure := secret.GetAnnotations()[fmt.Sprintf(insecurePasswordAnnotation, username)]; insecure {
+		if err := a.verifyDummy(ctx, pw); err != nil {
+			return err
+		}
 		if subtle.ConstantTimeCompare([]byte(user.PasswordHash), []byte(pw)) == 0 {
 			return accounts.ErrIncorrectPassword
 		}
@@ -190,7 +210,7 @@ func (a *configMapsClient) Verify(ctx context.Context, username, pw string) erro
 	if err != nil {
 		return err
 	}
-	ok, needsRehash, err := password.Verify(encoded, pw)
+	ok, needsRehash, err := a.hasher.Verify(ctx, encoded, pw)
 	if err != nil {
 		return fmt.Errorf("verify the password of %s: %w", username, err)
 	}
@@ -232,7 +252,7 @@ func (a *configMapsClient) phcHash(ctx context.Context, stored string) (string, 
 // unless the stored hash is no longer stored, the one pw was verified
 // against: the password changed meanwhile, and the change wins.
 func (a *configMapsClient) rehash(ctx context.Context, username, stored, pw string) {
-	hash, err := password.Hash(pw)
+	hash, err := a.hasher.Hash(ctx, pw)
 	if err == nil {
 		err = a.updateAccounts(ctx, func(_ *corev1.Secret, users map[string]*accounts.Account) error {
 			user, found := users[username]
@@ -248,6 +268,19 @@ func (a *configMapsClient) rehash(ctx context.Context, username, stored, pw stri
 	if err != nil && !errors.Is(err, errPasswordHashChanged) {
 		a.l.Errorw("failed to store the rehashed password", "user", username, "error", err)
 	}
+}
+
+// verifyDummy verifies pw against the dummy hash, to spend the time a
+// verification takes where there is no hash to verify.
+func (a *configMapsClient) verifyDummy(ctx context.Context, pw string) error {
+	dummy, err := password.DummyHash()
+	if err != nil {
+		return err
+	}
+	if _, _, err := a.hasher.Verify(ctx, dummy, pw); err != nil {
+		return fmt.Errorf("verify a password: %w", err)
+	}
+	return nil
 }
 
 func (a *configMapsClient) listAllAccounts(ctx context.Context) (map[string]*accounts.Account, error) {
