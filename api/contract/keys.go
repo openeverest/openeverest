@@ -32,6 +32,12 @@ const (
 	// It is empty when a release can only be installed fresh.
 	UpgradableFromAnnotation = "openeverest.io/upgradable-from"
 
+	// BackupImportNameLabel names, on each Backup a BackupImport creates, the
+	// BackupImport, so core and the provider runtime find the Backups of an
+	// import. Its value is the name of the BackupImport, 63 characters or
+	// less.
+	BackupImportNameLabel = "backup.openeverest.io/backup-import"
+
 	// CoreVersionKey is the release version of core: a label on the core CRDs,
 	// so it can be selected, and an annotation in the core Chart.yaml.
 	CoreVersionKey = "openeverest.io/version"

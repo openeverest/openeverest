@@ -20,7 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
+	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	backupstoragecli "github.com/openeverest/openeverest/v2/pkg/cli/backupstorage"
 	"github.com/openeverest/openeverest/v2/pkg/cli/config"

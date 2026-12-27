@@ -45,9 +45,9 @@ import (
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/crds"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/monitoring"
-	"github.com/openeverest/openeverest/v2/provider-runtime/summary"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/monitoring"
+	"github.com/openeverest/openeverest/provider-runtime/v2/summary"
 )
 
 // coreFieldOwner stands for core's field manager in these tests.

@@ -50,7 +50,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // ErrUpgradeBlocked is returned by Run when the preflight finds at least one

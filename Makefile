@@ -35,7 +35,7 @@ TOOL = GOWORK=off go tool -modfile=$(CURDIR)/hack/tools/go.mod
 # root first. A pattern such as ./... stops at the boundary of a nested
 # module, even in workspace mode, so every target that covers the Go code
 # runs once in each of them. TOOL_MODULES hold only development tools.
-MODULES ?= . api client
+MODULES ?= . api backupstorageclasses client provider-runtime
 TOOL_MODULES = hack/tools
 # foreach_module runs the shell command $(1) in the directory of each module of
 # MODULES, with $$m set to that directory, and stops at the first failure.
@@ -694,7 +694,7 @@ prepare-pr: gen ## Prepare code for pushing to GitHub PR (includes 'update-dev-c
 
 .PHONY: gen-crds-deepcopy
 gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
-	$(call foreach_module,"$(CONTROLLER_GEN)" object:headerFile="$(CURDIR)/hack/boilerplate.go.txt" paths="./...")
+	$(call foreach_module,GOWORK=off "$(CONTROLLER_GEN)" object:headerFile="$(CURDIR)/hack/boilerplate.go.txt" paths="./...")
 
 # Both generators below write manifests that gen-contract stamps with the
 # contract version, so each runs it after, to put the stamps back. The preset
@@ -702,8 +702,8 @@ gen-crds-deepcopy: controller-gen ## Generate code containing DeepCopy, DeepCopy
 # that read oldSelf, since nothing reconciles from a preset.
 .PHONY: gen-crds-manifests
 gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
-	"$(CONTROLLER_GEN)" rbac:roleName=manager-role webhook paths="./..."
-	cd api && "$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=crds
+	GOWORK=off "$(CONTROLLER_GEN)" rbac:roleName=manager-role webhook paths="./..."
+	cd api && GOWORK=off "$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=crds
 	go run ./hack/strip-transition-rules \
 		api/crds/core.openeverest.io_instancepresets.yaml \
 		api/crds/core.openeverest.io_clusterinstancepresets.yaml
@@ -716,7 +716,7 @@ gen-crds-manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole
 .PHONY: gen-backupstorageclasses
 gen-backupstorageclasses: controller-gen ## Generate the built-in BackupStorageClasses from their Go types.
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
-	"$(CONTROLLER_GEN)" crd paths=./hack/gen-backupstorageclasses/_schema output:crd:dir="$$tmp" && \
+	GOWORK=off "$(CONTROLLER_GEN)" crd paths=./hack/gen-backupstorageclasses/_schema output:crd:dir="$$tmp" && \
 	go run ./hack/gen-backupstorageclasses -crd-dir "$$tmp" -out config/backupstorageclasses
 	go run ./hack/gen-contract
 
