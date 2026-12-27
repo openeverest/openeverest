@@ -53,6 +53,7 @@ const (
 	providerManaged  = member("BackupClassSpec.ProviderManaged")
 	executorProvider = member("BackupClassSpec.ExecutorProvider")
 	providerRef      = member("ProviderManagedSpec.ProviderRef")
+	supportsPITR     = member("BackupClassSpec.SupportsPITR")
 )
 
 // sanction lets a function use some members of the execution union, for a
@@ -130,19 +131,19 @@ func executionUnionReaders() map[string]sanction {
 			why:  "hands providerManaged.pitrParametersSchema to the provider",
 		},
 		"(*controller.Context).ReconcileDataSource": {
-			uses: []member{providerManaged},
-			why:  "reads providerManaged.supportsPITR once the published verdict is Compatible",
+			uses: []member{supportsPITR},
+			why:  "reads providerManaged.pitr once the published verdict is Compatible",
 		},
 		"contract/referents.ValidateRestorePITR": {
-			uses: []member{executionMode, providerManaged},
-			why:  "gates point-in-time Restores on providerManaged.supportsPITR; classes of other modes are not gated",
+			uses: []member{executionMode, supportsPITR},
+			why:  "gates point-in-time Restores on providerManaged.pitr; classes of other modes are not gated",
 		},
 	}
 }
 
 const guidance = `Outside its claim path, provider-runtime decides whether a BackupClass suits a provider or a storage from the verdicts core publishes, never from the class's execution union, so that a later execution mode is an addition that breaks nothing.
   - To decide compatibility, read the published verdict instead: backupclass.ProviderVerdict (backupv1alpha1.CurrentProviderVerdict) for a provider, backupv1alpha1.CurrentVerdict for a storage.
-  - If the function decides which classes this provider claims and executes ("is the executor me?"), or reads the per-mode configuration of a class this provider executes (providerManaged.limits, supportsPITR, pitrParametersSchema), add it to executionUnionReaders in provider-runtime/invariants_test.go with the members it uses and a one-line reason.`
+  - If the function decides which classes this provider claims and executes ("is the executor me?"), or reads the per-mode configuration of a class this provider executes (providerManaged.limits, pitr, pitrParametersSchema), add it to executionUnionReaders in provider-runtime/invariants_test.go with the members it uses and a one-line reason.`
 
 // TestOnlyTheClaimPathReadsTheExecutionMode fails when the non-test code of
 // provider-runtime, or of the contract packages it runs, uses the execution
@@ -339,7 +340,7 @@ func executionUnionObjects(t *testing.T, pkgs []*packages.Package) map[types.Obj
 
 	objects := make(map[types.Object]member)
 	for _, api := range apis {
-		for _, m := range []member{executionMode, providerManaged, executorProvider, providerRef} {
+		for _, m := range []member{executionMode, providerManaged, executorProvider, providerRef, supportsPITR} {
 			typeName, name, _ := strings.Cut(string(m), ".")
 			tn, ok := api.Scope().Lookup(typeName).(*types.TypeName)
 			require.True(t, ok, "%s declares no type %s: follow the rename in provider-runtime/invariants_test.go", backupAPIPath, typeName)

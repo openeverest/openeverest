@@ -313,14 +313,14 @@ func TestValidateRestorePITR(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "bc"},
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode:   backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{SupportsPITR: true},
+			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{PITR: backupv1alpha1.BackupCapabilitySupported},
 		},
 	}
 	unsupported := &backupv1alpha1.BackupClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "bc"},
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode:   backupv1alpha1.BackupExecutionModeProviderManaged,
-			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{SupportsPITR: false},
+			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{PITR: backupv1alpha1.BackupCapabilityNone},
 		},
 	}
 	otherModeClass := &backupv1alpha1.BackupClass{

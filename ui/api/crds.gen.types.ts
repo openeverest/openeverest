@@ -317,6 +317,13 @@ export interface components {
             /** @description BackupClassSpec defines the desired state of BackupClass. */
             spec: {
                 /**
+                 * @description BackupImport is whether the executor of this class can discover and
+                 *     import restorable backups already sitting in a BackupStorage, through
+                 *     a BackupImport. Absent means None.
+                 * @enum {string}
+                 */
+                backupImport?: "Supported" | "None";
+                /**
                  * @description BackupStorageClasses lists the BackupStorageClasses the class's executor
                  *     can write to, each with the authentication modes it supports. A
                  *     BackupStorage is usable with the class only when both its class and
@@ -430,6 +437,13 @@ export interface components {
                         maxStorages?: number;
                     };
                     /**
+                     * @description PITR is whether this class supports point-in-time recovery: whether
+                     *     an Instance may enable spec.backup.storages[].pitr and a Restore may
+                     *     set a recovery target. Absent means None.
+                     * @enum {string}
+                     */
+                    pitr?: "Supported" | "None";
+                    /**
                      * @description PITRParametersSchema declares the OpenAPI v3 schema for per-storage
                      *     PITR parameters (InstanceBackupStoragePITR.Parameters). The provider
                      *     validates Instance.spec.backup PITR payloads against it inside
@@ -451,11 +465,6 @@ export interface components {
                         /** @description Name of the referenced object. */
                         name: string;
                     };
-                    /**
-                     * @description SupportsPITR indicates whether this class supports point-in-time recovery.
-                     *     Used by Restore validation when Restore.spec.dataSource.pitr is set.
-                     */
-                    supportsPITR?: boolean;
                 };
                 /**
                  * @description RestoreParametersSchema declares the OpenAPI v3 schema describing the
@@ -469,11 +478,6 @@ export interface components {
                      */
                     openAPIV3Schema?: unknown;
                 };
-                /**
-                 * @description SupportsImport indicates whether the owner of this class can discover and
-                 *     import restorable backups already sitting in a BackupStorage.
-                 */
-                supportsImport?: boolean;
                 /**
                  * @description UISchema contains free-form rendering hints for the frontend forms that
                  *     configure backup, restore, and PITR for an Instance using this class.

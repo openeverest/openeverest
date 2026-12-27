@@ -67,7 +67,7 @@ no second full restore. The full limit logic is primarily covered by unit tests.
 
 | Behavior                                                                                            | Layer                                       |
 | --------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `supportsPITR:false` → PITR block hidden                                                            | unit (mock)                                 |
+| `pitr: None` → PITR block hidden                                                                    | unit (mock)                                 |
 | `maxPITREnabledStorages:1` → second storage PITR disabled + reason                                  | unit (mock); optional 1 assert in e2e setup |
 | No `pitrParametersSchema` → no config gear; with schema → gear present, disabled when off           | unit (mock)                                 |
 | PG auto-enable PITR with schedules                                                                  | unit (mock)                                 |

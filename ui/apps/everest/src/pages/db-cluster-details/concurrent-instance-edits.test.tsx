@@ -110,7 +110,7 @@ vi.mock('hooks/api/backups/useBackups', () => {
 vi.mock('hooks/api/backup-classes/useBackupClasses', () => {
   const backupClass = {
     metadata: { name: 'psmdb-managed' },
-    spec: { providerManaged: { supportsPITR: true } },
+    spec: { providerManaged: { pitr: 'Supported' } },
   };
   const classes = { data: [backupClass] };
   const schema = {

@@ -747,7 +747,7 @@ func TestInstanceAdmissionIncompatibleClassMessage(t *testing.T) {
 	bc := testBackupClass(backupv1alpha1.BackupExecutionModeProviderManaged, "test-provider")
 	bc.Status.Providers = []backupv1alpha1.BackupClassProviderCompatibility{{
 		Name: "test-provider", Compatibility: backupv1alpha1.CompatibilityIncompatible, ClassGeneration: 1,
-		Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.supportsImport differs",
+		Reason: backupv1alpha1.ReasonSpecDrift, Message: "spec.backupImport differs",
 	}}
 	a := newInstanceAdmission(&admissionBackupProvider{}, testProviderCR(), bc)
 
@@ -758,7 +758,7 @@ func TestInstanceAdmissionIncompatibleClassMessage(t *testing.T) {
 	require.NotNil(t, resp.Result.Details)
 	require.Len(t, resp.Result.Details.Causes, 1)
 	assert.Equal(t,
-		`Invalid value: "pbm": is incompatible with provider test-provider: SpecDrift: spec.supportsImport differs`,
+		`Invalid value: "pbm": is incompatible with provider test-provider: SpecDrift: spec.backupImport differs`,
 		resp.Result.Details.Causes[0].Message,
 	)
 }

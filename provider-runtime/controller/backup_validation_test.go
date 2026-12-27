@@ -184,7 +184,7 @@ func mkPITRClass(schema *common.ParametersSchema) *backupv1alpha1.BackupClass {
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode: backupv1alpha1.BackupExecutionModeProviderManaged,
 			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{
-				SupportsPITR:         true,
+				PITR:                 backupv1alpha1.BackupCapabilitySupported,
 				PITRParametersSchema: schema,
 			},
 		},

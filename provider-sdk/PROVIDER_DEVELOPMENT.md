@@ -2151,7 +2151,7 @@ Backups, restores and imports run only for classes that name your provider; the 
 
 **`class.yaml`** example:
 
-Update `class.yaml` to set `displayName`, `description`, `supportsPITR`, `limits`, and `backupStorageClasses`.
+Update `class.yaml` to set `displayName`, `description`, `providerManaged.pitr`, `limits`, and `backupStorageClasses`.
 
 `backupStorageClasses` is required: it lists the `BackupStorageClass`es (object storage technologies) your engine can write to, each with the authentication modes it supports. Core publishes on every `BackupStorage` which `BackupClass`es can use it, and the UI only offers those storages. `provider-sdk generate` refuses a class without it. Each entry also declares what the engine supports of that storage class:
 
@@ -2172,7 +2172,7 @@ backupStorageClasses:
       customCA: Supported
       insecureSkipVerify: Supported
 providerManaged:
-  supportsPITR: true
+  pitr: Supported
   limits:
     maxPITREnabledStorages: 1
     maxStorages: 1

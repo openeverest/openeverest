@@ -128,7 +128,7 @@ backupStorageClasses:
 		"s3 narrowed, with tls and PITR": {
 			class: `
 providerManaged:
-  supportsPITR: true
+  pitr: Supported
 backupStorageClasses:
   - name: s3
     authModes: [AccessKey]
@@ -142,7 +142,7 @@ backupStorageClasses:
 			want: `
 executionMode: ProviderManaged
 providerManaged:
-  supportsPITR: true
+  pitr: Supported
   providerRef: {name: percona-server-mongodb}
 backupStorageClasses:
   - name: s3

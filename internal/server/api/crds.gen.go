@@ -115,6 +115,24 @@ func (e BackupStatusState) Valid() bool {
 	}
 }
 
+// Defines values for BackupClassSpecBackupImport.
+const (
+	BackupClassSpecBackupImportNone      BackupClassSpecBackupImport = "None"
+	BackupClassSpecBackupImportSupported BackupClassSpecBackupImport = "Supported"
+)
+
+// Valid indicates whether the value is a known member of the BackupClassSpecBackupImport enum.
+func (e BackupClassSpecBackupImport) Valid() bool {
+	switch e {
+	case BackupClassSpecBackupImportNone:
+		return true
+	case BackupClassSpecBackupImportSupported:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BackupClassSpecBackupStorageClassesTlsCustomCA.
 const (
 	BackupClassSpecBackupStorageClassesTlsCustomCANone      BackupClassSpecBackupStorageClassesTlsCustomCA = "None"
@@ -160,6 +178,24 @@ const (
 func (e BackupClassSpecExecutionMode) Valid() bool {
 	switch e {
 	case BackupClassSpecExecutionModeProviderManaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BackupClassSpecProviderManagedPitr.
+const (
+	BackupClassSpecProviderManagedPitrNone      BackupClassSpecProviderManagedPitr = "None"
+	BackupClassSpecProviderManagedPitrSupported BackupClassSpecProviderManagedPitr = "Supported"
+)
+
+// Valid indicates whether the value is a known member of the BackupClassSpecProviderManagedPitr enum.
+func (e BackupClassSpecProviderManagedPitr) Valid() bool {
+	switch e {
+	case BackupClassSpecProviderManagedPitrNone:
+		return true
+	case BackupClassSpecProviderManagedPitrSupported:
 		return true
 	default:
 		return false
@@ -1880,6 +1916,11 @@ type BackupClass struct {
 
 	// Spec BackupClassSpec defines the desired state of BackupClass.
 	Spec struct {
+		// BackupImport BackupImport is whether the executor of this class can discover and
+		// import restorable backups already sitting in a BackupStorage, through
+		// a BackupImport. Absent means None.
+		BackupImport *BackupClassSpecBackupImport `json:"backupImport,omitempty"`
+
 		// BackupStorageClasses BackupStorageClasses lists the BackupStorageClasses the class's executor
 		// can write to, each with the authentication modes it supports. A
 		// BackupStorage is usable with the class only when both its class and
@@ -1967,6 +2008,11 @@ type BackupClass struct {
 				MaxStorages *int32 `json:"maxStorages,omitempty"`
 			} `json:"limits,omitempty"`
 
+			// Pitr PITR is whether this class supports point-in-time recovery: whether
+			// an Instance may enable spec.backup.storages[].pitr and a Restore may
+			// set a recovery target. Absent means None.
+			Pitr *BackupClassSpecProviderManagedPitr `json:"pitr,omitempty"`
+
 			// PitrParametersSchema PITRParametersSchema declares the OpenAPI v3 schema for per-storage
 			// PITR parameters (InstanceBackupStoragePITR.Parameters). The provider
 			// validates Instance.spec.backup PITR payloads against it inside
@@ -1984,10 +2030,6 @@ type BackupClass struct {
 				// Name Name of the referenced object.
 				Name string `json:"name"`
 			} `json:"providerRef"`
-
-			// SupportsPITR SupportsPITR indicates whether this class supports point-in-time recovery.
-			// Used by Restore validation when Restore.spec.dataSource.pitr is set.
-			SupportsPITR *bool `json:"supportsPITR,omitempty"`
 		} `json:"providerManaged,omitempty"`
 
 		// RestoreParametersSchema RestoreParametersSchema declares the OpenAPI v3 schema describing the
@@ -1998,10 +2040,6 @@ type BackupClass struct {
 			// parameters payload.
 			OpenAPIV3Schema any `json:"openAPIV3Schema,omitempty"`
 		} `json:"restoreParametersSchema,omitempty"`
-
-		// SupportsImport SupportsImport indicates whether the owner of this class can discover and
-		// import restorable backups already sitting in a BackupStorage.
-		SupportsImport *bool `json:"supportsImport,omitempty"`
 
 		// UiSchema UISchema contains free-form rendering hints for the frontend forms that
 		// configure backup, restore, and PITR for an Instance using this class.
@@ -2083,6 +2121,11 @@ type BackupClass struct {
 	} `json:"status,omitempty"`
 }
 
+// BackupClassSpecBackupImport BackupImport is whether the executor of this class can discover and
+// import restorable backups already sitting in a BackupStorage, through
+// a BackupImport. Absent means None.
+type BackupClassSpecBackupImport string
+
 // BackupClassSpecBackupStorageClassesTlsCustomCA CustomCA is whether the executor verifies the store against the CA
 // bundle in spec.tls.ca.
 type BackupClassSpecBackupStorageClassesTlsCustomCA string
@@ -2097,6 +2140,11 @@ type BackupClassSpecBackupStorageClassesTlsInsecureSkipVerify string
 // the only mode: the provider in providerManaged.providerRef executes
 // them.
 type BackupClassSpecExecutionMode string
+
+// BackupClassSpecProviderManagedPitr PITR is whether this class supports point-in-time recovery: whether
+// an Instance may enable spec.backup.storages[].pitr and a Restore may
+// set a recovery target. Absent means None.
+type BackupClassSpecProviderManagedPitr string
 
 // BackupClassSpecVolumeSnapshotClassName ClassName is whether an Instance can choose the VolumeSnapshotClass
 // with spec.backup.volumeSnapshot.className. None means the executor

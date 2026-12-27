@@ -60,7 +60,7 @@ func objects() []client.Object {
 			Spec: backupv1alpha1.BackupClassSpec{
 				ExecutionMode:        backupv1alpha1.BackupExecutionModeProviderManaged,
 				ProviderManaged:      &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: "psmdb"}},
-				SupportsImport:       true,
+				BackupImport:         backupv1alpha1.BackupCapabilitySupported,
 				BackupStorageClasses: []backupv1alpha1.BackupStorageClassSupport{{Name: "s3"}},
 			},
 			Status: backupv1alpha1.BackupClassStatus{Providers: []backupv1alpha1.BackupClassProviderCompatibility{{

@@ -53,7 +53,7 @@ func TestCreateBackupImport_Validation(t *testing.T) {
 
 	importClass := judgedClass("import-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
 	noImportClass := judgedClass("no-import-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	noImportClass.Spec.SupportsImport = false
+	noImportClass.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
 	driftClass := judgedClass("drift-class", "test-provider", backupv1alpha1.CompatibilityIncompatible, backupv1alpha1.ReasonSpecDrift)
 	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
 	storage := judgedStorage("s1", "test-namespace",

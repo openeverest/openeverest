@@ -138,7 +138,7 @@ func TestBackupClassClaim(t *testing.T) {
 			name: "a drifted class",
 			class: func() *backupv1alpha1.BackupClass {
 				bc := shipped()
-				bc.Spec.SupportsImport = true
+				bc.Spec.BackupImport = backupv1alpha1.BackupCapabilitySupported
 				return &bc
 			},
 			wantStatus: metav1.ConditionFalse,

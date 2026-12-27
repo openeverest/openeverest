@@ -85,14 +85,14 @@ spec:
         type: object
     providerRef:
       name: percona-xtradb-cluster
-    supportsPITR: true
+    pitr: Supported
   restoreParametersSchema:
     openAPIV3Schema:
       description: |-
         PxcRestoreConfig describes the parameters accepted by Restore CRs that
         target this class (spec.parameters). Add fields the user can set per restore.
       type: object
-  supportsImport: true
+  backupImport: Supported
   uiSchema:
     pitr:
       components:
