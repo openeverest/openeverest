@@ -15,6 +15,7 @@
 package providers_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -112,8 +113,18 @@ func TestAdmit(t *testing.T) {
 			want:  []providers.Refusal{{Rule: providers.AdmitMemory, Want: "512M"}},
 		},
 		{
-			name: "PXC admits anything the tool checks", extension: providers.PXC, version: "0.6.0",
-			shape: providers.Shape{Name: "1_x", Members: n(2)},
+			name: "PXC admits any shape the tool checks", extension: providers.PXC, version: "0.6.0",
+			shape: providers.Shape{Name: "db", Members: n(2)},
+		},
+		{
+			name: "the Instance CRD admits only an RFC 1035 name, whatever the provider", extension: providers.PXC, version: "0.6.0",
+			shape: providers.Shape{Name: "1_x"},
+			want:  []providers.Refusal{{Rule: providers.AdmitNameFormat}},
+		},
+		{
+			name: "the Instance CRD admits a name of at most 63 characters", extension: providers.PostgreSQL, version: "0.6.0",
+			shape: providers.Shape{Name: strings.Repeat("a", 64)},
+			want:  []providers.Refusal{{Rule: providers.AdmitNameFormat}},
 		},
 	}
 	for _, tc := range testCases {

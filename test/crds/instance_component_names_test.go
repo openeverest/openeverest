@@ -58,3 +58,34 @@ func TestInstanceComponentNames(t *testing.T) {
 		})
 	}
 }
+
+// TestInstanceName checks the names an Instance accepts: an RFC 1035 label,
+// as the name is a label value and part of Service names.
+func TestInstanceName(t *testing.T) {
+	t.Parallel()
+
+	const denied = "an Instance name must be an RFC 1035 label"
+	tests := []struct {
+		name   string
+		denied string
+	}{
+		{name: "db"},
+		{name: "orders-db-2"},
+		{name: "a" + strings.Repeat("b", 62)},
+		{name: "a" + strings.Repeat("b", 63), denied: denied},
+		{name: "db.prod", denied: denied},
+		{name: "2db", denied: denied},
+	}
+
+	c, namespace := apiServerClient(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := sizedInstance(namespace)
+			obj.SetGenerateName("")
+			obj.SetName(tt.name)
+			assertDenied(t, c.Create(t.Context(), obj), tt.denied)
+		})
+	}
+}

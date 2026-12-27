@@ -3819,7 +3819,10 @@ components:
           type: object
       type: object
     Instance:
-      description: Instance is the Schema for the instances API
+      description: |-
+        Instance is the Schema for the instances API. Its name is an RFC 1035
+        label of at most 63 characters, as it names the Instance's Services and is
+        the value of the core.openeverest.io/instance label.
       properties:
         apiVersion:
           description: |-
@@ -6802,6 +6805,11 @@ components:
       required:
       - spec
       type: object
+      x-kubernetes-validations:
+      - message: 'an Instance name must be an RFC 1035 label: at most 63 lowercase
+          letters, digits and hyphens, starting with a letter and ending with a letter
+          or digit'
+        rule: self.metadata.name.matches('^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$')
     InstanceConnectionDetails:
       additionalProperties:
         description: AdditionalProperties holds additional provider-specific connection
