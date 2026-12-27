@@ -520,11 +520,14 @@ type ConnectionEndpoint struct {
 
 // ConnectionTLS describes TLS on a connection endpoint. It is published
 // whenever the endpoint accepts TLS, not only when it requires it, so that
-// tightening Required does not change what agents are configured with.
+// moving Mode to Required does not change what agents are configured with.
 type ConnectionTLS struct {
-	// Required means the endpoint rejects connections without TLS.
+	// Mode says whether the endpoint rejects connections without TLS
+	// (Required) or also accepts them (Optional). Omitted means Optional.
+	// More modes may be added, so a client treats one it does not know as
+	// Required.
 	// +optional
-	Required bool `json:"required,omitempty"`
+	Mode ConnectionTLSMode `json:"mode,omitempty"`
 	// CA is the PEM bundle that verifies the server certificate. Server
 	// certificates name Services, not pod IPs, so agents verify the chain
 	// only.
@@ -535,6 +538,20 @@ type ConnectionTLS struct {
 	// +optional
 	ClientCertificateSecretRef *common.SecretRef `json:"clientCertificateSecretRef,omitempty"`
 }
+
+// ConnectionTLSMode says whether a connection endpoint requires TLS.
+//
+// +kubebuilder:validation:Enum=Required;Optional
+type ConnectionTLSMode string
+
+const (
+	// ConnectionTLSRequired means the endpoint rejects connections without
+	// TLS.
+	ConnectionTLSRequired ConnectionTLSMode = "Required"
+	// ConnectionTLSOptional means the endpoint accepts connections with and
+	// without TLS.
+	ConnectionTLSOptional ConnectionTLSMode = "Optional"
+)
 
 // LogStream describes one log stream: the stdout and stderr of one container
 // of the selected pods. It never names a file, so collectors read only the

@@ -865,6 +865,24 @@ func (e InstanceStatusMonitoringDestinationsMode) Valid() bool {
 	}
 }
 
+// Defines values for InstanceStatusMonitoringSourcesConnectionsTlsMode.
+const (
+	InstanceStatusMonitoringSourcesConnectionsTlsModeOptional InstanceStatusMonitoringSourcesConnectionsTlsMode = "Optional"
+	InstanceStatusMonitoringSourcesConnectionsTlsModeRequired InstanceStatusMonitoringSourcesConnectionsTlsMode = "Required"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStatusMonitoringSourcesConnectionsTlsMode enum.
+func (e InstanceStatusMonitoringSourcesConnectionsTlsMode) Valid() bool {
+	switch e {
+	case InstanceStatusMonitoringSourcesConnectionsTlsModeOptional:
+		return true
+	case InstanceStatusMonitoringSourcesConnectionsTlsModeRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceStatusMonitoringSourcesLogsFormat.
 const (
 	InstanceStatusMonitoringSourcesLogsFormatJSON InstanceStatusMonitoringSourcesLogsFormat = "JSON"
@@ -5399,8 +5417,11 @@ type Instance struct {
 							Name string `json:"name"`
 						} `json:"clientCertificateSecretRef,omitempty"`
 
-						// Required Required means the endpoint rejects connections without TLS.
-						Required *bool `json:"required,omitempty"`
+						// Mode Mode says whether the endpoint rejects connections without TLS
+						// (Required) or also accepts them (Optional). Omitted means Optional.
+						// More modes may be added, so a client treats one it does not know as
+						// Required.
+						Mode *InstanceStatusMonitoringSourcesConnectionsTlsMode `json:"mode,omitempty"`
 					} `json:"tls,omitempty"`
 				} `json:"connections,omitempty"`
 
@@ -5765,6 +5786,12 @@ type InstanceStatusMonitoringSourcesConnectionsPort1 = string
 type Instance_Status_Monitoring_Sources_Connections_Port struct {
 	union json.RawMessage
 }
+
+// InstanceStatusMonitoringSourcesConnectionsTlsMode Mode says whether the endpoint rejects connections without TLS
+// (Required) or also accepts them (Optional). Omitted means Optional.
+// More modes may be added, so a client treats one it does not know as
+// Required.
+type InstanceStatusMonitoringSourcesConnectionsTlsMode string
 
 // InstanceStatusMonitoringSourcesLogsFormat Format is how each record is encoded: JSON or Text.
 type InstanceStatusMonitoringSourcesLogsFormat string
