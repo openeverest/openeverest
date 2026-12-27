@@ -150,20 +150,6 @@ spec:
                 enum:
                 - ProviderManaged
                 type: string
-              instanceConstraints:
-                description: |-
-                  InstanceConstraints defines compatibility requirements that must be
-                  satisfied by an Instance before this backup class can be used with it.
-                properties:
-                  requiredFields:
-                    description: |-
-                      RequiredFields contains a list of fields that must be set in the Instance spec.
-                      Each key is a JSON path expressions that points to a field in the Instance spec.
-                      For example, ".spec.engine.type" or ".spec.dataSource.dataImport.config.someField".
-                    items:
-                      type: string
-                    type: array
-                type: object
               parametersSchema:
                 description: |-
                   ParametersSchema declares the OpenAPI v3 schema describing the

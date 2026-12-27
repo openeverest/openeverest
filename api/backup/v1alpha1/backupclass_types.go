@@ -95,11 +95,6 @@ type BackupClassSpec struct {
 	// is validated against it.
 	// +optional
 	RestoreParametersSchema common.ParametersSchema `json:"restoreParametersSchema,omitempty"`
-	// InstanceConstraints defines compatibility requirements that must be
-	// satisfied by an Instance before this backup class can be used with it.
-	// +optional
-	InstanceConstraints BackupClassInstanceConstraints `json:"instanceConstraints,omitempty"`
-
 	// UISchema contains free-form rendering hints for the frontend forms that
 	// configure backup, restore, and PITR for an Instance using this class.
 	// The runtime treats this field as opaque; only the UI consumes it. The
@@ -284,16 +279,6 @@ func (s *BackupClassSpec) FindBackupStorageClass(name string) *BackupStorageClas
 		return nil
 	}
 	return &s.BackupStorageClasses[i]
-}
-
-// BackupClassInstanceConstraints defines compatibility requirements and prerequisites
-// that must be satisfied by a Instance before this backup class can be used with it.
-type BackupClassInstanceConstraints struct {
-	// RequiredFields contains a list of fields that must be set in the Instance spec.
-	// Each key is a JSON path expressions that points to a field in the Instance spec.
-	// For example, ".spec.engine.type" or ".spec.dataSource.dataImport.config.someField".
-	// +optional
-	RequiredFields []string `json:"requiredFields,omitempty"`
 }
 
 // BackupClassStatus defines the observed state of BackupClass. It has two

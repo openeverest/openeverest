@@ -290,7 +290,6 @@ func TestCapabilities_Normalization(t *testing.T) {
 		{
 			name: "empty lists",
 			live: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.InstanceConstraints.RequiredFields = []string{}
 				c.Spec.ProviderManaged.PITRParametersSchema.OpenAPIV3Schema.Required = []string{}
 			},
 		},
