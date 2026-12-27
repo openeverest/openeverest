@@ -74,5 +74,5 @@ type InstancePresetList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&InstancePreset{}, &InstancePresetList{})
+	objectTypes = append(objectTypes, &InstancePreset{}, &InstancePresetList{})
 }

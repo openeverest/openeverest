@@ -1654,5 +1654,5 @@ type InstanceList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&Instance{}, &InstanceList{})
+	objectTypes = append(objectTypes, &Instance{}, &InstanceList{})
 }

@@ -118,5 +118,5 @@ type BackupImportList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	SchemeBuilder.Register(&BackupImport{}, &BackupImportList{})
+	objectTypes = append(objectTypes, &BackupImport{}, &BackupImportList{})
 }

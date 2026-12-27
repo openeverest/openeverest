@@ -1,5 +1,6 @@
 // everest
 // Copyright (C) 2023 Percona LLC
+// Copyright (C) 2026 The OpenEverest Contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,7 +17,7 @@
 // Package hack contains code generation directives for the project.
 package hack
 
-//go:generate go tool oapi-codegen --config=crds.cfg.yml  ../api/openapi/crds.gen.yaml
-//go:generate go tool oapi-codegen --config=server.cfg.yml  ../api/openapi/http-api.yaml
-//go:generate go tool oapi-codegen --config=client-crds.cfg.yml  ../api/openapi/crds.gen.yaml
-//go:generate go tool oapi-codegen --config=client.cfg.yml  ../api/openapi/http-api.yaml
+//go:generate go tool -modfile=tools/go.mod oapi-codegen --config=crds.cfg.yml  ../api/openapi/crds.gen.yaml
+//go:generate go tool -modfile=tools/go.mod oapi-codegen --config=server.cfg.yml  ../api/openapi/http-api.yaml
+//go:generate go tool -modfile=tools/go.mod oapi-codegen --config=client-crds.cfg.yml  ../api/openapi/crds.gen.yaml
+//go:generate go tool -modfile=tools/go.mod oapi-codegen --config=client.cfg.yml  ../api/openapi/http-api.yaml

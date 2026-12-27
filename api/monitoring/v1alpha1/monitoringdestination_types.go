@@ -207,5 +207,5 @@ type MonitoringDestinationList struct {
 }
 
 func init() { //nolint:gochecknoinits // kubebuilder scheme registration convention
-	SchemeBuilder.Register(&MonitoringDestination{}, &MonitoringDestinationList{})
+	objectTypes = append(objectTypes, &MonitoringDestination{}, &MonitoringDestinationList{})
 }

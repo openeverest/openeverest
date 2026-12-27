@@ -250,8 +250,8 @@ jobs:
         run: |
           # Stub the embedded UI build output so `//go:embed dist/*` typechecks (see `make build`/`make test`).
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          go tool golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false \
-            | go tool reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
+          GOWORK=off go tool -modfile=hack/tools/go.mod golangci-lint run --new-from-merge-base=origin/${{ github.base_ref }} --show-stats=false \
+            | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -f=golangci-lint -reporter="$REPORTER" -fail-level=any
 
       - name: Run go-consistent on changed code
         if: ${{ github.event_name == 'pull_request' }}
@@ -263,9 +263,9 @@ jobs:
           # go-consistent cannot exclude files, so controller-gen output is
           # dropped here: every new pointer field makes it emit a `new(T)`.
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          go tool go-consistent ./... \
+          GOWORK=off go tool -modfile=hack/tools/go.mod go-consistent ./... \
             | { grep -v '/zz_generated\.' || true; } \
-            | go tool reviewdog -efm='%f:%l:%c: %m' -reporter="$REPORTER" -filter-mode=added -fail-level=any
+            | GOWORK=off go tool -modfile=hack/tools/go.mod reviewdog -efm='%f:%l:%c: %m' -reporter="$REPORTER" -filter-mode=added -fail-level=any
 
       # Full-tree lint as a nightly ratchet input (and toolchain-bump canary):
       # advisory only, the PR gate stays incremental. Not on merge groups - it
@@ -275,7 +275,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p ./public/dist && [ -f ./public/dist/index.html ] || touch ./public/dist/index.html
-          go tool golangci-lint run --show-stats=false
+          GOWORK=off go tool -modfile=hack/tools/go.mod golangci-lint run --show-stats=false
 
       - name: Check that there are no source code changes
         run: |

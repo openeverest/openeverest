@@ -15,7 +15,7 @@
 // Package handlers contains the interface and types for the Everest API handlers.
 package handlers
 
-//go:generate go tool mockery --name=Handler --case=snake --inpackage
+//go:generate go tool -modfile=../../../hack/tools/go.mod mockery --name=Handler --case=snake --inpackage
 
 import (
 	"context"

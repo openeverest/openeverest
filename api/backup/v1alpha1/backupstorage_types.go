@@ -264,5 +264,5 @@ type BackupStorageList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&BackupStorage{}, &BackupStorageList{})
+	objectTypes = append(objectTypes, &BackupStorage{}, &BackupStorageList{})
 }
