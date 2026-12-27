@@ -20,7 +20,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/internal/backupclass"
+	"github.com/openeverest/openeverest/provider-runtime/v2/internal/backupclass"
 )
 
 // ResolvedVolumeSnapshot is the Instance's spec.backup.volumeSnapshot judged

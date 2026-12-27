@@ -35,7 +35,7 @@ import (
 const (
 	// runtimePath prefixes every package of provider-runtime; the functions
 	// in an allowlist are named relative to it.
-	runtimePath = "github.com/openeverest/openeverest/v2/provider-runtime/"
+	runtimePath = "github.com/openeverest/openeverest/provider-runtime/v2/"
 	// modulePath is the api module, which holds the contract packages, whose rules provider-runtime
 	// runs as much as its own code; their functions are named relative to it.
 	modulePath = "github.com/openeverest/openeverest/api/v2/"

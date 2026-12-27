@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation"
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation"
 )
 
 // storageRecord is what the runtime records about a component's storage

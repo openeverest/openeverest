@@ -17,7 +17,9 @@
 // Package common holds common constants used across Everest.
 package common
 
-import "github.com/openeverest/openeverest/api/v2/contract"
+import (
+	"github.com/openeverest/openeverest/api/v2/contract"
+)
 
 const (
 	// Everest ...
@@ -92,8 +94,7 @@ const (
 	// InstanceNameLabel is the label used to identify resources by instance name.
 	InstanceNameLabel = "instanceName"
 	// BackupImportNameLabel is the label used to identify Backups by BackupImport name.
-	// The label value must be 63 characters or less.
-	BackupImportNameLabel = "backup.openeverest.io/backup-import"
+	BackupImportNameLabel = contract.BackupImportNameLabel
 	// ForegroundDeletionFinalizer is the finalizer used to delete resources in foreground.
 	ForegroundDeletionFinalizer = "foregroundDeletion"
 	// UserCtxKey is the key used to store the user in the context.

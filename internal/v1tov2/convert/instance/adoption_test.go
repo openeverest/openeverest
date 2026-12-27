@@ -41,9 +41,9 @@ import (
 	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
 	"github.com/openeverest/openeverest/api/v2/crds"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller" //nolint:depguard // test oracle: the helpers the providers render images with
+	"github.com/openeverest/openeverest/provider-runtime/v2/validation" //nolint:depguard // test oracle: the checks the providers' admission runs
 	"github.com/openeverest/openeverest/v2/internal/v1tov2/inventory"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller" //nolint:depguard // test oracle: the helpers the providers render images with
-	"github.com/openeverest/openeverest/v2/provider-runtime/validation" //nolint:depguard // test oracle: the checks the providers' admission runs
 )
 
 // This file checks a conversion against what adopting its Instance does.

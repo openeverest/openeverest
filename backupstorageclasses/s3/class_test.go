@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
 
-	"github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
+	"github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 )
 
 // TestGeneratedClassMatchesTypes guards against the generated class drifting

@@ -18,6 +18,7 @@ COPY pkg/ pkg/
 COPY api/ api/
 COPY backupstorageclasses/ backupstorageclasses/
 COPY client/ client/
+COPY provider-runtime/ provider-runtime/
 COPY data/ data/
 
 # Create the required stub for embedded UI asset

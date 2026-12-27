@@ -29,9 +29,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/pkg/common"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
 
 // backupImportReconciler reconciles BackupImport CRs and creates
@@ -335,7 +335,7 @@ func (r *backupImportReconciler) createBackups(
 		// Imported Backups always live alongside the BackupImport; override
 		// namespace the importer set so imports stay in-namespace.
 		backup.Namespace = imp.Namespace
-		backup.Labels[common.BackupImportNameLabel] = imp.Name
+		backup.Labels[contract.BackupImportNameLabel] = imp.Name
 
 		if err := r.client.Create(ctx, backup); err != nil {
 			if apierrors.IsAlreadyExists(err) {

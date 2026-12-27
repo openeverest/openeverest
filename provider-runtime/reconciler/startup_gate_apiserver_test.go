@@ -35,7 +35,7 @@ import (
 
 	"github.com/openeverest/openeverest/api/v2/contract"
 	"github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/server"
+	"github.com/openeverest/openeverest/provider-runtime/v2/server"
 )
 
 // TestAPIServer_StartupGate starts a provider whose build the installed
