@@ -142,7 +142,7 @@ func ValidateBackupSucceeded(backup *backupv1alpha1.Backup) error {
 }
 
 // ValidateBackupImportSupported returns ErrBackupImportUnsupported if the
-// BackupClass does not advertise spec.supportsImport.
+// BackupClass does not set spec.backupImport to Supported.
 //
 // Deprecated: use contract/referents.ValidateBackupImportSupported; removed in
 // the next release.

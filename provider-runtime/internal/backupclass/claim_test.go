@@ -41,7 +41,7 @@ spec:
   executionMode: ProviderManaged
   providerManaged:
     providerRef: {name: mongo}
-    supportsPITR: true
+    pitr: Supported
     limits: {maxPITREnabledStorages: 1}
     pitrParametersSchema:
       openAPIV3Schema:
@@ -59,7 +59,7 @@ spec:
           region: {type: string}
           implementation: {type: string, enum: [aws, minio]}
     tls: {customCA: Supported}
-  supportsImport: true
+  backupImport: Supported
   parametersSchema:
     openAPIV3Schema:
       type: object
@@ -132,7 +132,7 @@ func TestClaim(t *testing.T) {
 		{
 			name: "edited capabilities",
 			live: func(c *backupv1alpha1.BackupClass) {
-				c.Spec.SupportsImport = false
+				c.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
 				c.Spec.BackupStorageClasses[0].TLS.InsecureSkipVerify = backupv1alpha1.TLSOptionSupported
 				c.Spec.ProviderManaged.Limits.MaxStorages = new(int32(3))
 				c.Spec.ParametersSchema.OpenAPIV3Schema.Properties["level"] = apiextensionsv1.JSONSchemaProps{Type: "integer"}
@@ -140,8 +140,8 @@ func TestClaim(t *testing.T) {
 			wantStatus: metav1.ConditionFalse,
 			wantReason: backupv1alpha1.ReasonSpecDrift,
 			wantMessage: "the capabilities of BackupClass pbm differ from those of the class provider mongo ships: " +
-				"spec.backupStorageClasses[s3].tls.insecureSkipVerify, spec.parametersSchema, " +
-				"spec.providerManaged.limits.maxStorages, spec.supportsImport",
+				"spec.backupImport, spec.backupStorageClasses[s3].tls.insecureSkipVerify, " +
+				"spec.parametersSchema, spec.providerManaged.limits.maxStorages",
 		},
 		{
 			name: "a storage class added",
@@ -165,7 +165,7 @@ func TestClaim(t *testing.T) {
 			name: "an unstamped class with other capabilities",
 			live: func(c *backupv1alpha1.BackupClass) {
 				withStamp("")(c)
-				c.Spec.SupportsImport = false
+				c.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
 			},
 			wantStatus: metav1.ConditionFalse,
 			wantReason: backupv1alpha1.ReasonSpecDrift,
@@ -174,7 +174,7 @@ func TestClaim(t *testing.T) {
 			name: "the definition of a newer release",
 			live: func(c *backupv1alpha1.BackupClass) {
 				withStamp("1.3.0")(c)
-				c.Spec.SupportsImport = false
+				c.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
 			},
 			wantStatus: metav1.ConditionUnknown,
 			wantReason: backupv1alpha1.ReasonNewerDefinition,
@@ -185,7 +185,7 @@ func TestClaim(t *testing.T) {
 			name: "the definition of an older release",
 			live: func(c *backupv1alpha1.BackupClass) {
 				withStamp("1.2.0-rc.1")(c)
-				c.Spec.SupportsImport = false
+				c.Spec.BackupImport = backupv1alpha1.BackupCapabilityNone
 			},
 			wantStatus: metav1.ConditionUnknown,
 			wantReason: backupv1alpha1.ReasonOlderDefinition,

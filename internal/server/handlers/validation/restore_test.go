@@ -69,7 +69,7 @@ func TestCreateRestore_Validation(t *testing.T) {
 	streamInstanceNoPITR := newStreamInstance("no-pitr-class")
 	pitrClass := judgedClass("pitr-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
 	noPitrClass := judgedClass("no-pitr-class", "test-provider", backupv1alpha1.CompatibilityCompatible, "")
-	noPitrClass.Spec.ProviderManaged.SupportsPITR = false
+	noPitrClass.Spec.ProviderManaged.PITR = backupv1alpha1.BackupCapabilityNone
 	unsupportedProviderClass := judgedClass("unsupported-provider-class", "other-provider", backupv1alpha1.CompatibilityCompatible, "")
 	pendingClass := judgedClass("pending-class", "test-provider", backupv1alpha1.CompatibilityPending, backupv1alpha1.ReasonClassNotAccepted)
 	streamStorage := judgedStorage("s1", namespace,

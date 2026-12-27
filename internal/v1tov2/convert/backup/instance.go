@@ -252,7 +252,7 @@ func retention(copies int32) *corev1alpha1.BackupScheduleRetention {
 // convertPITR puts the enabled PITR of v1 on the storage, or storages, v1
 // streams to.
 func convertPITR(engine inventory.Engine, v1 *v1Backup, b *storagesBuilder, class *backupv1alpha1.BackupClass, object string, n *notes) error {
-	if class != nil && (class.Spec.ProviderManaged == nil || !class.Spec.ProviderManaged.SupportsPITR) {
+	if class != nil && !class.Spec.SupportsPITR() {
 		n.dropf(object, "spec.backup.pitr", "the BackupClass %s has no point-in-time recovery", class.Name)
 		return nil
 	}

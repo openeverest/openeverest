@@ -351,7 +351,7 @@ func (r *backupImportReconciler) createBackups(
 }
 
 // resolveImportOwnership checks the referenced BackupClass has
-// supportsImport enabled and is executed by this provider.
+// backupImport: Supported and is executed by this provider.
 func resolveImportOwnership(
 	ctx context.Context,
 	c client.Client,
@@ -368,5 +368,5 @@ func resolveImportOwnership(
 
 	// Only the classes this provider claims are imported here; any other
 	// class is left to its executor, never rejected.
-	return bc.Spec.SupportsImport && bc.Spec.ExecutorProvider() == providerName, nil
+	return bc.Spec.SupportsImport() && bc.Spec.ExecutorProvider() == providerName, nil
 }

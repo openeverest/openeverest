@@ -52,7 +52,7 @@ export const useStoragePitr = (storage: InstanceBackupStorage) => {
 
   const storages = instance.spec?.backup?.storages ?? [];
   const enabled = storage.pitr?.enabled ?? false;
-  const supported = providerManaged?.supportsPITR ?? false;
+  const supported = providerManaged?.pitr === 'Supported';
 
   const maxPitrStorages = providerManaged?.limits?.maxPITREnabledStorages;
 

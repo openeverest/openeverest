@@ -1523,8 +1523,7 @@ func (c *Context) ReconcileDataSource() (DataSourceStatus, error) {
 		c.SetDataSourceStatus(s)
 		return s, nil
 	}
-	if ds.Type == backupv1alpha1.DataSourceTypePointInTime &&
-		(bc.Spec.ProviderManaged == nil || !bc.Spec.ProviderManaged.SupportsPITR) {
+	if ds.Type == backupv1alpha1.DataSourceTypePointInTime && !bc.Spec.SupportsPITR() {
 		s := DataSourceStatus{
 			Done:    true,
 			State:   DataSourceStateFailed,

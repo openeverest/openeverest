@@ -65,7 +65,7 @@ func providerManagedBackupClass(name string) *backupv1alpha1.BackupClass {
 		Spec: backupv1alpha1.BackupClassSpec{
 			ExecutionMode:   backupv1alpha1.BackupExecutionModeProviderManaged,
 			ProviderManaged: &backupv1alpha1.ProviderManagedSpec{ProviderRef: common.ObjectRef{Name: testImportProvider}},
-			SupportsImport:  true,
+			BackupImport:    backupv1alpha1.BackupCapabilitySupported,
 		},
 	}
 }

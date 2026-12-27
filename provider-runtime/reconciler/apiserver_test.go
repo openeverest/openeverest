@@ -105,7 +105,7 @@ spec:
   executionMode: ProviderManaged
   providerManaged:
     providerRef: {name: envtest-provider}
-    supportsPITR: true
+    pitr: Supported
     limits: {maxPITREnabledStorages: 1}
   backupStorageClasses:
   - name: s3
@@ -163,12 +163,12 @@ func TestAPIServer_ClaimRoundTrip(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, cond.Status, "relabelling is no drift")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 
-	got.Spec.SupportsImport = true
+	got.Spec.BackupImport = backupv1alpha1.BackupCapabilitySupported
 	require.NoError(t, c.Update(t.Context(), got))
 	got, cond = claim()
 	assert.Equal(t, metav1.ConditionFalse, cond.Status)
 	assert.Equal(t, backupv1alpha1.ReasonSpecDrift, cond.Reason)
-	assert.Contains(t, cond.Message, "spec.supportsImport")
+	assert.Contains(t, cond.Message, "spec.backupImport")
 	assert.Equal(t, got.Generation, cond.ObservedGeneration)
 }
 

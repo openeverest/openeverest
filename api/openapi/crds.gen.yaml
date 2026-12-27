@@ -438,6 +438,15 @@ components:
         spec:
           description: BackupClassSpec defines the desired state of BackupClass.
           properties:
+            backupImport:
+              description: |-
+                BackupImport is whether the executor of this class can discover and
+                import restorable backups already sitting in a BackupStorage, through
+                a BackupImport. Absent means None.
+              enum:
+              - Supported
+              - None
+              type: string
             backupStorageClasses:
               description: |-
                 BackupStorageClasses lists the BackupStorageClasses the class's executor
@@ -583,6 +592,15 @@ components:
                       minimum: 1
                       type: integer
                   type: object
+                pitr:
+                  description: |-
+                    PITR is whether this class supports point-in-time recovery: whether
+                    an Instance may enable spec.backup.storages[].pitr and a Restore may
+                    set a recovery target. Absent means None.
+                  enum:
+                  - Supported
+                  - None
+                  type: string
                 pitrParametersSchema:
                   description: |-
                     PITRParametersSchema declares the OpenAPI v3 schema for per-storage
@@ -615,11 +633,6 @@ components:
                   x-kubernetes-validations:
                   - message: providerRef is immutable
                     rule: self == oldSelf
-                supportsPITR:
-                  description: |-
-                    SupportsPITR indicates whether this class supports point-in-time recovery.
-                    Used by Restore validation when Restore.spec.dataSource.pitr is set.
-                  type: boolean
               required:
               - providerRef
               type: object
@@ -635,11 +648,6 @@ components:
                     parameters payload.
                   x-kubernetes-preserve-unknown-fields: true
               type: object
-            supportsImport:
-              description: |-
-                SupportsImport indicates whether the owner of this class can discover and
-                import restorable backups already sitting in a BackupStorage.
-              type: boolean
             uiSchema:
               description: |-
                 UISchema contains free-form rendering hints for the frontend forms that
@@ -682,14 +690,15 @@ components:
               both'
             rule: (has(self.backupStorageClasses) && size(self.backupStorageClasses)
               > 0) || has(self.volumeSnapshot)
-          - message: 'spec.supportsImport requires spec.backupStorageClasses: backups
+          - message: 'spec.backupImport requires spec.backupStorageClasses: backups
               are imported from a BackupStorage'
-            rule: '!has(self.supportsImport) || !self.supportsImport || (has(self.backupStorageClasses)
-              && size(self.backupStorageClasses) > 0)'
-          - message: 'spec.providerManaged.supportsPITR requires spec.backupStorageClasses:
+            rule: '!has(self.backupImport) || self.backupImport != ''Supported'' ||
+              (has(self.backupStorageClasses) && size(self.backupStorageClasses) >
+              0)'
+          - message: 'spec.providerManaged.pitr requires spec.backupStorageClasses:
               PITR is configured on spec.backup.storages[] of an Instance'
-            rule: '!has(self.providerManaged) || !has(self.providerManaged.supportsPITR)
-              || !self.providerManaged.supportsPITR || (has(self.backupStorageClasses)
+            rule: '!has(self.providerManaged) || !has(self.providerManaged.pitr) ||
+              self.providerManaged.pitr != ''Supported'' || (has(self.backupStorageClasses)
               && size(self.backupStorageClasses) > 0)'
         status:
           default:
