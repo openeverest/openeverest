@@ -20,11 +20,18 @@ const StackWrapper = ({ children }: StackWrapperProps) => {
     <Stack
       direction="row"
       spacing={2}
+      useFlexGap
       sx={{
         alignItems: 'flex-start',
         width: '100%',
         flexWrap: 'nowrap',
-        '> *': { flex: '1 1 0', minWidth: 0 },
+        // A `display: contents` wrapper (DataSourceField) has no box, so the
+        // field inside it is the flex item. `&&` outranks the field's own margin.
+        '&& > *, && > [style*="display: contents"] > *': {
+          flex: '1 1 0',
+          minWidth: 0,
+          m: 0,
+        },
       }}
     >
       {children}
