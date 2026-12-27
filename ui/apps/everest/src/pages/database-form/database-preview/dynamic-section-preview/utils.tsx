@@ -13,17 +13,20 @@
 // limitations under the License.
 
 import { Stack, Typography } from '@mui/material';
-import { ExpandableClampedText } from '@percona/ui-lib';
+import { ExpandableClampedText, KeyValueSummary } from '@percona/ui-lib';
 import { PreviewContentText } from '../preview-section';
 import { orderComponents } from 'components/ui-generator/utils/component-renderer';
 import {
   Component,
   ComponentGroup,
   FieldType,
+  isRowsComponent,
   isWidgetComponent,
 } from 'components/ui-generator/ui-generator.types';
 import { getValueByPath } from 'components/ui-generator/ui-component/utils/get-value-by-path';
-import { formatQuantity } from 'components/ui-generator/utils/quantity';
+import { maskPasswordValue } from 'components/ui-generator/utils/display-value';
+import { getRowsFieldDisplayEntries } from 'components/ui-generator/utils/rows-field';
+import { formatFormQuantity } from 'components/ui-generator/utils/quantity';
 import {
   getToggleableMeta,
   isToggleableOn,
@@ -107,6 +110,40 @@ export const renderComponent = (
     : undefined;
   const label = leafComponent.fieldParams?.label || componentKey;
 
+  const uniqueKey = `${parentPrefix || ''}:${primaryPath || componentKey}`;
+
+  if (isRowsComponent(leafComponent)) {
+    const entries =
+      value === null || value === undefined
+        ? []
+        : getRowsFieldDisplayEntries(value, leafComponent);
+    if (entries.length === 0) {
+      return <PreviewContentText key={uniqueKey} text={`${label}: -`} />;
+    }
+    const dataTestId = `preview-${leafComponent.uiType}-field`;
+    return (
+      <Stack
+        key={uniqueKey}
+        direction="row"
+        spacing={0.5}
+        alignItems="center"
+        data-testid={dataTestId}
+        sx={{ width: '100%' }}
+      >
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          {label}:
+        </Typography>
+        <Typography variant="caption" component="div">
+          <KeyValueSummary
+            entries={entries}
+            label={label}
+            dataTestId={dataTestId}
+          />
+        </Typography>
+      </Stack>
+    );
+  }
+
   let displayValue: string = '-';
 
   if (value === null || value === undefined) {
@@ -117,16 +154,14 @@ export const renderComponent = (
     displayValue = JSON.stringify(value);
   } else if (leafComponent.uiType === FieldType.Quantity) {
     displayValue =
-      formatQuantity(
+      formatFormQuantity(
         value,
         leafComponent.fieldParams.unit,
         leafComponent.fieldParams.unitLabel
       ) ?? '-';
   } else {
-    displayValue = String(value);
+    displayValue = maskPasswordValue(leafComponent, String(value));
   }
-
-  const uniqueKey = `${parentPrefix || ''}:${primaryPath || componentKey}`;
 
   const isMultilineText =
     leafComponent.uiType === FieldType.Text &&

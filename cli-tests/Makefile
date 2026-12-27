@@ -6,16 +6,12 @@ init:               ## Install dependencies
 	# Tests only use the page fixture on chromium; skip firefox/webkit/ffmpeg.
 	npx playwright install chromium-headless-shell
 
-install-operators:  ## Install operators to k8s
-	../bin/everestctl install -v \
-		--disable-telemetry \
-		--system-namespace openeverest-system \
-		--version 0.0.0 \
-		--version-metadata-url https://check-dev.percona.com \
-		--namespaces percona-everest-operators \
-		--skip-wizard \
-		--helm.set versionMetadataURL=https://check-dev.percona.com \
-		--helm.set server.image.repository=$(IMAGE_PREFIX)/$(EVEREST_SERVER_DEV_IMAGE_NAME)
+install-operators:  ## Install OpenEverest to k8s with Helm
+	$(MAKE) -C .. helm-install-dev \
+		EVEREST_NAMESPACE=openeverest-system \
+		DB_NAMESPACES=percona-everest-operators \
+		IMAGE_PREFIX=$(IMAGE_PREFIX) \
+		EVEREST_SERVER_DEV_IMAGE_NAME=$(EVEREST_SERVER_DEV_IMAGE_NAME)
 
 test-cli:           ## Run all tests
 	npx playwright test --project=cli

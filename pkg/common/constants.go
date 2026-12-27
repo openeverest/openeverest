@@ -98,6 +98,8 @@ const (
 	ForegroundDeletionFinalizer = "foregroundDeletion"
 	// UserCtxKey is the key used to store the user in the context.
 	UserCtxKey = "user"
+	// LocalClusterName is the name of the Kubernetes cluster this server serves.
+	LocalClusterName = "main"
 
 	// EverestAPIExtnResourceName is the name of the Everest API extension header
 	// that holds the name of the resource being served by an API endpoint.

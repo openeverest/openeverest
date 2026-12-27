@@ -105,3 +105,79 @@ func TestPrepareForSyncDoesNotMutateTheInput(t *testing.T) {
 
 	assert.Empty(t, in.Spec.Components["engine"].Version)
 }
+
+func TestPrepareForSyncDisablesSchedulesWhileStopped(t *testing.T) {
+	t.Parallel()
+
+	in := instanceWith(nil)
+	in.Spec.Backup = &v1alpha1.InstanceBackupSpec{
+		Enabled: true,
+		Storages: []v1alpha1.InstanceBackupStorage{{
+			Schedules: []v1alpha1.InstanceBackupSchedule{
+				{Name: "daily", Enabled: true, Cron: "0 0 * * *"},
+				{Name: "hourly", Cron: "0 * * * *"},
+			},
+			PITR: &v1alpha1.InstanceBackupStoragePITR{Enabled: true},
+		}},
+		VolumeSnapshot: &v1alpha1.InstanceBackupVolumeSnapshot{
+			Schedules: []v1alpha1.InstanceVolumeSnapshotSchedule{{
+				Name: "snapshot", Enabled: true, Cron: "0 1 * * *",
+			}},
+		},
+	}
+
+	running, _, err := instanceprep.PrepareForSync(&v1alpha1.ProviderSpec{}, in)
+	require.NoError(t, err)
+	assert.True(t, running.Spec.Backup.Storages[0].Schedules[0].Enabled)
+
+	in.Spec.Lifecycle = &v1alpha1.InstanceLifecycleSpec{RunPolicy: v1alpha1.InstanceLifecycleRunPolicyStopped}
+	stopped, _, err := instanceprep.PrepareForSync(&v1alpha1.ProviderSpec{}, in)
+	require.NoError(t, err)
+
+	storage := stopped.Spec.Backup.Storages[0]
+	assert.False(t, storage.Schedules[0].Enabled)
+	assert.Equal(t, "0 0 * * *", storage.Schedules[0].Cron)
+	assert.False(t, storage.Schedules[1].Enabled)
+	assert.True(t, storage.PITR.Enabled, "PITR is left to the operator")
+	assert.False(t, stopped.Spec.Backup.VolumeSnapshot.Schedules[0].Enabled)
+	assert.True(t, in.Spec.Backup.Storages[0].Schedules[0].Enabled, "the stored Instance is not mutated")
+	assert.True(t, in.Spec.Backup.VolumeSnapshot.Schedules[0].Enabled, "volume snapshot schedules are not mutated")
+}
+
+// A provider reads the topology with GetTopologyType, so the Instance it is
+// handed carries the one in force: the spec's, else the recorded one, else
+// the Provider's default. The stored Instance is not mutated.
+func TestPrepareForSyncFillsInTheTopology(t *testing.T) {
+	t.Parallel()
+
+	spec := &v1alpha1.ProviderSpec{DefaultTopology: "replicaSet"}
+	tests := []struct {
+		name     string
+		spec     *v1alpha1.ProviderSpec
+		topology *v1alpha1.TopologySpec
+		recorded string
+		want     string
+	}{
+		{name: "the spec's type", spec: spec, topology: &v1alpha1.TopologySpec{Type: "sharded"}, recorded: "replicaSet", want: "sharded"},
+		{name: "the recorded type", spec: spec, recorded: "sharded", want: "sharded"},
+		{name: "the default", spec: spec, topology: &v1alpha1.TopologySpec{}, want: "replicaSet"},
+		{name: "none", spec: &v1alpha1.ProviderSpec{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := instanceWith(nil)
+			in.Spec.Topology = tc.topology
+			if tc.recorded != "" {
+				in.Status.Topology = &v1alpha1.TopologyStatus{Type: tc.recorded}
+			}
+			stored := in.DeepCopy()
+
+			prepared, _, err := instanceprep.PrepareForSync(tc.spec, in)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, prepared.GetTopologyType())
+			assert.Equal(t, stored, in, "the stored Instance is not mutated")
+		})
+	}
+}

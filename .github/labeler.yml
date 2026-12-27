@@ -3,3 +3,13 @@ ui:
       - any-glob-to-any-file:
           - "ui/!(api)"
           - "ui/!(api)/**"
+
+# Marks pull requests the everest-v1-to-v2 PR smoke lane runs on. The lane
+# checks these paths itself (.github/workflows/v1-to-v2-e2e.yml), so it
+# doesn't depend on this rule, nor on the labeler starting (#4003).
+v1-to-v2-e2e:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "cmd/everest-v1-to-v2/**"
+          - "internal/v1tov2/**"
+          - "test/v1tov2/**"

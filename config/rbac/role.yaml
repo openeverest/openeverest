@@ -103,7 +103,6 @@ rules:
 - apiGroups:
   - extensions.openeverest.io
   resources:
-  - installedextensions
   - plugins
   verbs:
   - create
@@ -116,14 +115,6 @@ rules:
 - apiGroups:
   - extensions.openeverest.io
   resources:
-  - installedextensions/finalizers
-  - plugins/finalizers
-  verbs:
-  - update
-- apiGroups:
-  - extensions.openeverest.io
-  resources:
-  - installedextensions/status
   - plugins/status
   verbs:
   - get

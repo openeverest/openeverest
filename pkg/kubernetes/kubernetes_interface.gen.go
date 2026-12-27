@@ -10,6 +10,7 @@ import (
 	enginefeaturesv1alpha1 "github.com/percona/everest-operator/api/enginefeatures.everest/v1alpha1"
 	everestv1alpha1 "github.com/percona/everest-operator/api/everest/v1alpha1"
 	appsv1 "k8s.io/api/apps/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	storagev1 "k8s.io/api/storage/v1"
@@ -272,20 +273,6 @@ type KubernetesConnector interface {
 	ListPlugins(ctx context.Context, opts ...ctrlclient.ListOption) (*extensionsv1alpha1.PluginList, error)
 	// GetPlugin returns plugin that matches the criteria.
 	GetPlugin(ctx context.Context, key ctrlclient.ObjectKey) (*extensionsv1alpha1.Plugin, error)
-	// CreatePlugin creates a new plugin.
-	CreatePlugin(ctx context.Context, plugin *extensionsv1alpha1.Plugin) (*extensionsv1alpha1.Plugin, error)
-	// DeletePlugin deletes a plugin.
-	DeletePlugin(ctx context.Context, obj *extensionsv1alpha1.Plugin) error
-	// ListInstalledExtensions returns InstalledExtension records that match the criteria.
-	ListInstalledExtensions(ctx context.Context, opts ...ctrlclient.ListOption) (*extensionsv1alpha1.InstalledExtensionList, error)
-	// GetInstalledExtension returns the InstalledExtension that matches the criteria.
-	GetInstalledExtension(ctx context.Context, key ctrlclient.ObjectKey) (*extensionsv1alpha1.InstalledExtension, error)
-	// CreateInstalledExtension creates a new InstalledExtension.
-	CreateInstalledExtension(ctx context.Context, ie *extensionsv1alpha1.InstalledExtension) (*extensionsv1alpha1.InstalledExtension, error)
-	// UpdateInstalledExtension updates an existing InstalledExtension.
-	UpdateInstalledExtension(ctx context.Context, ie *extensionsv1alpha1.InstalledExtension) (*extensionsv1alpha1.InstalledExtension, error)
-	// DeleteInstalledExtension deletes an InstalledExtension.
-	DeleteInstalledExtension(ctx context.Context, obj *extensionsv1alpha1.InstalledExtension) error
 	// ListPodSchedulingPolicies returns a list of pod scheduling policy that matches the criteria.
 	// This method returns a list of full objects (meta and spec).
 	ListPodSchedulingPolicies(ctx context.Context, opts ...ctrlclient.ListOption) (*everestv1alpha1.PodSchedulingPolicyList, error)
@@ -402,4 +389,11 @@ type KubernetesConnector interface {
 	//
 	//nolint:ireturn // watch.Interface is the client-go streaming contract
 	WatchLifecycleEvents(ctx context.Context, namespace, resourceVersion string) (watch.Interface, error)
+	// ReviewToken asks the API server whether token authenticates for one of
+	// audiences (a TokenReview) and returns its answer.
+	ReviewToken(ctx context.Context, token string, audiences []string) (*authenticationv1.TokenReviewStatus, error)
+	// GetServiceAccount returns a ServiceAccount, read from the API server.
+	GetServiceAccount(ctx context.Context, key ctrlclient.ObjectKey) (*corev1.ServiceAccount, error)
+	// GetPod returns a pod, read from the API server.
+	GetPod(ctx context.Context, key ctrlclient.ObjectKey) (*corev1.Pod, error)
 }

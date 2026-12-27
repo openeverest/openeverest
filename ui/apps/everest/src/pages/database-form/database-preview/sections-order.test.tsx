@@ -49,7 +49,7 @@ describe('DatabasePreview - Sections Order', () => {
   ])('renders every section ($sectionsOrder)', ({ sectionsOrder }) => {
     const sections: { [key: string]: Section } = {
       databaseVersion: {
-        label: 'Database Version',
+        label: 'Version',
         components: {},
       },
       resources: {
@@ -86,7 +86,7 @@ describe('DatabasePreview - Sections Order', () => {
 
     // Get all section titles
     const basicInfo = screen.getByText('1. Basic Information');
-    const dbVersion = screen.getByText('2. Database Version');
+    const dbVersion = screen.getByText('2. Version');
     const resources = screen.getByText('3. Resources');
     const advancedConfig = screen.getByText('4. Advanced Configurations');
 
@@ -98,7 +98,7 @@ describe('DatabasePreview - Sections Order', () => {
     // Verify the order by checking their positions in the DOM
     const allSections = screen.getAllByText(/^\d+\./);
     expect(allSections[0]).toHaveTextContent('1. Basic Information');
-    expect(allSections[1]).toHaveTextContent('2. Database Version');
+    expect(allSections[1]).toHaveTextContent('2. Version');
     expect(allSections[2]).toHaveTextContent('3. Resources');
     expect(allSections[3]).toHaveTextContent('4. Advanced Configurations');
   });
@@ -106,7 +106,7 @@ describe('DatabasePreview - Sections Order', () => {
   it('should render sections in a different order when sectionsOrder changes', () => {
     const sections: { [key: string]: Section } = {
       databaseVersion: {
-        label: 'Database Version',
+        label: 'Version',
         components: {},
       },
       resources: {
@@ -153,13 +153,13 @@ describe('DatabasePreview - Sections Order', () => {
     expect(allSections[0]).toHaveTextContent('1. Basic Information');
     expect(allSections[1]).toHaveTextContent('2. Resources');
     expect(allSections[2]).toHaveTextContent('3. Advanced Configurations');
-    expect(allSections[3]).toHaveTextContent('4. Database Version');
+    expect(allSections[3]).toHaveTextContent('4. Version');
   });
 
   it('should fall back to Object.keys order when sectionsOrder is not provided', () => {
     const sections: { [key: string]: Section } = {
       databaseVersion: {
-        label: 'Database Version',
+        label: 'Version',
         components: {},
       },
       resources: {
@@ -196,7 +196,7 @@ describe('DatabasePreview - Sections Order', () => {
 
     // Should have all sections present (order may vary based on Object.keys)
     expect(screen.getByText('1. Basic Information')).toBeInTheDocument();
-    expect(screen.getByText(/Database Version/)).toBeInTheDocument();
+    expect(screen.getByText(/Version/)).toBeInTheDocument();
     expect(screen.getByText(/Resources/)).toBeInTheDocument();
     expect(screen.getByText(/Advanced Configurations/)).toBeInTheDocument();
   });

@@ -15,7 +15,7 @@
 import { expect, Locator, Page } from '@playwright/test';
 import { technologyMap, TIMEOUTS } from '@e2e/constants';
 
-// Discriminated result of `resolveCreateEntryPoint`. The /databases page
+// Discriminated result of `resolveCreateEntryPoint`. The /instances page
 // exposes exactly one of two entry points for starting DB creation:
 //   - `toolbar` → the `add-db-cluster-button` in the table's top toolbar
 //     (populated list, user has create permission).
@@ -25,7 +25,7 @@ export type CreateEntryPoint =
   | { mode: 'tiles'; tiles: Locator };
 
 // Waits until either the toolbar button or the tiles grid becomes visible on
-// the /databases page and reports which entry point is active. Consolidates
+// the /instances page and reports which entry point is active. Consolidates
 // the previously duplicated `if toolbar.isVisible … else tile` probe.
 export const resolveCreateEntryPoint = async (
   page: Page
@@ -75,11 +75,11 @@ export const openProviderDrawer = async (page: Page): Promise<Locator> => {
   return menu;
 };
 
-// Opens the DB creation form from the /databases page. Works for both UI
+// Opens the DB creation form from the /instances page. Works for both UI
 // states:
 //   - Populated list: the toolbar `add-db-cluster-button` is rendered. When
 //     multiple providers exist, it opens a drawer with `add-db-cluster-button-<provider>`
-//     items; with a single provider it navigates straight to /databases/new.
+//     items; with a single provider it navigates straight to /instances/new.
 //   - Empty list: the empty state renders `provider-tile-<provider>` tiles
 //     directly (no toolbar button).
 export const openDbCreationForm = async (page: Page, providerName?: string) => {
@@ -107,7 +107,7 @@ export const openDbCreationForm = async (page: Page, providerName?: string) => {
     await tile.click();
   }
 
-  await page.waitForURL('/databases/new', { timeout: TIMEOUTS.ThirtySeconds });
+  await page.waitForURL('/instances/new', { timeout: TIMEOUTS.ThirtySeconds });
 };
 
 export const storageLocationAutocompleteEmptyValidationCheck = async (
@@ -259,7 +259,7 @@ export const cancelWizard = async (page: Page) => {
   await page.getByTestId('db-wizard-cancel-button').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByText('Yes, cancel').click();
-  await page.waitForURL('**/databases');
+  await page.waitForURL('**/instances');
 };
 
 export const goToLastStepByStepAndSubmit = async (

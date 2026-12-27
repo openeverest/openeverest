@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useContext, useMemo } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { enqueueSnackbar } from 'notistack';
 import { ScheduleFormDialog } from 'components/schedule-form-dialog/schedule-form-dialog';
 import { ScheduleFormDialogContext } from 'components/schedule-form-dialog/schedule-form-dialog-context/schedule-form-dialog.context';
 import { ScheduleModalContext } from '../backups.context';
@@ -24,14 +25,16 @@ import { useClusterName } from 'hooks/api/useClusterName';
 import { ScheduleFormData } from 'components/schedule-form-dialog/schedule-form/schedule-form-schema';
 import { getSchedulesPayload } from 'components/schedule-form-dialog/schedule-form/schedule-form.utils';
 import { Instance } from 'shared-types/api.types';
-import { backupClassSupportsProvider } from 'utils/backup-classes';
+import { WizardMode } from 'shared-types/wizard.types';
 import { flattenSchedules, scheduleToApi } from 'utils/backup-schedules';
+import { Messages } from '../backups.messages';
 import {
   applySchedulesToStorages,
   removeUnusedStorages,
 } from '../backups.utils';
 
 export const ScheduledBackupModal = () => {
+  const [submissionError, setSubmissionError] = useState<unknown>();
   const {
     mode,
     setMode,
@@ -39,23 +42,18 @@ export const ScheduledBackupModal = () => {
     setSelectedScheduleName,
     openScheduleModal,
     setOpenScheduleModal,
-    instance,
+    instance: currentInstance,
   } = useContext(ScheduleModalContext);
+  // The page keeps polling, while the form keeps the schedule it opened with.
+  const [instance, setInstance] = useState(currentInstance);
 
   const clusterName = useClusterName();
   const { instanceName = '' } = useParams();
-  const { data: backupClasses = [] } = useBackupClassesList(clusterName);
   const classRef = instance.spec?.backup?.classRef?.name;
   const providerType = instance.spec?.providerRef?.name;
-
-  const availableBackupClasses = useMemo(
-    () =>
-      backupClasses.filter((bc) => {
-        // Schedules always require ProviderManaged execution mode.
-        if (bc.spec?.executionMode !== 'ProviderManaged') return false;
-        return !providerType || backupClassSupportsProvider(bc, providerType);
-      }),
-    [backupClasses, providerType]
+  const { data: availableBackupClasses = [] } = useBackupClassesList(
+    clusterName,
+    { provider: providerType }
   );
 
   const backupClass = useMemo(
@@ -68,6 +66,9 @@ export const ScheduledBackupModal = () => {
   const { mutate: updateInstance, isPending } =
     useUpdateDbInstanceWithConflictRetry(instance, {
       onSuccess: () => setOpenScheduleModal(false),
+      onError: (error) => setSubmissionError(error),
+      suppressForbiddenNotifications: true,
+      suppressConflictNotifications: true,
     });
 
   const namespace = instance.metadata?.namespace ?? '';
@@ -86,6 +87,7 @@ export const ScheduledBackupModal = () => {
   const schedules = useMemo(() => flattenSchedules(instance), [instance]);
 
   const handleSubmit = (data: ScheduleFormData) => {
+    setSubmissionError(undefined);
     const updatedSchedules = getSchedulesPayload({
       formData: data,
       mode,
@@ -134,6 +136,23 @@ export const ScheduledBackupModal = () => {
 
   const handleClose = () => setOpenScheduleModal(false);
 
+  const handleLoadLatest = (latest: Instance) => {
+    const isDeleted =
+      mode === WizardMode.Edit &&
+      !flattenSchedules(latest).some(
+        ({ name }) => name === selectedScheduleName
+      );
+    if (isDeleted) {
+      enqueueSnackbar(Messages.scheduleDeleted(selectedScheduleName), {
+        variant: 'info',
+      });
+      handleClose();
+      return;
+    }
+    setSubmissionError(undefined);
+    setInstance(latest);
+  };
+
   if (!openScheduleModal) return null;
 
   return (
@@ -144,6 +163,8 @@ export const ScheduledBackupModal = () => {
         handleSubmit,
         handleClose,
         isPending,
+        submissionError,
+        onLoadLatest: handleLoadLatest,
         selectedScheduleName,
         setSelectedScheduleName,
         openScheduleModal,

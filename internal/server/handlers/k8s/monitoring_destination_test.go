@@ -107,7 +107,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		t.Parallel()
 
 		handler := newHandler()
-		_, err := handler.CreateMonitoringDestination(context.Background(), "prod", "ns1", forged())
+		_, err := handler.CreateMonitoringDestination(context.Background(), ServedClusterName, "ns1", forged())
 		require.NoError(t, err)
 
 		created, err := handler.kubeConnector.GetMonitoringDestination(context.Background(), types.NamespacedName{Namespace: "ns1", Name: "pmm-prod"})
@@ -127,7 +127,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 	t.Run("create stamps the caller over forged actor annotations", func(t *testing.T) {
 		t.Parallel()
 
-		created, err := newHandler().CreateMonitoringDestination(bob, "prod", "ns1", forged())
+		created, err := newHandler().CreateMonitoringDestination(bob, ServedClusterName, "ns1", forged())
 		require.NoError(t, err)
 		assert.Equal(t, "user", created.Annotations[events.AnnotationActorType])
 		assert.Equal(t, "bob", created.Annotations[events.AnnotationActorID])
@@ -144,7 +144,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		body := forged()
 		body.Name = "renamed"
 		body.ResourceVersion = current.ResourceVersion
-		_, err = handler.UpdateMonitoringDestination(context.Background(), "prod", "ns1", "pmm-prod", body)
+		_, err = handler.UpdateMonitoringDestination(context.Background(), ServedClusterName, "ns1", "pmm-prod", body)
 		require.NoError(t, err)
 
 		updated, err := handler.kubeConnector.GetMonitoringDestination(context.Background(), types.NamespacedName{Namespace: "ns1", Name: "pmm-prod"})
@@ -176,7 +176,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 
 		body := forged()
 		body.ResourceVersion = current.ResourceVersion
-		updated, err := handler.UpdateMonitoringDestination(bob, "prod", "ns1", "pmm-prod", body)
+		updated, err := handler.UpdateMonitoringDestination(bob, ServedClusterName, "ns1", "pmm-prod", body)
 		require.NoError(t, err)
 		assert.Equal(t, "bob", updated.Annotations[events.AnnotationActorID])
 	})
@@ -187,7 +187,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		handler := newHandler(stored())
 		body := forged()
 		body.ResourceVersion = "1"
-		_, err := handler.UpdateMonitoringDestination(context.Background(), "prod", "ns1", "pmm-prod", body)
+		_, err := handler.UpdateMonitoringDestination(context.Background(), ServedClusterName, "ns1", "pmm-prod", body)
 		require.True(t, k8serrors.IsConflict(err), "want a conflict, got %v", err)
 
 		unchanged, err := handler.kubeConnector.GetMonitoringDestination(context.Background(), types.NamespacedName{Namespace: "ns1", Name: "pmm-prod"})
@@ -199,7 +199,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		t.Parallel()
 
 		handler := newHandler(stored())
-		_, err := handler.UpdateMonitoringDestination(context.Background(), "prod", "ns1", "pmm-prod", forged())
+		_, err := handler.UpdateMonitoringDestination(context.Background(), ServedClusterName, "ns1", "pmm-prod", forged())
 		require.NoError(t, err)
 
 		updated, err := handler.kubeConnector.GetMonitoringDestination(context.Background(), types.NamespacedName{Namespace: "ns1", Name: "pmm-prod"})
@@ -212,7 +212,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 	t.Run("update of a missing destination is not found", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := newHandler().UpdateMonitoringDestination(context.Background(), "prod", "ns1", "pmm-prod", forged())
+		_, err := newHandler().UpdateMonitoringDestination(context.Background(), ServedClusterName, "ns1", "pmm-prod", forged())
 		assert.True(t, k8serrors.IsNotFound(err), "want not found, got %v", err)
 	})
 
@@ -222,7 +222,7 @@ func TestK8s_MonitoringDestinationWrites(t *testing.T) {
 		withoutFinalizers := stored()
 		withoutFinalizers.Finalizers = nil
 		handler := newHandler(withoutFinalizers)
-		require.NoError(t, handler.DeleteMonitoringDestination(context.Background(), "prod", "ns1", "pmm-prod"))
+		require.NoError(t, handler.DeleteMonitoringDestination(context.Background(), ServedClusterName, "ns1", "pmm-prod"))
 
 		_, err := handler.kubeConnector.GetMonitoringDestination(context.Background(), types.NamespacedName{Namespace: "ns1", Name: "pmm-prod"})
 		assert.True(t, k8serrors.IsNotFound(err), "want not found, got %v", err)
@@ -371,7 +371,7 @@ func TestK8s_ListMonitoringDestinations(t *testing.T) {
 			t.Parallel()
 
 			h, selectors := newHandler()
-			list, err := h.ListMonitoringDestinations(context.Background(), "prod", "ns1", tc.params)
+			list, err := h.ListMonitoringDestinations(context.Background(), ServedClusterName, "ns1", tc.params)
 			require.NoError(t, err)
 			got := make([]string, 0, len(list.Items))
 			for _, d := range list.Items {

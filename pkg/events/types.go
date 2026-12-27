@@ -82,6 +82,9 @@ const (
 	AnnotationInstance = "openeverest.io/instance"
 	// AnnotationProvider records the provider of that Instance.
 	AnnotationProvider = "openeverest.io/provider"
+	// AnnotationBackupStorage records the BackupStorage a Backup event's object is
+	// stored in. External backups, which belong to no Instance, are authorized on it.
+	AnnotationBackupStorage = "openeverest.io/backup-storage"
 )
 
 // Actor types.

@@ -33,6 +33,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/contract/referents"
 	"github.com/openeverest/openeverest/v2/internal/server/handlers"
+	k8shandler "github.com/openeverest/openeverest/v2/internal/server/handlers/k8s"
 	"github.com/openeverest/openeverest/v2/pkg/kubernetes"
 )
 
@@ -41,7 +42,7 @@ func TestCreateBackup_Validation(t *testing.T) {
 
 	ctx := context.Background()
 	namespace := "test-namespace"
-	cluster := "test-cluster"
+	cluster := k8shandler.ServedClusterName
 
 	instance := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-instance", Namespace: namespace},

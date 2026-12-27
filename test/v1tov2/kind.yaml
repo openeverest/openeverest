@@ -1,0 +1,16 @@
+# The kind cluster of the everest-v1-to-v2 e2e suite (E2E_CLUSTER_PROVIDER=kind).
+# The suite passes the cluster's name, and the node image dev/kind_config.yaml
+# pins.
+#
+# Four nodes, as dev/kind_config.yaml: each node is a container on the same
+# host and advertises all of its CPUs and memory, so the scheduler sees four
+# times the host. The full profile requests about 7 CPUs, more than the
+# 4 vCPUs of a GitHub-hosted runner, though it uses far less. Unlike
+# dev/kind_config.yaml, it maps no host port: lanes may share a host.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
+  - role: worker

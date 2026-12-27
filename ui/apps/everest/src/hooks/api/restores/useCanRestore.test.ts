@@ -12,53 +12,59 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { renderHook, waitFor } from '@testing-library/react';
-import { grantRBAC } from 'api/__mocks__/policies';
-import { useRBACPermissions } from 'hooks/rbac';
-import { stopAuthorizerFetchLoop } from 'utils/rbac';
+import { renderHook } from '@testing-library/react';
 import { useCanRestore } from './useCanRestore';
 
-vi.mock('api/policies');
+const mocks = vi.hoisted(() => ({
+  review: { isAllowed: false },
+  reviewRequest: vi.fn(),
+  reviewOptions: vi.fn(),
+}));
 
-// Mirrors the server's CreateRestore rule (#3310), keyed by the target instance.
-describe('useCanRestore with v2 policies', () => {
-  afterEach(() => {
-    stopAuthorizerFetchLoop();
+vi.mock('hooks/api/useClusterName', () => ({ useClusterName: () => 'main' }));
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview: (request: unknown, options: unknown) => {
+    mocks.reviewRequest(request);
+    mocks.reviewOptions(options);
+    return mocks.review;
+  },
+}));
+
+describe('useCanRestore', () => {
+  beforeEach(() => {
+    mocks.review = { isAllowed: false };
+    vi.clearAllMocks();
   });
 
-  it('allows restore with restores:create and backups:read', async () => {
-    await grantRBAC(
-      ['restores', 'create', 'main/ns1/db1'],
-      ['backups', 'read', 'main/ns1/db1']
-    );
+  it('asks about a restore from the target instance', () => {
+    renderHook(() => useCanRestore('team-a', 'orders-db'));
 
-    const { result } = renderHook(() => useCanRestore('ns1', 'db1'));
-
-    await waitFor(() => expect(result.current).toBe(true));
+    expect(mocks.reviewRequest).toHaveBeenCalledWith({
+      operation: 'createRestore',
+      params: {
+        cluster: 'main',
+        namespace: 'team-a',
+        instance: 'orders-db',
+        sourceInstance: 'orders-db',
+      },
+    });
+    expect(mocks.reviewOptions).toHaveBeenCalledWith({ enabled: true });
   });
 
   it.each([
-    ['backups:read is missing', [['restores', 'create', 'main/ns1/db1']]],
-    ['restores:create is missing', [['backups', 'read', 'main/ns1/db1']]],
-    [
-      'grants cover another instance',
-      [
-        ['restores', 'create', 'main/ns1/db2'],
-        ['backups', 'read', 'main/ns1/db2'],
-      ],
-    ],
-  ])('denies restore when %s', async (_, rules) => {
-    await grantRBAC(...rules);
+    [true, true],
+    [false, false],
+  ])('returns %s for strict operation permission %s', (allowed, expected) => {
+    mocks.review = { isAllowed: allowed };
 
-    const { result } = renderHook(() => ({
-      canRestore: useCanRestore('ns1', 'db1'),
-      // Settles together with the checks inside useCanRestore.
-      backups: useRBACPermissions('backups', 'ns1/db1'),
-    }));
+    const { result } = renderHook(() => useCanRestore('team-a', 'orders-db'));
 
-    await waitFor(() =>
-      expect(result.current.backups.isPermissionsLoading).toBe(false)
-    );
-    expect(result.current.canRestore).toBe(false);
+    expect(result.current).toBe(expected);
+  });
+
+  it('does not request an incomplete restore review', () => {
+    renderHook(() => useCanRestore('', 'orders-db'));
+
+    expect(mocks.reviewOptions).toHaveBeenCalledWith({ enabled: false });
   });
 });

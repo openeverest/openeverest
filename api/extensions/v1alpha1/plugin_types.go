@@ -71,14 +71,9 @@ type PluginSpec struct {
 	// +kubebuilder:default=true
 	Enabled bool `json:"enabled,omitempty"`
 
-	// Permissions declares what OpenEverest API resources this plugin needs access to.
+	// Access declares what the plugin may do through the OpenEverest API.
 	// +optional
-	Permissions []PluginPermission `json:"permissions,omitempty"`
-
-	// CLI defines an optional CLI contribution. When set, `everestctl extension run`
-	// can exec a container from the specified image.
-	// +optional
-	CLI *PluginCLI `json:"cli,omitempty"`
+	Access *PluginAccess `json:"access,omitempty"`
 }
 
 // PluginFrontend defines the frontend contribution of a plugin.
@@ -169,31 +164,82 @@ type PluginBackendServiceRef struct {
 	Port int32 `json:"port"`
 }
 
-// PluginPermission declares a single permission the plugin requires.
-type PluginPermission struct {
-	// Verb is the action (e.g. "read", "create", "update", "delete").
-	// +required
-	Verb string `json:"verb"`
+// PluginAccess declares the plugin's OpenEverest API access.
+type PluginAccess struct {
+	// Delegated declares what the plugin backend may do with a delegated user
+	// token. A request is allowed only if these permissions and the user's
+	// RBAC policy both allow it.
+	// +optional
+	Delegated *PluginDelegatedAccess `json:"delegated,omitempty"`
 
-	// Resource is the OpenEverest API resource (e.g. "database-clusters").
-	// +required
-	Resource string `json:"resource"`
+	// Workload declares the plugin's own autonomous identity, for an
+	// in-cluster daemon that calls the API with no user behind it. Without
+	// it, the plugin has no identity of its own. A workload request is
+	// allowed only what these permissions declare within a fixed read-only
+	// ceiling, whatever the RBAC policy holds. The two declarations never
+	// grant each other's access.
+	// +optional
+	Workload *PluginWorkloadAccess `json:"workload,omitempty"`
 }
 
-// PluginCLI describes the CLI contribution of a plugin.
-type PluginCLI struct {
-	// Image is the OCI image reference for the CLI container.
+// PluginWorkloadAccess declares a plugin's autonomous workload identity.
+type PluginWorkloadAccess struct {
+	// ServiceAccountRef names the Kubernetes ServiceAccount the plugin's
+	// daemon runs as. Its pod-bound, projected tokens are exchanged for
+	// API tokens of this plugin. It is independent of the backend: a daemon
+	// need not expose a Service. A ServiceAccount may identify at most one
+	// enabled Plugin.
 	// +required
-	Image string `json:"image"`
+	ServiceAccountRef PluginServiceAccountRef `json:"serviceAccountRef"`
 
-	// Subcommand is the name used under `everestctl extension run <subcommand>`.
-	// Defaults to the plugin name if not set.
+	// Permissions are exact RBAC action and resource pairs. Only read and
+	// read-events on resources that hold no credentials are ever allowed,
+	// and read on platform-events also needs an explicit policy grant to
+	// the plugin.
+	// +listType=map
+	// +listMapKey=verb
+	// +listMapKey=resource
 	// +optional
-	Subcommand string `json:"subcommand,omitempty"`
+	Permissions []PluginPermission `json:"permissions,omitempty"`
+}
 
-	// Description is a short human-readable description for the CLI help text.
+// PluginServiceAccountRef points to a Kubernetes ServiceAccount.
+type PluginServiceAccountRef struct {
+	// Namespace of the ServiceAccount.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Namespace string `json:"namespace"`
+	// Name of the ServiceAccount.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	Name string `json:"name"`
+}
+
+// PluginDelegatedAccess declares a plugin's delegated user permissions.
+type PluginDelegatedAccess struct {
+	// Permissions are exact RBAC action and resource pairs.
+	// +listType=map
+	// +listMapKey=verb
+	// +listMapKey=resource
 	// +optional
-	Description string `json:"description,omitempty"`
+	Permissions []PluginPermission `json:"permissions,omitempty"`
+}
+
+// PluginPermission declares a single permission the plugin requires.
+type PluginPermission struct {
+	// Verb is the exact RBAC action.
+	// +required
+	// +kubebuilder:validation:Enum=read;create;update;delete;use;create-from-preset;read-connection;read-events
+	Verb string `json:"verb"`
+
+	// Resource is the exact OpenEverest RBAC resource (e.g. "instances").
+	// +required
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Resource string `json:"resource"`
 }
 
 // PluginStatus defines the observed state of Plugin.

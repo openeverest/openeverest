@@ -58,6 +58,7 @@ func TestExtensionManagedEligibility(t *testing.T) {
 	}
 	connections := monitoringv1alpha1.SourceRequirements{Connection: true}
 	databases := monitoringv1alpha1.SourceRequirements{Connection: true, Kinds: []string{"mongodb", "postgresql"}}
+	logs := monitoringv1alpha1.SourceRequirements{Logs: true}
 	connectable := corev1alpha1.MonitoringComponentType{Connection: corev1alpha1.ConnectionSupported}
 	annotatable := corev1alpha1.MonitoringComponentType{Connection: corev1alpha1.ConnectionSupported, PodMetadata: corev1alpha1.PodMetadataSupported}
 	compatible := func(disruption monitoringv1alpha1.Disruption) monitoringv1alpha1.ProviderCompatibility {
@@ -194,6 +195,138 @@ func TestExtensionManagedEligibility(t *testing.T) {
 			provider: eligibilityProvider(
 				map[string]corev1alpha1.MonitoringComponentType{"pxc": connectable, "mongod": annotatable},
 				map[string]string{"pxc": "mysql", "mongod": "mongodb"},
+			),
+			want: compatible(monitoringv1alpha1.DisruptionRollingRestart),
+		},
+		{
+			name:  "logs on container streams already",
+			class: class(logs, false),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{"mongod": {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNative}}},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionNone),
+		},
+		{
+			name:  "logs through a tailer sidecar roll the pods",
+			class: class(logs, false),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"mongod": {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNative}},
+					"pxc":    {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceSidecar}},
+				},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionRollingRestart),
+		},
+		{
+			name:  "a tailer sidecar does not roll the pods for a class without logs",
+			class: class(connections, false),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{"pxc": {
+					Logs:       &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceSidecar},
+					Connection: corev1alpha1.ConnectionSupported,
+				}},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionNone),
+		},
+		{
+			name: "an optional log signal is not required for eligibility",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"mongod": {Metrics: corev1alpha1.MetricsSourceNative},
+				},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionNone),
+		},
+		{
+			name: "an optional log signal accounts for sidecar disruption",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"pxc": {
+						Metrics: corev1alpha1.MetricsSourceNative,
+						Logs:    &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceSidecar},
+					},
+				},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionRollingRestart),
+		},
+		{
+			name:  "logs required and not published",
+			class: class(logs, false),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"pxc":     connectable,
+					"haproxy": {Metrics: corev1alpha1.MetricsSourceNative},
+				},
+				nil,
+			),
+			want: incompatible(monitoringv1alpha1.ReasonIncompatible, `no component satisfies the requirements of MonitoringClass "agent"`),
+		},
+		{
+			name: "a class with only signals needs a component offering one of them",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{"pbm": {}},
+				nil,
+			),
+			want: incompatible(monitoringv1alpha1.ReasonIncompatible, `no component satisfies the requirements of MonitoringClass "agent"`),
+		},
+		{
+			name: "a class with only signals matches a component offering one of them",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{
+					Metrics: &monitoringv1alpha1.MetricsSignal{},
+					Logs:    &monitoringv1alpha1.LogsSignal{},
+				}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{
+					"pbm":    {},
+					"mongod": {Logs: &corev1alpha1.MonitoringComponentLogs{Source: corev1alpha1.LogsSourceNative}},
+				},
+				nil,
+			),
+			want: compatible(monitoringv1alpha1.DisruptionNone),
+		},
+		{
+			name: "a required signal counts even when signals leaves it out",
+			class: func() *monitoringv1alpha1.MonitoringClass {
+				c := class(monitoringv1alpha1.SourceRequirements{Metrics: true}, false)
+				c.Spec.ExtensionManaged.Signals = &monitoringv1alpha1.SourceSignals{Logs: &monitoringv1alpha1.LogsSignal{}}
+				return c
+			}(),
+			provider: eligibilityProvider(
+				map[string]corev1alpha1.MonitoringComponentType{"mongod": {Metrics: corev1alpha1.MetricsSourceExporter}},
+				nil,
 			),
 			want: compatible(monitoringv1alpha1.DisruptionRollingRestart),
 		},

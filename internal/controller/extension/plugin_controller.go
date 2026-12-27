@@ -16,22 +16,23 @@ package extension
 
 import (
 	"context"
-	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	pluginv1alpha1 "github.com/openeverest/openeverest/v2/api/extensions/v1alpha1"
+	"github.com/openeverest/openeverest/v2/internal/controller/ssa"
 )
 
 const (
-	pluginFinalizer = "plugin.core.openeverest.io/finalizer"
+	// pluginFieldOwner is the field manager of the status core writes on
+	// Plugins: the Available and Ready conditions. Other writers apply their
+	// own conditions to the same list under their own field managers.
+	pluginFieldOwner = "openeverest-plugin"
 
 	// ConditionTypeAvailable is True when the Plugin CR is valid and the
 	// backend (if declared) was reachable at last check.
@@ -50,12 +51,13 @@ const (
 // PluginReconciler reconciles a Plugin object
 //
 // Phase 1 responsibilities:
-//   - Add/remove a finalizer so we can react to deletion.
 //   - Validate required fields (displayName) and surface errors as status conditions.
 //   - Set Available/Ready status conditions based on spec.enabled and spec.backend.
 //
 // Phase 2+ will add: serviceRef DNS resolution, health checks, RBAC auto-provisioning.
 // Phase 3+ will add: daemon token minting, NetworkPolicy generation.
+// Clean up what those phases create through owner references rather than a
+// finalizer, so deleting a Plugin never depends on the controller running.
 type PluginReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
@@ -63,7 +65,6 @@ type PluginReconciler struct {
 
 // +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=extensions.openeverest.io,resources=plugins/finalizers,verbs=update
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -78,52 +79,31 @@ func (r *PluginReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	// --- Deletion path ---
 	if !plugin.GetDeletionTimestamp().IsZero() {
-		if controllerutil.ContainsFinalizer(plugin, pluginFinalizer) {
-			// Phase 2+: revoke tokens, remove auto-provisioned RBAC/NetworkPolicy here.
-			controllerutil.RemoveFinalizer(plugin, pluginFinalizer)
-			if err := r.Client.Update(ctx, plugin); err != nil {
-				return ctrl.Result{}, fmt.Errorf("failed to remove finalizer: %w", err)
-			}
-		}
 		return ctrl.Result{}, nil
 	}
 
-	// --- Ensure finalizer ---
-	if !controllerutil.ContainsFinalizer(plugin, pluginFinalizer) {
-		controllerutil.AddFinalizer(plugin, pluginFinalizer)
-		if err := r.Client.Update(ctx, plugin); err != nil {
-			return ctrl.Result{}, fmt.Errorf("failed to add finalizer: %w", err)
-		}
-		// Re-fetch after update so we work with the latest resourceVersion.
-		if err := r.Client.Get(ctx, req.NamespacedName, plugin); err != nil {
-			return ctrl.Result{}, client.IgnoreNotFound(err)
-		}
-	}
-
 	// --- Reconcile status conditions ---
-	patch := client.MergeFrom(plugin.DeepCopy())
-
-	r.reconcileConditions(plugin)
-
-	if err := r.Client.Status().Patch(ctx, plugin, patch); err != nil && !apierrors.IsNotFound(err) {
-		return ctrl.Result{}, fmt.Errorf("failed to patch plugin status: %w", err)
+	// Apply only the conditions this controller owns, under its own field
+	// manager: a merge patch replaces the whole list, so it would erase the
+	// conditions other writers set on the Plugin, even ones set after our
+	// read.
+	conditions := pluginConditions(plugin)
+	if err := ssa.ApplyConditions(ctx, r.Client, plugin, plugin.Status.Conditions, pluginFieldOwner, conditions); err != nil && !apierrors.IsNotFound(err) {
+		return ctrl.Result{}, err
 	}
 
-	logger.Info("Reconciled", "ready", isConditionTrue(plugin.Status.Conditions, ConditionTypeReady))
+	logger.Info("Reconciled", "ready", isConditionTrue(conditions, ConditionTypeReady))
 	return ctrl.Result{}, nil
 }
 
-// reconcileConditions sets Available and Ready conditions based on spec state.
-func (r *PluginReconciler) reconcileConditions(plugin *pluginv1alpha1.Plugin) {
-	now := metav1.Now()
-
+// pluginConditions returns the Available and Ready conditions, based on spec
+// state.
+func pluginConditions(plugin *pluginv1alpha1.Plugin) []metav1.Condition {
 	// Available: plugin spec is valid.
 	availCond := metav1.Condition{
 		Type:               ConditionTypeAvailable,
 		ObservedGeneration: plugin.Generation,
-		LastTransitionTime: now,
 	}
 	if plugin.Spec.DisplayName == "" {
 		availCond.Status = metav1.ConditionFalse
@@ -134,13 +114,11 @@ func (r *PluginReconciler) reconcileConditions(plugin *pluginv1alpha1.Plugin) {
 		availCond.Reason = reasonReconciling
 		availCond.Message = "Plugin spec is valid"
 	}
-	meta.SetStatusCondition(&plugin.Status.Conditions, availCond)
 
 	// Ready: plugin is enabled and has a backend (or is frontend-only).
 	readyCond := metav1.Condition{
 		Type:               ConditionTypeReady,
 		ObservedGeneration: plugin.Generation,
-		LastTransitionTime: now,
 	}
 	switch {
 	case !plugin.Spec.Enabled:
@@ -156,7 +134,8 @@ func (r *PluginReconciler) reconcileConditions(plugin *pluginv1alpha1.Plugin) {
 		readyCond.Reason = reasonBackendReady
 		readyCond.Message = "Plugin is enabled and configured"
 	}
-	meta.SetStatusCondition(&plugin.Status.Conditions, readyCond)
+
+	return []metav1.Condition{availCond, readyCond}
 }
 
 func isConditionTrue(conditions []metav1.Condition, condType string) bool {

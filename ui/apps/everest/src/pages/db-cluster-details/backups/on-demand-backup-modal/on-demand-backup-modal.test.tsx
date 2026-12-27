@@ -21,12 +21,15 @@ import { ScheduleModalContext } from '../backups.context';
 import { Instance } from 'shared-types/api.types';
 import { FormMode } from 'components/ui-generator/ui-generator.types';
 import { ScheduleWizardMode } from 'shared-types/wizard.types';
+import { AxiosError, AxiosHeaders } from 'axios';
 
 const mockCreateBackup = vi.fn();
 const mockUpdateInstance = vi.fn();
 const mockEnqueueSnackbar = vi.fn();
 let mockLoadingStorages = false;
 let mockLoadingClasses = false;
+let mockCreateBackupError: unknown;
+let mockUpdateInstanceError: unknown;
 
 vi.mock('notistack', () => ({
   enqueueSnackbar: (...args: unknown[]) => mockEnqueueSnackbar(...args),
@@ -53,6 +56,8 @@ vi.mock('hooks/api/backups/useBackups.ts', () => ({
   useCreateBackupOnDemand: () => ({
     mutate: mockCreateBackup,
     isPending: false,
+    error: mockCreateBackupError,
+    reset: vi.fn(),
   }),
   getBackupListQueryKey: () => ['backups'],
 }));
@@ -88,6 +93,8 @@ vi.mock('hooks/api/db-instances/useUpdateDbInstance.ts', () => ({
   useUpdateDbInstanceWithConflictRetry: () => ({
     mutate: mockUpdateInstance,
     isPending: false,
+    error: mockUpdateInstanceError,
+    reset: vi.fn(),
   }),
 }));
 
@@ -139,10 +146,10 @@ const renderModal = (contextOverrides = {}) => {
 
   return {
     ...render(
-      <MemoryRouter initialEntries={['/databases/test-ns/my-instance/backups']}>
+      <MemoryRouter initialEntries={['/instances/test-ns/my-instance/backups']}>
         <Routes>
           <Route
-            path="/databases/:namespace/:instanceName/backups"
+            path="/instances/:namespace/:instanceName/backups"
             element={
               <QueryClientProvider client={queryClient}>
                 <ScheduleModalContext.Provider value={contextValue}>
@@ -163,6 +170,8 @@ describe('OnDemandBackupModal', () => {
     vi.clearAllMocks();
     mockLoadingStorages = false;
     mockLoadingClasses = false;
+    mockCreateBackupError = undefined;
+    mockUpdateInstanceError = undefined;
     queryClient.clear();
   });
 
@@ -204,6 +213,77 @@ describe('OnDemandBackupModal', () => {
     expect(screen.queryByText('Fields')).not.toBeInTheDocument();
   });
 
+  it('shows a structured 403 from the backup mutation in the form', async () => {
+    mockCreateBackupError = new AxiosError(
+      'Forbidden',
+      '403',
+      undefined,
+      undefined,
+      {
+        data: {
+          reason: 'Forbidden',
+          causes: [
+            {
+              reason: 'MissingPermission',
+              required: [
+                {
+                  resource: 'backups',
+                  action: 'create',
+                  cluster: 'main',
+                  namespace: 'test-ns',
+                  name: 'my-instance',
+                },
+              ],
+            },
+          ],
+        },
+        status: 403,
+        statusText: 'Forbidden',
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+      }
+    );
+
+    renderModal();
+
+    expect(
+      await screen.findByText(
+        'The changes could not be saved with your current access.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('shows a structured 403 from storage registration in the form', async () => {
+    mockUpdateInstanceError = new AxiosError(
+      'Forbidden',
+      '403',
+      undefined,
+      undefined,
+      {
+        data: {
+          reason: 'Forbidden',
+          causes: [
+            {
+              reason: 'MissingPermission',
+              field: 'spec.backup.storages',
+              message: 'Registering the storage requires more access.',
+            },
+          ],
+        },
+        status: 403,
+        statusText: 'Forbidden',
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+      }
+    );
+
+    renderModal();
+
+    expect(
+      await screen.findByText('Registering the storage requires more access.')
+    ).toBeInTheDocument();
+  });
+
   it(
     'shows a success toast and closes the modal once the backup is created',
     { timeout: 15000 },
@@ -230,4 +310,33 @@ describe('OnDemandBackupModal', () => {
       expect(mockUpdateInstance).not.toHaveBeenCalled();
     }
   );
+
+  it('keeps the volume snapshot settings when it registers a new storage', async () => {
+    const volumeSnapshot = {
+      schedules: [{ name: 'hourly', cron: '0 * * * *', enabled: true }],
+    };
+    renderModal({
+      instance: {
+        ...mockInstance,
+        spec: {
+          ...mockInstance.spec,
+          backup: {
+            enabled: true,
+            classRef: { name: 'standard-class' },
+            volumeSnapshot,
+          },
+        },
+      },
+    });
+
+    const createButton = screen.getByRole('button', { name: /create/i });
+    await waitFor(() => expect(createButton).toBeEnabled());
+    fireEvent.click(createButton);
+
+    await waitFor(() => expect(mockUpdateInstance).toHaveBeenCalled());
+    expect(mockUpdateInstance.mock.lastCall?.[0].spec.backup).toMatchObject({
+      volumeSnapshot,
+      storages: [{ storageRef: { name: 'storage-1' } }],
+    });
+  });
 });

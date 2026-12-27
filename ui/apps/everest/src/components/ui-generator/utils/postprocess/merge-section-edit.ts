@@ -26,6 +26,7 @@ import { getInactiveToggleablePaths } from '../toggleable/toggleable';
 import { walkLeafComponents } from '../schema-walker';
 import { getComponentSourcePath } from '../preprocess/normalized-component';
 import { getWidgetTargetPaths } from '../widget-targets';
+import { getWholeValuePaths } from '../field-codecs';
 
 const collectWidgetPaths = (section: Section | undefined): string[] => {
   const paths: string[] = [];
@@ -43,33 +44,31 @@ const collectWidgetPaths = (section: Section | undefined): string[] => {
 export interface MergeSectionEditParams {
   spec: Record<string, unknown>;
   formData: Record<string, unknown>;
-  // Preprocessed sections of the instance's topology.
+  // Preprocessed sections the form was built from.
   sections: Record<string, Section>;
   sectionKey: string;
-  topology?: string;
 }
 
 // Applies one section's form values to a saved spec for a full update. The
 // merge keeps saved values, so a switched-off group's paths are deleted
-// explicitly (with parents left empty), and widget values are replaced whole.
+// explicitly (with parents left empty), and the value of a widget or of a field
+// that owns it whole, like a map, is replaced, so a removed entry doesn't
+// survive the merge.
 export const mergeSectionEdit = ({
   spec,
   formData,
   sections,
   sectionKey,
-  topology,
 }: MergeSectionEditParams): Record<string, unknown> => {
-  const processed = postprocessSchemaData(
-    formData,
-    topology
-      ? {
-          schema: { [topology]: { sections } },
-          selectedTopology: topology,
-          // Align with form paths (`spec.*`): keep stored quantities untouched.
-          originalData: { spec },
-        }
-      : undefined
-  );
+  // The key only names the one entry: how a field converts depends on the
+  // sections the form was built from, not on whether the instance names its
+  // topology, which is optional.
+  const processed = postprocessSchemaData(formData, {
+    schema: { [sectionKey]: { sections } },
+    selectedTopology: sectionKey,
+    // Align with form paths (`spec.*`): keep stored quantities untouched.
+    originalData: { spec },
+  });
   const updates = processed.spec;
   const root: Record<string, unknown> = {
     spec: isPlainObject(updates)
@@ -82,7 +81,10 @@ export const mergeSectionEdit = ({
     formData
   ).forEach((path) => deleteByPathAndEmptyParents(root, path));
 
-  collectWidgetPaths(sections[sectionKey]).forEach((path) => {
+  [
+    ...collectWidgetPaths(sections[sectionKey]),
+    ...getWholeValuePaths(sections[sectionKey]?.components ?? {}),
+  ].forEach((path) => {
     const value = getByPath(processed, path);
     if (value === undefined) {
       deleteByPathAndEmptyParents(root, path);

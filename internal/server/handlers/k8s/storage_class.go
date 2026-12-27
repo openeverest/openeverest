@@ -22,11 +22,19 @@ import (
 )
 
 // ListStorageClasses returns the storage classes.
-func (h *k8sHandler) ListStorageClasses(ctx context.Context, _ string) (*storagev1.StorageClassList, error) {
-	return h.kubeConnector.ListStorageClasses(ctx)
+func (h *k8sHandler) ListStorageClasses(ctx context.Context, cluster string) (*storagev1.StorageClassList, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.ListStorageClasses(ctx)
 }
 
 // GetStorageClass returns a storage class by name.
-func (h *k8sHandler) GetStorageClass(ctx context.Context, _, name string) (*storagev1.StorageClass, error) {
-	return h.kubeConnector.GetStorageClass(ctx, types.NamespacedName{Name: name})
+func (h *k8sHandler) GetStorageClass(ctx context.Context, cluster, name string) (*storagev1.StorageClass, error) {
+	kc, err := h.connector(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kc.GetStorageClass(ctx, types.NamespacedName{Name: name})
 }

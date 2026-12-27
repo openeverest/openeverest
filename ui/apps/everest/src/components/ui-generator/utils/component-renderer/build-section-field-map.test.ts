@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { buildSectionFieldMap } from './build-section-field-map';
+import {
+  buildSectionFieldMap,
+  buildSectionTargetFieldMap,
+} from './build-section-field-map';
 import { FieldType, Section } from '../../ui-generator.types';
 
 const makeSections = (paths: string[]): { [key: string]: Section } => ({
@@ -139,5 +142,25 @@ describe('buildSectionFieldMap', () => {
     expect(map['spec.proxy.version']).toBe('resources');
     // Source field id for multipath is the first path entry, not generated g-* id.
     expect(map['g-engineVersion']).toBeUndefined();
+  });
+
+  it('maps every API target to the field registered by RHF', () => {
+    const sections: { [key: string]: Section } = {
+      resources: {
+        label: 'Resources',
+        components: {
+          engineVersion: {
+            uiType: FieldType.Text,
+            path: ['spec.engine.version', 'spec.proxy.version'],
+            fieldParams: { label: 'Version' },
+          },
+        },
+      },
+    };
+
+    expect(buildSectionTargetFieldMap(sections, ['resources'])).toEqual({
+      'spec.engine.version': 'spec.engine.version',
+      'spec.proxy.version': 'spec.engine.version',
+    });
   });
 });

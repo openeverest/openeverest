@@ -317,7 +317,9 @@ func TestRecorder_Owner(t *testing.T) {
 	backup := func(origin backupv1alpha1.BackupOrigin) *backupv1alpha1.Backup {
 		return &backupv1alpha1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "team-a", Name: "b1", UID: "uid-b1"},
-			Spec:       backupv1alpha1.BackupSpec{Origin: origin},
+			Spec: backupv1alpha1.BackupSpec{
+				Origin: origin, StorageRef: commonv1alpha1.ObjectRef{Name: "s3"},
+			},
 		}
 	}
 	fromDB1 := backupv1alpha1.BackupOrigin{
@@ -343,6 +345,7 @@ func TestRecorder_Owner(t *testing.T) {
 		require.Len(t, emitter.records, 1)
 		assert.Equal(t, "db1", emitter.records[0].Instance)
 		assert.Equal(t, "percona-server-mysql", emitter.records[0].Provider)
+		assert.Equal(t, "s3", emitter.records[0].BackupStorage)
 	})
 
 	t.Run("a Restore of a deleted Instance carries the Instance only", func(t *testing.T) {
@@ -368,5 +371,6 @@ func TestRecorder_Owner(t *testing.T) {
 		require.Len(t, emitter.records, 1)
 		assert.Empty(t, emitter.records[0].Instance)
 		assert.Empty(t, emitter.records[0].Provider)
+		assert.Equal(t, "s3", emitter.records[0].BackupStorage)
 	})
 }

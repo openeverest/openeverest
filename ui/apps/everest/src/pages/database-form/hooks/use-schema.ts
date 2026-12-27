@@ -19,6 +19,7 @@ import { useLocation } from 'react-router-dom';
 import { useDbInstance } from 'hooks/api/db-instances/useDbInstance';
 import { useProviders } from 'hooks/api/providers/useProviders';
 import { Provider } from 'shared-types/api.types';
+import { getDefaultTopology } from 'utils/default-topology';
 import { useDatabasePageMode } from './use-database-page-mode';
 import { useRestoreNavigationState } from './use-restore-navigation-state';
 
@@ -26,6 +27,7 @@ export const useSchema = (): {
   uiSchema: TopologyUISchemas;
   topologies: string[];
   hasMultipleTopologies: boolean;
+  defaultTopology: string;
   resolvedProvider: Provider | undefined;
 } => {
   const { state } = useLocation();
@@ -79,5 +81,11 @@ export const useSchema = (): {
     [topologies.length]
   );
 
-  return { uiSchema, topologies, hasMultipleTopologies, resolvedProvider };
+  return {
+    uiSchema,
+    topologies,
+    hasMultipleTopologies,
+    defaultTopology: getDefaultTopology(resolvedProvider, topologies),
+    resolvedProvider,
+  };
 };

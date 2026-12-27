@@ -41,6 +41,77 @@ spec:
         check:
           ($error != null): true
           "(contains($stderr, 'spec.providerManaged.providerRef: Required value'))": true
+  - name: backup-targets
+    try:
+    - script:
+        content: |
+          kubectl create --dry-run=server -f - <<'YAML'
+          apiVersion: backup.openeverest.io/v1alpha1
+          kind: BackupClass
+          metadata:
+            name: bc-api-snapshot-only
+          spec:
+            executionMode: ProviderManaged
+            providerManaged:
+              providerRef:
+                name: test-provider
+            volumeSnapshot: {}
+          YAML
+        check:
+          ($error): ~
+    - script:
+        content: |
+          kubectl create --dry-run=server -f - <<'YAML'
+          apiVersion: backup.openeverest.io/v1alpha1
+          kind: BackupClass
+          metadata:
+            name: bc-api-no-target
+          spec:
+            executionMode: ProviderManaged
+            providerManaged:
+              providerRef:
+                name: test-provider
+            supportsImport: false
+          YAML
+        check:
+          ($error != null): true
+          (contains($stderr, 'spec.backupStorageClasses or spec.volumeSnapshot is required')): true
+    - script:
+        content: |
+          kubectl create --dry-run=server -f - <<'YAML'
+          apiVersion: backup.openeverest.io/v1alpha1
+          kind: BackupClass
+          metadata:
+            name: bc-api-snapshot-pitr
+          spec:
+            executionMode: ProviderManaged
+            providerManaged:
+              providerRef:
+                name: test-provider
+              supportsPITR: true
+            volumeSnapshot: {}
+          YAML
+        check:
+          ($error != null): true
+          (contains($stderr, 'spec.providerManaged.supportsPITR requires spec.backupStorageClasses')): true
+    - script:
+        content: |
+          kubectl create --dry-run=server -f - <<'YAML'
+          apiVersion: backup.openeverest.io/v1alpha1
+          kind: BackupClass
+          metadata:
+            name: bc-api-snapshot-import
+          spec:
+            executionMode: ProviderManaged
+            providerManaged:
+              providerRef:
+                name: test-provider
+            supportsImport: true
+            volumeSnapshot: {}
+          YAML
+        check:
+          ($error != null): true
+          (contains($stderr, 'spec.supportsImport requires spec.backupStorageClasses')): true
   - name: storage-class-entries
     try:
     - script:

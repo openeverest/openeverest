@@ -154,7 +154,7 @@ func TestCheckMessage(t *testing.T) {
 		"  2 MonitoringDestinations: team-a/prometheus (being deleted), team-b/pmm\n"+
 		"  1 BackupStorage: team-a/s3\n"+
 		"Delete these objects, or the namespaces holding them, while OpenEverest is still running, "+
-		"so that it releases them, then uninstall again. `everestctl uninstall` does this for the database namespaces. "+
+		"so that it releases them, then uninstall again. "+
 		"An object being deleted is released once nothing uses it any more.\n"+
 		"To uninstall anyway, run `helm uninstall --no-hooks`, then remove the finalizers by hand: "+DocsURL,
 		err.Error(),

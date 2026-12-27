@@ -36,6 +36,7 @@ import (
 	"github.com/openeverest/openeverest/v2/client"
 	"github.com/openeverest/openeverest/v2/pkg/cli"
 	"github.com/openeverest/openeverest/v2/pkg/cli/config"
+	"github.com/openeverest/openeverest/v2/pkg/common"
 )
 
 // ---- helpers ----------------------------------------------------------------
@@ -52,6 +53,7 @@ type (
 	}
 	topologySpec = struct {
 		Components       *map[string]topologyComponent `json:"components,omitempty"`
+		DefaultPreset    *string                       `json:"defaultPreset,omitempty"`
 		ParametersSchema *schemaEnvelope               `json:"parametersSchema,omitempty"`
 	}
 )
@@ -498,10 +500,12 @@ func TestNormalizeServerURL(t *testing.T) {
 // ---- Run integration tests --------------------------------------------------
 
 // newRunServer returns a test server that handles /v1/clusters/main/providers/{p}
-// and /v1/clusters/main/namespaces/{ns}/instances with the provided handlers.
+// and /v1/clusters/main/namespaces/{ns}/instances with the provided handlers,
+// and serves the cluster instance presets of clusterPresetJSON.
 func newRunServer(t *testing.T, providerHandler, createHandler http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
+	serveClusterPresets(mux)
 	mux.HandleFunc("/v1/clusters/main/providers/psmdb", providerHandler)
 	mux.HandleFunc("/v1/clusters/main/namespaces/", createHandler)
 	return httptest.NewServer(mux)
@@ -515,13 +519,27 @@ func respondCreated(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(`{"metadata":{"name":"my-db"}}`))
 }
 
+// psmdbProvider marks every component optional, so Run tests about other
+// behaviour need no --set; TestRun_MissingComponents covers required ones.
+// It names psmdb-replicaset-small and psmdb-standalone-small, which
+// clusterPresetJSON serves, as its default presets.
 func psmdbProvider() *client.Provider {
-	return buildProvider("psmdb", []struct {
+	prov := buildProvider("psmdb", []struct {
 		name      string
 		isDefault bool
 	}{{"8.0", true}}, map[string][]string{
 		"replicaset": {"engine", "proxy"},
 		"standalone": {"engine"},
+	})
+	for _, topo := range *prov.Spec.Topologies {
+		for name, comp := range *topo.Components {
+			comp.Optional = new(true)
+			(*topo.Components)[name] = comp
+		}
+	}
+	return withDefaultPresets(prov, map[string]string{
+		"replicaset": "psmdb-replicaset-small",
+		"standalone": "psmdb-standalone-small",
 	})
 }
 
@@ -625,6 +643,181 @@ func TestRun_ServerDryRunSendsDryRunAll(t *testing.T) {
 	err := NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, cfgPath)
 	require.NoError(t, err)
 	assert.True(t, created.Load())
+}
+
+func TestRun_UsesDeclaredDefaultTopology(t *testing.T) {
+	t.Parallel()
+
+	provider := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"spec":{"defaultTopology":"standalone","topologies":{
+			"replicaset":{"defaultPreset":"psmdb-replicaset-small"},
+			"standalone":{"defaultPreset":"psmdb-standalone-small"}
+		}}}`))
+	}
+	var body []byte
+	srv := newRunServer(t, provider, func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		respondCreated(w)
+	})
+	defer srv.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, newTestConfig(srv.URL).Save(cfgPath))
+
+	opts := CreateOptions{Name: "my-db", Namespace: "everest", Provider: "psmdb", Cluster: "main"}
+	require.NoError(t, NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, cfgPath))
+	assert.Contains(t, string(body), `"topology":{"type":"standalone"}`)
+}
+
+// TestRun_MissingComponents covers a topology whose required components
+// the user leaves unset: nothing fills them in, so the CLI fails before
+// sending, naming the --set paths and that topology's presets.
+func TestRun_MissingComponents(t *testing.T) {
+	t.Parallel()
+
+	presets := `
+		{"metadata":{"name":"psmdb-rs"},"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"replicaset"}}},
+		{"metadata":{"name":"psmdb-sharded"},"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"sharded"}}}`
+	// The provider's default presets: the replicaset one sets no component,
+	// the standalone one sizes the engine.
+	defaults := map[string]string{
+		"psmdb-default": `{"metadata":{"name":"psmdb-default"},
+			"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"replicaset"}}}`,
+		"psmdb-standalone-default": `{"metadata":{"name":"psmdb-standalone-default"},
+			"spec":{"providerRef":{"name":"psmdb"},"topology":{"type":"standalone"},"components":{"engine":{"storage":{"size":"10Gi"}}}}}`,
+	}
+	clusterPresets := `{"items":[` + presets + `,` + defaults["psmdb-default"] + `,` + defaults["psmdb-standalone-default"] + `]}`
+	namespacePresets := `{"items":[` + presets + `]}`
+	tests := []struct {
+		name       string
+		set        []string
+		file       string
+		wantErr    []string
+		notWant    []string
+		wantPreset string
+	}{
+		{
+			name: "components the default preset leaves unset are named, with the other presets",
+			wantErr: []string{
+				`requires component(s) engine, proxy, which the default preset "psmdb-default" does not set;`,
+				"--set components.engine.<field>=<value>",
+				"--set components.proxy.<field>=<value>",
+				"or start from another preset:",
+				"--clusterpreset psmdb-rs",
+				"--preset psmdb-rs",
+			},
+			notWant: []string{"--clusterpreset psmdb-default"},
+		},
+		{
+			name:    "only the unset component is named",
+			set:     []string{"components.engine.replicas=3"},
+			wantErr: []string{`requires component(s) proxy, which the default preset "psmdb-default" does not set;`},
+		},
+		{
+			name: "with sizing given no default preset is applied, and every preset is offered",
+			set:  []string{"components.engine.storage.size=10Gi"},
+			wantErr: []string{
+				`requires component(s) proxy;`,
+				"or start from a preset:",
+				"--clusterpreset psmdb-default",
+				"--clusterpreset psmdb-rs",
+			},
+			notWant: []string{"which the default preset"},
+		},
+		{
+			name:       "set components are sent",
+			set:        []string{"components.engine.replicas=3", "components.proxy.replicas=2"},
+			wantPreset: "psmdb-default",
+		},
+		{
+			name:       "a topology from --set is the one checked, and its default preset applied",
+			set:        []string{"topology.type=standalone", "components.engine.replicas=1"},
+			wantPreset: "psmdb-standalone-default",
+		},
+		{
+			name:       "a topology from -f is the one checked, and its default preset applied",
+			file:       "topology:\n  type: standalone\n",
+			wantPreset: "psmdb-standalone-default",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var (
+				created atomic.Bool
+				body    []byte
+			)
+			mux := http.NewServeMux()
+			mux.HandleFunc("/v1/clusters/main/providers/psmdb", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				prov := withDefaultPresets(
+					buildProvider("psmdb", nil, map[string][]string{"replicaset": {"engine", "proxy"}, "standalone": {"engine"}}),
+					map[string]string{"replicaset": "psmdb-default", "standalone": "psmdb-standalone-default"},
+				)
+				if err := json.NewEncoder(w).Encode(prov); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+				}
+			})
+			listPresets := func(list string) http.HandlerFunc {
+				return func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(list))
+				}
+			}
+			mux.HandleFunc("GET /v1/clusters/main/cluster-instance-presets", listPresets(clusterPresets))
+			mux.HandleFunc("GET /v1/clusters/main/cluster-instance-presets/{name}", func(w http.ResponseWriter, r *http.Request) {
+				preset, ok := defaults[r.PathValue("name")]
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(preset))
+			})
+			mux.HandleFunc("GET /v1/clusters/main/namespaces/everest/instance-presets", listPresets(namespacePresets))
+			mux.HandleFunc("POST /v1/clusters/main/namespaces/everest/instances", func(w http.ResponseWriter, r *http.Request) {
+				var err error
+				body, err = io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				created.Store(true)
+				respondCreated(w)
+			})
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+
+			cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, newTestConfig(srv.URL).Save(cfgPath))
+
+			opts := CreateOptions{Name: "my-db", Namespace: "everest", Provider: "psmdb", Cluster: "main", Set: tt.set}
+			if tt.file != "" {
+				opts.ValuesFile = filepath.Join(t.TempDir(), "values.yaml")
+				require.NoError(t, os.WriteFile(opts.ValuesFile, []byte(tt.file), 0o600))
+			}
+			err := NewInstanceCreator(Config{}, zap.NewNop().Sugar()).Run(context.Background(), opts, cfgPath)
+			if len(tt.wantErr) == 0 {
+				require.NoError(t, err)
+				require.True(t, created.Load())
+				var sent struct {
+					Metadata struct {
+						Annotations map[string]string `json:"annotations"`
+					} `json:"metadata"`
+				}
+				require.NoError(t, json.Unmarshal(body, &sent))
+				assert.Equal(t, tt.wantPreset, sent.Metadata.Annotations[common.ClusterInstancePresetAnnotation])
+				return
+			}
+			require.Error(t, err)
+			for _, want := range tt.wantErr {
+				assert.Contains(t, err.Error(), want)
+			}
+			for _, notWant := range append(tt.notWant, "psmdb-sharded") {
+				assert.NotContains(t, err.Error(), notWant)
+			}
+			assert.False(t, created.Load(), "an Instance missing required components must not be sent")
+		})
+	}
 }
 
 func TestRun_DryRunWithWaitRejected(t *testing.T) {

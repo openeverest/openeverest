@@ -90,7 +90,7 @@ func TestK8s_ListMonitoringBindings(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 
-			list, err := handler.ListMonitoringBindings(context.Background(), "prod", "ns1", tc.params)
+			list, err := handler.ListMonitoringBindings(context.Background(), ServedClusterName, "ns1", tc.params)
 			require.NoError(t, err)
 
 			names := make([]string, 0, len(list.Items))

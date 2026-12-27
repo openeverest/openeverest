@@ -30,14 +30,14 @@ import { Messages } from './storage-pitr-toggle.messages';
 const mockUpdateInstance = vi.fn();
 const mockUseActiveBackupClass = vi.fn();
 const mockUseBackupClassUiSchema = vi.fn();
-const mockUseRBACPermissions = vi.fn();
+const mockUseOperationReview = vi.fn();
 
 vi.mock('hooks/api/backup-classes/useBackupClasses', () => ({
   useActiveBackupClass: () => mockUseActiveBackupClass(),
   useBackupClassUiSchema: () => mockUseBackupClassUiSchema(),
 }));
-vi.mock('hooks/rbac', () => ({
-  useRBACPermissions: () => mockUseRBACPermissions(),
+vi.mock('hooks/api/self-access-reviews', () => ({
+  useOperationReview: () => mockUseOperationReview(),
 }));
 vi.mock('hooks/api/db-instances/useUpdateDbInstance', () => ({
   useUpdateDbInstanceWithConflictRetry: () => ({
@@ -76,7 +76,7 @@ beforeEach(() => {
   mockUpdateInstance.mockClear();
   mockUseActiveBackupClass.mockReturnValue(buildProviderClass());
   mockUseBackupClassUiSchema.mockReturnValue({ sections: undefined });
-  mockUseRBACPermissions.mockReturnValue({ canUpdate: true });
+  mockUseOperationReview.mockReturnValue({ isAllowed: true });
 });
 
 describe('StoragePitrToggle', () => {
@@ -97,7 +97,7 @@ describe('StoragePitrToggle', () => {
   });
 
   it('shows a disabled toggle when the user cannot update the instance', async () => {
-    mockUseRBACPermissions.mockReturnValue({ canUpdate: false });
+    mockUseOperationReview.mockReturnValue({ isAllowed: false });
 
     renderToggle({
       storageRef: { name: 's1' },
@@ -210,7 +210,7 @@ describe('StoragePitrToggle', () => {
   });
 
   it('keeps the config button disabled when the user cannot update', () => {
-    mockUseRBACPermissions.mockReturnValue({ canUpdate: false });
+    mockUseOperationReview.mockReturnValue({ isAllowed: false });
     mockUseBackupClassUiSchema.mockReturnValue({
       sections: { pitr: { label: 'PITR', components: {} } },
     });

@@ -18,6 +18,8 @@ import { api, addApiErrorInterceptor, removeApiErrorInterceptor } from './api';
 // Mock session-token module
 vi.mock('./session-token', () => ({
   getAuthToken: vi.fn(() => 'valid-token'),
+  getAuthorizationLifecycleVersion: vi.fn(() => 1),
+  isAuthorizationLifecycleCurrent: vi.fn(() => true),
   renewSession: vi.fn(),
 }));
 
@@ -26,26 +28,39 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: vi.fn(),
 }));
 
+const mockInvalidateAuthorizationReviews = vi.fn();
+const mockUpdateAuthorizationReviewRevision = vi.fn();
+vi.mock('./authorization-revision-source', () => ({
+  invalidateAuthorizationReviews: () => mockInvalidateAuthorizationReviews(),
+}));
+vi.mock('./authorization-revision-sync', () => ({
+  observeAuthorizationRevisionHeader: (revision: string) =>
+    mockUpdateAuthorizationReviewRevision(revision),
+}));
+
 import { renewSession } from './session-token';
+import { isAuthorizationLifecycleCurrent } from './session-token';
 import { enqueueSnackbar } from 'notistack';
 
 type AdapterConfig = {
   url?: string;
   headers?: Record<string, string>;
   retriedAfterRefresh?: boolean;
+  authorizationLifecycleVersion?: number;
 };
 
 const buildAxiosError = (
   config: AdapterConfig,
   status: number,
-  message: string
+  message: string,
+  headers: Record<string, string> = {}
 ) => ({
   isAxiosError: true,
   config,
   response: {
     status,
     data: { message },
-    headers: {},
+    headers,
     config,
   },
   toJSON: () => ({}),
@@ -59,6 +74,7 @@ describe('api interceptor', () => {
     adapterMock.mockReset();
     api.defaults.adapter = adapterMock as never;
     vi.clearAllMocks();
+    vi.mocked(isAuthorizationLifecycleCurrent).mockReturnValue(true);
     addApiErrorInterceptor();
   });
 
@@ -96,6 +112,24 @@ describe('api interceptor', () => {
   });
 
   describe('retry for non-auth 401s', () => {
+    it('does not renew or retry a response from a previous session', async () => {
+      vi.mocked(isAuthorizationLifecycleCurrent).mockReturnValue(false);
+      adapterMock.mockImplementation((config: AdapterConfig) =>
+        Promise.reject(
+          buildAxiosError(
+            { ...config, authorizationLifecycleVersion: 1 },
+            401,
+            'invalid or expired jwt'
+          )
+        )
+      );
+
+      await api.get('/data').catch(() => {});
+
+      expect(renewSession).not.toHaveBeenCalled();
+      expect(adapterMock).toHaveBeenCalledTimes(1);
+    });
+
     it('attempts refresh and retries original request on 401', async () => {
       vi.mocked(renewSession).mockResolvedValueOnce('new-token');
 
@@ -164,5 +198,87 @@ describe('api interceptor', () => {
 
       locationSpy.mockRestore();
     });
+  });
+
+  it('invalidates access-review cache after a real request is forbidden', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'forbidden'))
+    );
+
+    await api.get('/clusters/main/instances/orders').catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not invalidate access reviews for a plugin backend 403', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'plugin forbidden'))
+    );
+
+    await api
+      .get('/clusters/main/plugins/sql-explorer/api/query')
+      .catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).not.toHaveBeenCalled();
+  });
+
+  it('invalidates access reviews for a host plugin-proxy 403', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(
+        buildAxiosError(config, 403, 'plugin forbidden', {
+          'everest-authz-revision': 'revision-a',
+        })
+      )
+    );
+
+    await api
+      .get('/clusters/main/plugins/sql-explorer/api/query')
+      .catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes authorization revisions from successful responses', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.resolve({
+        data: {},
+        status: 200,
+        statusText: 'OK',
+        headers: { 'everest-authz-revision': 'revision-2' },
+        config,
+      })
+    );
+
+    await api.get('/clusters/main/namespaces/default/instances');
+
+    expect(mockUpdateAuthorizationReviewRevision).toHaveBeenCalledWith(
+      'revision-2'
+    );
+  });
+
+  it('leaves review response revisions to the review client', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.resolve({
+        data: {},
+        status: 200,
+        statusText: 'OK',
+        headers: { 'everest-authz-revision': 'revision-a' },
+        config,
+      })
+    );
+
+    await api.post('/self-access-reviews', { items: [] });
+
+    expect(mockUpdateAuthorizationReviewRevision).not.toHaveBeenCalled();
+  });
+
+  it('does not loop when the review endpoint itself is forbidden', async () => {
+    adapterMock.mockImplementation((config: AdapterConfig) =>
+      Promise.reject(buildAxiosError(config, 403, 'forbidden'))
+    );
+
+    await api.post('/self-access-reviews', { items: [] }).catch(() => {});
+
+    expect(mockInvalidateAuthorizationReviews).not.toHaveBeenCalled();
   });
 });

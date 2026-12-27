@@ -40,3 +40,12 @@ func FromAPIError(e *client.APIError) *client.Error {
 	}
 	return &client.Error{Message: e.Message}
 }
+
+// FromForbiddenError lets a ForbiddenError body, such as resp.JSON403, be
+// passed to Message. Its message names every grant the request lacks.
+func FromForbiddenError(e *client.ForbiddenError) *client.Error {
+	if e == nil {
+		return nil
+	}
+	return &client.Error{Message: e.Message}
+}

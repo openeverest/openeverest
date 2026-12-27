@@ -15,14 +15,25 @@
 // Copyright (c) 2024 Percona LLC
 // Licensed under the Apache License, Version 2.0
 
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, type AxiosResponse } from 'axios';
 import { enqueueSnackbar } from 'notistack';
-import { getAuthToken, renewSession } from './session-token';
+import {
+  getAuthorizationLifecycleVersion,
+  getAuthToken,
+  isAuthorizationLifecycleCurrent,
+  renewSession,
+} from './session-token';
+import {
+  getAuthorizationRevisionSnapshot,
+  invalidateAuthorizationReviews,
+} from './authorization-revision-source';
+import { observeAuthorizationRevisionHeader } from './authorization-revision-sync';
 
 const BASE_URL = '/v1/';
 const DEFAULT_ERROR_MESSAGE = 'Something went wrong';
 const MISSING_MALFORMED_JWT_MESSAGE = 'missing or malformed jwt';
 const MAX_ERROR_MESSAGE_LENGTH = 120;
+const AUTHORIZATION_REVISION_HEADER = 'everest-authz-revision';
 let errorInterceptor: number | null = null;
 let authInterceptor: number | null = null;
 
@@ -34,8 +45,14 @@ export const api = axios.create({
 export const addApiErrorInterceptor = () => {
   if (errorInterceptor === null) {
     errorInterceptor = api.interceptors.response.use(
-      (response) => response,
+      (response) => {
+        updateAuthorizationRevision(response.headers, response.config);
+        return response;
+      },
       async (error: AxiosError<{ message?: string }>) => {
+        if (error.response) {
+          updateAuthorizationRevision(error.response.headers, error.config);
+        }
         if (
           error.response &&
           error.response.status >= 400 &&
@@ -63,11 +80,27 @@ export const addApiErrorInterceptor = () => {
               return Promise.reject(error);
             }
             if (originalRequest && !originalRequest.retriedAfterRefresh) {
+              if (
+                originalRequest.authorizationLifecycleVersion !== undefined &&
+                !isAuthorizationLifecycleCurrent(
+                  originalRequest.authorizationLifecycleVersion
+                )
+              ) {
+                return Promise.reject(error);
+              }
               const rejectedToken = String(
                 originalRequest.headers['Authorization'] ?? ''
               ).replace(/^Bearer /, '');
               const newToken = await renewSession(rejectedToken);
               if (newToken) {
+                if (
+                  originalRequest.authorizationLifecycleVersion !== undefined &&
+                  !isAuthorizationLifecycleCurrent(
+                    originalRequest.authorizationLifecycleVersion
+                  )
+                ) {
+                  return Promise.reject(error);
+                }
                 originalRequest.retriedAfterRefresh = true;
                 originalRequest.headers['Authorization'] = `Bearer ${newToken}`;
                 return api(originalRequest);
@@ -78,6 +111,19 @@ export const addApiErrorInterceptor = () => {
             });
             location.href = '/logout';
             return Promise.reject(error);
+          }
+
+          if (
+            error.response.status === 403 &&
+            !error.config?.url?.includes('/self-access-reviews') &&
+            (!isPluginProxyRequest(error.config) ||
+              hasAuthorizationRevision(error.response.headers)) &&
+            isResponseSessionCurrent(error.config)
+          ) {
+            invalidateAuthorizationReviews(
+              'http-403',
+              authorizationErrorKey(error.config, error.response.headers)
+            );
           }
 
           if (!notificationsDisabled) {
@@ -98,6 +144,52 @@ export const addApiErrorInterceptor = () => {
   }
 };
 
+const authorizationErrorKey = (
+  config?: AxiosResponse['config'],
+  headers?: AxiosResponse['headers']
+) => {
+  const revision = getAuthorizationRevision(headers);
+  return JSON.stringify({
+    method: config?.method?.toUpperCase() ?? 'unknown',
+    url: config === undefined ? 'unknown' : api.getUri(config),
+    revision: typeof revision === 'string' ? revision : 'unknown',
+  });
+};
+
+const isPluginProxyRequest = (config?: AxiosResponse['config']) =>
+  /(?:^|\/)clusters\/[^/]+\/plugins\/[^/]+(?:\/|$)/.test(config?.url ?? '');
+
+const getAuthorizationRevision = (headers?: AxiosResponse['headers']) =>
+  headers?.[AUTHORIZATION_REVISION_HEADER];
+
+const hasAuthorizationRevision = (headers?: AxiosResponse['headers']) => {
+  const revision = getAuthorizationRevision(headers);
+  return typeof revision === 'string' && revision.length > 0;
+};
+
+const updateAuthorizationRevision = (
+  headers: AxiosResponse['headers'],
+  config?: AxiosResponse['config']
+) => {
+  if (
+    config?.url?.includes('/self-access-reviews') ||
+    !isResponseSessionCurrent(config)
+  ) {
+    return;
+  }
+  const revision = getAuthorizationRevision(headers);
+  if (typeof revision === 'string' && revision.length > 0) {
+    observeAuthorizationRevisionHeader(
+      revision,
+      config?.authorizationSentAtRevisionVersion
+    );
+  }
+};
+
+const isResponseSessionCurrent = (config?: AxiosResponse['config']) =>
+  config?.authorizationLifecycleVersion === undefined ||
+  isAuthorizationLifecycleCurrent(config.authorizationLifecycleVersion);
+
 export const removeApiErrorInterceptor = () => {
   if (errorInterceptor !== null) {
     api.interceptors.response.eject(errorInterceptor);
@@ -108,6 +200,10 @@ export const removeApiErrorInterceptor = () => {
 export const addApiAuthInterceptor = () => {
   if (authInterceptor === null) {
     authInterceptor = api.interceptors.request.use((config) => {
+      config.authorizationLifecycleVersion ??=
+        getAuthorizationLifecycleVersion();
+      config.authorizationSentAtRevisionVersion =
+        getAuthorizationRevisionSnapshot().revisionVersion;
       const token = getAuthToken();
       if (token) {
         config.headers['Authorization'] = `Bearer ${token}`;

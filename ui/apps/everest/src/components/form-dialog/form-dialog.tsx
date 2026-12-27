@@ -33,6 +33,7 @@ import {
 } from 'react-hook-form';
 import { FormDialogProps } from './form-dialog.types';
 import { useCelValidation } from 'components/ui-generator/hooks/use-cel-validation';
+import { hasOnlyServerErrors } from './authorization-form-error/authorization-form-error.utils';
 
 export const FormDialog = <T extends FieldValues>({
   isOpen,
@@ -63,8 +64,9 @@ export const FormDialog = <T extends FieldValues>({
     resetOptions,
   });
   const {
-    formState: { isDirty, isValid },
+    formState: { errors, isDirty, isValid },
   } = methods;
+  const canSubmit = isValid || hasOnlyServerErrors(errors);
   useCelValidation(
     celDependencyGroups,
     methods.control as never,
@@ -150,7 +152,7 @@ export const FormDialog = <T extends FieldValues>({
         <Button
           variant="contained"
           onClick={methods.handleSubmit(handleSubmit)}
-          disabled={submitting || !isValid || disableSubmit}
+          disabled={submitting || !canSubmit || disableSubmit}
           data-testid={`form-dialog-${kebabize(submitMessage)}`}
         >
           {submitMessage}

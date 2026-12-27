@@ -24,11 +24,11 @@ test.describe.parallel('No match (404) page', () => {
     const getResp = page.waitForResponse(
       (resp) =>
         resp.request().method() === 'GET' &&
-        resp.url().includes('/databases') &&
+        resp.url().includes('/instances') &&
         resp.status() === 200
     );
 
-    await page.goto('/databases');
+    await page.goto('/instances');
     await getResp;
 
     // The databases page renders either the toolbar `add-db-cluster-button`
@@ -69,14 +69,14 @@ test.describe.parallel('No match (404) page', () => {
   test('overview tab with non existing dbName should render no match page', async ({
     page,
   }) => {
-    await page.goto('/databases/wrong/overview');
+    await page.goto('/instances/wrong/overview');
     await checkNoMatchPage(page);
   });
 
   test('backups tab with non existing dbName should render no match page', async ({
     page,
   }) => {
-    await page.goto('/databases/wrong/backups');
+    await page.goto('/instances/wrong/backups');
     await checkNoMatchPage(page);
   });
 });

@@ -16,8 +16,10 @@
 // Re-run `make generate-openapi-types` in ui/ to update.
 //
 // Each file is exported under its own namespace to avoid collisions:
+//   AuthzGen → ./authz.gen
 //   CrdsGen → ./crds.gen.types
 //   HttpApi → ./http-api.types
 
+export * as AuthzGen from './authz.gen';
 export * as CrdsGen from './crds.gen.types';
 export * as HttpApi from './http-api.types';

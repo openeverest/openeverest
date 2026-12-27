@@ -39,7 +39,7 @@ export const DrawerBody = ({ providers, onClose }: DrawerBodyProps) => {
             <Box
               data-testid={`add-db-cluster-button-${name}`}
               component={Link}
-              to="/databases/new"
+              to="/instances/new"
               state={{ selectedDbProvider: provider }}
               onClick={onClose}
               onMouseEnter={() => prefetchPresets(provider)}

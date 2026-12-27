@@ -17,7 +17,10 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { ActionableLabeledContent } from '@percona/ui-lib';
 import { useSecrets } from 'hooks/api/secrets';
 import { useClusterName } from 'hooks/api/useClusterName';
-import { useRBACPermissions } from 'hooks/rbac';
+import {
+  isOperationReviewAvailable,
+  useOperationReviews,
+} from 'hooks/api/self-access-reviews';
 import UIComponent from '../ui-component/ui-component';
 import { useUiGeneratorContext } from '../ui-generator-context';
 import { Component, FieldType, FormMode } from '../ui-generator.types';
@@ -45,10 +48,25 @@ export const SecretField = ({ item, name }: SecretFieldProps) => {
   const hasContext = !!provider && !!namespace;
   const isEditable = isSecretEditable(fieldParams);
   const createForm = getSecretDefinitionSection(providerObject, definition);
-  const { canCreate, canRead } = useRBACPermissions(
-    'secrets',
-    `${namespace}/*`
+  const permissionReviews = useOperationReviews(
+    [
+      {
+        operation: 'listSecrets',
+        params: { cluster, namespace: namespace ?? '' },
+      },
+      {
+        operation: 'createSecret',
+        params: { cluster, namespace: namespace ?? '' },
+      },
+    ],
+    { enabled: hasContext }
   );
+  const canRead =
+    isOperationReviewAvailable(permissionReviews[0]) ||
+    permissionReviews[0].isError;
+  const canCreate =
+    isOperationReviewAvailable(permissionReviews[1]) ||
+    permissionReviews[1].isError;
   // Without read access the new Secret isn't listed, and the instance can't use it.
   const canAdd =
     hasContext &&

@@ -20,6 +20,7 @@ import {
   GroupType,
   SelectFieldParams,
   TopologyUISchemas,
+  isRowsComponent,
 } from '../../ui-generator.types';
 import { Provider } from 'shared-types/api.types';
 import { resolveSelectOptions } from '../../ui-component/utils/select-component-handler';
@@ -36,6 +37,30 @@ import {
 import { findUnguardedCelReferences } from '../toggleable/find-unguarded-cel-references';
 import { withWidgetTargets } from '../widget-targets';
 import { widgetTargetResolvers } from '../../widget-target-resolvers';
+import {
+  type IgnoredRowsField,
+  lintRowsFields,
+  resolveRowsFields,
+  withRow,
+} from '../rows-field';
+import { stripEngineKeys } from './strip-engine-keys';
+
+const describeIgnoredRowsField = ({
+  kind,
+  reason,
+  overlappingPath,
+}: IgnoredRowsField): string => {
+  switch (reason) {
+    case 'overlap':
+      return `overlaps the path "${overlappingPath}" of another field, while a ${kind.uiType} must own its value alone`;
+    case 'missing-path':
+      return 'has no API path to write, while a rows field needs exactly one';
+    case 'multi-path':
+      return 'has several paths, while an edit reads only the first one';
+    default:
+      return `has an itemTemplate this version does not support (only ${kind.supportedItemTemplate})`;
+  }
+};
 
 const describeDegrade = (
   resolution: ToggleableResolution
@@ -138,6 +163,11 @@ const preprocessComponent = (
   }
   const normalizedComponent = withNormalizedPathMeta(component);
 
+  // Prepare the row a map's or a list's item template declares once here.
+  if (isRowsComponent(normalizedComponent)) {
+    return withRow(normalizedComponent);
+  }
+
   if (
     !!providerObject &&
     normalizedComponent.uiType === FieldType.Select &&
@@ -233,15 +263,38 @@ export const preprocessSchema = (
         return [topologyKey, topology];
       }
 
-      const withTargets = withWidgetTargets(topology.sections, (widget) =>
+      const { sections: declared, stripped } = stripEngineKeys(
+        topology.sections
+      );
+      const withTargets = withWidgetTargets(declared, (widget) =>
         widgetTargetResolvers[widget.widgetType]?.({
           providerObject,
           topology: topologyKey,
         })
       );
-      const scope = createToggleableScope(withTargets);
+      const { sections: withRowsFields, ignored } =
+        resolveRowsFields(withTargets);
+      if (import.meta.env.DEV) {
+        stripped.forEach(({ keyPath, key }) =>
+          // eslint-disable-next-line no-console
+          console.warn(
+            `[UISchema] "${keyPath}" sets "${key}", a key reserved for the engine; it is ignored.`
+          )
+        );
+        ignored.forEach((field) =>
+          // eslint-disable-next-line no-console
+          console.warn(
+            `[UISchema] The ${field.kind.uiType} field "${field.keyPath}" ${describeIgnoredRowsField(field)}; it is not rendered.`
+          )
+        );
+        lintRowsFields(withRowsFields).forEach(({ keyPath, message }) =>
+          // eslint-disable-next-line no-console
+          console.warn(`[UISchema] Field "${keyPath}" ${message}.`)
+        );
+      }
+      const scope = createToggleableScope(withRowsFields);
       const sections = Object.fromEntries(
-        Object.entries(withTargets).map(([sectionKey, section]) => [
+        Object.entries(withRowsFields).map(([sectionKey, section]) => [
           sectionKey,
           {
             ...section,

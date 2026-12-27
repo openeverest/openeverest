@@ -14,18 +14,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {
-  useMutation,
-  UseMutationOptions,
-  useQuery,
-} from '@tanstack/react-query';
+import { useMutation, UseMutationOptions } from '@tanstack/react-query';
 import {
   createInstanceRestoreFn,
   deleteRestoreFn,
   getInstanceRestoresFn,
 } from 'api/restores';
 import { generateShortUID } from 'utils/generateShortUID';
-import { useRBACPermissions } from 'hooks/rbac';
+import { useReviewedQuery } from 'hooks/api/self-access-reviews';
 import { PerconaQueryOptions } from 'shared-types/query.types';
 import {
   CreateRestorePayload,
@@ -76,21 +72,23 @@ export const useInstanceRestores = (
   instanceName: string,
   options?: PerconaQueryOptions<GetRestorePayload, unknown, Restore[]>
 ) => {
-  const { canRead } = useRBACPermissions(
-    'restores',
-    `${namespace}/${instanceName}`
+  return useReviewedQuery<GetRestorePayload, unknown, Restore[]>(
+    {
+      operation: 'listInstanceRestores',
+      params: { cluster: clusterName, namespace, instance: instanceName },
+    },
+    {
+      queryKey: getRestoresListQueryKey(clusterName, namespace, instanceName),
+      queryFn: () =>
+        getInstanceRestoresFn(clusterName, namespace, instanceName),
+      refetchInterval: 5 * 1000,
+      // Spread caller options first so the view-model transform below always
+      // wins — it is not meant to be overridable.
+      ...options,
+      select: (data) => (data.items ?? []).map(mapRestore),
+    },
+    { reviewEnabled: Boolean(namespace && instanceName) }
   );
-
-  return useQuery<GetRestorePayload, unknown, Restore[]>({
-    queryKey: getRestoresListQueryKey(clusterName, namespace, instanceName),
-    queryFn: () => getInstanceRestoresFn(clusterName, namespace, instanceName),
-    refetchInterval: 5 * 1000,
-    // Spread caller options first so the hook's own RBAC gate and view-model
-    // transform below always win — they are not meant to be overridable.
-    ...options,
-    enabled: (options?.enabled ?? true) && canRead,
-    select: canRead ? (data) => (data.items ?? []).map(mapRestore) : () => [],
-  });
 };
 
 export const useDeleteRestore = (

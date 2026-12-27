@@ -41,7 +41,6 @@ import {
 import { useMemo, useState } from 'react';
 import { RESTORE_STATUS_TO_BASE_STATUS } from './restores.constants';
 import { useQueryClient } from '@tanstack/react-query';
-import TableActionsMenu from 'components/table-actions-menu';
 import { RestoreActionButtons } from './restores-menu-actions';
 import { useClusterName } from 'hooks/api/useClusterName';
 
@@ -172,15 +171,14 @@ const Restores = () => {
         }}
         noDataMessage="No restores"
         enableRowActions
-        renderRowActions={({ row }) => {
-          const menuItems = RestoreActionButtons(
-            row,
-            handleDeleteBackup,
-            namespace,
-            instanceName
-          );
-          return <TableActionsMenu menuItems={menuItems} />;
-        }}
+        renderRowActions={({ row }) => (
+          <RestoreActionButtons
+            restore={row.original}
+            handleDeleteRestore={handleDeleteBackup}
+            namespace={namespace}
+            instanceName={instanceName}
+          />
+        )}
       />
       {openDeleteDialog && (
         <ConfirmDialog

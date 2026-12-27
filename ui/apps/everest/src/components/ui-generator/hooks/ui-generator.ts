@@ -15,7 +15,10 @@
 import { useMemo } from 'react';
 import { z } from 'zod';
 import { FormMode, Section, TopologyUISchemas } from '../ui-generator.types';
-import { getSteps, buildSectionFieldMap } from '../utils/component-renderer';
+import {
+  getSteps,
+  buildSectionFieldRegistry,
+} from '../utils/component-renderer';
 import { buildZodSchema } from '../utils/schema-builder';
 
 export const useUiGenerator = (
@@ -27,6 +30,7 @@ export const useUiGenerator = (
   sectionsOrder?: string[];
   zodSchema: { schema: z.ZodTypeAny; celDependencyGroups: string[][] };
   sectionFieldMap: Record<string, string>;
+  sectionTargetFieldMap: Record<string, string>;
 } => {
   const { sections, sectionsOrder } = useMemo(
     () => getSteps(selectedTopology, schema),
@@ -38,8 +42,8 @@ export const useUiGenerator = (
     [schema, selectedTopology, formMode]
   );
 
-  const sectionFieldMap = useMemo(
-    () => buildSectionFieldMap(sections, sectionsOrder),
+  const sectionFieldRegistry = useMemo(
+    () => buildSectionFieldRegistry(sections, sectionsOrder),
     [sections, sectionsOrder]
   );
 
@@ -48,8 +52,9 @@ export const useUiGenerator = (
       sections,
       sectionsOrder,
       zodSchema,
-      sectionFieldMap,
+      sectionFieldMap: sectionFieldRegistry.fieldToStep,
+      sectionTargetFieldMap: sectionFieldRegistry.targetToField,
     }),
-    [sections, sectionsOrder, zodSchema, sectionFieldMap]
+    [sections, sectionsOrder, zodSchema, sectionFieldRegistry]
   );
 };

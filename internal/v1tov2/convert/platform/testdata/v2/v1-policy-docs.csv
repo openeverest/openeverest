@@ -1,0 +1,203 @@
+# The examples of OpenEverest v1's RBAC documentation (openeverest/docs,
+# branch release-1.x: docs/administer/rbac.md, rbac_pod_scheduling.md and
+# backups_and_restore/backup_importers_rbac.md), with namespaceA and
+# databaseA renamed to namespace-a and database-a: Kubernetes names are
+# lowercase, so the originals match no object. The import example's
+# role:dbadmin is role:importer here, apart from the other role:dbadmin,
+# and the g lines are added.
+
+# Admin role for a single namespace.
+p, role:namespaceAadmin, namespaces, read, main/namespace-a
+p, role:namespaceAadmin, namespaces, read-events, main/namespace-a
+p, role:namespaceAadmin, providers, read, main/*
+p, role:namespaceAadmin, providers, read-events, main/*
+p, role:namespaceAadmin, instances, create, main/namespace-a/*
+p, role:namespaceAadmin, instances, read, main/namespace-a/*
+p, role:namespaceAadmin, instances, update, main/namespace-a/*
+p, role:namespaceAadmin, instances, delete, main/namespace-a/*
+p, role:namespaceAadmin, instances, read-events, main/namespace-a/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:namespaceAadmin, storage-classes, read, main/*
+p, role:namespaceAadmin, backup-classes, read, main/*
+p, role:namespaceAadmin, backups, create, main/namespace-a/*
+p, role:namespaceAadmin, backups, read, main/namespace-a/*
+p, role:namespaceAadmin, backups, update, main/namespace-a/*
+p, role:namespaceAadmin, backups, delete, main/namespace-a/*
+p, role:namespaceAadmin, backups, read-events, main/namespace-a/*
+p, role:namespaceAadmin, restores, create, main/namespace-a/*
+p, role:namespaceAadmin, restores, read, main/namespace-a/*
+p, role:namespaceAadmin, restores, update, main/namespace-a/*
+p, role:namespaceAadmin, restores, delete, main/namespace-a/*
+p, role:namespaceAadmin, restores, read-events, main/namespace-a/*
+p, role:namespaceAadmin, instances, read-connection, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, create, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, read, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, update, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, delete, main/namespace-a/*
+p, role:namespaceAadmin, backup-storages, read-events, main/namespace-a/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:namespaceAadmin, backup-storage-classes, read, main/*
+p, role:namespaceAadmin, secrets, read, main/namespace-a/*
+p, role:namespaceAadmin, secrets, use, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, create, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, read, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, update, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, delete, main/namespace-a/*
+p, role:namespaceAadmin, monitoring-destinations, read-events, main/namespace-a/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:namespaceAadmin, monitoring-classes, read, main/*
+# everest-v1-to-v2: v2 has no load balancer configs
+# p, role:namespaceAadmin, load-balancer-configs, *, *
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, role:namespaceAadmin, pod-scheduling-policies, *, *
+
+# Read only role without access to the database credentials.
+p, role:readonly, namespaces, read, main/*
+p, role:readonly, providers, read, main/*
+p, role:readonly, instances, read, main/*/*
+p, role:readonly, backups, read, main/*/*
+p, role:readonly, restores, read, main/*/*
+p, role:readonly, backup-storages, read, main/*/*
+p, role:readonly, monitoring-destinations, read, main/*/*
+# everest-v1-to-v2: v2 has no load balancer configs
+# p, role:readonly, load-balancer-configs, read, *
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, role:readonly, pod-scheduling-policies, read, *
+
+# Read only role with access to the database credentials.
+p, role:readonlywithcreds, namespaces, read, main/*
+p, role:readonlywithcreds, providers, read, main/*
+p, role:readonlywithcreds, instances, read, main/*/*
+p, role:readonlywithcreds, backups, read, main/*/*
+p, role:readonlywithcreds, restores, read, main/*/*
+p, role:readonlywithcreds, backup-storages, read, main/*/*
+p, role:readonlywithcreds, monitoring-destinations, read, main/*/*
+p, role:readonlywithcreds, instances, read-connection, main/*/*
+# everest-v1-to-v2: v2 has no load balancer configs
+# p, role:readonlywithcreds, load-balancer-configs, read, *
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, role:readonlywithcreds, pod-scheduling-policies, read, *
+
+# Database admin role with read access to certain resources.
+p, role:dbadmin, namespaces, read, main/*
+p, role:dbadmin, namespaces, read-events, main/*
+p, role:dbadmin, providers, read, main/*
+p, role:dbadmin, instances, create, main/*/*
+p, role:dbadmin, instances, read, main/*/*
+p, role:dbadmin, instances, update, main/*/*
+p, role:dbadmin, instances, delete, main/*/*
+p, role:dbadmin, instances, read-events, main/*/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:dbadmin, storage-classes, read, main/*
+p, role:dbadmin, backup-classes, read, main/*
+p, role:dbadmin, backups, create, main/*/*
+p, role:dbadmin, backups, read, main/*/*
+p, role:dbadmin, backups, update, main/*/*
+p, role:dbadmin, backups, delete, main/*/*
+p, role:dbadmin, backups, read-events, main/*/*
+p, role:dbadmin, restores, create, main/*/*
+p, role:dbadmin, restores, read, main/*/*
+p, role:dbadmin, restores, update, main/*/*
+p, role:dbadmin, restores, delete, main/*/*
+p, role:dbadmin, restores, read-events, main/*/*
+p, role:dbadmin, instances, read-connection, main/*/*
+p, role:dbadmin, backup-storages, read, main/*/*
+p, role:dbadmin, monitoring-destinations, read, main/*/*
+
+# Database admin role for a single database.
+p, role:dbadminDatabaseA, namespaces, read, main/namespace-a
+p, role:dbadminDatabaseA, namespaces, read-events, main/namespace-a
+p, role:dbadminDatabaseA, providers, read, main/*
+p, role:dbadminDatabaseA, instances, create, main/namespace-a/database-a
+p, role:dbadminDatabaseA, instances, read, main/namespace-a/database-a
+p, role:dbadminDatabaseA, instances, update, main/namespace-a/database-a
+p, role:dbadminDatabaseA, instances, delete, main/namespace-a/database-a
+p, role:dbadminDatabaseA, instances, read-events, main/namespace-a/database-a
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:dbadminDatabaseA, storage-classes, read, main/*
+p, role:dbadminDatabaseA, backup-classes, read, main/*
+p, role:dbadminDatabaseA, backups, create, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, read, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, update, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, delete, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backups, read-events, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, create, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, read, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, update, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, delete, main/namespace-a/database-a
+p, role:dbadminDatabaseA, restores, read-events, main/namespace-a/database-a
+p, role:dbadminDatabaseA, instances, read-connection, main/namespace-a/database-a
+p, role:dbadminDatabaseA, backup-storages, read, main/namespace-a/*
+p, role:dbadminDatabaseA, monitoring-destinations, read, main/namespace-a/*
+
+# Read only role for a single namespace, with on-demand backups, backup
+# schedules and restores.
+p, role:exampleA, namespaces, read, main/namespace-a
+p, role:exampleA, providers, read, main/*
+p, role:exampleA, instances, read, main/namespace-a/*
+p, role:exampleA, backups, read, main/namespace-a/*
+p, role:exampleA, restores, read, main/namespace-a/*
+p, role:exampleA, backup-storages, read, main/namespace-a/*
+p, role:exampleA, monitoring-destinations, read, main/namespace-a/*
+p, role:exampleA, backups, create, main/namespace-a/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:exampleA, backup-classes, read, main/*
+p, role:exampleA, instances, update, main/namespace-a/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:exampleA, storage-classes, read, main/*
+p, role:exampleA, restores, create, main/namespace-a/*
+p, role:exampleA, instances, read-connection, main/namespace-a/*
+p, role:exampleA, instances, create, main/namespace-a/*
+
+# A team that manages its databases.
+p, role:team-dev, namespaces, read, main/dev
+p, role:team-dev, providers, read, main/*
+p, role:team-dev, instances, read, main/dev/*
+p, role:team-dev, instances, update, main/dev/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:team-dev, storage-classes, read, main/*
+p, role:team-dev, backup-classes, read, main/*
+p, role:team-dev, instances, create, main/dev/*
+p, role:team-dev, instances, delete, main/dev/*
+p, role:team-dev, instances, read-connection, main/dev/*
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, role:team-dev, pod-scheduling-policies, read, *
+
+# Pod scheduling policies.
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, alice, pod-scheduling-policies, *, *
+# everest-v1-to-v2: v2 has no pod scheduling policies
+# p, bob, pod-scheduling-policies, read, pod-scheduling-policy-1
+
+# Database imports.
+p, role:importer, namespaces, read, main/*
+p, role:importer, providers, read, main/*
+p, role:importer, instances, create, main/a2/*
+p, role:importer, instances, read, main/a2/*
+p, role:importer, instances, update, main/a2/*
+p, role:importer, instances, delete, main/a2/*
+p, role:importer, instances, read-events, main/a2/*
+# everest-v1-to-v2: added: v2 also checks these for what the rules above allow
+p, role:importer, storage-classes, read, main/*
+p, role:importer, backup-classes, read, main/*
+p, role:importer, backup-storages, read, main/a2/*
+p, role:importer, backups, create, main/a2/*
+p, role:importer, backups, read, main/a2/*
+p, role:importer, backups, update, main/a2/*
+p, role:importer, backups, delete, main/a2/*
+p, role:importer, backups, read-events, main/a2/*
+p, role:importer, monitoring-destinations, read, main/a2/*
+# everest-v1-to-v2: v2 has no data importers
+# p, role:importer, data-importers, read, everest-percona-pxc-operator
+# everest-v1-to-v2: v2 has no data import jobs
+# p, role:importer, data-import-jobs, read, a2/*
+
+g, admin, role:admin
+g, carol, role:namespaceAadmin
+g, dave, role:readonly
+g, erin, role:readonlywithcreds
+g, frank, role:dbadmin
+g, grace, role:dbadminDatabaseA
+g, heidi, role:exampleA
+g, john, role:team-dev
+g, ivan, role:importer

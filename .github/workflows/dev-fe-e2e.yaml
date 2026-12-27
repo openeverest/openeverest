@@ -80,15 +80,13 @@ jobs:
       - name: Install Everest
         shell: bash
         run: |
-          ./bin/everestctl install -v \
-          --disable-telemetry \
-          --version 0.0.0 \
-          --version-metadata-url https://check-dev.percona.com \
-          --skip-wizard \
-          --skip-db-namespace \
-          --helm.set server.image.repository=ghcr.io/openeverest/openeverest-dev \
-          --helm.set server.apiRequestsRateLimit=200 \
-          --helm.set versionMetadataURL=https://check-dev.percona.com
+          make helm-install-dev DB_NAMESPACES= \
+          HELM_ARGS="--set server.apiRequestsRateLimit=200"
+
+      # Dex as the OIDC provider of the SSO login test (ui/apps/everest/.e2e/pr/sso).
+      - name: Set up SSO
+        shell: bash
+        run: ./dev/setup-sso-e2e.sh
 
       - name: Add everest namespace
         shell: bash
@@ -167,6 +165,9 @@ jobs:
           MONITORING_PASSWORD: "admin"
           SESSION_USER: "session"
           SESSION_PASS: "session1234"
+          # The Dex user from dev/resources/dex.yaml.
+          SSO_USER: "sso-e2e@example.com"
+          SSO_PASSWORD: "sso-e2e-password"
         run: |
           cd ui
           pnpm --filter "@percona/everest" e2e
@@ -177,6 +178,7 @@ jobs:
           kubectl -n everest-system describe pods
           kubectl -n everest-monitoring describe pods
           kubectl -n everest-system logs deploy/everest-server
+          kubectl -n dex logs deploy/dex
 
       - name: Archive report
         if: always()
