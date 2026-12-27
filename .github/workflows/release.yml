@@ -21,6 +21,10 @@ on:
         description: "upgradable only: the core releases it can be upgraded from in place, comma-separated, e.g. 2.1.0,2.1.1"
         required: false
         default: ""
+      dry_run:
+        description: "Print every module tag the release would push and every go.mod it would change, and push nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -141,7 +145,6 @@ jobs:
           sudo chown -v runner:runner /mnt
 
       - name: Set up Go release
-        if: steps.validate.outputs.record == 'true'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: 'go.mod'
@@ -191,12 +194,49 @@ jobs:
           go run ./hack/gen-contract release "${args[@]}"
           make gen-contract
 
+      # Each Go module of this repository is tagged with the prefix of its
+      # directory (api/vX.Y.Z), as versions.yaml lists them: the core set at
+      # every release, a companion set when it changed since its latest
+      # tag. The release commit requires each module at the version it is
+      # tagged with, so a module fetched at its tag requires modules that
+      # exist. Only the vX.Y.Z tag gets a GitHub release.
+      - name: Plan the module tags
+        id: modules
+        run: |
+          set -euo pipefail
+          go run ./hack/release-modules plan -version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo 'tags<<EOF'
+            go run ./hack/release-modules tags -version "$VERSION"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Show what a dry run would push
+        if: github.event.inputs.dry_run == 'true'
+        env:
+          TAGS: ${{ steps.modules.outputs.tags }}
+        run: |
+          set -euo pipefail
+          go run ./hack/release-modules apply -version "$VERSION"
+          sed -i "s/RELEASE_VERSION ?=.*/RELEASE_VERSION ?= v$VERSION/g" Makefile
+          git diff --stat
+          git diff -- '*go.mod' '*go.mod.tmpl'
+          echo "Dry run: would push $BRANCH_NAME and these tags, and nothing else:"
+          echo "$TAGS"
+
       - name: Commit and tag the release
+        if: github.event.inputs.dry_run != 'true'
         env:
           ACTOR: ${{ github.actor }}
           RERUN: ${{ steps.record.outputs.rerun }}
+          TAGS: ${{ steps.modules.outputs.tags }}
         run: |
           set -euo pipefail
+          mapfile -t tags <<< "$TAGS"
+          refs=()
+          for t in "${tags[@]}"; do
+            refs+=("refs/tags/$t")
+          done
 
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config --global user.name "github-actions[bot]"
@@ -221,12 +261,15 @@ jobs:
               echo "::error::$commit, which recorded $VERSION, does not hold the contract its record says, so it cannot be tagged $GH_TAG. Release a new patch version instead."
               exit 1
             fi
-            git tag "$GH_TAG" "$commit"
-            git push origin "refs/tags/$GH_TAG"
+            for t in "${tags[@]}"; do
+              git tag "$t" "$commit"
+            done
+            git push --atomic origin "${refs[@]}"
             exit 0
           fi
 
           sed -i "s/RELEASE_VERSION ?=.*/RELEASE_VERSION ?= v$VERSION/g" Makefile
+          go run ./hack/release-modules apply -version "$VERSION"
           if [[ -z $(git status --porcelain) ]]; then
             exit 0
           fi
@@ -234,16 +277,44 @@ jobs:
             echo "The tag is already present in github. Please create a different RC/Release"
             exit 1
           fi
+          for t in "${tags[@]}"; do
+            if git ls-remote --exit-code --tags origin "refs/tags/$t" > /dev/null; then
+              echo "::error::The module tag $t is already present in github. Please create a different RC/Release"
+              exit 1
+            fi
+          done
           if [[ -d api/contract/releases ]]; then
             git add api/contract/releases
           fi
           git commit -a -m "update version tag" -m "Triggered by $ACTOR"
 
-          # Tag first, then push the branch and the tag at once: the branch
-          # never carries a record without its tag, and a refused push leaves
-          # neither behind.
-          git tag "$GH_TAG"
-          git push --atomic origin "$BRANCH_NAME" "refs/tags/$GH_TAG"
+          # Tag first, then push the branch and every tag at once: the branch
+          # never carries a record without its tags, and a refused push leaves
+          # none of them behind.
+          for t in "${tags[@]}"; do
+            git tag "$t"
+          done
+          git push --atomic origin "$BRANCH_NAME" "${refs[@]}"
+
+      # Go users fetch the modules through proxy.golang.org, which must serve
+      # each tag before the images, the chart and the release point at it.
+      - name: Check that every module tag resolves through the Go proxy
+        if: github.event.inputs.dry_run != 'true'
+        run: |
+          set -euo pipefail
+          mapfile -t modules < <(go run ./hack/release-modules modules -version "$VERSION")
+          tmp=$(mktemp -d)
+          for m in "${modules[@]}"; do
+            for attempt in $(seq 1 30); do
+              if (cd "$tmp" && GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod GOWORK=off go list -m "$m" > /dev/null 2>&1); then
+                echo "$m resolves through proxy.golang.org"
+                continue 2
+              fi
+              sleep 20
+            done
+            echo "::error::$m does not resolve through proxy.golang.org after 10 minutes"
+            exit 1
+          done
 
   # main works out its contract version from the latest release it has a
   # record of, so it must learn every release; until it does, it keeps
@@ -251,7 +322,7 @@ jobs:
   record-release-on-main:
     name: Record the release on main
     needs: setup-release-branch
-    if: needs.setup-release-branch.outputs.record == 'true'
+    if: needs.setup-release-branch.outputs.record == 'true' && github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -372,6 +443,7 @@ jobs:
   build:
     name: Build (${{ matrix.arch }})
     needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
     
     strategy:
       fail-fast: false
@@ -667,6 +739,7 @@ jobs:
   build-v1-to-v2:
     name: Build everest-v1-to-v2
     needs: setup-release-branch
+    if: github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
